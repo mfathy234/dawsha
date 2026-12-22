@@ -33,6 +33,11 @@ pub(super) fn use_folder(app: &mut App, folder: &str) {
             crate::recent::push(&s.recent_folders, &clean, crate::settings::RECENT_CAP);
         s.folder = Some(clean.clone());
     });
+    let tool = &mut app.delivery.pr_tool;
+    if tool.folder != clean && !(tool.typed && !(tool.title.is_empty() && tool.body.is_empty())) {
+        tool.reset("");
+        tool.open = false;
+    }
     refresh_setup(app);
 }
 

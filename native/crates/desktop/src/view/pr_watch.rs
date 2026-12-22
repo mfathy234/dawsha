@@ -2,24 +2,21 @@
 
 use crate::app::{App, Msg};
 use crate::pane::Pane;
-use crate::pr_watch_ui::{self as pw, PrWatchMsg, FIX_CI_LABEL, MERGE_TITLE};
+use crate::pr_watch_ui::{self as pw, MenuState, PrWatchMsg, MERGE_TITLE};
 use crate::theme::Palette;
+use crate::theme::PANE_HEADER;
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use dawsha_devops::watch_text::pr_line;
-use iced::Element;
+use iced::widget::{container, mouse_area, Space};
+use iced::{Element, Length, Padding};
+
+const MENU_WIDTH: f32 = 300.0;
 
 fn act(message: PrWatchMsg) -> Msg {
     Msg::PrWatch(message)
 }
 
-fn small(label: String, look: &Look, on_press: Option<Msg>) -> Element<'static, Msg> {
-    ui::btn(look, Kind::Ghost, label)
-        .size(ui::Size::Sm)
-        .on_press_maybe(on_press)
-        .into()
-}
-
-/// Pull request status and actions for a pane, or nothing when the session has no pull request.
+/// The one pull request button of a session's pane header, or nothing when the session has no pull request.
 pub(super) fn header_items(app: &App, pane: &Pane, look: &Look) -> Vec<Element<'static, Msg>> {
     let key = pane.snapshot.session.0.to_string();
     let Some(state) = app.pr_watch.states.get(&key) else {
@@ -30,42 +27,97 @@ pub(super) fn header_items(app: &App, pane: &Pane, look: &Look) -> Vec<Element<'
     } else {
         Tone::Muted
     };
-    let mut items: Vec<Element<'static, Msg>> = vec![ui::chip(look, tone, pr_line(state)).into()];
-    let folder = pane
+    vec![ui::chip(look, tone, pr_line(state))
+        .icon(ui::icons::PR_OPEN)
+        .on_press(act(PrWatchMsg::ToggleMenu(key)))
+        .into()]
+}
+
+/// The open pull request menu, placed under the header of its pane inside the grid.
+pub(super) fn menu(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let key = app.pr_watch.menu.as_deref()?;
+    let state = app.pr_watch.states.get(key)?;
+    let (index, rect) = app.visible().into_iter().find(|(i, _)| {
+        app.panes
+            .get(*i)
+            .is_some_and(|pane| pane.snapshot.session.0.to_string() == key)
+    })?;
+    let folder = app.panes[index]
         .launch
         .as_ref()
         .map(|launch| launch.cwd.as_str())
         .unwrap_or_default();
-    let tidy_enabled = app.settings.tidy_up.contains(folder);
-    for (label, message) in pw::header_actions(&key, folder, Some(state), tidy_enabled) {
-        if matches!(
-            message,
-            PrWatchMsg::Refresh(_) | PrWatchMsg::AskTidy(_) | PrWatchMsg::DisableTidy(_)
-        ) {
-            items.push(small(label, look, Some(act(message))));
-        }
-    }
-    if pw::fix_failed(Some(state)).is_some() {
-        let busy = app.pr_watch.fixing.contains(&key);
-        let press = (!busy).then(|| act(PrWatchMsg::Fix(key.clone())));
-        items.push(small(FIX_CI_LABEL.to_string(), look, press));
-    }
-    if pw::can_merge(Some(state)) {
-        let armed = app.pr_watch.armed.contains_key(&key);
-        let (label, message) = if armed {
-            (
-                format!("Merge armed #{}", state.number),
-                PrWatchMsg::DisarmMerge(key.clone()),
-            )
-        } else {
-            (
-                "Merge when green".to_string(),
-                PrWatchMsg::AskMerge(key.clone()),
-            )
-        };
-        items.push(small(label, look, Some(act(message))));
-    }
-    items
+    let project = app
+        .pr_watch
+        .projects
+        .get(folder)
+        .cloned()
+        .unwrap_or_default();
+    let menu_state = MenuState {
+        fix_auto: app.pr_watch.fix_auto.contains_key(key),
+        fixing: app.pr_watch.fixing.contains(key),
+        armed: app.pr_watch.armed.contains_key(key),
+        tidy: pw::has_project(&app.settings.tidy_up, &project),
+        command: app
+            .settings
+            .merge_commands
+            .get(&project)
+            .cloned()
+            .unwrap_or_else(|| pw::MERGE_COMMAND.to_string()),
+        project,
+    };
+    let look = Look::new(p);
+    let items = pw::menu_rows(key, state, &menu_state)
+        .into_iter()
+        .map(|row| match row {
+            pw::MenuRow::Separator => ui::menu_separator(&look),
+            pw::MenuRow::Entry {
+                label,
+                detail,
+                checked,
+                press,
+            } => ui::menu::menu_entry(&look, label, detail, checked, press.map(act)),
+        })
+        .collect();
+    let at = Padding {
+        top: rect.y + PANE_HEADER,
+        left: (rect.x + rect.w - MENU_WIDTH - ui::tokens::SP2).max(0.0),
+        right: 0.0,
+        bottom: 0.0,
+    };
+    let backdrop = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(act(PrWatchMsg::CloseMenu));
+    let placed = container(iced::widget::opaque(ui::menu(&look, MENU_WIDTH, items))).padding(at);
+    Some(iced::widget::stack![backdrop, placed].into())
+}
+
+/// The merge command dialog.
+pub(super) fn command_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let look = Look::new(p);
+    let edit = app.pr_watch.command_edit.as_ref()?;
+    let body = ui::field(&look, "gh pr merge <n> --squash", edit.text.clone())
+        .label("Run this when a pull request is green")
+        .help("For example gh pr merge <n> --squash --admin. Only plain flags are allowed.")
+        .error(edit.error.clone())
+        .mono()
+        .on_input(|text| act(PrWatchMsg::CommandText(text)))
+        .on_submit(act(PrWatchMsg::SaveCommand));
+    let actions = vec![
+        ui::btn(&look, Kind::Default, "Cancel")
+            .on_press(act(PrWatchMsg::CancelCommand))
+            .into(),
+        ui::btn(&look, Kind::Primary, "Save")
+            .on_press(act(PrWatchMsg::SaveCommand))
+            .into(),
+    ];
+    Some(ui::dialog_layer(
+        &look,
+        ui::dialog_frame(&look, "Merge command", body.into(), actions),
+    ))
 }
 
 /// The merge-when-green confirm, when one is waiting for an answer.

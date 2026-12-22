@@ -1,15 +1,266 @@
-//! Team Board tabs for pull requests, sprint work, deployments and work item details.
+//! The Board: every project's pull requests in three lanes and its stories and tasks by stage, with their filters.
 
+use super::team_board_items;
 use crate::app::{App, Msg};
-use crate::team_board_ui::{view_model, BoardTab, PrShow, TeamBoardMsg as Bm};
+use crate::delivery_detail::review_sentence;
+use crate::team_board_ui::{
+    pr_lane, view_model, BoardTab, PrShow, TeamBoardMsg as Bm, TeamBoardViewModel,
+};
 use crate::theme::Palette;
-use crate::ui::{self, Kind, Look, Role, SegStyle, Tone};
-use dawsha_devops::model::{BoardScope, PipelineStatus};
-use iced::widget::{column, row};
+use crate::ui::{self, Choice, Ink, Kind, Look, Role, SegStyle, Tone};
+use dawsha_devops::model::{BoardScope, PipelineStatus, ProviderKind, PullRequest};
+use iced::widget::{column, container, row, Space};
 use iced::{Element, Length};
 
-fn act(message: Bm) -> Msg {
+const BOARD_WIDTH: f32 = 1080.0;
+const SEARCH_WIDTH: f32 = 420.0;
+const LANES: [(&str, &str); 3] = [
+    ("Needs you", "Nothing needs you right now."),
+    ("Waiting on others", "Nobody owes you an answer."),
+    ("Ready to merge", "Nothing is ready to merge yet."),
+];
+
+pub(super) fn act(message: Bm) -> Msg {
     Msg::TeamBoard(message)
+}
+
+fn header(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static, Msg> {
+    let read = app.team_board.data.is_some();
+    let label = |name: &str, count: usize| {
+        if read {
+            format!("{name} {count}")
+        } else {
+            name.to_string()
+        }
+    };
+    let tabs = ui::tabs(
+        look,
+        false,
+        vec![
+            ui::tab(
+                label("Pull requests", model.prs.len()),
+                app.team_board.tab == BoardTab::PullRequests,
+                act(Bm::TabChanged(BoardTab::PullRequests)),
+            ),
+            ui::tab(
+                label("Stories and tasks", model.items.len()),
+                app.team_board.tab == BoardTab::Items,
+                act(Bm::TabChanged(BoardTab::Items)),
+            ),
+        ],
+    );
+    let loading = app.team_board.loading;
+    row![
+        ui::line(look, Role::PageTitle, Ink::Text, "Board"),
+        tabs,
+        Space::new().width(Length::Fill),
+        ui::btn(
+            look,
+            Kind::Ghost,
+            if loading { "Refreshing…" } else { "Refresh" }
+        )
+        .on_press_maybe((!loading).then(|| act(Bm::Refresh))),
+    ]
+    .spacing(ui::tokens::SP3)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
+/// "Any …" followed by each value once.
+fn choices(first: &[(&str, &str)], values: impl Iterator<Item = String>) -> Vec<Choice> {
+    let mut list: Vec<Choice> = first
+        .iter()
+        .map(|(value, label)| Choice::new(*value, *label))
+        .collect();
+    let seen: std::collections::BTreeSet<String> = values.collect();
+    list.extend(
+        seen.into_iter()
+            .map(|value| Choice::new(value.clone(), value)),
+    );
+    list
+}
+
+fn project_picker(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
+    let data = app.team_board.data.as_ref()?;
+    let shown: Vec<Choice> = data
+        .projects
+        .iter()
+        .filter(|project| !app.settings.devops_hidden_project_ids.contains(&project.id))
+        .map(|project| Choice::new(project.id.clone(), project.name.clone()))
+        .collect();
+    if shown.len() < 2 {
+        return None;
+    }
+    let mut list = vec![Choice::new("", "All projects")];
+    list.extend(shown);
+    Some(ui::picker(
+        look,
+        list,
+        &app.team_board.project_filter,
+        150.0,
+        |id| act(Bm::ProjectChanged(id)),
+    ))
+}
+
+fn pr_filters(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
+    let state = &app.team_board;
+    let segment = |label: &'static str, value: PrShow| {
+        ui::segment(label, state.pr_show == value, act(Bm::PrShowChanged(value)))
+    };
+    let authors = state
+        .data
+        .iter()
+        .flat_map(|data| &data.projects)
+        .flat_map(|project| &project.prs)
+        .map(|pull| pull.author.clone());
+    vec![
+        ui::segmented(
+            look,
+            SegStyle::Quiet,
+            true,
+            vec![
+                segment("Everything", PrShow::Everything),
+                segment("Asked to review", PrShow::AskedToReview),
+                segment("Mine", PrShow::Mine),
+            ],
+        ),
+        ui::picker(
+            look,
+            choices(&[("", "Any author")], authors),
+            &state.pr_author,
+            150.0,
+            |author| act(Bm::PrAuthorChanged(author)),
+        ),
+    ]
+}
+
+fn item_filters(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
+    let state = &app.team_board;
+    let items = || {
+        state
+            .data
+            .iter()
+            .flat_map(|data| &data.projects)
+            .flat_map(|project| &project.items)
+    };
+    let scope = |label: &'static str, value: BoardScope| {
+        ui::segment(label, state.scope == value, act(Bm::ScopeChanged(value)))
+    };
+    vec![
+        ui::segmented(
+            look,
+            SegStyle::Quiet,
+            true,
+            vec![
+                scope("Current sprint", BoardScope::Sprint),
+                scope("All open", BoardScope::Open),
+            ],
+        ),
+        ui::picker(
+            look,
+            choices(
+                &[
+                    ("me", "Assigned to me"),
+                    ("everyone", "Everyone"),
+                    ("unassigned", "Nobody yet"),
+                ],
+                items().filter_map(|item| item.assigned_to.clone()),
+            ),
+            &state.item_person,
+            160.0,
+            |person| act(Bm::ItemPersonChanged(person)),
+        ),
+        ui::picker(
+            look,
+            choices(
+                &[("", "Every type")],
+                items().filter_map(|item| item.item_type.clone()),
+            ),
+            &state.item_type,
+            120.0,
+            |kind| act(Bm::ItemTypeChanged(kind)),
+        ),
+    ]
+}
+
+fn toolbar(app: &App, look: &Look) -> Element<'static, Msg> {
+    let hint = if app.team_board.tab == BoardTab::Items {
+        "Search by title, number or person"
+    } else {
+        "Search by title, number, person or branch"
+    };
+    let search = ui::field(look, hint, app.team_board.query.clone())
+        .search()
+        .compact()
+        .on_input(|query| act(Bm::QueryChanged(query)));
+    let filters = if app.team_board.tab == BoardTab::Items {
+        item_filters(app, look)
+    } else {
+        pr_filters(app, look)
+    };
+    let mut bar = row![container(search)
+        .width(Length::Fill)
+        .max_width(SEARCH_WIDTH)]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    for filter in filters {
+        bar = bar.push(filter);
+    }
+    if let Some(picker) = project_picker(app, look) {
+        bar = bar.push(picker);
+    }
+    bar.into()
+}
+
+/// What could not be read, next to whatever was.
+fn notices(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
+    let mut failed: Vec<String> = app.team_board.error.iter().cloned().collect();
+    let mut notes = Vec::new();
+    if let Some(data) = app.team_board.data.as_ref() {
+        failed.extend(data.error.clone());
+        failed.extend(data.projects.iter().filter_map(|project| {
+            let error = project.error.as_ref()?;
+            Some(format!("{}: {error}", project.name))
+        }));
+        notes.extend(data.note.clone());
+    }
+    let mut out: Vec<Element<'static, Msg>> = Vec::new();
+    if !failed.is_empty() {
+        let accounts = ui::btn(look, Kind::Ghost, "Connected accounts")
+            .size(ui::Size::Sm)
+            .on_press(Msg::ToggleSettings);
+        out.push(
+            row![
+                ui::t(look, Role::Secondary, failed.join(" ")).width(Length::Fill),
+                accounts
+            ]
+            .spacing(ui::tokens::SP2)
+            .align_y(iced::Alignment::Center)
+            .into(),
+        );
+    }
+    for note in notes {
+        out.push(ui::callout(look, ui::Severity::Info, note, None));
+    }
+    out
+}
+
+pub(super) fn section_head(
+    app: &App,
+    title: &'static str,
+    count: usize,
+    look: &Look,
+) -> Element<'static, Msg> {
+    let open = !app.team_board.collapsed.contains(title);
+    ui::list_row(look, title)
+        .lead(ui::list::Lead::Icon(if open {
+            ui::icons::CHEVRON_DOWN
+        } else {
+            ui::icons::CHEVRON_RIGHT
+        }))
+        .meta(count.to_string())
+        .on_press(act(Bm::ToggleSection(title)))
+        .into()
 }
 
 fn pipeline(status: PipelineStatus) -> (&'static str, Tone) {
@@ -21,354 +272,125 @@ fn pipeline(status: PipelineStatus) -> (&'static str, Tone) {
     }
 }
 
-fn header(app: &App, look: &Look) -> Element<'static, Msg> {
-    let tabs = ui::tabs(
-        look,
-        false,
-        vec![
-            ui::tab(
-                "Pull requests",
-                app.team_board.tab == BoardTab::PullRequests,
-                act(Bm::TabChanged(BoardTab::PullRequests)),
-            ),
-            ui::tab(
-                "Stories and tasks",
-                app.team_board.tab == BoardTab::Items,
-                act(Bm::TabChanged(BoardTab::Items)),
-            ),
-        ],
-    );
-    let refresh = ui::btn(
-        look,
-        Kind::Default,
-        if app.team_board.loading {
-            "Refreshing…"
-        } else {
-            "Refresh"
-        },
-    )
-    .on_press_maybe((!app.team_board.loading).then_some(act(Bm::Refresh)));
-    row![
-        ui::t(look, Role::PageTitle, "Board").width(Length::Shrink),
-        tabs,
-        refresh,
-    ]
-    .spacing(ui::tokens::SP3)
-    .align_y(iced::Alignment::Center)
-    .wrap()
-    .into()
-}
-
-fn scope_control(app: &App, look: &Look) -> Element<'static, Msg> {
-    ui::segmented(
-        look,
-        SegStyle::Quiet,
-        true,
-        vec![
-            ui::segment(
-                "Current sprint",
-                app.team_board.scope == BoardScope::Sprint,
-                act(Bm::ScopeChanged(BoardScope::Sprint)),
-            ),
-            ui::segment(
-                "All open",
-                app.team_board.scope == BoardScope::Open,
-                act(Bm::ScopeChanged(BoardScope::Open)),
-            ),
-        ],
-    )
-}
-
-fn project_control(app: &App, look: &Look) -> Element<'static, Msg> {
-    let mut choices = vec![ui::segment(
-        "All projects",
-        app.team_board.project_filter.is_empty(),
-        act(Bm::ProjectChanged(String::new())),
-    )];
-    if let Some(data) = app.team_board.data.as_ref() {
-        for project in data
-            .projects
-            .iter()
-            .filter(|project| !app.settings.devops_hidden_project_ids.contains(&project.id))
-        {
-            choices.push(ui::segment(
-                project.name.clone(),
-                app.team_board.project_filter == project.id,
-                act(Bm::ProjectChanged(project.id.clone())),
-            ));
-        }
-    }
-    ui::segmented(look, SegStyle::Quiet, true, choices)
-}
-
-fn pr_controls(app: &App, look: &Look) -> Element<'static, Msg> {
-    let show = ui::segmented(
-        look,
-        SegStyle::Quiet,
-        true,
-        vec![
-            ui::segment(
-                "Everything",
-                app.team_board.pr_show == PrShow::Everything,
-                act(Bm::PrShowChanged(PrShow::Everything)),
-            ),
-            ui::segment(
-                "Asked to review",
-                app.team_board.pr_show == PrShow::AskedToReview,
-                act(Bm::PrShowChanged(PrShow::AskedToReview)),
-            ),
-            ui::segment(
-                "Mine",
-                app.team_board.pr_show == PrShow::Mine,
-                act(Bm::PrShowChanged(PrShow::Mine)),
-            ),
-        ],
-    );
-    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
-    let mut authors = vec![ui::segment(
-        "Any author",
-        app.team_board.pr_author.is_empty(),
-        act(Bm::PrAuthorChanged(String::new())),
-    )];
-    for author in model
-        .prs
+fn provider_of(app: &App, project_id: &str) -> &'static str {
+    let provider = app
+        .team_board
+        .data
         .iter()
-        .map(|(_, _, pull)| pull.author.clone())
-        .collect::<std::collections::BTreeSet<_>>()
-    {
-        authors.push(ui::segment(
-            author.clone(),
-            app.team_board.pr_author == author,
-            act(Bm::PrAuthorChanged(author)),
-        ));
+        .flat_map(|data| &data.projects)
+        .find(|project| project.id == project_id)
+        .map(|project| project.provider);
+    if provider == Some(ProviderKind::Azure) {
+        "Azure DevOps"
+    } else {
+        "GitHub"
     }
-    row![
-        show,
-        ui::segmented(look, SegStyle::Quiet, true, authors),
-        project_control(app, look)
+}
+
+fn pr_row(
+    app: &App,
+    project_id: &str,
+    project: &str,
+    pull: &PullRequest,
+    look: &Look,
+) -> Element<'static, Msg> {
+    let author = if pull.is_mine { "You" } else { &pull.author };
+    let mut meta = vec![
+        format!("#{}", pull.id),
+        author.to_string(),
+        project.to_string(),
+        provider_of(app, project_id).to_string(),
+    ];
+    if !pull.reviewers.is_empty() {
+        meta.push(review_sentence(&pull.reviewers));
+    }
+    let (status, tone) = pipeline(pull.pipeline);
+    let mut item = ui::list_row(look, pull.title.clone())
+        .lead(ui::list::Lead::Element(ui::avatar(look, &pull.author)))
+        .secondary(meta.join(" · "));
+    if pull.unread_since_mine > 0 {
+        let new = format!("{} new", pull.unread_since_mine);
+        item = item.trailing(ui::chip(look, Tone::Needs, new));
+    }
+    item.trailing(ui::chip(look, tone, status))
+        .on_press(act(Bm::OpenPullRequest {
+            project_id: project_id.to_string(),
+            id: pull.id,
+        }))
+        .into()
+}
+
+pub(super) fn nothing(total: usize, empty: &'static str, look: &Look) -> Element<'static, Msg> {
+    if total == 0 {
+        return ui::empty_line(look, empty);
+    }
+    column![
+        ui::empty_line(look, "Nothing matches these filters."),
+        ui::btn(look, Kind::Default, "Clear filters").on_press(act(Bm::ClearFilters)),
     ]
     .spacing(ui::tokens::SP2)
-    .wrap()
     .into()
 }
 
-fn item_controls(app: &App, look: &Look) -> Element<'static, Msg> {
-    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
-    let mut types = vec![ui::segment(
-        "Every type",
-        app.team_board.item_type.is_empty(),
-        act(Bm::ItemTypeChanged(String::new())),
-    )];
-    for kind in model
-        .items
+fn pull_sections(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static, Msg> {
+    let total = app
+        .team_board
+        .data
         .iter()
-        .filter_map(|(_, _, item)| item.item_type.clone())
-        .collect::<std::collections::BTreeSet<_>>()
-    {
-        types.push(ui::segment(
-            kind.clone(),
-            app.team_board.item_type == kind,
-            act(Bm::ItemTypeChanged(kind)),
-        ));
-    }
-    row![
-        scope_control(app, look),
-        ui::segmented(
-            look,
-            SegStyle::Quiet,
-            true,
-            vec![
-                ui::segment(
-                    "Assigned to me",
-                    app.team_board.item_person == "me",
-                    act(Bm::ItemPersonChanged("me".to_string())),
-                ),
-                ui::segment(
-                    "Everyone",
-                    app.team_board.item_person == "everyone",
-                    act(Bm::ItemPersonChanged("everyone".to_string())),
-                ),
-                ui::segment(
-                    "Nobody yet",
-                    app.team_board.item_person == "unassigned",
-                    act(Bm::ItemPersonChanged("unassigned".to_string())),
-                ),
-            ],
-        ),
-        ui::segmented(look, SegStyle::Quiet, true, types),
-        project_control(app, look),
-    ]
-    .spacing(ui::tokens::SP2)
-    .wrap()
-    .into()
-}
-
-fn pull_rows(app: &App, look: &Look) -> Element<'static, Msg> {
-    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
+        .flat_map(|data| &data.projects)
+        .map(|project| project.prs.len())
+        .sum();
     if model.prs.is_empty() {
-        return ui::empty_line(
-            look,
-            if app.team_board.loading {
-                "Loading pull requests…"
-            } else {
-                "You have no open pull requests."
-            },
-        );
+        return nothing(total, "You have no open pull requests.", look);
     }
-    let mut groups = column![].spacing(ui::tokens::SP3);
-    for lane in ["Needs you", "Waiting on others", "Ready to merge"] {
-        let mut rows = column![].spacing(ui::tokens::SP1);
-        for (project_id, project, pull) in model
+    let mut out = column![].spacing(ui::tokens::SP3);
+    for (lane, empty) in LANES {
+        let rows: Vec<_> = model
             .prs
             .iter()
-            .filter(|(_, _, pull)| crate::team_board_ui::pr_lane(pull) == Some(lane))
-        {
-            let (status, tone) = pipeline(pull.pipeline);
-            rows = rows.push(
-                ui::list_row(look, pull.title.clone())
-                    .secondary(format!("#{} · {} · {}", pull.id, project, pull.author))
-                    .meta(pull.branch.clone())
-                    .trailing(ui::chip(look, tone, status))
-                    .on_press(act(Bm::OpenPullRequest {
-                        project_id: project_id.clone(),
-                        id: pull.id,
-                    })),
-            );
+            .filter(|(_, _, pull)| pr_lane(pull) == Some(lane))
+            .collect();
+        let mut section =
+            column![section_head(app, lane, rows.len(), look)].spacing(ui::tokens::SP_H);
+        if !app.team_board.collapsed.contains(lane) {
+            if rows.is_empty() {
+                section = section.push(ui::empty_line(look, empty));
+            }
+            for (project_id, project, pull) in rows {
+                section = section.push(pr_row(app, project_id, project, pull, look));
+            }
         }
-        groups = groups.push(ui::card_headed(look, lane, vec![], rows));
+        out = out.push(section);
     }
-    groups.into()
+    out.into()
 }
 
-fn item_rows(app: &App, look: &Look) -> Element<'static, Msg> {
-    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
-    if model.items.is_empty() {
-        return ui::empty_line(
-            look,
-            if app.team_board.loading {
-                "Loading stories and tasks…"
-            } else {
-                "Nothing is open here."
-            },
-        );
-    }
-    let mut groups = column![].spacing(ui::tokens::SP3);
-    for stage in ["In progress", "To do", "Resolved", "Waiting to close"] {
-        let mut rows = column![].spacing(ui::tokens::SP1);
-        for (project_id, project, item) in model
-            .items
-            .iter()
-            .filter(|(_, _, item)| crate::team_board_ui::work_stage(&item.state) == stage)
-        {
-            let who = item
-                .assigned_to
-                .clone()
-                .unwrap_or_else(|| "Nobody yet".into());
-            let id = item.id;
-            let lookup = act(Bm::Lookup {
-                project_id: project_id.clone(),
-                id,
-            });
-            let start = act(Bm::StartItem {
-                project_id: project_id.clone(),
-                id,
-            });
-            rows = rows.push(
-                ui::list_row(look, item.title.clone())
-                    .secondary(format!(
-                        "{} #{} · {} · {}",
-                        item.item_type.as_deref().unwrap_or("Work item"),
-                        id,
-                        who,
-                        project
-                    ))
-                    .meta(item.state.clone())
-                    .trailing(ui::btn(look, Kind::Default, "Start session").on_press(start))
-                    .on_press(lookup),
-            );
-        }
-        groups = groups.push(ui::card_headed(look, stage, vec![], rows));
-    }
-    groups.into()
-}
-
-fn detail(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
-    let work = app.team_board.detail.as_ref()?;
-    let mut content = column![
-        ui::t(
-            look,
-            Role::SectionTitle,
-            format!(
-                "{} #{}",
-                work.item_type.as_deref().unwrap_or("Work item"),
-                work.id
-            )
-        ),
-        ui::t(look, Role::PageTitle, work.title.clone()),
-        ui::t(look, Role::Secondary, work.state.clone()),
-    ]
-    .spacing(ui::tokens::SP2);
-    if !work.description.is_empty() {
-        for paragraph in work.description.split("\n\n") {
-            content = content.push(ui::t(look, Role::Body, paragraph.to_string()));
-        }
-    } else {
-        content = content.push(ui::t(look, Role::Secondary, "No description."));
-    }
-    if !work.criteria.is_empty() {
-        content = content.push(ui::t(look, Role::SectionTitle, "Acceptance criteria"));
-        for paragraph in work.criteria.split("\n\n") {
-            content = content.push(ui::t(look, Role::Body, paragraph.to_string()));
-        }
-    }
-    Some(ui::card(look, content).into())
-}
-
-fn deployments(app: &App, look: &Look) -> Element<'static, Msg> {
-    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
-    if model.deployments.is_empty() {
-        return ui::empty_line(look, "No deployments to show.");
-    }
-    let mut rows = column![].spacing(ui::tokens::SP1);
-    for (project, deployment) in model.deployments {
-        rows = rows.push(
-            ui::list_row(look, deployment.environment)
-                .secondary(format!("{} · {}", project, deployment.branch))
-                .meta(deployment.status),
-        );
-    }
-    rows.into()
-}
-
-/// Renders the Team Board from state only; provider and filesystem work runs in `app::team_board`.
-pub(super) fn view(app: &App, palette: Palette) -> Element<'_, Msg> {
+/// Renders the Board from state only; provider and filesystem work runs in `app::team_board`.
+pub fn view(app: &App, palette: Palette) -> Element<'_, Msg> {
     let look = Look::new(palette);
-    let search = ui::field(&look, "Search the board", app.team_board.query.clone())
-        .search()
-        .on_input(|query| act(Bm::QueryChanged(query)));
-    let mut content = column![header(app, &look), search].spacing(ui::tokens::SP3);
-    if let Some(error) = app.team_board.error.as_deref() {
-        content = content.push(ui::callout(&look, ui::Severity::Error, error, None));
+    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
+    let mut content = column![
+        header(app, &model, &look),
+        ui::seam(&look),
+        toolbar(app, &look)
+    ]
+    .spacing(ui::tokens::SP3)
+    .max_width(BOARD_WIDTH);
+    for notice in notices(app, &look) {
+        content = content.push(notice);
     }
-    content = content.push(if app.team_board.tab == BoardTab::Items {
-        item_controls(app, &look)
+    content = content.push(if app.team_board.data.is_none() && app.team_board.loading {
+        let mut bars = column![].spacing(ui::tokens::SP2);
+        for _ in 0..4 {
+            bars = bars.push(ui::skeleton(&look, Length::Fill, ui::tokens::ROW_TALL));
+        }
+        bars.into()
+    } else if app.team_board.data.is_none() {
+        Space::new().height(Length::Shrink).into()
+    } else if app.team_board.tab == BoardTab::Items {
+        team_board_items::item_sections(app, &model, &look)
     } else {
-        pr_controls(app, &look)
+        pull_sections(app, &model, &look)
     });
-    if let Some(work) = detail(app, &look) {
-        content = content.push(work);
-    }
-    let rows = if app.team_board.tab == BoardTab::PullRequests {
-        pull_rows(app, &look)
-    } else {
-        item_rows(app, &look)
-    };
-    content = content.push(ui::card_headed(&look, "Team Board", vec![], rows));
-    content = content.push(ui::card_headed(
-        &look,
-        "Deployments",
-        vec![],
-        deployments(app, &look),
-    ));
-    ui::page(&look, content)
+    ui::page(&look, container(content).center_x(Length::Fill))
 }

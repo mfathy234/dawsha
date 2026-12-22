@@ -7,7 +7,7 @@ use super::worktree_flow::launch_in_worktree;
 use super::{App, Msg};
 use crate::delivery_load::{devops_remote_name, pull_request_worktree};
 use crate::delivery_start::{item_prompt, item_worktree};
-use crate::delivery_ui::{item_launcher, ItemAgent, ItemAgentChoice, PrAgentChoice};
+use crate::delivery_ui::{item_launcher, DeliveryItem, ItemAgent, ItemAgentChoice, PrAgentChoice};
 use crate::worktree_launch::{short_id, started_text};
 use crate::worktree_setup::{pending_path, store_at};
 use dawsha_devops::model::ProviderKind;
@@ -29,15 +29,20 @@ pub struct ItemStart {
 
 /// Opens the agent choice for a work item in the Delivery list.
 pub(super) fn start_item(app: &mut App, index: usize) -> Task<Msg> {
-    let Some(source) = app.delivery.item_sources.get(index) else {
+    let Some(source) = app.delivery.item_sources.get(index).cloned() else {
         return Task::none();
     };
+    offer(app, source)
+}
+
+/// Opens the agent choice for one work item.
+pub(super) fn offer(app: &mut App, source: DeliveryItem) -> Task<Msg> {
     let item = &source.item;
     app.delivery.item_choice = Some(ItemAgentChoice {
-        item_index: index,
         launcher: app.delivery.last_item_launcher,
         prompt: item_prompt(item.id, &item.title, &item.description, &item.criteria),
         title: format!("Start a session for #{} {}", item.id, item.title),
+        source,
     });
     Task::none()
 }
@@ -49,18 +54,15 @@ pub(super) fn choose_item_agent(app: &mut App, agent: ItemAgent) -> Task<Msg> {
     };
     let launcher = item_launcher(agent);
     app.delivery.last_item_launcher = launcher;
-    start_item_with_launcher(app, choice.item_index, launcher, choice.prompt)
+    start_item_with_launcher(app, choice.source, launcher, choice.prompt)
 }
 
 fn start_item_with_launcher(
     app: &mut App,
-    index: usize,
+    source: DeliveryItem,
     launcher: usize,
     prompt: String,
 ) -> Task<Msg> {
-    let Some(source) = app.delivery.item_sources.get(index).cloned() else {
-        return Task::none();
-    };
     let item = &source.item;
     let github = source.provider == Some(ProviderKind::Github);
     let short = short_id(SystemTime::now());

@@ -53,14 +53,14 @@ fn save_token(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let token = app.connected_accounts.token_draft.clone();
-    if token.trim().is_empty() || token.trim().chars().any(char::is_whitespace) {
+    if token.expose().trim().is_empty() || token.expose().trim().chars().any(char::is_whitespace) {
         app.connected_accounts.error = Some("Enter a personal access token without spaces.".into());
         return Task::none();
     }
     let request = start_request(app);
     let (user_data, folders) = inputs(app);
     Task::perform(
-        async move { devops_save_token(user_data.as_deref(), &folders, &account, &token) },
+        async move { devops_save_token(user_data.as_deref(), &folders, &account, token.expose()) },
         move |result| Msg::ConnectedAccounts(Message::TokenSaved { request, result }),
     )
 }

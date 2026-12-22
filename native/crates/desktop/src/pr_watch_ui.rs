@@ -2,18 +2,21 @@
 //! the Fix CI and merge rules, and the words the pane headers and the merge confirm show. Pure, so the rules are tested
 //! without a window or a worker.
 
+use crate::pr_tidy::TidyPlan;
 use crate::pr_watch::{WatchCommand, WatchWorker};
+use dawsha_core::ids::SessionId;
 use dawsha_devops::watch::{WatchCheck, WatchState};
 use dawsha_devops::watch_text::pr_notice;
 use dawsha_devops::watcher::{WatchTarget, WatchUpdate};
 use dawsha_system::NotificationText;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 /// The merge command a session's merge runs, as Electron's default: squash, with the number and commit filled in.
 pub const MERGE_COMMAND: &str = "gh pr merge <n> --squash";
 /// The title of the merge-when-green confirm, as the Delivery page words it.
 pub const MERGE_TITLE: &str = "Merge when the checks pass?";
-/// The label of the Fix CI button on a pane header.
+/// The label of the Fix CI entry of the pull request menu.
 pub const FIX_CI_LABEL: &str = "Fix CI";
 
 /// A session's merge the user agreed to. It runs once, when the pull request is ready.
@@ -39,7 +42,7 @@ pub struct MergeAsk {
 pub struct TidyAsk {
     /// Watched session receiving the setting.
     pub key: String,
-    /// Project folder used as the setting key.
+    /// Main checkout used as the setting key.
     pub folder: String,
     /// Pull request the setting was requested from.
     pub number: u64,
@@ -55,8 +58,28 @@ pub struct PrWatchState {
     pub states: BTreeMap<String, WatchState>,
     pub armed: BTreeMap<String, Armed>,
     pub fixing: BTreeSet<String>,
-    /// Sessions already scheduled for tidy after their pull request ended.
-    pub tidying: BTreeSet<String>,
+    /// Sessions being tidied after their pull request ended.
+    pub tidying: BTreeMap<String, Tidy>,
+    /// The main checkout of each session folder read so far: the key of the project's pull request settings.
+    pub projects: BTreeMap<String, String>,
+    /// Session folders whose main checkout is being read.
+    pub reading: BTreeSet<String>,
+    /// Pull requests seen open in this run, by session and number.
+    pub seen_open: BTreeSet<(String, u64)>,
+    /// Pull requests a tidy was already tried for, by session and number.
+    pub tidy_tried: BTreeSet<(String, u64)>,
+    /// Sessions whose process has ended since the last look.
+    pub exited: BTreeSet<String>,
+    /// Sessions with typed text that has not been sent.
+    pub typed: BTreeSet<SessionId>,
+    /// The session whose pull request menu is open.
+    pub menu: Option<String>,
+    /// Sessions that fix failed checks by themselves, with the commit each was last sent for.
+    pub fix_auto: BTreeMap<String, String>,
+    /// The merge command being edited, with the project it belongs to.
+    pub command_edit: Option<CommandEdit>,
+    /// When the automatic actions were last looked at.
+    pub looked_at: Option<Instant>,
     pub ask: Option<MergeAsk>,
     /// Project tidy setting awaiting confirmation.
     pub tidy_ask: Option<TidyAsk>,
@@ -65,16 +88,53 @@ pub struct PrWatchState {
     pub tried: BTreeMap<String, String>,
 }
 
-/// A message of the pane headers and the merge confirm.
+/// The merge command being edited in its dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandEdit {
+    /// The session the menu was opened on.
+    pub key: String,
+    /// The project the command is saved for.
+    pub project: String,
+    /// The pull request number used to check the command.
+    pub number: u64,
+    /// The text in the box.
+    pub text: String,
+    /// Why the text cannot be saved.
+    pub error: Option<String>,
+}
+
+/// One session's tidy-up: checked first, then the session is ended, then the worktree is removed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Tidy {
+    /// The pull request that ended.
+    pub number: u64,
+    /// Whether it was merged rather than closed.
+    pub merged: bool,
+    /// Set once the check passed and the session was told to end.
+    pub ending: Option<(Instant, TidyPlan)>,
+}
+
+/// A message of the pane headers, the pull request menu and its dialogs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PrWatchMsg {
-    /// Refresh this session's pull request now.
-    Refresh(String),
+    /// Open or close a session's pull request menu.
+    ToggleMenu(String),
+    /// Close the menu.
+    CloseMenu,
+    /// Open the pull request in the browser.
+    OpenInBrowser(String),
     Fix(String),
+    /// Turn automatic Fix CI on or off for a session.
+    ToggleFixAuto(String),
     AskMerge(String),
     ConfirmMerge,
     CancelAsk,
     DisarmMerge(String),
+    /// Edit the project's merge command.
+    EditCommand(String),
+    CommandText(String),
+    SaveCommand,
+    CancelCommand,
     /// Ask before enabling tidy after merge for a session's project.
     AskTidy(String),
     /// Disable tidy after merge for a project.
@@ -83,52 +143,146 @@ pub enum PrWatchMsg {
     ConfirmTidy,
     /// Close the tidy confirmation without changing settings.
     CancelTidy,
-    /// Result of safely removing a terminal session's worktree.
-    TidyFinished {
-        /// Watched session key.
+    /// The main checkout of a session folder was read.
+    Rooted {
+        folder: String,
+        project: Option<String>,
+    },
+    /// Look at the automatic actions: tidy-up and Fix CI.
+    Due,
+    /// The dry run of a tidy finished.
+    TidyChecked {
         key: String,
-        /// Pull request number that ended.
         number: u64,
-        /// Safe worktree result.
-        result: Result<bool, String>,
+        result: Result<TidyPlan, String>,
+    },
+    /// The worktree removal after the session ended finished.
+    TidyRemoved {
+        name: String,
+        number: u64,
+        merged: bool,
+        result: Result<(), String>,
     },
 }
 
-/// The visible pane header actions for one watched pull request.
-pub fn header_actions(
-    key: &str,
-    folder: &str,
-    state: Option<&WatchState>,
-    tidy_enabled: bool,
-) -> Vec<(String, PrWatchMsg)> {
-    let Some(state) = state else {
-        return Vec::new();
+/// One row of the pull request menu. `press` is None for a row that cannot be used now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuRow {
+    Entry {
+        label: String,
+        detail: Option<String>,
+        checked: bool,
+        press: Option<PrWatchMsg>,
+    },
+    Separator,
+}
+
+/// What the menu needs to know about the session and its project.
+#[derive(Clone, Debug, Default)]
+pub struct MenuState {
+    pub fix_auto: bool,
+    pub fixing: bool,
+    pub armed: bool,
+    pub tidy: bool,
+    pub command: String,
+    pub project: String,
+}
+
+fn entry(label: &str, detail: Option<String>, checked: bool, press: Option<PrWatchMsg>) -> MenuRow {
+    MenuRow::Entry {
+        label: label.to_string(),
+        detail,
+        checked,
+        press,
+    }
+}
+
+/// The menu of a session's pull request button: the entries, order, details and states of the Electron menu.
+pub fn menu_rows(key: &str, state: &WatchState, menu: &MenuState) -> Vec<MenuRow> {
+    let owned = || key.to_string();
+    let open = entry(
+        &format!("Open PR #{}", state.number),
+        None,
+        false,
+        Some(PrWatchMsg::OpenInBrowser(owned())),
+    );
+    if state.phase == "link" {
+        let note = "Status is available for connected GitHub and Azure DevOps projects.";
+        return vec![
+            open,
+            entry("Status is not shown", Some(note.to_string()), false, None),
+        ];
+    }
+    if is_azure(state) {
+        return vec![open];
+    }
+    let failing = state.failed_count > 0;
+    let fix_detail = if failing {
+        "Send the failed checks to the session"
+    } else {
+        "No check is failing"
     };
-    let mut actions = vec![("Refresh".to_string(), PrWatchMsg::Refresh(key.to_string()))];
-    if fix_failed(Some(state)).is_some() {
-        actions.push((FIX_CI_LABEL.to_string(), PrWatchMsg::Fix(key.to_string())));
+    let merge = if menu.armed {
+        PrWatchMsg::DisarmMerge(owned())
+    } else {
+        PrWatchMsg::AskMerge(owned())
+    };
+    let tidy = if menu.tidy {
+        PrWatchMsg::DisableTidy(menu.project.clone())
+    } else {
+        PrWatchMsg::AskTidy(owned())
+    };
+    vec![
+        open,
+        MenuRow::Separator,
+        entry(
+            FIX_CI_LABEL,
+            Some(fix_detail.to_string()),
+            false,
+            (failing && !menu.fixing).then(|| PrWatchMsg::Fix(owned())),
+        ),
+        entry(
+            "Fix CI automatically",
+            Some("Once for each failing commit".to_string()),
+            menu.fix_auto,
+            Some(PrWatchMsg::ToggleFixAuto(owned())),
+        ),
+        MenuRow::Separator,
+        entry(
+            "Merge when green",
+            Some(menu.command.replace("<n>", &state.number.to_string())),
+            menu.armed,
+            Some(merge),
+        ),
+        entry(
+            "Change the merge command",
+            None,
+            false,
+            Some(PrWatchMsg::EditCommand(owned())),
+        ),
+        MenuRow::Separator,
+        entry(
+            "Tidy up after a merge",
+            Some("Close the session and its worktree".to_string()),
+            menu.tidy,
+            Some(tidy),
+        ),
+    ]
+}
+
+/// Whether the set of project keys holds `project`, comparing as Windows paths.
+pub fn has_project(set: &BTreeSet<String>, project: &str) -> bool {
+    set.iter().any(|item| crate::recent::same(item, project))
+}
+
+/// Keeps track of the sessions that hold typed text which has not been sent. Terminal reports (escape sequences other
+/// than a paste) change nothing; Enter, Ctrl+C and Ctrl+U clear the line.
+pub fn note_input(typed: &mut BTreeSet<SessionId>, session: SessionId, bytes: &[u8]) {
+    if bytes.iter().any(|byte| matches!(byte, b'\r' | 0x03 | 0x15)) {
+        typed.remove(&session);
+    } else if !bytes.is_empty() && (bytes[0] != 0x1b || bytes.starts_with(b"\x1b[200~")) {
+        typed.insert(session);
     }
-    if can_merge(Some(state)) {
-        actions.push((
-            "Merge when green".to_string(),
-            PrWatchMsg::AskMerge(key.to_string()),
-        ));
-    }
-    if !is_azure(state) {
-        actions.push((
-            if tidy_enabled {
-                "Tidy up after a merge: On".to_string()
-            } else {
-                "Tidy up after a merge".to_string()
-            },
-            if tidy_enabled {
-                PrWatchMsg::DisableTidy(folder.to_string())
-            } else {
-                PrWatchMsg::AskTidy(key.to_string())
-            },
-        ));
-    }
-    actions
 }
 
 /// Whether a provider is one the session watch leaves alone: Azure DevOps has no gh pull request to read.
@@ -221,7 +375,12 @@ pub fn forget_missing(state: &mut PrWatchState, alive: &BTreeSet<String>) {
     state.states.retain(|key, _| alive.contains(key));
     state.armed.retain(|key, _| alive.contains(key));
     state.fixing.retain(|key| alive.contains(key));
-    state.tidying.retain(|key| alive.contains(key));
+    state
+        .tidying
+        .retain(|key, tidy| tidy.ending.is_some() || alive.contains(key));
+    state.seen_open.retain(|(key, _)| alive.contains(key));
+    state.tidy_tried.retain(|(key, _)| alive.contains(key));
+    state.fix_auto.retain(|key, _| alive.contains(key));
     state.tried.retain(|key, _| alive.contains(key));
 }
 

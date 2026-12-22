@@ -48,7 +48,10 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                     &look,
                     Lead::Element(agent_mark(&look, kind, app.settings.theme)),
                     session.title.clone(),
-                    Some(ago(session.modified)),
+                    Some(match app.settings.tidy_notes.get(&session.id) {
+                        Some(note) => format!("{note} · {}", ago(session.modified)),
+                        None => ago(session.modified),
+                    }),
                     false,
                     Some(Msg::Resume(session.clone())),
                 ));

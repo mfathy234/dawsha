@@ -240,6 +240,27 @@ pub fn mark<'a, M: 'a>(
     .into()
 }
 
+/// A person's round avatar: the first letter of their name.
+pub fn avatar<'a, M: 'a>(look: &Look, name: &str) -> Element<'a, M> {
+    let letter: String = name
+        .chars()
+        .find(|character| character.is_alphanumeric())
+        .map_or_else(|| "?".to_string(), |first| first.to_uppercase().collect());
+    let fill = look.fill_neutral;
+    container(line(look, Role::Label, Ink::Text2, letter))
+        .center_x(Length::Fixed(H_MD))
+        .center_y(Length::Fixed(H_MD))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A soft chip in any state colour, for screens not yet moved to [`Tone`].
 pub fn tinted<'a, M: 'a>(look: &Look, color: Color, label: impl Into<String>) -> Element<'a, M> {
     let fill = super::look::mix(color, look.p.surface, 14.0);

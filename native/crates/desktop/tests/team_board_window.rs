@@ -62,6 +62,7 @@ fn board_messages_update_scope_projects_deployments_and_item_detail() {
             error: None,
         }],
         error: None,
+        note: None,
     };
     drop(app::update(
         &mut app,
@@ -155,6 +156,7 @@ fn board_ignores_late_scope_results_and_hides_saved_projects() {
                     error: None,
                 }],
                 error: None,
+                note: None,
             }),
         }),
     ));
@@ -179,4 +181,93 @@ fn board_ignores_late_scope_results_and_hides_saved_projects() {
             .is_empty()
     );
     fs::remove_dir_all(folder).expect("remove isolated board folder");
+}
+
+#[test]
+fn a_background_refresh_keeps_the_open_item_and_the_rows_when_it_fails() {
+    let folder = temporary_folder();
+    let mut app = App::new(None, String::new(), Settings::default());
+    let data = TeamBoardData {
+        projects: vec![BoardProject {
+            id: "p".into(),
+            name: "Product".into(),
+            folder: folder.to_string_lossy().into_owned(),
+            provider: ProviderKind::Azure,
+            prs: Vec::new(),
+            items: vec![item()],
+            deployments: Vec::new(),
+            error: None,
+        }],
+        error: None,
+        note: None,
+    };
+    app.team_board.data = Some(data.clone());
+    app.team_board.detail = Some(item());
+    app.team_board.expanded = Some(("p".into(), 731));
+    drop(app::update(&mut app, Msg::TeamBoard(TeamBoardMsg::Refresh)));
+    assert_eq!(
+        app.team_board.detail.as_ref().map(|work| work.id),
+        Some(731)
+    );
+    let request = app.team_board.request;
+    drop(app::update(
+        &mut app,
+        Msg::TeamBoard(TeamBoardMsg::Loaded {
+            request,
+            scope: BoardScope::Sprint,
+            result: Err("offline".into()),
+        }),
+    ));
+    assert_eq!(app.team_board.data, Some(data.clone()));
+    assert_eq!(app.team_board.expanded, Some(("p".into(), 731)));
+    assert_eq!(app.team_board.error.as_deref(), Some("offline"));
+
+    let mut broken = data.clone();
+    broken.projects[0].items.clear();
+    broken.projects[0].error = Some("timed out".into());
+    drop(app::update(&mut app, Msg::TeamBoard(TeamBoardMsg::Refresh)));
+    let request = app.team_board.request;
+    drop(app::update(
+        &mut app,
+        Msg::TeamBoard(TeamBoardMsg::Loaded {
+            request,
+            scope: BoardScope::Sprint,
+            result: Ok(broken),
+        }),
+    ));
+    let kept = app.team_board.data.as_ref().expect("data");
+    assert_eq!(kept.projects[0].items.len(), 1);
+    fs::remove_dir_all(folder).expect("remove isolated board folder");
+}
+
+#[test]
+fn starting_an_item_uses_the_project_id_and_leaves_the_delivery_lists_alone() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    let project = |id: &str, folder: &str| BoardProject {
+        id: id.into(),
+        name: "Same name".into(),
+        folder: folder.into(),
+        provider: ProviderKind::Azure,
+        prs: Vec::new(),
+        items: vec![item()],
+        deployments: Vec::new(),
+        error: None,
+    };
+    app.layout = Layout::TeamBoard;
+    app.team_board.data = Some(TeamBoardData {
+        projects: vec![project("one", "C:\\one"), project("two", "C:\\two")],
+        error: None,
+        note: None,
+    });
+    drop(app::update(
+        &mut app,
+        Msg::TeamBoard(TeamBoardMsg::StartItem {
+            project_id: "two".into(),
+            id: 731,
+        }),
+    ));
+    let choice = app.delivery.item_choice.as_ref().expect("agent choice");
+    assert_eq!(choice.source.folder, "C:\\two");
+    assert!(app.delivery.item_sources.is_empty());
+    assert_eq!(app.layout, Layout::TeamBoard);
 }

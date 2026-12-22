@@ -11,9 +11,12 @@ mod branch_picker;
 mod chat;
 mod clips;
 mod companion;
-mod connected_accounts;
+pub mod connected_accounts;
 mod db;
-mod delivery;
+pub mod delivery;
+mod delivery_pr_tool;
+mod delivery_review;
+mod delivery_review_body;
 mod dialogs;
 mod files_debug;
 mod files_explorer;
@@ -55,7 +58,8 @@ mod session;
 pub(crate) mod settings;
 mod sidebar;
 mod skills;
-mod team_board;
+pub mod team_board;
+mod team_board_items;
 mod terminal;
 mod tools;
 mod top_bar;
@@ -147,6 +151,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(tidy) = pr_watch::tidy_confirm(app, p) {
         layers = layers.push(tidy);
+    }
+    if let Some(dialog) = pr_watch::command_dialog(app, p) {
+        layers = layers.push(dialog);
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
@@ -240,13 +247,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return services::services_view(&app.services, p);
     }
     if app.layout == Layout::Delivery {
-        let project = app
-            .settings
-            .folder
-            .as_deref()
-            .map(crate::recent::label)
-            .unwrap_or_default();
-        return delivery::delivery_view(&app.delivery, project, p);
+        let folder = app.settings.folder.as_deref().unwrap_or_default();
+        return delivery::delivery_view(&app.delivery, folder, p);
     }
     if app.layout == Layout::TeamBoard {
         return team_board::view(app, p);
@@ -266,6 +268,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    }
+    if let Some(menu) = pr_watch::menu(app, p) {
+        layer = layer.push(menu);
     }
     container(layer)
         .padding(GAP)

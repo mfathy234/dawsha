@@ -263,6 +263,16 @@ impl FilesState {
         paths
     }
 
+    /// The files with unsaved edits, as full paths.
+    pub fn dirty_files(&self) -> Vec<String> {
+        let mut entries = Vec::new();
+        self.collect_dirty_paths(&mut entries);
+        entries
+            .into_iter()
+            .map(|(folder, path)| format!("{folder}\\{path}"))
+            .collect()
+    }
+
     fn collect_dirty_paths(&self, paths: &mut Vec<(String, String)>) {
         let folder = self.folder.as_deref().unwrap_or_default().to_string();
         paths.extend(

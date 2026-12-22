@@ -1,7 +1,8 @@
 //! Window-state tests for Connected accounts using fake provider snapshots.
 
 use dawsha_desktop::connected_accounts_ui::{
-    account_line, account_name, apply, ConnectedAccountsMsg, ConnectedAccountsState,
+    account_actions, account_line, account_name, apply, AccountAction, ConnectedAccountsMsg,
+    ConnectedAccountsState,
 };
 use dawsha_desktop::delivery_load::DevopsSnapshot;
 use dawsha_desktop::settings;
@@ -53,6 +54,7 @@ fn snapshot_and_account_messages_update_status_token_and_removal_view_state() {
             host: Some("dev.azure.com".into()),
             org: Some("Northwind".into()),
         }],
+        note: None,
     };
     assert!(apply(
         &mut state,
@@ -85,12 +87,13 @@ fn snapshot_and_account_messages_update_status_token_and_removal_view_state() {
     assert!(apply(
         &mut state,
         8,
-        ConnectedAccountsMsg::TokenChanged("secret-value".into())
+        ConnectedAccountsMsg::TokenChanged(String::from("secret-value").into())
     ));
-    assert_eq!(state.token_draft, "secret-value");
+    assert_eq!(state.token_draft.expose(), "secret-value");
+    assert!(!format!("{:?}", state.token_draft).contains("secret-value"));
     assert!(!format!(
         "{:?}",
-        ConnectedAccountsMsg::TokenChanged("secret-value".into())
+        ConnectedAccountsMsg::TokenChanged(String::from("secret-value").into())
     )
     .contains("secret-value"));
     assert!(apply(
@@ -156,21 +159,81 @@ fn project_visibility_message_updates_persisted_window_settings() {
 }
 
 #[test]
-fn saved_project_roots_are_canonicalized_and_missing_paths_are_reported() {
+fn a_missing_saved_folder_is_skipped_and_named() {
     let folder = temporary_folder();
     let nested = folder.join("nested");
     fs::create_dir_all(&nested).expect("create nested temp folder");
     let requested = nested.join("..").to_string_lossy().into_owned();
-    let resolved = dawsha_desktop::delivery_load::canonical_devops_folders(&[requested])
-        .expect("resolve saved folder");
+    let missing = folder.join("missing").to_string_lossy().into_owned();
+    let resolved = dawsha_desktop::delivery_load::canonical_devops_folders(&[missing, requested]);
     let canonical = folder.canonicalize().expect("canonical test folder");
     let canonical = canonical.to_string_lossy().into_owned();
     let plain = canonical.strip_prefix("\\\\?\\").unwrap_or(&canonical);
-    assert_eq!(resolved, vec![plain.to_string()]);
-    assert!(dawsha_desktop::delivery_load::canonical_devops_folders(&[])
-        .expect("empty project list")
-        .is_empty());
-    let missing = folder.join("missing").to_string_lossy().into_owned();
-    assert!(dawsha_desktop::delivery_load::canonical_devops_folders(&[missing]).is_err());
+    assert_eq!(resolved.found, vec![plain.to_string()]);
+    assert_eq!(resolved.skipped, vec!["missing".to_string()]);
+    assert!(resolved.note().is_some_and(|note| note.contains("missing")));
     fs::remove_dir_all(folder).expect("remove isolated accounts folder");
+}
+
+#[test]
+fn a_failed_token_save_keeps_the_form_and_the_text() {
+    let mut state = ConnectedAccountsState {
+        request: 3,
+        ..ConnectedAccountsState::default()
+    };
+    apply(&mut state, 3, ConnectedAccountsMsg::UseToken(account()));
+    apply(
+        &mut state,
+        3,
+        ConnectedAccountsMsg::TokenChanged(String::from("typed-token").into()),
+    );
+    apply(
+        &mut state,
+        3,
+        ConnectedAccountsMsg::TokenSaved {
+            request: 3,
+            result: Err("The provider refused it.".into()),
+        },
+    );
+    assert!(state.token_account.is_some());
+    assert_eq!(state.token_draft.expose(), "typed-token");
+    assert_eq!(state.error.as_deref(), Some("The provider refused it."));
+    state.token_draft.clear();
+    assert!(state.token_draft.is_empty());
+}
+
+#[test]
+fn each_account_has_one_main_action_and_a_working_token_offers_no_other() {
+    let working = AccountStatus {
+        via: Some(Via::Token),
+        ..account()
+    };
+    assert_eq!(
+        account_actions(&working),
+        (None, vec![AccountAction::RemoveToken])
+    );
+    let signed_out = AccountStatus {
+        state: AccountState::SignedOut,
+        command: Some("az login".into()),
+        has_token: false,
+        ..account()
+    };
+    assert_eq!(
+        account_actions(&signed_out),
+        (
+            Some(AccountAction::CopyCommand),
+            vec![AccountAction::UseToken]
+        )
+    );
+    let bad = AccountStatus {
+        invalid_token: true,
+        ..account()
+    };
+    assert_eq!(
+        account_actions(&bad),
+        (
+            Some(AccountAction::UseToken),
+            vec![AccountAction::RemoveToken]
+        )
+    );
 }

@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 
-use super::{delivery, App, Layout, Msg};
+use super::{delivery_review, App, Layout, Msg};
 use crate::delivery_load::{load_team_board, load_work_item};
-use crate::delivery_ui::{DeliveryItem, DeliveryMsg, DeliveryPr};
-use crate::team_board_ui::TeamBoardMsg as Bm;
+use crate::delivery_ui::DeliveryItem;
+use crate::team_board_ui::{BoardTab, PrShow, TeamBoardData, TeamBoardMsg as Bm, TeamBoardState};
 
 /// Opens the Team Board and reads its first provider snapshot.
 pub(super) fn open(app: &mut App) -> Task<Msg> {
@@ -18,13 +18,29 @@ pub(super) fn open(app: &mut App) -> Task<Msg> {
 pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
     match message {
         Bm::Refresh => refresh(app),
+        Bm::ToggleSection(section) => {
+            if !app.team_board.collapsed.remove(section) {
+                app.team_board.collapsed.insert(section);
+            }
+            Task::none()
+        }
+        Bm::ClearFilters => {
+            clear_filters(&mut app.team_board);
+            Task::none()
+        }
+        Bm::OpenUrl(url) => {
+            if let Err(error) = crate::external::open_web_url(&url) {
+                app.status = error;
+            }
+            Task::none()
+        }
         Bm::ScopeChanged(scope) => {
             app.team_board.scope = scope;
             app.team_board.request = app.team_board.request.saturating_add(1);
             app.team_board.loading = false;
-            app.team_board.data = None;
             app.team_board.detail = None;
             app.team_board.detail_request = None;
+            app.team_board.expanded = None;
             refresh(app)
         }
         Bm::QueryChanged(query) => {
@@ -68,12 +84,9 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
             match result {
                 Ok(data) => {
                     app.team_board.error = None;
-                    app.team_board.data = Some(data);
+                    app.team_board.data = Some(keep_read(app.team_board.data.take(), data));
                 }
-                Err(error) => {
-                    app.team_board.error = Some(error);
-                    app.team_board.data = None;
-                }
+                Err(error) => app.team_board.error = Some(error),
             }
             Task::none()
         }
@@ -100,6 +113,18 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
         }
         Bm::OpenPullRequest { project_id, id } => open_pull(app, &project_id, id),
         Bm::StartItem { project_id, id } => start_item(app, &project_id, id),
+    }
+}
+
+fn clear_filters(state: &mut TeamBoardState) {
+    state.query.clear();
+    state.project_filter.clear();
+    if state.tab == BoardTab::Items {
+        state.item_person = "everyone".to_string();
+        state.item_type.clear();
+    } else {
+        state.pr_show = PrShow::Everything;
+        state.pr_author.clear();
     }
 }
 
@@ -134,9 +159,6 @@ fn refresh(app: &mut App) -> Task<Msg> {
     }
     app.team_board.request = app.team_board.request.saturating_add(1);
     app.team_board.loading = true;
-    app.team_board.error = None;
-    app.team_board.detail = None;
-    app.team_board.detail_request = None;
     let request = app.team_board.request;
     let scope = app.team_board.scope;
     let (user_data, folders) = inputs(app);
@@ -162,6 +184,14 @@ fn lookup(app: &mut App, project_id: String, id: u64) -> Task<Msg> {
         app.team_board.error = Some("That work item is no longer on the Board.".to_string());
         return Task::none();
     }
+    let opened = Some((project_id.clone(), id));
+    if app.team_board.expanded == opened {
+        app.team_board.expanded = None;
+        app.team_board.detail = None;
+        app.team_board.detail_request = None;
+        return Task::none();
+    }
+    app.team_board.expanded = opened;
     app.team_board.detail_counter = app.team_board.detail_counter.saturating_add(1);
     let request = app.team_board.detail_counter;
     app.team_board.detail_request = Some((request, project_id.clone(), id));
@@ -181,69 +211,65 @@ fn lookup(app: &mut App, project_id: String, id: u64) -> Task<Msg> {
     )
 }
 
-fn open_pull(app: &mut App, project_id: &str, id: u64) -> Task<Msg> {
-    let Some(data) = app.team_board.data.as_ref() else {
-        return Task::none();
+/// Keeps what is on screen for a project whose new read failed: the error shows next to the old rows.
+fn keep_read(old: Option<TeamBoardData>, mut new: TeamBoardData) -> TeamBoardData {
+    let Some(old) = old else {
+        return new;
     };
-    let pulls: Vec<DeliveryPr> = data
+    for project in new
         .projects
-        .iter()
-        .flat_map(|project| {
-            project.prs.iter().cloned().map(|pr| DeliveryPr {
-                folder: project.folder.clone(),
-                project: project.name.clone(),
-                provider: Some(project.provider),
-                pr,
-            })
-        })
-        .collect();
-    let project_name = data
-        .projects
-        .iter()
-        .find(|project| project.id == project_id)
-        .map(|project| project.name.as_str());
-    let Some(index) = pulls
-        .iter()
-        .position(|entry| Some(entry.project.as_str()) == project_name && entry.pr.id == id)
-    else {
+        .iter_mut()
+        .filter(|project| project.error.is_some())
+    {
+        let Some(before) = old.projects.iter().find(|item| item.id == project.id) else {
+            continue;
+        };
+        if project.prs.is_empty() {
+            project.prs.clone_from(&before.prs);
+        }
+        if project.items.is_empty() {
+            project.items.clone_from(&before.items);
+        }
+        if project.deployments.is_empty() {
+            project.deployments.clone_from(&before.deployments);
+        }
+    }
+    new
+}
+
+/// Opens one pull request's review from the Board, by project id, leaving the Pull requests page's lists alone.
+fn open_pull(app: &mut App, project_id: &str, id: u64) -> Task<Msg> {
+    let found = app.team_board.data.as_ref().and_then(|data| {
+        let project = data.projects.iter().find(|item| item.id == project_id)?;
+        project
+            .prs
+            .iter()
+            .any(|pull| pull.id == id)
+            .then(|| (project.folder.clone(), project.provider))
+    });
+    let Some((folder, provider)) = found else {
         app.team_board.error = Some("That pull request is no longer on the Board.".to_string());
         return Task::none();
     };
-    app.delivery.prs = crate::delivery_ui::pr_rows(&pulls);
     app.layout = Layout::Delivery;
-    delivery::delivery_update(app, DeliveryMsg::OpenDetail(index))
+    delivery_review::open(app, &folder, id, Some(provider), true)
 }
 
+/// Offers the agents for one Board work item, found by project id. The Board stays on screen.
 fn start_item(app: &mut App, project_id: &str, id: u64) -> Task<Msg> {
-    let Some(data) = app.team_board.data.as_ref() else {
-        return Task::none();
-    };
-    let items: Vec<DeliveryItem> = data
-        .projects
-        .iter()
-        .flat_map(|project| {
-            project.items.iter().cloned().map(|item| DeliveryItem {
-                project: project.name.clone(),
-                folder: project.folder.clone(),
-                provider: Some(project.provider),
-                item,
-            })
+    let source = app.team_board.data.as_ref().and_then(|data| {
+        let project = data.projects.iter().find(|item| item.id == project_id)?;
+        let item = project.items.iter().find(|item| item.id == id)?;
+        Some(DeliveryItem {
+            project: project.name.clone(),
+            folder: project.folder.clone(),
+            provider: Some(project.provider),
+            item: item.clone(),
         })
-        .collect();
-    let project_name = data
-        .projects
-        .iter()
-        .find(|project| project.id == project_id)
-        .map(|project| project.name.as_str());
-    let Some(index) = items
-        .iter()
-        .position(|entry| Some(entry.project.as_str()) == project_name && entry.item.id == id)
-    else {
+    });
+    let Some(source) = source else {
         app.team_board.error = Some("That work item is no longer on the Board.".to_string());
         return Task::none();
     };
-    app.delivery.items = crate::delivery_ui::item_rows(&items);
-    app.delivery.item_sources = items;
-    app.layout = Layout::Delivery;
-    delivery::delivery_update(app, DeliveryMsg::StartItem(index))
+    super::item_start::offer(app, source)
 }

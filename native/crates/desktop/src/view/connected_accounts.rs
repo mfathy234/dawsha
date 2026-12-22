@@ -1,138 +1,168 @@
 //! Connected GitHub and Azure DevOps accounts, secret token controls and Board visibility.
 
 use crate::app::{App, Msg};
-use crate::connected_accounts_ui::{account_line, account_name, ConnectedAccountsMsg as CMsg};
+use crate::connected_accounts_ui::{
+    account_actions, account_line, account_name, AccountAction, ConnectedAccountsMsg as CMsg,
+};
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Look, Role};
-use iced::widget::{column, row};
+use dawsha_devops::model::{AccountStatus, ProviderKind};
+use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
 fn message(value: CMsg) -> Msg {
     Msg::ConnectedAccounts(value)
 }
 
-fn account_card(
-    app: &App,
-    look: &Look,
-    account: &dawsha_devops::model::AccountStatus,
-) -> Element<'static, Msg> {
+fn action_message(action: AccountAction, account: &AccountStatus) -> CMsg {
+    match action {
+        AccountAction::CopyCommand => {
+            CMsg::CopyCommand(account.command.clone().unwrap_or_default())
+        }
+        AccountAction::UseToken => CMsg::UseToken(account.clone()),
+        AccountAction::RemoveToken => CMsg::AskRemove(account.clone()),
+    }
+}
+
+fn same_account(left: &AccountStatus, right: &AccountStatus) -> bool {
+    left.provider == right.provider && left.host == right.host && left.org == right.org
+}
+
+fn title_of(account: &AccountStatus) -> String {
     let provider = match account.provider {
-        dawsha_devops::model::ProviderKind::Github => "GitHub",
-        dawsha_devops::model::ProviderKind::Azure => "Azure DevOps",
+        ProviderKind::Github => "GitHub",
+        ProviderKind::Azure => "Azure DevOps",
     };
     let scope = account.org.clone().or_else(|| {
-        (account.provider == dawsha_devops::model::ProviderKind::Github
-            && account.host != "github.com")
+        (account.provider == ProviderKind::Github && account.host != "github.com")
             .then(|| account.host.clone())
     });
-    let title = scope.map_or_else(
+    scope.map_or_else(
         || provider.to_string(),
         |scope| format!("{provider} / {scope}"),
-    );
-    let mut actions = row![ui::btn(look, Kind::Default, "Check again")
-        .on_press_maybe((!app.connected_accounts.busy).then(|| message(CMsg::Refresh)))]
-    .spacing(ui::tokens::SP1);
-    if account.has_token {
-        actions = actions.push(
-            ui::btn(look, Kind::Danger, "Remove saved token").on_press_maybe(
-                (!app.connected_accounts.busy).then(|| message(CMsg::AskRemove(account.clone()))),
-            ),
-        );
+    )
+}
+
+/// One account: who it is and how it stands, its one action, and the rest behind a menu.
+fn account_row(app: &App, look: &Look, account: &AccountStatus) -> Element<'static, Msg> {
+    let state = &app.connected_accounts;
+    let idle = !state.busy;
+    let (main, more) = account_actions(account);
+    let mut status = account_line(account);
+    if let Some(at) = &state.checked_at {
+        status = format!("{status} · Last checked at {at}");
     }
-    if let Some(command) = account.command.as_ref() {
-        actions = actions.push(
-            ui::btn(look, Kind::Default, "Copy command")
-                .on_press(message(CMsg::CopyCommand(command.clone()))),
-        );
-    }
-    if account.provider == dawsha_devops::model::ProviderKind::Github || account.org.is_some() {
-        actions = actions.push(
-            ui::btn(look, Kind::Default, "Use a token instead").on_press_maybe(
-                (!app.connected_accounts.busy).then(|| message(CMsg::UseToken(account.clone()))),
-            ),
-        );
-    }
-    let mut content = column![
-        row![
-            ui::t(look, Role::CardTitle, title).width(Length::Fill),
-            actions.wrap()
-        ]
-        .spacing(ui::tokens::SP2),
-        ui::t(look, Role::Body, account_line(account)),
+    let mut words = column![
+        ui::t(look, Role::Label, title_of(account)),
+        ui::t(look, Role::Secondary, status),
     ]
     .spacing(ui::tokens::SP1);
     if let Some(command) = account.command.as_ref() {
-        content = content.push(ui::t(look, Role::MonoSm, command.clone()));
+        words = words.push(ui::t(look, Role::MonoSm, command.clone()));
     }
-    if app
-        .connected_accounts
+    let mut head = row![words.width(Length::Fill)]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
+    if let Some(action) = main {
+        head = head.push(
+            ui::btn(look, Kind::Default, action.label()).on_press_maybe(
+                (idle || action == AccountAction::CopyCommand)
+                    .then(|| message(action_message(action, account))),
+            ),
+        );
+    }
+    let listed = state
+        .menu_for
+        .as_ref()
+        .is_some_and(|open| same_account(open, account));
+    if !more.is_empty() {
+        head = head.push(ui::icon_btn(
+            look,
+            ui::icons::MORE,
+            "More actions",
+            ui::IconSize::Md,
+            listed,
+            Some(message(CMsg::ToggleMenu(account.clone()))),
+        ));
+    }
+    let mut content = column![head].spacing(ui::tokens::SP2);
+    if listed {
+        let mut rest = row![Space::new().width(Length::Fill)].spacing(ui::tokens::SP2);
+        for action in more {
+            rest = rest.push(
+                ui::btn(look, Kind::Ghost, action.label())
+                    .on_press_maybe(idle.then(|| message(action_message(action, account)))),
+            );
+        }
+        content = content.push(rest);
+    }
+    if state
         .token_account
         .as_ref()
-        .is_some_and(|target| {
-            target.provider == account.provider
-                && target.host == account.host
-                && target.org == account.org
-        })
+        .is_some_and(|target| same_account(target, account))
     {
         content = content
             .push(
                 ui::field(
                     look,
                     "Personal access token",
-                    app.connected_accounts.token_draft.clone(),
+                    state.token_draft.expose().to_string(),
                 )
                 .secure()
-                .on_input(|text| message(CMsg::TokenChanged(text))),
+                .on_input(|text| message(CMsg::TokenChanged(text.into()))),
             )
             .push(
                 row![
-                    ui::btn(look, Kind::Primary, "Check and save token").on_press_maybe(
-                        (!app.connected_accounts.busy).then(|| message(CMsg::SaveToken))
-                    ),
-                    ui::btn(look, Kind::Default, "Cancel").on_press_maybe(
-                        (!app.connected_accounts.busy).then(|| message(CMsg::CancelToken))
-                    ),
+                    ui::btn(look, Kind::Primary, "Check and save token")
+                        .on_press_maybe(idle.then(|| message(CMsg::SaveToken))),
+                    ui::btn(look, Kind::Default, "Cancel")
+                        .on_press_maybe(idle.then(|| message(CMsg::CancelToken))),
                 ]
-                .spacing(ui::tokens::SP1)
-                .wrap(),
+                .spacing(ui::tokens::SP2),
             );
+        if let Some(error) = state.error.as_ref() {
+            content = content.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
+        }
     }
-    ui::card(look, content).into()
+    column![content, ui::seam(look)]
+        .spacing(ui::tokens::SP2)
+        .into()
 }
 
 /// The Connected accounts section rendered inside the Settings page.
-pub(super) fn section(app: &App, p: Palette) -> Element<'static, Msg> {
+pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let state = &app.connected_accounts;
-    let mut body = column![
-        row![
-            ui::t(&look, Role::SectionTitle, "Connected accounts").width(Length::Fill),
-            ui::btn(
-                &look,
-                Kind::Default,
-                if state.busy {
-                    "Checking…"
-                } else {
-                    "Check again"
-                }
-            )
-            .on_press_maybe((!state.busy).then(|| message(CMsg::Refresh)))
-        ]
-        .spacing(ui::tokens::SP2)
-        .wrap(),
-        ui::t(
-            &look,
-            Role::Secondary,
-            "Connect GitHub and Azure DevOps. Saved tokens go only to the system credential store."
-        ),
-    ]
+    let check = ui::btn(
+        &look,
+        Kind::Ghost,
+        if state.busy {
+            "Checking…"
+        } else {
+            "Check again"
+        },
+    )
+    .size(ui::Size::Sm)
+    .on_press_maybe((!state.busy).then(|| message(CMsg::Refresh)));
+    let mut body = column![ui::t(
+        &look,
+        Role::Secondary,
+        "Connect GitHub and Azure DevOps. Saved tokens go only to the system credential store."
+    ),]
     .spacing(ui::tokens::SP2);
-    if let Some(error) = state.error.as_ref() {
+    if let Some(error) = state
+        .error
+        .as_ref()
+        .filter(|_| state.token_account.is_none())
+    {
         body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+    }
+    if let Some(note) = state.snapshot.as_ref().and_then(|data| data.note.clone()) {
+        body = body.push(ui::callout(&look, ui::Severity::Info, note, None));
     }
     if let Some(snapshot) = state.snapshot.as_ref() {
         for account in &snapshot.accounts {
-            body = body.push(account_card(app, &look, account));
+            body = body.push(account_row(app, &look, account));
         }
         body = body.push(ui::group_header(&look, "Projects", vec![]));
         if snapshot.projects.is_empty() {
@@ -182,7 +212,7 @@ pub(super) fn section(app: &App, p: Palette) -> Element<'static, Msg> {
         Some("Background refresh is read-only.".into()),
         ui::segmented(&look, ui::SegStyle::Accent, true, refresh_segments),
     ));
-    let panel = ui::card_headed(&look, "Connected accounts", vec![], body);
+    let panel = ui::card_headed(&look, "Connected accounts", vec![check.into()], body);
     if let Some(account) = state.remove_account.as_ref() {
         let confirm = ui::confirm(
             &look,

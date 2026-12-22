@@ -1,23 +1,29 @@
 //! The pull request watch of the agent sessions in the window: the worker's events, the Fix CI prompt typed into a session on
 //! click, and the merge-when-green confirm. Reads and writes run on the worker; this module only sends and applies results.
 
+use std::time::{Duration, Instant};
+
 use iced::Task;
 
-use super::{chat, prefs::change_settings, App, Msg};
+use super::{chat, pr_actions, pr_tidy, prefs::change_settings, App, Msg};
 use crate::notify_toast;
 use crate::pane::{Kind, Pane, STATUS_TAIL_ROWS};
 use crate::pr_watch::{spawn, WatchCommand, WatchEvent, WatchWorker};
-use crate::pr_watch_ui::{self as pw, Armed, PrWatchMsg, TidyAsk};
+use crate::pr_watch_ui::{self as pw, Armed, PrWatchMsg};
 use crate::prompt_guard;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_devops::pr::parse_merge_command;
 use dawsha_devops::watch::WatchState;
+use dawsha_devops::watcher::WatchUpdate;
 use dawsha_status::rules::RuleState;
 
 const GH_OVERRIDE: &str = "DAWSHA_GH_COMMAND";
 const WORKER_STOPPED: &str = "The pull request watcher has stopped.";
+pub(super) const STILL_READING: &str = "Still reading that project. Try again in a moment.";
+const LOOK_EVERY: Duration = Duration::from_secs(2);
 
-fn key_of(session: SessionId) -> String {
+pub(super) fn key_of(session: SessionId) -> String {
     session.0.to_string()
 }
 
@@ -31,7 +37,7 @@ fn watched_panes(app: &App) -> impl Iterator<Item = (&Pane, String)> {
         })
 }
 
-fn folder_of(app: &App, key: &str) -> Option<String> {
+pub(super) fn folder_of(app: &App, key: &str) -> Option<String> {
     watched_panes(app)
         .find(|(pane, _)| key_of(pane.snapshot.session) == key)
         .map(|(_, folder)| folder)
@@ -84,7 +90,7 @@ fn ensure_worker(app: &mut App) {
     }
 }
 
-fn send(app: &mut App, command: WatchCommand) {
+pub(super) fn send(app: &mut App, command: WatchCommand) {
     let sent = app
         .pr_watch
         .worker
@@ -117,11 +123,25 @@ pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
         .as_ref()
         .map(WatchWorker::drain)
         .unwrap_or_default();
-    let tasks: Vec<Task<Msg>> = events
+    let mut tasks: Vec<Task<Msg>> = events
         .into_iter()
         .map(|event| apply_event(app, event))
         .collect();
     run_due_merges(app);
+    let now = Instant::now();
+    let due = !app.pr_watch.exited.is_empty()
+        || app
+            .pr_watch
+            .looked_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= LOOK_EVERY);
+    if due {
+        app.pr_watch.looked_at = Some(now);
+        tasks.push(read_projects(
+            app,
+            sessions.into_iter().map(|(_, folder)| folder),
+        ));
+        tasks.push(Task::done(Msg::PrWatch(PrWatchMsg::Due)));
+    }
     Task::batch(tasks)
 }
 
@@ -129,15 +149,8 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
     match event {
         WatchEvent::Update(update) => {
             let toast = notice_task(app, &update.key, update.state.as_ref());
-            let tidy = update
-                .state
-                .as_ref()
-                .map(|state| tidy_after_update(app, &update.key, state))
-                .unwrap_or_else(Task::none);
-            if let Some(armed) = pw::apply_update(&mut app.pr_watch, *update) {
-                app.status = pw::disarmed_text(armed.number);
-            }
-            Task::batch([toast, tidy])
+            apply_state(app, *update);
+            toast
         }
         WatchEvent::Fixed { key, result } => {
             app.pr_watch.fixing.remove(&key);
@@ -155,6 +168,18 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
             };
             Task::none()
         }
+    }
+}
+
+/// Keeps a reported state, remembering a pull request that was seen open.
+pub(super) fn apply_state(app: &mut App, update: WatchUpdate) {
+    if let Some(state) = update.state.as_ref().filter(|state| state.state == "OPEN") {
+        app.pr_watch
+            .seen_open
+            .insert((update.key.clone(), state.number));
+    }
+    if let Some(armed) = pw::apply_update(&mut app.pr_watch, update) {
+        app.status = pw::disarmed_text(armed.number);
     }
 }
 
@@ -202,6 +227,40 @@ fn send_to_session(app: &mut App, key: &str, message: &str) -> Task<Msg> {
     task
 }
 
+/// The project a session folder belongs to, as the settings key it. None while it is still being read.
+pub(super) fn project_key(app: &App, folder: &str) -> Option<String> {
+    app.pr_watch.projects.get(folder).cloned()
+}
+
+pub(super) fn merge_command_of(app: &App, folder: &str) -> String {
+    project_key(app, folder)
+        .and_then(|project| app.settings.merge_commands.get(&project).cloned())
+        .unwrap_or_else(|| pw::MERGE_COMMAND.to_string())
+}
+
+/// Reads the main checkout of each watched folder that is not known yet.
+fn read_projects(app: &mut App, folders: impl Iterator<Item = String>) -> Task<Msg> {
+    let new: Vec<String> = folders
+        .filter(|folder| {
+            !app.pr_watch.projects.contains_key(folder) && !app.pr_watch.reading.contains(folder)
+        })
+        .collect();
+    let tasks = new.into_iter().map(|folder| {
+        app.pr_watch.reading.insert(folder.clone());
+        let asked = folder.clone();
+        Task::perform(
+            async move { crate::pr_tidy::project_of(&asked) },
+            move |project| {
+                Msg::PrWatch(PrWatchMsg::Rooted {
+                    folder: folder.clone(),
+                    project,
+                })
+            },
+        )
+    });
+    Task::batch(tasks.collect::<Vec<_>>())
+}
+
 fn run_due_merges(app: &mut App) {
     let due: Vec<(Armed, WatchCommand)> = app
         .pr_watch
@@ -209,8 +268,33 @@ fn run_due_merges(app: &mut App) {
         .values()
         .filter_map(|armed| {
             let tried = app.pr_watch.tried.get(&armed.key).map(String::as_str);
-            pw::merge_command(armed, app.pr_watch.states.get(&armed.key), tried)
-                .map(|command| (armed.clone(), command))
+            let state = app.pr_watch.states.get(&armed.key)?;
+            let template = merge_command_of(app, &armed.folder);
+            let admin = parse_merge_command(&template, state.number, &state.head_sha)
+                .is_ok_and(|(_, admin)| admin);
+            let mut ready = state.clone();
+            if admin && ready.phase == "waiting" {
+                ready.phase = "ready".into();
+            }
+            match pw::merge_command(armed, Some(&ready), tried)? {
+                WatchCommand::Merge {
+                    key,
+                    folder,
+                    number,
+                    head_sha,
+                    ..
+                } => Some((
+                    armed.clone(),
+                    WatchCommand::Merge {
+                        key,
+                        folder,
+                        number,
+                        head_sha,
+                        command: template,
+                    },
+                )),
+                _ => None,
+            }
         })
         .collect();
     for (armed, command) in due {
@@ -227,216 +311,100 @@ fn run_due_merges(app: &mut App) {
     }
 }
 
-/// Handles one message from a pane header or the merge confirm.
+/// Sends the failed checks of each session that asked for it, once per failing commit, while its agent is idle.
+fn auto_fix(app: &mut App) {
+    let due: Vec<(String, String)> = app
+        .pr_watch
+        .fix_auto
+        .iter()
+        .filter_map(|(key, last)| {
+            let state = app.pr_watch.states.get(key)?;
+            let idle = app.panes.iter().any(|pane| {
+                key_of(pane.snapshot.session) == *key
+                    && !pane.ended()
+                    && !matches!(pane.activity, Some(RuleState::Working | RuleState::Blocked))
+            });
+            let failing = state.phase == "failed"
+                && state.pending == 0
+                && state.failed_count > 0
+                && !state.head_sha.is_empty()
+                && state.head_sha != *last;
+            (idle && failing).then(|| (key.clone(), state.head_sha.clone()))
+        })
+        .collect();
+    for (key, head) in due {
+        app.pr_watch.fix_auto.insert(key.clone(), head);
+        pr_actions::fix(app, &key);
+    }
+}
+
+/// Handles one message from the pull request menu or its dialogs.
 pub(super) fn pr_watch_update(app: &mut App, message: PrWatchMsg) -> Task<Msg> {
+    if !matches!(
+        message,
+        PrWatchMsg::ToggleMenu(_)
+            | PrWatchMsg::Rooted { .. }
+            | PrWatchMsg::Due
+            | PrWatchMsg::TidyChecked { .. }
+            | PrWatchMsg::TidyRemoved { .. }
+    ) {
+        app.pr_watch.menu = None;
+    }
     match message {
-        PrWatchMsg::Refresh(key) => refresh_one(app, &key),
-        PrWatchMsg::Fix(key) => fix(app, &key),
-        PrWatchMsg::AskMerge(key) => ask_merge(app, &key),
-        PrWatchMsg::ConfirmMerge => confirm_merge(app),
+        PrWatchMsg::ToggleMenu(key) => {
+            app.pr_watch.menu = (app.pr_watch.menu.as_deref() != Some(key.as_str())).then_some(key);
+        }
+        PrWatchMsg::CloseMenu => {}
+        PrWatchMsg::OpenInBrowser(key) => pr_actions::open_in_browser(app, &key),
+        PrWatchMsg::Fix(key) => pr_actions::fix(app, &key),
+        PrWatchMsg::ToggleFixAuto(key) => pr_actions::toggle_fix_auto(app, &key),
+        PrWatchMsg::AskMerge(key) => pr_actions::ask_merge(app, &key),
+        PrWatchMsg::ConfirmMerge => pr_actions::confirm_merge(app),
         PrWatchMsg::CancelAsk => app.pr_watch.ask = None,
         PrWatchMsg::DisarmMerge(key) => {
             app.pr_watch.armed.remove(&key);
         }
-        PrWatchMsg::AskTidy(key) => ask_tidy(app, &key),
-        PrWatchMsg::DisableTidy(folder) => {
+        PrWatchMsg::EditCommand(key) => pr_actions::edit_command(app, &key),
+        PrWatchMsg::CommandText(text) => {
+            if let Some(edit) = app.pr_watch.command_edit.as_mut() {
+                edit.text = text;
+                edit.error = None;
+            }
+        }
+        PrWatchMsg::SaveCommand => pr_actions::save_command(app),
+        PrWatchMsg::CancelCommand => app.pr_watch.command_edit = None,
+        PrWatchMsg::AskTidy(key) => pr_actions::ask_tidy(app, &key),
+        PrWatchMsg::DisableTidy(project) => {
             change_settings(app, |settings| {
-                settings.tidy_up.remove(&folder);
+                settings
+                    .tidy_up
+                    .retain(|item| !crate::recent::same(item, &project));
             });
         }
-        PrWatchMsg::ConfirmTidy => confirm_tidy(app),
+        PrWatchMsg::ConfirmTidy => pr_actions::confirm_tidy(app),
         PrWatchMsg::CancelTidy => app.pr_watch.tidy_ask = None,
-        PrWatchMsg::TidyFinished {
+        PrWatchMsg::Rooted { folder, project } => {
+            app.pr_watch.reading.remove(&folder);
+            let key = project.or_else(|| crate::recent::clean(&folder));
+            if let Some(key) = key {
+                app.pr_watch.projects.insert(folder, key);
+            }
+        }
+        PrWatchMsg::Due => {
+            auto_fix(app);
+            return pr_tidy::due(app);
+        }
+        PrWatchMsg::TidyChecked {
             key,
             number,
             result,
-        } => tidy_finished(app, &key, number, result),
+        } => pr_tidy::checked(app, &key, number, result),
+        PrWatchMsg::TidyRemoved {
+            name,
+            number,
+            merged,
+            result,
+        } => pr_tidy::removed(app, &name, number, merged, result),
     }
     Task::none()
-}
-
-fn tidy_after_update(app: &mut App, key: &str, state: &WatchState) -> Task<Msg> {
-    let terminal = state.state != "OPEN" || matches!(state.phase.as_str(), "merged" | "closed");
-    if !terminal
-        || !app
-            .settings
-            .tidy_up
-            .iter()
-            .any(|folder| folder_of(app, key).as_ref() == Some(folder))
-    {
-        return Task::none();
-    }
-    let Some(index) = app
-        .panes
-        .iter()
-        .position(|pane| key_of(pane.snapshot.session) == key)
-    else {
-        return Task::none();
-    };
-    let Some(pane) = app.panes.get(index) else {
-        return Task::none();
-    };
-    if pane.activity == Some(RuleState::Working)
-        || pane.ended()
-        || app.pr_watch.tidying.contains(key)
-    {
-        return Task::none();
-    }
-    let Some(folder) = pane.launch.as_ref().map(|launch| launch.cwd.clone()) else {
-        return Task::none();
-    };
-    let open_paths = app
-        .panes
-        .iter()
-        .filter(|other| key_of(other.snapshot.session) != key && !other.ended())
-        .filter_map(|other| other.launch.as_ref().map(|launch| launch.cwd.clone()))
-        .collect::<Vec<_>>();
-    let branch = state.head_ref.clone();
-    let head_sha = state.head_sha.clone();
-    let merged = state.phase == "merged";
-    let number = state.number;
-    let message_key = key.to_string();
-    app.pr_watch.tidying.insert(key.to_string());
-    Task::perform(
-        async move {
-            crate::delivery_load::tidy_pr_worktree(&folder, &open_paths, &branch, &head_sha, merged)
-        },
-        move |result| {
-            Msg::PrWatch(PrWatchMsg::TidyFinished {
-                key: message_key,
-                number,
-                result,
-            })
-        },
-    )
-}
-
-fn tidy_finished(app: &mut App, key: &str, number: u64, result: Result<bool, String>) {
-    app.pr_watch.tidying.remove(key);
-    match result {
-        Err(error) => {
-            app.status = format!("PR #{number} ended. Session and worktree were kept: {error}")
-        }
-        Ok(removed_worktree) => {
-            let Some(index) = app
-                .panes
-                .iter()
-                .position(|pane| key_of(pane.snapshot.session) == key)
-            else {
-                return;
-            };
-            let name = app.panes[index].name.clone();
-            let session = app.panes[index].snapshot.session;
-            app.send(Message::Kill { session });
-            super::panes::remove_pane(app, index);
-            app.status = if removed_worktree {
-                format!("Closed {name} and removed its worktree after PR #{number} ended.")
-            } else {
-                format!("Closed {name} after PR #{number} ended.")
-            };
-        }
-    }
-}
-
-fn refresh_one(app: &mut App, key: &str) {
-    if folder_of(app, key).is_none() {
-        app.status = "That session is gone.".to_string();
-        return;
-    }
-    send(app, WatchCommand::Refresh(key.to_string()));
-}
-
-fn ask_tidy(app: &mut App, key: &str) {
-    let Some(folder) = folder_of(app, key) else {
-        app.status = "That session is gone.".to_string();
-        return;
-    };
-    let Some(state) = app.pr_watch.states.get(key) else {
-        return;
-    };
-    if state.provider.as_deref() == Some("azure") {
-        return;
-    }
-    app.pr_watch.tidy_ask = Some(TidyAsk {
-        key: key.to_string(),
-        folder,
-        number: state.number,
-        title: state.title.clone(),
-    });
-}
-
-fn confirm_tidy(app: &mut App) {
-    let Some(ask) = app.pr_watch.tidy_ask.take() else {
-        return;
-    };
-    let still_current = folder_of(app, &ask.key).as_deref() == Some(ask.folder.as_str())
-        && app.pr_watch.states.get(&ask.key).is_some_and(|state| {
-            state.number == ask.number && state.provider.as_deref() != Some("azure")
-        });
-    if !still_current {
-        app.status = "That pull request changed before tidy was enabled.".to_string();
-        return;
-    }
-    change_settings(app, |settings| {
-        settings.tidy_up.insert(ask.folder);
-    });
-}
-
-fn fix(app: &mut App, key: &str) {
-    let Some(folder) = folder_of(app, key) else {
-        app.status = "That session is gone.".to_string();
-        return;
-    };
-    if pw::fix_failed(app.pr_watch.states.get(key)).is_none() {
-        app.status = "No check is failing on this pull request.".to_string();
-        return;
-    }
-    if let Some(command) = pw::fix_command(&mut app.pr_watch, key, &folder) {
-        send(app, command);
-    }
-}
-
-fn ask_merge(app: &mut App, key: &str) {
-    let Some(folder) = folder_of(app, key) else {
-        app.status = "That session is gone.".to_string();
-        return;
-    };
-    let Some(state) = app
-        .pr_watch
-        .states
-        .get(key)
-        .filter(|state| pw::can_merge(Some(state)))
-    else {
-        return;
-    };
-    let number = state.number;
-    if app.settings.merge_confirmed.contains(&folder) {
-        arm(app, key, &folder, number);
-        return;
-    }
-    app.pr_watch.ask = Some(pw::merge_ask(key, &folder, state));
-}
-
-/// Remembers that the person agreed to merge-when-green for this folder, so it is not asked again, then arms the merge.
-fn confirm_merge(app: &mut App) {
-    let Some(ask) = app.pr_watch.ask.take() else {
-        return;
-    };
-    let folder = ask.folder.clone();
-    change_settings(app, |settings| {
-        settings.merge_confirmed.insert(folder);
-    });
-    arm(app, &ask.key, &ask.folder, ask.number);
-}
-
-fn arm(app: &mut App, key: &str, folder: &str, number: u64) {
-    app.status = format!("Dawsha will merge PR #{number} once its checks pass.");
-    app.pr_watch.armed.insert(
-        key.to_string(),
-        Armed {
-            key: key.to_string(),
-            folder: folder.to_string(),
-            number,
-        },
-    );
 }

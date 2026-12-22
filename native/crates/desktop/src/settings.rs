@@ -182,6 +182,10 @@ pub struct Settings {
     pub merge_confirmed: BTreeSet<String>,
     /// Folders whose GitHub pull requests should tidy their session/worktree after merge or close.
     pub tidy_up: BTreeSet<String>,
+    /// The merge command of a project, when it is not the default.
+    pub merge_commands: BTreeMap<String, String>,
+    /// Why a saved session was closed by a tidy-up, by agent session id.
+    pub tidy_notes: BTreeMap<String, String>,
     /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
     pub run_commands: Vec<RunOverride>,
     /// Provider projects hidden on the Team Board.
@@ -232,6 +236,8 @@ impl Default for Settings {
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
             tidy_up: BTreeSet::new(),
+            merge_commands: BTreeMap::new(),
+            tidy_notes: BTreeMap::new(),
             run_commands: Vec::new(),
             devops_hidden_project_ids: Vec::new(),
             devops_refresh_minutes: 5,
@@ -487,11 +493,20 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(notes) = obj.get("tidyNotes").and_then(Value::as_object) {
+        settings.tidy_notes = notes
+            .iter()
+            .filter_map(|(id, note)| Some((id.clone(), note.as_str()?.to_string())))
+            .take(TIDY_NOTES_MAX)
+            .collect();
+    }
+
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
             Some(entries) => {
                 settings.merge_confirmed = parse_confirmed(entries);
                 settings.tidy_up = parse_tidy_up(entries);
+                settings.merge_commands = parse_merge_commands(entries);
             }
             None => warnings.push("pullRequests must be an object".into()),
         }
@@ -573,6 +588,24 @@ fn parse_tidy_up(entries: &Map<String, Value>) -> BTreeSet<String> {
         .collect()
 }
 
+/// The merge commands saved per project; a command that is too long or empty is left out.
+fn parse_merge_commands(entries: &Map<String, Value>) -> BTreeMap<String, String> {
+    entries
+        .iter()
+        .filter_map(|(folder, raw)| {
+            let command = raw.get("mergeCommand").and_then(Value::as_str)?.trim();
+            let usable = !command.is_empty() && command.len() <= MERGE_COMMAND_MAX;
+            usable.then(|| Some((crate::recent::clean(folder)?, command.to_string())))?
+        })
+        .collect()
+}
+
+/// How many closed sessions keep their tidy note.
+pub const TIDY_NOTES_MAX: usize = 100;
+
+/// The longest merge command kept.
+pub const MERGE_COMMAND_MAX: usize = 200;
+
 /// Reads a saved window place; the size must be positive and every number finite.
 fn parse_bounds(value: &Value) -> Option<MiniBounds> {
     let read = |key: &str| value.get(key).and_then(Value::as_f64).map(|n| n as f32);
@@ -591,18 +624,21 @@ pub fn to_json(settings: &Settings) -> String {
     let pull_requests: Map<String, Value> = settings
         .merge_confirmed
         .union(&settings.tidy_up)
+        .chain(settings.merge_commands.keys())
         .map(|folder| {
             (
                 folder.clone(),
                 json!({
                     "mergeConfirmed": settings.merge_confirmed.contains(folder),
                     "tidyUp": settings.tidy_up.contains(folder),
+                    "mergeCommand": settings.merge_commands.get(folder).cloned().unwrap_or_default(),
                 }),
             )
         })
         .collect();
     let val = json!({
         "shell": settings.shell,
+        "tidyNotes": settings.tidy_notes,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
         "codeFont": settings.code_font,

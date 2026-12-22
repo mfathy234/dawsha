@@ -10,6 +10,7 @@ pub mod card;
 pub mod chip;
 pub mod code_view;
 pub mod dialog;
+pub mod diff;
 pub mod enter;
 pub mod field;
 pub mod fonts;
@@ -21,6 +22,7 @@ pub mod markdown;
 pub mod menu;
 pub mod motion;
 pub mod pane;
+pub mod picker;
 pub mod pip;
 pub mod press;
 pub mod segmented;
@@ -39,9 +41,10 @@ pub use bar::{bar, BarSize, Level};
 pub use blocks::{span, swatch};
 pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
-pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
+pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
+pub use diff::{diff_line, DiffMark};
 pub use field::{check, check_maybe, code_editor, field, toggle};
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
@@ -54,6 +57,7 @@ pub use look::{Ink, Look};
 pub use markdown::{image_preview, markdown_table, markdown_text, svg_preview};
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
 pub use pane::{pane_frame, pane_header, pane_title};
+pub use picker::{picker, Choice};
 pub use segmented::{segment, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
 pub use states::{

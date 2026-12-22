@@ -2,10 +2,13 @@
 //! description, the checks and the review conversation. The words follow Electron's review view. Pure, so it is tested
 //! without a window or a provider.
 
+use crate::delivery_review::{parse_patch, Confirm, Draft, Hunk, LineKind, Target};
 use crate::delivery_ui::provider_text;
 use dawsha_devops::model::{
-    PipelineStatus, ProviderKind, PullRequestDetail, ReviewThread, Reviewer, ReviewerVote,
+    LineAnchor, PipelineStatus, ProviderKind, PullRequestDetail, ReviewFile, ReviewThread,
+    Reviewer, ReviewerVote,
 };
+use std::collections::BTreeSet;
 
 /// The sentence shown while the pull request is read.
 pub const LOADING_DETAIL: &str = "Loading pull request…";
@@ -28,9 +31,23 @@ pub struct CommentLine {
 /// One review thread: where it sits, whether it is resolved, and its comments.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThreadBlock {
+    /// The provider's id, used for actions and never shown.
+    pub id: String,
+    pub anchor: Option<LineAnchor>,
+    pub outdated: bool,
     pub heading: String,
     pub resolved: bool,
     pub comments: Vec<CommentLine>,
+}
+
+/// One changed file with its diff.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileView {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+    pub too_large: bool,
+    pub hunks: Vec<Hunk>,
 }
 
 /// What the detail page shows for one pull request.
@@ -53,10 +70,8 @@ pub struct DetailView {
     pub notices: Vec<String>,
     pub checks: Vec<CheckLine>,
     pub threads: Vec<ThreadBlock>,
-    /// Changed paths that may be used as line-comment anchors.
-    pub changed_files: Vec<String>,
-    /// Thread identifiers are retained for actions, even when their display data is simplified.
-    pub thread_ids: Vec<(String, bool)>,
+    /// The changed files and their diffs.
+    pub files: Vec<FileView>,
     /// Rerunnable pipelines and their provider identifiers.
     pub pipelines: Vec<(String, String, bool)>,
     pub new_comments: u64,
@@ -70,18 +85,18 @@ pub struct DetailPane {
     pub provider: Option<ProviderKind>,
     pub view: Option<DetailView>,
     pub error: Option<String>,
-    /// Reply target selected in the conversation.
-    pub reply_thread: String,
-    /// Text for the current reply or overall review.
-    pub reply_text: String,
-    /// File path for a line comment draft.
-    pub line_path: String,
-    /// One based line number for a line comment draft.
-    pub line_number: String,
-    /// Side of the diff for the line comment.
-    pub line_side: dawsha_devops::model::Side,
-    /// Text for a line comment draft.
-    pub line_text: String,
+    /// The file whose diff is shown.
+    pub selected: String,
+    /// Comments written and not yet sent.
+    pub drafts: Vec<Draft>,
+    /// The open comment box.
+    pub composer: Option<Draft>,
+    /// Threads folded to one line.
+    pub collapsed: BTreeSet<String>,
+    /// What waits for the person's yes.
+    pub confirm: Option<Confirm>,
+    /// Back returns to the Board.
+    pub from_board: bool,
     /// The PR action currently running.
     pub action_busy: bool,
     /// Most recent action failure or success message.
@@ -90,62 +105,44 @@ pub struct DetailPane {
     pub action_request: u64,
 }
 
-/// Labels and enabled actions the detail screen can render for the current PR and composer state.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReviewViewModel {
-    /// Label above the comment field.
-    pub reply_target: String,
-    /// Thread ids and whether each thread is already resolved.
-    pub threads: Vec<(String, bool)>,
-    /// Pipeline ids and labels that can be rerun.
-    pub rerunnable: Vec<(String, String)>,
-    /// Paths accepted for line comments.
-    pub changed_files: Vec<String>,
-    /// Whether a provider request is pending.
-    pub busy: bool,
-    /// Whether thread-only refresh is available.
-    pub can_refresh_threads: bool,
-    /// Whether the selected thread has non-empty reply text and can be sent.
-    pub can_reply: bool,
-}
-
-/// Applies a composer message received by the window and reports whether it belonged to this detail screen.
-pub fn apply_review_input(pane: &mut DetailPane, message: crate::delivery_ui::DeliveryMsg) -> bool {
-    match message {
-        crate::delivery_ui::DeliveryMsg::ReviewReplyText(text) => pane.reply_text = text,
-        crate::delivery_ui::DeliveryMsg::ReviewReplyThread(thread) => pane.reply_thread = thread,
-        crate::delivery_ui::DeliveryMsg::ReviewLinePath(path) => pane.line_path = path,
-        crate::delivery_ui::DeliveryMsg::ReviewLineNumber(number) => pane.line_number = number,
-        crate::delivery_ui::DeliveryMsg::ReviewLineSide(side) => pane.line_side = side,
-        crate::delivery_ui::DeliveryMsg::ReviewLineText(text) => pane.line_text = text,
-        _ => return false,
+impl DetailView {
+    /// Line drafts whose line is no longer in the diff, because the pull request moved on.
+    pub fn unplaced<'a>(&self, drafts: &'a [Draft]) -> Vec<&'a Draft> {
+        drafts
+            .iter()
+            .filter(|draft| {
+                let Target::Line(anchor) = &draft.target else {
+                    return false;
+                };
+                let placed = self.files.iter().any(|file| {
+                    file.path == anchor.path
+                        && file
+                            .hunks
+                            .iter()
+                            .flat_map(|hunk| &hunk.lines)
+                            .any(|line| line.anchor(&file.path).as_ref() == Some(anchor))
+                });
+                draft.head_sha != self.head_sha || !placed
+            })
+            .collect()
     }
-    true
 }
 
-/// Builds the review actions and labels the detail screen should show for its current state.
-pub fn review_view_model(pane: &DetailPane) -> ReviewViewModel {
-    let view = pane.view.as_ref();
-    ReviewViewModel {
-        reply_target: if pane.reply_thread.is_empty() {
-            "Whole pull request".to_string()
-        } else {
-            format!("Replying to thread {}", pane.reply_thread)
-        },
-        threads: view.map_or_else(Vec::new, |view| view.thread_ids.clone()),
-        rerunnable: view.map_or_else(Vec::new, |view| {
-            view.pipelines
-                .iter()
-                .filter(|(_, _, rerunnable)| *rerunnable)
-                .map(|(id, name, _)| (id.clone(), name.clone()))
-                .collect()
-        }),
-        changed_files: view.map_or_else(Vec::new, |view| view.changed_files.clone()),
-        busy: pane.action_busy,
-        can_refresh_threads: view.is_some() && !pane.action_busy,
-        can_reply: !pane.action_busy
-            && !pane.reply_thread.is_empty()
-            && !pane.reply_text.trim().is_empty(),
+fn file_view(file: &ReviewFile) -> FileView {
+    let hunks = parse_patch(&file.patch);
+    let count = |kind| {
+        hunks
+            .iter()
+            .flat_map(|hunk| &hunk.lines)
+            .filter(|line| line.kind == kind)
+            .count()
+    };
+    FileView {
+        path: file.path.clone(),
+        added: count(LineKind::Added),
+        removed: count(LineKind::Removed),
+        too_large: file.too_large,
+        hunks,
     }
 }
 
@@ -158,12 +155,12 @@ impl DetailPane {
             provider,
             view: None,
             error: None,
-            reply_thread: String::new(),
-            reply_text: String::new(),
-            line_path: String::new(),
-            line_number: String::new(),
-            line_side: dawsha_devops::model::Side::Right,
-            line_text: String::new(),
+            selected: String::new(),
+            drafts: Vec::new(),
+            composer: None,
+            collapsed: BTreeSet::new(),
+            confirm: None,
+            from_board: false,
             action_busy: false,
             action_notice: None,
             action_request: 0,
@@ -290,6 +287,9 @@ fn thread_block(thread: &ReviewThread) -> ThreadBlock {
         .collect::<Vec<_>>()
         .join(" ");
     ThreadBlock {
+        id: thread.id.clone(),
+        anchor: thread.anchor.clone(),
+        outdated: thread.outdated,
         heading,
         resolved: thread.resolved,
         comments: thread
@@ -317,10 +317,6 @@ pub fn refresh_threads(view: &mut DetailView, threads: &[ReviewThread]) -> u64 {
         .map(|thread| thread.comments.len())
         .sum();
     let after: usize = threads.iter().map(|thread| thread.comments.len()).sum();
-    view.thread_ids = threads
-        .iter()
-        .map(|thread| (thread.id.clone(), thread.resolved))
-        .collect();
     view.threads = threads.iter().map(thread_block).collect();
     let added = after.saturating_sub(before);
     let added_u64 = match u64::try_from(added) {
@@ -374,12 +370,7 @@ pub fn detail_view(detail: &PullRequestDetail, provider: Option<ProviderKind>) -
             })
             .collect(),
         threads: detail.threads.iter().map(thread_block).collect(),
-        changed_files: detail.files.iter().map(|file| file.path.clone()).collect(),
-        thread_ids: detail
-            .threads
-            .iter()
-            .map(|thread| (thread.id.clone(), thread.resolved))
-            .collect(),
+        files: detail.files.iter().map(file_view).collect(),
         pipelines: detail
             .pipelines
             .iter()

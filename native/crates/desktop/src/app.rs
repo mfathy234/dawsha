@@ -9,6 +9,8 @@ mod companion;
 mod connected_accounts;
 pub(crate) mod db;
 mod delivery;
+mod delivery_review;
+mod delivery_review_read;
 mod dialog_keys;
 pub mod files;
 mod folders;
@@ -27,6 +29,8 @@ mod pane_sessions;
 mod panel;
 mod panes;
 mod pointer;
+mod pr_actions;
+mod pr_tidy;
 mod pr_watch;
 mod prefs;
 mod recordings;
@@ -1195,6 +1199,9 @@ impl App {
     }
 
     fn send(&mut self, message: Message) {
+        if let Message::Input { session, bytes } = &message {
+            crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, *session, bytes);
+        }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
                 return;

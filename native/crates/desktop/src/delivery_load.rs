@@ -42,6 +42,8 @@ pub struct DevopsSnapshot {
     pub accounts: Vec<AccountStatus>,
     /// Projects with their detected provider information.
     pub projects: Vec<dawsha_devops::directory::DevopsProject>,
+    /// Folders that were left out of the read.
+    pub note: Option<String>,
 }
 
 /// Reads connected accounts and projects through the existing provider directory.
@@ -52,9 +54,11 @@ pub fn devops_snapshot(
     let Some(user_data) = user_data else {
         return Err(NO_DATA_FOLDER.to_string());
     };
-    let folders = canonical_devops_folders(folders)?;
-    Ok(with_directory(user_data, &folders, |directory| {
+    let folders = canonical_devops_folders(folders);
+    let note = folders.note();
+    Ok(with_directory(user_data, &folders.found, |directory| {
         DevopsSnapshot {
+            note,
             accounts: directory.accounts(true),
             projects: directory
                 .list()
@@ -75,7 +79,7 @@ pub fn devops_save_token(
     let Some(user_data) = user_data else {
         return Err(NO_DATA_FOLDER.to_string());
     };
-    let folders = canonical_devops_folders(folders)?;
+    let folders = canonical_devops_folders(folders).found;
     with_directory(user_data, &folders, |directory| {
         directory
             .save_token(
@@ -97,7 +101,7 @@ pub fn devops_remove_token(
     let Some(user_data) = user_data else {
         return Err(NO_DATA_FOLDER.to_string());
     };
-    let folders = canonical_devops_folders(folders)?;
+    let folders = canonical_devops_folders(folders).found;
     with_directory(user_data, &folders, |directory| {
         directory
             .remove_token(account.provider, &account.host, account.org.as_deref())
@@ -105,20 +109,42 @@ pub fn devops_remove_token(
     })
 }
 
-/// Resolves saved project roots before Git reads them and returns plain, launch-safe paths.
-pub fn canonical_devops_folders(folders: &[String]) -> Result<Vec<String>, String> {
-    folders
-        .iter()
-        .map(|folder| {
-            let canonical = std::fs::canonicalize(folder)
-                .map_err(|_| "A saved project folder could not be found or opened.".to_string())?;
-            if !canonical.is_dir() {
-                return Err("A saved project folder is not a directory.".to_string());
-            }
-            let shown = canonical.to_string_lossy();
-            Ok(shown.strip_prefix("\\\\?\\").unwrap_or(&shown).to_string())
+/// The saved project folders that can be read, and the names of those that could not be found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DevopsFolders {
+    /// Plain, launch-safe paths of the folders that exist.
+    pub found: Vec<String>,
+    /// Names of the folders that are missing or are not folders.
+    pub skipped: Vec<String>,
+}
+
+impl DevopsFolders {
+    /// The sentence naming the folders left out, when there are any.
+    pub fn note(&self) -> Option<String> {
+        (!self.skipped.is_empty()).then(|| {
+            format!(
+                "Not read because the folder is missing: {}.",
+                self.skipped.join(", ")
+            )
         })
-        .collect()
+    }
+}
+
+/// Resolves saved project roots before Git reads them. One that is missing is skipped and named.
+pub fn canonical_devops_folders(folders: &[String]) -> DevopsFolders {
+    let mut result = DevopsFolders::default();
+    for folder in folders {
+        match std::fs::canonicalize(folder) {
+            Ok(canonical) if canonical.is_dir() => {
+                let shown = canonical.to_string_lossy();
+                result
+                    .found
+                    .push(shown.strip_prefix("\\\\?\\").unwrap_or(&shown).to_string());
+            }
+            _ => result.skipped.push(crate::recent::label(folder)),
+        }
+    }
+    result
 }
 
 /// Runs a read against the DevOps directory of the recent folders. The keystore, tokens and sender live for the call only.
@@ -172,9 +198,13 @@ pub fn load_team_board(
     let Some(user_data) = user_data else {
         return Err(NO_DATA_FOLDER.to_string());
     };
-    let folders = canonical_devops_folders(folders)?;
-    Ok(with_directory(user_data, &folders, |directory| {
-        let mut data = TeamBoardData::default();
+    let folders = canonical_devops_folders(folders);
+    let note = folders.note();
+    Ok(with_directory(user_data, &folders.found, |directory| {
+        let mut data = TeamBoardData {
+            note,
+            ..TeamBoardData::default()
+        };
         for detected in directory.list() {
             let Some(detection) = detected.detection.as_ref() else {
                 continue;
@@ -238,7 +268,7 @@ pub fn load_work_item(
     let Some(user_data) = user_data else {
         return Err(NO_DATA_FOLDER.to_string());
     };
-    let folders = canonical_devops_folders(folders)?;
+    let folders = canonical_devops_folders(folders).found;
     with_directory(user_data, &folders, |directory| {
         let detected = directory
             .project(project_id)
@@ -332,60 +362,6 @@ pub fn remove_worktrees(
         items,
         merged_heads: HashMap::new(),
     })
-}
-
-/// Safely removes a clean worktree after a watched pull request ends; returns false for a regular checkout.
-pub fn tidy_pr_worktree(
-    folder: &str,
-    open_paths: &[String],
-    branch: &str,
-    head_sha: &str,
-    merged: bool,
-) -> Result<bool, String> {
-    let canonical = std::fs::canonicalize(folder)
-        .map_err(|_| "The session folder could not be found or opened.".to_string())?;
-    if !canonical.is_dir() {
-        return Err("The session folder is not a directory.".to_string());
-    }
-    let plain = canonical.to_string_lossy();
-    let plain = plain.strip_prefix("\\\\?\\").unwrap_or(&plain);
-    let mut options = ListOptions::default();
-    if merged && !branch.is_empty() && !head_sha.is_empty() {
-        options
-            .merged_heads
-            .insert(branch.to_string(), head_sha.to_string());
-    }
-    let listing = list_cleanup(plain, open_paths, &options)?;
-    let candidate = listing.candidates.iter().find(|candidate| {
-        std::fs::canonicalize(&candidate.path)
-            .ok()
-            .is_some_and(|path| path == canonical)
-    });
-    let Some(candidate) = candidate else {
-        return Ok(false);
-    };
-    if candidate.in_use || dawsha_workspace::is_risky(candidate) {
-        return Err("The worktree has changes or is still in use, so it was kept.".to_string());
-    }
-    let outcome = dawsha_workspace::run_cleanup(&CleanupRequest {
-        repo: plain.to_string(),
-        open_paths: open_paths.to_vec(),
-        items: vec![CleanupItem {
-            path: candidate.path.clone(),
-            branch: candidate.branch.clone(),
-            force: false,
-            delete_branch: false,
-        }],
-        merged_heads: options.merged_heads,
-    })?;
-    if !outcome.failed.is_empty() || !outcome.removed.contains(&candidate.path) {
-        return Err(outcome
-            .failed
-            .first()
-            .map(|failure| failure.error.clone())
-            .unwrap_or_else(|| "The worktree could not be removed and was kept.".to_string()));
-    }
-    Ok(true)
 }
 
 /// Merges one pull request with gh, squashing, on the commit the user saw. Returns gh's message on success.

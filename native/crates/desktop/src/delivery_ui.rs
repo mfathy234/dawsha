@@ -239,7 +239,17 @@ pub struct DeliveryState {
     pub pr_tool: PrToolState,
     /// PR and agent choice waiting before its worktree session starts.
     pub pr_choice: Option<PrAgentChoice>,
+    /// The review comment box.
+    pub review_editor: text_editor::Content,
+    /// Unsent drafts of the reviews left earlier, by folder and number.
+    pub kept_drafts: std::collections::BTreeMap<(String, u64), KeptDrafts>,
 }
+
+/// A review's unsent drafts and its open comment box.
+pub type KeptDrafts = (
+    Vec<crate::delivery_review::Draft>,
+    Option<crate::delivery_review::Draft>,
+);
 
 /// State of the current branch's Pull request tool.
 #[derive(Clone, Debug, Default)]
@@ -264,6 +274,33 @@ pub struct PrToolState {
     pub notice: Option<String>,
     /// Request id used to ignore answers for a closed tool or changed folder.
     pub request: u64,
+    /// The project folder the form's text was written for.
+    pub folder: String,
+    /// Whether the person typed into the form.
+    pub typed: bool,
+    /// The pull request just created: the message and its link.
+    pub created: Option<(String, Option<String>)>,
+}
+
+impl PrToolState {
+    /// Empties the form, keeping the rest.
+    pub fn reset_form(&mut self) {
+        self.title.clear();
+        self.body.clear();
+        self.body_editor = text_editor::Content::new();
+        self.base.clear();
+        self.draft = false;
+        self.typed = false;
+    }
+
+    /// Forgets everything of the project the tool showed before and starts on `folder`.
+    pub fn reset(&mut self, folder: &str) {
+        self.reset_form();
+        self.folder = folder.to_string();
+        self.overview = None;
+        self.notice = None;
+        self.created = None;
+    }
 }
 
 /// Values needed to render the current branch PR tool without provider work in the view.
@@ -285,12 +322,17 @@ pub fn apply_pr_tool_message(
     message: DeliveryMsg,
 ) -> bool {
     match message {
-        DeliveryMsg::PrTitle(value) => state.title = value,
+        DeliveryMsg::PrTitle(value) => {
+            state.title = value;
+            state.typed = true;
+        }
         DeliveryMsg::PrBody(value) => {
+            state.typed = true;
             state.body = value.clone();
             state.body_editor = text_editor::Content::with_text(&value);
         }
         DeliveryMsg::PrBodyEdit(action) => {
+            state.typed |= action.is_edit();
             state.body_editor.perform(action);
             state.body = state.body_editor.text();
         }
@@ -388,6 +430,8 @@ impl Default for DeliveryState {
             review_request: 0,
             pr_tool: PrToolState::default(),
             pr_choice: None,
+            review_editor: text_editor::Content::new(),
+            kept_drafts: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -395,8 +439,8 @@ impl Default for DeliveryState {
 /// The launcher selected for a work-item session and its prompt preview.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ItemAgentChoice {
-    /// The Delivery list row to start.
-    pub item_index: usize,
+    /// The work item to start.
+    pub source: DeliveryItem,
     /// The selected launcher: Claude Code, Codex or Antigravity.
     pub launcher: usize,
     /// The prompt shown before the session starts.
@@ -494,41 +538,8 @@ pub enum DeliveryMsg {
         /// Threads returned by the provider.
         result: Result<Vec<dawsha_devops::model::ReviewThread>, String>,
     },
-    /// Edit the overall comment or thread reply text.
-    ReviewReplyText(String),
-    /// Select the thread receiving the reply.
-    ReviewReplyThread(String),
-    /// Edit the changed file for a line comment.
-    ReviewLinePath(String),
-    /// Edit the one-based line number for a line comment.
-    ReviewLineNumber(String),
-    /// Choose the before or after side of the diff.
-    ReviewLineSide(dawsha_devops::model::Side),
-    /// Edit the line comment text.
-    ReviewLineText(String),
-    /// Send the reply to the selected thread.
-    ReviewReply,
-    /// Submit a review vote and any current comment drafts.
-    ReviewVote(dawsha_devops::model::ReviewVote),
-    /// Resolve a review thread.
-    ReviewResolve(String),
-    /// Rerun a named provider pipeline.
-    ReviewRerun(String),
-    /// Completion of a review write.
-    ReviewActionFinished {
-        /// Project folder the action belongs to.
-        folder: String,
-        /// Pull request number the action belongs to.
-        number: u64,
-        /// Monotonic request id used to reject late answers.
-        request: u64,
-        /// Label for the completed action.
-        action: String,
-        /// Text submitted by the action, retained to protect newer edits.
-        submitted_text: Option<String>,
-        /// Provider action result.
-        result: Result<(), String>,
-    },
+    /// Something done on the review screen.
+    Review(crate::delivery_review::ReviewMsg),
     /// Refreshed PR detail after a successful write.
     ReviewDetailRead {
         /// Project folder the result belongs to.
@@ -581,4 +592,8 @@ pub enum DeliveryMsg {
     /// Close the PR agent choice.
     CancelPrAgent,
     CloseDetail,
+    /// Drop the pull request draft written for another project.
+    DiscardPrDraft,
+    /// Open the pull request just created in the browser.
+    OpenCreated,
 }

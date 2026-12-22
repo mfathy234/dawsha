@@ -73,6 +73,62 @@ pub fn menu_item<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A menu row with a second line saying what it does. A checked row shows a check; a row without a message is dimmed
+/// and cannot be pressed.
+pub fn menu_entry<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    detail: Option<String>,
+    checked: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let off = on_press.is_none();
+    let ink = if off { Ink::Text3 } else { Ink::Text };
+    let height = if detail.is_some() {
+        super::tokens::ROW_TALL
+    } else {
+        H_LG
+    };
+    let mut words = column![line(&look, Role::Body, ink, label.into())];
+    if let Some(detail) = detail {
+        words = words.push(line(&look, Role::Caption, Ink::Text3, detail));
+    }
+    let mut content = row![container(words).width(Length::Fill).clip(true)]
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+    if checked {
+        content = content.push(super::icon_sized(
+            super::icons::CHECK,
+            ICON_SM,
+            look.accent_ink,
+        ));
+    }
+    super::press::press(
+        container(content)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(height))
+    .padding(Padding::from([0.0, 10.0]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| iced::widget::button::Style {
+        background: Some(Background::Color(match status {
+            iced::widget::button::Status::Hovered => look.hover,
+            iced::widget::button::Status::Pressed => look.press,
+            _ => Color::TRANSPARENT,
+        })),
+        text_color: look.p.text,
+        border: Border {
+            radius: R_CONTROL.into(),
+            ..Border::default()
+        },
+        ..iced::widget::button::Style::default()
+    })
+    .into()
+}
+
 /// A group label inside a menu.
 pub fn menu_group<'a, M: 'a>(look: &Look, label: impl Into<String>) -> Element<'a, M> {
     container(line(look, Role::Caption, Ink::Text3, label.into()))

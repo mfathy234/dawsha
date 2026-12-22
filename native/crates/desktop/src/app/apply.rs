@@ -143,6 +143,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Exit { session, code } => {
+            let key = session.0.to_string();
+            if app.pr_watch.tidying.contains_key(&key) {
+                app.pr_watch.exited.insert(key);
+            }
             if let Some(i) = position(app, session) {
                 app.panes[i].exit = Some(code);
             }

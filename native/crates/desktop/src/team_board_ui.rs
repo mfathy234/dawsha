@@ -53,6 +53,8 @@ pub struct TeamBoardData {
     pub projects: Vec<BoardProject>,
     /// A folder or directory level error that prevents all sections loading.
     pub error: Option<String>,
+    /// Folders that were left out of the read.
+    pub note: Option<String>,
 }
 
 /// Data used to render each Board tab without doing work in a view function.
@@ -89,6 +91,10 @@ pub struct TeamBoardState {
     pub detail_counter: u64,
     /// Loaded work item details.
     pub detail: Option<WorkItem>,
+    /// The work item row that is open, by project and number.
+    pub expanded: Option<(String, u64)>,
+    /// Sections folded away.
+    pub collapsed: std::collections::BTreeSet<&'static str>,
     /// Last completed provider refresh time for interval-based refreshes.
     pub read_at: Option<std::time::Instant>,
     /// The current text query across Board rows.
@@ -118,6 +124,8 @@ impl Default for TeamBoardState {
             detail_request: None,
             detail_counter: 0,
             detail: None,
+            expanded: None,
+            collapsed: std::collections::BTreeSet::new(),
             read_at: None,
             query: String::new(),
             tab: BoardTab::PullRequests,
@@ -133,6 +141,12 @@ impl Default for TeamBoardState {
 /// A window event or result for the Team Board.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TeamBoardMsg {
+    /// Fold or unfold a section.
+    ToggleSection(&'static str),
+    /// Show everything again.
+    ClearFilters,
+    /// Open a work item in the browser.
+    OpenUrl(String),
     /// User asked the current scope and deployments to refresh.
     Refresh,
     /// Search query changed.
