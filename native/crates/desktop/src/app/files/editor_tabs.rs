@@ -189,8 +189,16 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.editor_scroll_offset = offset.max(0.0);
             app.files.editor_viewport_height = height.max(0.0);
         }
-        FilesMsg::EditorSaved(path, sent, result) => {
-            return Some(editor_ops::saved(app, &path, &sent, result))
+        FilesMsg::EditorSaved(folder, path, sent, result) => {
+            if app.files.shows_folder(Some(&folder)) {
+                return Some(editor_ops::saved(app, &folder, &path, &sent, result));
+            }
+            let Some(shown) = app.files.borrow_folder(&folder) else {
+                return Some(Task::none());
+            };
+            let task = editor_ops::saved(app, &folder, &path, &sent, result);
+            app.files.return_folder(shown);
+            return Some(task);
         }
         FilesMsg::DiskRead(folder, seen) => disk::apply(&mut app.files, &folder, seen),
         FilesMsg::DiskReview(path) => disk::review(&mut app.files, &path),

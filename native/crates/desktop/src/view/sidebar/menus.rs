@@ -145,6 +145,13 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
     items.push(item(look, "Open terminal here", start(0)));
     items.push(ui::menu_separator(look));
     items.extend(arrange_items(app, look, data, project));
+    if let Some(folder) = super::recent_of(app, &project.folder) {
+        items.push(item(
+            look,
+            "Project icon…",
+            Some(Msg::OpenProjectSettings(folder.clone())),
+        ));
+    }
     items.push(ui::menu_separator(look));
     items.push(item(
         look,

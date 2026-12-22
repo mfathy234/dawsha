@@ -30,9 +30,14 @@ const KEYS: &[&str] = &[
     "worktreeSetup",
     "pullRequests",
     "runCommands",
+    "agentStatus",
     "keybindings",
     "paletteShortcut",
 ];
+
+/// What the preview and the import result say when a file has agent control on and it is off here.
+pub const AGENT_CONTROL_KEPT_OFF: &str =
+    "Agent control stays off: an import never turns it on. Turn it on in Settings > Agent status.";
 
 /// A validated import ready to preview in Settings.
 #[derive(Debug, Clone, PartialEq)]
@@ -134,12 +139,16 @@ pub fn read_import(path: &Path, current: &Settings) -> Result<ImportPreview, Str
         .get("runCommands")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
-    let (imported, warnings) = settings::parse(&Value::Object(data.clone()).to_string());
+    let (mut imported, warnings) = settings::parse(&Value::Object(data.clone()).to_string());
     if !warnings.is_empty() || imported.run_commands.len() != run_count {
         return Err(warnings
             .first()
             .cloned()
             .unwrap_or_else(|| "The settings export contains an invalid saved command.".into()));
+    }
+    let kept_off = imported.agent_status.control && !current.agent_status.control;
+    if kept_off {
+        imported.agent_status.control = false;
     }
     let before: Value = serde_json::from_str(&settings::to_json(current))
         .map_err(|_| "The current settings could not be compared.".to_string())?;
@@ -152,7 +161,10 @@ pub fn read_import(path: &Path, current: &Settings) -> Result<ImportPreview, Str
         .filter(|key| before.get(**key) != after.get(**key))
         .map(|key| (*key).to_string())
         .collect::<Vec<_>>();
-    let lines = preview_lines(current, &imported, &changed)?;
+    let mut lines = preview_lines(current, &imported, &changed)?;
+    if kept_off {
+        lines.push(AGENT_CONTROL_KEPT_OFF.to_string());
+    }
     Ok(ImportPreview {
         path: resolved,
         settings: imported,
@@ -199,16 +211,21 @@ fn preview_lines(
     let after: Value = serde_json::from_str(&settings::to_json(incoming))
         .map_err(|_| "The imported settings could not be compared.".to_string())?;
     let mut lines = Vec::new();
-    for key in changed
-        .iter()
-        .filter(|key| key.as_str() != "worktreeSetup" && key.as_str() != "runCommands")
-    {
+    for key in changed.iter().filter(|key| {
+        !matches!(
+            key.as_str(),
+            "worktreeSetup" | "runCommands" | "agentStatus"
+        )
+    }) {
         let label = setting_label(key);
         lines.push(format!(
             "{label}: {} → {}",
             plain_value(before.get(key)),
             plain_value(after.get(key))
         ));
+    }
+    if changed.iter().any(|key| key == "agentStatus") {
+        lines.extend(agent_lines(&before["agentStatus"], &after["agentStatus"]));
     }
     if changed.iter().any(|key| key == "worktreeSetup") {
         for (folder, command) in &incoming.worktree_setup {
@@ -269,6 +286,26 @@ fn preview_lines(
         }
     }
     Ok(lines)
+}
+
+/// One line per agent control switch that changes.
+fn agent_lines(before: &Value, after: &Value) -> Vec<String> {
+    let word = |value: &Value| if value == &json!(true) { "On" } else { "Off" };
+    [
+        ("agentControl", "Agent control"),
+        ("agentControlClaude", "Claude may control Dawsha"),
+        ("agentControlCodex", "Codex may control Dawsha"),
+        ("agentControlAgy", "Antigravity may control Dawsha"),
+        ("agentControlAskOpen", "Ask before an agent opens a pane"),
+        (
+            "agentControlAskPrompt",
+            "Ask before an agent types into another",
+        ),
+    ]
+    .iter()
+    .filter(|(key, _)| before[*key] != after[*key])
+    .map(|(key, label)| format!("{label}: {} → {}", word(&before[*key]), word(&after[*key])))
+    .collect()
 }
 
 fn setting_label(key: &str) -> &str {

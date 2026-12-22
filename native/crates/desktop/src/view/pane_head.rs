@@ -7,6 +7,7 @@ use crate::app::sidebar::{pane_state, Menu, SidebarMsg};
 use crate::app::{App, Layout, Msg};
 use crate::frame::model::State;
 use crate::pane::{Kind as Agent, Pane};
+use crate::pr_watch_ui::PrWatchMsg;
 use crate::theme::{Palette, GAP};
 use crate::ui::tokens::{ICON_XL, SP2, TOP_BAR};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, SegStyle, Tone};
@@ -15,6 +16,8 @@ use iced::{Element, Length, Rectangle};
 
 /// An icon button's width.
 const BUTTON: f32 = 28.0;
+/// What a chip's icon adds to its words.
+const CHIP_ICON: f32 = 18.0;
 /// The header's padding and the frame's border.
 const EDGES: f32 = 18.0;
 /// The least room worth showing a cut agent name in.
@@ -107,7 +110,7 @@ pub(super) fn pane_header<'a>(
     let mut branch_at = 0;
     if fit.pull_request {
         if let Some((words, chip)) = pr_watch::header_chip(app, pane, &look) {
-            add(chip, chip_width(&words), &mut used);
+            add(chip, chip_width(&words) + CHIP_ICON, &mut used);
             branch_at = 1;
         }
     }
@@ -261,7 +264,9 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
     }
     if !fit.pull_request {
         if let Some((words, _)) = pr_watch::header_chip(app, pane, look) {
-            items.push(item(ui::fit_text(&words, 34), None));
+            let key = session.to_string();
+            let press = Msg::PrWatch(PrWatchMsg::ToggleMenu(key));
+            items.push(item(ui::fit_text(&words, 34), Some(press)));
         }
     }
     items.extend(

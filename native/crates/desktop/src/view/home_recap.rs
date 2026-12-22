@@ -12,6 +12,7 @@ use crate::ui::{self, Ink, Look, Role, Tile};
 use crate::view::home::card;
 use chrono::{Local, Timelike};
 use dawsha_agents::scan::Agent;
+use dawsha_recap::work_dashboard::{active_ms, WorkReport};
 use dawsha_recap::work_recap::{RecapRow, TodayRecap};
 use iced::widget::{column, Column, Container, Row, Space};
 use iced::{Element, Length};
@@ -29,7 +30,79 @@ pub(super) fn recap_card(app: &App, p: Palette) -> Container<'static, Msg> {
         None => {}
         Some(recap) => body = body.push(recap_rows(recap, p)),
     }
+    if let Some(reports) = &app.home.reports {
+        let now = crate::services::now_millis();
+        let start = crate::home_day::day_start(now);
+        let yesterday_end = reports[0].start.saturating_add(now.saturating_sub(start));
+        let yesterday = period_total(&reports[0], reports[0].start, yesterday_end);
+        body = body.push(ui::tc(
+            &look,
+            Role::Secondary,
+            Ink::Text2,
+            compare_text(
+                "Against yesterday at this time",
+                app.home.recap.as_ref().map_or(0, |recap| recap.total_ms),
+                yesterday,
+            ),
+        ));
+    }
     card("What I worked on", body, p)
+}
+
+/// The weekly work card: active time this week compared with last week at the same point.
+pub(super) fn week_card(app: &App, p: Palette) -> Container<'static, Msg> {
+    let look = Look::new(p);
+    let body = match &app.home.reports {
+        Some(reports) => {
+            let now = crate::services::now_millis();
+            let elapsed = now.saturating_sub(reports[1].start);
+            let current = period_total(&reports[1], reports[1].start, now);
+            let previous = period_total(
+                &reports[2],
+                reports[2].start,
+                reports[2].start.saturating_add(elapsed),
+            );
+            let mut days = Column::new().spacing(ui::tokens::SP2).push(ui::tc(
+                &look,
+                Role::SectionTitle,
+                Ink::Text,
+                format!("{} this week", crate::home::span_text(current)),
+            ));
+            days = days.push(ui::tc(
+                &look,
+                Role::Secondary,
+                Ink::Text2,
+                compare_text("Against last week at this point", current, previous),
+            ));
+            days
+        }
+        None => Column::new().push(ui::empty_line(&look, "Reading this week…")),
+    };
+    card("This week", body, p)
+}
+
+fn period_total(report: &WorkReport, start: i64, end: i64) -> i64 {
+    report
+        .items
+        .iter()
+        .map(|item| active_ms(item, start, end))
+        .fold(0_i64, i64::saturating_add)
+}
+
+fn compare_text(label: &str, current: i64, previous: i64) -> String {
+    let difference = current.saturating_sub(previous);
+    let percent = if previous > 0 {
+        difference.saturating_mul(100) / previous
+    } else if current > 0 {
+        100
+    } else {
+        0
+    };
+    format!(
+        "{label}: {}{}%",
+        if percent > 0 { "+" } else { "" },
+        percent
+    )
 }
 
 fn recap_rows(recap: &TodayRecap, p: Palette) -> Column<'static, Msg> {

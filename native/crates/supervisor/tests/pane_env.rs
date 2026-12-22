@@ -54,6 +54,12 @@ fn panes_get_dawsha_markers_drop_inherited_agent_markers_and_report_their_launch
         }
     };
     let _ = std::fs::remove_dir_all(&folder);
+    // The pane's secret is in the printed environment and must not reach a failure message.
+    let text: String = text
+        .lines()
+        .filter(|line| !line.contains("DAWSHA_PANE_TOKEN"))
+        .collect::<Vec<_>>()
+        .join("\n");
 
     assert!(text.contains("DAWSHA_ENV=1"), "{text}");
     assert!(!text.contains("CLAUDECODE="), "{text}");

@@ -1,8 +1,9 @@
 //! Pull requests, assigned work items, merge confirmation and pull request details.
 
+use super::delivery_pr_tool;
+use super::delivery_review;
 use super::worktrees::{cleanup_ask, cleanup_dialog};
 use crate::app::Msg;
-use crate::delivery_detail::{CheckLine, DetailPane, DetailView, LOADING_DETAIL};
 use crate::delivery_ui::{
     self as delivery, DeliveryMsg as Dm, DeliveryState, ItemAgent, ItemRow, PrRow,
 };
@@ -12,7 +13,7 @@ use dawsha_devops::model::PipelineStatus;
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
-fn act(message: Dm) -> Msg {
+pub(super) fn act(message: Dm) -> Msg {
     Msg::Delivery(message)
 }
 
@@ -29,6 +30,7 @@ fn heading(project: String, look: &Look) -> Element<'static, Msg> {
     row![
         ui::t(look, Role::PageTitle, "Delivery"),
         ui::t(look, Role::Secondary, project).width(Length::Fill),
+        ui::btn(look, Kind::Default, "Pull request").on_press(act(Dm::OpenPrTool)),
         ui::btn(look, Kind::Default, "Clean up worktrees").on_press(act(Dm::OpenCleanup)),
         ui::btn(look, Kind::Default, "Refresh pull requests").on_press(act(Dm::Refresh)),
     ]
@@ -146,17 +148,22 @@ fn items_body(state: &DeliveryState, look: Look) -> Element<'static, Msg> {
     list.into()
 }
 
-/// The Delivery page: pull requests, assigned work items and refresh status.
-pub(super) fn delivery_view(
-    state: &DeliveryState,
-    project: String,
+/// The Pull requests page of `folder`; `session` says the pull request under review already has a session.
+pub fn delivery_view<'a>(
+    state: &'a DeliveryState,
+    folder: &str,
     p: Palette,
-) -> Element<'_, Msg> {
+    session: bool,
+) -> Element<'a, Msg> {
     let look = Look::new(p);
-    if let Some(pane) = state.detail.as_ref() {
-        return detail_page(pane, &look);
+    if state.pr_tool.open {
+        return delivery_pr_tool::page(state, folder, &look);
     }
-    let mut content = column![heading(project, &look)].spacing(ui::tokens::SP4);
+    if let Some(pane) = state.detail.as_ref() {
+        return delivery_review::page(state, pane, &look, session);
+    }
+    let mut content =
+        column![heading(crate::recent::label(folder), &look)].spacing(ui::tokens::SP4);
     if let Some(message) = notice(state, &look) {
         content = content.push(message);
     }
@@ -206,8 +213,7 @@ fn item_agent_dialog(state: &DeliveryState, look: &Look) -> Option<Element<'stat
         ),
         ui::btn(look, Kind::Default, "Cancel").on_press(act(Dm::CancelItemAgent)),
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap();
+    .spacing(ui::tokens::SP2);
     let content = column![
         ui::t(look, Role::DialogTitle, choice.title.clone()),
         ui::t(
@@ -247,6 +253,62 @@ fn agent_choice(
     .into()
 }
 
+fn pr_agent_dialog(state: &DeliveryState, look: &Look) -> Option<Element<'static, Msg>> {
+    let choice = state.pr_choice.as_ref()?;
+    let choices = row![
+        ui::btn(
+            look,
+            if choice.launcher == 1 {
+                Kind::Primary
+            } else {
+                Kind::Default
+            },
+            "Claude Code"
+        )
+        .on_press(act(Dm::ChoosePrAgent(ItemAgent::Claude))),
+        ui::btn(
+            look,
+            if choice.launcher == 2 {
+                Kind::Primary
+            } else {
+                Kind::Default
+            },
+            "Codex"
+        )
+        .on_press(act(Dm::ChoosePrAgent(ItemAgent::Codex))),
+        ui::btn(
+            look,
+            if choice.launcher == 3 {
+                Kind::Primary
+            } else {
+                Kind::Default
+            },
+            "Antigravity"
+        )
+        .on_press(act(Dm::ChoosePrAgent(ItemAgent::Antigravity))),
+        ui::btn(look, Kind::Default, "Cancel").on_press(act(Dm::CancelPrAgent)),
+    ]
+    .spacing(ui::tokens::SP2)
+    .wrap();
+    let content = column![
+        ui::t(look, Role::DialogTitle, choice.title.clone()),
+        ui::t(
+            look,
+            Role::Body,
+            "The selected agent will receive this prompt and open a pull request worktree."
+        ),
+        ui::card(look, ui::t(look, Role::MonoSm, choice.prompt.clone())),
+        choices,
+    ]
+    .spacing(ui::tokens::SP3);
+    Some(ui::modal(
+        look,
+        Space::new(),
+        content,
+        act(Dm::CancelPrAgent),
+    ))
+}
+
 /// The dialogs stacked over the Delivery page.
 pub(super) fn delivery_dialogs(
     state: &DeliveryState,
@@ -267,141 +329,11 @@ pub(super) fn delivery_dialogs(
     if let Some(dialog) = item_agent_dialog(state, &look) {
         layers.push(dialog);
     }
+    if let Some(dialog) = pr_agent_dialog(state, &look) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = delivery_review::confirm_dialog(state, p) {
+        layers.push(dialog);
+    }
     layers
-}
-
-fn detail_section<'a>(title: &'a str, body: Element<'a, Msg>, look: &Look) -> Element<'a, Msg> {
-    ui::card_headed(look, title, vec![], body).into()
-}
-
-fn description_body(view: &DetailView, look: &Look) -> Element<'static, Msg> {
-    ui::t(
-        look,
-        Role::Body,
-        if view.description.trim().is_empty() {
-            "No description.".to_string()
-        } else {
-            view.description.clone()
-        },
-    )
-    .into()
-}
-
-fn check_line(check: &CheckLine, look: &Look) -> Element<'static, Msg> {
-    row![
-        ui::t(look, Role::Body, check.name.clone()).width(Length::Fill),
-        ui::chip(
-            look,
-            status_tone(check.status),
-            delivery::pipeline_text(check.status)
-        )
-    ]
-    .into()
-}
-
-fn checks_body(view: &DetailView, look: &Look) -> Element<'static, Msg> {
-    if view.checks.is_empty() {
-        return ui::empty_line(look, "No checks have run.");
-    }
-    let mut list = column![].spacing(ui::tokens::SP2);
-    for check in &view.checks {
-        list = list.push(check_line(check, look));
-    }
-    list.into()
-}
-
-fn comment_block(author: &str, date: &str, body: &str, look: &Look) -> Element<'static, Msg> {
-    ui::card(
-        look,
-        column![
-            row![
-                ui::t(look, Role::Label, author.to_string()),
-                ui::t(look, Role::Caption, date.to_string())
-            ]
-            .spacing(ui::tokens::SP2),
-            ui::t(look, Role::Body, body.to_string()),
-        ]
-        .spacing(ui::tokens::SP1),
-    )
-    .into()
-}
-
-fn conversation_body(view: &DetailView, look: &Look) -> Element<'static, Msg> {
-    if view.threads.is_empty() {
-        return ui::empty_line(look, "No comments yet.");
-    }
-    let mut list = column![].spacing(ui::tokens::SP3);
-    for thread in &view.threads {
-        let state = if thread.resolved { ", resolved" } else { "" };
-        let mut comments = column![ui::t(
-            look,
-            Role::Secondary,
-            format!("{}{state}", thread.heading)
-        )]
-        .spacing(ui::tokens::SP2);
-        for comment in &thread.comments {
-            comments = comments.push(comment_block(
-                &comment.author,
-                &comment.date,
-                &comment.text,
-                look,
-            ));
-        }
-        list = list.push(comments);
-    }
-    list.into()
-}
-
-fn detail_body(view: &DetailView, look: &Look) -> Element<'static, Msg> {
-    let mut body = column![
-        ui::t(look, Role::PageTitle, view.title.clone()),
-        ui::t(look, Role::Secondary, view.byline.clone()),
-        row![
-            ui::chip(
-                look,
-                status_tone(view.pipeline_status),
-                view.pipeline.clone()
-            ),
-            ui::t(look, Role::Secondary, view.reviewers.clone())
-        ]
-        .spacing(ui::tokens::SP3),
-    ]
-    .spacing(ui::tokens::SP2);
-    for message in &view.notices {
-        body = body.push(ui::callout(look, ui::Severity::Info, message.clone(), None));
-    }
-    body.push(detail_section(
-        "Description",
-        description_body(view, look),
-        look,
-    ))
-    .push(detail_section("Checks", checks_body(view, look), look))
-    .push(detail_section(
-        "Comments",
-        conversation_body(view, look),
-        look,
-    ))
-    .into()
-}
-
-fn detail_page(pane: &DetailPane, look: &Look) -> Element<'static, Msg> {
-    let body: Element<'static, Msg> = match (&pane.view, &pane.error) {
-        (Some(view), _) => detail_body(view, look),
-        (None, Some(error)) => ui::error_block(
-            look,
-            "Pull request details could not be loaded",
-            error.clone(),
-            None,
-            vec![],
-        ),
-        (None, None) => ui::loading(look, LOADING_DETAIL),
-    };
-    ui::page(
-        look,
-        column![
-            ui::btn(look, Kind::Default, "Back to pull requests").on_press(act(Dm::CloseDetail)),
-            body
-        ]
-        .spacing(ui::tokens::SP4),
-    )
 }

@@ -48,6 +48,14 @@ const SOURCE_EXTENSIONS: [&str; 14] = [
     ".json", ".props", ".targets",
 ];
 
+/// Whether a saved path can change a running program's source behavior.
+pub fn is_source_file(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    SOURCE_EXTENSIONS
+        .iter()
+        .any(|extension| lower.ends_with(extension))
+}
+
 /// Answers which process owns a port and stops it.
 pub trait PortsPort: Send + Sync {
     /// The owner of a listening port, if any.
@@ -500,8 +508,7 @@ impl RunService {
 
     /// A saved source file: debugged apps of the folder are marked as needing a restart to apply it.
     pub fn file_saved(&self, folder: &str, path: &str) {
-        let lower = path.to_ascii_lowercase();
-        if !SOURCE_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)) {
+        if !is_source_file(path) {
             return;
         }
         self.inner.with_apps(|apps, events| {

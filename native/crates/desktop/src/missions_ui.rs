@@ -81,12 +81,16 @@ pub struct Editing {
 }
 
 /// The New mission form: what was typed, whether it is being saved, why it could not be, and the mission it edits, if any.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WizardState {
     pub draft: WizardDraft,
     pub saving: bool,
+    /// Whether repository inventory and plan analysis are running off the window's thread.
+    pub analyzing: bool,
     pub error: Option<String>,
     pub editing: Option<Editing>,
+    /// The plan preview produced by Analyze; it stays in the form until Save draft.
+    pub analysis: Option<dawsha_missions::planning::Analysis>,
 }
 
 /// Everything the Missions layout keeps between frames.
@@ -124,6 +128,12 @@ pub struct MissionsState {
     pub readings_refreshed_at: Option<Instant>,
     /// The goal editor of the New mission form; the draft's goal is kept in step with it.
     pub goal: text_editor::Content,
+    /// The goal text as it was last loaded from a saved mission; loading over it asks nothing.
+    pub loaded_goal: Option<String>,
+    /// The saved mission waiting for the person to agree to replace their own goal text.
+    pub pending_load: Option<String>,
+    /// The number of the last Analyze; an answer with another number is ignored.
+    pub analysis_serial: u64,
     /// The changes of the task whose diff was read last.
     pub diff: Option<ShownDiff>,
 }

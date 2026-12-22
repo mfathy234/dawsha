@@ -244,6 +244,50 @@ pub fn mark<'a, M: 'a>(
     .into()
 }
 
+/// The initials of a name: the first letter of its first and last words.
+pub fn initials(name: &str) -> String {
+    let words: Vec<&str> = name
+        .split(|c: char| c.is_whitespace() || matches!(c, '.' | '_' | '-'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let first = words.first().and_then(|word| word.chars().next());
+    let last = (words.len() > 1)
+        .then(|| words.last().and_then(|word| word.chars().next()))
+        .flatten();
+    let letters: String = first
+        .into_iter()
+        .chain(last)
+        .flat_map(char::to_uppercase)
+        .collect();
+    if letters.is_empty() {
+        "?".to_string()
+    } else {
+        letters
+    }
+}
+
+/// A person's round avatar with their initials; a blank name gives an empty circle.
+pub fn avatar<'a, M: 'a>(look: &Look, name: &str) -> Element<'a, M> {
+    let letters = if name == " " {
+        String::new()
+    } else {
+        initials(name)
+    };
+    let fill = look.fill_neutral;
+    container(line(look, Role::Caption, Ink::Text2, letters))
+        .center_x(Length::Fixed(H_SM))
+        .center_y(Length::Fixed(H_SM))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A soft chip in any state colour, for screens not yet moved to [`Tone`].
 pub fn tinted<'a, M: 'a>(look: &Look, color: Color, label: impl Into<String>) -> Element<'a, M> {
     let fill = super::look::mix(color, look.p.surface, 14.0);
