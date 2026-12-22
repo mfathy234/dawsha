@@ -155,6 +155,12 @@ pub struct Settings {
     pub recent_folders: Vec<String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
+    /// Whether Claude and Codex limit warnings are shown.
+    pub warn_usage_limits: bool,
+    /// Electron-compatible saved-account rotation and switch behavior.
+    pub account_settings: dawsha_accounts::AccountSettings,
+    /// Limit windows already warned about, kept across launches.
+    pub warned_usage_windows: Map<String, Value>,
     /// Whether Windows notifications play the system sound (Electron's `sessionInfo.sound`).
     pub notification_sound: bool,
     /// Whether long completed shell commands show a Windows notification.
@@ -241,6 +247,9 @@ impl Default for Settings {
             folder: None,
             recent_folders: Vec::new(),
             notify_needs: true,
+            warn_usage_limits: true,
+            account_settings: dawsha_accounts::default_account_settings(),
+            warned_usage_windows: Map::new(),
             notification_sound: false,
             notify_long_commands: true,
             catch_up: false,
@@ -403,6 +412,25 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("warnUsageLimits") {
+        match v.as_bool() {
+            Some(enabled) => settings.warn_usage_limits = enabled,
+            None => warnings.push("warnUsageLimits must be a boolean".into()),
+        }
+    }
+    settings.warned_usage_windows = dawsha_system::sanitize_warned_windows(
+        obj.get("warnedUsageWindows").unwrap_or(&Value::Null),
+    )
+    .into_iter()
+    .map(|(id, window)| {
+        (
+            id,
+            json!({ "resetsAt": window.resets_at, "threshold": window.threshold }),
+        )
+    })
+    .collect();
+    settings.account_settings =
+        dawsha_accounts::sanitize_account_settings(obj.get("accounts").unwrap_or(&Value::Null));
     if let Some(v) = obj.get("notificationSound") {
         match v.as_bool() {
             Some(b) => settings.notification_sound = b,
@@ -650,6 +678,9 @@ pub fn to_json(settings: &Settings) -> String {
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
         "notifyNeeds": settings.notify_needs,
+        "warnUsageLimits": settings.warn_usage_limits,
+        "accounts": account_settings_json(&settings.account_settings),
+        "warnedUsageWindows": settings.warned_usage_windows,
         "notificationSound": settings.notification_sound,
         "notifyLongCommands": settings.notify_long_commands,
         "catchUp": settings.catch_up,
@@ -682,6 +713,34 @@ pub fn to_json(settings: &Settings) -> String {
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
+}
+
+fn account_settings_json(settings: &dawsha_accounts::AccountSettings) -> Value {
+    use dawsha_accounts::{NearLimit, OpenTabs, PickBy, WindowChoice};
+    json!({
+        "nearLimit": match settings.near_limit {
+            NearLimit::Off => "off",
+            NearLimit::Suggest => "suggest",
+            NearLimit::Auto => "auto",
+        },
+        "threshold": settings.threshold,
+        "window": match settings.window {
+            WindowChoice::FiveHour => "five_hour",
+            WindowChoice::SevenDay => "seven_day",
+            WindowChoice::Either => "either",
+        },
+        "pickBy": match settings.pick_by {
+            PickBy::Headroom => "headroom",
+            PickBy::Order => "order",
+        },
+        "openTabs": match settings.open_tabs {
+            OpenTabs::Ask => "ask",
+            OpenTabs::Restart => "restart",
+            OpenTabs::Leave => "leave",
+        },
+        "showInTopbar": settings.show_in_topbar,
+        "fetchLimits": settings.fetch_limits,
+    })
 }
 
 /// The saved local commands in the shape the settings file keeps them.

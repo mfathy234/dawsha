@@ -101,13 +101,18 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     }
 }
 
+/// One line of `title` that ends in "…" when it does not fit; the full text is in a tooltip then.
+pub fn fit_line<'a, M: 'a>(look: &Look, role: Role, ink: Ink, title: String) -> Element<'a, M> {
+    title_line(look, role, ink, title, None)
+}
+
 /// A row title that ends in "…" when the row is too narrow for it; the full title is in a tooltip then.
 fn title_line<'a, M: 'a>(
     look: &Look,
     role: Role,
+    ink: Ink,
     title: String,
     font: Option<iced::Font>,
-    ink: Ink,
 ) -> Element<'a, M> {
     let look = *look;
     responsive(move |size| {
@@ -160,15 +165,15 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         } else {
             Role::Label
         };
-        let title = title_line(&look, role, r.title, r.font, Ink::Text);
+        let title = title_line(&look, role, Ink::Text, r.title, r.font);
         let mut words = column![title];
         if let Some(secondary) = r.secondary {
             words = words.push(title_line(
                 &look,
                 Role::Secondary,
+                Ink::Text3,
                 secondary,
                 None,
-                Ink::Text3,
             ));
         }
         content = content.push(container(words).width(Length::Fill).clip(true));

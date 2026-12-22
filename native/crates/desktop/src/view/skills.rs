@@ -202,12 +202,16 @@ fn skill_row(entry: &SkillEntry, busy: bool, look: &Look) -> Element<'static, Ms
     if entry.linked {
         row = row.trailing(ui::chip(look, Tone::Accent, "Linked"));
     }
-    row = row
-        .trailing(ui::btn(look, Kind::Ghost, "Copy path").on_press(Msg::CopySkillPath(path)))
-        .trailing(
-            ui::btn(look, Kind::Ghost, "Export")
-                .on_press_maybe((!busy).then_some(Msg::ExportSkill(entry.id.clone()))),
-        );
+    let actions = row![
+        ui::btn(look, Kind::Ghost, "Open")
+            .on_press_maybe((!busy).then_some(Msg::OpenSkill(entry.id.clone()))),
+        ui::btn(look, Kind::Ghost, "Copy path").on_press(Msg::CopySkillPath(path)),
+        ui::btn(look, Kind::Ghost, "Export")
+            .on_press_maybe((!busy).then_some(Msg::ExportSkill(entry.id.clone()))),
+    ]
+    .spacing(ui::tokens::SP1)
+    .wrap();
+    row = row.trailing(actions);
     row.into()
 }
 

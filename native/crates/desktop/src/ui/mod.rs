@@ -26,6 +26,7 @@ pub mod motion;
 pub mod nav;
 pub mod pane;
 pub mod pip;
+pub mod popover;
 pub mod press;
 pub mod rings;
 pub mod seek;
@@ -41,22 +42,23 @@ pub mod tabs;
 pub mod theme_card;
 pub mod tokens;
 pub mod typo;
+pub mod watch;
 
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, BarSize, Level};
-pub use blocks::{span, swatch};
+pub use blocks::{account_drag_handle, account_drop_target, account_tint, span, swatch};
 pub use button::{btn, content_button, icon_btn, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
-pub use field::{check, check_maybe, code_editor, field, toggle};
+pub use field::{check, check_maybe, code_editor, field, toggle, toggle_maybe};
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
     scroll, scroll_fit, scroll_watched, section, side_panel, sidebar, top_bar, view_switch, View,
 };
 pub use list::{
-    data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
+    data_cell, fit_line, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{
@@ -65,6 +67,7 @@ pub use markdown::{
 };
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
+pub use popover::anchored;
 pub use seek::{seek, seek_element, seek_markers, SeekMarker};
 pub use segmented::{segment, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
@@ -74,6 +77,7 @@ pub use states::{
 };
 pub use tabs::{tab, tabs};
 pub use typo::{fit_text, fit_width, line, sample, t, tc, text_width, Role};
+pub use watch::{on_escape, on_release_anywhere};
 
 use iced::widget::svg;
 use iced::{Color, Element, Length};

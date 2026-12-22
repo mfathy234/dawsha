@@ -229,6 +229,15 @@ pub fn toggle<'a, M: 'a>(
     super::switch::switch(look, on, on_toggle).into()
 }
 
+/// An on/off switch that is disabled when its callback is absent.
+pub fn toggle_maybe<'a, M: 'a>(
+    look: &Look,
+    on: bool,
+    on_toggle: Option<Box<dyn Fn(bool) -> M + 'a>>,
+) -> Element<'a, M> {
+    super::switch::switch_maybe(look, on, on_toggle).into()
+}
+
 /// A checkbox with its label to the right.
 pub fn check<'a, M: 'a>(
     look: &Look,

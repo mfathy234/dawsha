@@ -1,6 +1,8 @@
 //! The window's state and how messages change it. Drawing is in `view`; this module never draws,
 //! so its behaviour can be tested without a window.
 
+mod account_resume;
+mod account_switch;
 mod apply;
 pub mod background;
 mod bridge;
@@ -94,8 +96,9 @@ pub use self::notify::done_notices;
 use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found};
 use self::panel::{
-    accounts_act, accounts_tick, accounts_updated, ask_account, cancel_account, confirm_account,
-    other_limits_tick, select_tab, toggle as toggle_panel, usage_loaded, usage_read,
+    accounts_act, accounts_tick, ask_account, cancel_account, confirm_account,
+    confirm_account_tabs, limit_warnings_planned, other_limits_tick, select_tab,
+    toggle as toggle_panel, usage_loaded, usage_read,
 };
 use self::panes::{ask_close, confirm_close, resize_all};
 use self::pointer::{hover, press, select_word, wheel};
@@ -384,6 +387,8 @@ pub struct App {
     pub focused: usize,
     pub window: Size,
     pub settings: Settings,
+    /// The section currently shown in Settings.
+    pub settings_section: SettingsSection,
     pub show_settings: bool,
     /// Installed font families loaded once after Settings first opens.
     pub font_families: Option<Vec<crate::font_list::FontFamily>>,
@@ -493,6 +498,12 @@ pub struct App {
     pub recording_title_request: u64,
     /// Monotonic id for recording statistics reads.
     pub recording_stats_request: u64,
+    /// Project instruction file status and editor in Settings.
+    pub instructions: crate::instruction_files::State,
+    /// Agent rules and Claude feature switches in Settings.
+    pub agent_settings: crate::agent_settings::State,
+    /// Installed agent versions and the last update check in Settings.
+    pub agent_versions: crate::agent_versions::State,
     /// Where the side panel's data lives.
     pub locations: Locations,
     /// The accounts worker: the one thread that runs every account read and change, in order.
@@ -585,6 +596,12 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// The current in-window usage warning, when one needs to be shown.
+    pub limit_warning: Option<String>,
+    /// The current account switch suggestion, when one needs to be shown.
+    pub account_suggestion: Option<dawsha_accounts::RotationDecision>,
+    /// Prevents repeating a switch suggestion for the same account, window and reset.
+    pub suggestion_gate: dawsha_accounts::SuggestionGate,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
     /// When the main window last lost focus, while catch-up is enabled.
@@ -632,6 +649,45 @@ pub struct App {
     pub startup: Option<StartupState>,
     /// Home's recap and usage, and when they were last loaded.
     pub home: HomeState,
+}
+
+/// A section in the native Settings navigator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SettingsSection {
+    /// Window, startup, notifications, recordings and general controls.
+    #[default]
+    General,
+    /// Theme and fonts.
+    Appearance,
+    /// Project and worktree setup.
+    ProjectSetup,
+    /// Saved account switching preferences.
+    Accounts,
+    /// Model Context Protocol servers.
+    Mcp,
+    /// Project instruction file controls.
+    Instructions,
+    /// Claude Code feature switches.
+    ClaudeFeatures,
+    /// Agent rules.
+    AgentRules,
+    /// Installed agent versions.
+    AgentVersions,
+}
+
+impl SettingsSection {
+    /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
+    pub const ALL: [Self; 9] = [
+        Self::General,
+        Self::Appearance,
+        Self::Accounts,
+        Self::Mcp,
+        Self::ClaudeFeatures,
+        Self::ProjectSetup,
+        Self::Instructions,
+        Self::AgentRules,
+        Self::AgentVersions,
+    ];
 }
 
 /// What can happen in the window.
@@ -859,20 +915,74 @@ pub enum Msg {
     UseFolder(String),
     /// Show or hide the right side panel.
     TogglePanel,
+    /// Open the Accounts panel from the optional top-bar switcher entry.
+    OpenAccountSwitcher,
     /// A message of the project sidebar.
     Sidebar(sidebar::SidebarMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
     UsageLoaded(Result<UsageView, String>),
+    /// Choose another usage export range.
+    UsageExportRange(dawsha_usage::csv::ExportRange),
+    /// Choose another usage export grouping.
+    UsageExportGrouping(dawsha_usage::csv::ExportGrouping),
+    /// Export usage to a folder selected by the user.
+    ExportUsage,
+    /// The CSV export finished.
+    UsageExported(Result<Option<PathBuf>, String>),
+    /// Reveal the CSV file exported most recently by this window.
+    RevealUsageExport,
+    /// The CSV export folder was opened or could not be opened.
+    UsageExportRevealed(Result<(), String>),
     /// An account read or change finished.
-    AccountsUpdated(Result<AccountsUpdate, String>),
+    AccountsUpdated(u64, Result<AccountsUpdate, String>),
     /// Save the login Claude Code is using as a new account.
     SaveAccount,
+    /// Save the account rotation preferences.
+    AccountSettingsChanged(dawsha_accounts::AccountSettings),
+    /// Show one section of Settings.
+    SettingsSectionChanged(SettingsSection),
+    /// Ask before opening Claude to add another account.
+    AskAddAccount(Option<String>),
+    /// Begin the confirmed add-account transaction.
+    ConfirmAddAccount,
+    /// Start Claude Code after the confirmed add-account request succeeds.
+    StartClaude,
+    /// Cancel an add-account transaction and restore the previous login.
+    CancelAddAccount,
+    /// Start or cancel editing an account's display name.
+    EditAccountLabel(Option<String>),
+    /// The account display name being typed.
+    AccountLabelDraft(String),
+    /// Save the edited account display name.
+    SaveAccountLabel,
+    /// Apply a saved account metadata or order change.
+    AccountAction(AccountOp),
+    /// Open or close an account's rare actions menu.
+    AccountMenu(Option<String>),
+    /// Start dragging a saved account card.
+    AccountDragStart(String),
+    /// Point a dragged account at another card.
+    AccountDragOver(String),
+    /// Finish dragging and persist the new account order.
+    AccountDragFinish,
+    /// Let go of a dragged card outside every card: nothing moves.
+    AccountDragCancel,
+    /// Go back to the account in use before the last switch.
+    UndoAccountSwitch,
+    /// Close the sentence about the last switch.
+    DismissAccountNotice,
+    /// Start a restarted tab that did not start.
+    RetryAccountResume,
+    /// Give up on a restarted tab that did not start.
+    DismissAccountResume,
     /// Ask the user to confirm switching to or removing an account.
     AskAccount(Confirm),
     CancelAccount,
     ConfirmAccount,
+    /// Choose whether to resume open Claude conversations after switching accounts.
+    ConfirmAccountTabs(bool),
     /// Check GitHub for a newer native preview now (the Settings button).
     CheckUpdates,
     /// The check finished: a release to download, or nothing newer, or why it failed. `manual` is a check the user asked for.
@@ -952,10 +1062,80 @@ pub enum Msg {
     AskRemoveMcp(String),
     CancelRemoveMcp,
     ConfirmRemoveMcp,
+    /// CLAUDE.md and AGENTS.md were read for the saved project folder.
+    /// Project instruction-file statuses were read for this exact folder.
+    InstructionsLoadedFor {
+        folder: String,
+        entries: Vec<(
+            crate::instruction_files::FileName,
+            Result<crate::instruction_files::ReadResult, String>,
+        )>,
+    },
+    /// Open a named instruction file in the editor.
+    EditInstruction(crate::instruction_files::FileName),
+    /// A named instruction file was read for the requested project folder.
+    InstructionOpenedFor {
+        folder: String,
+        name: crate::instruction_files::FileName,
+        result: Result<crate::instruction_files::ReadResult, String>,
+    },
+    /// Open a named instruction file in its default editor.
+    OpenInstruction(crate::instruction_files::FileName),
+    /// The default editor was opened or could not be opened.
+    InstructionOpenedExternally(Result<(), String>),
+    /// Read agent rules and Claude feature switches for Settings.
+    ReadAgentSettings,
+    /// Agent rules and Claude feature switches were read.
+    AgentSettingsLoaded(crate::agent_settings::Loaded),
+    /// User rules were reloaded from disk.
+    AgentRulesReloaded(crate::agent_settings::RulesReload),
+    /// Open the agent rules file in its default editor.
+    OpenAgentRules,
+    /// The agent rules editor was opened or could not be opened.
+    AgentRulesOpened(Result<(), String>),
+    /// Reload agent rules from disk.
+    ReloadAgentRules,
+    /// Enable or disable one Claude feature switch.
+    SetAgentFeature(crate::agent_settings::FeatureId, bool),
+    /// Claude feature switches were saved or why they could not be saved.
+    AgentFeatureUpdated(Result<Vec<crate::agent_settings::FeatureState>, String>),
+    /// Check installed agent and registry versions.
+    CheckAgentVersions,
+    /// Bypass the version cache and check installed tools again.
+    CheckAgentVersionsAgain,
+    /// Agent version check finished.
+    AgentVersionsLoaded(Vec<crate::agent_versions::VersionRow>),
+    /// A failed attempt to open an instruction file without a selected project.
+    InstructionOpenFailed(String),
+    /// An instruction file editor action.
+    InstructionEdit(iced::widget::text_editor::Action),
+    /// Save the instruction file after checking its disk stamp.
+    SaveInstruction,
+    /// The exact project, file and contents submitted by a save, plus its result.
+    InstructionSavedFor {
+        folder: String,
+        name: crate::instruction_files::FileName,
+        sent: String,
+        result: Result<crate::instruction_files::Stamp, crate::instruction_files::SaveError>,
+    },
+    /// Reload the current instruction file after an external change.
+    ReloadInstruction,
+    /// Ask before overwriting a changed instruction file.
+    AskOverwriteInstruction,
+    CancelOverwriteInstruction,
+    ConfirmOverwriteInstruction,
+    /// Ask before discarding unsaved instruction edits.
+    AskDiscardInstruction,
+    CancelDiscardInstruction,
+    ConfirmDiscardInstruction,
     /// Scan the installed skills and agents again.
     ReadSkills,
     /// The scan finished: the skills and the Dawsha skill's state, or why it failed.
     SkillsLoaded(Result<SkillsUpdate, String>),
+    /// Open one listed skill or agent file.
+    OpenSkill(String),
+    /// The skill file was opened or could not be opened.
+    SkillOpened(Result<(), String>),
     /// Install or update the Dawsha skill for Claude and Codex.
     ChangeDawshaSkill(SkillOp),
     /// The Dawsha skill change finished.
@@ -1030,6 +1210,22 @@ pub enum Msg {
     RevealHandover,
     /// The window gained (true) or lost (false) focus.
     WindowFocus(bool),
+    /// A Claude or Codex limit warning arrived.
+    LimitWarning(String),
+    /// Limit readings were checked off the window thread.
+    LimitWarningsPlanned(Option<dawsha_system::LimitWarningPlan>),
+    /// Warning settings and desktop notifications were saved or delivered.
+    LimitWarningsDelivered(Result<Vec<String>, String>),
+    /// Dismiss the current limit warning.
+    DismissLimitWarning,
+    /// Migrate limit warnings previously stored by the renderer.
+    MigrateLimitWarned(serde_json::Value),
+    /// An account reached its configured rotation threshold.
+    AccountSuggestion(dawsha_accounts::RotationDecision),
+    /// Dismiss the current account suggestion.
+    AccountSuggestionDismissed,
+    /// Open the existing named switch confirmation for the suggested account.
+    UseSuggestedAccount,
     /// The main window was shown or hidden.
     WindowVisible(bool),
     /// Five-second system presence observation used by catch-up.
@@ -1049,6 +1245,8 @@ pub enum Msg {
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
     SetNotifyNeeds(bool),
+    /// Warn before a Claude or Codex usage limit.
+    SetWarnUsageLimits(bool),
     /// Whether session notifications play the Windows notification sound.
     SetNotificationSound(bool),
     /// Whether completed shell commands over 30 seconds show a notification.
@@ -1196,6 +1394,7 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        let locations = Locations::from_env();
         let setup_command_editor = text_editor::Content::with_text(
             settings
                 .folder
@@ -1216,6 +1415,7 @@ impl App {
             focused: 0,
             window: Size::new(1280.0, 800.0),
             settings,
+            settings_section: SettingsSection::default(),
             show_settings: false,
             font_families: None,
             font_families_loading: false,
@@ -1277,10 +1477,32 @@ impl App {
             recording_paused: HashMap::new(),
             recording_title_request: 0,
             recording_stats_request: 0,
-            locations: Locations::from_env(),
-            accounts: AccountsWorker::spawn(system_clock(), |loc, clock| {
-                open_accounts(loc, UreqSend, clock)
-            }),
+            instructions: crate::instruction_files::State::default(),
+            agent_settings: crate::agent_settings::State {
+                user_data: crate::bridge::user_data_dir(),
+                claude_config: crate::agent_settings::claude_config_from(
+                    std::env::var_os("USERPROFILE")
+                        .as_deref()
+                        .map(std::path::Path::new),
+                    std::env::var_os("HOME")
+                        .as_deref()
+                        .map(std::path::Path::new),
+                    std::env::var_os("CLAUDE_CONFIG_DIR")
+                        .as_deref()
+                        .map(std::path::Path::new),
+                    std::env::var_os("DAWSHA_CLAUDE_HOME")
+                        .as_deref()
+                        .map(std::path::Path::new),
+                ),
+                ..crate::agent_settings::State::default()
+            },
+            agent_versions: crate::agent_versions::State::default(),
+            locations: locations.clone(),
+            accounts: AccountsWorker::spawn(
+                system_clock(),
+                locations.accounts.clone(),
+                |loc, clock| open_accounts(loc, UreqSend, clock),
+            ),
             other_limits: OtherLimitsState::default(),
             update: update::initial_state(),
             update_file: None,
@@ -1327,6 +1549,9 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            limit_warning: None,
+            account_suggestion: None,
+            suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
             away_since: None,
             away_worked: std::collections::HashSet::new(),
@@ -1480,6 +1705,21 @@ pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
     windows::show_main(app.main_window)
 }
 
+/// The id of the field that renames an account.
+pub fn account_name_id() -> iced::widget::Id {
+    iced::widget::Id::new("account-name")
+}
+
+fn is_escape(event: &keyboard::Event) -> bool {
+    matches!(
+        event,
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        }
+    )
+}
+
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
@@ -1522,6 +1762,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 .into_iter()
                 .map(|(request, reply)| crate::cli::handle(app, request, reply))
                 .collect::<Vec<_>>();
+            let rules_startup =
+                if app.agent_settings.rules_info.is_none() && !app.agent_settings.loading {
+                    update(app, Msg::ReadAgentSettings)
+                } else {
+                    Task::none()
+                };
             let supervisor = drain(app);
             run_autostart(app);
             scan_status(app);
@@ -1547,8 +1793,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let resume = self::resume::refresh_due(app, now);
             let pane_git = git_status::tick(app, now);
             let chat = chat::refresh(app, now);
-            accounts_tick(app, now);
-            other_limits_tick(app, now);
+            let account_tasks = accounts_tick(app, now);
+            let warning_task = other_limits_tick(app, now);
+            cli_tasks.extend(account_tasks);
+            cli_tasks.push(warning_task);
             let updates = update::tick(app, now);
             let home = home_tick(app);
             let missions = missions_tick(app, now);
@@ -1570,6 +1818,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(windows)]
             {
                 cli_tasks.extend([
+                    rules_startup,
                     tray_actions(app.main_window),
                     supervisor,
                     pane_git,
@@ -1594,8 +1843,24 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             {
                 cli_tasks.extend([
-                    supervisor, pane_git, refresh, sessions, chat, alerts, clicks, todos, updates,
-                    home, missions, services, delivery, files, watch, prompts, resume,
+                    supervisor,
+                    pane_git,
+                    refresh,
+                    sessions,
+                    chat,
+                    alerts,
+                    clicks,
+                    todos,
+                    updates,
+                    home,
+                    missions,
+                    services,
+                    delivery,
+                    files,
+                    watch,
+                    prompts,
+                    resume,
+                    rules_startup,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1607,18 +1872,143 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
+        Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
+        Msg::UsageExportRange(range) => app.panel.usage.export_range = range,
+        Msg::UsageExportGrouping(grouping) => app.panel.usage.export_grouping = grouping,
+        Msg::ExportUsage => return self::panel::usage_export(app),
+        Msg::UsageExported(result) => self::panel::usage_exported(app, result),
+        Msg::RevealUsageExport => return self::panel::reveal_usage_export(app),
+        Msg::UsageExportRevealed(result) => {
+            if let Err(error) = result {
+                app.panel.usage.error = Some(error);
+            }
+        }
         Msg::HomeLoaded(load) => home_loaded(app, load),
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
-        Msg::AccountsUpdated(result) => accounts_updated(app, result),
-        Msg::SaveAccount => accounts_act(app, AccountOp::Save),
+        Msg::AccountsUpdated(request_id, result) => {
+            let follow_up = self::account_switch::accounts_answer(app, request_id, result);
+            if app.panel.accounts.open_login_after_add == Some(request_id) {
+                app.panel.accounts.open_login_after_add = None;
+                if app
+                    .panel
+                    .accounts
+                    .view
+                    .as_ref()
+                    .is_some_and(|view| view.pending_add)
+                {
+                    return Task::batch([follow_up, Task::done(Msg::StartClaude)]);
+                }
+            }
+            return follow_up;
+        }
+        Msg::SaveAccount => {
+            let _ = accounts_act(app, AccountOp::Save);
+        }
+        Msg::AccountSettingsChanged(settings) => {
+            change_settings(app, |saved| saved.account_settings = settings);
+        }
+        Msg::SettingsSectionChanged(section) => app.settings_section = section,
+        Msg::AskAddAccount(replace_id) => {
+            app.panel.accounts.account_menu = None;
+            app.panel.accounts.add_replace_id = replace_id;
+            app.panel.accounts.confirm_add = true;
+        }
+        Msg::ConfirmAddAccount => {
+            app.panel.accounts.confirm_add = false;
+            let replace_id = app.panel.accounts.add_replace_id.take();
+            app.panel.accounts.open_login_after_add =
+                accounts_act(app, AccountOp::BeginAdd(replace_id));
+        }
+        Msg::CancelAddAccount => {
+            app.panel.accounts.open_login_after_add = None;
+            let _ = accounts_act(app, AccountOp::CancelAdd);
+        }
+        Msg::EditAccountLabel(id) => {
+            app.panel.accounts.account_menu = None;
+            let editing = id.is_some();
+            app.panel.accounts.editing_label = id
+                .as_ref()
+                .and_then(|id| {
+                    app.panel
+                        .accounts
+                        .view
+                        .as_ref()?
+                        .rows
+                        .iter()
+                        .find(|account| &account.id == id)
+                })
+                .map_or_else(String::new, |account| account.label.clone());
+            app.panel.accounts.editing_id = id;
+            if editing {
+                return iced::widget::operation::focus(account_name_id());
+            }
+        }
+        Msg::AccountLabelDraft(label) => app.panel.accounts.editing_label = label,
+        Msg::SaveAccountLabel => {
+            // While another change runs the field stays open with what was typed.
+            if app.panel.accounts.busy {
+                return Task::none();
+            }
+            if let Some(id) = app.panel.accounts.editing_id.take() {
+                accounts_act(
+                    app,
+                    AccountOp::Update {
+                        id,
+                        label: Some(app.panel.accounts.editing_label.trim().to_string()),
+                        color: None,
+                        enabled: None,
+                    },
+                );
+            }
+        }
+        Msg::AccountAction(op) => {
+            app.panel.accounts.account_menu = None;
+            let _ = accounts_act(app, op);
+        }
+        Msg::AccountMenu(id) => app.panel.accounts.account_menu = id,
+        Msg::AccountDragStart(id) => {
+            if !app.panel.accounts.busy {
+                app.panel.accounts.drag_source = Some(id.clone());
+                app.panel.accounts.drag_target = Some(id);
+            }
+        }
+        Msg::AccountDragOver(id) => {
+            if app.panel.accounts.drag_source.is_some() {
+                app.panel.accounts.drag_target = Some(id);
+            }
+        }
+        Msg::AccountDragCancel => {
+            app.panel.accounts.drag_source = None;
+            app.panel.accounts.drag_target = None;
+        }
+        Msg::AccountDragFinish => {
+            let source = app.panel.accounts.drag_source.take();
+            let target = app.panel.accounts.drag_target.take();
+            if let (Some(source), Some(target), Some(view)) =
+                (source, target, app.panel.accounts.view.as_ref())
+            {
+                let mut ids: Vec<String> = view.rows.iter().map(|row| row.id.clone()).collect();
+                if let (Some(from), Some(to)) = (
+                    ids.iter().position(|id| id == &source),
+                    ids.iter().position(|id| id == &target),
+                ) {
+                    if from != to {
+                        let moved = ids.remove(from);
+                        ids.insert(to, moved);
+                        let _ = accounts_act(app, AccountOp::Reorder(ids));
+                    }
+                }
+            }
+        }
         Msg::AskAccount(confirm) => ask_account(app, confirm),
         Msg::CancelAccount => cancel_account(app),
         Msg::ConfirmAccount => confirm_account(app),
+        Msg::ConfirmAccountTabs(restart) => confirm_account_tabs(app, restart),
         Msg::CheckUpdates => return check(app, true),
         Msg::UpdateChecked { manual, result } => return checked(app, manual, result),
         Msg::UpdateDownloaded(result) => downloaded(app, result),
@@ -1707,6 +2097,259 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskRemoveMcp(id) => ask_remove_mcp(app, id),
         Msg::CancelRemoveMcp => cancel_remove_mcp(app),
         Msg::ConfirmRemoveMcp => return confirm_remove_mcp(app),
+        Msg::ReadAgentSettings => {
+            if app.agent_settings.loading {
+                return Task::none();
+            }
+            let Some(user_data) = app.agent_settings.user_data.clone() else {
+                return Task::none();
+            };
+            let config = app.agent_settings.claude_config.clone();
+            let previous = app.agent_settings.rules.clone();
+            app.agent_settings.loading = true;
+            return Task::perform(
+                async move { crate::agent_settings::load(&user_data, config.as_deref(), &previous) },
+                Msg::AgentSettingsLoaded,
+            );
+        }
+        Msg::AgentSettingsLoaded(loaded) => {
+            app.agent_settings.loading = false;
+            app.agent_settings.rules_info = Some(loaded.rules_info);
+            app.agent_settings.rules = loaded.rules;
+            app.agent_settings.features = loaded.features;
+            app.agent_settings.features_file = loaded.features_file;
+            app.agent_settings.features_error = loaded.features_error;
+        }
+        Msg::OpenAgentRules => {
+            let Some(path) = app.agent_settings.user_data.clone() else {
+                return Task::none();
+            };
+            app.agent_settings.rules_busy = true;
+            return Task::perform(
+                async move { crate::agent_settings::open_rules(&path) },
+                Msg::AgentRulesOpened,
+            );
+        }
+        Msg::AgentRulesOpened(result) => {
+            app.agent_settings.rules_busy = false;
+            if let Err(error) = result {
+                if let Some(info) = app.agent_settings.rules_info.as_mut() {
+                    info.errors = vec![error];
+                }
+            }
+        }
+        Msg::ReloadAgentRules => {
+            let Some(path) = app.agent_settings.user_data.as_deref() else {
+                return Task::none();
+            };
+            if app.agent_settings.rules_busy {
+                return Task::none();
+            }
+            app.agent_settings.rules_busy = true;
+            let path = path.to_path_buf();
+            let previous = app.agent_settings.rules.clone();
+            return Task::perform(
+                async move { crate::agent_settings::reload_rules(&path, &previous) },
+                Msg::AgentRulesReloaded,
+            );
+        }
+        Msg::AgentRulesReloaded(reloaded) => {
+            app.agent_settings.rules_busy = false;
+            app.agent_settings.rules_info = Some(reloaded.info);
+            app.agent_settings.rules = reloaded.rules;
+        }
+        Msg::SetAgentFeature(id, on) => {
+            if app.agent_settings.busy.is_some() {
+                return Task::none();
+            }
+            let Some(path) = app.agent_settings.claude_config.clone() else {
+                app.agent_settings.features_error =
+                    Some("Claude Code settings folder could not be found.".into());
+                return Task::none();
+            };
+            app.agent_settings.busy = Some(id);
+            return Task::perform(
+                async move { crate::agent_settings::set_feature(&path, id, on) },
+                Msg::AgentFeatureUpdated,
+            );
+        }
+        Msg::AgentFeatureUpdated(result) => {
+            app.agent_settings.busy = None;
+            match result {
+                Ok(features) => {
+                    app.agent_settings.features = features;
+                    app.agent_settings.features_error = None;
+                }
+                Err(error) => app.agent_settings.features_error = Some(error),
+            }
+        }
+        Msg::CheckAgentVersions => {
+            app.agent_versions.checking = true;
+            return Task::perform(
+                async { crate::agent_versions::check(false) },
+                Msg::AgentVersionsLoaded,
+            );
+        }
+        Msg::CheckAgentVersionsAgain => {
+            app.agent_versions.checking = true;
+            return Task::perform(
+                async { crate::agent_versions::check(true) },
+                Msg::AgentVersionsLoaded,
+            );
+        }
+        Msg::AgentVersionsLoaded(rows) => {
+            app.agent_versions.checking = false;
+            app.agent_versions.rows = rows;
+        }
+        Msg::InstructionsLoadedFor { folder, entries } => {
+            if app.settings.folder.as_deref() == Some(folder.as_str()) {
+                app.instructions.loading = false;
+                app.instructions.entries = entries
+                    .into_iter()
+                    .map(|(name, result)| match result {
+                        Ok(read) => crate::instruction_files::Entry {
+                            name,
+                            exists: read.exists,
+                            stamp: read.stamp,
+                            error: None,
+                        },
+                        Err(error) => crate::instruction_files::Entry {
+                            name,
+                            exists: false,
+                            stamp: None,
+                            error: Some(error),
+                        },
+                    })
+                    .collect();
+                app.instructions.error = None;
+            }
+        }
+        Msg::EditInstruction(name) => {
+            if crate::instruction_files::is_dirty(&app.instructions) {
+                app.instructions.pending_open = Some(name);
+                app.instructions.confirm_discard = true;
+            } else {
+                return crate::instruction_files::edit(app, name);
+            }
+        }
+        Msg::InstructionOpenedFor {
+            folder,
+            name,
+            result,
+        } => {
+            if app.instructions.opening.as_ref() != Some(&(folder.clone(), name))
+                || app.settings.folder.as_deref() != Some(folder.as_str())
+            {
+                return Task::none();
+            }
+            if app.instructions.opening_text.as_deref()
+                != Some(app.instructions.editor.text().as_str())
+            {
+                app.instructions.opening = None;
+                app.instructions.opening_text = None;
+                return Task::none();
+            }
+            app.instructions.opening = None;
+            app.instructions.opening_text = None;
+            match result {
+                Ok(read) => {
+                    app.instructions.editing_folder = Some(folder);
+                    crate::instruction_files::set_editor(&mut app.instructions, read);
+                }
+                Err(error) => {
+                    app.instructions.error = Some(error);
+                }
+            }
+        }
+        Msg::OpenInstruction(name) => return crate::instruction_files::open_task(app, name),
+        Msg::InstructionOpenedExternally(result) => {
+            app.instructions.error = result.err();
+        }
+        Msg::InstructionOpenFailed(error) => app.instructions.error = Some(error),
+        Msg::InstructionEdit(action) => app.instructions.editor.perform(action),
+        Msg::SaveInstruction => return crate::instruction_files::save_task(app, false),
+        Msg::InstructionSavedFor {
+            folder,
+            name,
+            sent,
+            result,
+        } => {
+            if app.instructions.editing_folder.as_deref() != Some(folder.as_str())
+                || app.instructions.editing != Some(name)
+            {
+                return Task::none();
+            }
+            match result {
+                Ok(stamp) => {
+                    let state = &mut app.instructions;
+                    state.stamp = Some(stamp);
+                    state.original = sent;
+                    state.saving_content = None;
+                    state.conflict = None;
+                    state.error = None;
+                    if let Some(entry) = state.entries.iter_mut().find(|entry| entry.name == name) {
+                        entry.exists = true;
+                        entry.stamp = Some(stamp);
+                        entry.error = None;
+                    }
+                }
+                Err(crate::instruction_files::SaveError::Changed(message)) => {
+                    app.instructions.saving_content = None;
+                    app.instructions.conflict = Some(message);
+                }
+                Err(error) => {
+                    app.instructions.saving_content = None;
+                    app.instructions.error = Some(error.message().to_string());
+                }
+            }
+        }
+        Msg::ReloadInstruction => {
+            if let Some(name) = app.instructions.editing {
+                if crate::instruction_files::is_dirty(&app.instructions) {
+                    app.instructions.pending_open = Some(name);
+                    app.instructions.pending_reload = true;
+                    app.instructions.confirm_discard = true;
+                } else {
+                    return crate::instruction_files::edit(app, name);
+                }
+            }
+        }
+        Msg::AskOverwriteInstruction => app.instructions.confirm_overwrite = true,
+        Msg::CancelOverwriteInstruction => app.instructions.confirm_overwrite = false,
+        Msg::ConfirmOverwriteInstruction => {
+            app.instructions.confirm_overwrite = false;
+            return crate::instruction_files::save_task(app, true);
+        }
+        Msg::AskDiscardInstruction => {
+            if crate::instruction_files::is_dirty(&app.instructions) {
+                app.instructions.pending_open = None;
+                app.instructions.pending_folder = None;
+                app.instructions.confirm_discard = true;
+            } else {
+                app.instructions.editing = None;
+            }
+        }
+        Msg::CancelDiscardInstruction => {
+            app.instructions.confirm_discard = false;
+            app.instructions.pending_open = None;
+            app.instructions.pending_folder = None;
+        }
+        Msg::ConfirmDiscardInstruction => {
+            app.instructions.confirm_discard = false;
+            app.instructions.editing = None;
+            app.instructions.editing_folder = None;
+            app.instructions.opening = None;
+            app.instructions.conflict = None;
+            app.instructions.pending_reload = false;
+            if let Some(folder) = app.instructions.pending_folder.take() {
+                use_folder(app, &folder);
+                return crate::instruction_files::load(app);
+            }
+            if let Some(name) = app.instructions.pending_open.take() {
+                app.instructions.pending_reload = false;
+                return crate::instruction_files::edit(app, name);
+            }
+        }
         Msg::ReadSkills => return skills_read(app),
         Msg::SkillsLoaded(result) => skills_loaded(app, result),
         Msg::ChangeDawshaSkill(op) => return change_skill(app, op),
@@ -1716,6 +2359,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ConfirmRemoveSkill => return confirm_remove(app),
         Msg::ExportSkill(id) => return export_skill(app, id),
         Msg::ExportSkills(ids) => return export_skills(app, ids),
+        Msg::OpenSkill(id) => return self::skills::open_skill(app, id),
+        Msg::SkillOpened(result) => self::skills::skill_opened(app, result),
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
@@ -1754,6 +2399,47 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             return chat::handover_written(app, to, request, read, handover, result)
         }
         Msg::RevealHandover => return chat::reveal_handover(app),
+        Msg::LimitWarning(message) => app.limit_warning = Some(message),
+        Msg::LimitWarningsPlanned(plan) => return limit_warnings_planned(app, plan),
+        Msg::UndoAccountSwitch => self::account_switch::undo_switch(app),
+        Msg::DismissAccountNotice => app.panel.accounts.notice = None,
+        Msg::RetryAccountResume => self::account_resume::retry_resume(app),
+        Msg::DismissAccountResume => {
+            if !app.panel.accounts.resume_failed.is_empty() {
+                app.panel.accounts.resume_failed.remove(0);
+            }
+        }
+        Msg::LimitWarningsDelivered(result) => match result {
+            Ok(messages) if !messages.is_empty() => app.limit_warning = Some(messages.join(" ")),
+            Ok(_) => {}
+            Err(error) => app.status = error,
+        },
+        Msg::DismissLimitWarning => app.limit_warning = None,
+        Msg::MigrateLimitWarned(legacy) => {
+            if let Some(merged) =
+                dawsha_accounts::migrate_limit_warnings(&app.settings.warned_usage_windows, &legacy)
+            {
+                change_settings(app, |settings| settings.warned_usage_windows = merged);
+            }
+        }
+        Msg::AccountSuggestion(suggestion) => app.account_suggestion = Some(suggestion),
+        Msg::AccountSuggestionDismissed => app.account_suggestion = None,
+        Msg::UseSuggestedAccount => {
+            if let Some(suggestion) = app.account_suggestion.take() {
+                let label = app
+                    .panel
+                    .accounts
+                    .view
+                    .as_ref()
+                    .and_then(|view| view.rows.iter().find(|row| row.id == suggestion.to_id))
+                    .map(|row| row.name.clone())
+                    .unwrap_or_else(|| suggestion.to_id.clone());
+                app.panel.accounts.confirm = Some(crate::panel::Confirm {
+                    op: AccountOp::Switch(suggestion.to_id),
+                    label,
+                });
+            }
+        }
         Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
         Msg::Notified(Err(error)) => app.notes.problem = Some(error),
@@ -1765,6 +2451,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::NotifyActivated(activation) => return notify::activated(app, activation),
         Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),
+        Msg::SetWarnUsageLimits(on) => change_settings(app, |s| s.warn_usage_limits = on),
         Msg::SetNotificationSound(on) => change_settings(app, |s| s.notification_sound = on),
         Msg::SetLongCommandNotifications(on) => {
             change_settings(app, |s| s.notify_long_commands = on)
@@ -1968,6 +2655,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             start(app, i)
         }
+        Msg::StartClaude => {
+            app.show_new = false;
+            self::launch::start_kind(app, Kind::Claude);
+        }
         Msg::ToggleWorktreeLaunch => app.worktree_launch = !app.worktree_launch,
         Msg::WorktreeMade(index, folder, result) => {
             return worktree_made(app, index, folder, result)
@@ -1995,6 +2686,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 )
             {
                 app.font_menu = None;
+                return Task::none();
+            }
+            if app.panel.accounts.editing_id.is_some() && is_escape(&event) {
+                app.panel.accounts.editing_id = None;
                 return Task::none();
             }
             return key(app, &event);
@@ -2124,6 +2819,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
                 let mcp = mcp_show(app);
+                let instructions = crate::instruction_files::load(app);
+                let agents = update(app, Msg::ReadAgentSettings);
+                let versions = update(app, Msg::CheckAgentVersions);
                 if !app.font_families_loading {
                     app.font_families = None;
                     app.font_families_loading = true;
@@ -2131,9 +2829,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
-                    return Task::batch([startup_read(), fonts, mcp]);
+                    return Task::batch([
+                        startup_read(),
+                        fonts,
+                        mcp,
+                        instructions,
+                        agents,
+                        versions,
+                    ]);
                 }
-                return Task::batch([startup_read(), mcp]);
+                return Task::batch([startup_read(), mcp, instructions, agents, versions]);
             }
             app.font_menu = None;
         }
@@ -2377,7 +3082,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             return pick_folder(app.settings.folder.clone());
         }
-        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => use_folder(app, &folder),
+        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => {
+            if crate::instruction_files::is_dirty(&app.instructions) {
+                app.instructions.pending_folder = Some(folder);
+                app.instructions.pending_open = None;
+                app.instructions.confirm_discard = true;
+                return Task::none();
+            }
+            use_folder(app, &folder);
+            if app.show_settings {
+                return crate::instruction_files::load(app);
+            }
+        }
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),

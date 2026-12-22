@@ -99,8 +99,11 @@ pub(super) fn rings<'a>(app: &'a App, look: &Look, all: Vec<Usage>) -> iced::Ele
     strip.align_y(iced::Alignment::Center).into()
 }
 
-/// The active Claude account's name, when one is signed in.
+/// The active Claude account's name, when one is signed in and Settings show it on the main screen.
 pub(super) fn account(app: &App) -> Option<String> {
+    if !app.settings.account_settings.show_in_topbar {
+        return None;
+    }
     let view = app.panel.accounts.view.as_ref()?;
     view.rows
         .iter()
