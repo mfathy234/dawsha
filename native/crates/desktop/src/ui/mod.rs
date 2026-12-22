@@ -40,6 +40,7 @@ pub mod list;
 pub mod look;
 pub mod markdown;
 pub mod menu;
+pub mod mission;
 pub mod motion;
 pub mod nav;
 pub mod notice;
@@ -78,6 +79,7 @@ pub mod tree;
 pub mod typo;
 pub mod watch;
 pub mod wipe;
+pub mod wizard;
 
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};

@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use dawsha_desktop::missions_ui::quota::Readings;
-use dawsha_desktop::missions_ui::service::{create_draft, load};
-use dawsha_desktop::missions_ui::wizard::WizardDraft;
+use dawsha_desktop::missions_ui::service::{load, save_plan};
 use dawsha_missions::quota::LimitStore;
+use dawsha_missions::{Autonomy, MissionTask, Plan, Worker};
 
 fn temp_root(name: &str) -> PathBuf {
     let root =
@@ -24,6 +24,39 @@ fn shared(folders: &[&str]) -> Arc<Mutex<Vec<String>>> {
     Arc::new(Mutex::new(folders.iter().map(|f| f.to_string()).collect()))
 }
 
+fn plan_in(repo: &str) -> Plan {
+    Plan {
+        bases: None,
+        title: "Add a badge".into(),
+        constraints: String::new(),
+        tasks: vec![MissionTask {
+            id: "t1".into(),
+            title: "Add the badge".into(),
+            milestone: "Setup".into(),
+            repo: repo.into(),
+            paths: vec!["badge.rs".into()],
+            needs: Vec::new(),
+            tests: vec!["renders".into()],
+            minutes: 15,
+            quota: 5,
+            verify_command: None,
+        }],
+        workers: ["claude-implementer", "claude-reviewer"]
+            .into_iter()
+            .map(|id| Worker {
+                id: id.into(),
+                provider: "claude".into(),
+                model: Some("sonnet".into()),
+            })
+            .collect(),
+        reserve: 20,
+        retries: 1,
+        parallel: 1,
+        autonomy: Autonomy::Step,
+        allow_switch: Some(false),
+    }
+}
+
 #[test]
 fn the_first_read_starts_the_engine_and_creates_the_store_in_its_folder() {
     let root = temp_root("load");
@@ -38,27 +71,20 @@ fn the_first_read_starts_the_engine_and_creates_the_store_in_its_folder() {
 }
 
 #[test]
-fn a_draft_the_form_rejects_is_refused_before_anything_is_read() {
+fn a_folder_outside_the_recent_list_is_refused_before_anything_is_written() {
     let root = temp_root("form");
-    let folder = root.join("project");
-    std::fs::create_dir_all(&folder).expect("temp folder");
-    let folder_text = folder.to_string_lossy().into_owned();
-    let draft = WizardDraft {
-        goal: String::new(),
-        folder: Some(folder_text.clone()),
-        repositories: vec![folder_text.clone()],
-        agent: "claude".into(),
-        cap: 1,
-    };
-    let refused = create_draft(
+    let folder = root.join("project").to_string_lossy().into_owned();
+    let refused = save_plan(
         None,
         &root,
-        shared(&[&folder_text]),
+        shared(&[]),
         &readings(),
-        std::slice::from_ref(&folder_text),
-        &draft,
+        &[],
+        std::slice::from_ref(&folder),
+        plan_in(&folder),
+        None,
     );
-    assert!(matches!(refused, Err(ref e) if e == "Describe the goal first."));
+    assert!(refused.is_err());
     assert!(!root.join("missions.sqlite").exists());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -69,22 +95,18 @@ fn a_folder_that_is_not_a_repository_is_refused_with_a_plain_sentence() {
     let folder = root.join("plain");
     std::fs::create_dir_all(&folder).expect("temp folder");
     let folder_text = folder.to_string_lossy().into_owned();
-    let draft = WizardDraft {
-        goal: "Add a badge to the header".into(),
-        folder: Some(folder_text.clone()),
-        repositories: vec![folder_text.clone()],
-        agent: "claude".into(),
-        cap: 1,
-    };
-    let refused = create_draft(
+    let refused = save_plan(
         None,
         &root,
         shared(&[&folder_text]),
         &readings(),
         std::slice::from_ref(&folder_text),
-        &draft,
+        std::slice::from_ref(&folder_text),
+        plan_in(&folder_text),
+        None,
     );
-    let message = refused.expect_err("a plain folder is not a repository");
+    let message = refused.err().expect("a plain folder is not a repository");
     assert!(!message.is_empty());
+    assert!(!root.join("missions.sqlite").exists());
     let _ = std::fs::remove_dir_all(&root);
 }

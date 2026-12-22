@@ -6,7 +6,7 @@ use iced::advanced::text::{Alignment, Paragraph as _, Renderer as TextRenderer, 
 use iced::alignment::Vertical;
 use iced::widget::text::{IntoFragment, LineHeight, Wrapping};
 use iced::widget::{text, Text};
-use iced::{Font, Pixels, Size};
+use iced::{Color, Element, Font, Length, Pixels, Size};
 
 /// A text role from the design's type scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +147,20 @@ pub fn fit_width(content: &str, width: f32, role: Role, font: Option<Font>) -> S
         }
     }
     fit_text(content, fits)
+}
+
+/// One line in `color` that takes the width it is given and ends in an ellipsis when the words are longer.
+pub fn fitted<'a, M: 'a>(look: &Look, role: Role, color: Color, content: String) -> Element<'a, M> {
+    let look = *look;
+    let (_, height, font) = role.metrics();
+    iced::widget::responsive(move |size| {
+        let font = font_for(&content, font);
+        let shown = fit_width(&content, size.width, role, Some(font));
+        line(&look, role, Ink::Text, shown).color(color).into()
+    })
+    .width(Length::Fill)
+    .height(Length::Fixed(height))
+    .into()
 }
 
 /// One line of text in `role` that never wraps (labels inside controls).

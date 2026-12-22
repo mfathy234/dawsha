@@ -85,9 +85,6 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.control.asking_on {
         return Some(Msg::Agent(super::AgentMsg::CancelTurnOn));
     }
-    if app.missions.pending_load.is_some() {
-        return Some(Msg::CancelLoadSaved);
-    }
     if app.missions.ask.is_some() {
         return Some(Msg::CancelMissionAsk);
     }

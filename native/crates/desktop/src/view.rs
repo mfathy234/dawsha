@@ -65,7 +65,11 @@ mod menus;
 pub mod mini;
 mod missions;
 mod missions_details;
+mod missions_lanes;
+mod missions_tabs;
 mod missions_wizard;
+mod missions_wizard_plan;
+mod missions_wizard_review;
 mod notify_history;
 pub(crate) mod palette;
 mod pane_foot;
@@ -224,6 +228,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
+    }
+    if let Some(question) = missions::ask_layer(app, p) {
+        layers = layers.push(question);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
