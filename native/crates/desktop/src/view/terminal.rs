@@ -23,11 +23,22 @@ pub(super) fn terminal_text<'a>(
         pane.kind,
         pane.selection,
         focused && !pane.ended() && pane.offset == 0,
+        hovered_web(app, pane, pane_index),
         pane.launch
             .as_ref()
             .map(|launch| (pane_index, launch.cwd.as_str())),
         p,
     )
+}
+
+/// The web address under the pointer in this pane: its row and characters.
+pub(super) fn hovered_web(
+    app: &App,
+    pane: &Pane,
+    pane_index: usize,
+) -> Option<(usize, crate::web_links::Found)> {
+    let (_, point) = app.hovered_cell().filter(|(i, _)| *i == pane_index)?;
+    crate::web_links::at(pane, point.row, point.col).map(|found| (point.row, found))
 }
 
 /// Draws a terminal snapshot, with its cursor or without. `links` is the pane's place and folder,
@@ -38,6 +49,7 @@ pub(super) fn terminal_snapshot<'a>(
     kind: crate::pane::Kind,
     selection: Option<crate::selection::Selection>,
     with_cursor: bool,
+    web: Option<(usize, crate::web_links::Found)>,
     links: Option<(usize, &'a str)>,
     p: Palette,
 ) -> Element<'a, Msg> {
@@ -72,9 +84,18 @@ pub(super) fn terminal_snapshot<'a>(
         let cursor_col = cursor
             .filter(|c| usize::from(c.row) == r && !dawsha_terminal::bidi::has_arabic(&line))
             .map(|c| usize::from(c.col));
+        let web_range = web
+            .as_ref()
+            .filter(|(row, _)| *row == r)
+            .map(|(_, found)| found.start..found.end);
         // Plain rows (most of them) skip the per-character work.
         // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
-        if cursor_col.is_none() && selected.is_none() && is_plain(runs) && file_ranges.is_empty() {
+        if cursor_col.is_none()
+            && selected.is_none()
+            && is_plain(runs)
+            && file_ranges.is_empty()
+            && web_range.is_none()
+        {
             return {
                 text(line)
                     .font(crate::ui::fonts::terminal())
@@ -112,6 +133,7 @@ pub(super) fn terminal_snapshot<'a>(
             look: look_at(&runs, c),
             selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
             cursor: Some(c) == cursor_col,
+            web: web_range.as_ref().is_some_and(|range| range.contains(&c)),
             link: file_ranges
                 .iter()
                 .find(|(start, end, _)| (*start..*end).contains(&c))
@@ -151,6 +173,8 @@ struct Cell {
     cursor: bool,
     link: Option<usize>,
     link_underlined: bool,
+    /// Part of the web address under the pointer.
+    web: bool,
 }
 
 struct RowStyle<'a> {
@@ -221,7 +245,7 @@ fn cell_span<'a>(
     let font = crate::ui::fonts::with_family(look.font, family);
     let mut s = span(piece)
         .font(font)
-        .underline(look.underline)
+        .underline(look.underline || cell.web)
         .strikethrough(look.strike);
     if let Some(link) = link {
         s = s.link(link).underline(cell.link_underlined);

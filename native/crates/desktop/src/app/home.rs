@@ -251,7 +251,10 @@ pub(super) fn home_open(app: &mut App, pane: usize) -> Task<Msg> {
     if pane >= app.panes.len() {
         return Task::none();
     }
-    app.layout = Layout::Grid;
+    app.layout = match app.settings.sessions.layout {
+        Layout::Panel => Layout::Panel,
+        _ => Layout::Grid,
+    };
     resize_all(app);
     update(app, Msg::Focus(pane))
 }

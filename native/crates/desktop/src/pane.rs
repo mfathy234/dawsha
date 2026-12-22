@@ -87,6 +87,8 @@ pub struct Pane {
     pub baseline: Option<dawsha_git::SessionBaseline>,
     /// Where the pane stands in the numbering of names; a restarted pane keeps the old one's.
     pub rank: dawsha_core::ids::SessionId,
+    /// The hyperlinks the program printed on the screen now.
+    pub links: Vec<dawsha_core::snapshot::LinkRun>,
 }
 
 impl Pane {
@@ -106,6 +108,7 @@ impl Pane {
             folder: None,
             agent_session: None,
             baseline: None,
+            links: Vec::new(),
         }
     }
 

@@ -1,0 +1,70 @@
+//! Where the Sessions layouts put their terminals: the Side panel's width, Calm focus and the
+//! board's peek.
+
+use super::sessions::{PANEL_RAIL, PEEK_HEAD, PEEK_REPLY};
+use super::{App, Layout};
+use crate::layout::{grid_fit, Rect};
+use crate::sessions_prefs::{GridStyle, PANEL_MIN, SESSION_MIN};
+use crate::theme::{GAP, PANE_PAD};
+
+impl App {
+    /// How much width the Side panel takes beside the session, its gap included.
+    pub fn beside_width(&self, room: f32) -> f32 {
+        if self.layout != Layout::Panel {
+            return 0.0;
+        }
+        if !self.settings.sessions.panel_open {
+            return PANEL_RAIL + GAP;
+        }
+        let most = (room - SESSION_MIN - GAP).max(PANEL_MIN);
+        self.settings.sessions.panel_width.min(most) + GAP
+    }
+
+    /// The pane in Calm focus's large spot (Electron's `resolveLargePane`).
+    pub fn large_pane(&self) -> usize {
+        let focused = self.focused.min(self.panes.len().saturating_sub(1));
+        if self.settings.sessions.focus_moves_selected {
+            return focused;
+        }
+        self.sessions
+            .large
+            .and_then(|id| self.panes.iter().position(|p| p.snapshot.session.0 == id))
+            .unwrap_or(focused)
+    }
+
+    /// Where `count` grid panes stand.
+    pub fn grid_rects(&self, count: usize) -> Vec<Rect> {
+        let (min_w, min_h) = (self.min_pane_width(), self.min_pane_height());
+        if self.settings.sessions.grid_style == GridStyle::Focus {
+            let large = self.large_pane();
+            let calm = crate::calm_layout::calm(count, large, self.grid_area(), GAP, min_w, min_h);
+            if let Some(rects) = calm {
+                return rects;
+            }
+        }
+        grid_fit(count, self.grid_area(), GAP, min_w, min_h)
+    }
+
+    /// The pane the board peeks at, if it is still there.
+    pub fn peeked(&self) -> Option<usize> {
+        let id = self.sessions.peek?;
+        self.panes.iter().position(|p| p.snapshot.session.0 == id)
+    }
+
+    /// The board peek's width.
+    pub fn peek_width(&self) -> f32 {
+        ((self.window.width - self.sidebar_width()) * 0.42).clamp(320.0, 520.0)
+    }
+
+    /// The peeked terminal, as a pane rectangle: its body is what the peek leaves between its
+    /// header and reply box.
+    pub fn peek_rect(&self) -> Rect {
+        let height = self.window.height - crate::ui::tokens::TOP_BAR;
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            w: self.peek_width() - 2.0 * PANE_PAD,
+            h: (height - PEEK_HEAD - PEEK_REPLY + crate::theme::PANE_HEADER).max(1.0),
+        }
+    }
+}

@@ -121,6 +121,7 @@ fn stage<'a>(app: &'a App, replay: &'a Replay, look: &Look) -> Element<'a, Msg> 
         None,
         false,
         None,
+        None,
         look.p,
     );
     ui::card(look, column![head, terminal].spacing(SP3))

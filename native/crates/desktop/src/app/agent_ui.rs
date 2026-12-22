@@ -5,7 +5,7 @@ use super::agent_hub::answer_missions;
 use super::agent_jobs;
 use super::agent_open;
 use super::prefs::change_settings;
-use super::{update, App, Layout, Msg};
+use super::{update, App, Msg};
 use crate::agent_control::approvals::Decision;
 use crate::mcp_attach::{self, McpEntry};
 use dawsha_cli::{Reply, Request};
@@ -69,7 +69,7 @@ pub(super) fn agent_update(app: &mut App, message: AgentMsg) -> Task<Msg> {
             app.control.notice = None;
             if let Some(index) = position(app, pane) {
                 app.focused = index;
-                return update(app, Msg::SetLayout(Layout::Grid));
+                return update(app, Msg::Sessions(crate::app::sessions::SessionsMsg::Show));
             }
         }
         AgentMsg::CloseOpened(pane) => {
