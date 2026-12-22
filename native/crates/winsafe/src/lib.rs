@@ -106,6 +106,128 @@ pub fn agent_process_environment(_pid: u32) -> Option<AgentProcessEnvironment> {
     None
 }
 
+/// Reports whether a 64-bit Claude or Codex process belongs to this user and runs a non-interactive worker command.
+/// The command line is read and classified here and is never returned to callers.
+#[cfg(all(windows, target_pointer_width = "64"))]
+#[allow(unsafe_code)]
+pub fn is_current_user_agent_worker(pid: u32, codex: bool) -> Option<bool> {
+    use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        IsWow64Process, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION,
+        PROCESS_VM_READ,
+    };
+
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: the process handle is owned for this call only and all remote reads are bounded to live local buffers.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid).ok()?;
+        let answer = (|| {
+            let mut wow64 = windows::core::BOOL::default();
+            IsWow64Process(handle, &mut wow64).ok()?;
+            if wow64.as_bool() || !same_process_user(handle)? {
+                return None;
+            }
+            let mut basic = PROCESS_BASIC_INFORMATION::default();
+            let status = NtQueryInformationProcess(
+                handle,
+                ProcessBasicInformation,
+                (&mut basic as *mut PROCESS_BASIC_INFORMATION).cast(),
+                u32::try_from(std::mem::size_of::<PROCESS_BASIC_INFORMATION>()).ok()?,
+                std::ptr::null_mut(),
+            );
+            if status.0 < 0 || basic.PebBaseAddress.is_null() {
+                return None;
+            }
+            let peb = basic.PebBaseAddress as usize;
+            let parameters = read_remote::<usize>(handle, peb.checked_add(0x20)?)?;
+            if parameters == 0 {
+                return None;
+            }
+            let command =
+                read_remote::<RemoteUnicodeString>(handle, parameters.checked_add(0x70)?)?;
+            let text = read_remote_utf16(handle, command.buffer, command.length)?;
+            Some(crate::agent_processes::is_worker_command(
+                if codex {
+                    crate::agent_processes::AgentKind::Codex
+                } else {
+                    crate::agent_processes::AgentKind::Claude
+                },
+                &text,
+            ))
+        })();
+        let _ = CloseHandle(handle);
+        answer
+    }
+}
+
+/// Outside 64-bit Windows, process command lines are not inspected.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn is_current_user_agent_worker(_pid: u32, _codex: bool) -> Option<bool> {
+    None
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+unsafe fn same_process_user(handle: windows::Win32::Foundation::HANDLE) -> Option<bool> {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{EqualSid, TOKEN_QUERY, TOKEN_USER};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    fn user_sid(token: HANDLE) -> Option<Vec<u64>> {
+        use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_USER};
+        let mut buffer = vec![0u64; 512];
+        let length = u32::try_from(buffer.len().checked_mul(std::mem::size_of::<u64>())?).ok()?;
+        let mut needed = 0u32;
+        // SAFETY: the buffer is aligned, writable and sized for token information; Windows reports failure if insufficient.
+        unsafe {
+            GetTokenInformation(
+                token,
+                TokenUser,
+                Some(buffer.as_mut_ptr().cast()),
+                length,
+                &mut needed,
+            )
+            .ok()?;
+            let user = buffer.as_ptr().cast::<TOKEN_USER>();
+            (!(*user).User.Sid.0.is_null()).then_some(buffer)
+        }
+    }
+
+    let mut current_token = HANDLE::default();
+    let mut other_token = HANDLE::default();
+    // SAFETY: both token handles are initialized by OpenProcessToken and closed before returning.
+    unsafe {
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut current_token).ok()?;
+        let opened = OpenProcessToken(handle, TOKEN_QUERY, &mut other_token);
+        if opened.is_err() {
+            let _ = CloseHandle(current_token);
+            return None;
+        }
+        let current = user_sid(current_token);
+        let other = user_sid(other_token);
+        let equal = match (current, other) {
+            (Some(current), Some(other)) => {
+                let current_sid = (&*current.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+                let other_sid = (&*other.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+                EqualSid(current_sid, other_sid).is_ok()
+            }
+            _ => {
+                return {
+                    let _ = CloseHandle(other_token);
+                    let _ = CloseHandle(current_token);
+                    None
+                }
+            }
+        };
+        let _ = CloseHandle(other_token);
+        let _ = CloseHandle(current_token);
+        Some(equal)
+    }
+}
+
 /// Non-Windows builds do not inspect agent processes.
 #[cfg(not(windows))]
 pub fn agent_process_environment(_pid: u32) -> Option<AgentProcessEnvironment> {

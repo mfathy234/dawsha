@@ -1,7 +1,8 @@
 //! Cross-agent worker identity, log matching, status and persisted links.
 
 pub use crate::worker_discovery::{
-    discover_session_logs, find_session_log, match_sessions, SessionCandidate,
+    discover_session_logs, discover_session_logs_cached, find_session_log, match_sessions,
+    recent_rollout_paths, HeadCache, SessionCandidate,
 };
 pub use crate::worker_links::{LinkFile, LinkRecord};
 use serde_json::Value;

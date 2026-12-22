@@ -1,6 +1,7 @@
 //! The right side panel: a title, design-system tabs and the open tab's content.
 
 use super::accounts::accounts_body;
+use super::in_chat::in_chat_body;
 use super::recordings::recordings_body;
 use super::session::session_body;
 use super::skills::skills_body;
@@ -61,7 +62,8 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
         PanelTab::Accounts => accounts_body(app, p),
         PanelTab::Usage => usage_body(app, p),
         PanelTab::Skills => skills_body(app, p),
-        PanelTab::Session | PanelTab::InChat => session_body(app, p),
+        PanelTab::Session => session_body(app, p),
+        PanelTab::InChat => in_chat_body(app, p),
         PanelTab::Recordings => recordings_body(app, p),
     };
     ui::side_panel(

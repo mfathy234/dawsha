@@ -34,6 +34,7 @@ mod home_ports;
 mod home_pr;
 mod home_upnext;
 mod http;
+mod in_chat;
 mod mcp;
 mod mcp_form;
 mod menus;

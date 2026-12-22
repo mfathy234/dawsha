@@ -52,7 +52,8 @@ pub(super) fn workers_read(app: &mut App) -> Task<Msg> {
     app.panel.session.workers_generation = app.panel.session.workers_generation.wrapping_add(1);
     let generation = app.panel.session.workers_generation;
     let homes = app.locations.sessions.clone();
-    let data_dir = crate::bridge::user_data_dir();
+    let reader = app.panel.session.reader.clone();
+    let data_dir = dawsha_supervisor::paths::data_dir();
     let request = app.panes.get(app.focused).and_then(request_for);
     let Some(request) = request else {
         app.panel.session.workers_loading = false;
@@ -61,8 +62,7 @@ pub(super) fn workers_read(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let agent = crate::chat_log::agent_name(request.agent).to_string();
-    #[allow(clippy::unnecessary_option_map_or_else)]
-    let session_id = request.session_id.map_or_else(String::new, |id| id);
+    let session_id = request.session_id.unwrap_or_default();
     let folder = request.folder;
     Task::perform(
         async move {
@@ -70,13 +70,20 @@ pub(super) fn workers_read(app: &mut App) -> Task<Msg> {
             let work_id = session_id.clone();
             let work_folder = folder.clone();
             let result = tokio::task::spawn_blocking(move || {
-                super::worker_service::read_workers(
-                    homes.as_ref(),
-                    data_dir.as_deref(),
-                    &work_agent,
-                    &work_id,
-                    &work_folder,
-                )
+                let Some(homes) = homes else {
+                    return Ok(Vec::new());
+                };
+                reader
+                    .lock()
+                    .map_err(|_| "The session reader is unavailable.".to_string())?
+                    .workers(
+                        &homes,
+                        &data_dir,
+                        &work_agent,
+                        &work_id,
+                        &work_folder,
+                        Instant::now(),
+                    )
             })
             .await
             .map_err(|_| "The worker scan could not finish.".to_string())
@@ -141,6 +148,7 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
     app.panel.session.inventory_generation = app.panel.session.inventory_generation.wrapping_add(1);
     let generation = app.panel.session.inventory_generation;
     let homes = app.locations.sessions.clone();
+    let reader = app.panel.session.reader.clone();
     let request = app.panes.get(app.focused).and_then(request_for);
     let Some(request) = request else {
         app.panel.session.inventory_loading = false;
@@ -149,8 +157,7 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let agent = crate::chat_log::agent_name(request.agent).to_string();
-    #[allow(clippy::unnecessary_option_map_or_else)]
-    let session_id = request.session_id.map_or_else(String::new, |id| id);
+    let session_id = request.session_id.unwrap_or_default();
     let folder = request.folder;
     Task::perform(
         async move {
@@ -158,12 +165,13 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
             let work_id = session_id.clone();
             let work_folder = folder.clone();
             let result = tokio::task::spawn_blocking(move || {
-                super::inventory_service::read_inventory(
-                    homes.as_ref(),
-                    &work_agent,
-                    &work_id,
-                    &work_folder,
-                )
+                let Some(homes) = homes else {
+                    return Ok(ChatInventory::default());
+                };
+                reader
+                    .lock()
+                    .map_err(|_| "The session reader is unavailable.".to_string())?
+                    .inventory(&homes, &work_agent, &work_id, &work_folder, Instant::now())
             })
             .await
             .map_err(|_| "The inventory read could not finish.".to_string())

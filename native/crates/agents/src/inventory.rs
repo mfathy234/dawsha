@@ -1,5 +1,7 @@
 //! Extracts the focused session's plan, helpers, connectors, skills and pull requests.
 
+pub use crate::artifacts::is_artifact_url;
+pub use crate::file_touches::merge_git_changes;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -178,6 +180,52 @@ pub struct GeneratedFile {
     pub created: bool,
 }
 
+/// One file the session read or changed, folded across its tool and command log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileTouch {
+    /// The path as the session named it.
+    pub path: String,
+    /// Number of reads.
+    pub reads: usize,
+    /// Number of edits.
+    pub edits: usize,
+    /// Whether an edit created the file.
+    pub created: bool,
+    /// Added line count.
+    pub added: u64,
+    /// Removed line count.
+    pub removed: u64,
+    /// Last touch time in Unix milliseconds.
+    pub last_at_ms: i64,
+    /// Every touch came from a helper.
+    pub by_helper: bool,
+    /// Every touch came from a shell command.
+    pub via_shell: bool,
+    /// Whether Git found a change not otherwise explained by the log.
+    pub seen_by_git: bool,
+}
+
+/// An artifact page published or deleted during a Claude session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtifactEntry {
+    /// Stable link or pending identity.
+    pub key: String,
+    /// Safe claude.ai artifact link, when known.
+    pub url: String,
+    /// Page title.
+    pub title: String,
+    /// Local source file, when one was published.
+    pub file: String,
+    /// Successful publishes and updates.
+    pub publishes: usize,
+    /// Last call timestamp.
+    pub last_at_ms: i64,
+    /// Last publish failed.
+    pub failed: bool,
+    /// Page was deleted.
+    pub deleted: bool,
+}
+
 /// A skill name and the number of times the session used it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillUse {
@@ -211,6 +259,8 @@ pub struct InventoryTotals {
 /// Parsed focused-session inventory. It contains labels and counts, not prompts or raw log records.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChatInventory {
+    /// Whether the session's log was found.
+    pub log_found: bool,
     /// Latest plan written in the log.
     pub plan: Vec<InventoryStep>,
     /// Helpers named in the parent transcript.
@@ -235,6 +285,10 @@ pub struct ChatInventory {
     pub commands: CommandSummary,
     /// Uncommitted files written during a shell command in this session.
     pub generated_files: Vec<GeneratedFile>,
+    /// File reads and edits from tools and shell commands.
+    pub files: Vec<FileTouch>,
+    /// Artifact pages published or deleted by Claude.
+    pub artifacts: Vec<ArtifactEntry>,
 }
 
 impl ChatInventory {
@@ -257,116 +311,171 @@ impl ChatInventory {
     }
 }
 
-/// Reads an agent log into the inventory sections shown by the In this chat panel.
-#[allow(clippy::manual_unwrap_or_default, clippy::map_or_identity)]
-pub fn parse_inventory(agent: InventoryAgent, text: &str) -> ChatInventory {
-    let mut plan = Vec::new();
-    let mut helpers = BTreeMap::<String, String>::new();
-    let mut connectors = BTreeMap::<String, usize>::new();
-    let mut failed_connectors = BTreeMap::<String, usize>::new();
-    let mut pending_connectors = BTreeMap::<String, (String, i64)>::new();
-    let mut connector_details = BTreeMap::<String, Vec<ConnectorCall>>::new();
-    let mut failed_servers = Vec::new();
-    let mut skills = BTreeMap::<String, usize>::new();
-    let mut typed_skill = None;
-    let mut pulls = BTreeMap::<String, PullRequest>::new();
-    let mut pending_pulls = BTreeMap::<String, (String, String)>::new();
-    let mut files_read = BTreeSet::new();
-    let mut activity = crate::activity::ActivityBuilder::default();
-    for line in text.lines() {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        match agent {
-            InventoryAgent::Claude => claude_record(
-                &record,
-                &mut plan,
-                &mut helpers,
-                &mut connectors,
-                &mut skills,
-            ),
-            InventoryAgent::Codex => codex_record(
-                &record,
-                &mut plan,
-                &mut helpers,
-                &mut connectors,
-                &mut skills,
-            ),
-        }
-        if agent == InventoryAgent::Claude {
-            claude_typed_skill(&record, &mut typed_skill, &mut skills);
-        }
-        connector_results(
+/// Incremental state for one session inventory log.
+#[derive(Clone, Debug)]
+pub struct InventoryParser {
+    agent: InventoryAgent,
+    plan: Vec<InventoryStep>,
+    helpers: BTreeMap<String, String>,
+    connectors: BTreeMap<String, usize>,
+    failed_connectors: BTreeMap<String, usize>,
+    pending_connectors: BTreeMap<String, (String, i64)>,
+    connector_details: BTreeMap<String, Vec<ConnectorCall>>,
+    failed_servers: Vec<FailedServer>,
+    skills: BTreeMap<String, usize>,
+    typed_skill: Option<String>,
+    pulls: BTreeMap<String, PullRequest>,
+    pending_pulls: BTreeMap<String, (String, String)>,
+    files_read: BTreeSet<String>,
+    activity: crate::activity::ActivityBuilder,
+    touches: crate::file_touches::TouchBuilder,
+    artifacts: crate::artifacts::ArtifactBuilder,
+}
+
+impl InventoryParser {
+    /// Starts a parser for a Claude or Codex log.
+    pub fn new(agent: InventoryAgent) -> Self {
+        Self {
             agent,
-            &record,
-            &mut pending_connectors,
-            &mut failed_connectors,
-            &mut connector_details,
-            &mut failed_servers,
-        );
-        record_failed_servers(agent, &record, &mut failed_servers);
-        activity.observe(agent, &record);
-        collect_reads(agent, &record, &mut files_read, &mut skills);
-        let at_ms = record
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .and_then(dawsha_timeline::transcript::parse_time)
-            .map_or(0, |value| value);
-        let (action, title, failed) = pull_record(agent, &record, &mut pending_pulls);
-        for url in find_pull_urls(line) {
-            touch_pull(&mut pulls, url, &action, &title, at_ms, failed);
+            plan: Vec::new(),
+            helpers: BTreeMap::new(),
+            connectors: BTreeMap::new(),
+            failed_connectors: BTreeMap::new(),
+            pending_connectors: BTreeMap::new(),
+            connector_details: BTreeMap::new(),
+            failed_servers: Vec::new(),
+            skills: BTreeMap::new(),
+            typed_skill: None,
+            pulls: BTreeMap::new(),
+            pending_pulls: BTreeMap::new(),
+            files_read: BTreeSet::new(),
+            activity: crate::activity::ActivityBuilder::default(),
+            touches: Default::default(),
+            artifacts: Default::default(),
         }
     }
-    let mut pull_rows = pulls.into_values().collect::<Vec<_>>();
-    pull_rows.sort_by_key(|pull| std::cmp::Reverse(pull.last_at_ms));
-    pull_rows.truncate(50);
-    let activity = activity.finish();
-    ChatInventory {
-        plan,
-        helpers: helpers
-            .into_iter()
-            .map(|(id, label)| InventoryHelper {
-                id,
-                label,
-                kind: String::new(),
-                model: String::new(),
-                status: "running".to_string(),
-                tokens: 0,
-                activity: String::new(),
-                recent: Vec::new(),
-                result: String::new(),
-                started_at_ms: 0,
-                ended_at_ms: 0,
-            })
-            .collect(),
-        connectors: connectors
-            .into_iter()
-            .map(|(name, calls)| ConnectorUse {
-                failed: match failed_connectors.get(&name) {
-                    Some(value) => *value,
-                    None => 0,
-                },
-                recent: match connector_details.remove(&name) {
-                    Some(calls) => calls,
-                    None => Vec::new(),
-                },
-                name,
-                calls,
-            })
-            .collect(),
-        failed_servers,
-        skills: skills
-            .into_iter()
-            .map(|(name, uses)| SkillUse { name, uses })
-            .collect(),
-        pulls: pull_rows,
-        files_read: files_read.into_iter().take(2000).collect(),
-        command_windows: activity.command_windows,
-        commits: activity.commits,
-        pull_commands: activity.pull_commands,
-        commands: activity.commands,
-        generated_files: Vec::new(),
+
+    /// Feeds complete JSON lines into retained parser state.
+    pub fn feed(&mut self, text: &str) {
+        for line in text.lines() {
+            let Ok(record) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            match self.agent {
+                InventoryAgent::Claude => claude_record(
+                    &record,
+                    &mut self.plan,
+                    &mut self.helpers,
+                    &mut self.connectors,
+                    &mut self.skills,
+                ),
+                InventoryAgent::Codex => codex_record(
+                    &record,
+                    &mut self.plan,
+                    &mut self.helpers,
+                    &mut self.connectors,
+                    &mut self.skills,
+                ),
+            }
+            if self.agent == InventoryAgent::Claude {
+                claude_typed_skill(&record, &mut self.typed_skill, &mut self.skills);
+            }
+            connector_results(
+                self.agent,
+                &record,
+                &mut self.pending_connectors,
+                &mut self.failed_connectors,
+                &mut self.connector_details,
+                &mut self.failed_servers,
+            );
+            record_failed_servers(self.agent, &record, &mut self.failed_servers);
+            self.activity.observe(self.agent, &record);
+            collect_reads(self.agent, &record, &mut self.files_read, &mut self.skills);
+            let at_ms = record
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .and_then(dawsha_timeline::transcript::parse_time)
+                .map_or(0, |value| value);
+            self.touches.observe(self.agent, &record, at_ms);
+            if self.agent == InventoryAgent::Claude {
+                self.artifacts.observe(&record, at_ms);
+            }
+            let (action, title, failed) = pull_record(self.agent, &record, &mut self.pending_pulls);
+            for url in find_pull_urls(line) {
+                touch_pull(&mut self.pulls, url, &action, &title, at_ms, failed);
+            }
+        }
     }
+
+    /// Returns the current inventory without discarding parser state.
+    pub fn snapshot(&self) -> ChatInventory {
+        let mut pull_rows = self.pulls.clone().into_values().collect::<Vec<_>>();
+        pull_rows.sort_by_key(|pull| std::cmp::Reverse(pull.last_at_ms));
+        pull_rows.truncate(50);
+        let activity = self.activity.clone().finish();
+        ChatInventory {
+            log_found: false,
+            plan: self.plan.clone(),
+            helpers: self
+                .helpers
+                .clone()
+                .into_iter()
+                .map(|(id, label)| InventoryHelper {
+                    id,
+                    label,
+                    kind: String::new(),
+                    model: String::new(),
+                    status: "running".to_string(),
+                    tokens: 0,
+                    activity: String::new(),
+                    recent: Vec::new(),
+                    result: String::new(),
+                    started_at_ms: 0,
+                    ended_at_ms: 0,
+                })
+                .collect(),
+            connectors: self
+                .connectors
+                .clone()
+                .into_iter()
+                .map(|(name, calls)| ConnectorUse {
+                    failed: match self.failed_connectors.get(&name) {
+                        Some(value) => *value,
+                        None => 0,
+                    },
+                    recent: match self.connector_details.get(&name).cloned() {
+                        Some(calls) => calls,
+                        None => Vec::new(),
+                    },
+                    name,
+                    calls,
+                })
+                .collect(),
+            failed_servers: self.failed_servers.clone(),
+            skills: self
+                .skills
+                .clone()
+                .into_iter()
+                .map(|(name, uses)| SkillUse { name, uses })
+                .collect(),
+            pulls: pull_rows,
+            files_read: self.files_read.iter().take(2000).cloned().collect(),
+            command_windows: activity.command_windows,
+            commits: activity.commits,
+            pull_commands: activity.pull_commands,
+            commands: activity.commands,
+            generated_files: Vec::new(),
+            files: self.touches.files(),
+            artifacts: self.artifacts.list(),
+        }
+    }
+}
+
+/// Reads an agent log into the inventory sections shown by the In this chat panel.
+pub fn parse_inventory(agent: InventoryAgent, text: &str) -> ChatInventory {
+    let mut parser = InventoryParser::new(agent);
+    parser.feed(text);
+    parser.snapshot()
 }
 
 fn pull_record(
@@ -572,7 +681,6 @@ fn codex_pull_record(
     ("seen".to_string(), String::new(), false)
 }
 
-#[allow(clippy::map_or_identity)]
 fn parse_call_arguments(value: Option<&Value>) -> Value {
     match value {
         Some(Value::Object(_)) => value.map_or(Value::Null, Clone::clone),
@@ -870,7 +978,6 @@ fn connector_results(
     }
 }
 
-#[allow(clippy::map_or_identity)]
 fn record_failed_servers(agent: InventoryAgent, record: &Value, current: &mut Vec<FailedServer>) {
     if agent != InventoryAgent::Claude
         || record.pointer("/attachment/type").and_then(Value::as_str)
@@ -1302,7 +1409,6 @@ fn find_pull_urls(line: &str) -> Vec<String> {
         while let Some(found) = line.get(start..).and_then(|rest| rest.find(prefix)) {
             let url_start = start + found;
             let tail = line.get(url_start..).map_or("", |value| value);
-            #[allow(clippy::map_or_identity)]
             let end = tail
                 .char_indices()
                 .find(|(_, ch)| {

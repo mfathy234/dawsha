@@ -2,9 +2,15 @@
 
 use dawsha_agents::inventory::{CommandWindow, GeneratedFile, SessionCommit};
 use std::collections::BTreeMap;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::process::Stdio;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(10);
+const GIT_OUTPUT_MAX: usize = 8 * 1024 * 1024;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const MTIME_SLACK_MS: i64 = 2_000;
 const MAX_CHANGES: usize = 2_000;
@@ -77,7 +83,8 @@ fn repository_roots(candidates: &[String]) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for candidate in candidates.iter().filter(|value| !value.is_empty()) {
         let candidate = Path::new(candidate);
-        if !candidate.is_absolute() {
+        let local = dawsha_core::local_path::is_local(&candidate);
+        if !local || !candidate.is_absolute() {
             continue;
         }
         let Ok(mut path) = candidate.canonicalize() else {
@@ -126,6 +133,9 @@ fn commits_for_root(commits: &[SessionCommit], root: &Path, folder: &str) -> Vec
 
 fn path_matches_root(path: &str, fallback: &str, root: &Path) -> bool {
     let candidate = if path.is_empty() { fallback } else { path };
+    if !dawsha_core::local_path::is_local(Path::new(candidate)) {
+        return false;
+    }
     Path::new(candidate)
         .canonicalize()
         .ok()
@@ -136,30 +146,21 @@ fn valid_sha(sha: &str) -> bool {
     (4..=64).contains(&sha.len()) && sha.chars().all(|character| character.is_ascii_hexdigit())
 }
 
-pub(super) fn pull_request_url(
-    focused_folder: &str,
-    command_folder: &str,
-    host: &str,
-    number: u64,
-) -> Option<String> {
+/// The `origin` remote of the repository holding `folder`.
+pub(super) fn origin_url(folder: &str) -> Option<String> {
+    let roots = repository_roots(&[folder.to_string()]);
+    run_git(roots.first()?, ["remote", "get-url", "origin"])
+}
+
+pub(super) fn pull_request_url(remote: &str, host: &str, number: u64) -> Option<String> {
     if number == 0 {
         return None;
     }
-    let candidate = if command_folder.is_empty() {
-        focused_folder
-    } else {
-        command_folder
-    };
-    let roots = repository_roots(&[candidate.to_string()]);
-    let root = roots.first()?;
-    let remote = run_git(root, ["remote", "get-url", "origin"])?;
     let base = remote_base(remote.trim(), host)?;
-    if host == "github" {
-        Some(format!("{base}/pull/{number}"))
-    } else if host == "azure" {
-        Some(format!("{base}/pullrequest/{number}"))
-    } else {
-        None
+    match host {
+        "github" => Some(format!("{base}/pull/{number}")),
+        "azure" => Some(format!("{base}/pullrequest/{number}")),
+        _ => None,
     }
 }
 
@@ -363,17 +364,53 @@ fn parse_git_entries<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<StatusEntr
 }
 
 fn run_git<const N: usize>(root: &Path, args: [&str; N]) -> Option<String> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    command
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(root)
         .args(args)
-        .output()
-        .ok()?;
-    if !output.status.success() {
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut retained = Vec::new();
+        let mut chunk = [0u8; 16 * 1024];
+        loop {
+            let read = stdout.read(&mut chunk).ok()?;
+            if read == 0 {
+                return Some(retained);
+            }
+            let keep = GIT_OUTPUT_MAX.saturating_sub(retained.len()).min(read);
+            retained.extend_from_slice(&chunk[..keep]);
+        }
+    });
+    let deadline = Instant::now() + GIT_TIMEOUT;
+    let status = loop {
+        if let Some(status) = child.try_wait().ok()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            if child.kill().is_err() || child.wait().is_err() {
+                return None;
+            }
+            let _ = reader.join();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if !status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+    let bytes = reader.join().ok()??;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn uncommitted_changes(root: &Path, windows: &[CommandWindow], now: i64) -> Vec<StatusEntry> {

@@ -4,6 +4,7 @@
 mod apply;
 mod bridge;
 mod chat;
+pub(crate) mod chat_reader;
 pub mod clips;
 mod companion;
 pub(crate) mod db;
@@ -46,8 +47,6 @@ pub(super) mod tools;
 mod tray;
 mod update;
 mod windows;
-mod worker_log_cache;
-mod worker_service;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -858,6 +857,8 @@ pub enum Msg {
     },
     /// Opens or closes one worker's details.
     ToggleWorker(String),
+    /// A press in the In this chat tab.
+    InChat(crate::panel::InChatMsg),
     /// The composer's text changed.
     ChatDraft(String),
     /// Send the composer's text to the active agent.
@@ -1475,6 +1476,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 Some(id)
             };
         }
+        Msg::InChat(message) => app.panel.session.ui.update(message),
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::ChatSend => return chat::send(app),
@@ -1578,6 +1580,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.panel.session.workers_loaded_at = None;
                 app.panel.session.workers.clear();
                 app.panel.session.open_worker = None;
+                app.panel.session.ui.leave_session();
                 app.panel.session.inventory_generation =
                     app.panel.session.inventory_generation.wrapping_add(1);
                 app.panel.session.inventory_loading = false;

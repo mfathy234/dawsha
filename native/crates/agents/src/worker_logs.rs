@@ -43,6 +43,67 @@ pub struct WorkerRow {
     pub result: String,
 }
 
+/// Incremental parser for one worker transcript.
+#[derive(Clone, Debug)]
+pub struct WorkerLogParser {
+    agent: AgentKind,
+    parsed: WorkerParse,
+}
+
+impl WorkerLogParser {
+    /// Starts an empty parser for one worker agent.
+    pub fn new(agent: AgentKind) -> Self {
+        Self {
+            agent,
+            parsed: WorkerParse::default(),
+        }
+    }
+
+    /// Feeds complete transcript records into the retained parser state.
+    pub fn feed(&mut self, text: &str) {
+        for line in text.lines() {
+            let Ok(record) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            let at = record
+                .get("timestamp")
+                .and_then(Value::as_str)
+                .and_then(dawsha_timeline::transcript::parse_time)
+                .unwrap_or(0);
+            self.parsed.last_at = self.parsed.last_at.max(at);
+            if self.parsed.first_at == 0 && at > 0 {
+                self.parsed.first_at = at;
+            }
+            match self.agent {
+                AgentKind::Claude => read_claude(&mut self.parsed, &record, at),
+                AgentKind::Codex => read_codex(&mut self.parsed, &record, at),
+            }
+        }
+    }
+
+    /// The first valid timestamp read from the transcript, or zero when absent.
+    pub fn first_time(&self) -> i64 {
+        self.parsed.first_at
+    }
+
+    /// The newest valid timestamp read from the transcript, or zero when absent.
+    pub fn last_time(&self) -> i64 {
+        self.parsed.last_at
+    }
+
+    /// Builds the current row using process liveness for an unfinished turn.
+    pub fn row(&self, id: &str, cwd: &str, started_at_ms: i64, process_alive: bool) -> WorkerRow {
+        worker_row(
+            self.agent,
+            id,
+            cwd,
+            started_at_ms,
+            &self.parsed,
+            process_alive,
+        )
+    }
+}
+
 /// Parses a worker log and applies the process liveness rule for unfinished turns.
 pub fn parse_worker_log(
     agent: AgentKind,
@@ -52,23 +113,19 @@ pub fn parse_worker_log(
     text: &str,
     process_alive: bool,
 ) -> WorkerRow {
-    let mut parsed = WorkerParse::default();
-    for line in text.lines() {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        #[allow(clippy::map_or_identity)]
-        let at = record
-            .get("timestamp")
-            .and_then(Value::as_str)
-            .and_then(dawsha_timeline::transcript::parse_time)
-            .map_or(0, |value| value);
-        parsed.last_at = parsed.last_at.max(at);
-        match agent {
-            AgentKind::Claude => read_claude(&mut parsed, &record, at),
-            AgentKind::Codex => read_codex(&mut parsed, &record, at),
-        }
-    }
+    let mut parser = WorkerLogParser::new(agent);
+    parser.feed(text);
+    worker_row(agent, id, cwd, started_at_ms, &parser.parsed, process_alive)
+}
+
+fn worker_row(
+    agent: AgentKind,
+    id: &str,
+    cwd: &str,
+    started_at_ms: i64,
+    parsed: &WorkerParse,
+    process_alive: bool,
+) -> WorkerRow {
     let state = if parsed.failure {
         WorkerState::Failed
     } else if parsed.finished_at > 0 {
@@ -82,7 +139,7 @@ pub fn parse_worker_log(
         id: id.to_string(),
         agent,
         title: folder_name(cwd),
-        model: parsed.model,
+        model: parsed.model.clone(),
         state,
         started_at_ms,
         ended_at_ms: if state == WorkerState::Running {
@@ -97,11 +154,11 @@ pub fn parse_worker_log(
             .activities
             .last()
             .map_or_else(String::new, |activity| activity.clone()),
-        recent: parsed.activities,
+        recent: parsed.activities.clone(),
         result: if state == WorkerState::Running {
             String::new()
         } else {
-            parsed.result
+            parsed.result.clone()
         },
     }
 }
@@ -175,13 +232,14 @@ fn text_values(value: Option<&Value>) -> Vec<String> {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default)]
 struct WorkerParse {
     model: String,
     activities: Vec<String>,
     tokens: u64,
     claude_tokens: std::collections::HashMap<String, u64>,
     last_at: i64,
+    first_at: i64,
     finished_at: i64,
     result: String,
     failure: bool,
@@ -204,15 +262,11 @@ fn read_claude(parsed: &mut WorkerParse, record: &Value, at: i64) {
         .pointer("/usage/output_tokens")
         .and_then(Value::as_u64)
     {
-        #[allow(clippy::unnecessary_option_map_or_else)]
         let key = message
             .get("id")
             .and_then(Value::as_str)
             .map(str::to_string)
-            .map_or_else(
-                || format!("anonymous-{}", parsed.claude_tokens.len()),
-                |value| value,
-            );
+            .unwrap_or_else(|| format!("anonymous-{}", parsed.claude_tokens.len()));
         parsed.claude_tokens.insert(key, count);
         parsed.tokens = parsed
             .claude_tokens

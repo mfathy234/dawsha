@@ -396,3 +396,26 @@ fn printed_worker_ids_are_taken_only_from_parent_tool_results() {
         vec![id]
     );
 }
+
+#[test]
+fn damaged_worker_links_are_kept_aside_before_recovery() {
+    let folder = std::env::temp_dir().join(format!("dawsha-links-damaged-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("create isolated temp folder");
+    let original = b"{ damaged worker links";
+    std::fs::write(folder.join("agent-worker-links.json"), original)
+        .expect("write damaged fixture");
+
+    let loaded = LinkFile::load(&folder).expect("load and preserve damaged links");
+    assert!(loaded.records().is_empty());
+    let aside = folder.join(format!(
+        "agent-worker-links.damaged-{}.json",
+        std::process::id()
+    ));
+    assert_eq!(
+        std::fs::read(aside).expect("read preserved links"),
+        original
+    );
+    assert!(!folder.join("agent-worker-links.json").exists());
+
+    std::fs::remove_dir_all(folder).expect("remove isolated temp folder");
+}

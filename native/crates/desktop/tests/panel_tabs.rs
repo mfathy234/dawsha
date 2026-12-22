@@ -65,14 +65,18 @@ fn a_finished_session_read_marks_the_tab_loaded_even_when_empty() {
 fn in_this_chat_is_refreshed_only_while_the_panel_is_open_on_that_tab() {
     let mut app = window();
     let now = Instant::now();
-    assert!(!app.panel.session_due(now));
+    assert!(!app.panel.inventory_due(now));
     let _ = update(&mut app, Msg::TogglePanel);
     let _ = update(&mut app, Msg::SelectTab(PanelTab::InChat));
-    assert!(app.panel.session.loading);
-    let _ = update(&mut app, Msg::SessionLoaded(Ok(Vec::new())));
-    assert!(!app.panel.session_due(Instant::now()));
+    assert!(
+        !app.panel.session.loading,
+        "the tab reads no session outputs"
+    );
+    assert!(app.panel.session.inventory_loaded_at.is_some());
+    assert!(!app.panel.inventory_due(Instant::now()));
+    assert!(app.panel.inventory_due(Instant::now() + SESSION_REFRESH));
     let _ = update(&mut app, Msg::TogglePanel);
-    assert!(!app.panel.session_due(Instant::now() + SESSION_REFRESH));
+    assert!(!app.panel.inventory_due(Instant::now() + SESSION_REFRESH));
 }
 
 #[test]

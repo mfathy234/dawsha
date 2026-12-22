@@ -6,7 +6,7 @@ use crate::inventory::{
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ActivityBuilder {
     pending: BTreeMap<String, PendingCommand>,
     command_windows: Vec<CommandWindow>,
@@ -219,7 +219,6 @@ impl ActivityBuilder {
     }
 }
 
-#[allow(clippy::map_or_identity)]
 fn timestamp(record: &Value) -> i64 {
     string_at(record, "/timestamp")
         .and_then(dawsha_timeline::transcript::parse_time)

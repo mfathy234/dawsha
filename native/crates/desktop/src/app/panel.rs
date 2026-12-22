@@ -46,9 +46,7 @@ fn show_tab(app: &mut App) -> Task<Msg> {
         PanelTab::Usage => usage_read(app),
         PanelTab::Skills => skills_show(app),
         PanelTab::Session => session_read(app),
-        PanelTab::InChat => {
-            Task::batch([session_read(app), workers_read(app), inventory_read(app)])
-        }
+        PanelTab::InChat => Task::batch([workers_read(app), inventory_read(app)]),
         PanelTab::Recordings => recordings_show(app),
     }
 }

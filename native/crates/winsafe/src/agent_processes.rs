@@ -39,6 +39,8 @@ pub struct AgentAncestor {
     pub parent_pid: u32,
     /// Agent executable kind, when this ancestor is Claude or Codex.
     pub agent: Option<AgentKind>,
+    /// Process creation time for reused-pid validation.
+    pub started_at: SystemTime,
 }
 
 /// The worker processes and their agent ancestors.
@@ -65,59 +67,32 @@ pub fn snapshot() -> Result<ProcessSnapshot, String> {
 
 #[cfg(windows)]
 fn read_windows_snapshot() -> Option<ProcessSnapshot> {
-    use serde_json::Value;
-    use std::process::Command;
-
-    let script = r#"$ErrorActionPreference='Stop'; $me=[Security.Principal.WindowsIdentity]::GetCurrent().Name; $all=Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine; $rows=@(); foreach($p in $all){ try { $owner=$p.GetOwner(); if($owner.ReturnValue -ne 0 -or (($owner.Domain+'\'+$owner.User) -ine $me)){continue} } catch { continue }; $agent=$p.Name -in @('claude.exe','codex.exe'); $rows+=@{pid=[uint32]$p.ProcessId; parent_pid=[uint32]$p.ParentProcessId; name=$(if($agent){$p.Name}else{''}); command_line=$(if($agent){[string]$p.CommandLine}else{''})} }; ConvertTo-Json -Compress -Depth 3 -InputObject @($rows)"#;
-    let output = Command::new(
-        std::env::var_os("SystemRoot")?
-            .to_string_lossy()
-            .to_string()
-            + r"\System32\WindowsPowerShell\v1.0\powershell.exe",
-    )
-    .args(["-NoProfile", "-NonInteractive", "-Command", script])
-    .output()
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let raw: Value = serde_json::from_slice(&output.stdout).ok()?;
-    let rows = raw.as_array()?;
+    let rows = crate::process_tree::process_snapshot()?;
     let mut parsed = Vec::new();
-    for row in rows {
-        let Some(pid) = row
-            .get("pid")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-        else {
+    let mut starts = std::collections::HashMap::new();
+    for row in &rows {
+        let Some(agent) = kind_from_name(&row.image) else {
             continue;
         };
-        let Some(parent_pid) = row
-            .get("parent_pid")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-        else {
+        let Some(created) = row.created else {
             continue;
         };
-        let Some(name) = row.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(agent) = kind_from_name(name) else {
-            continue;
-        };
-        let Some(command_line) = row.get("command_line").and_then(Value::as_str) else {
-            continue;
-        };
-        if !is_worker_command(agent, command_line) {
+        if crate::is_current_user_agent_worker(row.pid, agent == AgentKind::Codex) != Some(true) {
             continue;
         }
-        let Some(environment) = crate::agent_process_environment(pid) else {
+        let Some(environment) = crate::agent_process_environment(row.pid) else {
             continue;
         };
-        let started_at = environment.started_at;
+        let Some(started_at) = system_time(created) else {
+            continue;
+        };
+        if environment.started_at != started_at {
+            continue;
+        }
+        starts.insert(row.pid, created);
         parsed.push(WorkerProcess {
-            pid,
-            parent_pid,
+            pid: row.pid,
+            parent_pid: row.parent_pid,
             agent,
             started_at,
             cwd: environment.current_directory,
@@ -125,45 +100,87 @@ fn read_windows_snapshot() -> Option<ProcessSnapshot> {
             codex_id: environment.codex_thread_id,
         });
     }
-    let mut ancestors = Vec::new();
-    for worker in &parsed {
-        let mut parent = worker.parent_pid;
-        for _ in 0..32 {
-            if parent == 0
-                || ancestors
-                    .iter()
-                    .any(|entry: &AgentAncestor| entry.pid == parent)
-            {
-                break;
+    let workers_and_starts = parsed
+        .iter()
+        .filter_map(|worker| Some((worker.parent_pid, *starts.get(&worker.pid)?)))
+        .collect::<Vec<_>>();
+    let mut ancestors: Vec<AgentAncestor> = Vec::new();
+    for (parent, created) in workers_and_starts {
+        for row in parents_of(&rows, parent, created) {
+            if ancestors.iter().any(|entry| entry.pid == row.pid) {
+                continue;
             }
-            let Some(row) = rows
-                .iter()
-                .find(|row| row.get("pid").and_then(Value::as_u64) == Some(u64::from(parent)))
-            else {
-                break;
-            };
-            #[allow(clippy::unnecessary_option_map_or_else)]
-            let parent_pid = row
-                .get("parent_pid")
-                .and_then(Value::as_u64)
-                .and_then(|v| u32::try_from(v).ok())
-                .map_or_else(|| 0_u32, |value| value);
-            let name = row
-                .get("name")
-                .and_then(Value::as_str)
-                .map_or("", |value| value);
             ancestors.push(AgentAncestor {
-                pid: parent,
-                parent_pid,
-                agent: kind_from_name(name),
+                pid: row.pid,
+                parent_pid: row.parent_pid,
+                agent: kind_from_name(&row.image),
+                started_at: system_time(row.created?)?,
             });
-            parent = parent_pid;
         }
     }
     Some(ProcessSnapshot {
         workers: parsed,
         ancestors,
     })
+}
+
+/// The chain of parents above a process created at `created`, nearest first. A process id that was reused by a younger
+/// process is not a parent, so the chain ends there.
+#[cfg(windows)]
+fn parents_of(
+    rows: &[crate::process_tree::ProcessEntry],
+    mut parent: u32,
+    mut created: u64,
+) -> Vec<&crate::process_tree::ProcessEntry> {
+    let mut chain = Vec::new();
+    for _ in 0..32 {
+        let Some(row) = rows.iter().find(|row| row.pid == parent && parent != 0) else {
+            break;
+        };
+        let Some(older) = row.created.filter(|older| *older <= created) else {
+            break;
+        };
+        chain.push(row);
+        created = older;
+        parent = row.parent_pid;
+    }
+    chain
+}
+
+/// The kind of the nearest agent above a worker. A wrapper of the same launch is passed over, and a younger process
+/// holding a reused parent id ends the search.
+pub fn nearest_agent(snapshot: &ProcessSnapshot, worker: &WorkerProcess) -> Option<AgentKind> {
+    let mut parent = worker.parent_pid;
+    let mut created = worker.started_at;
+    for _ in 0..32 {
+        let found = snapshot
+            .ancestors
+            .iter()
+            .find(|entry| entry.pid == parent && parent != worker.pid)?;
+        if found.started_at > created {
+            return None;
+        }
+        let same_launch = snapshot.workers.iter().any(|twin| {
+            twin.pid == found.pid
+                && twin.agent == worker.agent
+                && twin.claude_id == worker.claude_id
+                && twin.codex_id == worker.codex_id
+        });
+        if let Some(agent) = found.agent.filter(|_| !same_launch) {
+            return Some(agent);
+        }
+        created = found.started_at;
+        parent = found.parent_pid;
+    }
+    None
+}
+
+#[cfg(windows)]
+fn system_time(filetime_ticks: u64) -> Option<SystemTime> {
+    let unix_ticks = filetime_ticks.checked_sub(116_444_736_000_000_000)?;
+    SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(
+        unix_ticks.checked_mul(100)?,
+    ))
 }
 
 #[cfg(windows)]
@@ -178,42 +195,69 @@ fn kind_from_name(name: &str) -> Option<AgentKind> {
 }
 
 #[cfg(windows)]
-fn is_worker_command(agent: AgentKind, command_line: &str) -> bool {
-    let mut args = Vec::new();
-    let mut word = String::new();
+pub(crate) fn is_worker_command(agent: AgentKind, command_line: &str) -> bool {
+    let mut chars = command_line.chars();
     let mut quoted = false;
-    for character in command_line.chars() {
+    for character in chars.by_ref() {
+        match character {
+            '"' => quoted = !quoted,
+            value if value.is_whitespace() && !quoted => break,
+            _ => {}
+        }
+    }
+    let mut words = Vec::new();
+    let mut word = String::new();
+    quoted = false;
+    for character in chars {
         match character {
             '"' => quoted = !quoted,
             value if value.is_whitespace() && !quoted => {
                 if !word.is_empty() {
-                    args.push(std::mem::take(&mut word));
+                    words.push(std::mem::take(&mut word));
                 }
             }
-            value => word.push(value),
+            value if !quoted => word.push(value),
+            _ => {}
         }
     }
     if !word.is_empty() {
-        args.push(word);
+        words.push(word);
     }
-    let rest = args.iter().skip(1);
-    if args
+    if words
         .iter()
-        .any(|arg| arg == "--app-server" || arg == "app-server")
+        .any(|word| word == "--app-server" || word == "app-server")
     {
         return false;
     }
     match agent {
-        AgentKind::Claude => rest.into_iter().any(|arg| arg == "-p" || arg == "--print"),
-        AgentKind::Codex => rest.into_iter().any(|arg| arg == "exec"),
+        AgentKind::Claude => words.iter().any(|word| word == "-p" || word == "--print"),
+        AgentKind::Codex => words.iter().any(|word| word == "exec"),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    //! Command classification uses fake command lines and never queries processes.
+    //! Command classification uses fake command lines; the parent chain uses invented rows.
 
-    use super::{is_worker_command, AgentKind};
+    use super::{is_worker_command, parents_of, AgentKind};
+    use crate::process_tree::ProcessEntry;
+
+    #[test]
+    fn a_reused_process_id_is_not_a_parent() {
+        let row = |pid, parent_pid, created| ProcessEntry {
+            pid,
+            parent_pid,
+            created: Some(created),
+            image: "cmd.exe".into(),
+        };
+        let rows = [row(7, 6, 90), row(6, 0, 200)];
+        let pids = parents_of(&rows, 7, 100)
+            .iter()
+            .map(|row| row.pid)
+            .collect::<Vec<_>>();
+        assert_eq!(pids, [7]);
+        assert!(parents_of(&rows, 6, 100).is_empty());
+    }
 
     #[test]
     fn only_non_interactive_agent_commands_are_workers() {

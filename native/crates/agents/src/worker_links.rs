@@ -4,6 +4,9 @@ use crate::workers::AgentKind;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+
+static SAVE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 /// A persisted parent-child relationship. It contains identifiers and a start time only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,14 +132,31 @@ impl LinkFile {
             }
             Err(_) => return Err("The worker links file could not be resolved.".to_string()),
         };
-        match fs::read_to_string(resolved) {
-            Ok(text) => Ok(Self::from_json(&text)),
+        match fs::read_to_string(&resolved) {
+            Ok(text) if valid_document(&text) => Ok(Self::from_json(&text)),
+            Ok(_) => {
+                let pid = std::process::id();
+                let mut aside = root.join(format!("agent-worker-links.damaged-{pid}.json"));
+                // An earlier damaged file is never overwritten.
+                let mut number = 1u32;
+                while aside.exists() {
+                    number += 1;
+                    aside = root.join(format!("agent-worker-links.damaged-{pid}-{number}.json"));
+                }
+                fs::rename(&resolved, aside)
+                    .map_err(|_| "The damaged worker links could not be kept aside.".to_string())?;
+                Ok(Self::default())
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(_) => Err("The worker links could not be read.".to_string()),
         }
     }
     /// Atomically saves the link file under the caller-provided data folder.
     pub fn save(&self, data_dir: &Path) -> Result<(), String> {
+        let _guard = SAVE_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .map_err(|_| "The worker links could not be saved safely.".to_string())?;
         fs::create_dir_all(data_dir)
             .map_err(|_| "The worker links folder could not be created.".to_string())?;
         let root = fs::canonicalize(data_dir)
@@ -147,6 +167,10 @@ impl LinkFile {
                 return Err("The worker links file is outside its data folder.".to_string());
             }
         }
+        let mut merged = Self::load(&root)?;
+        for record in &self.records {
+            merged.push(record.clone());
+        }
         let temp = temp_path(&path);
         let mut handle = fs::OpenOptions::new()
             .write(true)
@@ -155,7 +179,7 @@ impl LinkFile {
             .map_err(|_| "The worker links temporary file could not be created.".to_string())?;
         use std::io::Write;
         if handle
-            .write_all(self.to_json().as_bytes())
+            .write_all(merged.to_json().as_bytes())
             .and_then(|()| handle.sync_all())
             .is_err()
         {
@@ -172,6 +196,13 @@ impl LinkFile {
         }
         Ok(())
     }
+}
+
+fn valid_document(text: &str) -> bool {
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .and_then(|value| value.get("links").and_then(Value::as_array).map(|_| ()))
+        .is_some()
 }
 
 fn temp_path(path: &Path) -> PathBuf {

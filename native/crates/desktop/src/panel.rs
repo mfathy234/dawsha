@@ -172,6 +172,99 @@ pub struct McpRemove {
     pub place: String,
 }
 
+/// The cards of the In this chat tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChatCard {
+    /// The plan's steps.
+    Todo,
+    /// Connector servers and their calls.
+    Connectors,
+    /// Files read and changed.
+    Files,
+    /// Skills used.
+    Skills,
+    /// Published pages.
+    Artifacts,
+    /// Pull requests.
+    Pulls,
+    /// Sub-agents and workers.
+    Helpers,
+}
+
+/// Which files the Files card lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FileFilter {
+    /// Every file.
+    #[default]
+    All,
+    /// Edited or created files.
+    Changed,
+    /// Files only read.
+    Read,
+}
+
+/// What the user opened and folded in the In this chat tab.
+#[derive(Debug, Default)]
+pub struct InChatUi {
+    /// Cards folded to their title.
+    pub folded: std::collections::BTreeSet<ChatCard>,
+    /// The connector whose calls are listed.
+    pub open_connector: Option<String>,
+    /// Folders closed in the file tree.
+    pub closed_folders: std::collections::BTreeSet<String>,
+    /// Which files are listed.
+    pub filter: FileFilter,
+    /// Whether the pull requests that are not open are listed.
+    pub earlier_open: bool,
+}
+
+/// A press in the In this chat tab.
+#[derive(Debug, Clone)]
+pub enum InChatMsg {
+    /// Folds or unfolds a card.
+    Fold(ChatCard),
+    /// Opens or closes a connector's calls.
+    Connector(String),
+    /// Opens or closes a folder of the file tree.
+    Folder(String),
+    /// Picks which files are listed.
+    Filter(FileFilter),
+    /// Shows or hides the earlier pull requests.
+    Earlier,
+}
+
+impl InChatUi {
+    /// Applies one press.
+    pub fn update(&mut self, message: InChatMsg) {
+        match message {
+            InChatMsg::Fold(card) => {
+                if !self.folded.remove(&card) {
+                    self.folded.insert(card);
+                }
+            }
+            InChatMsg::Connector(name) => {
+                let open = self.open_connector.as_ref() == Some(&name);
+                self.open_connector = (!open).then_some(name);
+            }
+            InChatMsg::Folder(path) => {
+                if !self.closed_folders.remove(&path) {
+                    self.closed_folders.insert(path);
+                }
+            }
+            InChatMsg::Filter(filter) => self.filter = filter,
+            InChatMsg::Earlier => self.earlier_open = !self.earlier_open,
+        }
+    }
+
+    /// Forgets what belonged to one session; folded cards stay folded.
+    pub fn leave_session(&mut self) {
+        self.open_connector = None;
+        self.closed_folders.clear();
+        self.filter = FileFilter::default();
+        self.earlier_open = false;
+    }
+}
+
 /// What the Session tab has loaded for the focused pane.
 #[derive(Debug, Default)]
 pub struct SessionState {
@@ -187,6 +280,10 @@ pub struct SessionState {
     pub loaded_at: Option<Instant>,
     /// Cross-agent workers linked to the focused session.
     pub workers: Vec<WorkerRow>,
+    /// What is opened and folded in the In this chat tab.
+    pub ui: InChatUi,
+    /// What the reads remember between refreshes.
+    pub(crate) reader: std::sync::Arc<std::sync::Mutex<crate::app::chat_reader::ChatReader>>,
     /// True while a process and worker-log scan is running.
     pub workers_loading: bool,
     /// When the worker list was last refreshed.
@@ -253,7 +350,7 @@ impl Panel {
     /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).
     pub fn session_due(&self, now: Instant) -> bool {
         self.open
-            && matches!(self.tab, PanelTab::Session | PanelTab::InChat)
+            && self.tab == PanelTab::Session
             && !self.session.loading
             && self
                 .session

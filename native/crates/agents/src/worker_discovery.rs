@@ -4,7 +4,45 @@ use crate::workers::{AgentKind, LogCandidate, ProcessRecord};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
+
+const RECENT_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+const CODEX_CANDIDATE_MAX: usize = 200;
+
+#[derive(Clone)]
+struct CachedEntries {
+    modified: SystemTime,
+    paths: Vec<PathBuf>,
+}
+
+static DIRECTORY_ENTRIES: OnceLock<Mutex<std::collections::HashMap<PathBuf, CachedEntries>>> =
+    OnceLock::new();
+
+/// Lists the newest rollout files modified in the last day, with cached date-folder listings.
+pub fn recent_rollout_paths(root: &Path, now: SystemTime, maximum: usize) -> Vec<PathBuf> {
+    let Ok(root) = fs::canonicalize(root) else {
+        return Vec::new();
+    };
+    let mut files = Vec::new();
+    collect_rollouts(&root, &root, 4, CODEX_CANDIDATE_MAX, &mut files);
+    let mut dated = files
+        .into_iter()
+        .map(|path| (modified(&path), path))
+        .filter(|(at, _)| {
+            now.duration_since(*at)
+                .is_ok_and(|age| age <= RECENT_WINDOW)
+        })
+        .collect::<Vec<_>>();
+    dated.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    dated.truncate(maximum.min(CODEX_CANDIDATE_MAX));
+    dated.into_iter().map(|(_, path)| path).collect()
+}
+
+/// What has already been learned about a log's first records, so an unchanged log is not read again.
+/// `None` marks a log that is not a worker's.
+#[derive(Debug, Default)]
+pub struct HeadCache(std::collections::HashMap<PathBuf, Option<SessionCandidate>>);
 
 /// A validated non-interactive session log, matched by agent, folder and start time.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,38 +66,89 @@ pub fn discover_session_logs(
     codex_sessions: &Path,
     now: SystemTime,
 ) -> Vec<SessionCandidate> {
+    discover_session_logs_cached(
+        claude_projects,
+        codex_sessions,
+        now,
+        &mut HeadCache::default(),
+    )
+}
+
+/// [`discover_session_logs`], reading only the heads of logs `heads` does not know yet.
+pub fn discover_session_logs_cached(
+    claude_projects: &Path,
+    codex_sessions: &Path,
+    now: SystemTime,
+    heads: &mut HeadCache,
+) -> Vec<SessionCandidate> {
     let mut found = Vec::new();
     if let Ok(root) = fs::canonicalize(claude_projects) {
         for project in entries(&root) {
-            if let Ok(project) = fs::canonicalize(project) {
-                if !project.starts_with(&root) || !project.is_dir() {
+            if !project.is_dir() {
+                continue;
+            }
+            for path in entries(&project) {
+                let Some(id) = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .and_then(crate::claude::session_id)
+                else {
                     continue;
-                }
-                for path in entries(&project) {
-                    let Some(id) = path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .and_then(crate::claude::session_id)
-                    else {
-                        continue;
-                    };
-                    if let Some(candidate) = claude_candidate_at(&root, path, id, Some(now)) {
-                        found.push(candidate);
+                };
+                match heads.0.get(&path) {
+                    Some(Some(known)) if recent(&path, now) => found.push(known.clone()),
+                    Some(_) => {}
+                    None if recent(&path, now) => {
+                        let candidate = claude_candidate_at(&root, path.clone(), id, None);
+                        if let Some(candidate) = &candidate {
+                            found.push(candidate.clone());
+                        }
+                        if candidate.is_some() || not_a_worker(&path) {
+                            heads.0.insert(path, candidate);
+                        }
                     }
+                    None => {}
                 }
             }
         }
     }
     if let Ok(root) = fs::canonicalize(codex_sessions) {
-        let mut files = Vec::new();
-        collect_rollouts(&root, &root, 4, &mut files);
-        for path in files {
-            if let Some(candidate) = codex_candidate_at(&root, path, Some(now)) {
-                found.push(candidate);
+        for path in recent_rollout_paths(&root, now, CODEX_CANDIDATE_MAX) {
+            if let Some(known) = heads.0.get(&path) {
+                found.extend(known.clone());
+                continue;
+            }
+            let candidate = codex_candidate_at(&root, path.clone(), None);
+            if let Some(candidate) = &candidate {
+                found.push(candidate.clone());
+            }
+            if candidate.is_some() || has_first_line(&path) {
+                heads.0.insert(path, candidate);
             }
         }
     }
     found
+}
+
+fn head_bytes(path: &Path) -> Vec<u8> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    if let Ok(file) = fs::File::open(path) {
+        if file.take(96 * 1024).read_to_end(&mut bytes).is_err() {
+            bytes.clear();
+        }
+    }
+    bytes
+}
+
+/// An interactive log, or one whose whole head says nothing: it never becomes a worker's.
+fn not_a_worker(path: &Path) -> bool {
+    let bytes = head_bytes(path);
+    bytes.len() >= 96 * 1024 || String::from_utf8_lossy(&bytes).contains("\"entrypoint\":\"cli\"")
+}
+
+fn has_first_line(path: &Path) -> bool {
+    head_bytes(path).contains(&b'\n')
 }
 
 /// Finds one exact worker log by id, including older logs already named by a saved link.
@@ -92,7 +181,7 @@ pub fn find_session_log(
         AgentKind::Codex => {
             let root = fs::canonicalize(codex_sessions).ok()?;
             let mut files = Vec::new();
-            collect_rollouts(&root, &root, 4, &mut files);
+            collect_rollouts(&root, &root, 4, usize::MAX, &mut files);
             let path = files.into_iter().find(|path| {
                 path.file_name()
                     .and_then(|name| name.to_str())
@@ -106,34 +195,82 @@ pub fn find_session_log(
 }
 
 fn entries(folder: &Path) -> Vec<PathBuf> {
-    fs::read_dir(folder)
+    let Ok(modified) = fs::metadata(folder).and_then(|metadata| metadata.modified()) else {
+        return Vec::new();
+    };
+    let cache = DIRECTORY_ENTRIES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    if let Some(saved) = cache
+        .lock()
+        .ok()
+        .and_then(|entries| entries.get(folder).cloned())
+        .filter(|saved| saved.modified == modified)
+    {
+        return saved.paths;
+    }
+    let paths = fs::read_dir(folder)
         .ok()
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .collect()
+        .collect::<Vec<_>>();
+    if let Ok(mut entries) = cache.lock() {
+        if entries.len() >= 1200 && !entries.contains_key(folder) {
+            if let Some(oldest) = entries.keys().next().cloned() {
+                entries.remove(&oldest);
+            }
+        }
+        entries.insert(
+            folder.to_path_buf(),
+            CachedEntries {
+                modified,
+                paths: paths.clone(),
+            },
+        );
+    }
+    paths
 }
 
-fn collect_rollouts(root: &Path, folder: &Path, depth: usize, files: &mut Vec<PathBuf>) {
+fn modified(path: &Path) -> SystemTime {
+    fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .unwrap_or(SystemTime::UNIX_EPOCH)
+}
+
+/// Rollout files under the date folders, newest names first, until `maximum` are found.
+fn collect_rollouts(
+    root: &Path,
+    folder: &Path,
+    depth: usize,
+    maximum: usize,
+    files: &mut Vec<PathBuf>,
+) {
     if depth == 0 {
         return;
     }
-    for path in entries(folder) {
+    let mut paths = entries(folder);
+    paths.sort_by(|left, right| right.file_name().cmp(&left.file_name()));
+    for path in paths {
+        if files.len() >= maximum {
+            return;
+        }
+        let rollout = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(".jsonl"));
+        if !rollout && !path.is_dir() {
+            continue;
+        }
         let Ok(resolved) = fs::canonicalize(&path) else {
             continue;
         };
         if !resolved.starts_with(root) {
             continue;
         }
-        if resolved.is_dir() {
-            collect_rollouts(root, &resolved, depth - 1, files);
-        } else if resolved
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(".jsonl"))
-        {
+        if rollout {
             files.push(resolved);
+        } else {
+            collect_rollouts(root, &resolved, depth - 1, maximum, files);
         }
     }
 }
@@ -284,7 +421,7 @@ fn recent(path: &Path, now: SystemTime) -> bool {
         .ok()
         .and_then(|meta| meta.modified().ok())
         .and_then(|modified| now.duration_since(modified).ok())
-        .is_some_and(|age| age <= Duration::from_secs(24 * 60 * 60))
+        .is_some_and(|age| age <= RECENT_WINDOW)
 }
 
 impl LogCandidate {
