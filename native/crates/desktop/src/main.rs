@@ -14,7 +14,7 @@ fn boot() -> (App, Task<Msg>) {
     let cli_name = dawsha_cli::pipe_name();
     let (cli_sender, cli_receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = dawsha_cli::serve(&cli_name, |request| {
+        let _ = dawsha_cli::serve(&cli_name, move |request| {
             match dawsha_cli::parse(&request.args, &request.cwd) {
                 Ok(dawsha_cli::CliCommand::Help) => dawsha_cli::Reply {
                     ok: true,
@@ -110,6 +110,7 @@ fn boot() -> (App, Task<Msg>) {
     let mut tasks = std::iter::once(opened.discard())
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();
+    tasks.push(dawsha_desktop::app::prepare_mcp(&app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
     // when Settings opens.
     // DAWSHA_NATIVE_SETTINGS=fonts also scrolls Settings to the font rows once it has drawn.

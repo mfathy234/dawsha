@@ -1,6 +1,14 @@
 //! The window's state and how messages change it. Drawing is in `view`; this module never draws,
 //! so its behaviour can be tested without a window.
 
+mod agent;
+mod agent_hub;
+mod agent_jobs;
+mod agent_notes;
+mod agent_open;
+mod agent_panes;
+mod agent_send;
+mod agent_ui;
 mod apply;
 mod bridge;
 mod chat;
@@ -49,6 +57,13 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
+pub(crate) use agent::handle as agent_request;
+pub use agent::Control;
+pub use agent_hub::AgentHub;
+pub use agent_jobs::step as agent_step;
+pub use agent_open::Opened;
+pub(crate) use agent_ui::missions_request;
+pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
 pub use launch::is_program;
 pub use panes::confirm_name;
@@ -454,6 +469,12 @@ pub struct App {
     pub settings_file: Option<std::path::PathBuf>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
+    /// The panes' secrets and the mission tools' bridge.
+    pub agents: AgentHub,
+    /// The commands agents in panes are running, and what the person is asked about them.
+    pub control: Control,
+    /// The MCP server new agent panes are started with, once Mission access prepared it.
+    pub mcp_entry: Option<crate::mcp_attach::McpEntry>,
     /// The Missions layout: the engine, the mission list and the New mission form.
     pub missions: MissionsState,
     /// The Services layout: the folder's run commands, dev ports, resource history and packages.
@@ -559,6 +580,14 @@ pub enum Msg {
     CliRequest(
         dawsha_cli::Request,
         std::sync::mpsc::Sender<dawsha_cli::Reply>,
+    ),
+    /// Agent control and Mission access.
+    Agent(AgentMsg),
+    /// The transcripts read for `sessions`, or for `resume --last` with its agent filter.
+    CliSessions(
+        std::sync::mpsc::Sender<dawsha_cli::Reply>,
+        Option<Option<String>>,
+        Vec<dawsha_agents::scan::Resumable>,
     ),
     Tick,
     /// Open the selected pane's folder in Files/SCM from its branch chip.
@@ -943,7 +972,11 @@ pub enum Msg {
     /// Load unfinished tasks from a saved mission into the goal editor.
     LoadSavedMission(String),
     /// The Analyze step finished and supplied its preview, or an explanation of why it could not.
-    MissionAnalyzed(Result<dawsha_missions::planning::Analysis, String>),
+    MissionAnalyzed(u64, Result<dawsha_missions::planning::Analysis, String>),
+    /// Replace the typed goal with the saved mission that was chosen.
+    ConfirmLoadSaved,
+    /// Keep the typed goal.
+    CancelLoadSaved,
     /// The agent changed.
     MissionAgent(String),
     /// The number of workers that run at once changed.
@@ -1045,6 +1078,9 @@ impl App {
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
             settings_file: None,
             chat: ChatState::default(),
+            agents: AgentHub::default(),
+            control: Control::default(),
+            mcp_entry: None,
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
@@ -1193,6 +1229,7 @@ impl App {
                 return;
             }
             self.link = None;
+            self.agents.host.lock().panes.clear();
             self.status = "Lost the connection to the session supervisor. Reopen the window to reconnect; sessions keep running.".into();
         }
         if self.unsent.len() >= UNSENT_CAP {
@@ -1218,6 +1255,10 @@ pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
+        Msg::Agent(message) => return agent_ui::agent_update(app, message),
+        Msg::CliSessions(reply, resume, found) => {
+            return crate::cli::sessions_read(app, reply, resume, found);
+        }
         Msg::PaneGitStatusDone(folder, status) => git_status::loaded(app, folder, status),
         Msg::PaneGitStatusBatchDone(statuses) => {
             for (folder, status) in statuses {
@@ -1276,6 +1317,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let watch = pr_watch::pr_watch_tick(app);
             setup_tick(app);
             let prompts = prompt_tick(app, now);
+            cli_tasks.push(agent_jobs::tick(app, now));
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -1520,7 +1562,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }),
         Msg::AnalyzeMission => return missions::analyze_wizard(app),
         Msg::LoadSavedMission(id) => missions::load_saved_mission(app, &id),
-        Msg::MissionAnalyzed(result) => missions::wizard_analyzed(app, result),
+        Msg::MissionAnalyzed(run, result) => missions::wizard_analyzed(app, run, result),
+        Msg::ConfirmLoadSaved => missions::confirm_load(app),
+        Msg::CancelLoadSaved => app.missions.pending_load = None,
         Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
         Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),
         Msg::SaveNewMission => return save_wizard(app),

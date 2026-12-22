@@ -1,7 +1,7 @@
 //! The supervisor loop: admits one window at a time and streams session screens to it.
 //! A newer window revokes the older one; sessions keep running while no window is connected.
 
-use crate::pane_env::{pane_environment, Launch};
+use crate::pane_env::{control_environment, new_pane_token, pane_environment, Launch};
 use crate::recording;
 use crate::session::{Session, SpawnSpec};
 use dawsha_core::conn::Conn;
@@ -9,6 +9,7 @@ use dawsha_core::handshake::{Credential, Gate};
 use dawsha_core::ids::{IdGen, SessionId};
 use dawsha_core::message::Message;
 use dawsha_core::message::TerminalEventData;
+use dawsha_core::pane_token::PaneToken;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_recordings::Recorder;
 use dawsha_terminal::osc::OscEvent;
@@ -52,6 +53,8 @@ pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// Protocol version spoken by this build.
 pub const PROTOCOL: u16 = 1;
 const TICK: Duration = Duration::from_millis(16);
+/// The most history lines one `ReadTail` answers.
+const MOST_TAIL_LINES: usize = 2_000;
 
 enum Event {
     Client(u64, Conn<io::Empty, Half>),
@@ -114,6 +117,7 @@ struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
     launches: BTreeMap<SessionId, Launch>,
+    tokens: BTreeMap<SessionId, PaneToken>,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
     recorder: Recorder,
@@ -149,6 +153,7 @@ impl Supervisor {
             sessions: BTreeMap::new(),
             commands: BTreeMap::new(),
             launches: BTreeMap::new(),
+            tokens: BTreeMap::new(),
             ids: IdGenHolder::default(),
             client: None,
             recorder: recording::new_recorder(folder.clone()),
@@ -213,6 +218,12 @@ impl Supervisor {
             });
             if let Some(launch) = self.launches.get(id) {
                 out.push(started_message(*id, launch));
+            }
+            if let Some(token) = self.tokens.get(id) {
+                out.push(Message::PaneToken {
+                    session: *id,
+                    token: token.clone(),
+                });
             }
             out.push(Message::Snapshot(session.snapshot(generation)));
         }
@@ -291,6 +302,19 @@ impl Supervisor {
                     recording::delete(&self.recording_folder, &self.live_recordings(), &ids);
                 self.send_all(vec![Message::Deleted { removed }]);
             }
+            Message::ReadTail {
+                session,
+                lines,
+                request,
+            } => {
+                let lines =
+                    usize::try_from(lines).map_or(MOST_TAIL_LINES, |n| n.min(MOST_TAIL_LINES));
+                let text = self
+                    .sessions
+                    .get(&session)
+                    .map_or_else(String::new, |s| s.tail(lines));
+                self.send_all(vec![Message::Tail { request, text }]);
+            }
             _ => {}
         }
     }
@@ -338,9 +362,21 @@ impl Supervisor {
             return;
         }
         let id = self.ids.0.next_id();
+        let token = new_pane_token();
+        let mut env = pane_environment(id);
+        match &token {
+            Some(token) => {
+                let own = std::env::current_exe().ok();
+                env.extend(control_environment(
+                    token,
+                    own.as_deref().and_then(Path::parent),
+                ));
+            }
+            None => crate::paths::log("no secure random source, so this pane has no agent secret"),
+        }
         let spec = SpawnSpec {
             cwd: folder,
-            env: pane_environment(id),
+            env,
             ..spec
         };
         let command = std::iter::once(spec.program.as_str())
@@ -361,14 +397,19 @@ impl Supervisor {
                 self.sessions.insert(id, session);
                 self.commands.insert(id, command.clone());
                 self.launches.insert(id, launch);
-                self.send_all(vec![
+                let mut out = vec![
                     Message::Info {
                         session: id,
                         command,
                     },
                     started,
-                    Message::Snapshot(snapshot),
-                ]);
+                ];
+                if let Some(token) = token {
+                    self.tokens.insert(id, token.clone());
+                    out.push(Message::PaneToken { session: id, token });
+                }
+                out.push(Message::Snapshot(snapshot));
+                self.send_all(out);
             }
             Err(e) => {
                 crate::paths::log(&format!("could not start {}: {e}", spec.program));
@@ -433,6 +474,7 @@ impl Supervisor {
             self.sessions.remove(&id);
             self.commands.remove(&id);
             self.launches.remove(&id);
+            self.tokens.remove(&id);
         }
         if self.client.is_some() {
             self.send_all(out);

@@ -108,6 +108,21 @@ impl Screen {
         result
     }
 
+    /// The last `count` lines of the history and the screen together, ignoring where the view is scrolled to.
+    pub fn tail(&self, count: usize) -> String {
+        let (_, rows) = self.size();
+        let history = i32::try_from(self.term.grid().history_size()).unwrap_or(i32::MAX);
+        let mut lines: Vec<String> = (-history..i32::from(rows))
+            .map(|line| self.cells(Line(line)).0.trim_end_matches(' ').to_string())
+            .collect();
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        lines
+            .split_off(lines.len().saturating_sub(count))
+            .join("\n")
+    }
+
     /// Scrolls the view into the history: positive `lines` go back (up), negative come forward.
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));
@@ -167,8 +182,11 @@ impl Screen {
     /// One row's characters and the look of each one, wide-character spacers skipped and
     /// combining marks kept (each mark takes its base character's look).
     fn row(&self, y: usize) -> (String, Vec<Look>) {
+        self.cells(Line(i32::try_from(y).unwrap_or(i32::MAX) - self.offset()))
+    }
+
+    fn cells(&self, line: Line) -> (String, Vec<Look>) {
         let (cols, _) = self.size();
-        let line = Line(i32::try_from(y).unwrap_or(i32::MAX) - self.offset());
         let mut text = String::new();
         let mut looks = Vec::with_capacity(usize::from(cols));
         for x in 0..usize::from(cols) {

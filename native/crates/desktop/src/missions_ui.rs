@@ -128,6 +128,12 @@ pub struct MissionsState {
     pub readings_refreshed_at: Option<Instant>,
     /// The goal editor of the New mission form; the draft's goal is kept in step with it.
     pub goal: text_editor::Content,
+    /// The goal text as it was last loaded from a saved mission; loading over it asks nothing.
+    pub loaded_goal: Option<String>,
+    /// The saved mission waiting for the person to agree to replace their own goal text.
+    pub pending_load: Option<String>,
+    /// The number of the last Analyze; an answer with another number is ignored.
+    pub analysis_serial: u64,
     /// The changes of the task whose diff was read last.
     pub diff: Option<ShownDiff>,
 }

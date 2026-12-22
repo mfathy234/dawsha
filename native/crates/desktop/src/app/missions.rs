@@ -130,7 +130,7 @@ pub(super) fn open_wizard(app: &mut App) {
         .clone()
         .filter(|f| recent.contains(f))
         .or_else(|| recent.first().cloned());
-    app.missions.goal = text_editor::Content::new();
+    reset_goal(app);
     app.missions.wizard = Some(WizardState {
         draft: WizardDraft {
             repositories: folder.iter().cloned().collect(),
@@ -171,7 +171,7 @@ pub(super) fn edit_plan(app: &mut App) {
         .first()
         .map(|w| w.provider.clone())
         .unwrap_or_else(|| AGENTS[0].into());
-    app.missions.goal = text_editor::Content::new();
+    reset_goal(app);
     app.missions.wizard = Some(WizardState {
         draft: WizardDraft {
             goal: String::new(),
@@ -191,20 +191,23 @@ pub(super) fn edit_plan(app: &mut App) {
     });
 }
 
+fn reset_goal(app: &mut App) {
+    app.missions.goal = text_editor::Content::new();
+    app.missions.loaded_goal = None;
+    app.missions.pending_load = None;
+}
+
 /// Closes the New mission form without saving.
 pub(super) fn cancel_wizard(app: &mut App) {
     app.missions.wizard = None;
+    app.missions.pending_load = None;
 }
 
-/// Changes the form's draft, unless a save is running.
+/// Changes the form's draft, unless a save is running. A running analysis no longer describes it and is dropped.
 pub(super) fn edit_wizard(app: &mut App, edit: impl FnOnce(&mut WizardDraft)) {
-    if let Some(wizard) = app
-        .missions
-        .wizard
-        .as_mut()
-        .filter(|w| !w.saving && !w.analyzing)
-    {
+    if let Some(wizard) = app.missions.wizard.as_mut().filter(|w| !w.saving) {
         edit(&mut wizard.draft);
+        wizard.analyzing = false;
         wizard.error = None;
         wizard.analysis = None;
     }
@@ -223,18 +226,27 @@ pub(super) fn analyze_wizard(app: &mut App) -> Task<Msg> {
     let draft = wizard.draft.clone();
     let recent = app.settings.recent_folders.clone();
     wizard.analyzing = true;
+    app.missions.analysis_serial += 1;
+    let run = app.missions.analysis_serial;
     Task::perform(
         async move { inspect_repositories(&draft, &recent) },
-        Msg::MissionAnalyzed,
+        move |result| Msg::MissionAnalyzed(run, result),
     )
 }
 
 /// Stores the preview result in the open wizard and leaves saving for the separate Save draft action.
 pub(super) fn wizard_analyzed(
     app: &mut App,
+    run: u64,
     result: Result<dawsha_missions::planning::Analysis, String>,
 ) {
-    if let Some(wizard) = app.missions.wizard.as_mut().filter(|w| !w.saving) {
+    let current = run == app.missions.analysis_serial;
+    if let Some(wizard) = app
+        .missions
+        .wizard
+        .as_mut()
+        .filter(|w| current && w.analyzing && !w.saving)
+    {
         wizard.analyzing = false;
         match result {
             Ok(analysis) => {
@@ -249,16 +261,33 @@ pub(super) fn wizard_analyzed(
     }
 }
 
-/// Loads unfinished tasks from a saved mission into the goal editor; it does not change the saved mission.
+/// Loads unfinished tasks from a saved mission into the goal editor; it does not change the saved mission. Text the
+/// person typed is only replaced after they agree.
 pub(super) fn load_saved_mission(app: &mut App, id: &str) {
     if !app
         .missions
         .wizard
         .as_ref()
-        .is_some_and(|wizard| !wizard.saving && !wizard.analyzing)
+        .is_some_and(|wizard| !wizard.saving)
     {
         return;
     }
+    let typed = app.missions.goal.text();
+    if !typed.trim().is_empty() && app.missions.loaded_goal.as_deref() != Some(typed.as_str()) {
+        app.missions.pending_load = Some(id.to_string());
+        return;
+    }
+    replace_goal(app, id);
+}
+
+/// The person agreed to replace their goal text.
+pub(super) fn confirm_load(app: &mut App) {
+    if let Some(id) = app.missions.pending_load.take() {
+        replace_goal(app, &id);
+    }
+}
+
+fn replace_goal(app: &mut App, id: &str) {
     let Some(mission) = app
         .missions
         .missions
@@ -295,6 +324,7 @@ pub(super) fn load_saved_mission(app: &mut App, id: &str) {
     }
     app.missions.goal = text_editor::Content::with_text(source.trim());
     let text = app.missions.goal.text();
+    app.missions.loaded_goal = Some(text.clone());
     edit_wizard(app, |draft| draft.goal = text);
 }
 

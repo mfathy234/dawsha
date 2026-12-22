@@ -2,6 +2,7 @@
 
 use crate::handshake::Credential;
 use crate::ids::SessionId;
+use crate::pane_token::PaneToken;
 use crate::recording::{read_entry, write_entry, RecordingEntry};
 use crate::snapshot::{Cursor, Delta, Snapshot};
 use crate::style::{Color, Look, Run};
@@ -103,6 +104,22 @@ pub enum Message {
     TerminalEvent {
         session: SessionId,
         event: TerminalEventData,
+    },
+    /// Supervisor to window: the secret the session's program was started with. Its `Debug` text hides it.
+    PaneToken {
+        session: SessionId,
+        token: PaneToken,
+    },
+    /// Window to supervisor: send the last `lines` lines of a session's history and screen.
+    ReadTail {
+        session: SessionId,
+        lines: u32,
+        request: u64,
+    },
+    /// Supervisor to window: the answer to `ReadTail`.
+    Tail {
+        request: u64,
+        text: String,
     },
 }
 
@@ -304,6 +321,28 @@ pub fn encode(message: &Message) -> Vec<u8> {
                 }
             }
         }
+        Message::PaneToken { session, token } => {
+            w.u8(28);
+            w.u64(session.0);
+            for b in token.bytes() {
+                w.u8(*b);
+            }
+        }
+        Message::ReadTail {
+            session,
+            lines,
+            request,
+        } => {
+            w.u8(29);
+            w.u64(session.0);
+            w.u32(*lines);
+            w.u64(*request);
+        }
+        Message::Tail { request, text } => {
+            w.u8(30);
+            w.u64(*request);
+            w.str(text);
+        }
     }
     w.finish()
 }
@@ -462,6 +501,26 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             };
             Message::TerminalEvent { session, event }
         }
+        28 => {
+            let session = SessionId(r.u64()?);
+            let mut bytes = [0u8; 32];
+            for b in bytes.iter_mut() {
+                *b = r.u8()?;
+            }
+            Message::PaneToken {
+                session,
+                token: PaneToken::new(bytes),
+            }
+        }
+        29 => Message::ReadTail {
+            session: SessionId(r.u64()?),
+            lines: r.u32()?,
+            request: r.u64()?,
+        },
+        30 => Message::Tail {
+            request: r.u64()?,
+            text: r.str()?.to_string(),
+        },
         _ => return Err(MessageError::UnknownTag(tag)),
     };
 

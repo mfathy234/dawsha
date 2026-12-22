@@ -111,10 +111,13 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    super::agent_ui::observe(app, &message);
     match message {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
             Some(i) => app.panes[i].snapshot = snapshot,
             None => {
+                let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
+                let session = snapshot.session;
                 let kind = app
                     .commands
                     .get(&snapshot.session)
@@ -131,6 +134,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     .and_then(dawsha_git::sanitize_baseline);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
+                super::agent_open::pane_appeared(app, session, focused);
                 return true;
             }
         },

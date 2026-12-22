@@ -1,8 +1,8 @@
 //! The Missions board: mission selection, progress, task tabs and confirmations.
 
 use super::missions_details::{details, when};
-use super::missions_wizard::wizard_form;
-use crate::app::{App, Msg};
+use super::missions_wizard::{replace_dialog, wizard_form};
+use crate::app::{AgentMsg, App, Msg};
 use crate::missions_ui::board::{self, MilestoneGroup, NextStep, TaskKey};
 use crate::missions_ui::gate::{Ask, MissionAction};
 use crate::missions_ui::{MissionTab, MissionsState};
@@ -24,8 +24,11 @@ pub(super) fn missions_view(app: &App, p: Palette) -> Element<'_, Msg> {
             &app.missions.missions,
             p,
         ),
-        None => board_page(&app.missions, p),
+        None => board_page(&app.missions, app.settings.mission_agent_access, p),
     };
+    if let Some(dialog) = replace_dialog(&app.missions, p) {
+        return ui::modal(&look, Space::new(), dialog, Msg::CancelLoadSaved);
+    }
     if let Some(ask) = &app.missions.ask {
         ui::modal(&look, content, ask_dialog(ask, p), Msg::CancelMissionAsk)
     } else {
@@ -33,9 +36,19 @@ pub(super) fn missions_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
 }
 
-fn board_page(state: &MissionsState, p: Palette) -> Element<'_, Msg> {
+fn access_row(on: bool, look: &Look) -> Element<'static, Msg> {
+    ui::setting_row(
+        look,
+        "Agent access to Missions",
+        Some("Regular Claude and Codex chats in the same project can see mission status and create unapproved drafts. They cannot approve, start, run or edit plans. After turning this on, open a new pane. Turning it off revokes access immediately.".into()),
+        ui::toggle(look, on, |on| Msg::Agent(AgentMsg::MissionAccess(on))),
+    )
+}
+
+fn board_page(state: &MissionsState, access: bool, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut page = column![picker(state, &look)].spacing(ui::tokens::SP4);
+    let mut page =
+        column![access_row(access, &look), picker(state, &look)].spacing(ui::tokens::SP4);
     if let Some(notice) = &state.notice {
         page = page.push(ui::callout(
             &look,

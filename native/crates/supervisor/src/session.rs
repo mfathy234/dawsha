@@ -40,7 +40,7 @@ impl From<std::io::Error> for SessionError {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SpawnSpec {
     pub program: String,
     pub args: Vec<String>,
@@ -48,6 +48,21 @@ pub struct SpawnSpec {
     pub env: Vec<(String, String)>,
     pub cols: u16,
     pub rows: u16,
+}
+
+/// The environment's values are left out: one of them is the pane's secret.
+impl fmt::Debug for SpawnSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("SpawnSpec")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("cwd", &self.cwd)
+            .field("env", &names)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .finish()
+    }
 }
 
 pub struct Session {
@@ -147,6 +162,11 @@ impl Session {
 
     pub fn id(&self) -> SessionId {
         self.id
+    }
+
+    /// The last `lines` lines of the history and the screen.
+    pub fn tail(&self, lines: usize) -> String {
+        self.screen.tail(lines)
     }
 
     /// Scrolls the view back (positive) or forward (negative) through the history.

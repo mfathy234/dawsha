@@ -258,7 +258,7 @@ fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
             ],
         ),
         Some(_) => ui::t(&look, Role::Secondary, "Installed build only").into(),
-        None => ui::loading(&look, "Checkingâ€¦"),
+        None => ui::loading(&look, "Checking…"),
     };
     let mut rows = column![ui::setting_row(&look, "Start with Windows", None, control)];
     if app.startup.is_some_and(|state| state.supported) {
@@ -529,7 +529,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         "Font size",
         Some(format!("{}", s.font_size)),
         row![
-            ui::btn(&look, Kind::Ghost, "âˆ’").on_press(Msg::FontSize(s.font_size - 1.0)),
+            ui::btn(&look, Kind::Ghost, "−").on_press(Msg::FontSize(s.font_size - 1.0)),
             ui::btn(&look, Kind::Ghost, "+").on_press(Msg::FontSize(s.font_size + 1.0)),
         ]
         .spacing(ui::tokens::SP1),
@@ -586,6 +586,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         theme_rows(app, look),
         font_rows(app, &look),
         ui::panel(&look, rows),
+        super::agent_control::settings_card(app, &look),
         transfer_card(&look),
         about_card(&look),
         setup_rows(app, look),

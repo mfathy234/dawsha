@@ -7,6 +7,7 @@ use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
 mod accounts;
+mod agent_control;
 mod branch_picker;
 mod chat;
 mod clips;
@@ -133,6 +134,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(dialog) = notes_clear_dialog(app, p) {
         layers = layers.push(dialog);
     }
+    if let Some(banner) = unseen_request(app, p) {
+        layers = layers.push(banner);
+    }
+    if let Some(toast) = agent_control::opened_toast(app, p) {
+        layers = layers.push(toast);
+    }
     if let Some(toast) = status_toast(app, p) {
         layers = layers.push(toast);
     }
@@ -186,7 +193,31 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(catch_up) = &app.catch_up {
         layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
+    if app.control.asking_on {
+        layers = layers.push(agent_control::turn_on_dialog(p));
+    }
     layers.into()
+}
+
+/// A request whose pane is not on screen is still shown, in the bottom-right corner.
+fn unseen_request(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    let shown = matches!(app.layout, Layout::Grid | Layout::Focus);
+    let visible = app.visible();
+    let banner = app.panes.iter().enumerate().find_map(|(i, pane)| {
+        if shown && visible.iter().any(|(at, _)| *at == i) {
+            return None;
+        }
+        agent_control::request_for(app, pane.snapshot.session, p)
+    })?;
+    Some(
+        container(container(banner).max_width(420.0))
+            .padding(16)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .into(),
+    )
 }
 
 /// Whether Pip floats in the bottom-right corner for this layout.
@@ -292,8 +323,19 @@ fn pane_view<'a>(
         .on_double_click(Msg::DoubleClick(i))
         .on_scroll(move |delta| Msg::Wheel(i, delta));
     let look = crate::ui::Look::new(p);
-    let body = container(body).padding(PANE_PAD).height(Length::Fill);
-    crate::ui::pane_frame(&look, focused, pane.ended(), header, body.into(), w, h)
+    let mut body: Element<'a, Msg> = container(body)
+        .padding(PANE_PAD)
+        .height(Length::Fill)
+        .into();
+    if let Some(banner) = agent_control::request_for(app, pane.snapshot.session, p) {
+        let banner = container(banner)
+            .padding(8)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(iced::alignment::Vertical::Bottom);
+        body = stack![body, banner].into();
+    }
+    crate::ui::pane_frame(&look, focused, pane.ended(), header, body, w, h)
 }
 
 fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {

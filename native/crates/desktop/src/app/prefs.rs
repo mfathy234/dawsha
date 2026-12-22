@@ -10,6 +10,7 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
         return;
     }
     app.settings = next;
+    super::agent_ui::sync_hub(app);
     let Some(path) = app.settings_file.as_deref() else {
         return;
     };

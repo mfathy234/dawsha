@@ -1,7 +1,7 @@
 //! Local CLI requests follow the same native messages as window actions.
 
 use dawsha_cli::{Reply, Request};
-use dawsha_desktop::app::{App, Layout, Msg};
+use dawsha_desktop::app::{update, App, Layout, Msg};
 use dawsha_desktop::cli::handle;
 use dawsha_desktop::settings::Settings;
 use std::sync::mpsc;
@@ -22,7 +22,7 @@ fn request_at(args: &[&str], cwd: &str) -> Request {
 fn run(app: &mut App, args: &[&str]) -> Reply {
     let (sender, receiver) = mpsc::channel();
     let _task = handle(app, request(args), sender);
-    receiver.recv().unwrap_or_else(|_| Reply {
+    receiver.try_recv().unwrap_or_else(|_| Reply {
         ok: false,
         exit: 1,
         out: "No reply.".into(),
@@ -43,14 +43,15 @@ fn cli_layout_and_missions_commands_use_layout_messages() {
 }
 
 #[test]
-fn unsupported_mission_tool_request_fails_without_claiming_it_ran() {
+fn mission_tool_requests_are_answered_off_the_window_thread() {
     let mut app = App::new(None, String::new(), Settings::default());
-    let reply = run(&mut app, &["missions", "list"]);
+    let (sender, receiver) = mpsc::channel();
+    let _task = handle(&mut app, request(&["missions", "list"]), sender);
 
-    assert!(!reply.ok);
     assert_eq!(
-        reply.out,
-        "dawsha: Mission CLI tools are not available in this window."
+        receiver.try_recv(),
+        Err(mpsc::TryRecvError::Empty),
+        "the bridge answers from its background task"
     );
     assert_eq!(app.layout, Layout::Grid);
 }
@@ -66,27 +67,7 @@ fn cli_rejects_a_missing_start_folder_without_changing_the_window() {
 }
 
 #[test]
-fn cli_keeps_commands_without_native_state_in_preview() {
-    let mut app = App::new(None, String::new(), Settings::default());
-    let reply = run(&mut app, &["agent", "list"]);
-
-    assert_eq!(reply, Reply::preview("Agent"));
-}
-
-#[test]
-fn cli_update_agents_and_agent_control_are_not_reported_as_handled() {
-    let mut app = App::new(None, String::new(), Settings::default());
-
-    assert_eq!(
-        run(&mut app, &["update-agents"]),
-        Reply::preview("UpdateAgents")
-    );
-    assert_eq!(run(&mut app, &["agent", "list"]), Reply::preview("Agent"));
-    assert_eq!(app.layout, Layout::Grid);
-}
-
-#[test]
-fn cli_lists_projects_from_the_window_settings_and_layouts_use_the_electron_empty_state() {
+fn cli_lists_projects_from_the_window_settings_and_says_saved_layouts_are_not_available() {
     let first = std::env::temp_dir().join(format!("dawsha-cli-list-a-{}", std::process::id()));
     let second = std::env::temp_dir().join(format!("dawsha-cli-list-b-{}", std::process::id()));
     std::fs::create_dir_all(&first).expect("first folder");
@@ -108,7 +89,7 @@ fn cli_lists_projects_from_the_window_settings_and_layouts_use_the_electron_empt
     assert!(listed.out.contains(&second.to_string_lossy().to_string()));
     assert_eq!(
         run(&mut app, &["layouts"]).out,
-        "No saved layouts. Use Layouts in the top bar to save one."
+        "Saved layouts are not available in this version."
     );
     let _ = std::fs::remove_dir_all(first);
     let _ = std::fs::remove_dir_all(second);
@@ -181,8 +162,10 @@ fn cli_add_rejects_duplicate_names_and_saves_custom_names_without_changing_the_a
 #[test]
 fn cli_sessions_and_resume_picker_are_reachable_from_window_messages() {
     let mut app = App::new(None, String::new(), Settings::default());
+    let (sender, receiver) = mpsc::channel();
+    let _task = update(&mut app, Msg::CliSessions(sender, None, Vec::new()));
     assert_eq!(
-        run(&mut app, &["sessions"]).out,
+        receiver.recv().expect("window replies").out,
         "No earlier sessions found."
     );
     let (sender, receiver) = mpsc::channel();
@@ -216,4 +199,37 @@ fn cli_tick_drains_requests_received_from_the_socket_thread() {
 
     assert_eq!(answer.recv().map(|value| value.ok), Ok(true));
     assert_eq!(app.layout, Layout::Missions);
+}
+
+#[test]
+fn cli_sessions_and_resume_last_do_not_read_transcripts_on_the_window_thread() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    for args in [&["sessions"][..], &["resume", "--last"][..]] {
+        let (sender, receiver) = mpsc::channel();
+        let _task = handle(&mut app, request(args), sender);
+        assert_eq!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "{args:?} answered before its background read"
+        );
+    }
+}
+
+#[test]
+fn cli_says_saved_layouts_and_agent_updates_are_not_available() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    for args in [&["layouts"][..], &["open", "Morning"][..]] {
+        let reply = run(&mut app, args);
+        assert!(!reply.ok);
+        assert_eq!(
+            reply.out,
+            "Saved layouts are not available in this version."
+        );
+    }
+    let reply = run(&mut app, &["update-agents"]);
+    assert!(!reply.ok);
+    assert_eq!(
+        reply.out,
+        "Updating agents is not available in this version."
+    );
 }

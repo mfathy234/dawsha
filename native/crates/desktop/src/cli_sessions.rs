@@ -28,8 +28,7 @@ pub(super) fn sessions_for(folders: &[String]) -> Vec<Resumable> {
 }
 
 /// Renders the Electron-compatible sessions table for registered folders.
-pub(super) fn reply_for(folders: &[String]) -> Reply {
-    let mut sessions = sessions_for(folders);
+pub(super) fn reply_for(mut sessions: Vec<Resumable>) -> Reply {
     if sessions.is_empty() {
         return success("No earlier sessions found.");
     }

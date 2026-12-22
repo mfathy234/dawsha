@@ -2,15 +2,20 @@
 
 use crate::app::{self, App, Layout, Msg};
 use crate::cli_sessions;
+use dawsha_agents::scan::Resumable;
 use dawsha_cli::{CliCommand, Reply, Request};
 use iced::Task;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
+const NO_LAYOUTS: &str = "Saved layouts are not available in this version.";
+
 /// Applies a CLI request on the window thread and replies to the waiting command process.
 pub fn handle(app: &mut App, request: Request, reply: Sender<Reply>) -> Task<Msg> {
     let parsed = dawsha_cli::parse(&request.args, &request.cwd);
     match parsed {
+        Ok(CliCommand::Agent) => app::agent_request(app, request, reply),
+        Ok(CliCommand::MissionsTool) => app::missions_request(app, request, reply),
         Ok(command) => dispatch(app, &request.cwd, command, reply),
         Err(error) => send_reply(reply, failure_with_exit(2, format!("dawsha: {error}"))),
     }
@@ -31,14 +36,13 @@ fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>)
             let _ = reply.send(success("Opened Missions"));
             task
         }
-        CliCommand::Layouts => send_reply(
+        CliCommand::Layouts => send_reply(reply, failure(NO_LAYOUTS)),
+        CliCommand::UpdateAgents => send_reply(
             reply,
-            success("No saved layouts. Use Layouts in the top bar to save one."),
+            failure("Updating agents is not available in this version."),
         ),
         CliCommand::Ls => send_reply(reply, list_projects(app)),
-        CliCommand::Sessions { project } => {
-            send_reply(reply, sessions_command(app, project.as_deref()))
-        }
+        CliCommand::Sessions { project } => sessions_command(app, project.as_deref(), reply),
         CliCommand::Resume {
             project,
             path,
@@ -56,7 +60,7 @@ fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>)
 
 fn open_layout(app: &mut App, name: String, reply: Sender<Reply>) -> Task<Msg> {
     let Some(layout) = Layout::from_name(&name) else {
-        return send_reply(reply, Reply::preview("open"));
+        return send_reply(reply, failure(NO_LAYOUTS));
     };
     let task = app::update(app, Msg::SetLayout(layout));
     let _ = reply.send(success(format!("Opened {name}")));
@@ -106,12 +110,40 @@ fn send_reply(reply: Sender<Reply>, value: Reply) -> Task<Msg> {
     Task::none()
 }
 
-fn sessions_command(app: &App, project: Option<&str>) -> Reply {
+fn sessions_command(app: &App, project: Option<&str>, reply: Sender<Reply>) -> Task<Msg> {
     let Some(folders) = folders_for(app, project) else {
         let name = project.map_or_else(String::new, |value| value.to_string());
-        return failure(format!("No project named '{name}'. Run dawsha ls."));
+        return send_reply(
+            reply,
+            failure(format!("No project named '{name}'. Run dawsha ls.")),
+        );
     };
-    cli_sessions::reply_for(&folders)
+    read_sessions(folders, None, reply)
+}
+
+/// Reads the transcript folders off the window's thread; [`sessions_read`] answers the command.
+fn read_sessions(
+    folders: Vec<String>,
+    resume: Option<Option<String>>,
+    reply: Sender<Reply>,
+) -> Task<Msg> {
+    Task::perform(
+        async move { cli_sessions::sessions_for(&folders) },
+        move |found| Msg::CliSessions(reply.clone(), resume.clone(), found),
+    )
+}
+
+/// Answers `sessions`, or resumes the newest session for `resume --last`, whose agent filter is in `resume`.
+pub(crate) fn sessions_read(
+    app: &mut App,
+    reply: Sender<Reply>,
+    resume: Option<Option<String>>,
+    found: Vec<Resumable>,
+) -> Task<Msg> {
+    match resume {
+        Some(agent) => resume_newest(app, found, agent, reply),
+        None => send_reply(reply, cli_sessions::reply_for(found)),
+    }
 }
 
 fn resume_command(
@@ -133,7 +165,7 @@ fn resume_command(
         );
     };
     if last {
-        return resume_last(app, folders, agent, reply);
+        return read_sessions(folders, Some(agent), reply);
     }
     let task = open_resume_picker(app, &folders, project.is_some());
     let _ = reply.send(success(if project.is_some() {
@@ -181,19 +213,17 @@ fn open_resume_picker(app: &mut App, folders: &[String], choose_project: bool) -
     app::update(app, Msg::ToggleResume)
 }
 
-fn resume_last(
+fn resume_newest(
     app: &mut App,
-    folders: Vec<String>,
+    found: Vec<Resumable>,
     agent: Option<String>,
     reply: Sender<Reply>,
 ) -> Task<Msg> {
-    let found = cli_sessions::sessions_for(&folders)
-        .into_iter()
-        .find(|session| {
-            agent
-                .as_deref()
-                .is_none_or(|name| cli_sessions::agent_name(session.agent) == name)
-        });
+    let found = found.into_iter().find(|session| {
+        agent
+            .as_deref()
+            .is_none_or(|name| cli_sessions::agent_name(session.agent) == name)
+    });
     let Some(session) = found else {
         return send_reply(reply, failure("No earlier sessions found."));
     };
@@ -245,7 +275,7 @@ fn add_command(app: &mut App, cwd: &str, path: String, name: Option<String>) -> 
     (success(format!("Added project {project} ({folder})")), task)
 }
 
-fn project_name(app: &App, folder: &str) -> String {
+pub(crate) fn project_name(app: &App, folder: &str) -> String {
     match app
         .settings
         .project_names

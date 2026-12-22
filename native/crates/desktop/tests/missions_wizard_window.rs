@@ -6,6 +6,7 @@ use dawsha_desktop::settings::Settings;
 use dawsha_missions::planning::Analysis;
 use dawsha_missions::view::{MissionView, TaskView};
 use dawsha_missions::{Autonomy, MissionTask, Plan, Worker};
+use iced::widget::text_editor;
 
 fn repository(path: &std::path::Path) {
     std::fs::create_dir_all(path).expect("repository folder");
@@ -106,16 +107,18 @@ fn the_window_keeps_analysis_as_a_preview_until_save_is_requested() {
     let mut app = App::new(None, String::new(), settings);
     let _ = update(&mut app, Msg::NewMission);
     if let Some(wizard) = app.missions.wizard.as_mut() {
-        wizard.draft.goal = "Ø§Ù„Ù…Ù‡Ù…Ø©".into();
+        wizard.draft.goal = "المهمة".into();
         wizard.draft.repositories = vec![folder_text];
     }
     let preview = Analysis {
-        title: "Ø§Ù„Ù…Ù‡Ù…Ø©".into(),
+        title: "المهمة".into(),
         tasks: Vec::new(),
         questions: vec!["Review the repository scope".into()],
         constraints: String::new(),
     };
-    let _ = update(&mut app, Msg::MissionAnalyzed(Ok(preview.clone())));
+    let _task = update(&mut app, Msg::AnalyzeMission);
+    let run = app.missions.analysis_serial;
+    let _ = update(&mut app, Msg::MissionAnalyzed(run, Ok(preview.clone())));
     assert_eq!(
         app.missions
             .wizard
@@ -130,10 +133,8 @@ fn the_window_keeps_analysis_as_a_preview_until_save_is_requested() {
     let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
 }
 
-#[test]
-fn loading_a_saved_mission_puts_only_unfinished_work_in_the_goal_editor() {
-    let mut app = App::new(None, String::new(), Settings::default());
-    app.missions.missions.push(MissionView {
+fn saved_mission() -> MissionView {
+    MissionView {
         id: "saved-1".into(),
         revision: 1,
         status: "paused".into(),
@@ -190,7 +191,13 @@ fn loading_a_saved_mission_puts_only_unfinished_work_in_the_goal_editor() {
         ],
         waiting: None,
         events: Vec::new(),
-    });
+    }
+}
+
+#[test]
+fn loading_a_saved_mission_puts_only_unfinished_work_in_the_goal_editor() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.missions.missions.push(saved_mission());
     let _ = update(&mut app, Msg::NewMission);
     let _ = update(&mut app, Msg::LoadSavedMission("saved-1".into()));
     let goal = app.missions.goal.text();
@@ -198,4 +205,82 @@ fn loading_a_saved_mission_puts_only_unfinished_work_in_the_goal_editor() {
     assert!(goal.contains("Renders مرحبا"));
     assert!(!goal.contains("Keep completed setup"));
     assert_eq!(app.missions.missions[0].plan.tasks.len(), 2);
+}
+
+fn repo_settings(name: &str) -> (Settings, std::path::PathBuf) {
+    let folder = std::env::temp_dir().join(format!("dawsha-wizard-{name}-{}", std::process::id()));
+    let settings = Settings {
+        recent_folders: vec![folder.to_string_lossy().into_owned()],
+        ..Settings::default()
+    };
+    (settings, folder)
+}
+
+fn type_goal(app: &mut App, text: &str) {
+    for c in text.chars() {
+        let _ = update(
+            app,
+            Msg::MissionGoal(text_editor::Action::Edit(text_editor::Edit::Insert(c))),
+        );
+    }
+}
+
+fn preview_of(title: &str) -> Analysis {
+    Analysis {
+        title: title.into(),
+        tasks: Vec::new(),
+        questions: Vec::new(),
+        constraints: String::new(),
+    }
+}
+
+#[test]
+fn typing_while_analyze_runs_keeps_the_draft_in_step_and_drops_the_analysis() {
+    let (settings, _) = repo_settings("typing");
+    let mut app = App::new(None, String::new(), settings);
+    let _ = update(&mut app, Msg::NewMission);
+    type_goal(&mut app, "one");
+    let _task = update(&mut app, Msg::AnalyzeMission);
+    type_goal(&mut app, " two");
+    let wizard = app.missions.wizard.as_ref().expect("wizard");
+    assert_eq!(wizard.draft.goal.trim_end(), "one two");
+    assert!(!wizard.analyzing, "the running analysis was dropped");
+}
+
+#[test]
+fn an_analysis_of_a_closed_wizard_is_ignored() {
+    let (settings, _) = repo_settings("stale");
+    let mut app = App::new(None, String::new(), settings);
+    let _ = update(&mut app, Msg::NewMission);
+    type_goal(&mut app, "one");
+    let _task = update(&mut app, Msg::AnalyzeMission);
+    let old = app.missions.analysis_serial;
+    let _ = update(&mut app, Msg::CancelNewMission);
+    let _ = update(&mut app, Msg::NewMission);
+    type_goal(&mut app, "two");
+    let _task = update(&mut app, Msg::AnalyzeMission);
+    let _ = update(&mut app, Msg::MissionAnalyzed(old, Ok(preview_of("old"))));
+    assert!(app
+        .missions
+        .wizard
+        .as_ref()
+        .expect("wizard")
+        .analysis
+        .is_none());
+}
+
+#[test]
+fn loading_a_saved_mission_over_typed_text_asks_first() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.missions.missions.push(saved_mission());
+    let _ = update(&mut app, Msg::NewMission);
+    type_goal(&mut app, "my own words");
+    let _ = update(&mut app, Msg::LoadSavedMission("saved-1".into()));
+    assert_eq!(app.missions.goal.text().trim_end(), "my own words");
+    let _ = update(&mut app, Msg::ConfirmLoadSaved);
+    assert!(app
+        .missions
+        .goal
+        .text()
+        .contains("Finish the Arabic screen"));
 }

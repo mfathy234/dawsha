@@ -1,7 +1,7 @@
 //! The New mission dialog: goal, repository, agent and concurrent worker limit.
 
 use crate::app::Msg;
-use crate::missions_ui::WizardState;
+use crate::missions_ui::{MissionsState, WizardState};
 use crate::recent;
 use crate::theme::Palette;
 use crate::ui::{self, Look, Role};
@@ -12,6 +12,8 @@ use iced::Element;
 
 /// The most workers an agent brings to a mission: its implementer and its reviewer.
 const MOST_WORKERS: i64 = 2;
+/// The most characters of a mission's title on the Replace button; the question above names it in full.
+const TITLE_ON_BUTTON: usize = 32;
 
 /// The New mission form in place of the board. The goal editor keeps its cursor and selection.
 pub(super) fn wizard_form<'a>(
@@ -69,6 +71,35 @@ pub(super) fn wizard_form<'a>(
         ui::dialog_frame(&look, heading, body.into(), actions),
         Msg::CancelNewMission,
     )
+}
+
+/// Asks before a saved mission replaces the text the person typed, naming the mission.
+pub(super) fn replace_dialog(state: &MissionsState, p: Palette) -> Option<Element<'static, Msg>> {
+    let id = state.pending_load.as_ref()?;
+    let title = &state.missions.iter().find(|m| &m.id == id)?.plan.title;
+    let look = Look::new(p);
+    let mut short: String = title.chars().take(TITLE_ON_BUTTON).collect();
+    if short.len() < title.len() {
+        short.push('…');
+    }
+    Some(ui::dialog_frame(
+        &look,
+        format!("Replace your goal with \"{title}\"?"),
+        ui::t(
+            &look,
+            Role::Body,
+            format!("The text you typed is replaced by the unfinished tasks of \"{title}\". The saved mission stays unchanged."),
+        )
+        .into(),
+        vec![
+            ui::btn(&look, ui::Kind::Ghost, "Keep my text")
+                .on_press(Msg::CancelLoadSaved)
+                .into(),
+            ui::btn(&look, ui::Kind::Danger, format!("Replace with {short}"))
+                .on_press(Msg::ConfirmLoadSaved)
+                .into(),
+        ],
+    ))
 }
 
 fn saved_missions(missions: &[MissionView], look: &Look) -> Element<'static, Msg> {

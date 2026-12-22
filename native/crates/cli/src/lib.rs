@@ -6,6 +6,7 @@ pub mod missions_mcp;
 use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::sync::Arc;
 
 /// The response used for actions unavailable in the native preview.
 pub const PREVIEW_MESSAGE: &str = "This command is not in this preview yet.";
@@ -46,6 +47,7 @@ pub enum CliCommand {
     Agent,
     Http,
     Missions,
+    MissionsTool,
     Help,
     Version,
 }
@@ -75,12 +77,21 @@ pub struct Request {
 }
 
 /// A pane identifier and secret carried only for authenticated agent commands.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct PaneCredential {
     /// Pane identifier.
     pub id: String,
     /// Per-launch secret.
     pub token: String,
+}
+
+impl std::fmt::Debug for PaneCredential {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaneCredential")
+            .field("id", &self.id)
+            .field("token", &"hidden")
+            .finish()
+    }
 }
 
 /// Maximum serialized request size, matching Electron's mission request limit.
@@ -140,46 +151,50 @@ pub fn send_request(name: &str, request: &Request) -> io::Result<Reply> {
     serde_json::from_str(&line).map_err(io::Error::other)
 }
 
-/// Runs a local socket accept loop and handles one request per client.
-pub fn serve<F>(name: &str, mut run: F) -> io::Result<()>
+/// Runs a local socket accept loop and handles one request per client, each client on its own thread so a slow command
+/// or a silent client holds up nobody else.
+pub fn serve<F>(name: &str, run: F) -> io::Result<()>
 where
-    F: FnMut(Request) -> Reply,
+    F: Fn(Request) -> Reply + Send + Sync + 'static,
 {
     let listener = ListenerOptions::new()
         .name(name.to_ns_name::<GenericNamespaced>()?)
         .create_sync()?;
+    let run = Arc::new(run);
     loop {
-        let mut stream = listener.accept()?;
-        let mut bytes = Vec::new();
-        let read = {
-            let reader = BufReader::new(&mut stream);
-            reader
-                .take((MAX_REQUEST_BYTES + 1) as u64)
-                .read_until(b'\n', &mut bytes)
-        };
-        let reply = match read {
-            Ok(size) if size > MAX_REQUEST_BYTES => Reply {
-                ok: false,
-                exit: 2,
-                out: "dawsha: request too large.".into(),
-            },
-            Ok(_) => match serde_json::from_slice::<Request>(&bytes) {
-                Ok(request) if validate_request(&request) => run(request),
-                _ => Reply {
-                    ok: false,
-                    exit: 2,
-                    out: "dawsha: could not read the request.".into(),
-                },
-            },
-            Err(_) => Reply {
-                ok: false,
-                exit: 2,
-                out: "dawsha: could not read the request.".into(),
-            },
-        };
-        let _ = stream.write_all(&serde_json::to_vec(&reply).map_err(io::Error::other)?);
-        let _ = stream.write_all(b"\n");
+        let stream = listener.accept()?;
+        let run = run.clone();
+        std::thread::spawn(move || answer(stream, run.as_ref()));
     }
+}
+
+fn answer<F: Fn(Request) -> Reply>(mut stream: Stream, run: &F) {
+    let mut bytes = Vec::new();
+    let read = {
+        let reader = BufReader::new(&mut stream);
+        reader
+            .take((MAX_REQUEST_BYTES + 1) as u64)
+            .read_until(b'\n', &mut bytes)
+    };
+    let refused = |out: &str| Reply {
+        ok: false,
+        exit: 2,
+        out: out.into(),
+    };
+    let reply = match read {
+        Ok(size) if size > MAX_REQUEST_BYTES => refused("dawsha: request too large."),
+        Ok(_) => match serde_json::from_slice::<Request>(&bytes) {
+            Ok(request) if validate_request(&request) => run(request),
+            _ => refused("dawsha: could not read the request."),
+        },
+        Err(_) => refused("dawsha: could not read the request."),
+    };
+    let Ok(mut line) = serde_json::to_vec(&reply) else {
+        return;
+    };
+    line.push(b'\n');
+    // A client that went away has nobody to read its answer.
+    let _ = stream.write_all(&line);
 }
 
 impl Reply {
@@ -206,7 +221,7 @@ pub fn parse(args: &[String], cwd: &str) -> Result<CliCommand, String> {
         "agent" => Ok(CliCommand::Agent),
         "http" => Ok(CliCommand::Http),
         "missions" if args.len() == 1 => Ok(CliCommand::Missions),
-        "missions" => Err("Mission CLI tools are not available in this window.".into()),
+        "missions" => Ok(CliCommand::MissionsTool),
         "." => parse_start_words(args, Some(cwd.to_string()), None),
         "start" if args.len() == 1 => Err("start needs a project name or a folder.".into()),
         "start" => parse_start(args),

@@ -1,5 +1,7 @@
 //! This module provides functionality for parsing and serializing application settings.
 
+use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
+pub use crate::settings_agent::{AgentOpened, AgentStatus};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -186,6 +188,12 @@ pub struct Settings {
     pub run_commands: Vec<RunOverride>,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The "Agents controlling Dawsha" switches.
+    pub agent_status: AgentStatus,
+    /// Whether regular agent chats may see their project's missions and create unapproved drafts.
+    pub mission_agent_access: bool,
+    /// Panes opened by an agent, keyed like `session_baselines`.
+    pub agent_opened: BTreeMap<String, AgentOpened>,
 }
 
 /// A window's place and size in pixels.
@@ -230,6 +238,9 @@ impl Default for Settings {
             merge_confirmed: BTreeSet::new(),
             run_commands: Vec::new(),
             session_baselines: BTreeMap::new(),
+            agent_status: AgentStatus::default(),
+            mission_agent_access: false,
+            agent_opened: BTreeMap::new(),
         }
     }
 }
@@ -515,6 +526,25 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("agentStatus") {
+        match v.is_object() {
+            true => settings.agent_status = parse_status(v),
+            false => warnings.push("agentStatus must be an object".into()),
+        }
+    }
+    if let Some(v) = obj.get("missionAgentAccess") {
+        match v.as_bool() {
+            Some(b) => settings.mission_agent_access = b,
+            None => warnings.push("missionAgentAccess must be a boolean".into()),
+        }
+    }
+    if let Some(v) = obj.get("agentOpened") {
+        match v.as_object() {
+            Some(entries) => settings.agent_opened = parse_opened(entries),
+            None => warnings.push("agentOpened must be an object".into()),
+        }
+    }
+
     (settings, warnings)
 }
 
@@ -611,7 +641,10 @@ pub fn to_json(settings: &Settings) -> String {
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
         "pullRequests": pull_requests,
-        "runCommands": run_overrides_json(&settings.run_commands)
+        "runCommands": run_overrides_json(&settings.run_commands),
+        "agentStatus": status_json(&settings.agent_status),
+        "missionAgentAccess": settings.mission_agent_access,
+        "agentOpened": opened_json(&settings.agent_opened)
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
