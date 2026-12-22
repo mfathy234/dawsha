@@ -1,9 +1,8 @@
 //! Routes local CLI commands to the native window's existing messages.
 
 use crate::agent_control::folder::is_foreign_path;
-use crate::app::{self, App, Layout, Msg};
+use crate::app::{self, App, Layout, Msg, ResumeEntry};
 use crate::cli_sessions;
-use dawsha_agents::scan::Resumable;
 use dawsha_cli::{CliCommand, Reply, Request};
 use iced::Task;
 use std::path::{Path, PathBuf};
@@ -147,7 +146,7 @@ pub(crate) fn sessions_read(
     app: &mut App,
     reply: Sender<Reply>,
     resume: Option<Option<String>>,
-    found: Vec<Resumable>,
+    found: Vec<ResumeEntry>,
 ) -> Task<Msg> {
     match resume {
         Some(agent) => resume_newest(app, found, agent, reply),
@@ -224,22 +223,22 @@ fn open_resume_picker(app: &mut App, folders: &[String], choose_project: bool) -
 
 fn resume_newest(
     app: &mut App,
-    found: Vec<Resumable>,
+    found: Vec<ResumeEntry>,
     agent: Option<String>,
     reply: Sender<Reply>,
 ) -> Task<Msg> {
-    let found = found.into_iter().find(|session| {
+    let found = found.into_iter().find(|entry| {
         agent
             .as_deref()
-            .is_none_or(|name| cli_sessions::agent_name(session.agent) == name)
+            .is_none_or(|name| cli_sessions::agent_name(entry.session.agent) == name)
     });
-    let Some(session) = found else {
+    let Some(entry) = found else {
         return send_reply(reply, failure("No earlier sessions found."));
     };
-    let title = session.title.clone();
-    let label = cli_sessions::session_label(session.agent);
+    let title = entry.session.title.clone();
+    let label = cli_sessions::session_label(entry.session.agent);
     let pane = app.panes.len().saturating_add(1);
-    let task = app::update(app, Msg::Resume(session));
+    let task = app::update(app, Msg::Resume(entry));
     let _ = reply.send(success(format!(
         "Resumed '{title}' ({label}) in pane {pane}"
     )));

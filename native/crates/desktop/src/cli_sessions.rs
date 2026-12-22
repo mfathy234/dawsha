@@ -1,18 +1,20 @@
 //! Formats CLI session results using the same scanner as the Resume picker.
 
-use dawsha_agents::scan::{self, Agent, Resumable};
+use crate::app::ResumeEntry;
+use dawsha_agents::scan::{self, Agent};
 use dawsha_cli::Reply;
 use std::path::Path;
 use std::time::SystemTime;
 
 /// Loads recent sessions for the selected registered folders.
-pub(super) fn sessions_for(folders: &[String]) -> Vec<Resumable> {
-    let mut sessions = Vec::new();
+pub(super) fn sessions_for(folders: &[String]) -> Vec<ResumeEntry> {
+    let mut entries = Vec::new();
     for folder in folders {
         let Some(canonical) = Path::new(folder).canonicalize().ok() else {
             continue;
         };
         let project_folder = display_folder(&canonical);
+        let mut sessions = Vec::new();
         if let Some(home) = scan::claude_projects_dir() {
             sessions.extend(scan::claude_sessions(&home, &project_folder, 20));
         }
@@ -22,20 +24,25 @@ pub(super) fn sessions_for(folders: &[String]) -> Vec<Resumable> {
         if let Some(home) = scan::agy_home() {
             sessions.extend(scan::agy_sessions(&home, &project_folder, 20));
         }
+        entries.extend(sessions.into_iter().map(|session| ResumeEntry {
+            folder: project_folder.clone(),
+            session,
+        }));
     }
-    sessions.sort_by_key(|session| std::cmp::Reverse(session.modified));
-    sessions
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.session.modified));
+    entries
 }
 
 /// Renders the Electron-compatible sessions table for registered folders.
-pub(super) fn reply_for(mut sessions: Vec<Resumable>) -> Reply {
+pub(super) fn reply_for(mut sessions: Vec<ResumeEntry>) -> Reply {
     if sessions.is_empty() {
         return success("No earlier sessions found.");
     }
     sessions.truncate(50);
     let rows: Vec<Vec<String>> = sessions
         .iter()
-        .map(|session| {
+        .map(|entry| {
+            let session = &entry.session;
             let age = SystemTime::now()
                 .duration_since(session.modified)
                 .map_or(0, |duration| duration.as_secs());

@@ -774,7 +774,7 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
@@ -804,7 +804,7 @@ pub enum Msg {
     CliSessions(
         std::sync::mpsc::Sender<dawsha_cli::Reply>,
         Option<Option<String>>,
-        Vec<dawsha_agents::scan::Resumable>,
+        Vec<ResumeEntry>,
     ),
     Tick,
     /// The main-window pointer moved.
