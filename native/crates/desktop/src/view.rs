@@ -97,7 +97,7 @@ mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
 mod terminal;
-mod tools;
+pub mod tools;
 mod top_bar;
 mod turn_dialogs;
 mod usage;

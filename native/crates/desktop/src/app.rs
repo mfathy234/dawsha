@@ -87,7 +87,7 @@ mod team_board;
 mod team_board_keys;
 mod terminal;
 pub mod todo_feed;
-pub(super) mod tools;
+pub mod tools;
 #[cfg(windows)]
 mod tray;
 pub mod turns;
