@@ -127,10 +127,8 @@ fn cli_add_canonicalizes_and_adds_a_folder_through_the_window_message() {
 
 #[test]
 fn cli_add_rejects_duplicate_names_and_saves_custom_names_without_changing_the_active_folder() {
-    let folder =
-        temp_root().join(format!("dawsha-cli-add-existing-{}", std::process::id()));
-    let named_folder =
-        temp_root().join(format!("dawsha-cli-add-named-{}", std::process::id()));
+    let folder = temp_root().join(format!("dawsha-cli-add-existing-{}", std::process::id()));
+    let named_folder = temp_root().join(format!("dawsha-cli-add-named-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("temp folder");
     std::fs::create_dir_all(&named_folder).expect("named temp folder");
     let folder_text = folder.to_string_lossy().into_owned();
