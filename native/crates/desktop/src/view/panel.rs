@@ -46,6 +46,11 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
                 Msg::SelectTab(PanelTab::Session),
             ),
             ui::tab(
+                "In this chat",
+                app.panel.tab == PanelTab::InChat,
+                Msg::SelectTab(PanelTab::InChat),
+            ),
+            ui::tab(
                 "Recordings",
                 app.panel.tab == PanelTab::Recordings,
                 Msg::SelectTab(PanelTab::Recordings),
@@ -56,7 +61,7 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
         PanelTab::Accounts => accounts_body(app, p),
         PanelTab::Usage => usage_body(app, p),
         PanelTab::Skills => skills_body(app, p),
-        PanelTab::Session => session_body(app, p),
+        PanelTab::Session | PanelTab::InChat => session_body(app, p),
         PanelTab::Recordings => recordings_body(app, p),
     };
     ui::side_panel(

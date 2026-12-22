@@ -8,6 +8,8 @@ use crate::services::AccountOp;
 use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
+use dawsha_agents::inventory::ChatInventory;
+use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
@@ -17,10 +19,12 @@ use std::time::{Duration, Instant};
 pub const USAGE_REFRESH: Duration = Duration::from_secs(30);
 /// How long the Session tab waits before it reads the session log again while it is open (the Electron Session tab refreshes every 3 s).
 pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
+/// How often the In this chat tab refreshes cross-agent workers (Electron scans every 10 seconds).
+pub const WORKERS_REFRESH: Duration = Duration::from_secs(10);
 /// How long the Accounts tab waits before it asks for the limits again while it is open (Electron's limits tick is a minute).
 pub const LIMITS_REFRESH: Duration = Duration::from_secs(60);
 
-/// The panel's two tabs.
+/// The side panel's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PanelTab {
     /// The saved Claude accounts.
@@ -32,6 +36,8 @@ pub enum PanelTab {
     Skills,
     /// The focused session's context and the files it wrote.
     Session,
+    /// The focused session's live chat inventory.
+    InChat,
     /// The sessions the supervisor has recorded.
     Recordings,
 }
@@ -44,6 +50,7 @@ impl PanelTab {
             "usage" => Some(Self::Usage),
             "skills" => Some(Self::Skills),
             "session" => Some(Self::Session),
+            "in this chat" | "in_chat" => Some(Self::InChat),
             "recordings" => Some(Self::Recordings),
             _ => None,
         }
@@ -178,6 +185,28 @@ pub struct SessionState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+    /// Cross-agent workers linked to the focused session.
+    pub workers: Vec<WorkerRow>,
+    /// True while a process and worker-log scan is running.
+    pub workers_loading: bool,
+    /// When the worker list was last refreshed.
+    pub workers_loaded_at: Option<Instant>,
+    /// Worker request generation used to discard late answers.
+    pub workers_generation: u64,
+    /// The worker whose detail row is open.
+    pub open_worker: Option<String>,
+    /// Why the worker scan failed.
+    pub workers_error: Option<String>,
+    /// Parsed to-dos, transcript helpers, connectors, skills and pull requests.
+    pub inventory: ChatInventory,
+    /// True while the focused transcript inventory is being refreshed.
+    pub inventory_loading: bool,
+    /// When the focused transcript inventory was last refreshed.
+    pub inventory_loaded_at: Option<Instant>,
+    /// Generation used to discard stale focused-session inventory replies.
+    pub inventory_generation: u64,
+    /// Why the focused transcript inventory could not be read.
+    pub inventory_error: Option<String>,
 }
 
 /// What the Recordings tab has loaded and the delete waiting for confirmation.
@@ -224,11 +253,33 @@ impl Panel {
     /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).
     pub fn session_due(&self, now: Instant) -> bool {
         self.open
-            && self.tab == PanelTab::Session
+            && matches!(self.tab, PanelTab::Session | PanelTab::InChat)
             && !self.session.loading
             && self
                 .session
                 .loaded_at
+                .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
+    }
+
+    /// True when In this chat is visible and its worker scan is due.
+    pub fn workers_due(&self, now: Instant) -> bool {
+        self.open
+            && self.tab == PanelTab::InChat
+            && !self.session.workers_loading
+            && self
+                .session
+                .workers_loaded_at
+                .is_none_or(|at| now.duration_since(at) >= WORKERS_REFRESH)
+    }
+
+    /// True when the visible inventory transcript has not been refreshed within the session interval.
+    pub fn inventory_due(&self, now: Instant) -> bool {
+        self.open
+            && self.tab == PanelTab::InChat
+            && !self.session.inventory_loading
+            && self
+                .session
+                .inventory_loaded_at
                 .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
     }
 }

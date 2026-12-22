@@ -11,10 +11,12 @@ mod delivery;
 mod dialog_keys;
 pub mod files;
 mod folders;
+mod git_inventory;
 mod home;
 pub mod http;
 mod http_editor;
 mod http_run;
+pub mod inventory_service;
 mod item_start;
 mod keys;
 mod launch;
@@ -40,6 +42,8 @@ pub(super) mod tools;
 mod tray;
 mod update;
 mod windows;
+mod worker_log_cache;
+mod worker_service;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -90,7 +94,9 @@ use self::recordings::{
 };
 use self::resume::{load_resumable, resume};
 use self::services_ui::{services_show, services_tick, services_update};
-use self::session::{session_loaded, session_read};
+use self::session::{
+    inventory_loaded, inventory_read, session_loaded, session_read, workers_loaded, workers_read,
+};
 use self::skills::{
     ask_remove, cancel_remove, change_skill, confirm_remove, copy_path, export_skill,
     export_skills, skill_changed, skills_exported, skills_loaded, skills_read,
@@ -138,6 +144,7 @@ use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Resumable;
+use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
@@ -640,6 +647,24 @@ pub enum Msg {
     CopySkillPath(String),
     /// The focused session's log was read: the files it wrote, or why it could not be read.
     SessionLoaded(Result<Vec<SessionOutput>, String>),
+    /// The focused session's linked worker transcripts.
+    WorkersLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<Vec<WorkerRow>, String>,
+    },
+    /// The focused session's incrementally read chat inventory.
+    InventoryLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<dawsha_agents::inventory::ChatInventory, String>,
+    },
+    /// Opens or closes one worker's details.
+    ToggleWorker(String),
     /// The composer's text changed.
     ChatDraft(String),
     /// Send the composer's text to the active agent.
@@ -966,13 +991,19 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let watch = pr_watch::pr_watch_tick(app);
             setup_tick(app);
             let prompts = prompt_tick(app, now);
-            let refresh = if app.panel.usage_due(now) {
-                usage_read(app)
+            let mut refreshes = Vec::new();
+            if app.panel.usage_due(now) {
+                refreshes.push(usage_read(app));
             } else if app.panel.session_due(now) {
-                session_read(app)
-            } else {
-                Task::none()
-            };
+                refreshes.push(session_read(app));
+            }
+            if app.panel.workers_due(now) {
+                refreshes.push(workers_read(app));
+            }
+            if app.panel.inventory_due(now) {
+                refreshes.push(inventory_read(app));
+            }
+            let refresh = Task::batch(refreshes);
             #[cfg(windows)]
             {
                 cli_tasks.extend([
@@ -1072,6 +1103,28 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
+        Msg::WorkersLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => workers_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::InventoryLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => inventory_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::ToggleWorker(id) => {
+            let state = &mut app.panel.session;
+            state.open_worker = if state.open_worker.as_deref() == Some(id.as_str()) {
+                None
+            } else {
+                Some(id)
+            };
+        }
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::ChatSend => return chat::send(app),
@@ -1127,6 +1180,19 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
+            if app.focused != i {
+                app.panel.session.workers_generation =
+                    app.panel.session.workers_generation.wrapping_add(1);
+                app.panel.session.workers_loading = false;
+                app.panel.session.workers_loaded_at = None;
+                app.panel.session.workers.clear();
+                app.panel.session.open_worker = None;
+                app.panel.session.inventory_generation =
+                    app.panel.session.inventory_generation.wrapping_add(1);
+                app.panel.session.inventory_loading = false;
+                app.panel.session.inventory_loaded_at = None;
+                app.panel.session.inventory = Default::default();
+            }
             app.focused = i;
             if app.layout == Layout::Focus {
                 resize_all(app);

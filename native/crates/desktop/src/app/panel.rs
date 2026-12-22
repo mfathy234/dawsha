@@ -3,7 +3,7 @@
 
 use super::panes::resize_all;
 use super::recordings::recordings_show;
-use super::session::session_read;
+use super::session::{inventory_read, session_read, workers_read};
 use super::skills::skills_show;
 use super::{App, Msg};
 use crate::accounts_worker::AccountsJob;
@@ -16,6 +16,7 @@ use std::time::Instant;
 
 pub(super) fn toggle(app: &mut App) -> Task<Msg> {
     app.panel.open = !app.panel.open;
+    invalidate_hidden_reads(app);
     resize_all(app);
     if app.panel.open {
         show_tab(app)
@@ -25,6 +26,9 @@ pub(super) fn toggle(app: &mut App) -> Task<Msg> {
 }
 
 pub(super) fn select_tab(app: &mut App, tab: PanelTab) -> Task<Msg> {
+    if app.panel.tab != tab {
+        invalidate_hidden_reads(app);
+    }
     app.panel.tab = tab;
     if app.panel.open {
         show_tab(app)
@@ -42,8 +46,18 @@ fn show_tab(app: &mut App) -> Task<Msg> {
         PanelTab::Usage => usage_read(app),
         PanelTab::Skills => skills_show(app),
         PanelTab::Session => session_read(app),
+        PanelTab::InChat => {
+            Task::batch([session_read(app), workers_read(app), inventory_read(app)])
+        }
         PanelTab::Recordings => recordings_show(app),
     }
+}
+
+fn invalidate_hidden_reads(app: &mut App) {
+    app.panel.session.workers_generation = app.panel.session.workers_generation.wrapping_add(1);
+    app.panel.session.workers_loading = false;
+    app.panel.session.inventory_generation = app.panel.session.inventory_generation.wrapping_add(1);
+    app.panel.session.inventory_loading = false;
 }
 
 pub(super) fn usage_read(app: &mut App) -> Task<Msg> {
