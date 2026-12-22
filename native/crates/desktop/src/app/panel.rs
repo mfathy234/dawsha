@@ -156,7 +156,7 @@ pub(super) fn reveal_usage_export(app: &mut App) -> Task<Msg> {
 }
 
 /// The Accounts tab opened: reads the accounts and fetches every limit that is due, as Electron does on open.
-fn accounts_read(app: &mut App) {
+pub(super) fn accounts_read(app: &mut App) {
     if app.panel.accounts.busy {
         return;
     }

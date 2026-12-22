@@ -69,6 +69,7 @@ mod services_pages_ui;
 mod services_ui;
 pub(crate) mod services_view_ui;
 mod session;
+pub mod settings_screen;
 mod settings_transfer;
 mod shell_history;
 pub use shell_history::{
@@ -458,6 +459,8 @@ pub struct App {
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
     pub show_settings: bool,
+    /// The Settings screen's search, keyboard row and last save error.
+    pub settings_screen: settings_screen::SettingsScreen,
     /// Installed font families loaded once after Settings first opens.
     pub font_families: Option<Vec<crate::font_list::FontFamily>>,
     /// Font list loading state, used by an open picker.
@@ -792,39 +795,47 @@ pub struct App {
 /// A section in the native Settings navigator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsSection {
-    /// Window, startup, notifications, recordings and general controls.
+    /// Startup, the palette key, recordings and general controls.
     #[default]
     General,
     /// The user's own keys.
     Shortcuts,
-    /// Theme and fonts.
+    /// Theme, layout, fonts and the background picture.
     Appearance,
-    /// Project and worktree setup.
-    ProjectSetup,
-    /// What agents in panes may do with Dawsha.
+    /// What Dawsha tells the user while sessions run.
+    Notifications,
+    /// The installed agent tools.
+    Agents,
+    /// Detection rules and what agents in panes may do with Dawsha.
     AgentStatus,
-    /// Saved account switching preferences.
+    /// Saved Claude accounts and switching preferences.
     Accounts,
     /// GitHub and Azure DevOps sign-ins and the projects on the Board.
     ConnectedAccounts,
     /// Model Context Protocol servers.
     Mcp,
-    /// Project instruction file controls.
-    Instructions,
     /// Claude Code feature switches.
     ClaudeFeatures,
-    /// Agent rules.
-    AgentRules,
-    /// Installed agent versions.
-    AgentVersions,
+    /// Project and worktree setup.
+    ProjectSetup,
+    /// Project instruction file controls.
+    Instructions,
+    /// Bringing settings in and taking them out.
+    Import,
+    /// The version and updating it.
+    Updates,
+    /// Version, links and where the data lives.
+    About,
 }
 
 impl SettingsSection {
-    /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 12] = [
+    /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
+    pub const ALL: [Self; 15] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
+        Self::Notifications,
+        Self::Agents,
         Self::AgentStatus,
         Self::Accounts,
         Self::ConnectedAccounts,
@@ -832,8 +843,9 @@ impl SettingsSection {
         Self::ClaudeFeatures,
         Self::ProjectSetup,
         Self::Instructions,
-        Self::AgentRules,
-        Self::AgentVersions,
+        Self::Import,
+        Self::Updates,
+        Self::About,
     ];
 }
 
@@ -1002,6 +1014,10 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// The Settings screen's own controls.
+    SettingsScreen(settings_screen::SettingsMsg),
+    /// Show the folder Dawsha keeps its data in.
+    OpenDataFolder,
     /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
     SettingsScroll(f32),
     /// Open or close one searchable font picker.
@@ -1724,6 +1740,7 @@ impl App {
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
+            settings_screen: settings_screen::SettingsScreen::default(),
             font_families: None,
             font_families_loading: false,
             font_menu: None,
@@ -2584,10 +2601,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SettingsSectionChanged(section) => {
             app.settings_section = section;
-            if section == SettingsSection::AgentStatus {
-                return skills::skills_read(app);
-            }
+            app.settings_screen.focus = None;
+            app.settings_screen.error = None;
+            app.settings_screen.refresh_menu = false;
+            app.font_menu = None;
+            return settings_screen::entered(app);
         }
+        Msg::SettingsScreen(message) => return settings_screen::apply(app, message),
+        Msg::OpenDataFolder => return settings_screen::open_data_folder(),
         Msg::AskAddAccount(replace_id) => {
             app.panel.accounts.account_menu = None;
             app.panel.accounts.add_replace_id = replace_id;
@@ -3454,6 +3475,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.font_menu = None;
                 return Task::none();
             }
+            if let Some(task) = settings_screen::key(app, &event) {
+                return task;
+            }
             if app.layout == Layout::Http {
                 if let Some(task) = http::key(app, &event) {
                     return task;
@@ -3599,11 +3623,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 let mcp = mcp_show(app);
                 let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
-                let skill = if app.settings_section == SettingsSection::AgentStatus {
-                    skills::skills_read(app)
-                } else {
-                    Task::none()
-                };
+                let skill = settings_screen::entered(app);
                 let agents = update(app, Msg::ReadAgentSettings);
                 let versions = update(app, Msg::CheckAgentVersions);
                 if !app.font_families_loading {
@@ -3675,6 +3695,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            if app.show_settings {
+                background::close_settings(app);
+            }
             care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;

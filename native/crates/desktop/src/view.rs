@@ -7,7 +7,6 @@ use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
 mod account_card;
-mod account_prefs;
 mod accounts;
 mod agent_control;
 mod ask_menu;
@@ -125,7 +124,7 @@ use self::menus::{folder_menu, resume_menu, shell_history_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
-use self::settings::settings_panel;
+use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
@@ -142,14 +141,16 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
     let replaying = app.recording_replay.is_some();
-    let mut body = if replaying {
+    let mut body = if app.show_settings {
+        row![sidebar(app, p), settings_page(app, p)].height(Length::Fill)
+    } else if replaying {
         row![sidebar(app, p), replay::replay_page(app, p)].height(Length::Fill)
     } else if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
     };
-    if app.panel.open && !replaying {
+    if app.panel.open && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
     let content = column![top_bar(app, p)];
@@ -159,11 +160,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let mut layers = stack![page];
     // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && pip_floats(app.layout) {
+    if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
         layers = layers.push(companion_layer(app));
-    }
-    if app.show_settings {
-        layers = layers.push(settings_panel(app, p));
     }
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers = layers.push(dialog);
