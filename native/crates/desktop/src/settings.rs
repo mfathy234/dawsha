@@ -199,6 +199,8 @@ pub struct Settings {
     pub files_inspector_width: f32,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The checks that run after a reply, by project id (Electron's `turnChecks`).
+    pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
@@ -283,6 +285,7 @@ impl Default for Settings {
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            turn_checks: BTreeMap::new(),
             sidebar: Default::default(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
@@ -564,6 +567,27 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(entries) = obj.get("turnChecks").and_then(|v| v.as_object()) {
+        settings.turn_checks = entries
+            .iter()
+            .filter_map(|(folder, value)| {
+                let command_ids: Vec<String> = value
+                    .get("commandIds")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .take(dawsha_turns::checks::MAX_CHECKS)
+                    .collect();
+                let auto_send = value.get("autoSend").and_then(|v| v.as_bool()) == Some(true);
+                let config = dawsha_turns::checks::TurnChecksConfig {
+                    command_ids,
+                    auto_send,
+                };
+                Some((folder.clone(), config))
+            })
+            .collect();
+    }
+
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
             Some(entries) => settings.merge_confirmed = parse_confirmed(entries),
@@ -797,6 +821,7 @@ pub fn to_json(settings: &Settings) -> String {
             "blur": settings.background_image.blur
         }
     });
+    val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
     }
@@ -830,6 +855,19 @@ fn account_settings_json(settings: &dawsha_accounts::AccountSettings) -> Value {
         "showInTopbar": settings.show_in_topbar,
         "fetchLimits": settings.fetch_limits,
     })
+}
+
+fn turn_checks_json(
+    checks: &BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+) -> serde_json::Value {
+    let entries = checks.iter().map(|(folder, config)| {
+        let value = serde_json::json!({
+            "commandIds": config.command_ids,
+            "autoSend": config.auto_send,
+        });
+        (folder.clone(), value)
+    });
+    serde_json::Value::Object(entries.collect())
 }
 
 /// The saved local commands in the shape the settings file keeps them.

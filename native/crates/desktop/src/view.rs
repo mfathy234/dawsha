@@ -12,6 +12,8 @@ mod accounts;
 mod background;
 mod branch_picker;
 mod chat;
+mod chat_commit;
+mod chat_turns;
 mod clips;
 mod companion;
 mod db;
@@ -55,6 +57,7 @@ mod missions_details;
 mod missions_wizard;
 mod notify_history;
 pub(crate) mod palette;
+mod pane_foot;
 mod pane_head;
 mod panel;
 mod pr_watch;
@@ -74,6 +77,7 @@ mod skills;
 mod terminal;
 mod tools;
 mod top_bar;
+mod turn_dialogs;
 mod usage;
 mod worktrees;
 
@@ -241,6 +245,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             layers = layers.push(dialog);
         }
     }
+    for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
+        layers = layers.push(layer);
+    }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
         layers = layers.push(dialog);
     }
@@ -365,6 +372,20 @@ pub fn pip_floats(layout: Layout) -> bool {
 /// The room between Pip and the edges of the panes.
 const PIP_GAP: f32 = 16.0;
 
+/// The height Pip keeps clear while a pane on screen has a footer.
+fn footer_room(app: &App) -> f32 {
+    let footed = app.visible().iter().any(|(index, _)| {
+        app.panes
+            .get(*index)
+            .is_some_and(|pane| app.live.footers.contains(&pane.snapshot.session))
+    });
+    if footed {
+        crate::theme::PANE_FOOT
+    } else {
+        0.0
+    }
+}
+
 /// Pip, in the bottom-right corner over the panes.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
@@ -376,6 +397,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
             } else {
                 PIP_GAP
             },
+            bottom: PIP_GAP + footer_room(app),
             ..Padding::from(PIP_GAP)
         })
         .width(Length::Fill)
@@ -485,12 +507,16 @@ fn pane_view<'a>(
         .on_scroll(move |delta| Msg::Wheel(i, delta));
     let look = crate::ui::Look::new(p);
     let body = container(body).padding(PANE_PAD).height(Length::Fill);
+    let mut content = column![body];
+    if let Some(foot) = pane_foot::pane_foot(app, pane, i, rect.width, &look) {
+        content = content.push(foot);
+    }
     crate::ui::pane_frame(
         &look,
         focused,
         pane.ended(),
         header,
-        body.into(),
+        content.into(),
         (rect.width, rect.height),
         crate::app::background::shown_dim(app),
     )

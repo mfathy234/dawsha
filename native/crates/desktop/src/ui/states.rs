@@ -107,14 +107,36 @@ pub fn error_block<'a, M: 'a>(
     detail: Option<String>,
     actions: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
+    let body = error_body(look, title.into(), what.into(), detail, actions);
+    container(body).padding(SP6).width(Length::Fill).into()
+}
+
+/// [`error_block`] without its own margin, for a column that already has one, such as the side panel.
+pub fn error_block_flush<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    what: impl Into<String>,
+    actions: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let body = error_body(look, title.into(), what.into(), None, actions);
+    container(body).width(Length::Fill).into()
+}
+
+fn error_body<'a, M: 'a>(
+    look: &Look,
+    title: String,
+    what: String,
+    detail: Option<String>,
+    actions: Vec<Element<'a, M>>,
+) -> iced::widget::Column<'a, M> {
     let mut col = column![
         row![
             super::icon_sized(icons::CIRCLE_ALERT, ICON_MD, look.p.err),
-            tc(look, Role::DialogTitle, Ink::Text, title.into()).font(super::fonts::ui_medium())
+            tc(look, Role::DialogTitle, Ink::Text, title).font(super::fonts::ui_medium())
         ]
         .spacing(SP2)
         .align_y(Vertical::Center),
-        container(tc(look, Role::Body, Ink::Text2, what.into())).max_width(MEASURE),
+        container(tc(look, Role::Body, Ink::Text2, what)).max_width(MEASURE),
     ]
     .spacing(SP2);
     if let Some(detail) = detail {
@@ -141,7 +163,7 @@ pub fn error_block<'a, M: 'a>(
         }
         col = col.push(buttons);
     }
-    container(col).padding(SP6).width(Length::Fill).into()
+    col
 }
 
 /// How serious a callout is.

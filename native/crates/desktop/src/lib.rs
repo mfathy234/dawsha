@@ -52,6 +52,7 @@ pub mod instruction_files;
 pub mod layout;
 pub mod limits_worker;
 pub mod link;
+pub mod live_info;
 pub mod mcp_form;
 pub mod mcp_service;
 pub mod mini;
@@ -93,6 +94,8 @@ pub mod theme;
 pub mod timeline_tools;
 #[cfg(windows)]
 pub mod tray;
+pub mod turn_cards;
+pub mod turns_state;
 pub mod ui;
 pub mod update_check;
 pub mod updates;

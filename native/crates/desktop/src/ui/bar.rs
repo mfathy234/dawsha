@@ -178,3 +178,23 @@ fn hatch(frame: &mut Frame, w: f32, h: f32, color: Color) {
         }
     });
 }
+
+/// How many cells the small battery has.
+const CHARGE_CELLS: u8 = 10;
+
+/// A small battery: ten cells filled to the share used, coloured by how full it is.
+pub fn charge<'a, M: 'a>(look: &Look, percent: f64) -> iced::Element<'a, M> {
+    let color = match percent {
+        p if p >= 90.0 => look.p.err,
+        p if p >= 80.0 => look.p.needs,
+        p if p >= 70.0 => look.p.working,
+        _ => look.p.accent,
+    };
+    let mut cells = iced::widget::Row::new().spacing(1.5);
+    for index in 0..CHARGE_CELLS {
+        let on = f64::from(index) < (percent / f64::from(CHARGE_CELLS)).round();
+        let fill = if on { color } else { alpha(look.p.text2, 18.0) };
+        cells = cells.push(super::swatch(fill, 3.0, 12.0, 1.0));
+    }
+    cells.into()
+}

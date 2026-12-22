@@ -27,6 +27,7 @@ mod http_run;
 mod item_start;
 mod keys;
 mod launch;
+pub mod live_info;
 mod mcp;
 mod missions;
 mod notify;
@@ -60,6 +61,7 @@ pub mod todo_feed;
 pub(super) mod tools;
 #[cfg(windows)]
 mod tray;
+pub mod turns;
 mod update;
 mod windows;
 mod worktree_flow;
@@ -468,6 +470,10 @@ pub struct App {
     pub waiting: usize,
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
+    /// The status line's readings, and which panes show a footer.
+    pub live: crate::live_info::LiveInfo,
+    /// The chat's reply cards and their checks.
+    pub turns: crate::turns_state::Turns,
     pub layout: Layout,
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     pub keyboard: palette::CommandsState,
@@ -1342,6 +1348,10 @@ pub enum Msg {
         )>,
     ),
     TodoFeedScanned(todo_feed::TodoFeedRead),
+    /// The status line's files were read.
+    LiveStatusRead(live_info::StatusRead),
+    /// A reply card, its checks or the Session tab's context actions.
+    Turn(turns::TurnMsg),
     /// A Windows notification was opened or one of its approval buttons was pressed.
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
@@ -1570,6 +1580,8 @@ impl App {
             launches: HashMap::new(),
             waiting: 0,
             bridge: None,
+            live: crate::live_info::LiveInfo::default(),
+            turns: crate::turns_state::Turns::default(),
             layout: Layout::Grid,
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
@@ -2133,6 +2145,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             let supervisor = drain(app);
+            cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
+            cli_tasks.push(turns::tick(app));
             run_autostart(app);
             scan_status(app);
             windows::track_away_work(app, std::time::Instant::now());
@@ -2762,8 +2776,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
-        Msg::ChatRead(session, result) => chat::read_done(app, session, result),
+        Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
         Msg::ChatCommands(commands) => app.chat.commands = commands,
+        Msg::LiveStatusRead(read) => live_info::read(app, read),
+        Msg::Turn(message) => return turns::update(app, message),
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, request, result) => {
             return chat::finish_switch(app, to, request, result)

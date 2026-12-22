@@ -61,8 +61,11 @@ pub mod typo;
 pub mod watch;
 
 pub use backdrop::{backdrop, preview as picture_preview};
-pub use bar::{bar, BarSize, Level};
-pub use blocks::{account_drag_handle, account_drop_target, account_tint, span, swatch};
+pub use bar::{bar, charge, BarSize, Level};
+pub use blocks::{
+    account_drag_handle, account_drop_target, account_tint, inset, reply_card, span, swatch,
+    tint_row, InsetFill,
+};
 pub use button::{
     btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker, split,
     split_with_icon, tip_on, IconSize, Kind, Size,
@@ -98,7 +101,8 @@ pub use select::{menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use states::{
-    callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
+    callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
+    Severity,
 };
 pub use tabs::{panel_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{fit_text, fit_width, line, sample, t, tc, text_width, Role};

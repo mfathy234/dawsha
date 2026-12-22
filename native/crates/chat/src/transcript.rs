@@ -1,6 +1,6 @@
 //! Reads Claude and Codex JSONL session files into plain chat turns.
 
-use crate::Turn;
+use crate::{tools, Turn};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::Value;
@@ -88,9 +88,7 @@ fn push(out: &mut Vec<Turn>, role: &str, text: String) {
         out.push(Turn {
             role: role.into(),
             text,
-            image_data: Vec::new(),
-            image_paths: Vec::new(),
-            image_errors: Vec::new(),
+            ..Turn::default()
         });
     }
 }
@@ -102,8 +100,7 @@ fn push_with_images(out: &mut Vec<Turn>, role: &str, text: String, image_data: V
             role: role.into(),
             text,
             image_data: image_data.into_iter().map(std::sync::Arc::from).collect(),
-            image_paths: Vec::new(),
-            image_errors: Vec::new(),
+            ..Turn::default()
         });
     }
 }
@@ -112,9 +109,8 @@ fn push_with_path(out: &mut Vec<Turn>, role: &str, text: String, path: std::path
     out.push(Turn {
         role: role.into(),
         text: clean(text),
-        image_data: Vec::new(),
         image_paths: vec![path],
-        image_errors: Vec::new(),
+        ..Turn::default()
     });
 }
 
@@ -180,20 +176,33 @@ fn claude_record(record: &Value, out: &mut Vec<Turn>) {
     if kind == "user" && record.get("isMeta").and_then(Value::as_bool) != Some(true) {
         let text = content_text(content);
         let images = inline_images(content);
+        let before = out.len();
         if !text.trim().starts_with('<') && !text.trim().starts_with("[Request interrupted") {
             push_with_images(out, "user", text.trim().into(), images);
         } else if !images.is_empty() {
             push_with_images(out, "user", String::new(), images);
         }
+        if let (Some(id), Some(turn)) = (
+            record.get("uuid").and_then(Value::as_str),
+            out.get_mut(before),
+        ) {
+            turn.id = id.into();
+        }
+        stamp(out, before, record);
         if let Some(parts) = content.as_array() {
             for part in parts {
                 if part.get("type").and_then(Value::as_str) == Some("tool_result") {
                     let output = content_text(part.get("content").unwrap_or(&Value::Null));
-                    push(out, "tool", output);
+                    let id = part.get("tool_use_id").and_then(Value::as_str);
+                    let failed = part.get("is_error").and_then(Value::as_bool) == Some(true);
+                    if !tools::result(out, id, &output, failed) {
+                        push(out, "tool", output);
+                    }
                 }
             }
         }
     } else if kind == "assistant" {
+        let before = out.len();
         if let Some(parts) = content.as_array() {
             for part in parts {
                 match part.get("type").and_then(Value::as_str) {
@@ -205,19 +214,19 @@ fn claude_record(record: &Value, out: &mut Vec<Turn>) {
                             .unwrap_or("")
                             .to_string(),
                     ),
-                    Some("tool_use") => push(
-                        out,
-                        "tool",
-                        part.get("input")
-                            .and_then(|v| v.get("command"))
-                            .and_then(Value::as_str)
-                            .unwrap_or(part.get("name").and_then(Value::as_str).unwrap_or("tool"))
-                            .to_string(),
-                    ),
+                    Some("tool_use") => tools::claude_call(out, part),
                     _ => {}
                 }
             }
         }
+        stamp(out, before, record);
+    }
+}
+
+fn stamp(out: &mut [Turn], from: usize, record: &Value) {
+    let at = dawsha_timeline::transcript::record_time(record);
+    for turn in out.iter_mut().skip(from) {
+        turn.at = at;
     }
 }
 
@@ -229,6 +238,7 @@ fn codex_record(
 ) {
     let kind = record.get("type").and_then(Value::as_str).unwrap_or("");
     let payload = record.get("payload").unwrap_or(&Value::Null);
+    let before = out.len();
     if kind == "event_msg" {
         match payload.get("type").and_then(Value::as_str).unwrap_or("") {
             "user_message" | "agent_message" => {
@@ -258,6 +268,7 @@ fn codex_record(
             ),
             _ => {}
         }
+        stamp(out, before, record);
     } else if kind == "response_item"
         && payload.get("type").and_then(Value::as_str) == Some("message")
         && payload.get("role").and_then(Value::as_str) == Some("user")
@@ -292,7 +303,14 @@ fn say(
         }
         items.push(key);
     }
+    let before = out.len();
     push(out, role, text);
+    if role == "user" {
+        let count = out.iter().filter(|turn| turn.role == "user").count();
+        if let Some(turn) = out.get_mut(before) {
+            turn.id = format!("u{count}");
+        }
+    }
 }
 
 fn codex_item(
@@ -343,23 +361,8 @@ fn codex_item(
             "assistant",
             content_text(item.get("content").unwrap_or(&Value::Null)),
         ),
-        "CommandExecution" => {
-            let command = item
-                .get("command")
-                .and_then(Value::as_str)
-                .or_else(|| {
-                    item.get("command")
-                        .and_then(Value::as_array)
-                        .and_then(|a| a.last())
-                        .and_then(Value::as_str)
-                })
-                .unwrap_or("");
-            let output = item
-                .get("aggregated_output")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            push(out, "tool", format!("{command}\n{output}").trim().into());
-        }
+        "CommandExecution" => tools::codex_command(out, item),
+        "FileChange" => tools::codex_change(out, item),
         _ => {}
     }
 }

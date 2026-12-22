@@ -305,6 +305,8 @@ pub struct SessionState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+    /// The output whose actions are showing.
+    pub menu: Option<String>,
 }
 
 /// What the Recordings tab has loaded and the delete waiting for confirmation.

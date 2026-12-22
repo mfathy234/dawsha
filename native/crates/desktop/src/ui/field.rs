@@ -17,6 +17,7 @@ pub struct Field<'a, M> {
     on_paste: Option<Box<dyn Fn(String) -> M + 'a>>,
     on_submit: Option<M>,
     search: bool,
+    bare: bool,
     mono: bool,
     compact: bool,
     secure: bool,
@@ -41,6 +42,7 @@ pub fn field<'a, M>(
         on_paste: None,
         on_submit: None,
         search: false,
+        bare: false,
         mono: false,
         compact: false,
         secure: false,
@@ -71,6 +73,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
     /// The round search or filter look, with a leading search icon.
     pub fn search(mut self) -> Self {
         self.search = true;
+        self
+    }
+    /// A borderless well, for a field inside a card; the focus ring stays.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
     /// Mono text: paths, commands and patterns.
@@ -120,6 +127,7 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         let look = f.look;
         let invalid = f.error.is_some();
         let search = f.search;
+        let bare = f.bare;
         let height = if f.compact { H_MD } else { H_XL };
         let (size, line_px, font) = if f.mono {
             Role::Mono.metrics()
@@ -140,7 +148,14 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
                 right: if search { 14.0 } else { SP3 },
             })
             .width(Length::Fill)
-            .style(move |_, status| input_style(&look, status, search, invalid));
+            .style(move |_, status| {
+                let mut style = input_style(&look, status, search, invalid);
+                if bare && !matches!(status, text_input::Status::Focused { .. }) {
+                    style.border.width = 0.0;
+                    style.border.radius = R_CONTROL.into();
+                }
+                style
+            });
         if let Some(on_input) = f.on_input {
             input = input.on_input(on_input);
         }
