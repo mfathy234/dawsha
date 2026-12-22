@@ -23,9 +23,11 @@ pub(super) fn skills_card(look: &Look, state: &SessionState) -> Element<'static,
             iced::widget::container(chips.wrap()).padding([ui::tokens::SP1, ui::tokens::SP3]),
         );
     }
-    let count = (!skills.is_empty())
-        .then(|| skills.len().to_string())
-        .unwrap_or_default();
+    let count = if skills.is_empty() {
+        String::new()
+    } else {
+        skills.len().to_string()
+    };
     card(look, state, ChatCard::Skills, count, false, content)
 }
 
@@ -38,9 +40,11 @@ pub(super) fn artifacts_card(look: &Look, state: &SessionState) -> Element<'stat
     for artifact in artifacts {
         content = content.push(artifact_row(look, artifact));
     }
-    let count = (!artifacts.is_empty())
-        .then(|| artifacts.len().to_string())
-        .unwrap_or_default();
+    let count = if artifacts.is_empty() {
+        String::new()
+    } else {
+        artifacts.len().to_string()
+    };
     let warn = artifacts.iter().any(|artifact| artifact.failed);
     card(look, state, ChatCard::Artifacts, count, warn, content)
 }

@@ -271,7 +271,11 @@ fn connectors_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
         content = content.push(row);
     }
     let calls: usize = inventory.connectors.iter().map(|entry| entry.calls).sum();
-    let count = (calls > 0).then(|| calls.to_string()).unwrap_or_default();
+    let count = if calls > 0 {
+        calls.to_string()
+    } else {
+        String::new()
+    };
     let warn = !inventory.failed_servers.is_empty();
     card(look, state, ChatCard::Connectors, count, warn, content)
 }

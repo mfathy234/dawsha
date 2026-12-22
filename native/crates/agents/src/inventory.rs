@@ -443,7 +443,11 @@ impl InventoryParser {
                         Some(value) => *value,
                         None => 0,
                     },
-                    recent: self.connector_details.get(&name).cloned().unwrap_or_default(),
+                    recent: self
+                        .connector_details
+                        .get(&name)
+                        .cloned()
+                        .unwrap_or_default(),
                     name,
                     calls,
                 })
@@ -681,9 +685,7 @@ fn codex_pull_record(
 fn parse_call_arguments(value: Option<&Value>) -> Value {
     match value {
         Some(Value::Object(_)) => value.map_or(Value::Null, Clone::clone),
-        Some(Value::String(text)) => {
-            serde_json::from_str(text).unwrap_or(Value::Null)
-        }
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or(Value::Null),
         _ => Value::Null,
     }
 }
