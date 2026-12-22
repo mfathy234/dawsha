@@ -116,7 +116,6 @@ impl ReplaySeekTarget {
     /// Replaces the pending position with a newer drag target.
     pub fn seek(&self, request: u64, position: f64) {
         self.position.store(position.to_bits(), Ordering::Relaxed);
-        self.skip_idle.store(0, Ordering::Relaxed);
         self.request.store(request, Ordering::Release);
     }
 
@@ -462,6 +461,11 @@ impl Replay {
         }
     }
 
+    /// The recorded length, idle time included, in milliseconds.
+    pub fn recorded_total_ms(&self) -> f64 {
+        self.recorded_end_ms
+    }
+
     /// The time from the recording shown at the current playback position.
     pub fn recorded_position_ms(&self) -> f64 {
         self.next_event
@@ -479,29 +483,25 @@ impl Replay {
         screen.snapshot(SessionId(1), 1, seq)
     }
 
+    /// Whether this replay holds its terminal; a placeholder left by a failed seek does not.
+    pub fn has_screen(&self) -> bool {
+        self.screen.is_some()
+    }
+
+    /// A replay that can be moved: this one's events on a fresh screen.
+    pub fn with_screen(&self) -> Self {
+        self.worker_copy()
+    }
+
+    /// A search of this recording's output that can run on another thread.
+    pub fn searcher(&self) -> impl Fn(&str) -> Vec<ReplaySearchHit> + Send + 'static {
+        let events = Arc::clone(&self.events);
+        move |query| search_events(&events, query)
+    }
+
     /// Searches recorded terminal output without changing playback.
     pub fn search(&self, query: &str) -> Vec<ReplaySearchHit> {
-        let query = query.trim().to_lowercase();
-        if query.is_empty() {
-            return Vec::new();
-        }
-        self.events
-            .iter()
-            .flat_map(|event| {
-                let text = match &event.data {
-                    EventData::Output(text) => text,
-                    _ => return Vec::new(),
-                };
-                text.lines()
-                    .filter(|line| line.to_lowercase().contains(&query))
-                    .map(|line| ReplaySearchHit {
-                        at_ms: event.playback_ms,
-                        line: line.to_string(),
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .take(200)
-            .collect()
+        search_events(&self.events, query)
     }
 }
 
@@ -510,6 +510,29 @@ impl ParsedReplay {
     pub fn extend_duration(&mut self, duration_ms: f64) {
         self.recorded_end_ms = duration_ms.max(self.recorded_end_ms);
     }
+}
+
+fn search_events(events: &[Event], query: &str) -> Vec<ReplaySearchHit> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return Vec::new();
+    }
+    events
+        .iter()
+        .flat_map(|event| {
+            let EventData::Output(text) = &event.data else {
+                return Vec::new();
+            };
+            text.lines()
+                .filter(|line| line.to_lowercase().contains(&query))
+                .map(|line| ReplaySearchHit {
+                    at_ms: event.playback_ms,
+                    line: line.to_string(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .take(200)
+        .collect()
 }
 
 fn apply(screen: &mut Screen, event: &Event) {

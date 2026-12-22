@@ -79,6 +79,8 @@ pub struct Pane {
     pub activity: Option<dawsha_status::rules::RuleState>,
     /// The process and folder the supervisor started the pane's program with; None until it reports them.
     pub launch: Option<Launch>,
+    /// The folder that was current when the window first saw this session, for one that reports none.
+    pub folder: Option<String>,
     /// The agent session the pane runs, once matched; None when nothing matches.
     pub agent_session: Option<String>,
     /// The repository state recorded when this session started.
@@ -97,6 +99,7 @@ impl Pane {
             name: kind.label().to_string(),
             activity: None,
             launch: None,
+            folder: None,
             agent_session: None,
             baseline: None,
         }

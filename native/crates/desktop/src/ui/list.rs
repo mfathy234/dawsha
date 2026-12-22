@@ -107,11 +107,12 @@ fn title_line<'a, M: 'a>(
     role: Role,
     title: String,
     font: Option<iced::Font>,
+    ink: Ink,
 ) -> Element<'a, M> {
     let look = *look;
     responsive(move |size| {
         let shown = fit_width(&title, size.width, role, font);
-        let mut text = line(&look, role, Ink::Text, shown.clone());
+        let mut text = line(&look, role, ink, shown.clone());
         if let Some(font) = font {
             text = text.font(font);
         }
@@ -159,10 +160,16 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         } else {
             Role::Label
         };
-        let title = title_line(&look, role, r.title, r.font);
+        let title = title_line(&look, role, r.title, r.font, Ink::Text);
         let mut words = column![title];
         if let Some(secondary) = r.secondary {
-            words = words.push(line(&look, Role::Secondary, Ink::Text3, secondary));
+            words = words.push(title_line(
+                &look,
+                Role::Secondary,
+                secondary,
+                None,
+                Ink::Text3,
+            ));
         }
         content = content.push(container(words).width(Length::Fill).clip(true));
         if let Some(meta) = r.meta {

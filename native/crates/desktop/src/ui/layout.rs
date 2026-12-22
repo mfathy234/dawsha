@@ -140,12 +140,13 @@ pub fn top_bar<'a, M: 'a>(
     utilities: Vec<Element<'a, M>>,
     new_session: Element<'a, M>,
 ) -> Element<'a, M> {
-    let mut bar = row![logo_button, views, Space::new().width(Length::Fill)]
-        .spacing(SP3)
+    let mut bar = row![logo_button, views]
+        .spacing(SP2)
         .align_y(Vertical::Center);
     if let Some(context) = context {
         bar = bar.push(context);
     }
+    bar = bar.push(Space::new().width(Length::Fill));
     let mut tools = row![].spacing(SP1).align_y(Vertical::Center);
     for item in utilities {
         tools = tools.push(item);
@@ -282,11 +283,11 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
-/// A plain vertical scroll area that reports its relative position.
-pub fn scroll_on<'a, M: 'a>(
+/// [`scroll`] that reports where it is scrolled to, for lists that build only the rows in view.
+pub fn scroll_watched<'a, M: 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
-    on_scroll: impl Fn(iced::widget::scrollable::Viewport) -> M + 'a,
+    on_scroll: impl Fn(scrollable::Viewport) -> M + 'a,
 ) -> Element<'a, M> {
     let look = *look;
     scrollable(content)
@@ -295,6 +296,22 @@ pub fn scroll_on<'a, M: 'a>(
         .on_scroll(on_scroll)
         .style(move |theme, status| scroll_style(&look, theme, status))
         .into()
+}
+
+/// [`scroll`] that is only as tall as its content, up to `height`; for lists in popups.
+pub fn scroll_fit<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(
+        scrollable(content)
+            .direction(thin())
+            .style(move |theme, status| scroll_style(&look, theme, status)),
+    )
+    .max_height(height)
+    .into()
 }
 
 fn thin() -> scrollable::Direction {

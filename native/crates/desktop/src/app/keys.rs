@@ -27,6 +27,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return Task::none();
     }
     if let Some(replay) = app.recording_replay.as_ref() {
+        let (playing, position, total) = (replay.playing, replay.position_ms, replay.total_ms);
         if let keyboard::Event::KeyPressed {
             key: Key::Named(named),
             modifiers,
@@ -35,13 +36,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         {
             if !modifiers.control() && !modifiers.alt() && !modifiers.command() {
                 return match named {
-                    Named::Space => Task::done(Msg::SetReplayPlaying(!replay.playing)),
-                    Named::ArrowLeft => {
-                        Task::done(Msg::ReplaySeek((replay.position_ms - 5_000.0).max(0.0)))
+                    Named::Space => Task::done(Msg::SetReplayPlaying(!playing)),
+                    Named::ArrowLeft => Task::done(Msg::ReplaySeek((position - 5_000.0).max(0.0))),
+                    Named::Escape => super::update(app, Msg::CloseRecordingReplay),
+                    Named::ArrowRight => {
+                        Task::done(Msg::ReplaySeek((position + 5_000.0).min(total)))
                     }
-                    Named::ArrowRight => Task::done(Msg::ReplaySeek(
-                        (replay.position_ms + 5_000.0).min(replay.total_ms),
-                    )),
                     _ => Task::none(),
                 };
             }
@@ -67,6 +67,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if app.layout == Layout::Files && shortcut(event, "f") {
         app.files.mode = crate::files_ui::FilesMode::Search;
         return Task::none();
+    }
+    if find_shortcut(event) {
+        return super::update(app, Msg::Sidebar(super::sidebar::SidebarMsg::Find));
     }
     if app.layout == Layout::Chat {
         if is_paste(event) {
@@ -106,6 +109,12 @@ fn shell_history_shortcut(event: &keyboard::Event) -> bool {
 fn mini_shortcut(event: &keyboard::Event) -> bool {
     matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
         if modifiers.control() && modifiers.alt() && value.eq_ignore_ascii_case("m"))
+}
+
+/// Ctrl+K types in the sidebar's "Find a session".
+fn find_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
+        if modifiers.control() && !modifiers.shift() && !modifiers.alt() && value.eq_ignore_ascii_case("k"))
 }
 
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {

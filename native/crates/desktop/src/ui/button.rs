@@ -176,6 +176,7 @@ pub struct Btn<'a, M> {
     size: Size,
     label: String,
     icon: Option<Icon>,
+    trailing: Option<Icon>,
     hint: Option<String>,
     on_press: Option<M>,
     fill: bool,
@@ -191,6 +192,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         size: Size::Md,
         label: label.into(),
         icon: None,
+        trailing: None,
         hint: None,
         on_press: None,
         fill: false,
@@ -223,6 +225,11 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
     /// Adds a leading icon.
     pub fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+    /// Adds a trailing icon, such as the arrow of a button that opens a menu.
+    pub fn trailing(mut self, icon: Icon) -> Self {
+        self.trailing = Some(icon);
         self
     }
     /// Adds a trailing keyboard hint ("Ctrl K").
@@ -267,6 +274,9 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             super::typo::plain(Role::Label, b.label)
                 .font(b.font.unwrap_or_else(|| Role::Label.metrics().2)),
         );
+        if let Some(icon) = b.trailing {
+            content = content.push(super::icon_sized(icon, ICON_SM, ink_at_rest));
+        }
         if let Some(hint) = b.hint {
             content = content.push(key_hint(&look, hint, ink_at_rest));
         }

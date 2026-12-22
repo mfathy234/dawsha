@@ -1,0 +1,88 @@
+//! The projects and sessions the sidebar lists, from the saved projects and the open panes.
+
+use super::sidebar::pane_state;
+use super::App;
+use crate::frame::model::{sort_projects, zones, Session};
+use crate::frame::project::Project;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// The folder a pane runs in; empty for the home folder.
+fn folder_of(pane: &crate::pane::Pane) -> String {
+    let folder = match pane.launch.as_ref() {
+        Some(launch) => launch.cwd.as_str(),
+        None => pane.folder.as_deref().unwrap_or_default(),
+    };
+    crate::recent::clean(folder).unwrap_or_default()
+}
+
+/// The project holding `folder`: the deepest one that is the folder or above it.
+fn holder<'a>(projects: &'a [Project], folder: &str) -> Option<&'a Project> {
+    let folder = folder.to_lowercase();
+    projects
+        .iter()
+        .filter(|p| {
+            let root = p.folder.to_lowercase();
+            let root = root.trim_end_matches('\\');
+            !root.is_empty()
+                && folder
+                    .strip_prefix(root)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('\\'))
+                || p.folder.is_empty() && folder.is_empty()
+        })
+        .max_by_key(|p| p.folder.len())
+}
+
+/// The saved projects, then one for the current folder and each session's folder none of them holds.
+pub fn projects(app: &App) -> Vec<Project> {
+    let mut projects = app.settings.sidebar.projects.clone();
+    let current = app.settings.folder.iter().cloned();
+    let open = app.panes.iter().map(folder_of);
+    for folder in current.chain(open) {
+        if holder(&projects, &folder).is_none() {
+            projects.push(Project::new(&folder));
+        }
+    }
+    projects
+}
+
+/// The open sessions in pane order.
+pub fn sessions(app: &App) -> Vec<Session> {
+    let projects = projects(app);
+    let now = std::time::Instant::now();
+    let unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    app.panes
+        .iter()
+        .enumerate()
+        .map(|(i, pane)| {
+            let id = pane.snapshot.session.0;
+            let clock = app.sidebar.clocks.get(&id);
+            Session {
+                pane: i,
+                id,
+                title: pane.name.clone(),
+                project: holder(&projects, &folder_of(pane))
+                    .map(|p| p.id.clone())
+                    .unwrap_or_default(),
+                state: clock.map_or_else(|| pane_state(pane), |c| c.state),
+                secs: clock.map_or(0, |c| now.saturating_duration_since(c.since).as_secs()),
+                at: clock.map_or(unix, |c| c.at),
+            }
+        })
+        .collect()
+}
+
+/// The project ids in the order the sidebar shows them.
+pub fn displayed(app: &App) -> Vec<String> {
+    let sessions = sessions(app);
+    let sorted = sort_projects(&projects(app), app.settings.sidebar.sort, &sessions);
+    let zones = zones(&sorted, &sessions, "", false);
+    zones
+        .active
+        .into_iter()
+        .chain(zones.pinned)
+        .chain(zones.quiet)
+        .map(|entry| entry.project.id)
+        .collect()
+}

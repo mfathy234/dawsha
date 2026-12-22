@@ -13,6 +13,7 @@ use crate::pane::Kind;
 use crate::services::now_millis;
 use dawsha_chat::commands::list_with_skills;
 use dawsha_core::ids::SessionId;
+use dawsha_core::local_path::is_local;
 use dawsha_core::message::Message;
 use iced::widget::{operation, Id};
 use iced::Task;
@@ -225,14 +226,14 @@ pub fn check_image_attachment(
     folder: &str,
     path: &Path,
 ) -> Result<crate::chat::ChatAttachment, String> {
-    if network_path(path) {
+    if !is_local(path) || !is_local(Path::new(folder)) {
         return Err("Network image paths are not allowed in Chat.".into());
     }
     std::fs::canonicalize(folder)
         .map_err(|error| format!("Could not open the project folder: {error}"))?;
     let resolved = std::fs::canonicalize(path)
         .map_err(|error| format!("Could not open the selected image: {error}"))?;
-    if canonical_network_path(&resolved) {
+    if !is_local(&resolved) {
         return Err("Network image paths are not allowed in Chat.".into());
     }
     let metadata = std::fs::metadata(&resolved)
@@ -259,15 +260,6 @@ pub fn check_image_attachment(
         path: plain_path(&resolved),
         image: iced::widget::image::Handle::from_bytes(bytes),
     })
-}
-
-fn network_path(path: &Path) -> bool {
-    crate::chat_log::blocked_image_path(path)
-}
-
-fn canonical_network_path(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    crate::chat_log::blocked_image_path(Path::new(text.strip_prefix(r"\\?\").unwrap_or(&text)))
 }
 
 fn plain_path(path: &Path) -> String {

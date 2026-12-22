@@ -1,20 +1,26 @@
 //! The Chat view: the active agent's thread, slash suggestions and the composer.
 
 use crate::app::{composer_id, App, Msg};
-use crate::chat::{suggestions, Row, RowKind};
+use crate::chat::{suggestions, Row as Row2, RowKind};
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Kind, Look, Role, Tile, Tone};
+use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Tile, Tone};
 use iced::alignment::Alignment;
-use iced::widget::{center, column, row, Column};
-use iced::{Element, Length};
+use iced::widget::{center_x, column, container, responsive, row, Column, Row, Space};
+use iced::{Element, Length, Size};
 
 /// How many slash-command suggestions the list shows.
 const SUGGESTION_ROWS: usize = 8;
+/// The widest the thread and composer grow.
+const THREAD_WIDTH: f32 = 760.0;
+const LARGE_WIDTH: f32 = 900.0;
+const LARGE_HEIGHT: f32 = 560.0;
 
 /// The whole Chat view, in place of the pane grid.
 pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body = column![agent_bar(app, &look)].spacing(ui::tokens::SP3);
+    let mut body = column![agent_bar(app, &look)]
+        .spacing(ui::tokens::SP3)
+        .max_width(THREAD_WIDTH);
     if let Some(error) = &app.chat.error {
         body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
     }
@@ -22,63 +28,78 @@ pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .push(thread(app, &look))
         .push(suggestion_list(app, &look))
         .push(composer(app, &look));
-    let page = ui::page(&look, body);
-    if let Some(lightbox) = app.chat.lightbox {
-        if let Some(handle) =
-            app.chat
-                .image_handle(lightbox.session, lightbox.turn_index, lightbox.image_index)
-        {
-            let image_count = app
-                .chat
-                .stretches
-                .iter()
-                .find(|stretch| stretch.session == lightbox.session)
-                .and_then(|stretch| stretch.turns.get(lightbox.turn_index))
-                .map_or(0, |turn| turn.image_data.len());
-            let mut actions = iced::widget::Row::new().spacing(ui::tokens::SP2);
-            if image_count > 1 {
-                actions = actions
-                    .push(
-                        ui::btn(&look, Kind::Ghost, "Previous").on_press(Msg::ChatLightboxStep(-1)),
-                    )
-                    .push(ui::btn(&look, Kind::Ghost, "Next").on_press(Msg::ChatLightboxStep(1)));
-            }
-            actions = actions
-                .push(
-                    ui::btn(&look, Kind::Ghost, "Copy image").on_press(Msg::ChatImageAction(
-                        lightbox.session,
-                        lightbox.turn_index,
-                        lightbox.image_index,
-                        crate::chat::ChatImageAction::Copy,
-                    )),
-                )
-                .push(ui::btn(&look, Kind::Ghost, "Open externally").on_press(
-                    Msg::ChatImageAction(
-                        lightbox.session,
-                        lightbox.turn_index,
-                        lightbox.image_index,
-                        crate::chat::ChatImageAction::Open,
-                    ),
-                ))
-                .push(ui::btn(&look, Kind::Ghost, "Reveal in folder").on_press(
-                    Msg::ChatImageAction(
-                        lightbox.session,
-                        lightbox.turn_index,
-                        lightbox.image_index,
-                        crate::chat::ChatImageAction::Reveal,
-                    ),
-                ))
-                .push(ui::btn(&look, Kind::Primary, "Close").on_press(Msg::ChatLightboxClose));
-            let dialog = ui::dialog_card(
-                &look,
-                900.0,
-                iced::widget::column![ui::image_full_handle(handle), actions.wrap(),]
-                    .spacing(ui::tokens::SP3),
-            );
-            return ui::modal(&look, page, dialog, Msg::ChatLightboxClose);
-        }
+    ui::page_fixed(container(body).center_x(Length::Fill))
+}
+
+/// The large picture over the whole window, while one is open.
+pub(super) fn lightbox(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    let lightbox = app.chat.lightbox?;
+    if app.layout != crate::app::Layout::Chat {
+        return None;
     }
-    page
+    let handle =
+        app.chat
+            .image_handle(lightbox.session, lightbox.turn_index, lightbox.image_index)?;
+    let image_count = app
+        .chat
+        .stretches
+        .iter()
+        .find(|stretch| stretch.session == lightbox.session)
+        .and_then(|stretch| stretch.turns.get(lightbox.turn_index))
+        .map_or(0, |turn| turn.image_data.len());
+    let look = Look::new(p);
+    Some(
+        responsive(move |size| {
+            ui::modal(
+                &look,
+                Space::new().width(Length::Fill).height(Length::Fill),
+                large_picture(&look, lightbox, handle.clone(), image_count, size),
+                Msg::ChatLightboxClose,
+            )
+        })
+        .into(),
+    )
+}
+
+fn large_picture<'a>(
+    look: &Look,
+    lightbox: crate::chat::ChatLightbox,
+    handle: iced::widget::image::Handle,
+    image_count: usize,
+    window: Size,
+) -> Element<'a, Msg> {
+    let action = |label: &'static str, action| {
+        ui::btn(look, Kind::Ghost, label).on_press(Msg::ChatImageAction(
+            lightbox.session,
+            lightbox.turn_index,
+            lightbox.image_index,
+            action,
+        ))
+    };
+    let mut actions = Row::new().spacing(ui::tokens::SP2);
+    if image_count > 1 {
+        actions = actions
+            .push(ui::btn(look, Kind::Ghost, "Previous").on_press(Msg::ChatLightboxStep(-1)))
+            .push(ui::btn(look, Kind::Ghost, "Next").on_press(Msg::ChatLightboxStep(1)));
+    }
+    actions = actions
+        .push(action("Copy image", crate::chat::ChatImageAction::Copy))
+        .push(action(
+            "Open externally",
+            crate::chat::ChatImageAction::Open,
+        ))
+        .push(action(
+            "Reveal in folder",
+            crate::chat::ChatImageAction::Reveal,
+        ))
+        .push(ui::btn(look, Kind::Primary, "Close").on_press(Msg::ChatLightboxClose));
+    let width = (window.width - ui::tokens::SP8 * 2.0).min(LARGE_WIDTH);
+    let height = (window.height - ui::tokens::SP8 * 4.0).min(LARGE_HEIGHT);
+    ui::dialog_card(
+        look,
+        width,
+        column![ui::image_full_handle(handle, height), actions.wrap()].spacing(ui::tokens::SP3),
+    )
 }
 
 fn agent_bar(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -114,14 +135,14 @@ fn agent_bar(app: &App, look: &Look) -> Element<'static, Msg> {
 
 fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let rows = app.chat.visible_rows();
-    let mut lines = Column::new().spacing(ui::tokens::SP2).width(Length::Fill);
+    let mut lines = Column::new().spacing(ui::tokens::SP4).width(Length::Fill);
     if rows.is_empty() {
         lines = lines.push(ui::empty_line(look, empty_line(app)));
     }
     for row in &rows {
         lines = lines.push(row_view(row, look));
     }
-    ui::scroll_on(look, lines, |viewport| {
+    ui::scroll_watched(look, lines, |viewport| {
         Msg::ChatScrolled(viewport.relative_offset().y)
     })
 }
@@ -134,22 +155,22 @@ fn empty_line(app: &App) -> &'static str {
     }
 }
 
-fn row_view(row: &Row, look: &Look) -> Element<'static, Msg> {
+fn row_view(row: &Row2, look: &Look) -> Element<'static, Msg> {
     if row.kind == RowKind::Divider {
-        return center(ui::t(look, Role::Caption, row.text.clone())).into();
+        return center_x(ui::t(look, Role::Caption, row.text.clone())).into();
     }
-    let (tone, ink) = match row.kind {
-        RowKind::User => (Tone::Accent, Ink::Text),
-        RowKind::Tool => (Tone::Neutral, Ink::Text2),
-        _ => (Tone::Neutral, Ink::Text),
+    let mine = row.kind == RowKind::User;
+    let text = |ink| ui::tc(look, Role::Body, ink, row.text.clone());
+    let message: Element<'static, Msg> = match row.kind {
+        RowKind::User => ui::tile(look, Tile::Raised, text(Ink::Text)).into(),
+        RowKind::Tool => text(Ink::Text3).into(),
+        _ => text(Ink::Text).into(),
     };
-    let speaker = ui::chip(look, tone, row.who.clone());
-    let message = ui::tile(
-        look,
-        Tile::Raised,
-        ui::tc(look, Role::Body, ink, row.text.clone()),
-    );
-    let mut body = column![speaker, message].spacing(ui::tokens::SP1);
+    let mut body = column![message].spacing(ui::tokens::SP2).align_x(if mine {
+        Alignment::End
+    } else {
+        Alignment::Start
+    });
     for error in &row.image_errors {
         let label = if error.contains("outside") || error.contains("Network") {
             "Image not shown: it is outside this project"
@@ -159,22 +180,33 @@ fn row_view(row: &Row, look: &Look) -> Element<'static, Msg> {
         body = body.push(ui::t(look, Role::Caption, label));
     }
     if !row.images.is_empty() {
-        let mut images = iced::widget::Row::new()
+        let mut images = Row::new()
             .spacing(ui::tokens::SP2)
             .align_y(Alignment::Center);
+        let single = row.images.len() == 1;
         for (image_index, handle) in row.image_indices.iter().zip(&row.images) {
             if let (Some(session), Some(turn_index)) = (row.session, row.turn_index) {
+                let picture = if single {
+                    ui::image_in_thread(look, handle.clone())
+                } else {
+                    ui::image_thumbnail_handle(look, handle.clone())
+                };
                 images = images.push(ui::content_button(
                     look,
                     Kind::Ghost,
-                    ui::image_thumbnail_handle(look, handle.clone()),
+                    picture,
                     Msg::ChatLightboxOpen(session, turn_index, *image_index),
                 ));
             }
         }
         body = body.push(images.wrap());
     }
-    body.into()
+    let body = container(body).width(Length::Fill);
+    if mine {
+        body.align_x(Alignment::End).into()
+    } else {
+        body.into()
+    }
 }
 
 fn suggestion_list(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -195,27 +227,30 @@ fn suggestion_list(app: &App, look: &Look) -> Element<'static, Msg> {
 
 fn composer(app: &App, look: &Look) -> Element<'static, Msg> {
     let mut body = Column::new().spacing(ui::tokens::SP2);
-    if let Some(kind) = app.chat.active_kind() {
-        body = body.push(ui::t(
-            look,
-            Role::Secondary,
-            format!("Reply to {}", kind.label()),
-        ));
-    }
     for attachment in &app.chat.attachments {
         body = body.push(
             row![
                 ui::image_thumbnail_handle(look, attachment.image.clone()),
-                ui::t(look, Role::Secondary, attachment.path.clone()),
-                ui::btn(look, Kind::Ghost, "Remove image")
-                    .on_press(Msg::ChatRemoveImage(attachment.path.clone())),
+                container(ui::t(look, Role::Secondary, attachment.path.clone()))
+                    .width(Length::Fill),
+                ui::icon_btn(
+                    look,
+                    icons::CLOSE,
+                    "Remove image",
+                    IconSize::Md,
+                    false,
+                    Some(Msg::ChatRemoveImage(attachment.path.clone()))
+                ),
             ]
             .spacing(ui::tokens::SP2)
-            .align_y(Alignment::Center)
-            .wrap(),
+            .align_y(Alignment::Center),
         );
     }
-    let input = ui::field(look, "Type a message…", app.chat.draft.clone())
+    let hint = app.chat.active_kind().map_or_else(
+        || "Type a message…".to_string(),
+        |kind| format!("Message {}. Enter to send", kind.label()),
+    );
+    let input = ui::field(look, hint, app.chat.draft.clone())
         .id(composer_id())
         .on_input(Msg::ChatDraft)
         .on_paste(Msg::ChatPaste)
@@ -224,11 +259,11 @@ fn composer(app: &App, look: &Look) -> Element<'static, Msg> {
         .on_press_maybe(app.chat.active_session().map(|_| Msg::ChatPickImage));
     let send = ui::btn(look, Kind::Primary, "Send")
         .on_press_maybe(app.chat.active_session().map(|_| Msg::ChatSend));
-    body.push(
-        row![input, attach, send]
-            .spacing(ui::tokens::SP2)
-            .align_y(Alignment::Center)
-            .wrap(),
-    )
-    .into()
+    body.push(input)
+        .push(
+            row![attach, Space::new().width(Length::Fill), send]
+                .spacing(ui::tokens::SP2)
+                .align_y(Alignment::Center),
+        )
+        .into()
 }

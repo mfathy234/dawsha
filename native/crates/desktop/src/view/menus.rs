@@ -1,6 +1,6 @@
 //! The popover menus from the New session menu: the folder menu and the Resume menu.
 
-use crate::app::{App, Msg};
+use crate::app::{App, Msg, ResumeEntry};
 use crate::pane::Kind;
 use crate::theme::Palette;
 use crate::ui::{self, icons, Anchor, Lead, Look};
@@ -11,6 +11,7 @@ use super::home_marks::agent_mark;
 
 /// Where these menus hang: under the New session button at the end of the top bar.
 const ANCHOR: Anchor = Anchor::TopEnd(ui::tokens::SP4);
+const LIST_HEIGHT: f32 = 420.0;
 
 /// The Resume menu: saved Claude Code, Codex and Antigravity sessions for the current folder.
 pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -30,38 +31,43 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             folders.insert(0, current.clone());
         }
     }
-    let mut projects = Row::new().spacing(ui::tokens::SP1);
-    projects = projects.push(
-        ui::chip(
-            &look,
-            if app.resume_project.is_none() {
-                ui::Tone::Accent
-            } else {
-                ui::Tone::Neutral
-            },
-            "All projects",
-        )
-        .on_press(Msg::ResumeProject(None)),
-    );
-    for folder in &folders {
-        let selected = app
-            .resume_project
-            .as_deref()
-            .is_some_and(|chosen| crate::recent::same(chosen, folder));
+    let all = app.resume_project.is_none();
+    let chosen = app
+        .resume_project
+        .clone()
+        .or_else(|| folders.first().cloned());
+    let every = folders.first().cloned();
+    let mut projects = Row::new()
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::alignment::Vertical::Center);
+    if let Some(name) = chosen.as_deref().map(crate::recent::label) {
         projects = projects.push(
-            ui::chip(
-                &look,
-                if selected {
-                    ui::Tone::Accent
-                } else {
-                    ui::Tone::Neutral
-                },
-                crate::recent::label(folder),
-            )
-            .on_press(Msg::ResumeProject(Some(folder.clone()))),
+            ui::btn(&look, ui::Kind::Default, name)
+                .size(ui::Size::Sm)
+                .trailing(icons::CHEVRON_DOWN)
+                .on_press(Msg::ToggleResumeProjects),
         );
     }
-    body = body.push(projects.wrap());
+    projects = projects.push(ui::check(&look, "Search all projects", all, move |on| {
+        Msg::ResumeProject(if on { None } else { every.clone() })
+    }));
+    body = body.push(projects);
+    if app.resume_project_menu {
+        for folder in &folders {
+            let selected = app
+                .resume_project
+                .as_deref()
+                .is_some_and(|current| crate::recent::same(current, folder));
+            body = body.push(ui::menu_item(
+                &look,
+                Lead::Icon(icons::FOLDER),
+                crate::recent::label(folder),
+                None,
+                selected,
+                Some(Msg::ResumeProject(Some(folder.clone()))),
+            ));
+        }
+    }
     let mut agents = Row::new().spacing(ui::tokens::SP1);
     for (agent, label) in [
         (None, "All agents"),
@@ -92,41 +98,29 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         None => body = body.push(ui::loading(&look, "Looking for sessions…")),
         Some(found) => {
             let query = app.resume_query.to_lowercase();
-            let visible = found.iter().filter(|entry| {
-                app.resume_project
-                    .as_deref()
-                    .is_none_or(|folder| crate::recent::same(folder, &entry.folder))
-                    && app
-                        .resume_agent
-                        .is_none_or(|agent| agent == entry.session.agent)
-                    && (query.is_empty()
-                        || entry.session.title.to_lowercase().contains(&query)
-                        || entry.folder.to_lowercase().contains(&query))
-            });
-            let mut count = 0;
-            for entry in visible {
-                count += 1;
-                let kind = match entry.session.agent {
-                    dawsha_agents::scan::Agent::Claude => Kind::Claude,
-                    dawsha_agents::scan::Agent::Codex => Kind::Codex,
-                    dawsha_agents::scan::Agent::Agy => Kind::Antigravity,
-                };
-                let label = format!(
-                    "{} · {}",
-                    crate::recent::label(&entry.folder),
-                    ago(entry.session.modified)
-                );
-                body = body.push(ui::menu_item(
-                    &look,
-                    Lead::Element(agent_mark(&look, kind, app.settings.theme)),
-                    entry.session.title.clone(),
-                    Some(label),
-                    false,
-                    Some(Msg::Resume(entry.clone())),
-                ));
-            }
-            if count == 0 {
+            let visible: Vec<_> = found
+                .iter()
+                .filter(|entry| {
+                    app.resume_project
+                        .as_deref()
+                        .is_none_or(|folder| crate::recent::same(folder, &entry.folder))
+                        && app
+                            .resume_agent
+                            .is_none_or(|agent| agent == entry.session.agent)
+                        && (query.is_empty()
+                            || entry.session.title.to_lowercase().contains(&query)
+                            || entry.folder.to_lowercase().contains(&query))
+                })
+                .collect();
+            if visible.is_empty() {
                 body = body.push(ui::empty_line(&look, "No sessions match these filters."));
+            } else {
+                body = body.push(ui::scroll_fit(
+                    &look,
+                    session_rows(app, &look, &visible),
+                    LIST_HEIGHT,
+                ));
+                body = body.push(ui::menu_group(&look, footer(&visible)));
             }
         }
     }
@@ -134,53 +128,117 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     ui::popup_layer(content, ANCHOR, Msg::ToggleResume)
 }
 
+fn session_rows<'a>(app: &'a App, look: &Look, visible: &[&'a ResumeEntry]) -> Column<'a, Msg> {
+    let now = std::time::SystemTime::now();
+    let mut rows = Column::new().spacing(ui::tokens::SP_H);
+    let mut group = "";
+    for entry in visible {
+        let age = age_group(now, entry.session.modified);
+        if age != group {
+            group = age;
+            rows = rows.push(ui::menu_group(look, group));
+        }
+        let kind = match entry.session.agent {
+            dawsha_agents::scan::Agent::Claude => Kind::Claude,
+            dawsha_agents::scan::Agent::Codex => Kind::Codex,
+            dawsha_agents::scan::Agent::Agy => Kind::Antigravity,
+        };
+        // The age comes first so an Arabic folder name does not turn the line right to left.
+        let meta = format!(
+            "{} · {}",
+            ago(entry.session.modified),
+            crate::recent::label(&entry.folder)
+        );
+        rows = rows.push(
+            ui::list_row(look, entry.session.title.clone())
+                .lead(Lead::Element(agent_mark(look, kind, app.settings.theme)))
+                .secondary(meta)
+                .on_press(Msg::Resume((*entry).clone())),
+        );
+    }
+    rows
+}
+
+fn age_group(now: std::time::SystemTime, when: std::time::SystemTime) -> &'static str {
+    match now.duration_since(when).map_or(0, |age| age.as_secs()) {
+        0..=86_399 => "Today",
+        86_400..=172_799 => "Yesterday",
+        _ => "Earlier",
+    }
+}
+
+fn footer(visible: &[&ResumeEntry]) -> String {
+    let projects: std::collections::HashSet<&str> =
+        visible.iter().map(|entry| entry.folder.as_str()).collect();
+    let sessions = if visible.len() == 1 {
+        "session"
+    } else {
+        "sessions"
+    };
+    let noun = if projects.len() == 1 {
+        "project"
+    } else {
+        "projects"
+    };
+    format!(
+        "{} {sessions} across {} {noun}",
+        visible.len(),
+        projects.len()
+    )
+}
+
 /// Project shell commands, newest first; choosing one types it into the focused shell.
 pub(super) fn shell_history_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let mut items = vec![ui::menu_group(&look, "Project shell history")];
-    items.push(
-        ui::field(
-            &look,
-            "Search project commands",
-            app.shell_history_query.clone(),
-        )
-        .search()
-        .on_input(Msg::ShellHistorySearch)
-        .into(),
-    );
+    let needle = app.shell_history_query.to_lowercase();
+    let first = app
+        .shell_history
+        .entries
+        .iter()
+        .flatten()
+        .find(|entry| entry.command.to_lowercase().contains(&needle));
+    let mut search = ui::field(
+        &look,
+        "Search project commands",
+        app.shell_history_query.clone(),
+    )
+    .search()
+    .on_input(Msg::ShellHistorySearch);
+    if let Some(entry) = first {
+        search = search.on_submit(Msg::TypeShellHistory(entry.command.clone()));
+    }
+    items.push(search.into());
     match &app.shell_history.entries {
         None => items.push(ui::loading(&look, "Reading project commands…")),
         Some(entries) => {
             let query = app.shell_history_query.to_lowercase();
-            let mut shown = 0;
-            for entry in entries
+            let shown: Vec<_> = entries
                 .iter()
                 .filter(|entry| entry.command.to_lowercase().contains(&query))
-            {
-                shown += 1;
-                items.push(ui::menu_item(
-                    &look,
-                    Lead::Icon(icons::TERMINAL),
-                    entry.command.clone(),
-                    Some(entry.cwd.clone()),
-                    false,
-                    Some(Msg::TypeShellHistory(entry.command.clone())),
-                ));
-            }
-            if shown == 0 {
+                .collect();
+            if shown.is_empty() {
                 items.push(ui::empty_line(&look, "No commands yet."));
+            } else {
+                let rows = shown.iter().map(|entry| {
+                    ui::list_row(&look, entry.command.clone())
+                        .lead(Lead::Icon(icons::TERMINAL))
+                        .secondary(entry.cwd.clone())
+                        .on_press(Msg::TypeShellHistory(entry.command.clone()))
+                        .into()
+                });
+                items.push(ui::scroll_fit(
+                    &look,
+                    Column::with_children(rows),
+                    LIST_HEIGHT,
+                ));
             }
         }
     }
-    items.push(
-        ui::tc(
-            &look,
-            ui::Role::Caption,
-            ui::Ink::Text3,
-            "Enter types the command. It does not run it.",
-        )
-        .into(),
-    );
+    items.push(ui::menu_group(
+        &look,
+        "Enter types the command. It does not run it.",
+    ));
     ui::popup_layer(
         ui::menu(&look, 520.0, items),
         ANCHOR,

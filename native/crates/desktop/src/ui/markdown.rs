@@ -92,11 +92,15 @@ pub fn image_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
 }
 
 /// Shows a retained raster image in a large fitted view without copying its bytes.
-pub fn image_full_handle<'a, M: 'a>(handle: image::Handle) -> Element<'a, M> {
-    container(image(handle).content_fit(ContentFit::Contain))
-        .width(Length::Fill)
-        .height(Length::Fixed(560.0))
-        .into()
+pub fn image_full_handle<'a, M: 'a>(handle: image::Handle, height: f32) -> Element<'a, M> {
+    container(
+        image(handle)
+            .width(Length::Fill)
+            .height(Length::Shrink)
+            .content_fit(ContentFit::Contain),
+    )
+    .max_height(height.max(0.0))
+    .into()
 }
 
 /// Shows a small validated image attachment in the Chat composer.
@@ -113,8 +117,26 @@ pub fn image_thumbnail_handle<'a, M: 'a>(look: &Look, handle: image::Handle) -> 
         .width(Length::Fixed(128.0))
         .height(Length::Fixed(88.0))
         .padding(tokens::SP1)
-        .style(move |_| super::card::card_style(&look))
+        .align_x(iced::alignment::Horizontal::Center)
+        .align_y(iced::alignment::Vertical::Center)
+        .style(move |_| picture_style(&look))
         .into()
+}
+
+/// A picture as wide as the thread allows, keeping its shape, in a card.
+pub fn image_in_thread<'a, M: 'a>(look: &Look, handle: image::Handle) -> Element<'a, M> {
+    let look = *look;
+    container(image(handle).width(Length::Fill))
+        .padding(tokens::SP2)
+        .style(move |_| picture_style(&look))
+        .into()
+}
+
+/// A card with the corners of the message bubble beside it.
+fn picture_style(look: &Look) -> container::Style {
+    let mut style = super::card::card_style(look);
+    style.border.radius = tokens::R_TILE.into();
+    style
 }
 
 /// Shows SVG bytes inside a fitted preview region.

@@ -2,6 +2,7 @@
 //! so its behaviour can be tested without a window.
 
 mod apply;
+pub mod background;
 mod bridge;
 pub mod chat;
 pub mod clips;
@@ -36,7 +37,12 @@ mod services_ui;
 mod session;
 mod settings_transfer;
 mod shell_history;
-pub use shell_history::project_key as shell_history_project_key;
+pub use shell_history::{
+    project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
+};
+pub mod sidebar;
+mod sidebar_actions;
+mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
@@ -55,7 +61,7 @@ pub use self::chat::composer_id;
 pub use apply::apply;
 pub use launch::is_program;
 pub use panes::confirm_name;
-pub use prefs::{load_settings, settings_path};
+pub use prefs::{load_settings, load_settings_from, settings_path};
 pub use recordings::write_recording_title;
 pub use status::{scan_status, STATUS_SCAN_EVERY};
 pub use terminal::should_notify_terminal_command;
@@ -146,7 +152,7 @@ use crate::settings::{Accent, Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::startup::StartupState;
-use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, SIDEBAR, TOP_BAR};
+use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, RAIL, SIDEBAR, TOP_BAR};
 use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
@@ -447,6 +453,8 @@ pub struct App {
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
     pub layout: Layout,
+    /// The project sidebar's filter, menus and folder checks.
+    pub sidebar: sidebar::SidebarState,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
     pub clips: clips::ClipsState,
@@ -471,6 +479,14 @@ pub struct App {
     pub replay_search_query: String,
     /// Search hits prepared when the query changes.
     pub replay_search_hits: Vec<crate::recording_replay::ReplaySearchHit>,
+    /// Whether the background search of the newest text has not answered yet.
+    pub replay_searching: bool,
+    /// The match jumped to last.
+    pub replay_search_current: Option<usize>,
+    /// The newest search typed; an older answer is ignored.
+    pub replay_search_request: u64,
+    /// Why the last seek failed, until the next one starts.
+    pub replay_seek_error: Option<String>,
     /// Pause state returned by the supervisor for live recordings.
     pub recording_paused: HashMap<SessionId, bool>,
     /// Monotonic id for title writes, so an older write result cannot replace newer state.
@@ -506,6 +522,16 @@ pub struct App {
     pub unsent: Vec<Message>,
     /// Where settings are saved; `None` keeps changes in memory only.
     pub settings_file: Option<std::path::PathBuf>,
+    /// The background picture drawn behind the session panes, once it has loaded.
+    pub background: Option<background::LoadedBackground>,
+    /// Why the saved background picture is not drawn, when its file could not be loaded.
+    pub background_error: Option<String>,
+    /// The number of the latest background load; an answer carrying another number is dropped.
+    pub background_request: u64,
+    /// The background load in flight, if any.
+    pub background_load: Option<background::BackgroundLoad>,
+    /// A dim or blur moved on its slider and not saved yet.
+    pub background_unsaved: Option<background::Unsaved>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
     /// The Missions layout: the engine, the mission list and the New mission form.
@@ -534,6 +560,8 @@ pub struct App {
     pub setup_patterns_editor: text_editor::Content,
     /// Manifest based commands offered for the selected folder.
     pub setup_commands: Vec<dawsha_workspace::DetectedCommand>,
+    /// Why the folder's worktree setup could not be read, shown in Settings only.
+    pub setup_note: String,
     /// Cache of the main Git checkout for local-file setup reads and saves.
     pub setup_checkouts: dawsha_workspace::MainCheckouts,
     /// Prompts waiting for the agent of a new worktree to start.
@@ -725,6 +753,24 @@ pub enum Msg {
     SetTheme(Theme),
     /// Change the accent overlay immediately and save it with the settings.
     SetAccent(Accent),
+    /// Open the system picker for a background image.
+    PickBackground,
+    /// The picker closed: the chosen file, or None when it was cancelled.
+    BackgroundPicked(Option<String>),
+    /// A background load finished; the number is the request that started it.
+    BackgroundLoaded(u64, Result<crate::background_image::Decoded, String>),
+    /// Show or hide the background picture behind the session panes.
+    SetBackgroundShown(bool),
+    /// The dim is dragged: the picture follows, nothing is saved yet.
+    PreviewBackgroundDim(u8),
+    /// The dim slider was let go: the settings file is written once.
+    ReleaseBackgroundDim,
+    /// The blur is dragged: nothing is decoded or saved yet.
+    PreviewBackgroundBlur(u8),
+    /// The blur slider was let go: saved once, and the picture is decoded again with it.
+    ReleaseBackgroundBlur,
+    /// Forget the background picture; its file is kept where it is.
+    RemoveBackground,
     FontSize(f32),
     SetConfirmClose(bool),
     /// A change to the selected folder's multiline setup command editor.
@@ -813,6 +859,8 @@ pub enum Msg {
     UseFolder(String),
     /// Show or hide the right side panel.
     TogglePanel,
+    /// A message of the project sidebar.
+    Sidebar(sidebar::SidebarMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
@@ -1047,6 +1095,7 @@ pub enum Msg {
     /// A replay seek finished on the worker thread.
     ReplaySeeked(
         u64,
+        u64,
         Result<std::sync::Arc<crate::recording_replay::Replay>, String>,
     ),
     /// Change replay speed to one of its supported multipliers.
@@ -1055,11 +1104,16 @@ pub enum Msg {
     ReplaySkipIdle(bool),
     /// Change the recording search text.
     ReplaySearch(String),
+    /// The typing has rested; search for the text of this request.
+    ReplaySearchRested(u64),
+    /// The matches a background search found.
+    ReplaySearched(u64, Vec<crate::recording_replay::ReplaySearchHit>),
     /// Seek to a selected text match.
     ReplaySearchAt(f64),
+    /// Jump to the match after the one shown last.
+    ReplaySearchNext,
     /// Copy the visible replay screen text.
     CopyReplayScreen,
-    /// The replay screen was copied.
     /// Close the replay and return to the recordings list.
     CloseRecordingReplay,
     /// Change the title draft shown in the replay view.
@@ -1202,6 +1256,7 @@ impl App {
             waiting: 0,
             bridge: None,
             layout: Layout::Grid,
+            sidebar: sidebar::SidebarState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
@@ -1215,6 +1270,10 @@ impl App {
             recording_title_draft: String::new(),
             replay_search_query: String::new(),
             replay_search_hits: Vec::new(),
+            replay_searching: false,
+            replay_search_current: None,
+            replay_search_request: 0,
+            replay_seek_error: None,
             recording_paused: HashMap::new(),
             recording_title_request: 0,
             recording_stats_request: 0,
@@ -1236,6 +1295,11 @@ impl App {
             unsent: Vec::new(),
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
             settings_file: None,
+            background: None,
+            background_error: None,
+            background_request: 0,
+            background_load: None,
+            background_unsaved: None,
             chat: ChatState::default(),
             missions: MissionsState::default(),
             services: ServicesState::new(),
@@ -1250,6 +1314,7 @@ impl App {
             setup_command_editor,
             setup_patterns_editor,
             setup_commands: Vec::new(),
+            setup_note: String::new(),
             setup_checkouts: dawsha_workspace::MainCheckouts::new(),
             pending_prompts: Vec::new(),
             main_window: None,
@@ -1322,8 +1387,17 @@ impl App {
         Rect {
             x: 0.0,
             y: 0.0,
-            w: (self.window.width - SIDEBAR - panel - 2.0 * GAP).max(1.0),
+            w: (self.window.width - self.sidebar_width() - panel - 2.0 * GAP).max(1.0),
             h: (self.window.height - TOP_BAR - 2.0 * GAP).max(1.0),
+        }
+    }
+
+    /// The width of the project sidebar: the list, or the rail when folded.
+    pub fn sidebar_width(&self) -> f32 {
+        if self.settings.sidebar.collapsed {
+            RAIL
+        } else {
+            SIDEBAR
         }
     }
 
@@ -1482,6 +1556,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let delivery = delivery_tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
+            cli_tasks.push(sidebar::tick(app, now));
+            cli_tasks.push(background::tick(app, now));
             setup_tick(app);
             let prompts = prompt_tick(app, now);
             let refresh = if app.panel.usage_due(now) {
@@ -1531,6 +1607,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
+        Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, load),
@@ -1679,7 +1756,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::RevealHandover => return chat::reveal_handover(app),
         Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
-        Msg::Notified(Err(error)) => app.status = error,
+        Msg::Notified(Err(error)) => app.notes.problem = Some(error),
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
         Msg::TodoFeedScanned(read) => {
@@ -1730,8 +1807,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelDeleteRecording => cancel_delete_recording(app),
         Msg::ConfirmDeleteRecording => confirm_delete_recording(app),
         Msg::ReadRecording(id) => {
-            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
-            app.recording_request = app.recording_request.saturating_add(1);
+            recordings::close_replay(app);
             let request = app.recording_request;
             app.recording_replay_request = Some((id.clone(), request));
             let details = app
@@ -1766,129 +1842,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetRecordingPaused(session, paused) => {
             app.send(Message::SetRecordingPaused { session, paused });
         }
-        Msg::ReplaySeek(position_ms) => {
-            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
-            let request = app.recording_seek_request;
-            if let Some(target) = &app.recording_seek_target {
-                target.seek(request, position_ms);
-                return Task::none();
-            }
-            let Some(mut replay) = app.recording_replay.take() else {
-                return Task::none();
-            };
-            app.recording_replay = Some(replay.pending_placeholder());
-            let target = std::sync::Arc::new(crate::recording_replay::ReplaySeekTarget::new(
-                request,
-                position_ms,
-            ));
-            app.recording_seek_target = Some(std::sync::Arc::clone(&target));
-            return Task::perform(
-                async move {
-                    tokio::task::spawn_blocking(move || loop {
-                        let (next, position, skip_idle) = target.latest();
-                        if let Some(skip_idle) = skip_idle {
-                            replay.set_skip_idle(skip_idle);
-                        }
-                        replay.seek_to(position);
-                        let applied = next;
-                        if target.request() == applied {
-                            return (applied, std::sync::Arc::new(replay));
-                        }
-                    })
-                    .await
-                    .map_err(|_| "The replay seek could not finish.".to_string())
-                },
-                move |result| {
-                    Msg::ReplaySeeked(
-                        result.as_ref().map_or(request, |(request, _)| *request),
-                        result.map(|(_, replay)| replay),
-                    )
-                },
-            );
+        Msg::ReplaySeek(position_ms) => return recordings::seek(app, Some(position_ms), None),
+        Msg::ReplaySeeked(opened, request, result) => {
+            return recordings::seeked(app, opened, request, result)
         }
-        Msg::ReplaySeeked(request, result) => {
-            let current = request == app.recording_seek_request;
-            let replay = match result {
-                Ok(replay) => match std::sync::Arc::try_unwrap(replay) {
-                    Ok(replay) => Some(replay),
-                    Err(_) => {
-                        app.status = "The replay seek result was still in use.".into();
-                        None
-                    }
-                },
-                Err(error) => {
-                    app.status = error;
-                    None
-                }
-            };
-            if let Some(replay) = replay {
-                app.recording_replay = Some(replay);
-                if current {
-                    app.recording_seek_target = None;
-                } else if let Some(target) = app.recording_seek_target.take() {
-                    let (_, position, skip_idle) = target.pending();
-                    return match skip_idle {
-                        Some(skip_idle) => update(app, Msg::ReplaySkipIdle(skip_idle)),
-                        None => update(app, Msg::ReplaySeek(position)),
-                    };
-                }
-            } else if current {
-                app.recording_seek_target = None;
-            }
-        }
-        Msg::ReplaySkipIdle(skip_idle) => {
-            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
-            let request = app.recording_seek_request;
-            let position_ms = app
-                .recording_replay
-                .as_ref()
-                .map_or(0.0, |current| current.position_ms);
-            if let Some(target) = &app.recording_seek_target {
-                target.set_skip_idle(request, position_ms, skip_idle);
-                return Task::none();
-            }
-            let Some(mut replay) = app.recording_replay.take() else {
-                return Task::none();
-            };
-            app.recording_replay = Some(replay.pending_placeholder());
-            let target = std::sync::Arc::new(crate::recording_replay::ReplaySeekTarget::new(
-                request,
-                position_ms,
-            ));
-            target.set_skip_idle(request, position_ms, skip_idle);
-            app.recording_seek_target = Some(std::sync::Arc::clone(&target));
-            return Task::perform(
-                async move {
-                    tokio::task::spawn_blocking(move || loop {
-                        let (next, position, next_skip) = target.latest();
-                        if let Some(next_skip) = next_skip {
-                            replay.set_skip_idle(next_skip);
-                        }
-                        replay.seek_to(position);
-                        let applied = next;
-                        if target.request() == applied {
-                            return (applied, std::sync::Arc::new(replay));
-                        }
-                    })
-                    .await
-                    .map_err(|_| "The replay timing change could not finish.".to_string())
-                },
-                move |result| {
-                    Msg::ReplaySeeked(
-                        result.as_ref().map_or(request, |(request, _)| *request),
-                        result.map(|(_, replay)| replay),
-                    )
-                },
-            );
-        }
-        Msg::ReplaySearch(query) => {
-            app.replay_search_query = query;
-            app.replay_search_hits = app
-                .recording_replay
-                .as_ref()
-                .map_or_else(Vec::new, |replay| replay.search(&app.replay_search_query));
-        }
-        Msg::ReplaySearchAt(position) => return update(app, Msg::ReplaySeek(position)),
+        Msg::ReplaySkipIdle(skip_idle) => return recordings::seek(app, None, Some(skip_idle)),
+        Msg::ReplaySearch(query) => return recordings::replay_search(app, query),
+        Msg::ReplaySearchRested(request) => return recordings::search_rested(app, request),
+        Msg::ReplaySearched(request, hits) => recordings::searched(app, request, hits),
+        Msg::ReplaySearchNext => return recordings::jump_next(app),
+        Msg::ReplaySearchAt(position) => return recordings::jump(app, position),
         Msg::CopyReplayScreen => {
             let Some(replay) = app.recording_replay.as_ref() else {
                 return Task::none();
@@ -1906,14 +1869,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 replay.set_speed(speed);
             }
         }
-        Msg::CloseRecordingReplay => {
-            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
-            app.recording_seek_target = None;
-            app.recording_replay = None;
-            app.replay_search_query.clear();
-            app.replay_search_hits.clear();
-            app.recording_replay_request = None;
-        }
+        Msg::CloseRecordingReplay => recordings::close_replay(app),
         Msg::RecordingTitleInput(title) => app.recording_title_draft = title,
         Msg::SaveRecordingTitle => {
             if let Some(replay) = app.recording_replay.as_ref() {
@@ -2158,7 +2114,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             );
         }
         Msg::ToggleSettings => {
-            app.show_settings = !app.show_settings;
+            if app.show_settings {
+                background::close_settings(app);
+            } else {
+                app.show_settings = true;
+            }
             app.show_folders = false;
             if app.show_settings {
                 self::folders::refresh_setup(app);
@@ -2211,6 +2171,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            recordings::leave_replay(app);
             if layout != Layout::Chat {
                 app.chat.switching = false;
                 app.chat.switch_request = app.chat.switch_request.saturating_add(1);
@@ -2261,7 +2222,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_new = false;
             app.show_more = false;
-            app.show_settings = false;
+            background::close_settings(app);
             if app.show_resume {
                 app.resumable = None;
                 app.resume_project = app.settings.folder.clone();
@@ -2397,7 +2358,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.resume_check_request = app.resume_check_request.saturating_add(1);
             app.show_folders = !app.show_folders;
             app.show_more = false;
-            app.show_settings = false;
+            background::close_settings(app);
             app.show_new = false;
         }
         Msg::ToggleNew => {
@@ -2409,7 +2370,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_resume = false;
             app.show_more = false;
-            app.show_settings = false;
+            background::close_settings(app);
         }
         Msg::ToggleMore => clips::toggle_more(app),
         Msg::PickFolder => {
@@ -2420,6 +2381,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),
+        Msg::PickBackground => return background::pick(),
+        Msg::BackgroundPicked(path) => return background::picked(app, path),
+        Msg::BackgroundLoaded(request, result) => background::loaded(app, request, result),
+        Msg::SetBackgroundShown(shown) => return background::set_shown(app, shown),
+        Msg::PreviewBackgroundDim(dim) => background::preview_dim(app, dim),
+        Msg::ReleaseBackgroundDim => return background::release(app),
+        Msg::PreviewBackgroundBlur(blur) => background::preview_blur(app, blur),
+        Msg::ReleaseBackgroundBlur => return background::release(app),
+        Msg::RemoveBackground => background::remove(app),
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));
             resize_all(app);

@@ -257,6 +257,13 @@ fn replay_search_is_reachable_on_the_full_page_and_jumps_to_a_match() {
     recording_loaded(&mut app, "2026-12-21/one");
     app.panel.recordings.entries = Some(vec![entry("2026-12-21/one", false)]);
     let _ = update(&mut app, Msg::ReplaySearch("hello".into()));
+    let found = app
+        .recording_replay
+        .as_ref()
+        .expect("replay is open")
+        .searcher()("hello");
+    let request = app.replay_search_request;
+    let _ = update(&mut app, Msg::ReplaySearched(request, found));
     assert_eq!(app.replay_search_hits.len(), 1);
     {
         let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
@@ -329,7 +336,7 @@ fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
     sought.seek_to(500.0);
     let _ = update(
         &mut app,
-        Msg::ReplaySeeked(1, Ok(std::sync::Arc::new(sought))),
+        Msg::ReplaySeeked(0, 1, Ok(std::sync::Arc::new(sought))),
     );
     assert!(!app.recording_replay.as_ref().is_some_and(|replay| replay
         .snapshot()
@@ -344,7 +351,7 @@ fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
     sought.seek_to(1_010.0);
     let _ = update(
         &mut app,
-        Msg::ReplaySeeked(2, Ok(std::sync::Arc::new(sought))),
+        Msg::ReplaySeeked(0, 2, Ok(std::sync::Arc::new(sought))),
     );
     assert!(app.recording_replay.as_ref().is_some_and(|replay| replay
         .snapshot()
@@ -362,7 +369,7 @@ fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
     uncompressed.seek_to(1_010.0);
     let _ = update(
         &mut app,
-        Msg::ReplaySeeked(3, Ok(std::sync::Arc::new(uncompressed))),
+        Msg::ReplaySeeked(0, 3, Ok(std::sync::Arc::new(uncompressed))),
     );
 
     let replay = app.recording_replay.as_ref().expect("replay remains open");

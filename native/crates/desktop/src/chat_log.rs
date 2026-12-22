@@ -5,6 +5,7 @@ use crate::chat::{handovers_in, part_of, TRANSCRIPT_MAX_BYTES};
 use dawsha_chat::todo::Progress;
 use dawsha_chat::transcript::read_file;
 use dawsha_chat::Turn;
+use dawsha_core::local_path::is_local;
 use dawsha_sessions::timeline::log_locator;
 use dawsha_sessions::SessionHomes;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
@@ -63,7 +64,7 @@ pub fn read_transcript_image_with(
     mut canonicalize: impl FnMut(&Path) -> io::Result<PathBuf>,
     mut read: impl FnMut(&Path) -> Result<Vec<u8>, String>,
 ) -> Result<Vec<u8>, String> {
-    if blocked_image_path(path) {
+    if !is_local(path) || !is_local(project_folder) {
         return Err("Network or device image paths are not allowed in Chat.".into());
     }
     let project = canonicalize(project_folder)
@@ -83,25 +84,13 @@ pub fn read_transcript_image_with(
     }
     let resolved = canonicalize(path)
         .map_err(|error| format!("Could not open the transcript image: {error}"))?;
-    if blocked_canonical_image_path(&resolved) {
+    if !is_local(&resolved) || !roots.iter().all(|root| is_local(root)) {
         return Err("Network or device image paths are not allowed in Chat.".into());
     }
     if !roots.iter().any(|root| resolved.starts_with(root)) {
         return Err("The transcript image is outside its allowed folder.".into());
     }
     read(&resolved)
-}
-
-/// Returns whether a path names a network share or Windows device namespace.
-pub fn blocked_image_path(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    text.starts_with(r"\\") || text.starts_with("//") || text.starts_with(r"\??\")
-}
-
-fn blocked_canonical_image_path(path: &Path) -> bool {
-    let text = path.to_string_lossy();
-    let plain = text.strip_prefix(r"\\?\").unwrap_or(&text);
-    blocked_image_path(Path::new(plain))
 }
 
 fn read_checked_image(resolved: &Path) -> Result<Vec<u8>, String> {

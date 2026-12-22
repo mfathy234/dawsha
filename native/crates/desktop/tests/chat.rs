@@ -501,7 +501,7 @@ fn focused_composer_pastes_text_once_while_chat_image_paste_remains_available() 
             repeat: false,
         });
         let mut captured = false;
-        for y in (0..=760).step_by(40) {
+        for y in (0..=760).step_by(12) {
             for x in (0..=1_200).step_by(80) {
                 messages.clear();
                 let point = Point::new(
