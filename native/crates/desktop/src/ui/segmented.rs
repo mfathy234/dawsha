@@ -15,6 +15,8 @@ pub enum SegStyle {
     Accent,
     /// Selected segment is a surface chip: for bars that already hold an accent element.
     Quiet,
+    /// Outlined track; the selected segment has an accent line under its words.
+    Underline,
 }
 
 /// One segment: its word, whether it is chosen, and the message that chooses it.
@@ -80,7 +82,7 @@ pub fn segmented<'a, M: Clone + 'a>(
         let selected = item.selected;
         let ink = match (selected, style) {
             (true, SegStyle::Accent) => look.p.on_accent,
-            (true, SegStyle::Quiet) => look.p.text,
+            (true, SegStyle::Quiet | SegStyle::Underline) => look.p.text,
             _ => look.p.text2,
         };
         let mut words = row![].spacing(SP1).align_y(Vertical::Center);
@@ -113,6 +115,11 @@ pub fn segmented<'a, M: Clone + 'a>(
             edge: look.sel_ring,
             radius: R_PILL,
         },
+        SegStyle::Underline => super::slide::Mark::Underline {
+            color: look.p.accent,
+            height: 2.0,
+            inset: SP3,
+        },
     };
     container(super::slide::slide(track, chosen, pill))
         .padding(3)
@@ -123,7 +130,7 @@ pub fn segmented<'a, M: Clone + 'a>(
 /// The track under the segments: outlined for the accent style, a bare fill for the quiet one.
 pub fn track_style(look: &Look, style: SegStyle) -> container::Style {
     let (fill, edge, width) = match style {
-        SegStyle::Accent => (look.p.surface, look.line, 1.0),
+        SegStyle::Accent | SegStyle::Underline => (look.p.surface, look.line, 1.0),
         SegStyle::Quiet => (look.hover, Color::TRANSPARENT, 0.0),
     };
     container::Style {
@@ -148,7 +155,7 @@ pub fn segment_style(
     let (bg, ink) = match (selected, style, status) {
         // The sliding pill paints the chosen segment's fill and edge.
         (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent),
-        (true, SegStyle::Quiet, _) => (Color::TRANSPARENT, look.p.text),
+        (true, SegStyle::Quiet | SegStyle::Underline, _) => (Color::TRANSPARENT, look.p.text),
         (false, _, Hovered) => (look.hover, look.p.text),
         (false, _, Pressed) => (look.press, look.p.text),
         (false, _, Disabled) => (Color::TRANSPARENT, super::look::alpha(look.p.text2, 55.0)),

@@ -42,6 +42,7 @@ pub(super) fn delivery_tick(app: &mut App, now: Instant) -> Task<Msg> {
             .saturating_sub(Duration::from_secs(5))
     };
     let due = app.layout == Layout::Delivery
+        && (app.work.mode == crate::work_ui::WorkMode::Pulls || app.delivery.armed.is_some())
         && app
             .delivery
             .read_at

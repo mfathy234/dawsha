@@ -120,6 +120,10 @@ pub mod tools;
 mod top_bar;
 mod turn_dialogs;
 mod usage;
+mod work;
+mod work_rows;
+mod work_sessions;
+mod work_tickets;
 mod worktrees;
 
 use self::clips::{clip_dialog, clips_menu};
@@ -235,6 +239,11 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
         layers = layers.push(layer);
+    }
+    if app.layout == Layout::Delivery {
+        if let Some(toast) = work::toast(app, p) {
+            layers = layers.push(toast);
+        }
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
         layers = layers.push(merge);
@@ -577,6 +586,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
+        if app.delivery.detail.is_none() && !app.delivery.pr_tool.open {
+            return work::work_view(app, p);
+        }
         let folder = app.settings.folder.as_deref().unwrap_or_default();
         let session = app
             .delivery
