@@ -70,6 +70,8 @@ mod recordings;
 mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
+pub mod highlights;
+pub mod saved_prompts;
 mod services_pages_ui;
 mod services_ui;
 pub(crate) mod services_view_ui;
@@ -178,7 +180,7 @@ use self::skills::{
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
     skills_read,
 };
-use self::startup::{startup_hidden_set, startup_loaded, startup_read, startup_set};
+use self::startup::{startup_loaded, startup_read, startup_set};
 use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
 #[cfg(windows)]
 use self::tray::tray_actions;
@@ -762,6 +764,14 @@ pub struct App {
     pub suggestion_gate: dawsha_accounts::SuggestionGate,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
+    /// Whether the tray icon exists; without it the window is never hidden.
+    pub tray_ready: bool,
+    /// The highlight rule being typed and the lines its triggers have seen.
+    pub highlights: highlights::State,
+    /// Steps already reported as stuck, by session.
+    todo_stalled: HashMap<SessionId, String>,
+    /// The open dialog about a saved prompt.
+    pub saved_dialog: Option<crate::saved_prompts::Dialog>,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
     /// Sessions observed working during this absence.
@@ -1491,6 +1501,10 @@ pub enum Msg {
     ChatSubmit(SessionId),
     /// A slash command was picked from the suggestions.
     ChatPick(String),
+    /// Saved prompts.
+    Saved(saved_prompts::SavedMsg),
+    /// Highlight rules.
+    Highlight(highlights::HighlightMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
     ChatRead(SessionId, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
@@ -1948,6 +1962,10 @@ impl App {
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
+            tray_ready: false,
+            saved_dialog: None,
+            highlights: Default::default(),
+            todo_stalled: Default::default(),
             away_since: None,
             away_worked: std::collections::HashSet::new(),
             away_unread: std::collections::HashSet::new(),
@@ -3183,6 +3201,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::ChatRemoveImage(path) => chat::remove_image(app, &path),
         Msg::ChatPick(name) => chat::pick(app, &name),
+        Msg::Saved(message) => return saved_prompts::apply(app, message),
+        Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
@@ -3289,12 +3309,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::StartupLoaded(result) => startup_loaded(app, result),
-        Msg::SetStartWithWindows(on) => return startup_set(on, app.settings.start_hidden),
+        Msg::SetStartWithWindows(on) => {
+            return startup_set(on, windows::hides_at_login(&app.settings))
+        }
         Msg::SetStartHidden(hidden) => {
             change_settings(app, |settings| settings.start_hidden = hidden);
-            if let Some(state) = app.startup.filter(|state| state.enabled) {
-                return startup_hidden_set(hidden, state.enabled);
-            }
+            return windows::refresh_login_entry(app);
         }
         Msg::SetRecordSessions(on) => set_record_sessions(app, on),
         Msg::ReadRecordings => return read_recordings(app),
