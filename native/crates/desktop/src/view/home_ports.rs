@@ -7,17 +7,15 @@ use crate::theme::Palette;
 use crate::ui::{self, Ink, Look, Role};
 use dawsha_services::dev_port_actions::{format_uptime, visible_ports};
 use dawsha_services::dev_ports::DevPort;
-use iced::widget::{column, container, row, Column, Container};
+use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
-
-use super::home::card;
 
 /// The most ports the card lists.
 const LIST_MAX: usize = 8;
 /// The width of the port number column in pixels.
 const PORT_WIDTH: f32 = 72.0;
 
-pub(super) fn ports_card(app: &App, p: Palette) -> Container<'static, Msg> {
+pub(super) fn ports_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let body: Column<'static, Msg> = match (&app.services.ports, &app.services.ports_error) {
         (_, Some(error)) => column![ui::tc(&look, Role::Secondary, Ink::Danger, error.clone())],
@@ -36,7 +34,7 @@ pub(super) fn ports_card(app: &App, p: Palette) -> Container<'static, Msg> {
             }
         }
     };
-    card("Dev ports", body, p)
+    body.into()
 }
 
 fn port_row(look: &Look, port: &DevPort) -> Element<'static, Msg> {

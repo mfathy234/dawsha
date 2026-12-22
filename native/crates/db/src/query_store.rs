@@ -83,11 +83,16 @@ impl<S: SecretStore> SavedQueries<S> {
         } else {
             stored
         };
-        Ok(parsed
+        parsed
             .get("entries")
             .and_then(Value::as_array)
             .cloned()
-            .unwrap_or_default())
+            .ok_or_else(|| {
+                format!(
+                    "The saved queries file has an invalid shape and was left untouched: {}.",
+                    self.file.display()
+                )
+            })
     }
     fn persist(&self, entries: &[Value]) -> Result<(), String> {
         let plain = json!({"entries":entries}).to_string();

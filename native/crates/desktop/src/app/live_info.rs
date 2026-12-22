@@ -1,0 +1,126 @@
+//! Reading the status line's files off the window's thread, and giving a pane its footer's room.
+
+use super::panes::resize_all;
+use super::{App, Layout, Msg};
+use crate::layout::Rect;
+use crate::live_info::{foot, Fit, Foot};
+use crate::pane::Pane;
+use dawsha_core::ids::SessionId;
+use dawsha_status::{CachedStatus, StatusInfo};
+use iced::Task;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
+
+const READ_EVERY: Duration = Duration::from_secs(2);
+
+/// One read of the status folder.
+#[derive(Debug, Clone)]
+pub struct StatusRead {
+    infos: Vec<StatusInfo>,
+    cache: HashMap<PathBuf, CachedStatus>,
+}
+
+/// The footer of one pane, from what the window holds now.
+pub fn pane_foot(app: &App, pane: &Pane) -> Option<Foot> {
+    let status = pane
+        .agent_session
+        .as_ref()
+        .and_then(|session| app.live.statuses.get(session));
+    let git = pane.launch.as_ref().and_then(|launch| {
+        app.pane_git_roots
+            .get(&launch.cwd)
+            .and_then(|root| app.pane_git_status.get(root))
+            .or_else(|| app.pane_git_status.get(&launch.cwd))
+    });
+    let plan = app
+        .todo_feed
+        .get(&pane.snapshot.session)
+        .map(|progress| (progress.done, progress.total));
+    let now = u64::try_from(crate::services::now_millis()).unwrap_or(0);
+    foot(pane, status, git, plan, now)
+}
+
+/// The parts that fit a pane `width` wide. A maximized pane's header already names the branch.
+pub fn fit(app: &App, width: f32) -> Fit {
+    let mut fit = Fit::of(width);
+    if app.layout == Layout::Focus && width >= 640.0 {
+        fit.branch = false;
+    }
+    fit
+}
+
+/// Which of the panes now on screen have a footer; a hidden pane keeps what it had.
+pub(super) fn footers(app: &App, visible: &[(usize, Rect)]) -> HashSet<SessionId> {
+    let mut footers = app.live.footers.clone();
+    for (index, rect) in visible {
+        let Some(pane) = app.panes.get(*index) else {
+            continue;
+        };
+        let session = pane.snapshot.session;
+        if pane_foot(app, pane).is_some_and(|foot| foot.shows(fit(app, rect.w))) {
+            footers.insert(session);
+        } else {
+            footers.remove(&session);
+        }
+    }
+    footers
+}
+
+/// Reads the status folder when it is due, and resizes the terminals when a footer comes or goes.
+pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    if app
+        .live
+        .read_at
+        .is_some_and(|at| now.duration_since(at) < READ_EVERY)
+    {
+        return Task::none();
+    }
+    app.live.read_at = Some(now);
+    sync_footers(app);
+    let claude = app
+        .panes
+        .iter()
+        .any(|pane| pane.kind == crate::pane::Kind::Claude);
+    let Some(dir) = app.agent_settings.user_data.as_ref() else {
+        return Task::none();
+    };
+    if !claude || app.live.reading {
+        return Task::none();
+    }
+    let dir = dir.join("status");
+    let mut cache = app.live.cache.clone();
+    app.live.reading = true;
+    Task::perform(
+        async move {
+            let infos = dawsha_status::read_status_dir(&dir, &mut cache, SystemTime::now());
+            StatusRead { infos, cache }
+        },
+        Msg::LiveStatusRead,
+    )
+}
+
+/// Keeps the newest reading of each session.
+pub(super) fn read(app: &mut App, read: StatusRead) {
+    app.live.reading = false;
+    app.live.cache = read.cache;
+    let mut statuses: HashMap<String, StatusInfo> = HashMap::new();
+    for info in read.infos {
+        let newer = statuses
+            .get(&info.session_id)
+            .is_none_or(|held| held.received_at <= info.received_at);
+        if newer {
+            statuses.insert(info.session_id.clone(), info);
+        }
+    }
+    app.live.statuses = statuses;
+    sync_footers(app);
+}
+
+/// Records which panes show a footer; their terminals get the rows that are left.
+pub(super) fn sync_footers(app: &mut App) {
+    let footers = footers(app, &app.visible());
+    if footers != app.live.footers {
+        resize_all(app);
+    }
+}

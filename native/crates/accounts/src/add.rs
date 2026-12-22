@@ -28,7 +28,13 @@ impl<C: Cipher, H: HttpSend> AccountsService<C, H> {
         }
         let live = self.read_live();
         let mut previous_id = None;
-        if live.credentials.is_some() && identity_of(live.oauth.as_ref()).is_some() {
+        if live.credentials.is_some() {
+            if identity_of(live.oauth.as_ref()).is_none() {
+                return Err(
+                    "Claude's current login identity could not be read, so it was left unchanged."
+                        .to_string(),
+                );
+            }
             previous_id = Some(self.capture(&live)?.id);
         }
         let started_at = self.now();
@@ -46,7 +52,7 @@ impl<C: Cipher, H: HttpSend> AccountsService<C, H> {
             let restored = self.restore(&live);
             self.deps.vault.set_pending_add(None)?;
             let mut message =
-                "Claude’s login could not be moved aside, so nothing was changed.".to_string();
+                "Claude's login could not be moved aside, so nothing was changed.".to_string();
             if restored.is_err() {
                 message.push_str(" The previous login could not be put back.");
             }

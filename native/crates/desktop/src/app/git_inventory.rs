@@ -1,6 +1,7 @@
 //! Finds uncommitted files written during commands in the focused session.
 
 use dawsha_agents::inventory::{CommandWindow, GeneratedFile, SessionCommit};
+use dawsha_core::local_path::is_local;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -83,13 +84,17 @@ fn repository_roots(candidates: &[String]) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for candidate in candidates.iter().filter(|value| !value.is_empty()) {
         let candidate = Path::new(candidate);
-        let local = dawsha_core::local_path::is_local(&candidate);
+        let local = is_local(candidate);
         if !local || !candidate.is_absolute() {
             continue;
         }
         let Ok(mut path) = candidate.canonicalize() else {
             continue;
         };
+        // A mapped drive or a link can still lead to another computer.
+        if !is_local(&path) {
+            continue;
+        }
         if path.is_file() {
             let Some(parent) = path.parent() else {
                 continue;
@@ -98,7 +103,7 @@ fn repository_roots(candidates: &[String]) -> Vec<PathBuf> {
         }
         for _ in 0..40 {
             if path.join(".git").exists() {
-                if !roots.contains(&path) {
+                if !roots.contains(&path) && stays_local(&path) {
                     roots.push(path);
                 }
                 break;
@@ -113,6 +118,26 @@ fn repository_roots(candidates: &[String]) -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+/// Whether Git would stay on this PC in `root`: a worktree's `.git` file, and the shared folder it names, can point at a
+/// network share, and only opening it would send the user's login there.
+fn stays_local(root: &Path) -> bool {
+    let link = root.join(".git");
+    if link.is_dir() {
+        return link.canonicalize().is_ok_and(|real| is_local(&real));
+    }
+    let Some(folder) = std::fs::read_to_string(&link)
+        .ok()
+        .and_then(|text| dawsha_git::parse_gitdir_file(&text, root))
+        .filter(|folder| is_local(folder))
+    else {
+        return false;
+    };
+    match std::fs::read_to_string(folder.join("commondir")) {
+        Ok(common) => is_local(Path::new(common.trim())),
+        Err(_) => true,
+    }
 }
 
 fn windows_for_root(windows: &[CommandWindow], root: &Path, folder: &str) -> Vec<CommandWindow> {
@@ -133,7 +158,7 @@ fn commits_for_root(commits: &[SessionCommit], root: &Path, folder: &str) -> Vec
 
 fn path_matches_root(path: &str, fallback: &str, root: &Path) -> bool {
     let candidate = if path.is_empty() { fallback } else { path };
-    if !dawsha_core::local_path::is_local(Path::new(candidate)) {
+    if !is_local(Path::new(candidate)) {
         return false;
     }
     Path::new(candidate)

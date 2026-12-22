@@ -1,9 +1,9 @@
 //! The panes: their sizes in the window, closing them, and removing them from the list.
 
 use super::{position, App, Layout};
-use crate::layout::grid_fit;
+use crate::layout::{grid_fit, Rect};
 use crate::pane::name_panes;
-use crate::theme::GAP;
+use crate::theme::{GAP, PANE_FOOT};
 use dawsha_core::message::Message;
 
 pub(super) fn next_size(app: &App) -> (u16, u16) {
@@ -21,6 +21,7 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
 }
 
 pub(super) fn resize_all(app: &mut App) {
+    app.live.footers = super::live_info::footers(app, &app.visible());
     // Hidden panes (focus layout) keep their size until they are shown again.
     let changes: Vec<Message> = app
         .visible()
@@ -28,7 +29,14 @@ pub(super) fn resize_all(app: &mut App) {
         .filter_map(|(i, rect)| app.panes.get(i).map(|pane| (pane, rect)))
         .filter(|(pane, _)| !pane.ended())
         .filter_map(|(pane, rect)| {
-            let (cols, rows) = app.cells_for(rect);
+            let (cols, rows) = if app.live.footers.contains(&pane.snapshot.session) {
+                app.cells_for(Rect {
+                    h: (rect.h - PANE_FOOT).max(1.0),
+                    ..rect
+                })
+            } else {
+                app.cells_for(rect)
+            };
             let changed = (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows);
             changed.then_some(Message::Resize {
                 session: pane.snapshot.session,

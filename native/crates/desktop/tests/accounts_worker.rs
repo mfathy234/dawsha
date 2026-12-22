@@ -84,6 +84,8 @@ fn locations_at(base: &Path) -> AccountsLocations {
         },
         user_data: base.join("data"),
         api_base: Some("https://usage.test".to_string()),
+        codex_auth: None,
+        agy_accounts: None,
     }
 }
 
@@ -126,7 +128,7 @@ fn harness(name: &str) -> Harness {
     let clock_now = Arc::clone(&now);
     let clock: Clock = Arc::new(move || clock_now.load(Ordering::SeqCst));
     let worker_http = http.clone();
-    let worker = AccountsWorker::spawn(Arc::clone(&clock), move |loc, clock| {
+    let worker = AccountsWorker::spawn(Arc::clone(&clock), Some(loc.clone()), move |loc, clock| {
         open(loc, clock, worker_http.clone())
     });
     Harness {
@@ -141,7 +143,7 @@ fn wait_for(worker: &mut AccountsWorker, count: usize) -> Vec<Reply> {
     let deadline = Instant::now() + WAIT;
     let mut replies = Vec::new();
     while replies.len() < count && Instant::now() < deadline {
-        replies.extend(worker.poll());
+        replies.extend(worker.poll().into_iter().map(|(_, reply)| reply));
         std::thread::sleep(Duration::from_millis(2));
     }
     assert_eq!(
@@ -323,6 +325,85 @@ fn busy_is_true_until_the_answer_is_polled() {
     let replies = wait_for(&mut h.worker, 1);
     assert_eq!(replies.len(), 1);
     assert!(!h.worker.busy());
+}
+
+#[test]
+fn worker_finishes_an_add_while_the_accounts_panel_is_closed() {
+    let mut h = harness("poll-add-closed");
+    one_reply(
+        &mut h.worker,
+        Some(h.loc.clone()),
+        AccountsJob::Change(AccountOp::BeginAdd(None)),
+    )
+    .expect("begin add");
+    sign_in(&h.loc, "new@acme.com");
+
+    let deadline = Instant::now() + WAIT;
+    let mut finished = None;
+    while Instant::now() < deadline {
+        if let Some((_, reply)) = h.worker.poll().into_iter().next() {
+            finished = Some(reply);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+
+    let result = finished.expect("the worker polls an add without another window request");
+    assert_eq!(result.expect("poll succeeds").view.rows.len(), 2);
+    assert!(!h.worker.busy());
+}
+
+#[test]
+fn worker_guard_corrects_a_stale_oauth_account_written_after_switch() {
+    let mut h = harness("guard-worker");
+    let saved_work = one_reply(
+        &mut h.worker,
+        Some(h.loc.clone()),
+        AccountsJob::Change(AccountOp::Save),
+    )
+    .expect("save work account");
+    let work_id = saved_work
+        .view
+        .rows
+        .iter()
+        .find(|account| account.email == "work@acme.com")
+        .expect("work account")
+        .id
+        .clone();
+    sign_in(&h.loc, "personal@acme.com");
+    let _personal = one_reply(
+        &mut h.worker,
+        Some(h.loc.clone()),
+        AccountsJob::Change(AccountOp::Save),
+    )
+    .expect("save personal account");
+    let _switched = one_reply(
+        &mut h.worker,
+        Some(h.loc.clone()),
+        AccountsJob::Change(AccountOp::Switch(work_id)),
+    )
+    .expect("switch to work account");
+
+    let mut config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&h.loc.login.config_json).expect("read config"))
+            .expect("parse config");
+    config["oauthAccount"]["emailAddress"] = json!("personal@acme.com");
+    fs::write(&h.loc.login.config_json, config.to_string()).expect("write late session value");
+
+    let deadline = Instant::now() + WAIT;
+    let mut corrected = false;
+    while Instant::now() < deadline {
+        let current: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(&h.loc.login.config_json).expect("read guarded config"),
+        )
+        .expect("parse guarded config");
+        if current["oauthAccount"]["emailAddress"] == "work@acme.com" {
+            corrected = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(corrected, "the worker polls the fresh-switch guard");
 }
 
 #[test]

@@ -238,6 +238,31 @@ fn an_add_moves_the_login_aside_and_saves_the_new_one_when_it_appears() {
 }
 
 #[test]
+fn refuses_to_move_a_live_login_when_its_identity_cannot_be_captured() {
+    let h = Harness::new("add-unreadable-identity");
+    h.sign_in("work@acme.com", "w1");
+    let mut config = h.config();
+    config["oauthAccount"] = json!({"organizationName": "missing email"});
+    fs::write(&h.paths.config_json, config.to_string()).expect("malformed identity");
+    let before_credentials = h.live_credentials();
+    let before_config = fs::read_to_string(&h.paths.config_json).expect("config");
+    let mut service = h.service(true, false);
+    service.init().expect("init");
+
+    let error = service
+        .begin_add(None)
+        .expect_err("identity capture must fail");
+
+    assert!(error.contains("identity"), "{error}");
+    assert_eq!(h.live_credentials(), before_credentials);
+    assert_eq!(
+        fs::read_to_string(&h.paths.config_json).expect("config"),
+        before_config
+    );
+    assert!(service.report().expect("report").pending_add.is_none());
+}
+
+#[test]
 fn cancelling_an_add_puts_the_previous_login_back() {
     let h = Harness::new("cancel-add");
     h.sign_in("work@acme.com", "w1");
