@@ -18,6 +18,7 @@ mod bridge;
 pub mod chat;
 pub mod clips;
 mod companion;
+mod connected_accounts;
 pub(crate) mod db;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
@@ -25,6 +26,8 @@ pub use db::{
     COPY_FORMATS,
 };
 mod delivery;
+mod delivery_review;
+mod delivery_review_read;
 mod dialog_keys;
 pub mod files;
 mod folders;
@@ -44,10 +47,13 @@ mod pane_sessions;
 mod panel;
 mod panes;
 mod pointer;
+mod pr_actions;
+mod pr_tidy;
 mod pr_watch;
 mod prefs;
 mod recordings;
 mod resume;
+mod review_nav;
 pub use resume::missing_project_notice;
 mod services_pages_ui;
 mod services_ui;
@@ -64,6 +70,7 @@ mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
+mod team_board;
 mod terminal;
 pub mod todo_feed;
 pub(super) mod tools;
@@ -306,6 +313,8 @@ pub enum Layout {
     Services,
     /// The Delivery layout: the pull requests and work items of the signed-in providers, and the worktree cleanup; the terminals are not shown.
     Delivery,
+    /// The Team Board: pull requests, sprint/open work items and deployments from connected providers.
+    TeamBoard,
     /// The Files layout: the project tree, the open files and find in files; the terminals are not shown.
     Files,
     /// Local developer utilities for text, encodings, time and cryptography.
@@ -329,6 +338,7 @@ impl Layout {
             "missions" => Some(Layout::Missions),
             "services" => Some(Layout::Services),
             "delivery" => Some(Layout::Delivery),
+            "board" | "team-board" => Some(Layout::TeamBoard),
             "files" => Some(Layout::Files),
             "tools" => Some(Layout::Tools),
             "http" => Some(Layout::Http),
@@ -587,6 +597,10 @@ pub struct App {
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
     pub delivery: crate::delivery_ui::DeliveryState,
+    /// The Team Board's provider snapshot, work item detail and stale request guards.
+    pub team_board: crate::team_board_ui::TeamBoardState,
+    /// Connected DevOps accounts shown in Settings.
+    pub connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
     /// Starts external file actions; tests can replace this with a recording launcher.
@@ -741,6 +755,8 @@ pub enum SettingsSection {
     AgentStatus,
     /// Saved account switching preferences.
     Accounts,
+    /// GitHub and Azure DevOps sign-ins and the projects on the Board.
+    ConnectedAccounts,
     /// Model Context Protocol servers.
     Mcp,
     /// Project instruction file controls.
@@ -755,12 +771,13 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
         Self::AgentStatus,
         Self::Accounts,
+        Self::ConnectedAccounts,
         Self::Mcp,
         Self::ClaudeFeatures,
         Self::ProjectSetup,
@@ -856,6 +873,8 @@ pub enum Msg {
     Services(crate::services_ui::Msg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
+    /// A Team Board interaction or provider response.
+    TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
     /// Opens a verified terminal or chat file reference in the Files layout.
@@ -913,6 +932,8 @@ pub enum Msg {
     BranchPicker(crate::worktree_picker::BranchMsg),
     /// A session for a work item was started, or could not be.
     ItemStarted(self::item_start::ItemStart),
+    /// A connected DevOps account settings action or provider result.
+    ConnectedAccounts(crate::connected_accounts_ui::ConnectedAccountsMsg),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -958,6 +979,10 @@ pub enum Msg {
     ReleaseBackgroundBlur,
     /// Forget the background picture; its file is kept where it is.
     RemoveBackground,
+    /// Open Settings at the connected accounts.
+    OpenConnectedAccounts,
+    /// Change the connected DevOps refresh interval.
+    SetDevopsRefresh(u64),
     FontSize(f32),
     SetConfirmClose(bool),
     /// A change to the selected folder's multiline setup command editor.
@@ -1698,6 +1723,8 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
+            team_board: crate::team_board_ui::TeamBoardState::default(),
+            connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
             file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
             local_history: Arc::new(dawsha_files::HistoryStore::new(
@@ -1819,6 +1846,30 @@ impl App {
         }
     }
 
+    /// The pane working on pull request `number` of the project in `folder`: a session in one of its worktrees, on the
+    /// branch a session started from that pull request is given.
+    pub fn pr_session(&self, folder: &str, number: u64) -> Option<usize> {
+        let plain = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_lowercase();
+        let worktrees = format!("{}-preset-", plain(folder));
+        let branch = format!("preset/pr-{number}-");
+        self.panes.iter().position(|pane| {
+            let Some(launch) = pane.launch.as_ref() else {
+                return false;
+            };
+            // A repository's status is kept under the root git reports for the folder.
+            let status = self
+                .pane_git_roots
+                .get(&launch.cwd)
+                .and_then(|root| self.pane_git_status.get(root));
+            let on_branch = matches!(
+                status,
+                Some(PaneGitStatus::Ready(status))
+                    if status.info.branch.as_deref().is_some_and(|b| b.starts_with(&branch))
+            );
+            on_branch && plain(&launch.cwd).starts_with(&worktrees)
+        })
+    }
+
     /// The panes on screen and where each sits: all of them in a grid, or only the focused one,
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
@@ -1838,6 +1889,7 @@ impl App {
             | Layout::Missions
             | Layout::Services
             | Layout::Delivery
+            | Layout::TeamBoard
             | Layout::Files
             | Layout::Tools
             | Layout::Http
@@ -1872,6 +1924,15 @@ impl App {
     }
 
     fn send(&mut self, message: Message) {
+        // Text an agent types counts too, so a tidy-up never ends a session under a half-typed message.
+        let typed = match &message {
+            Message::Input { session, bytes } => Some((*session, bytes.as_slice())),
+            Message::PasteText { session, text } => Some((*session, text.as_bytes())),
+            _ => None,
+        };
+        if let Some((session, bytes)) = typed {
+            crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
+        }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
                 return;
@@ -2228,6 +2289,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
+            let team_board = team_board::tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
             cli_tasks.push(sidebar::tick(app, now));
@@ -2256,6 +2318,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     missions,
                     services,
                     delivery,
+                    team_board,
                     files,
                     watch,
                     alerts,
@@ -2290,12 +2353,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     resume,
                     file_links,
                     rules_startup,
+                    team_board,
                 ]);
                 return Task::batch(cli_tasks);
             }
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::TeamBoard(message) => return team_board::update(app, message),
+        Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
         Msg::Files(message) => return files_update(app, message),
         Msg::Http(message) => return http::update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
@@ -3292,6 +3358,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
                 let mcp = mcp_show(app);
+                let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
                 let skill = if app.settings_section == SettingsSection::AgentStatus {
                     skills::skills_read(app)
@@ -3315,10 +3382,24 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                         skill,
                         agents,
                         versions,
+                        connected,
                     ]);
                 }
-                return Task::batch([startup_read(), mcp, instructions, skill, agents, versions]);
+                return Task::batch([
+                    startup_read(),
+                    mcp,
+                    instructions,
+                    skill,
+                    agents,
+                    versions,
+                    connected,
+                ]);
             }
+            app.connected_accounts.request = app.connected_accounts.request.saturating_add(1);
+            app.connected_accounts.busy = false;
+            app.connected_accounts.token_account = None;
+            app.connected_accounts.token_draft.clear();
+            app.connected_accounts.remove_account = None;
             app.font_menu = None;
         }
         Msg::FontMenu(slot) => {
@@ -3398,6 +3479,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Delivery {
                 return delivery_show(app);
+            }
+            if layout == Layout::TeamBoard {
+                return team_board::open(app);
             }
             if layout == Layout::Files {
                 return files_tick(app);
@@ -3583,6 +3667,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.instructions.confirm_discard = true;
                 return Task::none();
             }
+            app.connected_accounts.request = app.connected_accounts.request.saturating_add(1);
+            app.connected_accounts.busy = false;
+            app.connected_accounts.token_account = None;
+            app.connected_accounts.token_draft.clear();
+            app.connected_accounts.remove_account = None;
             let opened = use_folder(app, &folder);
             if app.show_settings {
                 let rules = crate::instruction_files::load(app);
@@ -3603,6 +3692,17 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::PreviewBackgroundBlur(blur) => background::preview_blur(app, blur),
         Msg::ReleaseBackgroundBlur => return background::release(app),
         Msg::RemoveBackground => background::remove(app),
+        Msg::OpenConnectedAccounts => {
+            app.settings_section = SettingsSection::ConnectedAccounts;
+            if !app.show_settings {
+                return update(app, Msg::ToggleSettings);
+            }
+        }
+        Msg::SetDevopsRefresh(minutes) => {
+            if [1, 5, 10, 15].contains(&minutes) {
+                change_settings(app, |settings| settings.devops_refresh_minutes = minutes);
+            }
+        }
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));
             resize_all(app);

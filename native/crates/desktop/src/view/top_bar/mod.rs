@@ -22,12 +22,13 @@ pub fn is_sessions(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus | Layout::Chat)
 }
 
-const VIEWS: [(&str, Layout, icons::Icon); 8] = [
+const VIEWS: [(&str, Layout, icons::Icon); 9] = [
     ("Home", Layout::Home, icons::NAV_HOME),
     ("Sessions", Layout::Grid, icons::TERMINAL),
     ("Missions", Layout::Missions, icons::NAV_MISSIONS),
     ("Files", Layout::Files, icons::FOLDER),
     ("Work", Layout::Delivery, icons::NAV_WORK),
+    ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
     ("HTTP", Layout::Http, icons::NAV_HTTP),
     ("Tools", Layout::Tools, icons::NAV_TOOLS),
     ("Services", Layout::Services, icons::LAYOUT),

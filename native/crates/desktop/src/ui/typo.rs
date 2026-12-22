@@ -164,6 +164,28 @@ pub fn plain<'a>(role: Role, content: impl IntoFragment<'a>) -> Text<'a> {
         .wrapping(Wrapping::None)
 }
 
+/// One line that takes the width it is given and ends in "…" when the words are longer than that.
+pub fn fill_line<'a, M: 'a>(
+    look: &Look,
+    role: Role,
+    ink: Ink,
+    content: String,
+) -> iced::Element<'a, M> {
+    let look = *look;
+    let height = role.metrics().1;
+    iced::widget::responsive(move |size| {
+        line(
+            &look,
+            role,
+            ink,
+            fit_width(&content, size.width, role, None),
+        )
+        .into()
+    })
+    .height(iced::Length::Fixed(height))
+    .into()
+}
+
 /// Preview text at a chosen pixel size and typeface, while keeping the shared line-height rules.
 pub fn sample<'a>(
     look: &Look,

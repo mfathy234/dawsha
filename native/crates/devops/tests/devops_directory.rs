@@ -7,7 +7,7 @@ use dawsha_devops::directory::{DevopsDirectory, ProjectEntry};
 use dawsha_devops::model::{AccountState, ProviderKind};
 use dawsha_devops::remote::DevopsRemote;
 use dawsha_devops::tokens::DevopsTokens;
-use dawsha_devops::transport::{CliCall, CliReply, HttpReply, HttpRequest};
+use dawsha_devops::transport::{CliCall, CliReply, CliRunner, HttpReply, HttpRequest};
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
@@ -44,6 +44,58 @@ fn project(id: &str) -> ProjectEntry {
 
 fn git_reply(stdout: &str) -> CliReply {
     ok(stdout)
+}
+
+fn real_git(folder: &std::path::Path, args: &[&str]) -> CliReply {
+    let args: Vec<String> = args.iter().map(|part| (*part).to_string()).collect();
+    dawsha_devops::real::RealCli.run(&CliCall {
+        cwd: &folder.to_string_lossy(),
+        program: "git",
+        args: &args,
+        env: &[],
+        stdin: None,
+        timeout_ms: 10_000,
+    })
+}
+
+#[test]
+fn detects_a_real_remote_from_an_isolated_temporary_git_repository() {
+    let folder = store_folder("real-git");
+    if folder.exists() {
+        fs::remove_dir_all(&folder).expect("remove prior temporary repository");
+    }
+    fs::create_dir_all(&folder).expect("create temporary repository");
+    let init = real_git(&folder, &["init", "--quiet"]);
+    assert!(init.ok, "git init failed in the temporary repository");
+    let remote = real_git(
+        &folder,
+        &["remote", "add", "origin", "https://github.com/team/app.git"],
+    );
+    assert!(
+        remote.ok,
+        "git remote add failed in the temporary repository"
+    );
+
+    let http = FakeHttp::new(|_: &HttpRequest| json_reply(200, json!({})));
+    let tokens = DevopsTokens::new(folder.join("test-data"), &Reverse);
+    let directory = DevopsDirectory::new(
+        &dawsha_devops::real::RealCli,
+        &http,
+        &tokens,
+        vec![ProjectEntry {
+            id: "repo".into(),
+            name: "repo".into(),
+            folder: folder.to_string_lossy().into_owned(),
+        }],
+        &folder.to_string_lossy(),
+    );
+    let detected = directory.detect_folder(&folder.to_string_lossy());
+    assert!(
+        detected.is_some(),
+        "the real temporary git remote was not detected"
+    );
+    assert_eq!(detected.map(|item| item.remote_name), Some("origin".into()));
+    fs::remove_dir_all(folder).expect("remove temporary repository");
 }
 
 #[test]
