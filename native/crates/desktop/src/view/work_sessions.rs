@@ -173,7 +173,7 @@ fn day_label(key: &str, index: usize, count: usize) -> String {
     };
     if count <= 7 {
         date.format("%a").to_string()
-    } else if index % 5 == 0 || index + 1 == count {
+    } else if index.is_multiple_of(5) || index + 1 == count {
         date.day().to_string()
     } else {
         String::new()
