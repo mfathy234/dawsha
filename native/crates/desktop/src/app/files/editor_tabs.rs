@@ -123,14 +123,25 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::SaveActive => return Some(editor_ops::save_active(app)),
         FilesMsg::EditorPaste(text) => {
             if let Some(document) = editor::active_document_for_editing(&mut app.files) {
-                let _ = document.editor.insert_text(&text);
+                match document.editor.insert_text(&text) {
+                    Ok(()) => app.files.last_editor_input = Some(std::time::Instant::now()),
+                    Err(error) => {
+                        app.files.notice = Some(format!("Text could not be inserted: {error}"))
+                    }
+                }
             }
         }
         FilesMsg::FindQuery(text) => app.files.find_query = text,
         FilesMsg::FindReplacement(text) => app.files.find_replacement = text,
         FilesMsg::FindNext => editor_ops::find_next(&mut app.files),
-        FilesMsg::FindReplace => editor_ops::replace_current(&mut app.files),
-        FilesMsg::FindReplaceAll => editor_ops::replace_all(&mut app.files),
+        FilesMsg::FindReplace => {
+            editor_ops::replace_current(&mut app.files);
+            app.files.last_editor_input = Some(std::time::Instant::now());
+        }
+        FilesMsg::FindReplaceAll => {
+            editor_ops::replace_all(&mut app.files);
+            app.files.last_editor_input = Some(std::time::Instant::now());
+        }
         FilesMsg::FindClose => app.files.find_open = false,
         FilesMsg::EditorPointerMoved(point) => {
             editor_ops::pointer_moved(app, point);

@@ -24,17 +24,17 @@ pub fn splitter<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let strip: Element<'a, M> = match axis {
         SplitAxis::Vertical => row![
-            Space::new().width(Length::Fixed(SP2)),
+            Space::new().width(Length::Fixed(SP1)),
             super::card::seam_v(look),
-            Space::new().width(Length::Fixed(SP2)),
+            Space::new().width(Length::Fixed(SP1)),
         ]
         .width(Length::Fixed(5.0))
         .height(Length::Fill)
         .into(),
         SplitAxis::Horizontal => column![
-            Space::new().height(Length::Fixed(SP2)),
+            Space::new().height(Length::Fixed(SP_H)),
             super::card::seam(look),
-            Space::new().height(Length::Fixed(SP2)),
+            Space::new().height(Length::Fixed(SP_H)),
         ]
         .width(Length::Fill)
         .height(Length::Fixed(5.0))

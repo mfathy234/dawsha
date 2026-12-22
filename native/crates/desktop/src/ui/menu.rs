@@ -230,7 +230,12 @@ pub fn toast<'a, M: Clone + 'a>(
             style
         });
     container(super::enter::enter(card, 8.0, super::motion::ARRIVE))
-        .padding(SP4)
+        .padding(Padding {
+            top: SP4,
+            right: SP4,
+            bottom: SP4,
+            left: SP4,
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(Horizontal::Right)

@@ -3,32 +3,28 @@
 use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
 use crate::theme::Palette;
-use crate::ui::{self, Kind, Look, Role, Size, Tone};
+use crate::ui::{self, Kind, Lead, Look, Size};
 use iced::widget::row;
 use iced::Element;
 
 /// Draws the selected run configuration and the controls backed by the debug runtime.
 pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut controls = row![].spacing(ui::tokens::SP2);
-    if app.files.debug.configs.is_empty() {
-        controls = controls.push(ui::t(&look, Role::Secondary, "No run configuration"));
-    } else {
-        for config in &app.files.debug.configs {
-            controls = controls.push(
-                ui::chip(
-                    &look,
-                    if app.files.debug.selected.as_deref() == Some(config.id.as_str()) {
-                        Tone::Accent
-                    } else {
-                        Tone::Muted
-                    },
-                    config.name.clone(),
-                )
-                .on_press(Msg::Files(FilesMsg::DebugSelect(config.id.clone()))),
-            );
-        }
-    }
+    let selected = app.files.debug.selected.as_deref();
+    let picker_label = app
+        .files
+        .debug
+        .configs
+        .iter()
+        .find(|config| Some(config.id.as_str()) == selected)
+        .map_or("No run configuration", |config| config.name.as_str());
+    let picker = ui::run_config_picker(
+        &look,
+        picker_label,
+        app.files.debug.picker_open,
+        Msg::Files(FilesMsg::DebugPickerToggle),
+    );
+    let mut controls = row![picker].spacing(ui::tokens::SP2);
     let ready = app.files.debug.selected.is_some() && !app.files.debug.starting;
     let hot_ready = app
         .files
@@ -41,21 +37,57 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     controls = controls
         .push(
             ui::btn(&look, Kind::Primary, "Run")
-                .size(Size::Sm)
+                .size(Size::Md)
+                .icon(ui::icons::PLAY)
                 .on_press_maybe(ready.then_some(Msg::Files(FilesMsg::DebugRun))),
         )
         .push(
             ui::btn(&look, Kind::Default, "Debug")
-                .size(Size::Sm)
+                .size(Size::Md)
+                .icon(ui::icons::CODE)
                 .on_press_maybe(ready.then_some(Msg::Files(FilesMsg::DebugStart))),
         )
         .push(
             ui::btn(&look, Kind::Default, "Hot Reload")
-                .size(Size::Sm)
+                .size(Size::Md)
+                .icon(ui::icons::REFRESH)
                 .on_press_maybe(hot_ready.then_some(Msg::Files(FilesMsg::DebugHot))),
         );
-    ui::region(p.chrome, controls.wrap())
+    let controls: Element<'static, Msg> = controls
+        .height(iced::Length::Fill)
+        .align_y(iced::alignment::Vertical::Center)
+        .into();
+    ui::region(p.chrome, controls)
+        .padding([ui::tokens::SP1, ui::tokens::SP5])
         .width(iced::Length::Fill)
         .height(iced::Length::Fixed(42.0))
         .into()
+}
+
+/// Draws the configuration menu over the Files screen.
+pub(super) fn picker(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let selected = app.files.debug.selected.as_deref();
+    let mut items = Vec::new();
+    for config in &app.files.debug.configs {
+        items.push(ui::menu_item(
+            &look,
+            Lead::Icon(ui::icons::PLAY),
+            config.name.clone(),
+            None,
+            selected == Some(config.id.as_str()),
+            Some(Msg::Files(FilesMsg::DebugSelect(config.id.clone()))),
+        ));
+    }
+    if items.is_empty() {
+        items.push(ui::menu_item(
+            &look,
+            Lead::Icon(ui::icons::SETTINGS),
+            "No run configuration",
+            None,
+            false,
+            None,
+        ));
+    }
+    ui::menu(&look, 260.0, items)
 }

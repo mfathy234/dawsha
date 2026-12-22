@@ -348,8 +348,6 @@ pub struct App {
     pub link: Option<Link>,
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
-    /// Whether the selected project is a plain folder, checked off the window thread.
-    pub plain_folder_notice: Option<String>,
     pub panes: Vec<Pane>,
     pub focused: usize,
     pub window: Size,
@@ -766,13 +764,6 @@ pub enum Msg {
     Picked(Option<String>),
     /// New sessions start in this folder from now on.
     UseFolder(String),
-    /// Check whether the selected folder is a Git project on a worker.
-    CheckFolderRepository,
-    /// The repository check answer, ignored after the selected folder changes.
-    FolderRepositoryChecked {
-        folder: String,
-        is_repository: bool,
-    },
     /// Show or hide the right side panel.
     TogglePanel,
     /// Show this tab of the side panel.
@@ -1046,7 +1037,6 @@ impl App {
             cli_receiver: None,
             link,
             status,
-            plain_folder_notice: None,
             panes: Vec::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
@@ -2019,6 +2009,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SetLayout(layout) => {
             if app.layout == Layout::Files && layout != Layout::Files {
+                app.files.bottom_panel_drag_start = None;
+                app.files.column_drag_start = None;
                 app.files.watch = None;
                 if let Some(cancel) = app.files.timeline.search_cancel.take() {
                     cancel.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -2094,16 +2086,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             return pick_folder(app.settings.folder.clone());
         }
         Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => return use_folder(app, &folder),
-        Msg::CheckFolderRepository => return folders::check_repository(app),
-        Msg::FolderRepositoryChecked {
-            folder,
-            is_repository,
-        } => {
-            if app.settings.folder.as_deref() == Some(folder.as_str()) {
-                app.plain_folder_notice =
-                    (!is_repository).then(|| "This project is not a git repository.".to_string());
-            }
-        }
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),

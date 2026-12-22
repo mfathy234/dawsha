@@ -161,6 +161,8 @@ fn current_folder(app: &App) -> Option<String> {
 /// has not been listed, and reads it again when the watcher saw a change.
 pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     if app.layout != Layout::Files {
+        app.files.bottom_panel_drag_start = None;
+        app.files.column_drag_start = None;
         if app.files.profiler.counters_running {
             app.files.profiler.counters_running = false;
             app.files.profiler.counter_due = None;
@@ -170,11 +172,11 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         }
         return Task::none();
     }
-    if app
+    let refresh_outline = app
         .files
         .last_editor_input
-        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(500))
-    {
+        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(400));
+    if refresh_outline {
         if let Some(document) = editor::active_document_for_editing(&mut app.files) {
             document.editor.break_undo_group();
         }
@@ -189,7 +191,7 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         }
     }
     let folder = current_folder(app);
-    if app.files.folder != folder {
+    if !app.files.shows_folder(folder.as_deref()) {
         if let Some(previous) = app.files.folder.clone() {
             for path in app.files.navigation_text.keys() {
                 nav::close(&previous, path);
@@ -201,6 +203,9 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     }
     app.files.set_folder(folder.clone());
     sync_navigation(&mut app.files);
+    if refresh_outline {
+        return navigation::outline_refresh(app);
+    }
     for event in nav::take_events() {
         match event {
             nav::Event::Diagnostics(event)
@@ -492,6 +497,13 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 save_panel_settings(app);
             }
         }
+        FilesMsg::DragEnd => {
+            let panel_dragged = app.files.bottom_panel_drag_start.take().is_some();
+            let column_dragged = app.files.column_drag_start.take().is_some();
+            if panel_dragged || column_dragged {
+                save_panel_settings(app);
+            }
+        }
         FilesMsg::ColumnResizeStart(splitter) => {
             app.files.column_drag_start = Some((
                 splitter,
@@ -515,7 +527,9 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::EncodingMenuToggle => {
             app.files.encoding_menu_open = !app.files.encoding_menu_open;
         }
+        FilesMsg::PathMenuToggle => app.files.path_menu_open = !app.files.path_menu_open,
         FilesMsg::SetMode(mode) => {
+            app.files.path_menu_open = false;
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
             if app.files.mode == crate::files_ui::FilesMode::Timelines
                 && mode != crate::files_ui::FilesMode::Timelines

@@ -196,6 +196,8 @@ pub struct FilesState {
     pub show_ignored: bool,
     /// Whether the Changes section is expanded.
     pub changes_section_open: bool,
+    /// Whether the project tree is expanded; None uses the expanded default.
+    pub project_section_open: Option<bool>,
     /// Whether the Open in sessions section is expanded.
     pub open_sessions_section_open: bool,
     /// Files written by the project's open agent sessions.
@@ -236,6 +238,8 @@ pub struct FilesState {
     pub inspector_hidden: bool,
     /// Whether the status bar's encoding chooser is open.
     pub encoding_menu_open: bool,
+    /// Whether the path bar's more menu is open.
+    pub path_menu_open: bool,
     pub tabs: Vec<OpenTab>,
     /// A file open requested before the project's folder listing arrived.
     pub pending_open: Option<(String, Option<usize>, Option<usize>)>,
@@ -530,6 +534,8 @@ pub fn diagnostics_counts(diagnostics: &[Diagnostic]) -> (usize, usize) {
 /// State shown by the Files screen's Run and Debug panel.
 #[derive(Default)]
 pub struct FilesDebugState {
+    /// Whether the run bar's configuration picker is open.
+    pub picker_open: bool,
     /// Detected and saved configurations for the current folder.
     pub configs: Vec<dawsha_debug::model::RunConfig>,
     /// The chosen configuration id.
@@ -725,9 +731,14 @@ pub struct ScmState {
 }
 
 impl FilesState {
+    /// Whether `folder` names the same folder this state currently shows.
+    pub fn shows_folder(&self, folder: Option<&str>) -> bool {
+        same_folder(self.folder.as_deref(), folder)
+    }
+
     /// Shows another project folder. Returns false, changing nothing, when it is the one already shown.
     pub fn set_folder(&mut self, folder: Option<String>) -> bool {
-        if self.folder == folder {
+        if same_folder(self.folder.as_deref(), folder.as_deref()) {
             return false;
         }
         let show_ignored = self.show_ignored;
@@ -873,6 +884,35 @@ impl FilesState {
             .and_then(|index| self.tabs.get(index))
             .map(|tab| tab.path.as_str())
     }
+}
+
+fn same_folder(left: Option<&str>, right: Option<&str>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(left), Some(right)) => {
+            let left = folder_key(left);
+            let right = folder_key(right);
+            if cfg!(windows) {
+                left.eq_ignore_ascii_case(&right)
+            } else {
+                left == right
+            }
+        }
+        _ => false,
+    }
+}
+
+fn folder_key(folder: &str) -> String {
+    let mut normalized = folder.replace('/', "\\");
+    let is_drive_root = normalized.chars().count() == 3
+        && normalized.chars().nth(1) == Some(':')
+        && normalized.ends_with('\\');
+    if !is_drive_root {
+        while normalized.ends_with('\\') {
+            normalized.pop();
+        }
+    }
+    normalized
 }
 
 /// The line above the search results: how many results there are, in how many files, and whether they were cut.
@@ -1115,6 +1155,8 @@ pub enum FilesMsg {
     /// Opens a verified file link in a tab at its line and column.
     OpenAt(String, Option<usize>, Option<usize>),
     ToggleIgnored,
+    /// Expands or collapses the project tree section.
+    ToggleProjectSection,
     SetMode(FilesMode),
     /// Selects and opens a bottom panel tab.
     BottomPanelSelect(FilesBottomPanel),
@@ -1124,6 +1166,8 @@ pub enum FilesMsg {
     BottomPanelResizeStart,
     /// Ends dragging the bottom panel separator and saves its height.
     BottomPanelResizeEnd,
+    /// Ends any Files resize when the left mouse button is released in the window.
+    DragEnd,
     /// Starts dragging a column separator.
     ColumnResizeStart(FilesSplitter),
     /// Ends dragging a column separator and saves its widths.
@@ -1201,6 +1245,8 @@ pub enum FilesMsg {
     DebugLoaded(String, DebugLoad),
     /// The selected run configuration changed.
     DebugSelect(String),
+    /// Opens or closes the run configuration picker.
+    DebugPickerToggle,
     /// Open a blank custom configuration form.
     DebugAdd,
     /// Open the selected configuration for editing.
@@ -1314,6 +1360,8 @@ pub enum FilesMsg {
     NavigationBack,
     /// Moves to the next code navigation location.
     NavigationForward,
+    /// Opens or closes the path bar's more menu.
+    PathMenuToggle,
     /// Close the current navigation panel or hover card.
     NavigationDismiss,
     /// Start renaming the symbol under the caret.

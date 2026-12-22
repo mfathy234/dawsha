@@ -33,10 +33,16 @@ fn descendants(node: &Node, found: &mut Vec<(f32, f32)>) {
     }
 }
 
-fn bounds(node: &Node, found: &mut Vec<iced::Rectangle>) {
-    found.push(node.bounds());
+fn absolute_bounds(node: &Node, parent_x: f32, parent_y: f32, found: &mut Vec<iced::Rectangle>) {
+    let local = node.bounds();
+    let absolute = iced::Rectangle {
+        x: parent_x + local.x,
+        y: parent_y + local.y,
+        ..local
+    };
+    found.push(absolute);
     for child in node.children() {
-        bounds(child, found);
+        absolute_bounds(child, absolute.x, absolute.y, found);
     }
 }
 
@@ -125,7 +131,7 @@ fn files_regions_fit_at_target_widths_in_both_themes_and_open_states() {
                     );
                 }
                 let mut geometry = Vec::new();
-                bounds(&node, &mut geometry);
+                absolute_bounds(&node, 0.0, 0.0, &mut geometry);
                 let rail = geometry
                     .iter()
                     .find(|area| (area.width - 46.0).abs() < 0.5 && area.height >= 709.0)
@@ -142,6 +148,27 @@ fn files_regions_fit_at_target_widths_in_both_themes_and_open_states() {
                     })
                     .expect("the explorer is beside the full-height activity rail");
                 assert!(explorer.x >= rail.x + rail.width - 0.5);
+                let first_rail_button = geometry
+                    .iter()
+                    .filter(|area| {
+                        (area.width - 36.0).abs() < 0.5
+                            && (area.height - 36.0).abs() < 0.5
+                            && area.x >= rail.x
+                            && area.x + area.width <= rail.x + rail.width
+                    })
+                    .min_by(|left, right| left.y.total_cmp(&right.y))
+                    .expect("the rail has a 36px first icon button");
+                assert!(
+                    (first_rail_button.y - rail.y - dawsha_desktop::ui::tokens::SP2).abs() < 0.5,
+                    "The first rail icon has Electron's top padding at {width}px"
+                );
+                assert!(
+                    (first_rail_button.x + first_rail_button.width / 2.0
+                        - (rail.x + rail.width / 2.0))
+                        .abs()
+                        < 0.5,
+                    "The first rail icon is centred at {width}px: rail={rail:?}, icon={first_rail_button:?}"
+                );
                 let mut sizes = Vec::new();
                 descendants(&node, &mut sizes);
                 assert!(

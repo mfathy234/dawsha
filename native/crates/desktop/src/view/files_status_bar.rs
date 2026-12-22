@@ -3,7 +3,7 @@
 use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
 use crate::theme::Palette;
-use crate::ui::{self, Kind, Look, Role};
+use crate::ui::{self, Kind, Look, Role, Size};
 use iced::widget::{row, Space};
 use iced::{Element, Length};
 
@@ -55,9 +55,9 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             .status
             .as_ref()
             .and_then(|status| status.info.branch.as_deref())
-            .unwrap_or("Git checkout")
+            .unwrap_or("No Git branch")
     } else {
-        "No Git branch"
+        ""
     };
     let project = app
         .files
@@ -66,21 +66,30 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         .and_then(|folder| std::path::Path::new(folder).file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    row![
+    let project_status = match (branch.is_empty(), project.is_empty()) {
+        (false, false) => format!("{branch} · {project}"),
+        (false, true) => branch.to_string(),
+        (true, false) => project,
+        (true, true) => String::new(),
+    };
+    let status = row![
         left,
         Space::new().width(Length::Fill),
-        ui::btn(&look, Kind::Ghost, encoding).on_press_maybe(
-            app.files
-                .active_path()
-                .map(|_| Msg::Files(FilesMsg::EncodingMenuToggle))
-        ),
-        ui::t(&look, Role::Secondary, branch),
-        ui::t(&look, Role::Secondary, project),
+        ui::btn(&look, Kind::Ghost, encoding)
+            .size(Size::Xs)
+            .on_press_maybe(
+                app.files
+                    .active_path()
+                    .map(|_| Msg::Files(FilesMsg::EncodingMenuToggle))
+            ),
+        ui::t(&look, Role::Secondary, project_status),
     ]
     .spacing(ui::tokens::SP2)
     .padding(iced::Padding::from([0.0, ui::tokens::SP2]))
+    .align_y(iced::Alignment::Center)
     .height(Length::Fixed(27.0))
-    .into()
+    .width(Length::Fill);
+    status.into()
 }
 
 fn language_name(language: dawsha_editor::Language) -> &'static str {

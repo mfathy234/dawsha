@@ -68,7 +68,6 @@ pub fn project_relative(folder: &str, file: &str) -> Option<String> {
 pub fn outline_symbols(
     folder: &str,
     path: &str,
-    text: &str,
 ) -> Result<Vec<crate::files_ui::OutlineSymbol>, String> {
     if dawsha_lsp::types::Language::for_path(path).is_none() {
         return Err("This file type has no language service for an outline.".to_string());
@@ -78,7 +77,7 @@ pub fn outline_symbols(
         path,
         "textDocument/documentSymbol",
         json!({}),
-        Some(text.to_string()),
+        None,
         None,
     );
     match answer {

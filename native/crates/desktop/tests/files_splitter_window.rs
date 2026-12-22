@@ -28,6 +28,19 @@ fn has_width(node: &Node, width: f32) -> bool {
         || node.children().iter().any(|child| has_width(child, width))
 }
 
+fn five_pixel_strips_fit(node: &Node) -> bool {
+    if (node.size().height - 5.0).abs() < 0.5
+        && node.size().width > 500.0
+        && node.children().iter().any(|child| {
+            let bounds = child.bounds();
+            bounds.y < -0.5 || bounds.y + bounds.height > 5.5
+        })
+    {
+        return false;
+    }
+    node.children().iter().all(five_pixel_strips_fit)
+}
+
 fn send(app: &mut App, message: Msg) {
     drop(app::update(app, message));
 }
@@ -92,4 +105,41 @@ fn column_splitters_clamp_to_minimum_and_maximum_widths() {
     assert!(app.files.explorer_width <= 560.0);
     send(&mut app, Msg::CursorMoved(Point::new(-500.0, 200.0)));
     assert_eq!(app.files.explorer_width, 200.0);
+}
+
+#[test]
+fn resize_stops_on_window_release_and_when_focus_or_layout_changes() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = Layout::Files;
+    send(
+        &mut app,
+        Msg::Files(FilesMsg::ColumnResizeStart(FilesSplitter::Explorer)),
+    );
+    send(&mut app, Msg::Files(FilesMsg::BottomPanelResizeStart));
+    send(&mut app, Msg::Files(FilesMsg::DragEnd));
+    assert!(app.files.column_drag_start.is_none());
+    assert!(app.files.bottom_panel_drag_start.is_none());
+
+    send(
+        &mut app,
+        Msg::Files(FilesMsg::ColumnResizeStart(FilesSplitter::Explorer)),
+    );
+    send(&mut app, Msg::WindowFocus(false));
+    assert!(app.files.column_drag_start.is_none());
+
+    send(
+        &mut app,
+        Msg::Files(FilesMsg::ColumnResizeStart(FilesSplitter::Explorer)),
+    );
+    send(&mut app, Msg::SetLayout(Layout::Grid));
+    assert!(app.files.column_drag_start.is_none());
+}
+
+#[test]
+fn horizontal_splitter_content_stays_inside_its_five_pixel_hit_strip() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = Layout::Files;
+    app.files.bottom_panel_open = true;
+    let node = layout(&app);
+    assert!(five_pixel_strips_fit(&node));
 }

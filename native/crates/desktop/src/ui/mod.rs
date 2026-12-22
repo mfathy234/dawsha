@@ -38,7 +38,10 @@ pub mod typo;
 
 pub use bar::{bar, BarSize, Level};
 pub use blocks::{span, swatch};
-pub use button::{btn, icon_btn, icon_btn_badged, split, tip_on, IconSize, Kind, Size};
+pub use button::{
+    btn, icon_btn, icon_btn_badged, run_config_picker, split, split_with_icon, tip_on, IconSize,
+    Kind, Size,
+};
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
@@ -61,7 +64,7 @@ pub use splitter::{splitter, SplitAxis};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
 };
-pub use tabs::{tab, tabs};
+pub use tabs::{tab, tabs, tabs_fill};
 pub use typo::{fit_text, fit_width, line, sample, t, tc, text_width, Role};
 
 use iced::widget::svg;

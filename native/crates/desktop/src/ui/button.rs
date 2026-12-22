@@ -31,6 +31,8 @@ pub enum Kind {
 /// Button height.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Size {
+    /// 24 px.
+    Xs,
     /// 28 px.
     Sm,
     /// 32 px.
@@ -42,6 +44,7 @@ pub enum Size {
 impl Size {
     fn metrics(self) -> (f32, f32) {
         match self {
+            Size::Xs => (H_SM, SP2),
             Size::Sm => (H_MD, SP3),
             Size::Md => (H_LG, 14.0),
             Size::Lg => (H_XL, 18.0),
@@ -179,6 +182,7 @@ pub struct Btn<'a, M> {
     hint: Option<String>,
     on_press: Option<M>,
     fill: bool,
+    fill_start: bool,
     font: Option<iced::Font>,
     _life: std::marker::PhantomData<&'a ()>,
 }
@@ -194,6 +198,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         hint: None,
         on_press: None,
         fill: false,
+        fill_start: false,
         font: None,
         _life: std::marker::PhantomData,
     }
@@ -230,6 +235,12 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.fill = true;
         self
     }
+    /// Stretches from the start edge and leaves the keyboard hint at the end.
+    pub fn fill_start(mut self) -> Self {
+        self.fill = true;
+        self.fill_start = true;
+        self
+    }
     /// Uses a chosen typeface for the button label.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
@@ -243,7 +254,11 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         let kind = b.kind;
         let (height, pad) = b.size.metrics();
         let ink_at_rest = paint(&look, kind, iced::widget::button::Status::Active).ink;
-        let icon_size = if b.size == Size::Sm { ICON_SM } else { ICON_MD };
+        let icon_size = if matches!(b.size, Size::Xs | Size::Sm) {
+            ICON_SM
+        } else {
+            ICON_MD
+        };
         let mut content = row![].spacing(SP2).align_y(Vertical::Center);
         if let Some(icon) = b.icon {
             content = content.push(super::icon_sized(icon, icon_size, ink_at_rest));
@@ -252,6 +267,9 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             super::typo::plain(Role::Label, b.label)
                 .font(b.font.unwrap_or_else(|| Role::Label.metrics().2)),
         );
+        if b.fill_start && b.hint.is_some() {
+            content = content.push(Space::new().width(Length::Fill));
+        }
         if let Some(hint) = b.hint {
             content = content.push(key_hint(&look, hint, ink_at_rest));
         }
@@ -259,7 +277,7 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         let face = container(content)
             .height(Length::Fill)
             .align_y(Vertical::Center);
-        let face = if b.fill {
+        let face = if b.fill && !b.fill_start {
             face.center_x(Length::Fill)
         } else {
             face
@@ -300,6 +318,8 @@ pub enum IconSize {
     Md,
     /// 32 px, with an 18 px icon: the top bar.
     Lg,
+    /// 36 px, with a 16 px icon: the Files activity rail.
+    Rail,
 }
 
 /// A round icon button. Every icon button carries a tooltip naming what it does.
@@ -316,6 +336,7 @@ pub fn icon_btn<'a, M: Clone + 'a>(
         IconSize::Sm => (H_SM, ICON_SM),
         IconSize::Md => (H_MD, ICON_MD),
         IconSize::Lg => (H_LG, ICON_LG),
+        IconSize::Rail => (36.0, ICON_MD),
     };
     let ink = if on { look.accent_ink } else { look.p.text2 };
     let face = container(super::icon_sized(icon, glyph, ink))
@@ -396,10 +417,34 @@ pub fn split<'a, M: Clone + 'a>(
     on_main: M,
     on_menu: M,
 ) -> Element<'a, M> {
+    split_with_icon(
+        look,
+        kind,
+        size,
+        super::icons::PLUS,
+        label,
+        hint,
+        on_main,
+        on_menu,
+    )
+}
+
+/// A split button with a caller-selected leading icon.
+#[allow(clippy::too_many_arguments)]
+pub fn split_with_icon<'a, M: Clone + 'a>(
+    look: &Look,
+    kind: Kind,
+    size: Size,
+    icon: Icon,
+    label: impl Into<String>,
+    hint: Option<String>,
+    on_main: M,
+    on_menu: M,
+) -> Element<'a, M> {
     let look = *look;
     let (height, pad) = size.metrics();
     let ink = paint(&look, kind, iced::widget::button::Status::Active).ink;
-    let mut main = row![super::icon_sized(super::icons::PLUS, ICON_SM, ink)]
+    let mut main = row![super::icon_sized(icon, ICON_SM, ink)]
         .spacing(SP2)
         .align_y(Vertical::Center);
     main = main.push(line(&look, Role::Label, Ink::Text, label.into()).color(ink));
@@ -468,6 +513,43 @@ pub fn split<'a, M: Clone + 'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+/// A bordered run configuration picker with a gear, label and dropdown chevron.
+pub fn run_config_picker<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    expanded: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let face = row![
+        super::icon_sized(super::icons::SETTINGS, ICON_SM, look.p.text2),
+        super::typo::plain(Role::Label, label.into()),
+        Space::new().width(Length::Fill),
+        super::icon_sized(
+            if expanded {
+                super::icons::CHEVRON_UP
+            } else {
+                super::icons::CHEVRON_DOWN
+            },
+            ICON_SM,
+            look.p.text2,
+        ),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    let button = super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .width(Length::Fixed(190.0))
+            .padding(Padding::from([0.0, SP3]))
+            .align_y(Vertical::Center),
+    )
+    .height(Length::Fixed(H_LG))
+    .on_press(on_press)
+    .style(move |_, status| style(paint(&look, Kind::Default, status), R_CONTROL.into()));
+    tip_on(&look, button, "Choose a run configuration")
 }
 
 /// A split half: clear at rest (the shared pill shows), its own hover and press colours otherwise.

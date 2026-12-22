@@ -66,6 +66,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.toggle_folder(&path);
         }
         FilesMsg::CollapseFolders => app.files.open_folders.clear(),
+        FilesMsg::ToggleProjectSection => {
+            let open = app.files.project_section_open.unwrap_or(true);
+            app.files.project_section_open = Some(!open);
+        }
         FilesMsg::ToggleChangesSection => {
             app.files.changes_section_open = !app.files.changes_section_open;
         }

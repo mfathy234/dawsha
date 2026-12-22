@@ -173,6 +173,24 @@ fn a_new_folder_resets_what_was_open_in_the_old_one() {
 }
 
 #[test]
+fn equivalent_windows_folder_spellings_keep_open_tabs_and_pending_open() {
+    let mut state = FilesState::default();
+    assert!(state.set_folder(Some(r"C:\work\demo".into())));
+    state.open_tab("src/cart.ts", None);
+    state.pending_open = Some(("src/other.ts".into(), None, None));
+
+    assert!(!state.set_folder(Some("c:/work/demo/".into())));
+    assert_eq!(state.active_path(), Some("src/cart.ts"));
+    assert_eq!(
+        state
+            .pending_open
+            .as_ref()
+            .map(|request| request.0.as_str()),
+        Some("src/other.ts")
+    );
+}
+
+#[test]
 fn the_search_summary_counts_results_and_files() {
     let found = result(vec![hit("a.rs", &[1, 4]), hit("b.rs", &[9])], 3, false);
     assert_eq!(search_summary(&found), "3 results in 2 files");

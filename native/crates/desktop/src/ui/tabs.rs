@@ -36,6 +36,24 @@ pub fn tabs<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
+    tabs_with_width(look, filled, false, items)
+}
+
+/// A row of underline tabs that share the available width equally.
+pub fn tabs_fill<'a, M: Clone + 'a>(
+    look: &Look,
+    filled: bool,
+    items: Vec<Tab<'a, M>>,
+) -> Element<'a, M> {
+    tabs_with_width(look, filled, true, items)
+}
+
+fn tabs_with_width<'a, M: Clone + 'a>(
+    look: &Look,
+    filled: bool,
+    equal_width: bool,
+    items: Vec<Tab<'a, M>>,
+) -> Element<'a, M> {
     let look = *look;
     let mut strip = row![].spacing(SP_H).align_y(Vertical::Bottom);
     let chosen = items.iter().position(|item| item.selected);
@@ -49,6 +67,11 @@ pub fn tabs<'a, M: Clone + 'a>(
         }
         let face = container(label)
             .height(Length::Fill)
+            .width(if equal_width {
+                Length::FillPortion(1)
+            } else {
+                Length::Shrink
+            })
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, SP3]));
         strip = strip.push(
@@ -89,5 +112,10 @@ pub fn tabs<'a, M: Clone + 'a>(
         height: 2.0,
         inset: 0.0,
     };
-    super::slide::slide(strip, chosen, underline).into()
+    let strip_width = if equal_width {
+        Length::Fill
+    } else {
+        Length::Shrink
+    };
+    super::slide::slide(strip.width(strip_width), chosen, underline).into()
 }

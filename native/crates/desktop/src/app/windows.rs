@@ -182,6 +182,8 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
 pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
     app.window_focused = focused;
     if !focused {
+        app.files.bottom_panel_drag_start = None;
+        app.files.column_drag_start = None;
         if app.settings.catch_up {
             app.away_since = Some(std::time::Instant::now());
             app.away_worked.clear();

@@ -100,16 +100,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.panel.open {
         body = body.push(panel(app, p));
     }
-    let mut content = column![top_bar(app, p)];
-    if app.plain_folder_notice.is_some() {
-        let look = crate::ui::Look::new(p);
-        content = content.push(crate::ui::callout(
-            &look,
-            crate::ui::Severity::Error,
-            "This project is not a git repository.",
-            None,
-        ));
-    }
+    let content = column![top_bar(app, p)];
     let page = crate::ui::region(p.bg, content.push(body))
         .width(Length::Fill)
         .height(Length::Fill);

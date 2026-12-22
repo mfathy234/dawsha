@@ -34,33 +34,12 @@ pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
         s.folder = Some(clean.clone());
     });
     refresh_setup(app);
-    let check = check_repository(app);
     if app.layout == crate::app::Layout::Files || app.files.pending_open.is_some() {
         app.files.set_folder(Some(clean));
         let listing = super::files::files_update(app, crate::files_ui::FilesMsg::Refresh);
-        return iced::Task::batch([check, listing]);
+        return listing;
     }
-    check
-}
-
-/// Checks the selected folder through the worktree cleanup reader without blocking the window.
-pub(super) fn check_repository(app: &mut App) -> iced::Task<Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
-        app.plain_folder_notice = None;
-        return iced::Task::none();
-    };
-    app.plain_folder_notice = None;
-    let request_folder = folder.clone();
-    iced::Task::perform(
-        async move {
-            dawsha_workspace::list_cleanup(&folder, &[], &dawsha_workspace::ListOptions::default())
-                .is_ok()
-        },
-        move |is_repository| Msg::FolderRepositoryChecked {
-            folder: request_folder,
-            is_repository,
-        },
-    )
+    iced::Task::none()
 }
 
 /// Reads the selected folder's local-file rules and setup command suggestions for Settings.

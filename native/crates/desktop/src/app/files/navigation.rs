@@ -92,13 +92,19 @@ pub(super) fn outline_refresh(app: &mut App) -> Task<Msg> {
         app.files.outline_loading = false;
         return Task::none();
     };
-    let text = document.editor.text();
+    let _ = document;
     app.files.outline_request = Some((path.clone(), run));
     app.files.outline_loading = true;
     app.files.outline_error = None;
     let result_path = path.clone();
     Task::perform(
-        async move { nav::outline_symbols(&folder, &path, &text) },
+        async move {
+            tokio::task::spawn_blocking(move || nav::outline_symbols(&folder, &path))
+                .await
+                .map_err(|_| {
+                    "The language service could not finish the outline request.".to_string()
+                })?
+        },
         move |result| Msg::Files(FilesMsg::OutlineLoaded(result_path, run, result)),
     )
 }

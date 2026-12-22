@@ -3,7 +3,7 @@
 use crate::app::{App, Msg};
 use crate::files_ui::{diagnostics_counts, FilesBottomPanel, FilesMsg};
 use crate::theme::Palette;
-use crate::ui::{self, Kind, Look};
+use crate::ui::{self, Look};
 use iced::widget::{column, row};
 use iced::{Element, Length};
 
@@ -21,40 +21,41 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         (FilesBottomPanel::Config, "Config", None),
         (FilesBottomPanel::TestResults, "Test results", None),
     ];
-    let mut tab_items: Vec<Element<'_, Msg>> = Vec::new();
+    let mut tab_items = Vec::new();
     for (tab, label, count) in tabs {
-        let text = count.map_or_else(|| label.to_string(), |n| format!("{label} {n}"));
-        let button = ui::btn(
-            &look,
-            if app.files.bottom_panel == tab && app.files.bottom_panel_open {
-                Kind::Default
-            } else {
-                Kind::Ghost
-            },
-            text,
-        )
-        .on_press(Msg::Files(FilesMsg::BottomPanelSelect(tab)));
-        tab_items.push(button.into());
+        let label = count
+            .filter(|count| *count > 0)
+            .map_or_else(|| label.to_string(), |count| format!("{label} {count}"));
+        tab_items.push(ui::tab(
+            label,
+            app.files.bottom_panel == tab && app.files.bottom_panel_open,
+            Msg::Files(FilesMsg::BottomPanelSelect(tab)),
+        ));
     }
-    tab_items.push(ui::icon_btn(
-        &look,
-        if app.files.bottom_panel_open {
-            ui::icons::CHEVRON_DOWN
-        } else {
-            ui::icons::CHEVRON_UP
-        },
-        if app.files.bottom_panel_open {
-            "Close bottom panel"
-        } else {
-            "Open bottom panel"
-        },
-        ui::IconSize::Sm,
-        false,
-        Some(Msg::Files(FilesMsg::BottomPanelToggle)),
-    ));
-    let tab_row = row(tab_items).spacing(ui::tokens::SP1).wrap();
+    let tabs = ui::tabs(&look, false, tab_items);
+    let tab_row = row![
+        tabs,
+        iced::widget::Space::new().width(Length::Fill),
+        ui::icon_btn(
+            &look,
+            if app.files.bottom_panel_open {
+                ui::icons::CHEVRON_DOWN
+            } else {
+                ui::icons::CHEVRON_UP
+            },
+            if app.files.bottom_panel_open {
+                "Close bottom panel"
+            } else {
+                "Open bottom panel"
+            },
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::Files(FilesMsg::BottomPanelToggle)),
+        )
+    ]
+    .align_y(iced::Alignment::Center);
     let mut panel = column![ui::region(p.chrome, tab_row)
-        .height(Length::Fixed(34.0))
+        .height(Length::Fixed(38.0))
         .width(Length::Fill)];
     if app.files.bottom_panel_open {
         let body = match app.files.bottom_panel {
@@ -81,7 +82,6 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
                 .height(Length::Fixed(
                     app.files
                         .bottom_panel_height
-                        .max(220.0)
                         .clamp(160.0, (app.window.height * 0.7).max(160.0)),
                 ))
                 .width(Length::Fill),

@@ -10,28 +10,21 @@ use iced::{Element, Length};
 /// Draws the inspector and its hide or show control.
 pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut items: Vec<Element<'_, Msg>> = Vec::new();
+    let mut controls: Vec<Element<'_, Msg>> = Vec::new();
+    let mut tabs = Vec::new();
     if !app.files.inspector_hidden {
         for (tab, label) in [
             (FilesInspectorTab::Outline, "Outline"),
             (FilesInspectorTab::Activity, "Activity"),
         ] {
-            items.push(
-                ui::btn(
-                    &look,
-                    if app.files.inspector_tab == tab {
-                        Kind::Default
-                    } else {
-                        Kind::Ghost
-                    },
-                    label,
-                )
-                .on_press(Msg::Files(FilesMsg::InspectorSelect(tab)))
-                .into(),
-            );
+            tabs.push(ui::tab(
+                label,
+                app.files.inspector_tab == tab,
+                Msg::Files(FilesMsg::InspectorSelect(tab)),
+            ));
         }
         if app.files.inspector_tab == FilesInspectorTab::Outline {
-            items.push(ui::icon_btn(
+            controls.push(ui::icon_btn(
                 &look,
                 ui::icons::REFRESH,
                 "Refresh outline",
@@ -41,7 +34,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             ));
         }
     }
-    items.push(ui::icon_btn(
+    controls.push(ui::icon_btn(
         &look,
         if app.files.inspector_hidden {
             ui::icons::PANEL_LEFT
@@ -57,7 +50,12 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         false,
         Some(Msg::Files(FilesMsg::InspectorToggle)),
     ));
-    let header = row(items).spacing(ui::tokens::SP1).wrap();
+    let header = row![ui::tabs_fill(&look, false, tabs)]
+        .push(iced::widget::Space::new().width(Length::Fill))
+        .push(row(controls).spacing(ui::tokens::SP1))
+        .spacing(ui::tokens::SP1)
+        .align_y(iced::Alignment::Center)
+        .height(Length::Fixed(38.0));
     let narrow_hidden = app.window.width < 900.0;
     let content = if app.files.inspector_hidden || narrow_hidden {
         ui::empty_line(&look, "")

@@ -37,10 +37,18 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             FilesMode::History
         ),
     ]
-    .spacing(ui::tokens::SP1);
+    .spacing(ui::tokens::SP1)
+    .width(Length::Fill)
+    .align_x(iced::Alignment::Center);
     ui::region(p.chrome, rail)
         .width(Length::Fixed(46.0))
         .height(Length::Fill)
+        .padding(iced::Padding {
+            top: ui::tokens::SP2,
+            right: 5.0,
+            bottom: ui::tokens::SP2,
+            left: 5.0,
+        })
         .into()
 }
 
@@ -55,7 +63,7 @@ fn source_control_item(look: &Look, app: &App) -> Element<'static, Msg> {
         look,
         ui::icons::BRANCH,
         "Source control",
-        IconSize::Lg,
+        IconSize::Rail,
         app.files.mode == FilesMode::SourceControl,
         Some(Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))),
         count,
@@ -73,7 +81,7 @@ fn item(
         look,
         icon,
         label,
-        IconSize::Lg,
+        IconSize::Rail,
         app.files.mode == mode,
         Some(Msg::Files(FilesMsg::SetMode(mode))),
     )
