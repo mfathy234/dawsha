@@ -275,6 +275,31 @@ fn confirming_without_a_question_or_without_a_ready_update_does_nothing() {
 }
 
 #[test]
+fn restarting_into_an_update_asks_about_unsaved_files_and_cancel_keeps_update_ready() {
+    let mut app = installed_window();
+    let mut document =
+        dawsha_desktop::app::files::editor::EditorDocument::from_bytes(b"original", "src/draft.rs")
+            .expect("test document loads");
+    document
+        .editor
+        .insert_text("changed")
+        .expect("test edit applies");
+    app.files.editors.insert(document.path.clone(), document);
+    app.update.status = UpdateStatus::Ready;
+    app.update_file = Some(std::env::temp_dir().join("installer-not-started.exe"));
+    let _ = update(&mut app, Msg::AskRestartUpdate);
+
+    let _ = update(&mut app, Msg::ConfirmRestartUpdate);
+
+    assert_eq!(app.confirm_quit, Some(vec!["src/draft.rs".into()]));
+    assert_eq!(app.update.status, UpdateStatus::Ready);
+    assert!(!app.update_confirm);
+    let _ = update(&mut app, Msg::CancelQuit);
+    assert!(app.confirm_quit.is_none());
+    assert_eq!(app.update.status, UpdateStatus::Ready);
+}
+
+#[test]
 fn an_automatic_check_that_fails_stays_quiet_and_a_manual_one_reports_it() {
     let mut app = installed_window();
     let _ = update(
@@ -315,4 +340,85 @@ fn a_failed_download_shows_the_error_and_the_next_check_is_scheduled() {
         "the failed attempt is timed"
     );
     assert!(app.update_file.is_none());
+}
+
+#[test]
+fn portable_builds_show_found_updates_without_downloading_and_can_dismiss_them() {
+    let mut app = installed_window();
+    app.update.mode = UpdateMode::Portable;
+    let _ = update(
+        &mut app,
+        Msg::UpdateChecked {
+            manual: true,
+            result: Ok(Some(Offer {
+                version: "0.3.0".into(),
+                asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
+                installer_url: format!("{DOWNLOAD_HOST}installer"),
+                checksum_url: format!("{DOWNLOAD_HOST}checksum"),
+            })),
+        },
+    );
+    assert_eq!(app.update.status, UpdateStatus::Available);
+    assert_eq!(app.update.version.as_deref(), Some("0.3.0"));
+    assert!(dawsha_desktop::updates::show_pill(&app.update));
+
+    let _ = update(&mut app, Msg::DismissUpdate);
+    assert!(!dawsha_desktop::updates::show_pill(&app.update));
+}
+
+#[test]
+fn retry_after_a_download_error_reuses_the_found_release() {
+    let mut app = installed_window();
+    let offer = Offer {
+        version: "0.3.0".into(),
+        asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
+        installer_url: format!("{DOWNLOAD_HOST}installer"),
+        checksum_url: format!("{DOWNLOAD_HOST}checksum"),
+    };
+    app.update_offer = Some(offer.clone());
+    app.update.version = Some(offer.version);
+    app.update.status = UpdateStatus::Error;
+    let next_check = app.update_check_at;
+
+    let _ = update(&mut app, Msg::UpdatePressed);
+    assert_eq!(app.update.status, UpdateStatus::Downloading);
+    assert_eq!(
+        app.update_check_at, next_check,
+        "retry does not restart the release check"
+    );
+}
+
+#[test]
+fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
+    let mut app = installed_window();
+    app.update.status = UpdateStatus::Available;
+    app.update.version = Some("0.3.0".into());
+    app.update_offer = Some(Offer {
+        version: "0.3.0".into(),
+        asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
+        installer_url: format!("{DOWNLOAD_HOST}installer"),
+        checksum_url: format!("{DOWNLOAD_HOST}checksum"),
+    });
+
+    let _ = update(&mut app, Msg::ShowUpdateOffer);
+    assert!(app.update_offer_open);
+    let _ = update(&mut app, Msg::DownloadUpdate);
+    assert!(!app.update_offer_open);
+    assert_eq!(app.update.status, UpdateStatus::Downloading);
+}
+
+#[test]
+fn opening_one_update_dialog_closes_the_other() {
+    let mut app = installed_window();
+    app.update.status = UpdateStatus::Ready;
+    app.update.version = Some("0.3.0".into());
+    app.update_file = Some(std::env::temp_dir().join("dawsha-update-installer.exe"));
+
+    let _ = update(&mut app, Msg::ShowUpdateOffer);
+    assert!(app.update_offer_open);
+    let _ = update(&mut app, Msg::UpdatePressed);
+
+    assert!(app.update_confirm);
+    assert!(!app.update_offer_open);
+    let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
 }

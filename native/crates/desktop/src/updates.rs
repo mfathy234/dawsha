@@ -63,8 +63,8 @@ pub fn show_pill(s: &UpdateState) -> bool {
     match s.mode {
         UpdateMode::Dev => false,
         _ => match s.status {
-            UpdateStatus::Downloading | UpdateStatus::Error => true,
-            UpdateStatus::Available | UpdateStatus::Ready => !s.dismissed,
+            UpdateStatus::Downloading => true,
+            UpdateStatus::Error | UpdateStatus::Available | UpdateStatus::Ready => !s.dismissed,
             _ => false,
         },
     }
