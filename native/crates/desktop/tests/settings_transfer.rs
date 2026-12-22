@@ -1,7 +1,8 @@
 //! Settings backup/import files remain inside isolated temporary folders.
 
-use dawsha_desktop::settings::{Settings, Theme};
-use dawsha_desktop::settings_transfer::{export_to, read_import};
+use dawsha_desktop::settings::{save_setup_command, Settings, Theme};
+use dawsha_desktop::settings_transfer::{apply_import, export_to, read_import};
+use dawsha_services::run_commands::{RunCustomCommand, RunOverride};
 use std::fs;
 use std::path::PathBuf;
 
@@ -33,6 +34,33 @@ fn exported_settings_are_previewed_and_round_trip() {
 }
 
 #[test]
+fn exports_leave_machine_paths_and_session_numbers_out() {
+    let folder = temp_folder();
+    let path = folder.join("local-settings.json");
+    let settings = Settings {
+        folder: Some(r"C:\work\private".into()),
+        recent_folders: vec![r"C:\work\private".into()],
+        mini_bounds: Some(dawsha_desktop::settings::MiniBounds {
+            x: 10.0,
+            y: 20.0,
+            width: 300.0,
+            height: 200.0,
+        }),
+        ..Settings::default()
+    };
+    export_to(&path, &settings).expect("export writes to the chosen temporary folder");
+    let value: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).expect("temporary export is readable"))
+            .expect("temporary export is JSON");
+    let data = value.get("data").and_then(serde_json::Value::as_object);
+    assert!(data.is_some_and(|data| {
+        ["folder", "recentFolders", "miniBounds", "miniHidden"]
+            .iter()
+            .all(|key| !data.contains_key(*key))
+    }));
+}
+
+#[test]
 fn imports_reject_unknown_settings_instead_of_silently_ignoring_them() {
     let folder = temp_folder();
     let path = folder.join("unknown.json");
@@ -44,4 +72,58 @@ fn imports_reject_unknown_settings_instead_of_silently_ignoring_them() {
     assert!(read_import(&path, &Settings::default())
         .unwrap_err()
         .contains("unknown setting"));
+}
+
+#[test]
+fn missing_keys_keep_current_settings_when_the_preview_is_applied() {
+    let folder = temp_folder();
+    let path = folder.join("partial.json");
+    fs::write(
+        &path,
+        r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"theme":"nord"}}"#,
+    )
+    .expect("partial export is written to a temporary folder");
+    let current = Settings {
+        notification_sound: true,
+        folder: Some(r"C:\work\current".into()),
+        ..Settings::default()
+    };
+    let preview = read_import(&path, &current).expect("partial export validates");
+    let applied = apply_import(&current, &preview).expect("import applies over current settings");
+    assert_eq!(applied.theme, Theme::Nord);
+    assert!(applied.notification_sound);
+    assert_eq!(applied.folder, current.folder);
+}
+
+#[test]
+fn preview_names_each_command_that_will_be_added_or_changed() {
+    let folder = temp_folder();
+    let path = folder.join("commands.json");
+    let settings = Settings {
+        run_commands: vec![RunOverride {
+            project_id: "local-project".into(),
+            folder: r"C:\work\مشروع".into(),
+            commands: vec![RunCustomCommand {
+                id: "lint".into(),
+                name: "Lint".into(),
+                cwd: ".".into(),
+                shell_command: "npm run lint".into(),
+            }],
+        }],
+        ..Settings::default()
+    };
+    let mut settings = settings;
+    save_setup_command(&mut settings, r"C:\work\مشروع", "cargo test")
+        .expect("worktree setup is valid");
+    export_to(&path, &settings).expect("export writes commands to the chosen temporary folder");
+    let preview = read_import(&path, &Settings::default()).expect("command export validates");
+    assert!(preview
+        .lines
+        .iter()
+        .any(|line| line.contains("npm run lint")));
+    assert!(preview.lines.iter().any(|line| line.contains("cargo test")));
+    assert!(preview
+        .lines
+        .iter()
+        .all(|line| !line.contains("runCommands") && !line.contains("worktreeSetup")));
 }

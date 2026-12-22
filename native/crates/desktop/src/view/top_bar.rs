@@ -54,7 +54,7 @@ fn view_width(label: &str) -> f32 {
 
 /// The width left for the view switch once the rest of the top bar has its share.
 fn views_available(app: &App, width: f32) -> f32 {
-    let utilities = 4.0 * UTILITY_WIDTH
+    let utilities = 5.0 * UTILITY_WIDTH
         + if show_pill(&app.update) {
             PILL_WIDTH
         } else {
@@ -152,19 +152,6 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
                 .on_press_maybe(action)
                 .into(),
         );
-        if matches!(
-            app.update.status,
-            UpdateStatus::Available | UpdateStatus::Error | UpdateStatus::Ready
-        ) {
-            utilities.push(ui::icon_btn(
-                &look,
-                icons::CLOSE,
-                "Dismiss update",
-                IconSize::Sm,
-                false,
-                Some(Msg::DismissUpdate),
-            ));
-        }
     }
     utilities.push(ui::icon_btn(
         &look,
@@ -190,12 +177,14 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         app.panel.open,
         Some(Msg::TogglePanel),
     ));
-    utilities.push(
-        ui::btn(&look, Kind::Default, "View")
-            .size(Size::Sm)
-            .on_press(Msg::ToggleViewMenu)
-            .into(),
-    );
+    utilities.push(ui::icon_btn(
+        &look,
+        icons::NAV_VIEWS,
+        "Mini window · Ctrl+Alt+M",
+        IconSize::Lg,
+        app.mini_window.is_some(),
+        Some(Msg::ToggleMini),
+    ));
     utilities.push(ui::icon_btn(
         &look,
         icons::SETTINGS,
@@ -264,7 +253,7 @@ pub(super) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                 .iter()
                 .map(|&at| view_width(VIEWS[at].0))
                 .sum::<f32>();
-        let items: Vec<Element<'_, Msg>> = VIEWS
+        let mut items: Vec<Element<'_, Msg>> = VIEWS
             .iter()
             .enumerate()
             .filter(|(at, _)| !inline.contains(at))
@@ -279,6 +268,17 @@ pub(super) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                 )
             })
             .collect();
+        items.insert(
+            0,
+            ui::menu_item(
+                &look,
+                Lead::None,
+                "Mini window",
+                Some("Ctrl+Alt+M".into()),
+                app.mini_window.is_some(),
+                Some(Msg::ToggleMini),
+            ),
+        );
         ui::popup_layer(
             ui::menu(&look, 200.0, items),
             Anchor::TopStart(offset),

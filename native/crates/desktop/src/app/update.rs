@@ -176,6 +176,7 @@ pub(super) fn dismiss(app: &mut App) {
 /// Opens the question about restarting into the ready update. Nothing happens unless an installed build has one ready.
 pub(super) fn ask_restart(app: &mut App) {
     if can_restart(app) {
+        app.update_offer_open = false;
         app.update_confirm = true;
     }
 }
@@ -196,7 +197,28 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
     let Some(installer) = app.update_file.clone() else {
         return Task::none();
     };
-    match start_installer(&installer) {
+    let files = dirty_files(app);
+    if !files.is_empty() {
+        app.restart_after_quit = true;
+        app.confirm_quit = Some(files);
+        return super::windows::show_main(app.main_window);
+    }
+    start_ready_update(app, &installer)
+}
+
+/// Starts a ready installer after the unsaved-file question has been resolved.
+pub(super) fn install_ready_update(app: &mut App) -> Task<Msg> {
+    if !can_restart(app) {
+        return Task::none();
+    }
+    let Some(installer) = app.update_file.clone() else {
+        return Task::none();
+    };
+    start_ready_update(app, &installer)
+}
+
+fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
+    match start_installer(installer) {
         Ok(()) => {
             super::missions::close_engine(app);
             iced::exit()
@@ -206,6 +228,18 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
             Task::none()
         }
     }
+}
+
+fn dirty_files(app: &App) -> Vec<String> {
+    let mut files: Vec<String> = app
+        .files
+        .editors
+        .values()
+        .filter(|document| document.is_dirty())
+        .map(|document| document.path.clone())
+        .collect();
+    files.sort();
+    files
 }
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.

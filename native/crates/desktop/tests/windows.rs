@@ -105,22 +105,72 @@ fn returning_after_twenty_minutes_shows_waiting_sessions_in_catch_up() {
     let main = window::Id::unique();
     app.main_window = Some(main);
     app.settings.catch_up = true;
+    app.panes[1].activity = Some(RuleState::Blocked);
 
     let _ = update(&mut app, Msg::Window(main, window::Event::Unfocused));
     app.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(21 * 60));
-    app.panes[1].activity = Some(RuleState::Blocked);
     let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
 
     let rows = app.catch_up.as_ref().expect("catch-up opens on return");
     assert_eq!(rows.rows.len(), 1);
     assert_eq!(rows.rows[0].session, SessionId(2));
-    assert_eq!(rows.rows[0].label, "Needs you");
+    assert_eq!(rows.rows[0].label, "Needs you · 21m");
     {
         let _view = dawsha_desktop::view::view(&app, main);
     }
     let _ = update(&mut app, Msg::FocusCatchUp(SessionId(2)));
     assert!(app.catch_up.is_none());
     assert_eq!(app.focused, 1);
+}
+
+#[test]
+fn catch_up_does_not_call_worked_sessions_done_without_new_output() {
+    let mut app = app_with_two_sessions();
+    let main = window::Id::unique();
+    app.main_window = Some(main);
+    app.settings.catch_up = true;
+    app.panes[1].activity = Some(RuleState::Working);
+
+    let _ = update(&mut app, Msg::Window(main, window::Event::Unfocused));
+    app.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(21 * 60));
+    app.away_watch_at = None;
+    let _ = update(&mut app, Msg::Tick);
+    app.panes[1].activity = Some(RuleState::Idle);
+    app.panes[1].exit = Some(Some(0));
+    app.away_worked.insert(SessionId(2));
+    app.away_watch_at = None;
+    let _ = update(&mut app, Msg::Tick);
+    let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
+
+    assert!(app.catch_up.is_none());
+}
+
+#[test]
+fn catch_up_calls_a_session_done_when_its_output_changed_while_away() {
+    let mut app = app_with_two_sessions();
+    let main = window::Id::unique();
+    app.main_window = Some(main);
+    app.settings.catch_up = true;
+    app.panes[1].activity = Some(RuleState::Working);
+
+    let _ = update(&mut app, Msg::Window(main, window::Event::Unfocused));
+    app.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(21 * 60));
+    app.away_watch_at = None;
+    let _ = update(&mut app, Msg::Tick);
+    app.panes[1].activity = Some(RuleState::Idle);
+    app.panes[1].exit = Some(Some(0));
+    app.panes[1].snapshot.seq = app.panes[1].snapshot.seq.saturating_add(1);
+    app.away_worked.insert(SessionId(2));
+    app.away_unread.insert(SessionId(2));
+    app.away_watch_at = None;
+    let _ = update(&mut app, Msg::Tick);
+    let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
+
+    let catch_up = app
+        .catch_up
+        .expect("new output is shown after a long absence");
+    assert_eq!(catch_up.rows.len(), 1);
+    assert_eq!(catch_up.rows[0].label, "Done");
 }
 
 #[test]
@@ -135,6 +185,96 @@ fn short_absences_do_not_open_catch_up() {
     let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
 
     assert!(app.catch_up.is_none());
+}
+
+#[test]
+fn returning_from_a_long_hidden_interval_shows_catch_up() {
+    let mut app = app_with_two_sessions();
+    let main = window::Id::unique();
+    app.main_window = Some(main);
+    app.settings.catch_up = true;
+    app.panes[1].activity = Some(RuleState::Blocked);
+
+    let _ = update(&mut app, Msg::WindowVisible(false));
+    app.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(21 * 60));
+    let _ = update(&mut app, Msg::WindowVisible(true));
+
+    let catch_up = app
+        .catch_up
+        .as_ref()
+        .expect("returning from hidden window opens catch-up");
+    assert_eq!(catch_up.rows.len(), 1);
+    assert_eq!(catch_up.rows[0].session, SessionId(2));
+}
+
+#[test]
+fn catch_up_uses_the_wait_start_instead_of_the_whole_absence() {
+    let mut app = app_with_two_sessions();
+    let main = window::Id::unique();
+    app.main_window = Some(main);
+    app.settings.catch_up = true;
+    app.panes[1].activity = Some(RuleState::Blocked);
+    let _ = update(&mut app, Msg::Window(main, window::Event::Unfocused));
+    app.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(21 * 60));
+    app.away_needs_since.insert(SessionId(2), 20 * 60_000);
+    let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
+
+    let catch_up = app.catch_up.expect("waiting session appears");
+    assert_eq!(catch_up.rows[0].label, "Needs you · 1m");
+}
+
+#[test]
+fn catch_up_includes_a_failing_pull_request_check() {
+    let mut app = app_with_two_sessions();
+    let main = window::Id::unique();
+    app.main_window = Some(main);
+    app.settings.catch_up = true;
+    let state = dawsha_devops::watch::parse_watched_pr(
+        r#"{"number":34,"title":"Update","url":"https://github.com/o/r/pull/34","state":"OPEN","isDraft":false,"mergeStateStatus":"CLEAN","reviewDecision":"","headRefOid":"abcdef","headRefName":"feature","baseRefName":"main","statusCheckRollup":[{"__typename":"CheckRun","name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/123"}]}"#,
+    )
+    .expect("failed pull request state parses");
+    app.pr_watch.states.insert("2".into(), state);
+
+    let _ = update(&mut app, Msg::Window(main, window::Event::Unfocused));
+    app.away_since = Some(std::time::Instant::now() - std::time::Duration::from_secs(21 * 60));
+    let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
+
+    let catch_up = app
+        .catch_up
+        .expect("failing check appears after a long absence");
+    assert_eq!(catch_up.rows.len(), 1);
+    assert_eq!(catch_up.rows[0].label, "CI failed");
+    assert!(catch_up.rows[0].what.contains("PR #34"));
+}
+
+#[test]
+fn focused_window_idle_for_five_minutes_starts_catch_up_absence() {
+    let mut app = app_with_two_sessions();
+    let main = window::Id::unique();
+    app.main_window = Some(main);
+    app.settings.catch_up = true;
+    app.panes[1].activity = Some(RuleState::Blocked);
+    let _ = update(
+        &mut app,
+        Msg::AwayPoll(dawsha_system::away::AwayFacts {
+            window_focused: true,
+            locked: false,
+            suspended: false,
+            idle_seconds: 1_260,
+        }),
+    );
+    let _ = update(
+        &mut app,
+        Msg::AwayPoll(dawsha_system::away::AwayFacts {
+            window_focused: true,
+            locked: false,
+            suspended: false,
+            idle_seconds: 0,
+        }),
+    );
+    let catch_up = app.catch_up.expect("idle time is included in catch-up");
+    assert_eq!(catch_up.rows.len(), 1);
+    assert_eq!(catch_up.rows[0].label, "Needs you · 21m");
 }
 
 #[test]

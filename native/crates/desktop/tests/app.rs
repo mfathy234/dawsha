@@ -1,6 +1,7 @@
 //! The window's behaviour without a window: messages in, state and supervisor messages out.
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_core::message::TerminalEventData;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::{apply, confirm_name, update, App, Msg};
 use dawsha_desktop::pane::Kind;
@@ -54,6 +55,60 @@ fn panes_take_kind_and_name_from_the_command() {
 }
 
 #[test]
+fn shell_completion_message_keeps_exact_command_folder_and_session() {
+    let mut app = app_with(&[(8, "bash")]);
+    let event = Message::TerminalEvent {
+        session: SessionId(8),
+        event: TerminalEventData::CommandFinished {
+            exit_code: 3,
+            duration_ms: 45_000,
+            command: "printf 'مرحبا'".into(),
+            folder: "C:\\Projects\\app".into(),
+        },
+    };
+    let _ = apply(&mut app, event);
+    let finished = app
+        .finished_commands
+        .first()
+        .expect("window received command");
+    assert_eq!(finished.session, SessionId(8));
+    assert_eq!(finished.command, "printf 'مرحبا'");
+    assert_eq!(finished.folder, "C:\\Projects\\app");
+    assert_eq!(finished.exit_code, 3);
+    assert_eq!(finished.duration_ms, 45_000);
+}
+
+#[test]
+fn long_shell_notice_matches_electron_duration_visibility_and_setting_rules() {
+    let mut app = app_with(&[(8, "pwsh.exe")]);
+    app.layout = dawsha_desktop::app::Layout::Grid;
+    app.window_focused = false;
+    assert!(dawsha_desktop::app::should_notify_terminal_command(
+        &app,
+        SessionId(8),
+        30_000
+    ));
+    assert!(!dawsha_desktop::app::should_notify_terminal_command(
+        &app,
+        SessionId(8),
+        29_999
+    ));
+    app.window_focused = true;
+    assert!(!dawsha_desktop::app::should_notify_terminal_command(
+        &app,
+        SessionId(8),
+        40_000
+    ));
+    app.window_focused = false;
+    app.settings.notify_long_commands = false;
+    assert!(!dawsha_desktop::app::should_notify_terminal_command(
+        &app,
+        SessionId(8),
+        40_000
+    ));
+}
+
+#[test]
 fn ctrl_alt_m_toggles_the_mini_window() {
     use iced::keyboard::{Event, Key, Modifiers};
 
@@ -89,16 +144,23 @@ fn view_menu_exposes_mini_and_closes_after_opening_it() {
 }
 
 #[test]
-fn mini_hide_and_unhide_update_saved_rows() {
+fn mini_hide_only_lasts_for_the_current_supervisor_run() {
     let mut app = app_with(&[(7, "powershell.exe")]);
     let _ = update(&mut app, Msg::MiniHide(0));
-    assert_eq!(app.settings.mini_hidden, vec![7]);
-    assert!(dawsha_desktop::mini::visible_rows(&app.panes, &app.settings.mini_hidden).is_empty());
+    assert!(app.mini_hidden.contains(&7));
+    assert!(dawsha_desktop::mini::visible_rows(&app.panes, &app.mini_hidden).is_empty());
 
     let _ = update(&mut app, Msg::MiniUnhide);
-    assert!(app.settings.mini_hidden.is_empty());
+    assert!(app.mini_hidden.is_empty());
     assert_eq!(
-        dawsha_desktop::mini::visible_rows(&app.panes, &app.settings.mini_hidden).len(),
+        dawsha_desktop::mini::visible_rows(&app.panes, &app.mini_hidden).len(),
+        1
+    );
+
+    let restarted = app_with(&[(7, "powershell.exe")]);
+    assert!(restarted.mini_hidden.is_empty());
+    assert_eq!(
+        dawsha_desktop::mini::visible_rows(&restarted.panes, &restarted.mini_hidden).len(),
         1
     );
 }
@@ -255,7 +317,10 @@ fn settings_import_preview_requires_an_apply_message() {
     let preview = dawsha_desktop::settings_transfer::ImportPreview {
         path: std::env::temp_dir().join(format!("dawsha-import-{}.json", std::process::id())),
         settings: expected.clone(),
+        base: Box::new(Settings::default()),
+        provided: vec!["theme".into()],
         changed: vec!["theme".into()],
+        lines: vec!["Theme: Dawsha → Nord".into()],
     };
     let _ = update(&mut app, Msg::SettingsImported(Ok(Some(preview))));
     assert_eq!(app.settings, Settings::default());
@@ -264,6 +329,28 @@ fn settings_import_preview_requires_an_apply_message() {
     let _ = update(&mut app, Msg::ApplySettingsImport);
     assert_eq!(app.settings, expected);
     assert!(app.settings_import.is_none());
+}
+
+#[test]
+fn applying_an_import_preserves_settings_changed_after_the_preview_opened() {
+    let mut app = app_with(&[]);
+    let preview = dawsha_desktop::settings_transfer::ImportPreview {
+        path: std::env::temp_dir().join(format!("dawsha-import-late-{}.json", std::process::id())),
+        settings: Settings {
+            theme: dawsha_desktop::settings::Theme::Nord,
+            ..Settings::default()
+        },
+        base: Box::new(Settings::default()),
+        provided: vec!["theme".into()],
+        changed: vec!["theme".into()],
+        lines: vec!["Theme: Dawsha → Nord".into()],
+    };
+    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(preview))));
+    app.settings.theme = dawsha_desktop::settings::Theme::Paper;
+
+    let _ = update(&mut app, Msg::ApplySettingsImport);
+
+    assert_eq!(app.settings.theme, dawsha_desktop::settings::Theme::Paper);
 }
 
 #[test]

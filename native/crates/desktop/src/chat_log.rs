@@ -95,6 +95,15 @@ fn read_tail(path: &Path) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Reads and parses only the latest to-do list from a session log's bounded tail.
+pub fn read_todo_tail(path: &Path) -> Result<(Option<Progress>, Vec<PlanLine>), String> {
+    let text =
+        read_tail(path).map_err(|error| format!("The to-do list could not be read: {error}"))?;
+    let plan = latest_plan(&text).unwrap_or_default();
+    let progress = progress_of(&plan);
+    Ok((progress, plan))
+}
+
 /// The newest TodoWrite call in a Claude log: how many steps are done, and the step under way (or the next one).
 pub fn latest_todo(text: &str) -> Option<Progress> {
     progress_of(&latest_plan(text)?)

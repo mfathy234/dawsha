@@ -93,7 +93,7 @@ pub(super) fn update_offer_dialog(version: &str, p: Palette) -> Element<'static,
     ui::dialog_layer(&look, card)
 }
 
-/// Shows the selected export path and every setting key that will change.
+/// Shows the selected export path and plain language setting changes.
 pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut lines = Column::new().spacing(crate::ui::tokens::SP1);
@@ -106,8 +106,8 @@ pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Ele
         lines = lines.push(ui::t(&look, Role::Body, "These settings already match."));
     } else {
         lines = lines.push(ui::t(&look, Role::Body, "Settings that will change:"));
-        for key in &preview.changed {
-            lines = lines.push(ui::t(&look, Role::Mono, key.clone()));
+        for line in &preview.lines {
+            lines = lines.push(ui::t(&look, Role::Body, line.clone()));
         }
     }
     let card = ui::dialog_frame(
@@ -130,15 +130,15 @@ pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Ele
 pub(super) fn catch_up_dialog(catch_up: &crate::app::CatchUp, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut body = Column::new().spacing(crate::ui::tokens::SP2);
-    body = body.push(ui::t(
-        &look,
-        Role::Body,
-        format!("You were away for {}.", catch_up.away),
-    ));
+    body = body.push(ui::t(&look, Role::Body, catch_up.headline.clone()));
     for row in &catch_up.rows {
         body = body.push(
             ui::list_row(&look, row.name.clone())
-                .secondary(row.label.clone())
+                .secondary(if row.what.is_empty() {
+                    row.label.clone()
+                } else {
+                    format!("{} · {}", row.label, row.what)
+                })
                 .on_press(Msg::FocusCatchUp(row.session)),
         );
     }

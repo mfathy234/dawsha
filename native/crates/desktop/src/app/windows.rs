@@ -115,6 +115,7 @@ pub fn show_main(main: Option<window::Id>) -> Task<Msg> {
             window::set_mode(id, window::Mode::Windowed),
             window::minimize(id, false),
             window::gain_focus(id),
+            Task::done(Msg::WindowVisible(true)),
         ]),
         None => Task::none(),
     }
@@ -151,52 +152,200 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
 pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
     app.window_focused = focused;
     if !focused {
-        app.away_since = app.settings.catch_up.then(std::time::Instant::now);
+        if app.settings.catch_up {
+            app.away_since = Some(std::time::Instant::now());
+            app.away_worked.clear();
+            app.away_unread.clear();
+            app.away_limit_before = five_hour_limit(app);
+            let blocked = app
+                .panes
+                .iter()
+                .filter(|pane| pane.activity == Some(dawsha_status::rules::RuleState::Blocked))
+                .map(|pane| (pane.snapshot.session, 0))
+                .collect();
+            app.away_needs_since = blocked;
+            app.away_snapshot_seq = app
+                .panes
+                .iter()
+                .map(|pane| (pane.snapshot.session, pane.snapshot.seq))
+                .collect();
+            app.away_watch_at = Some(std::time::Instant::now());
+        }
         return Task::none();
     }
     let Some(since) = app.away_since.take() else {
         return Task::none();
     };
     let away = std::time::Instant::now().saturating_duration_since(since);
-    if !app.settings.catch_up || away < std::time::Duration::from_secs(20 * 60) {
+    app.away_watch_at = None;
+    let away_ms = u64::try_from(away.as_millis()).unwrap_or(u64::MAX);
+    if !app.settings.catch_up || away_ms < dawsha_system::away::AWAY_MIN_MS {
+        app.away_worked.clear();
+        app.away_unread.clear();
+        app.away_limit_before = None;
+        app.away_needs_since.clear();
+        app.away_snapshot_seq.clear();
         return Task::none();
     }
-    let mut rows = app
+    let now = away_ms;
+    let sessions = app
         .panes
         .iter()
-        .filter_map(|pane| {
-            let label = if pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
-                Some("Needs you")
-            } else if pane.ended() && pane.kind.agent().is_some() {
-                Some("Done")
+        .filter(|pane| pane.kind.agent().is_some())
+        .map(|pane| dawsha_system::away::CatchUpSession {
+            pane_id: pane.snapshot.session.0.to_string(),
+            name: pane.name.clone(),
+            state: if pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
+                dawsha_system::away::CatchUpState::Needs
+            } else if pane.activity == Some(dawsha_status::rules::RuleState::Working) {
+                dawsha_system::away::CatchUpState::Working
+            } else if pane.ended() {
+                dawsha_system::away::CatchUpState::Done
             } else {
-                None
-            }?;
-            Some(super::CatchUpRow {
-                session: pane.snapshot.session,
-                name: pane.name.clone(),
-                label: label.into(),
-            })
+                dawsha_system::away::CatchUpState::Idle
+            },
+            unread: app.away_unread.contains(&pane.snapshot.session)
+                || app
+                    .away_snapshot_seq
+                    .get(&pane.snapshot.session)
+                    .is_some_and(|seq| *seq != pane.snapshot.seq),
+            since: app
+                .away_needs_since
+                .get(&pane.snapshot.session)
+                .copied()
+                .unwrap_or(away_ms),
+            line: pane
+                .snapshot
+                .lines
+                .last()
+                .map_or_else(|| "No recent output.".to_string(), Clone::clone),
+            worked: app.away_worked.contains(&pane.snapshot.session),
+            ci_failed: app
+                .pr_watch
+                .states
+                .get(&pane.snapshot.session.0.to_string())
+                .filter(|state| state.phase == "failed")
+                .map_or_else(String::new, dawsha_devops::watch_text::pr_line),
+            changed: None,
         })
         .collect::<Vec<_>>();
-    rows.sort_by_key(|row| (row.label != "Needs you", row.name.clone()));
-    if !rows.is_empty() {
-        let minutes = away.as_secs() / 60;
-        let hours = minutes / 60;
-        let remainder = minutes % 60;
-        let elapsed = if hours == 0 {
-            format!("{minutes}m")
-        } else if remainder == 0 {
-            format!("{hours}h")
-        } else {
-            format!("{hours}h {remainder}m")
-        };
+    let rows = dawsha_system::away::catch_up_rows(&sessions, now);
+    if dawsha_system::away::catch_up_wanted(away_ms, app.settings.catch_up, &rows) {
+        let count = app.away_worked.len();
+        let rows = rows
+            .into_iter()
+            .filter_map(|row| {
+                row.pane_id
+                    .parse::<u64>()
+                    .ok()
+                    .map(|session| super::CatchUpRow {
+                        session: dawsha_core::ids::SessionId(session),
+                        name: row.name,
+                        label: row.label,
+                        what: row.what,
+                    })
+            })
+            .collect();
+        let limit =
+            dawsha_system::away::limit_sentence(app.away_limit_before, five_hour_limit(app));
         app.catch_up = Some(super::CatchUp {
-            away: elapsed,
+            headline: dawsha_system::away::catch_up_headline(away_ms, count, &limit),
             rows,
         });
     }
+    app.away_worked.clear();
+    app.away_unread.clear();
+    app.away_limit_before = None;
+    app.away_needs_since.clear();
+    app.away_snapshot_seq.clear();
     Task::none()
+}
+
+/// Applies Electron's five-second focus, lock, suspend and idle presence sample.
+pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) -> Task<Msg> {
+    let away = dawsha_system::away::is_away(facts) || !app.window_visible;
+    if away {
+        if app.away_since.is_none() && app.settings.catch_up {
+            let task = focus_changed(app, false);
+            if facts.window_focused && !facts.locked && !facts.suspended {
+                app.away_since = Some(
+                    std::time::Instant::now() - std::time::Duration::from_secs(facts.idle_seconds),
+                );
+            }
+            return task;
+        }
+        return Task::none();
+    }
+    if app.away_since.is_some() {
+        app.window_focused = true;
+        return focus_changed(app, true);
+    }
+    app.window_focused = facts.window_focused;
+    Task::none()
+}
+
+fn five_hour_limit(app: &App) -> Option<f64> {
+    let claude = app
+        .panel
+        .accounts
+        .view
+        .as_ref()
+        .into_iter()
+        .flat_map(|view| &view.rows)
+        .flat_map(|row| &row.limits)
+        .filter(|bar| bar.label == "5-hour")
+        .map(|bar| bar.percent);
+    let other = app
+        .other_limits
+        .known
+        .as_ref()
+        .into_iter()
+        .flat_map(|known| [&known.codex, &known.agy])
+        .flatten()
+        .flat_map(|entry| &entry.windows)
+        .filter(|window| window.key == "five_hour")
+        .map(|window| window.percent);
+    claude.chain(other).reduce(f64::max)
+}
+
+/// Records working agent sessions no more than once every four seconds during an absence.
+pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
+    if app.away_since.is_none() || app.away_watch_at.is_some_and(|at| now < at) {
+        return;
+    }
+    app.away_watch_at = Some(now + std::time::Duration::from_secs(4));
+    app.away_unread.extend(app.panes.iter().filter_map(|pane| {
+        app.away_snapshot_seq
+            .get(&pane.snapshot.session)
+            .is_some_and(|seq| *seq != pane.snapshot.seq)
+            .then_some(pane.snapshot.session)
+    }));
+    let elapsed = app
+        .away_since
+        .map(|since| {
+            u64::try_from(now.saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
+        })
+        .unwrap_or(0);
+    let blocked = app
+        .panes
+        .iter()
+        .filter(|pane| pane.activity == Some(dawsha_status::rules::RuleState::Blocked))
+        .map(|pane| pane.snapshot.session)
+        .collect::<std::collections::HashSet<_>>();
+    app.away_needs_since
+        .retain(|session, _| blocked.contains(session));
+    for session in blocked {
+        app.away_needs_since.entry(session).or_insert(elapsed);
+    }
+    app.away_worked.extend(
+        app.panes
+            .iter()
+            .filter(|pane| {
+                pane.kind.agent().is_some()
+                    && pane.activity == Some(dawsha_status::rules::RuleState::Working)
+            })
+            .map(|pane| pane.snapshot.session),
+    );
 }
 
 /// Stops the Missions engine before the app exits.

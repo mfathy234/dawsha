@@ -106,7 +106,6 @@ fn round_trips_through_json() {
         notification_sound: true,
         catch_up: true,
         start_hidden: true,
-        mini_hidden: vec![12, 34],
         mini_folded: true,
         mini_compact: true,
         mini_idle_open: true,

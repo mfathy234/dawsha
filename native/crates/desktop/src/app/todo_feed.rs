@@ -12,18 +12,72 @@ use serde_json::json;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// A parsed to-do tail and the file version it came from.
+#[derive(Debug, Clone)]
+pub struct CachedLog {
+    request: dawsha_timeline::log_tail::LogRequest,
+    path: std::path::PathBuf,
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    progress: Option<Progress>,
+    plan: Vec<crate::chat_log::PlanLine>,
+}
+
+/// Reuses an unchanged log entry without calling `read`, or parses one changed log version.
+pub fn read_cached(
+    request: dawsha_timeline::log_tail::LogRequest,
+    path: std::path::PathBuf,
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+    previous: Option<&CachedLog>,
+    read: impl FnOnce(&Path) -> Result<(Option<Progress>, Vec<crate::chat_log::PlanLine>), String>,
+) -> Result<CachedLog, String> {
+    if let Some(previous) = previous.filter(|previous| {
+        previous.request == request
+            && previous.path == path
+            && previous.size == size
+            && previous.modified == modified
+    }) {
+        return Ok(previous.clone());
+    }
+    let (progress, plan) = read(&path)?;
+    Ok(CachedLog {
+        request,
+        path,
+        size,
+        modified,
+        progress: progress.filter(|todo| todo.total > 0),
+        plan,
+    })
+}
+
 /// How often open agent logs are checked for changed to-do lists.
 pub const POLL_EVERY: Duration = Duration::from_secs(4);
+/// The delay while the main window is hidden in the tray.
+pub const HIDDEN_POLL_EVERY: Duration = Duration::from_secs(30);
+
+/// Whether a completed list has its own notice: a stopped turn already gets the turn-complete notice.
+pub fn should_announce_done(turn_working: bool, window_focused: bool, pane_focused: bool) -> bool {
+    turn_working && (!window_focused || !pane_focused)
+}
 /// To-do lists watched at once, matching Electron's feed limit.
 pub const WATCH_MAX: usize = 32;
 
 /// Starts one bounded read when the next poll is due.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
-    if app.todo_feed_running || app.todo_feed_at.is_some_and(|at| now < at) {
+    if app.todo_feed_running {
+        return Task::none();
+    }
+    let interval = if app.window_visible {
+        POLL_EVERY
+    } else {
+        HIDDEN_POLL_EVERY
+    };
+    if app.todo_feed_at.is_some_and(|at| now < at) {
         return Task::none();
     }
     app.todo_feed_running = true;
-    app.todo_feed_at = Some(now + POLL_EVERY);
+    app.todo_feed_at = Some(now + interval);
     let sessions = app
         .panes
         .iter()
@@ -33,28 +87,61 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .take(WATCH_MAX)
         .collect::<Vec<_>>();
     let homes = app.locations.sessions.clone();
+    let cached = app.todo_cache.clone();
     Task::perform(
-        async move { read(homes, sessions).await },
-        Msg::TodoFeedLoaded,
+        async move { read(homes, sessions, cached) },
+        Msg::TodoFeedScanned,
     )
 }
 
-async fn read(
+fn read(
     homes: Option<SessionHomes>,
     sessions: Vec<(SessionId, dawsha_timeline::log_tail::LogRequest)>,
-) -> Vec<(SessionId, Option<Progress>, Vec<crate::chat_log::PlanLine>)> {
-    sessions
+    cached: std::collections::HashMap<SessionId, CachedLog>,
+) -> TodoFeedRead {
+    let mut locate = homes.clone().map(dawsha_sessions::timeline::log_locator);
+    let mut next_cache = std::collections::HashMap::new();
+    let rows = sessions
         .into_iter()
         .map(|(session, request)| {
-            let result = crate::chat_log::read_log(homes.as_ref(), Some(request), None).ok();
-            let progress = result
-                .as_ref()
-                .and_then(|result| result.todo.clone())
-                .filter(|todo| todo.total > 0);
-            let plan = result.map_or_else(Vec::new, |result| result.plan);
-            (session, progress, plan)
+            let loaded = locate
+                .as_mut()
+                .and_then(|find| find(&request))
+                .and_then(|path| {
+                    let metadata = std::fs::metadata(&path).ok()?;
+                    let size = metadata.len();
+                    let modified = metadata.modified().ok();
+                    let entry = read_cached(
+                        request.clone(),
+                        path,
+                        size,
+                        modified,
+                        cached.get(&session),
+                        crate::chat_log::read_todo_tail,
+                    )
+                    .ok()?;
+                    Some((entry.progress.clone(), entry.plan.clone(), entry))
+                });
+            match loaded {
+                Some((progress, plan, cache)) => {
+                    next_cache.insert(session, cache);
+                    (session, progress, plan)
+                }
+                None => (session, None, Vec::new()),
+            }
         })
-        .collect()
+        .collect();
+    TodoFeedRead {
+        rows,
+        cache: next_cache,
+    }
+}
+
+/// One completed to-do feed poll, including its updated file cache.
+#[derive(Debug, Clone)]
+pub struct TodoFeedRead {
+    pub(super) rows: Vec<(SessionId, Option<Progress>, Vec<crate::chat_log::PlanLine>)>,
+    pub(super) cache: std::collections::HashMap<SessionId, CachedLog>,
 }
 
 /// Applies a fresh scan, drops stale sessions and notifies when a to-do list becomes complete.
@@ -84,7 +171,14 @@ pub(super) fn loaded(
                         .panes
                         .iter()
                         .position(|pane| pane.snapshot.session == **session)
-                        .is_some_and(|index| !app.window_focused || index != app.focused)
+                        .is_some_and(|index| {
+                            let pane = &app.panes[index];
+                            should_announce_done(
+                                pane.activity == Some(dawsha_status::rules::RuleState::Working),
+                                app.window_focused,
+                                index == app.focused,
+                            )
+                        })
             })
             .filter_map(|(session, progress)| {
                 app.panes

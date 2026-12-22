@@ -156,6 +156,8 @@ pub struct Settings {
     pub notify_needs: bool,
     /// Whether Windows notifications play the system sound (Electron's `sessionInfo.sound`).
     pub notification_sound: bool,
+    /// Whether long completed shell commands show a Windows notification.
+    pub notify_long_commands: bool,
     /// Whether returning after a long absence shows waiting and finished agent sessions.
     pub catch_up: bool,
     /// Whether Windows startup launches the main window hidden with the tray icon available.
@@ -168,8 +170,6 @@ pub struct Settings {
     pub companion: bool,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
-    /// Session IDs hidden from the Mini window while remaining open in Dawsha.
-    pub mini_hidden: Vec<u64>,
     /// Whether the Mini list is folded under its header.
     pub mini_folded: bool,
     /// Whether Mini rows show only one line.
@@ -211,13 +211,13 @@ impl Default for Settings {
             recent_folders: Vec::new(),
             notify_needs: true,
             notification_sound: false,
+            notify_long_commands: true,
             catch_up: false,
             start_hidden: false,
             clipboard_history: true,
             record_sessions: false,
             companion: true,
             mini_bounds: None,
-            mini_hidden: Vec::new(),
             mini_folded: false,
             mini_compact: false,
             mini_idle_open: false,
@@ -376,6 +376,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("notifyLongCommands") {
+        match v.as_bool() {
+            Some(enabled) => settings.notify_long_commands = enabled,
+            None => warnings.push("notifyLongCommands must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("catchUp") {
         match v.as_bool() {
             Some(b) => settings.catch_up = b,
@@ -436,17 +443,6 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
-    if let Some(v) = obj.get("miniHidden") {
-        match v.as_array() {
-            Some(items) => {
-                settings.mini_hidden = items.iter().filter_map(Value::as_u64).collect();
-                if settings.mini_hidden.len() != items.len() {
-                    warnings.push("miniHidden must only hold session IDs".into());
-                }
-            }
-            None => warnings.push("miniHidden must be a list".into()),
-        }
-    }
     for (key, target) in [
         ("miniFolded", &mut settings.mini_folded),
         ("miniCompact", &mut settings.mini_compact),
@@ -559,6 +555,7 @@ pub fn to_json(settings: &Settings) -> String {
         "recentFolders": settings.recent_folders,
         "notifyNeeds": settings.notify_needs,
         "notificationSound": settings.notification_sound,
+        "notifyLongCommands": settings.notify_long_commands,
         "catchUp": settings.catch_up,
         "startHidden": settings.start_hidden,
         "clipboardHistory": settings.clipboard_history,
@@ -570,7 +567,6 @@ pub fn to_json(settings: &Settings) -> String {
             "width": b.width,
             "height": b.height
         })),
-        "miniHidden": settings.mini_hidden,
         "miniFolded": settings.mini_folded,
         "miniCompact": settings.mini_compact,
         "miniIdleOpen": settings.mini_idle_open,

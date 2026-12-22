@@ -100,8 +100,8 @@ pub fn rows(panes: &[Pane]) -> Vec<Row> {
     rows
 }
 
-/// The Mini rows that are not in the saved hidden-session list.
-pub fn visible_rows(panes: &[Pane], hidden: &[u64]) -> Vec<Row> {
+/// The Mini rows that are not hidden for this supervisor run.
+pub fn visible_rows(panes: &[Pane], hidden: &std::collections::HashSet<u64>) -> Vec<Row> {
     rows(panes)
         .into_iter()
         .filter(|row| {

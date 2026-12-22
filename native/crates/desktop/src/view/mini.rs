@@ -16,10 +16,10 @@ use super::home_marks::agent_mark;
 const PIP_SIZE: f32 = 36.0;
 
 /// The Mini window's contents.
-pub(super) fn mini_window(app: &App) -> Element<'_, Msg> {
+pub fn mini_window(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
     let look = Look::new(p);
-    let rows = mini::visible_rows(&app.panes, &app.settings.mini_hidden)
+    let rows = mini::visible_rows(&app.panes, &app.mini_hidden)
         .into_iter()
         .filter(|row| {
             app.settings.mini_idle_open || matches!(row.pill, Pill::NeedsYou | Pill::Working)
@@ -28,7 +28,7 @@ pub(super) fn mini_window(app: &App) -> Element<'_, Msg> {
     let hidden = app
         .panes
         .iter()
-        .filter(|pane| app.settings.mini_hidden.contains(&pane.snapshot.session.0))
+        .filter(|pane| app.mini_hidden.contains(&pane.snapshot.session.0))
         .count();
     let summary = mini::summary(&rows);
     let mut list: Column<'static, Msg> = Column::new().spacing(2);
@@ -73,73 +73,112 @@ pub(super) fn mini_window(app: &App) -> Element<'_, Msg> {
         header = header.push(pip(pip_for(app, std::time::Instant::now()), PIP_SIZE));
     }
     if hidden > 0 {
-        header = header.push(
-            ui::btn(&look, ui::Kind::Default, format!("Show hidden ({hidden})"))
-                .size(ui::Size::Sm)
-                .on_press(Msg::MiniUnhide),
-        );
+        header = header
+            .push(ui::chip(&look, Tone::Muted, format!("{hidden} hidden")).size(ui::ChipSize::Sm));
     }
     let controls = row![
-        ui::btn(
+        ui::icon_btn(
             &look,
-            ui::Kind::Default,
-            if app.settings.mini_folded {
-                "Open"
-            } else {
-                "Fold"
-            }
-        )
-        .size(ui::Size::Sm)
-        .on_press(Msg::MiniToggleFold),
-        ui::btn(
+            ui::icons::PLUS,
+            "Start a session",
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::MiniNew)
+        ),
+        ui::icon_btn(
             &look,
-            ui::Kind::Default,
-            if app.settings.mini_compact {
-                "Detailed rows"
-            } else {
-                "Compact rows"
-            }
-        )
-        .size(ui::Size::Sm)
-        .on_press(Msg::MiniToggleCompact),
-        ui::btn(
-            &look,
-            ui::Kind::Default,
-            if app.settings.mini_idle_open {
-                "Hide idle"
-            } else {
-                "Show idle"
-            }
-        )
-        .size(ui::Size::Sm)
-        .on_press(Msg::MiniToggleIdle),
-        ui::btn(&look, ui::Kind::Primary, "New session")
-            .size(ui::Size::Sm)
-            .on_press(Msg::MiniNew),
-        ui::btn(
-            &look,
-            ui::Kind::Default,
+            ui::icons::BELL,
             if app.settings.notification_sound {
                 "Sound on"
             } else {
                 "Sound off"
             },
-        )
-        .size(ui::Size::Sm)
-        .on_press(Msg::MiniToggleSound),
+            ui::IconSize::Sm,
+            app.settings.notification_sound,
+            Some(Msg::MiniToggleSound),
+        ),
+        ui::icon_btn(
+            &look,
+            ui::icons::MORE,
+            "Window options",
+            ui::IconSize::Sm,
+            app.show_mini_menu,
+            Some(Msg::MiniToggleMenu)
+        ),
+        ui::icon_btn(
+            &look,
+            if app.settings.mini_folded {
+                ui::icons::CHEVRON_DOWN
+            } else {
+                ui::icons::CHEVRON_UP
+            },
+            if app.settings.mini_folded {
+                "Unfold"
+            } else {
+                "Fold"
+            },
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::MiniToggleFold),
+        ),
+        ui::icon_btn(
+            &look,
+            ui::icons::CLOSE,
+            "Close mini window",
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::ToggleMini)
+        ),
     ]
-    .spacing(ui::tokens::SP1)
-    .wrap();
+    .spacing(ui::tokens::SP1);
+    let options: iced::Element<'_, Msg> = ui::popup_layer(
+        ui::menu(
+            &look,
+            220.0,
+            vec![
+                ui::menu_group(&look, "Window options"),
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    "Compact view",
+                    None,
+                    app.settings.mini_compact,
+                    Some(Msg::MiniToggleCompact),
+                ),
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    "Show idle sessions",
+                    None,
+                    app.settings.mini_idle_open,
+                    Some(Msg::MiniToggleIdle),
+                ),
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    format!("Show {hidden} hidden sessions"),
+                    None,
+                    false,
+                    (hidden > 0).then_some(Msg::MiniUnhide),
+                ),
+            ],
+        ),
+        ui::Anchor::TopEnd(ui::tokens::SP2),
+        Msg::MiniToggleMenu,
+    );
     let content = if app.settings.mini_folded {
         column![header, controls]
     } else {
         column![header, controls, ui::scroll(&look, list)]
     };
-    ui::region(p.chrome, content.spacing(ui::tokens::SP3))
+    let content = ui::region(p.chrome, content.spacing(ui::tokens::SP3))
         .padding(ui::tokens::SP3)
         .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        .height(Length::Fill);
+    if app.show_mini_menu {
+        return iced::widget::stack![content, options].into();
+    }
+    content.into()
 }
 
 fn session_row(
@@ -191,27 +230,34 @@ fn session_row(
         );
         let actions = match session_id.filter(|_| session.kind.agent().is_some()) {
             Some(session_id) => row![
+                ui::icon_btn(
+                    look,
+                    ui::icons::PANEL_RIGHT,
+                    "Open in Dawsha",
+                    ui::IconSize::Sm,
+                    false,
+                    Some(Msg::MiniFocus(session.pane))
+                ),
                 ui::btn(look, ui::Kind::Default, "Review")
                     .size(ui::Size::Sm)
                     .on_press(Msg::MiniReview(dawsha_core::ids::SessionId(session_id))),
-                ui::btn(look, ui::Kind::Default, "Message")
-                    .size(ui::Size::Sm)
-                    .on_press_maybe(
-                        (session.pill != Pill::Ended)
-                            .then_some(Msg::MiniCompose(dawsha_core::ids::SessionId(session_id),))
-                    ),
-                ui::btn(look, ui::Kind::Default, "Switch agent")
-                    .size(ui::Size::Sm)
-                    .on_press_maybe(
-                        (session.pill != Pill::Ended).then_some(Msg::MiniSwitchAgent(
-                            dawsha_core::ids::SessionId(session_id),
-                        )),
-                    ),
                 hide
             ]
             .spacing(ui::tokens::SP1)
             .wrap(),
-            None => row![hide].spacing(ui::tokens::SP1).wrap(),
+            None => row![
+                ui::icon_btn(
+                    look,
+                    ui::icons::PANEL_RIGHT,
+                    "Open in Dawsha",
+                    ui::IconSize::Sm,
+                    false,
+                    Some(Msg::MiniFocus(session.pane))
+                ),
+                hide
+            ]
+            .spacing(ui::tokens::SP1)
+            .wrap(),
         };
         row = row.trailing(actions);
     }

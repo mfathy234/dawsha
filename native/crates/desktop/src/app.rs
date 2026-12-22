@@ -36,6 +36,7 @@ mod settings_transfer;
 mod skills;
 mod startup;
 mod status;
+mod terminal;
 pub mod todo_feed;
 pub(super) mod tools;
 #[cfg(windows)]
@@ -52,6 +53,7 @@ pub use launch::is_program;
 pub use panes::confirm_name;
 pub use prefs::{load_settings, settings_path};
 pub use status::{scan_status, STATUS_SCAN_EVERY};
+pub use terminal::should_notify_terminal_command;
 pub use windows::show_main;
 
 use self::apply::drain;
@@ -297,14 +299,28 @@ impl Layout {
     }
 }
 
-/// Everything the window knows.
 /// The catch-up rows shown after the window has been unfocused for at least twenty minutes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatchUp {
-    /// The absence length shown in the dialog heading.
-    pub away: String,
+    /// The absence, worked-session count and any limit change shown in the heading.
+    pub headline: String,
     /// Waiting or completed sessions to review.
     pub rows: Vec<CatchUpRow>,
+}
+
+/// A completed shell command received from shell integration output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinishedCommand {
+    /// Session that ran the command.
+    pub session: SessionId,
+    /// Exact command text sent by shell integration.
+    pub command: String,
+    /// Folder in which the command ran.
+    pub folder: String,
+    /// Exit status reported by the shell.
+    pub exit_code: i32,
+    /// Elapsed time reported by the shell, in milliseconds.
+    pub duration_ms: u64,
 }
 
 /// One session shown in the return-from-away dialog.
@@ -316,8 +332,11 @@ pub struct CatchUpRow {
     pub name: String,
     /// Why the session is in the list.
     pub label: String,
+    /// One line describing what it waits for or completed.
+    pub what: String,
 }
 
+/// Everything the window knows.
 pub struct App {
     /// Requests from the local CLI, received on the window thread.
     pub cli_receiver: Option<
@@ -404,6 +423,8 @@ pub struct App {
     pub update_confirm: bool,
     /// The unsaved file names waiting for a quit decision.
     pub confirm_quit: Option<Vec<String>>,
+    /// Whether confirming the unsaved-file question should continue into the ready update.
+    pub restart_after_quit: bool,
     commands: HashMap<SessionId, String>,
     /// Messages that had no connection to go to, newest last (at most [`UNSENT_CAP`]).
     pub unsent: Vec<Message>,
@@ -445,8 +466,12 @@ pub struct App {
     pub main_window: Option<window::Id>,
     /// The Mini window, while it is open.
     pub mini_window: Option<window::Id>,
+    /// Session IDs hidden from Mini for this supervisor run only.
+    pub mini_hidden: std::collections::HashSet<u64>,
     /// Whether the View menu is open.
     pub show_view_menu: bool,
+    /// Whether the Mini window options menu is open.
+    pub show_mini_menu: bool,
     /// Pip, the companion: its mood and motion.
     pub companion: Companion,
     /// Whether Windows asks for reduced motion, which keeps Pip still.
@@ -456,16 +481,35 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// Whether the main window is visible rather than started hidden in the tray.
+    pub window_visible: bool,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
+    /// Sessions observed working during this absence.
+    pub away_worked: std::collections::HashSet<SessionId>,
+    /// Sessions whose terminal output changed while the owner was away.
+    pub away_unread: std::collections::HashSet<SessionId>,
+    /// Elapsed absence time when each session first needed the owner.
+    pub away_needs_since: HashMap<SessionId, u64>,
+    /// The highest known 5-hour limit percentage when the owner left.
+    pub away_limit_before: Option<f64>,
+    /// Snapshot sequence numbers from the start of the absence.
+    pub away_snapshot_seq: HashMap<SessionId, u64>,
+    /// Next time the away-work set may inspect panes.
+    pub away_watch_at: Option<std::time::Instant>,
     /// Sessions needing attention when returning from a long absence.
     pub catch_up: Option<CatchUp>,
+    /// Most recent completed shell commands, received from the supervisor.
+    pub finished_commands: Vec<FinishedCommand>,
+    /// Current taskbar progress reported by each terminal session.
+    pub terminal_progress: HashMap<SessionId, (u8, u8)>,
     /// Which panes were waiting at the last scan, and which of their prompts were announced.
     pub needs: NeedsWatch,
     /// Active turns that may notify once they settle while unseen.
     pub done: crate::notify::DoneWatch,
     /// Latest to-do progress read for each open agent session.
     pub todo_feed: HashMap<SessionId, dawsha_chat::todo::Progress>,
+    todo_cache: HashMap<SessionId, todo_feed::CachedLog>,
     /// Latest plan lines for Mini, including completed and in-progress steps.
     pub todo_plans: HashMap<SessionId, Vec<crate::chat_log::PlanLine>>,
     /// The Mini session whose message composer is open.
@@ -527,6 +571,8 @@ pub enum Msg {
     MiniHide(usize),
     /// Show all sessions hidden from the Mini list again.
     MiniUnhide,
+    /// Open or close Mini window options.
+    MiniToggleMenu,
     /// Fold or open the Mini session list.
     MiniToggleFold,
     /// Show one line per Mini session.
@@ -770,6 +816,10 @@ pub enum Msg {
     ChatSwitched(SessionId, Result<LogRead, String>),
     /// The window gained (true) or lost (false) focus.
     WindowFocus(bool),
+    /// The main window was shown or hidden.
+    WindowVisible(bool),
+    /// Five-second system presence observation used by catch-up.
+    AwayPoll(dawsha_system::away::AwayFacts),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
     /// To-do progress from the open agent logs.
@@ -780,12 +830,15 @@ pub enum Msg {
             Vec<crate::chat_log::PlanLine>,
         )>,
     ),
+    TodoFeedScanned(todo_feed::TodoFeedRead),
     /// A Windows notification was opened or one of its approval buttons was pressed.
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
     SetNotifyNeeds(bool),
     /// Whether session notifications play the Windows notification sound.
     SetNotificationSound(bool),
+    /// Whether completed shell commands over 30 seconds show a notification.
+    SetLongCommandNotifications(bool),
     /// Whether to show a catch-up card after a long absence.
     SetCatchUp(bool),
     /// Dismiss the return-from-away catch-up card.
@@ -931,6 +984,7 @@ impl App {
             update_check_at: Some(first_check_at(std::time::Instant::now())),
             update_confirm: false,
             confirm_quit: None,
+            restart_after_quit: false,
             commands: HashMap::new(),
             unsent: Vec::new(),
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
@@ -953,17 +1007,29 @@ impl App {
             pending_prompts: Vec::new(),
             main_window: None,
             mini_window: None,
+            mini_hidden: std::collections::HashSet::new(),
             show_view_menu: false,
+            show_mini_menu: false,
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
             hover: None,
             dragging: false,
             window_focused: true,
+            window_visible: true,
             away_since: None,
+            away_worked: std::collections::HashSet::new(),
+            away_unread: std::collections::HashSet::new(),
+            away_needs_since: HashMap::new(),
+            away_limit_before: None,
+            away_snapshot_seq: HashMap::new(),
+            away_watch_at: None,
             catch_up: None,
+            finished_commands: Vec::new(),
+            terminal_progress: HashMap::new(),
             needs: NeedsWatch::new(),
             done: crate::notify::DoneWatch::default(),
             todo_feed: HashMap::new(),
+            todo_cache: HashMap::new(),
             todo_plans: HashMap::new(),
             mini_composer: None,
             mini_draft: String::new(),
@@ -1092,10 +1158,12 @@ pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
         .collect::<Vec<_>>();
     files.sort();
     if files.is_empty() {
+        app.restart_after_quit = false;
         return windows::quit(app);
     }
+    app.restart_after_quit = false;
     app.confirm_quit = Some(files);
-    Task::none()
+    windows::show_main(app.main_window)
 }
 
 /// Applies one message.
@@ -1112,9 +1180,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 .into_iter()
                 .map(|(request, reply)| crate::cli::handle(app, request, reply))
                 .collect::<Vec<_>>();
-            drain(app);
+            let supervisor = drain(app);
             run_autostart(app);
             scan_status(app);
+            windows::track_away_work(app, std::time::Instant::now());
             let alerts = needs_scan(app);
             let clicks = notify_clicks();
             let todos = todo_feed_tick(app, std::time::Instant::now());
@@ -1144,6 +1213,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             {
                 cli_tasks.extend([
                     tray_actions(app.main_window),
+                    supervisor,
                     refresh,
                     sessions,
                     chat,
@@ -1164,8 +1234,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             {
                 cli_tasks.extend([
-                    refresh, sessions, chat, alerts, clicks, todos, updates, home, missions,
-                    services, delivery, files, watch, prompts,
+                    supervisor, refresh, sessions, chat, alerts, clicks, todos, updates, home,
+                    missions, services, delivery, files, watch, prompts,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1193,7 +1263,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::UpdateDownloaded(result) => downloaded(app, result),
         Msg::UpdatePressed => return pill_pressed(app),
         Msg::DismissUpdate => update::dismiss(app),
-        Msg::ShowUpdateOffer => app.update_offer_open = true,
+        Msg::ShowUpdateOffer => {
+            app.update_confirm = false;
+            app.update_offer_open = true;
+        }
         Msg::DownloadUpdate => {
             app.update_offer_open = false;
             return update::download(app);
@@ -1209,7 +1282,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SettingsImported(Err(error)) => app.status = error,
         Msg::ApplySettingsImport => {
             if let Some(preview) = app.settings_import.take() {
-                change_settings(app, |settings| *settings = preview.settings);
+                match crate::settings_transfer::apply_import(&app.settings, &preview) {
+                    Ok(settings) => change_settings(app, |current| *current = settings),
+                    Err(error) => {
+                        app.settings_import = Some(preview);
+                        app.status = error;
+                        return Task::none();
+                    }
+                }
                 crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
                     ui: app.settings.ui_font.clone(),
                     code: app.settings.code_font.clone(),
@@ -1287,16 +1367,30 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
         Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
+        Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
         Msg::Notified(Err(error)) => app.status = error,
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
+        Msg::TodoFeedScanned(read) => {
+            app.todo_cache = read.cache;
+            return todo_feed_loaded(app, read.rows);
+        }
         Msg::NotifyActivated(activation) => return notify::activated(app, activation),
         Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),
         Msg::SetNotificationSound(on) => change_settings(app, |s| s.notification_sound = on),
+        Msg::SetLongCommandNotifications(on) => {
+            change_settings(app, |s| s.notify_long_commands = on)
+        }
         Msg::SetCatchUp(on) => {
             change_settings(app, |s| s.catch_up = on);
             if !on {
                 app.away_since = None;
+                app.away_worked.clear();
+                app.away_unread.clear();
+                app.away_needs_since.clear();
+                app.away_limit_before = None;
+                app.away_snapshot_seq.clear();
+                app.away_watch_at = None;
                 app.catch_up = None;
             }
         }
@@ -1387,16 +1481,29 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
+        Msg::WindowVisible(visible) => {
+            app.window_visible = visible;
+            return windows::focus_changed(app, visible);
+        }
         Msg::Quit => return request_quit(app),
-        Msg::CancelQuit => app.confirm_quit = None,
+        Msg::CancelQuit => {
+            app.confirm_quit = None;
+            app.restart_after_quit = false;
+        }
         Msg::ConfirmQuit => {
             app.confirm_quit = None;
+            if app.restart_after_quit {
+                app.restart_after_quit = false;
+                return update::install_ready_update(app);
+            }
             return windows::quit(app);
         }
         Msg::ToggleMini => {
             app.show_view_menu = false;
+            app.show_mini_menu = false;
             return toggle_mini(app);
         }
+        Msg::MiniToggleMenu => app.show_mini_menu = !app.show_mini_menu,
         Msg::ToggleViewMenu => app.show_view_menu = !app.show_view_menu,
         Msg::MiniFocus(i) => {
             let focus = update(app, Msg::Focus(i));
@@ -1431,14 +1538,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MiniSwitchAgent(session) => return windows::mini_switch_agent(app, session),
         Msg::MiniHide(index) => {
             if let Some(session) = app.panes.get(index).map(|pane| pane.snapshot.session.0) {
-                change_settings(app, |settings| {
-                    if !settings.mini_hidden.contains(&session) {
-                        settings.mini_hidden.push(session);
-                    }
-                });
+                app.mini_hidden.insert(session);
             }
         }
-        Msg::MiniUnhide => change_settings(app, |settings| settings.mini_hidden.clear()),
+        Msg::MiniUnhide => app.mini_hidden.clear(),
         Msg::MiniToggleFold => {
             change_settings(app, |settings| settings.mini_folded = !settings.mini_folded)
         }

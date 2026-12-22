@@ -354,6 +354,32 @@ fn notification_sound_row(app: &App, look: &Look) -> Element<'static, Msg> {
     )
 }
 
+fn long_command_notifications_row(app: &App, look: &Look) -> Element<'static, Msg> {
+    let control = ui::segmented(
+        look,
+        SegStyle::Accent,
+        true,
+        vec![
+            ui::segment(
+                "On",
+                app.settings.notify_long_commands,
+                Msg::SetLongCommandNotifications(true),
+            ),
+            ui::segment(
+                "Off",
+                !app.settings.notify_long_commands,
+                Msg::SetLongCommandNotifications(false),
+            ),
+        ],
+    );
+    ui::setting_row(
+        look,
+        "Long shell commands",
+        Some("Notify after a shell command runs for 30 seconds".into()),
+        control,
+    )
+}
+
 fn catch_up_row(app: &App, look: &Look) -> Element<'static, Msg> {
     let control = ui::segmented(
         look,
@@ -546,6 +572,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         confirm,
         notify_row(app, look),
         notification_sound_row(app, &look),
+        long_command_notifications_row(app, &look),
         catch_up_row(app, &look),
         clipboard_row(app, look),
         startup_row(app, look),

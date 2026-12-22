@@ -37,7 +37,7 @@ mod http;
 mod mcp;
 mod mcp_form;
 mod menus;
-mod mini;
+pub mod mini;
 mod missions;
 mod missions_details;
 mod missions_wizard;
@@ -170,11 +170,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));
     }
-    if let (true, Some(version)) = (app.update_confirm, app.update.version.as_deref()) {
-        layers = layers.push(update_dialog(version, p));
-    }
-    if let (true, Some(version)) = (app.update_offer_open, app.update.version.as_deref()) {
-        layers = layers.push(dialogs::update_offer_dialog(version, p));
+    if let Some(version) = app.update.version.as_deref() {
+        if app.update_confirm {
+            layers = layers.push(update_dialog(version, p));
+        } else if app.update_offer_open {
+            layers = layers.push(dialogs::update_offer_dialog(version, p));
+        }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
         layers = layers.push(dialogs::quit_dialog(files, p));
