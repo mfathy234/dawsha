@@ -2,6 +2,7 @@
 //! so its behaviour can be tested without a window.
 
 mod apply;
+pub mod background;
 mod bridge;
 mod chat;
 pub mod clips;
@@ -452,6 +453,14 @@ pub struct App {
     pub unsent: Vec<Message>,
     /// Where settings are saved; `None` keeps changes in memory only.
     pub settings_file: Option<std::path::PathBuf>,
+    /// The background picture drawn behind the session panes, once it has loaded.
+    pub background: Option<background::LoadedBackground>,
+    /// Why the saved background picture is not drawn, when its file could not be loaded.
+    pub background_error: Option<String>,
+    /// The number of the latest background load; an answer carrying another number is dropped.
+    pub background_request: u64,
+    /// The background load in flight, if any.
+    pub background_load: Option<background::BackgroundLoad>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
     /// The Missions layout: the engine, the mission list and the New mission form.
@@ -671,6 +680,24 @@ pub enum Msg {
     SetTheme(Theme),
     /// Change the accent overlay immediately and save it with the settings.
     SetAccent(Accent),
+    /// Open the system picker for a background image.
+    PickBackground,
+    /// The picker closed: the chosen file, or None when it was cancelled.
+    BackgroundPicked(Option<String>),
+    /// A background load finished; the number is the request that started it.
+    BackgroundLoaded(u64, Result<crate::background_image::Decoded, String>),
+    /// Show or hide the background picture behind the session panes.
+    SetBackgroundShown(bool),
+    /// The dim is dragged: the picture follows, nothing is saved yet.
+    PreviewBackgroundDim(u8),
+    /// The dim slider was let go: the settings file is written once.
+    ReleaseBackgroundDim,
+    /// The blur is dragged: nothing is decoded or saved yet.
+    PreviewBackgroundBlur(u8),
+    /// The blur slider was let go: saved once, and the picture is decoded again with it.
+    ReleaseBackgroundBlur,
+    /// Forget the background picture; its file is kept where it is.
+    RemoveBackground,
     FontSize(f32),
     SetConfirmClose(bool),
     /// A change to the selected folder's multiline setup command editor.
@@ -1033,6 +1060,10 @@ impl App {
             unsent: Vec::new(),
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
             settings_file: None,
+            background: None,
+            background_error: None,
+            background_request: 0,
+            background_load: None,
             chat: ChatState::default(),
             missions: MissionsState::default(),
             services: ServicesState::new(),
@@ -1653,7 +1684,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             );
         }
         Msg::ToggleSettings => {
-            app.show_settings = !app.show_settings;
+            if app.show_settings {
+                background::close_settings(app);
+            } else {
+                app.show_settings = true;
+            }
             app.show_folders = false;
             if app.show_settings {
                 self::folders::refresh_setup(app);
@@ -1749,7 +1784,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_new = false;
             app.show_more = false;
-            app.show_settings = false;
+            background::close_settings(app);
             if app.show_resume {
                 app.resumable = None;
                 return load_resumable(app.settings.folder.clone());
@@ -1760,7 +1795,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ToggleFolders => {
             app.show_folders = !app.show_folders;
             app.show_more = false;
-            app.show_settings = false;
+            background::close_settings(app);
             app.show_new = false;
         }
         Msg::ToggleNew => {
@@ -1768,7 +1803,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_resume = false;
             app.show_more = false;
-            app.show_settings = false;
+            background::close_settings(app);
         }
         Msg::ToggleMore => clips::toggle_more(app),
         Msg::PickFolder => {
@@ -1779,6 +1814,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),
+        Msg::PickBackground => return background::pick(),
+        Msg::BackgroundPicked(path) => return background::picked(app, path),
+        Msg::BackgroundLoaded(request, result) => background::loaded(app, request, result),
+        Msg::SetBackgroundShown(shown) => return background::set_shown(app, shown),
+        Msg::PreviewBackgroundDim(dim) => background::preview_dim(app, dim),
+        Msg::ReleaseBackgroundDim => background::release_dim(app),
+        Msg::PreviewBackgroundBlur(blur) => background::preview_blur(app, blur),
+        Msg::ReleaseBackgroundBlur => return background::release_blur(app),
+        Msg::RemoveBackground => background::remove(app),
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));
             resize_all(app);

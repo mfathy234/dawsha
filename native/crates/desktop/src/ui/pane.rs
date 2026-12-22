@@ -83,24 +83,45 @@ pub fn pane_header<'a, M: Clone + 'a>(
 }
 
 /// The pane frame: header over body, on the terminal background, radius 18. A focused pane gets
-/// a stronger ring; an ended one a needs-you ring.
+/// a stronger ring; an ended one a needs-you ring. `picture` is the dim in percent when a
+/// background picture shows behind the panes: the pane then takes 55% of the surface and the
+/// terminal ground takes the dim, as Electron lays them over the picture.
 pub fn pane_frame<'a, M: 'a>(
     look: &Look,
     focused: bool,
     ended: bool,
     header: Element<'a, M>,
     body: Element<'a, M>,
-    width: f32,
-    height: f32,
+    size: (f32, f32),
+    picture: Option<u8>,
 ) -> Element<'a, M> {
     let look = *look;
+    let body: Element<'a, M> = match picture {
+        Some(dim) => container(body)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(alpha(
+                    look.p.terminal.background,
+                    f32::from(dim),
+                ))),
+                ..container::Style::default()
+            })
+            .into(),
+        None => body,
+    };
+    let frame = if picture.is_some() {
+        alpha(look.p.surface, 55.0)
+    } else {
+        look.p.well
+    };
     container(column![header, body])
-        .width(Length::Fixed(width))
-        .height(Length::Fixed(height))
+        .width(Length::Fixed(size.0))
+        .height(Length::Fixed(size.1))
         .clip(true)
         .style(move |_| {
             let mut style = card_style(&look);
-            style.background = Some(Background::Color(look.p.well));
+            style.background = Some(Background::Color(frame));
             style.text_color = Some(look.p.term_fg);
             style.border.color = if ended {
                 alpha(look.p.needs, 70.0)

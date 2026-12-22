@@ -1,5 +1,6 @@
 //! This module provides functionality for parsing and serializing application settings.
 
+use crate::background_image::{clamp_dim, BLUR_DEFAULT, BLUR_MAX, DIM_DEFAULT, DIM_MAX};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -184,6 +185,32 @@ pub struct Settings {
     pub run_commands: Vec<RunOverride>,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The picture behind the session panes (Electron's `theme.image`).
+    pub background_image: BackgroundImage,
+}
+
+/// The background picture: the file it comes from, whether it shows, and how much the panes dim it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundImage {
+    /// Whether the picture shows; never true without a path.
+    pub enabled: bool,
+    /// The picture file the user chose, kept where it is as Electron keeps it.
+    pub path: Option<String>,
+    /// The dim over the picture, in percent from 0 to [`DIM_MAX`].
+    pub dim: u8,
+    /// The blur over the picture, in pixels from 0 to [`BLUR_MAX`] (Electron's `blur`).
+    pub blur: u8,
+}
+
+impl Default for BackgroundImage {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            path: None,
+            dim: DIM_DEFAULT,
+            blur: BLUR_DEFAULT,
+        }
+    }
 }
 
 /// A window's place and size in pixels.
@@ -227,6 +254,7 @@ impl Default for Settings {
             merge_confirmed: BTreeSet::new(),
             run_commands: Vec::new(),
             session_baselines: BTreeMap::new(),
+            background_image: BackgroundImage::default(),
         }
     }
 }
@@ -465,6 +493,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("worktreeSetup must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("backgroundImage") {
+        match v.as_object() {
+            Some(entries) => settings.background_image = parse_background(entries, &mut warnings),
+            None => warnings.push("backgroundImage must be an object".into()),
+        }
+    }
     if let Some(v) = obj.get("sessionBaselines") {
         match v.as_object() {
             Some(entries) => {
@@ -494,6 +528,43 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
 
     (settings, warnings)
+}
+
+fn parse_background(entries: &Map<String, Value>, warnings: &mut Vec<String>) -> BackgroundImage {
+    let path = match entries.get("path") {
+        Some(Value::String(path)) if !path.trim().is_empty() => Some(path.trim().to_string()),
+        _ => None,
+    };
+    let dim = match entries.get("dim") {
+        None => DIM_DEFAULT,
+        Some(value) => match value.as_u64() {
+            Some(dim) => clamp_dim(u8::try_from(dim).unwrap_or(DIM_MAX)),
+            None => {
+                warnings.push("backgroundImage dim must be a number".into());
+                DIM_DEFAULT
+            }
+        },
+    };
+    let enabled = match entries.get("enabled") {
+        Some(Value::Bool(enabled)) => *enabled && path.is_some(),
+        _ => false,
+    };
+    let blur = match entries.get("blur") {
+        None => BLUR_DEFAULT,
+        Some(value) => match value.as_u64() {
+            Some(blur) => u8::try_from(blur).unwrap_or(BLUR_MAX).min(BLUR_MAX),
+            None => {
+                warnings.push("backgroundImage blur must be a number".into());
+                BLUR_DEFAULT
+            }
+        },
+    };
+    BackgroundImage {
+        enabled,
+        path,
+        dim,
+        blur,
+    }
 }
 
 fn optional_font(value: Option<&Value>) -> Option<String> {
@@ -588,7 +659,13 @@ pub fn to_json(settings: &Settings) -> String {
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
         "pullRequests": pull_requests,
-        "runCommands": run_overrides_json(&settings.run_commands)
+        "runCommands": run_overrides_json(&settings.run_commands),
+        "backgroundImage": {
+            "enabled": settings.background_image.enabled,
+            "path": settings.background_image.path,
+            "dim": settings.background_image.dim,
+            "blur": settings.background_image.blur
+        }
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

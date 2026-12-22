@@ -3,6 +3,7 @@
 //! so the whole app follows one design and a change here reaches every screen.
 //! The spec is `docs/native/design-system.md`.
 
+pub mod backdrop;
 pub mod bar;
 pub mod blocks;
 pub mod button;
@@ -26,6 +27,7 @@ pub mod press;
 pub mod segmented;
 pub mod select;
 pub mod slide;
+pub mod slider;
 pub mod spinner;
 pub mod states;
 pub mod svg_path;
@@ -35,6 +37,7 @@ pub mod theme_card;
 pub mod tokens;
 pub mod typo;
 
+pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, BarSize, Level};
 pub use blocks::{span, swatch};
 pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
@@ -56,6 +59,7 @@ pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, 
 pub use pane::{pane_frame, pane_header, pane_title};
 pub use segmented::{segment, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
+pub use slider::slider;
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
 };

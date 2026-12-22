@@ -10,6 +10,11 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
         return;
     }
     app.settings = next;
+    save_now(app);
+}
+
+/// Writes the current settings to the settings file now, whether or not they changed.
+pub(super) fn save_now(app: &mut App) {
     let Some(path) = app.settings_file.as_deref() else {
         return;
     };
