@@ -8,6 +8,15 @@ use std::fs;
 use std::path::Path;
 
 pub(crate) const NOT_A_REPO: &str = "This folder is not a git repository.";
+
+/// Why a repository status read failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepoStatusError {
+    /// The folder is outside a Git repository.
+    NotRepository,
+    /// Git could not read status for another reason.
+    Failed(String),
+}
 const MAX_TEXT_BYTES: u64 = 1024 * 1024;
 
 fn stdout_text(output: &std::process::Output) -> String {
@@ -86,7 +95,15 @@ fn count_untracked(root: &str, files: Vec<GitFileEntry>) -> Vec<GitFileEntry> {
 
 /// The branch, upstream, changed files and their line counts for the repository that holds `folder`.
 pub fn repo_status(folder: &str) -> Result<RepoStatus, String> {
-    let root = repo_root(folder).ok_or_else(|| NOT_A_REPO.to_string())?;
+    repo_status_typed(folder).map_err(|error| match error {
+        RepoStatusError::NotRepository => NOT_A_REPO.to_string(),
+        RepoStatusError::Failed(message) => message,
+    })
+}
+
+/// Reads a repository status with a distinct result for folders outside a Git repository.
+pub fn repo_status_typed(folder: &str) -> Result<RepoStatus, RepoStatusError> {
+    let root = repo_root(folder).ok_or(RepoStatusError::NotRepository)?;
     let status = run_git(
         Path::new(&root),
         &[
@@ -97,7 +114,8 @@ pub fn repo_status(folder: &str) -> Result<RepoStatus, String> {
             "--untracked-files=all",
         ],
         QUICK_TIMEOUT,
-    )?;
+    )
+    .map_err(RepoStatusError::Failed)?;
     let info = parse_status_v2(&String::from_utf8_lossy(&status.stdout));
     let base: [&str; 2] = if has_head(&root) {
         ["diff", "HEAD"]

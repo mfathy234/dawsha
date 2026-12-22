@@ -120,6 +120,20 @@ fn round_trips_through_json() {
 }
 
 #[test]
+fn session_baselines_round_trip_and_ignore_invalid_session_ids() {
+    let (settings, warnings) = parse(
+        r#"{"sessionBaselines":{"41":{"ref":"abc123","at":1730000000,"untracked":["ملاحظات.txt"]},"bad":{"ref":"no"}}}"#,
+    );
+    assert!(warnings.is_empty());
+    assert_eq!(settings.session_baselines.len(), 1);
+    assert_eq!(
+        settings.session_baselines["41"]["untracked"][0],
+        "ملاحظات.txt"
+    );
+    assert_eq!(parse(&to_json(&settings)), (settings, vec![]));
+}
+
+#[test]
 fn folders_are_read_cleaned_and_written_back() {
     let (s, warnings) = parse(
         r#"{"folder": "C:/Work/dawsha/", "recentFolders": ["C:\\Work\\dawsha", "c:/work/DAWSHA", "D:\\x"]}"#,
