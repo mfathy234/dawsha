@@ -8,6 +8,8 @@ pub mod editor;
 mod editor_ops;
 mod editor_tabs;
 mod explorer;
+pub mod git_extras;
+pub mod history;
 pub mod nav;
 pub mod nav_history;
 pub mod nav_rename;
@@ -18,6 +20,7 @@ mod rename_ops;
 pub mod scm;
 mod search;
 mod testing_profiler;
+pub mod trash_project;
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -268,6 +271,8 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             | FilesMsg::ScmSelect(_)
             | FilesMsg::ScmMessage(_)
             | FilesMsg::ScmLayout
+            | FilesMsg::ScmHunkAction(_, _, _)
+            | FilesMsg::ScmHunkConfirm(_)
             | FilesMsg::ScmAction(_)
             | FilesMsg::ScmDiscardConfirm(_)
             | FilesMsg::ScmReplacePreview
@@ -281,6 +286,28 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             | FilesMsg::ScmCancelConflict
             | FilesMsg::ScmConflictDone(_)
             | FilesMsg::ScmConflictSaved(_)
+            | FilesMsg::ScmQuick(_)
+            | FilesMsg::ScmBranches
+            | FilesMsg::ScmBranchesDone(_)
+            | FilesMsg::ScmBranchName(_)
+            | FilesMsg::ScmSwitchConfirm(_)
+            | FilesMsg::ScmDirtyReport
+            | FilesMsg::ScmDirtyReportDone(_)
+            | FilesMsg::ScmUntrackedFolders
+            | FilesMsg::ScmUntrackedFoldersDone(_)
+            | FilesMsg::ScmIgnoreFolder(_)
+            | FilesMsg::ScmIgnoreDone(_)
+            | FilesMsg::ScmHistoryLoad(_)
+            | FilesMsg::ScmHistoryDone(_, _)
+            | FilesMsg::ScmCommitLoad(_, _)
+            | FilesMsg::ScmCommitDone(_, _, _)
+            | FilesMsg::ScmBaseline
+            | FilesMsg::ScmBaselineDone(_)
+            | FilesMsg::ScmBaselineStatusDone(_, _)
+            | FilesMsg::ScmSinceSelect(_)
+            | FilesMsg::ScmSinceDone(_, _)
+            | FilesMsg::ImageBaseLoad(_)
+            | FilesMsg::ImageBaseDone(_, _)
     ) {
         return scm::update(app, message);
     }
@@ -314,7 +341,12 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
             }
             if mode == crate::files_ui::FilesMode::SourceControl {
-                return scm::update(app, FilesMsg::ScmRefresh);
+                return Task::batch([
+                    scm::update(app, FilesMsg::ScmRefresh),
+                    scm::update(app, FilesMsg::ScmBranches),
+                    scm::update(app, FilesMsg::ScmUntrackedFolders),
+                    scm::update(app, FilesMsg::ScmDirtyReport),
+                ]);
             }
         }
         FilesMsg::DismissNotice => app.files.notice = None,

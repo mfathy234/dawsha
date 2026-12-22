@@ -305,6 +305,38 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
         home_marks::agent_mark(&look, pane.kind, app.settings.theme),
         ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
     ];
+    if let Some(launch) = pane.launch.as_ref() {
+        if let Some(status) = app.pane_git_status.get(&launch.cwd) {
+            match status {
+                Ok(status) => {
+                    if let Some(branch) = status.info.branch.as_deref() {
+                        lead.push(
+                            ui::btn(&look, crate::ui::Kind::Ghost, branch.to_string())
+                                .on_press(Msg::OpenPaneGit(i))
+                                .into(),
+                        );
+                        lead.push(
+                            ui::chip(
+                                &look,
+                                Tone::Muted,
+                                format!(
+                                    "{} changed · ↑{} ↓{}",
+                                    status.info.files.len(),
+                                    status.info.ahead,
+                                    status.info.behind
+                                ),
+                            )
+                            .into(),
+                        );
+                    }
+                }
+                Err(error) if error != "This folder is not a git repository." => {
+                    lead.push(ui::chip(&look, Tone::Needs, format!("Git: {error}")).into());
+                }
+                Err(_) => {}
+            }
+        }
+    }
     lead.extend(pr_watch::header_items(app, pane, &look));
     let ink = if focused { Ink::Anchor } else { Ink::Needs };
     if let Some(code) = pane.exit {

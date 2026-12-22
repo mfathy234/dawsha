@@ -16,7 +16,7 @@ pub use paths::{
     dedupe_roots, fold_case, folder_name, inside_root, is_absolute_path, normalize_lexically,
     real_path,
 };
-pub use process::{run_git, QUICK_TIMEOUT};
+pub use process::{run_git, run_git_input, QUICK_TIMEOUT};
 pub use repo::{has_head, repo_root, repo_status};
 pub use session::{
     sanitize_baseline, session_baseline, session_status, SessionBaseline, SessionStatus,

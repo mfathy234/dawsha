@@ -446,6 +446,53 @@ pub struct ScmState {
     pub replace_preview: Option<dawsha_files::ReplacePreview>,
     /// An open conflict merge with one choice slot per conflict.
     pub conflict: Option<ScmConflict>,
+    /// Branches returned by the latest branch request.
+    pub branches: Vec<ScmBranch>,
+    /// Branch name entered for switch or create.
+    pub branch_name: String,
+    /// Branch waiting for the user's confirmation to stash and switch.
+    pub pending_switch: Option<ScmBranch>,
+    /// Hunk waiting for a revert confirmation.
+    pub pending_hunk: Option<(String, usize)>,
+    /// Commits touching the selected file.
+    pub history: Vec<crate::app::files::history::FileCommit>,
+    /// Metadata and snapshot for the selected historical commit.
+    pub commit_detail: Option<crate::app::files::history::FileCommitDetails>,
+    /// Requested commit for late-response filtering.
+    pub selected_commit: Option<String>,
+    /// Whether file history is loading.
+    pub history_busy: bool,
+    /// Snapshot recorded for session-since comparisons.
+    pub baseline: Option<dawsha_git::SessionBaseline>,
+    /// Files changed after the recorded baseline.
+    pub since_status: Option<dawsha_git::RepoStatus>,
+    /// Selected file diff against the session baseline.
+    pub since_diff: Option<ScmDiff>,
+    /// Path whose session baseline diff is displayed.
+    pub since_selected: Option<String>,
+    /// Whether the baseline or session status worker is running.
+    pub baseline_busy: bool,
+    /// Merge-base image bytes loaded for the active image path.
+    pub image_base: Option<(String, Vec<u8>)>,
+    /// Active image base request path for late-result filtering.
+    pub image_base_loading: Option<String>,
+    /// Whether the dirty-switch dialog includes new files in the stash.
+    pub switch_untracked: bool,
+    /// Bounded report shown in the branch guard and dirty report section.
+    pub dirty_report: Option<crate::app::files::git_extras::DirtyReport>,
+    /// New folders that can be added to the root .gitignore.
+    pub untracked_folders: Vec<crate::app::files::git_extras::UntrackedFolder>,
+}
+
+/// One local or remote Git branch shown in the source control picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScmBranch {
+    /// Branch name as Git reports it, including the remote for remote branches.
+    pub name: String,
+    /// Whether this branch is a remote tracking ref.
+    pub remote: bool,
+    /// Whether this is the checked out local branch.
+    pub current: bool,
 }
 
 impl FilesState {
@@ -667,6 +714,10 @@ pub enum FilesMsg {
     ScmMessage(String),
     /// Toggle the diff layout.
     ScmLayout,
+    /// Stage or ask to revert one hunk from the selected file.
+    ScmHunkAction(String, usize, bool),
+    /// Confirm or cancel a hunk revert.
+    ScmHunkConfirm(bool),
     /// Run a source control action.
     ScmAction(ScmAction),
     /// Confirm or cancel a pending discard.
@@ -693,6 +744,62 @@ pub enum FilesMsg {
     ScmConflictDone(Result<ScmConflict, String>),
     /// Saving the resolved merge finished.
     ScmConflictSaved(Result<String, String>),
+    /// Run Fetch, Stash, Apply last stash, or switch/create a branch.
+    ScmQuick(ScmQuickAction),
+    /// Load local and remote branch names.
+    ScmBranches,
+    /// The branch list worker completed.
+    ScmBranchesDone(Result<Vec<ScmBranch>, String>),
+    /// Change the branch name field.
+    ScmBranchName(String),
+    /// Confirm or cancel stashing before a branch switch.
+    ScmSwitchConfirm(bool),
+    /// Include or leave untracked files in a branch-switch stash.
+    ScmSwitchUntracked(bool),
+    /// Refresh the bounded dirty report.
+    ScmDirtyReport,
+    /// The dirty report worker completed.
+    ScmDirtyReportDone(Result<crate::app::files::git_extras::DirtyReport, String>),
+    /// Refresh untracked folder rows.
+    ScmUntrackedFolders,
+    /// The untracked folder worker completed.
+    ScmUntrackedFoldersDone(Result<Vec<crate::app::files::git_extras::UntrackedFolder>, String>),
+    /// Add one untracked folder to .gitignore.
+    ScmIgnoreFolder(String),
+    /// The ignore update finished.
+    ScmIgnoreDone(Result<(String, bool), String>),
+    /// Load the selected file's commit history.
+    ScmHistoryLoad(String),
+    /// File history completed, tagged with its requested path.
+    ScmHistoryDone(
+        String,
+        Result<Vec<crate::app::files::history::FileCommit>, String>,
+    ),
+    /// Load one commit's details and file snapshot.
+    ScmCommitLoad(String, String),
+    /// Commit details completed, tagged with their path and commit.
+    ScmCommitDone(
+        String,
+        String,
+        Result<crate::app::files::history::FileCommitDetails, String>,
+    ),
+    /// Record a repository baseline for this session.
+    ScmBaseline,
+    /// Baseline worker completed.
+    ScmBaselineDone(Result<dawsha_git::SessionBaseline, String>),
+    /// Changed files were loaded against a session baseline.
+    ScmBaselineStatusDone(
+        dawsha_git::SessionBaseline,
+        Result<dawsha_git::RepoStatus, String>,
+    ),
+    /// Select one file changed since the baseline.
+    ScmSinceSelect(String),
+    /// Session diff worker completed, tagged with its path.
+    ScmSinceDone(String, Result<ScmDiff, String>),
+    /// Load an image snapshot from the merge base.
+    ImageBaseLoad(String),
+    /// Image snapshot result tagged with its requested path.
+    ImageBaseDone(String, Result<Vec<u8>, String>),
     /// The listing of a folder came back; it is dropped when the folder is no longer the one shown.
     Listed(String, Result<ExplorerListing, String>),
     /// Reads the listing again.
@@ -1002,6 +1109,17 @@ pub struct ScmDiff {
     pub base: String,
     /// The current working tree version.
     pub current: String,
+    /// Hunks that can be staged or reverted.
+    pub hunks: Vec<ScmHunk>,
+}
+
+/// One bounded text hunk from a Git diff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScmHunk {
+    /// Old start and count, then new start and count.
+    pub coordinates: [usize; 4],
+    /// Header and body sent to `git apply`.
+    pub patch: String,
 }
 
 /// A Git conflict's three-way merge and the user's per-conflict choices.
@@ -1044,6 +1162,23 @@ pub enum ScmAction {
     Push,
     /// Pull from the configured upstream using a fast-forward only merge.
     Pull,
+}
+
+/// A Git operation exposed by the Files source control panel.
+#[derive(Debug, Clone)]
+pub enum ScmQuickAction {
+    /// Fetch remote refs and prune deleted ones.
+    Fetch,
+    /// Stash tracked and untracked changes.
+    Stash,
+    /// Apply and remove the latest stash.
+    StashPop,
+    /// Switch to a local branch.
+    Switch(ScmBranch),
+    /// Stash all local changes, then switch to a local branch.
+    StashAndSwitch(ScmBranch, bool),
+    /// Create and switch to a branch.
+    Create(String),
 }
 
 /// The user's choice when closing a tab with unsaved changes.
