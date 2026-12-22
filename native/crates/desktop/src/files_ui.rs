@@ -3,8 +3,10 @@
 //! feed them are in `app::files`.
 
 mod profiler;
+mod scm_panel;
 mod testing;
 pub use profiler::ProfilerState;
+pub use scm_panel::{CommitDraft, ImagePair, ImageView, ScmMenu, ScmPanel, ScmUi};
 pub use testing::TestingState;
 
 use crate::app::files::editor::EditorDocument;
@@ -21,6 +23,11 @@ pub const LINE_HEIGHT: f32 = 22.0;
 /// The id of the viewer's scrollable, so a search hit can scroll it to its line.
 pub fn viewer_id() -> iced::widget::Id {
     iced::widget::Id::new("files-viewer")
+}
+
+/// The branch menu's find-or-create field.
+pub fn branch_field_id() -> iced::widget::Id {
+    iced::widget::Id::new("files-branch-find")
 }
 
 /// The project tree filter's focus target for Ctrl+P.
@@ -865,6 +872,8 @@ pub struct ScmState {
     pub dirty_report: Option<crate::app::files::git_extras::DirtyReport>,
     /// New folders that can be added to the root .gitignore.
     pub untracked_folders: Vec<crate::app::files::git_extras::UntrackedFolder>,
+    /// The screen's ticks, pop-ups, dialogs and image comparison.
+    pub panel: ScmPanel,
 }
 
 /// One local or remote Git branch shown in the source control picker.
@@ -876,6 +885,8 @@ pub struct ScmBranch {
     pub remote: bool,
     /// Whether this is the checked out local branch.
     pub current: bool,
+    /// When its last commit was made, in seconds; zero when unknown.
+    pub date: u64,
 }
 
 impl FilesState {
@@ -1861,6 +1872,8 @@ pub enum FilesMsg {
     ProfilerExport(String, bool),
     /// A profiler operation completed.
     ProfilerOperationDone(Result<(), String>),
+    /// The Source control screen.
+    Scm(ScmUi),
 }
 
 /// The project-local TypeScript server candidate and its approval state.

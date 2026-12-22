@@ -21,6 +21,7 @@ mod profiler;
 mod rename_ops;
 mod row_menu;
 pub mod scm;
+pub mod scm_panel;
 mod search;
 mod stale;
 mod testing_profiler;
@@ -463,6 +464,16 @@ fn refresh(app: &mut App) -> Task<Msg> {
 
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
+    let follows = scm_panel::follows(&message);
+    let task = files_update_folder(app, message);
+    if follows {
+        Task::batch([task, scm_panel::follow(app)])
+    } else {
+        task
+    }
+}
+
+fn files_update_folder(app: &mut App, message: FilesMsg) -> Task<Msg> {
     let (folder, message) = match message {
         FilesMsg::FolderDone(folder, message) => (folder, *message),
         message => {
@@ -584,6 +595,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             | FilesMsg::ScmSinceDone(_, _)
             | FilesMsg::ImageBaseLoad(_)
             | FilesMsg::ImageBaseDone(_, _)
+            | FilesMsg::Scm(_)
     ) {
         return scm::update(app, message);
     }

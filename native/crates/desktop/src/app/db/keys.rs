@@ -17,7 +17,8 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
         return None;
     };
-    if !visible(app) {
+    // Settings covers the grid, so nothing behind it may change.
+    if !visible(app) || app.show_settings {
         return None;
     }
     if app.db.context.is_some() {

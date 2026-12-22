@@ -105,6 +105,8 @@ pub mod shortcuts;
 pub mod skills_service;
 pub mod skills_view;
 pub mod startup;
+pub mod team_board_rows;
+pub mod team_board_text;
 pub mod team_board_ui;
 pub mod theme;
 pub mod timeline_tools;

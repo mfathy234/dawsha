@@ -90,6 +90,8 @@ pub struct Look {
     pub anchor_from: Color,
     /// Anchor card gradient end.
     pub anchor_to: Color,
+    /// The flat fill of the focused pane's header.
+    pub anchor_flat: Color,
     /// Text on anchor cards.
     pub anchor_ink: Color,
     /// Secondary text on anchor cards.
@@ -161,6 +163,7 @@ impl Look {
             stripe_b: mix(p.accent, WHITE, 65.0),
             anchor_from: mix(p.accent, anchor_to, 16.0),
             anchor_to,
+            anchor_flat: rgb(0x26, 0x2b, 0x34),
             anchor_ink: rgb(0xe8, 0xeb, 0xf1),
             anchor_muted: rgb(0x9a, 0xa3, 0xb2),
             anchor_line: alpha(WHITE, 12.0),
@@ -241,6 +244,8 @@ impl Look {
         look.p.text2 = self.anchor_muted;
         look.p.text3 = self.anchor_muted;
         look.p.surface = mix(Color::WHITE, self.anchor_to, 14.0);
+        // Selected segments and tooltips would otherwise stay light under the light ink.
+        look.p.pop = look.p.surface;
         look.hover = alpha(Color::WHITE, 10.0);
         look.press = alpha(Color::WHITE, 16.0);
         look

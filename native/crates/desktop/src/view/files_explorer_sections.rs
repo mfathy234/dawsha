@@ -76,8 +76,12 @@ fn search_summary(state: &FilesState, look: &Look) -> Element<'static, Msg> {
 /// Draws grouped search results.
 pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body =
-        column![search_box(state, p), search_summary(state, &look)].spacing(ui::tokens::SP3);
+    let mut body = column![
+        search_box(state, p),
+        replace_box(state, &look),
+        search_summary(state, &look)
+    ]
+    .spacing(ui::tokens::SP3);
     if let Some(found) = &state.results {
         for file in &found.files {
             body = body.push(ui::group_header(&look, file.path.clone(), Vec::new()));
@@ -92,6 +96,60 @@ pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         }
     }
     ui::scroll(&look, body)
+}
+
+/// The replacement text, its preview and Replace all, under the search fields.
+fn replace_box(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+    let mut body = column![row![
+        ui::field(look, "Replace with", state.scm.replacement.clone())
+            .on_input(|value| act(FilesMsg::ScmReplacement(value)))
+            .on_submit(act(FilesMsg::ScmReplacePreview)),
+        ui::btn(look, Kind::Default, "Preview").on_press_maybe(
+            (!state.search.query.is_empty()).then(|| act(FilesMsg::ScmReplacePreview))
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center)]
+    .spacing(ui::tokens::SP2);
+    let Some(preview) = &state.scm.replace_preview else {
+        return body.into();
+    };
+    body = body.push(ui::t(
+        look,
+        ui::Role::Secondary,
+        format!(
+            "{} file{} to change{}",
+            preview.files.len(),
+            if preview.files.len() == 1 { "" } else { "s" },
+            if preview.truncated {
+                " (preview limited)"
+            } else {
+                ""
+            }
+        ),
+    ));
+    for file in &preview.files {
+        body = body.push(
+            ui::list_row(look, file.path.clone())
+                .light()
+                .compact()
+                .meta(format!("{} matches", file.matches)),
+        );
+    }
+    if preview.truncated {
+        body.push(ui::callout(
+            look,
+            ui::Severity::Warning,
+            "Narrow the search before replacing all matching files.",
+            None,
+        ))
+        .into()
+    } else {
+        body.push(
+            ui::btn(look, Kind::Primary, "Replace all").on_press(act(FilesMsg::ScmReplaceAll)),
+        )
+        .into()
+    }
 }
 
 /// The active file's saved versions, selected contents, diff, and confirmed restore action.

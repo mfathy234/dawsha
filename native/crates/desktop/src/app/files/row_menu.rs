@@ -1,7 +1,7 @@
 //! The explorer's menus: the row menu, the project and branch pickers, preview tabs and the tree's keys.
 
 use super::{editor_ops, explorer, scm, App, Msg};
-use crate::files_ui::{FilesMode, FilesMsg, FilesState, LocationMenu, RowMenu};
+use crate::files_ui::{FilesMode, FilesMsg, FilesState, LocationMenu, RowMenu, ScmUi};
 use dawsha_files::EntryKind;
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::Task;
@@ -30,7 +30,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::ShowChanges(path) => {
             return Some(Task::batch([
                 super::files_update(app, FilesMsg::SetMode(FilesMode::SourceControl)),
-                super::files_update(app, FilesMsg::ScmSelect(path)),
+                super::files_update(app, FilesMsg::Scm(ScmUi::Open(path))),
             ]));
         }
         FilesMsg::OpenPinned(path) => {
@@ -66,7 +66,13 @@ fn toggle_location(app: &mut App, menu: LocationMenu) -> Task<Msg> {
     app.files.location_at = app.cursor_position;
     match menu {
         LocationMenu::Project => super::files_update(app, FilesMsg::WorkspacesRefresh),
-        LocationMenu::Branch => scm::update(app, FilesMsg::ScmBranches),
+        LocationMenu::Branch => {
+            app.files.scm.branch_name.clear();
+            Task::batch([
+                scm::update(app, FilesMsg::ScmBranches),
+                iced::widget::operation::focus(crate::files_ui::branch_field_id()),
+            ])
+        }
     }
 }
 
