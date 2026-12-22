@@ -74,6 +74,60 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
 }
 
 #[test]
+fn latest_terminal_progress_is_sent_again_when_a_window_reconnects() {
+    use dawsha_core::message::TerminalEventData;
+    let name = format!("dawsha-native-progress-{}", std::process::id());
+    let key = Credential([11u8; 32]);
+    let serve_name = name.clone();
+    std::thread::spawn(move || serve(&serve_name, key, Duration::from_secs(60)));
+    let (mut reader, mut writer, _) = until(|| connect(&name, Credential([11u8; 32])).ok());
+    writer
+        .send(&Message::Spawn {
+            program: "powershell.exe".into(),
+            args: vec!["-NoProfile".into()],
+            cols: 100,
+            rows: 30,
+            cwd: String::new(),
+        })
+        .expect("start private PowerShell");
+    let session = until(|| match reader.recv().ok()? {
+        Some(Message::Snapshot(snapshot)) => Some(snapshot.session),
+        _ => None,
+    });
+    writer
+        .send(&Message::Input {
+            session,
+            bytes: b"[Console]::Write(([char]27) + ']9;4;1;42' + [char]7)\r".to_vec(),
+        })
+        .expect("write progress OSC");
+    until(|| match reader.recv().ok()? {
+        Some(Message::TerminalEvent {
+            session: found,
+            event:
+                TerminalEventData::Progress {
+                    state: 1,
+                    percent: 42,
+                },
+        }) if found == session => Some(()),
+        _ => None,
+    });
+    drop(reader);
+    drop(writer);
+    let (mut resumed, _writer, _) = until(|| connect(&name, Credential([11u8; 32])).ok());
+    until(|| match resumed.recv().ok()? {
+        Some(Message::TerminalEvent {
+            session: found,
+            event:
+                TerminalEventData::Progress {
+                    state: 1,
+                    percent: 42,
+                },
+        }) if found == session => Some(()),
+        _ => None,
+    });
+}
+
+#[test]
 fn a_silent_client_does_not_block_the_next_window() {
     use interprocess::local_socket::{prelude::*, GenericNamespaced, Stream};
     let name = format!("dawsha-native-test-silent-{}", std::process::id());

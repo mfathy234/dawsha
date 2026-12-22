@@ -115,7 +115,6 @@ pub fn show_main(main: Option<window::Id>) -> Task<Msg> {
             window::set_mode(id, window::Mode::Windowed),
             window::minimize(id, false),
             window::gain_focus(id),
-            Task::done(Msg::WindowVisible(true)),
         ]),
         None => Task::none(),
     }
@@ -135,11 +134,16 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         window::Event::CloseRequested => super::request_quit(app),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
+            app.window_visible = true;
+            app.window_is_focused = true;
             let task = focus_changed(app, true);
             set_reduced(system_reduced_motion());
             task
         }
-        window::Event::Unfocused => focus_changed(app, false),
+        window::Event::Unfocused => {
+            app.window_is_focused = false;
+            focus_changed(app, false)
+        }
         window::Event::Resized(size) => {
             app.window = size;
             resize_all(app);
@@ -263,11 +267,15 @@ pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
 
 /// Applies Electron's five-second focus, lock, suspend and idle presence sample.
 pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) -> Task<Msg> {
+    let facts = dawsha_system::away::AwayFacts {
+        window_focused: app.window_is_focused,
+        ..facts
+    };
     let away = dawsha_system::away::is_away(facts) || !app.window_visible;
     if away {
         if app.away_since.is_none() && app.settings.catch_up {
             let task = focus_changed(app, false);
-            if facts.window_focused && !facts.locked && !facts.suspended {
+            if facts.window_focused && !facts.locked {
                 app.away_since = Some(
                     std::time::Instant::now() - std::time::Duration::from_secs(facts.idle_seconds),
                 );
@@ -282,6 +290,38 @@ pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) ->
     }
     app.window_focused = facts.window_focused;
     Task::none()
+}
+
+/// Samples the cached waiting count and terminal progress, then applies it off the window thread.
+pub(super) fn taskbar_poll(app: &App) -> Task<Msg> {
+    let waiting = app.waiting;
+    let progress = app
+        .terminal_progress
+        .values()
+        .filter(|(state, percent)| *state != 0 && *percent <= 100)
+        .max_by_key(|(state, percent)| {
+            let priority = match state {
+                2 => 4,
+                4 => 3,
+                1 => 2,
+                3 => 1,
+                _ => 0,
+            };
+            (priority, *percent)
+        })
+        .map(|(state, percent)| dawsha_winsafe::TaskbarProgress {
+            state: *state,
+            percent: *percent,
+        });
+    let state = dawsha_winsafe::TaskbarState { waiting, progress };
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || dawsha_winsafe::taskbar::sync_system_taskbar(state))
+                .await
+                .map_err(|_| "The taskbar update could not finish.".to_string())?
+        },
+        Msg::TaskbarUpdated,
+    )
 }
 
 fn five_hour_limit(app: &App) -> Option<f64> {

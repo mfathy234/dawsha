@@ -481,6 +481,8 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// The last focus state from the native window event, preserved across idle-away transitions.
+    pub window_is_focused: bool,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
     /// When the main window last lost focus, while catch-up is enabled.
@@ -820,6 +822,12 @@ pub enum Msg {
     WindowVisible(bool),
     /// Five-second system presence observation used by catch-up.
     AwayPoll(dawsha_system::away::AwayFacts),
+    /// A system presence observation could not be read.
+    AwayPollError(String),
+    /// Refresh the taskbar badge and terminal progress from current state.
+    TaskbarPoll,
+    /// A taskbar update failed.
+    TaskbarUpdated(Result<bool, String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
     /// To-do progress from the open agent logs.
@@ -1015,6 +1023,7 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            window_is_focused: true,
             window_visible: true,
             away_since: None,
             away_worked: std::collections::HashSet::new(),
@@ -1147,22 +1156,81 @@ impl App {
     }
 }
 
-/// Asks before quitting when any open editor has unsaved changes.
-pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
-    let mut files = app
+/// Names every unsaved item held by the window that would be discarded on exit.
+pub(super) fn unsaved_work(app: &App) -> Vec<String> {
+    let mut items = app
         .files
         .editors
         .values()
         .filter(|document| document.is_dirty())
         .map(|document| document.path.clone())
         .collect::<Vec<_>>();
-    files.sort();
-    if files.is_empty() {
+    if !app.files.scm.commit_message.trim().is_empty() {
+        items.push("Commit message".into());
+    }
+    if let Some(row) = app.db.edit_row {
+        items.push(format!("Database row {} edit", row.saturating_add(1)));
+    }
+    if !app.chat.draft.trim().is_empty() {
+        items.push("Chat draft".into());
+    }
+    if app
+        .missions
+        .wizard
+        .as_ref()
+        .is_some_and(|wizard| !wizard.draft.goal.trim().is_empty())
+    {
+        items.push("New mission instructions".into());
+    }
+    if let Some((workspace, collection, request)) = http_editor::selected(&app.http) {
+        let original = workspace
+            .get("collections")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|items| {
+                items.iter().find(|item| {
+                    item.get("id").and_then(serde_json::Value::as_str) == Some(collection)
+                })
+            })
+            .and_then(|item| item.get("requests"))
+            .and_then(|items| items.get(request));
+        let json_changed = original.is_some_and(|value| {
+            http_editor::edited_request(&app.http).is_ok_and(|edited| edited != *value)
+        });
+        let script_key = if app.http.script_phase {
+            "preRequest"
+        } else {
+            "postResponse"
+        };
+        let script_changed = original
+            .and_then(|value| value.get("scripts"))
+            .and_then(|scripts| scripts.get(script_key))
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            != app.http.script_editor.text();
+        if json_changed || script_changed {
+            items.push(format!("HTTP request {request}"));
+        }
+    }
+    if app.http.sending {
+        items.push("HTTP request in progress".into());
+    }
+    if app.http.running {
+        items.push("HTTP collection run in progress".into());
+    }
+    items.sort();
+    items.dedup();
+    items
+}
+
+/// Asks before quitting when any open editor has unsaved changes.
+pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
+    let unsaved = unsaved_work(app);
+    if unsaved.is_empty() {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
     app.restart_after_quit = false;
-    app.confirm_quit = Some(files);
+    app.confirm_quit = Some(unsaved);
     windows::show_main(app.main_window)
 }
 
@@ -1366,8 +1434,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
-        Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
+        Msg::WindowFocus(focused) => {
+            app.window_is_focused = focused;
+            return windows::focus_changed(app, focused);
+        }
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
+        Msg::AwayPollError(error) => app.status = error,
+        Msg::TaskbarPoll => return windows::taskbar_poll(app),
+        Msg::TaskbarUpdated(Err(error)) => app.status = error,
+        Msg::TaskbarUpdated(Ok(_)) => {}
         Msg::Notified(Err(error)) => app.status = error,
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),

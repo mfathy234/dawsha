@@ -113,6 +113,7 @@ fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event
 struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
+    terminal_progress: BTreeMap<SessionId, (u8, u8)>,
     launches: BTreeMap<SessionId, Launch>,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
@@ -148,6 +149,7 @@ impl Supervisor {
         Self {
             sessions: BTreeMap::new(),
             commands: BTreeMap::new(),
+            terminal_progress: BTreeMap::new(),
             launches: BTreeMap::new(),
             ids: IdGenHolder::default(),
             client: None,
@@ -206,6 +208,21 @@ impl Supervisor {
         for (id, session) in &mut self.sessions {
             let bytes = session.pump();
             recording::note(self.recorder.output(&recording::key(*id), &bytes));
+            for event in session.take_osc_events() {
+                match event {
+                    OscEvent::Progress { state, percent } => {
+                        store_progress(&mut self.terminal_progress, *id, state, percent);
+                    }
+                    OscEvent::Directory(folder) => {
+                        if let Some(folder) = crate::paths::existing_folder(&folder) {
+                            if let Some(launch) = self.launches.get_mut(id) {
+                                launch.cwd = folder;
+                            }
+                        }
+                    }
+                    OscEvent::CommandFinished { .. } => {}
+                }
+            }
             let command = self.commands.get(id).cloned().unwrap_or_default();
             out.push(Message::Info {
                 session: *id,
@@ -215,6 +232,15 @@ impl Supervisor {
                 out.push(started_message(*id, launch));
             }
             out.push(Message::Snapshot(session.snapshot(generation)));
+            if let Some((state, percent)) = self.terminal_progress.get(id) {
+                out.push(Message::TerminalEvent {
+                    session: *id,
+                    event: TerminalEventData::Progress {
+                        state: *state,
+                        percent: *percent,
+                    },
+                });
+            }
         }
         self.send_all(out);
     }
@@ -391,6 +417,7 @@ impl Supervisor {
             for event in session.take_osc_events() {
                 let event = match event {
                     OscEvent::Progress { state, percent } => {
+                        store_progress(&mut self.terminal_progress, *id, state, percent);
                         TerminalEventData::Progress { state, percent }
                     }
                     OscEvent::CommandFinished {
@@ -404,7 +431,12 @@ impl Supervisor {
                         command,
                         folder,
                     },
-                    OscEvent::Directory(folder) => TerminalEventData::Directory(folder),
+                    OscEvent::Directory(folder) => {
+                        let Some(folder) = crate::paths::existing_folder(&folder) else {
+                            continue;
+                        };
+                        TerminalEventData::Directory(folder)
+                    }
                 };
                 out.push(Message::TerminalEvent {
                     session: *id,
@@ -430,9 +462,14 @@ impl Supervisor {
         }
         recording::note(self.recorder.flush());
         for id in ended {
-            self.sessions.remove(&id);
+            if let Some(mut session) = self.sessions.remove(&id) {
+                if let Err(text) = session.cleanup_integration() {
+                    out.push(Message::Notice { text });
+                }
+            }
             self.commands.remove(&id);
             self.launches.remove(&id);
+            self.terminal_progress.remove(&id);
         }
         if self.client.is_some() {
             self.send_all(out);
@@ -449,6 +486,19 @@ impl Supervisor {
                 return;
             }
         }
+    }
+}
+
+fn store_progress(
+    progress: &mut BTreeMap<SessionId, (u8, u8)>,
+    id: SessionId,
+    state: u8,
+    percent: u8,
+) {
+    if state == 0 {
+        progress.remove(&id);
+    } else {
+        progress.insert(id, (state, percent));
     }
 }
 

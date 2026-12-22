@@ -79,6 +79,95 @@ fn shell_completion_message_keeps_exact_command_folder_and_session() {
 }
 
 #[test]
+fn directory_events_change_only_shell_pane_folders() {
+    let mut app = app_with(&[(8, "powershell.exe"), (9, "claude.exe")]);
+    for session in [SessionId(8), SessionId(9)] {
+        let _ = apply(
+            &mut app,
+            Message::Started {
+                session,
+                pid: 12,
+                started_at: 1,
+                cwd: "C:\\Start".into(),
+            },
+        );
+    }
+    for session in [SessionId(8), SessionId(9)] {
+        let _ = apply(
+            &mut app,
+            Message::TerminalEvent {
+                session,
+                event: TerminalEventData::Directory("C:\\Work\\Project".into()),
+            },
+        );
+    }
+    assert_eq!(
+        app.panes[0]
+            .launch
+            .as_ref()
+            .map(|launch| launch.cwd.as_str()),
+        Some("C:\\Work\\Project")
+    );
+    assert_eq!(
+        app.panes[1]
+            .launch
+            .as_ref()
+            .map(|launch| launch.cwd.as_str()),
+        Some("C:\\Start")
+    );
+}
+
+#[test]
+fn quit_names_unsaved_request_commit_row_and_chat_work() {
+    let mut app = app_with(&[]);
+    app.http.sending = true;
+    app.files.scm.commit_message = "unfinished commit".into();
+    app.db.edit_row = Some(2);
+    app.chat.draft = "unfinished prompt".into();
+    let _ = update(&mut app, Msg::Quit);
+    let items = app.confirm_quit.expect("unsaved work needs a decision");
+    assert!(items.contains(&"HTTP request in progress".into()));
+    assert!(items.contains(&"Commit message".into()));
+    assert!(items.contains(&"Database row 3 edit".into()));
+    assert!(items.contains(&"Chat draft".into()));
+}
+
+#[test]
+fn quit_names_a_changed_http_request_by_its_request_id() {
+    let mut app = app_with(&[]);
+    app.http.workspace = Some(serde_json::json!({
+        "collections": [{
+            "id": "collection-1",
+            "requests": {"request-7": {"method": "GET", "url": "https://example.test"}}
+        }]
+    }));
+    app.http.collection_id = Some("collection-1".into());
+    app.http.request_id = Some("request-7".into());
+    app.http.editor = iced::widget::text_editor::Content::with_text(
+        r#"{"method":"POST","url":"https://example.test"}"#,
+    );
+    let _ = update(&mut app, Msg::Quit);
+    assert!(app
+        .confirm_quit
+        .expect("unsaved request")
+        .contains(&"HTTP request request-7".into()));
+}
+
+#[test]
+fn ending_a_session_clears_its_taskbar_progress() {
+    let mut app = app_with(&[(8, "powershell.exe")]);
+    app.terminal_progress.insert(SessionId(8), (1, 64));
+    let _ = apply(
+        &mut app,
+        Message::Exit {
+            session: SessionId(8),
+            code: Some(0),
+        },
+    );
+    assert!(!app.terminal_progress.contains_key(&SessionId(8)));
+}
+
+#[test]
 fn long_shell_notice_matches_electron_duration_visibility_and_setting_rules() {
     let mut app = app_with(&[(8, "pwsh.exe")]);
     app.layout = dawsha_desktop::app::Layout::Grid;

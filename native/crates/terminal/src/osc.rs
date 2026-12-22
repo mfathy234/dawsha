@@ -19,13 +19,33 @@ pub enum OscEvent {
 }
 
 /// Incrementally parses OSC data without retaining a sequence larger than 8 KiB.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct OscParser {
     data: Option<Vec<u8>>,
     escape: bool,
+    secret: Option<String>,
+}
+
+impl std::fmt::Debug for OscParser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OscParser")
+            .field("data", &self.data.as_ref().map(|_| "[redacted]"))
+            .field("escape", &self.escape)
+            .field("secret", &"[redacted]")
+            .finish()
+    }
 }
 
 impl OscParser {
+    /// Creates a parser that accepts command completion events authenticated by `secret`.
+    pub fn with_secret(secret: &str) -> Self {
+        Self {
+            data: None,
+            escape: false,
+            secret: Some(secret.to_owned()),
+        }
+    }
+
     /// Feeds PTY bytes and returns the complete, valid events in them.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<OscEvent> {
         let mut events = Vec::new();
@@ -39,7 +59,7 @@ impl OscParser {
             }
             if *byte == 0x07 || self.escape && *byte == b'\\' {
                 if let Some(data) = self.data.take() {
-                    if let Some(event) = parse_event(&data) {
+                    if let Some(event) = parse_event(&data, self.secret.as_deref()) {
                         events.push(event);
                     }
                 }
@@ -59,7 +79,7 @@ impl OscParser {
     }
 }
 
-fn parse_event(data: &[u8]) -> Option<OscEvent> {
+fn parse_event(data: &[u8], secret: Option<&str>) -> Option<OscEvent> {
     let text = std::str::from_utf8(data).ok()?;
     if let Some(rest) = text.strip_prefix("9;4;") {
         let mut parts = rest.split(';');
@@ -78,7 +98,9 @@ fn parse_event(data: &[u8]) -> Option<OscEvent> {
         let duration_ms = parts.next()?.parse::<u64>().ok()?;
         let command = decode_base64(parts.next()?)?;
         let folder = decode_base64(parts.next()?)?;
-        if parts.next().is_none()
+        let supplied_secret = parts.next()?;
+        if secret == Some(supplied_secret)
+            && parts.next().is_none()
             && !command.is_empty()
             && command.len() <= 4096
             && folder.len() <= 4096
@@ -96,6 +118,48 @@ fn parse_event(data: &[u8]) -> Option<OscEvent> {
         return decode_directory(uri).map(OscEvent::Directory);
     }
     None
+}
+
+/// Removes complete command completion OSC sequences, including their command text and secret.
+pub fn strip_command_sequences(bytes: &[u8]) -> Vec<u8> {
+    strip_command_sequences_pending(bytes).0
+}
+
+/// Removes complete command sequences and returns any incomplete sequence for the next PTY read.
+pub fn strip_command_sequences_pending(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        let marker = b"\x1b]133;D";
+        if bytes.get(index..index.saturating_add(marker.len())) == Some(marker) {
+            let mut end = index + 7;
+            while end < bytes.len() && bytes[end] != 0x07 {
+                if bytes[end] == 0x1b && bytes.get(end + 1) == Some(&b'\\') {
+                    end += 2;
+                    break;
+                }
+                end += 1;
+            }
+            if end == bytes.len() {
+                return (out, bytes[index..].to_vec());
+            }
+            if end < bytes.len() && bytes[end] == 0x07 {
+                end += 1;
+            }
+            index = end;
+        } else if bytes[index] == 0x1b {
+            let remaining = &bytes[index..];
+            if marker.starts_with(remaining) {
+                return (out, remaining.to_vec());
+            }
+            out.push(bytes[index]);
+            index += 1;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    (out, Vec::new())
 }
 
 fn decode_directory(uri: &str) -> Option<String> {

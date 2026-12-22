@@ -4,6 +4,34 @@ use dawsha_core::handshake::Credential;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
+/// Canonicalizes a directory reported by a terminal and returns a plain path without a trailing
+/// separator, except for a filesystem root. Invalid or missing folders are ignored.
+pub fn existing_folder(value: &str) -> Option<String> {
+    let path = std::path::Path::new(value);
+    if !path.is_absolute() {
+        return None;
+    }
+    let canonical = path.canonicalize().ok()?;
+    if !canonical.is_dir() {
+        return None;
+    }
+    let mut shown = canonical.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    {
+        if let Some(unc) = shown.strip_prefix(r"\\?\UNC\") {
+            shown = format!(r"\\{unc}");
+        } else if let Some(plain) = shown.strip_prefix(r"\\?\") {
+            shown = plain.to_owned();
+        }
+    }
+    if canonical.file_name().is_some() {
+        while shown.ends_with(['\\', '/']) {
+            shown.pop();
+        }
+    }
+    Some(shown)
+}
+
 /// Per-user pipe name, so two Windows accounts never share a supervisor. `DAWSHA_NATIVE_PIPE`
 /// overrides it, so tests and a second copy never meet the installed supervisor.
 pub fn pipe_name() -> String {

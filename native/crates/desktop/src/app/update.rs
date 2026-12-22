@@ -197,7 +197,7 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
     let Some(installer) = app.update_file.clone() else {
         return Task::none();
     };
-    let files = dirty_files(app);
+    let files = super::unsaved_work(app);
     if !files.is_empty() {
         app.restart_after_quit = true;
         app.confirm_quit = Some(files);
@@ -220,6 +220,7 @@ pub(super) fn install_ready_update(app: &mut App) -> Task<Msg> {
 fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
     match start_installer(installer) {
         Ok(()) => {
+            app.services.runtime.stop_container_log();
             super::missions::close_engine(app);
             iced::exit()
         }
@@ -228,18 +229,6 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
             Task::none()
         }
     }
-}
-
-fn dirty_files(app: &App) -> Vec<String> {
-    let mut files: Vec<String> = app
-        .files
-        .editors
-        .values()
-        .filter(|document| document.is_dirty())
-        .map(|document| document.path.clone())
-        .collect();
-    files.sort();
-    files
 }
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.

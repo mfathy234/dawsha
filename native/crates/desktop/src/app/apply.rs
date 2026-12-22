@@ -80,6 +80,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Exit { session, code } => {
+            app.terminal_progress.remove(&session);
             if let Some(i) = position(app, session) {
                 app.panes[i].exit = Some(code);
             }
@@ -144,8 +145,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
             TerminalEventData::Directory(folder) => {
                 if let Some(index) = position(app, session) {
-                    if let Some(launch) = app.panes[index].launch.as_mut() {
-                        launch.cwd = folder;
+                    if app.panes[index].kind == Kind::Shell {
+                        if let Some(launch) = app.panes[index].launch.as_mut() {
+                            launch.cwd = folder;
+                        }
                     }
                 }
             }
