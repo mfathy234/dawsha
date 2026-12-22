@@ -14,6 +14,7 @@ mod agent_state;
 mod agent_ui;
 mod apply;
 mod ask;
+pub mod automation;
 pub mod background;
 mod bridge;
 pub mod care;
@@ -442,6 +443,8 @@ pub struct App {
         )>,
     >,
     pub link: Option<Link>,
+    /// The Scheduled view and the scheduled and queued starts.
+    pub automation: automation::State,
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
     pub panes: Vec<Pane>,
@@ -865,6 +868,8 @@ pub enum Msg {
         Vec<ResumeEntry>,
     ),
     Tick,
+    /// The Scheduled view.
+    Automation(automation::AutomationMsg),
     /// Send a question to the only live agent session, or offer the sessions.
     AskAgent(String, Option<String>),
     /// Send the pending question to this session.
@@ -1845,6 +1850,7 @@ impl App {
             restart_after_quit: false,
             commands: HashMap::new(),
             unsent: Vec::new(),
+            automation: Default::default(),
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
             settings_file: None,
             background: None,
@@ -2093,6 +2099,7 @@ impl App {
         };
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
+            self.automation.note_input(session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
@@ -2403,6 +2410,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
             return files_tick(app);
         }
+        Msg::Automation(message) => return automation::update(app, message),
         Msg::Tick => {
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
@@ -2470,6 +2478,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             turns::name_tried(app);
             cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
+            let clock = chrono::Utc::now().timestamp_millis();
+            cli_tasks.push(automation::tick(app, clock, now));
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));

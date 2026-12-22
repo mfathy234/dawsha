@@ -278,6 +278,8 @@ pub struct Settings {
     pub care: crate::care::Store,
     /// The Sessions page: its layout, grid style, dimming and Side panel.
     pub sessions: crate::sessions_prefs::SessionsPrefs,
+    /// Scheduled runs and the prompt queue.
+    pub automation: crate::automation::saved::Automation,
 }
 
 /// The background picture: the file it comes from, whether it shows, and how much the panes dim it.
@@ -374,6 +376,7 @@ impl Default for Settings {
             background_image: BackgroundImage::default(),
             care: Default::default(),
             sessions: Default::default(),
+            automation: Default::default(),
         }
     }
 }
@@ -839,6 +842,8 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             .collect();
     }
 
+    settings.automation = crate::automation::saved::Automation::parse(obj, &mut warnings);
+
     (settings, warnings)
 }
 
@@ -1065,6 +1070,7 @@ pub fn to_json(settings: &Settings) -> String {
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
         settings.care.write(object);
+        settings.automation.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
     }
 

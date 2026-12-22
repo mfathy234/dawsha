@@ -13,6 +13,7 @@ pub mod app_icon;
 pub mod app_info;
 pub mod ask_agent;
 mod ask_mask;
+pub mod automation;
 pub mod background_image;
 pub mod bridge;
 pub mod calm_layout;

@@ -36,6 +36,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }
+    if app.automation_dialog_open() {
+        return Some(Msg::Automation(super::automation::AutomationMsg::Dismiss));
+    }
     let files = &app.files;
     if let Some(merge) = &app.merge {
         let close = match merge.removing {

@@ -102,6 +102,9 @@ mod pr_watch;
 mod recordings;
 mod replay;
 mod rewind;
+mod scheduled;
+mod scheduled_dialogs;
+mod scheduled_queue;
 mod services;
 mod services_containers;
 mod services_logs;
@@ -241,6 +244,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
+        layers = layers.push(layer);
+    }
+    for layer in scheduled_dialogs::layers(app, p) {
         layers = layers.push(layer);
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
@@ -593,7 +599,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .detail
             .as_ref()
             .is_some_and(|pane| app.pr_session(&pane.folder, pane.number).is_some());
-        return delivery::delivery_view(&app.delivery, folder, p, session);
+        let work = delivery::delivery_view(&app.delivery, folder, p, session);
+        return scheduled::temporary_work_switch(app, p, work);
     }
     if app.layout == Layout::TeamBoard {
         return team_board::view(app, p);
