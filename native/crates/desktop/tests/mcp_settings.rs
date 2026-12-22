@@ -105,8 +105,8 @@ fn mcp_open_config_message_uses_the_safe_file_launcher_and_settings_view() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         Path::new(&calls[0].1[0]),
-        dawsha_desktop::plain_path::plain_path(
-            locations
+        dawsha_desktop::path_utils::plain_path(
+            &locations
                 .paths
                 .claude_json
                 .canonicalize()
