@@ -415,6 +415,36 @@ pub const DIM: Icon = Icon {
     body: r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="white"/>"#,
     stroke: 1.75,
 };
+/// `eye` icon for quick environment previews.
+pub const EYE: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>"#,
+    stroke: 1.75,
+};
+/// The icon for environments.
+pub const ENV: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 14h7"/>"#,
+    stroke: 1.75,
+};
+/// The icon for mock servers.
+pub const SERVER: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>"#,
+    stroke: 1.75,
+};
+/// The icon for saving a request.
+pub const SAVE: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M5 4h10l4 4v12H5z"/><path d="M8 4v5h7V4"/>"#,
+    stroke: 1.75,
+};
+/// The icon for the response below the request.
+pub const SPLIT_STACK: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/>"#,
+    stroke: 1.75,
+};
 /// `bolt` in the Electron icon set.
 pub const BOLT: Icon = Icon {
     size: 14,
@@ -685,6 +715,11 @@ pub const ALL: &[(&str, Icon)] = &[
     ("relay", RELAY),
     ("compare", COMPARE),
     ("dim", DIM),
+    ("eye", EYE),
+    ("env", ENV),
+    ("server", SERVER),
+    ("save", SAVE),
+    ("split-stack", SPLIT_STACK),
     ("bolt", BOLT),
     ("layout", LAYOUT),
     ("palette", PALETTE),

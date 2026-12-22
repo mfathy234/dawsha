@@ -420,6 +420,13 @@ fn actions(
     if let Some(Commit::Done { .. }) = commit {
         bar = bar.push(link(look, "Push", TurnMsg::PushAsk(key.clone())));
     }
+    if app.turns.rewind.refs.contains_key(&key.1) {
+        bar = bar.push(link(
+            look,
+            "Undo this reply",
+            TurnMsg::Rewind(crate::app::turns::RewindMsg::Undo(key.clone())),
+        ));
+    }
     bar = bar.push(link(look, "Review changes", TurnMsg::Review(folder.into())));
     if matches!(commit, None | Some(Commit::Closed)) {
         bar = bar.push(link(look, "Commit", TurnMsg::CommitOpen(key.clone())));

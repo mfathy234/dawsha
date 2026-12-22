@@ -52,6 +52,12 @@ const fn focus(id: &'static str, title: &'static str, keys: &'static [&'static s
 pub const DEFS: &[Def] = &[
     def("session.new", "New session", "", &["Ctrl+N"]),
     def("session.resume", "Resume a session", "", &["Ctrl+Shift+R"]),
+    def(
+        "compare.open",
+        "Ask two agents",
+        "compare worktree prompt claude codex",
+        &["Ctrl+Shift+A"],
+    ),
     grid(def("pane.maximize", "Maximize or restore the pane", "", &["Ctrl+Enter"])),
     grid(def("pane.next", "Focus the next pane", "", &["Ctrl+Tab", "Ctrl+Alt+ArrowRight"])),
     grid(def("pane.previous", "Focus the previous pane", "", &["Ctrl+Shift+Tab", "Ctrl+Alt+ArrowLeft"])),

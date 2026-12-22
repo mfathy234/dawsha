@@ -330,7 +330,17 @@ pub fn code_editor<'a, M: Clone + 'a>(
     on_action: impl Fn(text_editor::Action) -> M + 'a,
     height: f32,
 ) -> Element<'a, M> {
-    code_editor_with_placeholder(look, content, None, on_action, height)
+    editor(look, content, None, on_action, height, Role::Mono)
+}
+
+/// The same well for words rather than code, in the interface font.
+pub fn text_box<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    editor(look, content, None, on_action, height, Role::Body)
 }
 
 /// A multi-line code editor with a placeholder shown only while its content is empty.
@@ -341,8 +351,19 @@ pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
     on_action: impl Fn(text_editor::Action) -> M + 'a,
     height: f32,
 ) -> Element<'a, M> {
+    editor(look, content, placeholder, on_action, height, Role::Mono)
+}
+
+fn editor<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    placeholder: Option<&'a str>,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+    role: Role,
+) -> Element<'a, M> {
     let look = *look;
-    let (size, line_px, font) = Role::Mono.metrics();
+    let (size, line_px, font) = role.metrics();
     let editor = text_editor(content).on_action(on_action);
     let editor = if let Some(placeholder) = placeholder {
         editor.placeholder(placeholder)

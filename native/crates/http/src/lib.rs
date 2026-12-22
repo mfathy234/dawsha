@@ -7,6 +7,7 @@ mod files;
 mod machine;
 mod mocks;
 mod mutations;
+mod oauth;
 mod request_body;
 mod response_files;
 mod risk;
@@ -14,27 +15,32 @@ mod run_data;
 mod runner;
 mod scripts;
 mod secrets;
+mod tools;
 mod transport;
 mod validation;
 mod variables;
+mod websocket;
 mod workspace;
 mod workspace_private;
 
 pub use auth::{apply_auth, apply_auth_for_request, digest_header};
-pub use cookies::{cookies_for, merge_cookies, Cookie};
+pub use cookies::{cookie_domains, cookies_for, delete_cookie, merge_cookies, Cookie};
 pub use deletion::{delete_folder_preview, delete_request_preview};
 pub use files::{
     atomic_json, atomic_json_with_boundary, read_json, read_json_with_boundary, slug,
     validate_boundary, within,
 };
 pub use machine::{
-    load_machine_state, save_machine_state, MachineCipher, MACHINE_HISTORY_LIMIT, MACHINE_RUN_LIMIT,
+    load_machine_state, load_tabs, save_machine_state, save_tabs, MachineCipher,
+    MACHINE_HISTORY_LIMIT, MACHINE_RUN_LIMIT,
 };
 pub use mocks::{MockHit, MockServer, MockServers};
 pub use mutations::{
-    add_environment, delete_environment, delete_folder, delete_request, duplicate_collection,
-    move_item, rename_collection, rename_environment, save_folder, save_request,
+    add_environment, delete_collection, delete_environment, delete_folder, delete_request,
+    duplicate_collection, move_item, rename_collection, rename_environment, save_collection,
+    save_environment, save_folder, save_globals, save_request,
 };
+pub use oauth::{fetch_oauth_token, oauth_fields, OAuthTokenInfo};
 pub use request_body::resolve_file;
 pub use response_files::{
     prune_responses, read_response, redact_response_file, save_response, INLINE_BODY_LIMIT,
@@ -47,9 +53,14 @@ pub use runner::{
 };
 pub use scripts::{run_script, script_request, ScriptInput, ScriptOutput};
 pub use secrets::SecretProvider;
+pub use tools::{generate_snippet, parse_curl, CurlImport};
 pub use transport::{send_http, send_http_cancellable};
 pub use validation::validate_http_request;
 pub use variables::{describe_variables, replace_variables, resolve_variable};
+pub use websocket::{
+    ws_close, ws_connect, ws_connect_with_headers, ws_events, ws_next_event, ws_send,
+    ws_url_with_params, WebSocketSession, WS_MESSAGE_LIMIT,
+};
 pub use workspace::{load_workspace, save_workspace, transaction_workspace, workspace_root};
 pub use workspace_private::{load_workspace_with_secrets, save_workspace_with_secrets};
 

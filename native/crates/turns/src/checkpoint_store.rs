@@ -52,7 +52,12 @@ fn now_millis() -> u64 {
 }
 
 /// Runs git with the Dawsha identity and, when given, a throwaway index; a failed call returns git's own message.
-fn run(root: &Path, args: &[&str], index: Option<&Path>, literal: bool) -> Result<String, String> {
+pub(crate) fn run(
+    root: &Path,
+    args: &[&str],
+    index: Option<&Path>,
+    literal: bool,
+) -> Result<String, String> {
     let index_text = index.map(|path| path.to_string_lossy().into_owned());
     let mut env: Vec<(&str, &str)> = IDENTITY.to_vec();
     if let Some(text) = index_text.as_deref() {
@@ -75,7 +80,9 @@ impl Drop for TempFolder {
 }
 
 /// Runs `work` with a path to a fresh index file that is removed afterwards; the real index is never touched.
-fn with_temp_index<T>(work: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn with_temp_index<T>(
+    work: impl FnOnce(&Path) -> Result<T, String>,
+) -> Result<T, String> {
     let dir = std::env::temp_dir().join(format!(
         "dawsha-checkpoint-{}-{}",
         std::process::id(),
@@ -240,7 +247,7 @@ fn save_undo_snapshot(root: &Path, session_id: &str) -> Result<String, String> {
 }
 
 /// False when the file's folder resolves (through links) to somewhere outside the repository.
-fn under_root(root: &Path, path: &str) -> bool {
+pub(crate) fn under_root(root: &Path, path: &str) -> bool {
     let Ok(real_root) = fs::canonicalize(root) else {
         return false;
     };
@@ -250,7 +257,7 @@ fn under_root(root: &Path, path: &str) -> bool {
     fs::canonicalize(parent).is_ok_and(|real| real.starts_with(&real_root))
 }
 
-fn is_ignored(root: &Path, path: &str) -> bool {
+pub(crate) fn is_ignored(root: &Path, path: &str) -> bool {
     git(
         root,
         &["check-ignore", "-q", "--", path],
