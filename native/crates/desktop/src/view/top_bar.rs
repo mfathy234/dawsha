@@ -135,7 +135,15 @@ pub(super) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::menu_separator(&look),
         ui::menu_group(&look, "Start"),
     ];
+    let ask_new = app.ask_prompt.is_some() && app.ask_request.is_some();
+    if ask_new {
+        items.clear();
+        items.push(ui::menu_group(&look, "No session is open"));
+    }
     for (i, (kind, _, _)) in LAUNCHERS.iter().enumerate() {
+        if ask_new && *kind == Agent::Shell {
+            continue;
+        }
         let lead = if *kind == Agent::Shell {
             Lead::Icon(icons::TERMINAL)
         } else {
@@ -145,11 +153,26 @@ pub(super) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         items.push(ui::menu_item(
             &look,
             lead,
-            kind.label(),
+            if ask_new {
+                format!("New {} session", agent_name(*kind))
+            } else {
+                kind.label().to_string()
+            },
             None,
             false,
-            linked.then_some(Msg::Start(i)),
+            linked.then_some(if ask_new {
+                Msg::StartAskAgent(i)
+            } else {
+                Msg::Start(i)
+            }),
         ));
+    }
+    if ask_new {
+        return ui::popup_layer(
+            ui::menu(&look, 280.0, items),
+            Anchor::TopEnd(ui::tokens::SP4),
+            Msg::CancelAskAgent,
+        );
     }
     items.push(ui::menu_item(
         &look,
@@ -173,6 +196,15 @@ pub(super) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         Anchor::TopEnd(ui::tokens::SP4),
         Msg::ToggleNew,
     )
+}
+
+pub(super) fn agent_name(agent: Agent) -> &'static str {
+    match agent.agent() {
+        Some("claude") => "Claude",
+        Some("codex") => "Codex",
+        Some("agy") => "Antigravity",
+        _ => agent.label(),
+    }
 }
 
 /// The status note as a toast: an error the user should see, with its actions.

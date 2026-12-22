@@ -17,7 +17,11 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         FilesMode::Explorer | FilesMode::Debug => files_explorer::explorer(&app.files, p),
         FilesMode::Search => files_explorer::search(&app.files, p),
         FilesMode::Tests => super::files_testing::testing_view(&app.files.testing, p),
-        FilesMode::Profiler => super::files_profiler::profiler_view(&app.files.profiler, p),
+        FilesMode::Profiler => super::files_profiler::profiler_view(
+            &app.files.profiler,
+            app.files.folder.as_deref(),
+            p,
+        ),
         FilesMode::SourceControl => files_scm::source_control(app, p),
     };
     let rail = column![

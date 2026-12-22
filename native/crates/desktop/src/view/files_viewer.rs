@@ -3,7 +3,8 @@
 use crate::app::Msg;
 use crate::files_ui::{FilesMsg, FilesState, TabBody};
 use crate::theme::Palette;
-use crate::ui::{self, IconSize, Look};
+use crate::ui::{self, IconSize, Kind, Look};
+use iced::widget::{column, row};
 use iced::Element;
 
 /// Draws the selected file with the existing syntax-coloured editor, or its empty state.
@@ -80,5 +81,17 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         );
         items.push(item);
     }
-    ui::tabs(&look, true, items)
+    let tabs = ui::tabs(&look, true, items);
+    let mut header = row![tabs].spacing(ui::tokens::SP2);
+    if state
+        .active_path()
+        .is_some_and(|path| state.editors.contains_key(path))
+    {
+        header = header.push(
+            ui::btn(&look, Kind::Default, "Ask agent")
+                .size(ui::Size::Sm)
+                .on_press(Msg::Files(FilesMsg::AskAgent)),
+        );
+    }
+    column![header].spacing(ui::tokens::SP1).into()
 }

@@ -111,6 +111,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_new {
         layers = layers.push(new_session_menu(app, p));
     }
+    if app.ask_prompt.is_some() && !app.show_new {
+        layers = layers.push(ask_agent_menu(app, p));
+    }
     if let Some(toast) = status_toast(app, p) {
         layers = layers.push(toast);
     }
@@ -152,6 +155,85 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(update_dialog(version, p));
     }
     layers.into()
+}
+
+fn ask_agent_menu(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = crate::ui::Look::new(p);
+    if app.ask_launching || app.ask_wait.is_some() {
+        let title = if app.ask_launching {
+            "Starting new session"
+        } else {
+            "Waiting for the agent to be ready"
+        };
+        return crate::ui::popup_layer(
+            crate::ui::menu(&look, 280.0, vec![crate::ui::menu_group(&look, title)]),
+            crate::ui::Anchor::TopEnd(16.0),
+            Msg::CancelAskAgent,
+        );
+    }
+    let mut items = vec![crate::ui::menu_group(&look, "Send to session")];
+    let live: Vec<_> = app
+        .panes
+        .iter()
+        .filter(|pane| pane.exit.is_none() && pane.kind.agent().is_some())
+        .collect();
+    let own: Vec<_> = app
+        .ask_folder
+        .as_deref()
+        .map(|folder| {
+            live.iter()
+                .copied()
+                .filter(|pane| {
+                    pane.launch
+                        .as_ref()
+                        .is_some_and(|launch| same_folder(&launch.cwd, folder))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let sessions = if own.is_empty() { live } else { own };
+    for pane in sessions {
+        items.push(crate::ui::menu_item(
+            &look,
+            crate::ui::Lead::None,
+            pane.name.clone(),
+            None,
+            false,
+            Some(Msg::AskAgentTo(pane.snapshot.session)),
+        ));
+    }
+    if app.ask_request.is_some() {
+        items.push(crate::ui::menu_separator(&look));
+        items.push(crate::ui::menu_group(&look, "New session"));
+        for (index, (kind, _, _)) in crate::app::LAUNCHERS.iter().enumerate() {
+            if *kind == crate::pane::Kind::Shell {
+                continue;
+            }
+            items.push(crate::ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                format!("New {} session", top_bar::agent_name(*kind)),
+                None,
+                false,
+                Some(Msg::StartAskAgent(index)),
+            ));
+        }
+    }
+    crate::ui::popup_layer(
+        crate::ui::menu(&look, 280.0, items),
+        crate::ui::Anchor::TopEnd(16.0),
+        Msg::CancelAskAgent,
+    )
+}
+
+fn same_folder(left: &str, right: &str) -> bool {
+    let clean = |folder: &str| {
+        folder
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_lowercase()
+    };
+    clean(left) == clean(right)
 }
 
 /// Whether Pip floats in the bottom-right corner for this layout.

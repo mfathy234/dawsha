@@ -35,6 +35,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             }
             app.files.profiler.traces = traces;
             app.files.profiler.heaps = heaps;
+            app.files.profiler.refresh_ask_prompt();
             Task::none()
         }
         FilesMsg::ProfilerInstall(tool) => {
@@ -47,6 +48,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::ProfilerSelect(pid) => {
             let restart = app.files.profiler.counters_running;
             app.files.profiler.selected_pid = Some(pid);
+            app.files.profiler.refresh_ask_prompt();
             if restart {
                 if let Some(service) = &app.files.profiler.service {
                     service.counters_stop();
@@ -83,6 +85,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                     app.files.profiler.message = Some(error);
                 }
             }
+            app.files.profiler.refresh_ask_prompt();
             Task::none()
         }
         FilesMsg::ProfilerCountersRead(read) => {

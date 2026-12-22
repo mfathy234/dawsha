@@ -1,5 +1,6 @@
 //! The Files layout's glue: project watching and message dispatch for the explorer, editor, navigation, tests, and profiler.
 
+mod ask_agent;
 mod debug;
 pub(crate) mod debug_run;
 pub(crate) mod debug_runtime;
@@ -316,6 +317,22 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
         }
         FilesMsg::DismissNotice => app.files.notice = None,
+        FilesMsg::AskAgent => return ask_agent::ask_agent(app),
+        FilesMsg::AskAgentDone(run, folder, path, result) => {
+            if run != app.files.ask_agent_run
+                || app.files.folder.as_deref() != Some(folder.as_str())
+                || app.files.active_path() != Some(path.as_str())
+            {
+                return Task::none();
+            }
+            match result {
+                Ok(prompt) => {
+                    app.files.notice = None;
+                    return Task::done(Msg::AskAgent(prompt, Some(folder)));
+                }
+                Err(error) => app.files.notice = Some(error),
+            }
+        }
         _ => {}
     }
     Task::none()

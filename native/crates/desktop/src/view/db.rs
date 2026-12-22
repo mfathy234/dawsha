@@ -311,7 +311,7 @@ fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
 
 fn query<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
     let s = &app.db;
-    let tools = vec![
+    let mut tools = vec![
         ui::btn(look, Kind::Ghost, "Explain")
             .size(Size::Sm)
             .on_press(run(DbOp::Explain))
@@ -326,6 +326,25 @@ fn query<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
             .on_press(run(DbOp::Query))
             .into(),
     ];
+    if let Some(prompt) = &s.ask_schema_prompt {
+        tools.push(
+            ui::btn(look, Kind::Default, "Ask agent about schema")
+                .size(Size::Sm)
+                .on_press(Msg::AskAgent(prompt.clone(), app.settings.folder.clone()))
+                .into(),
+        );
+    }
+    if crate::ask_agent::query_error_action_visible(s.query_failed, s.result.is_some(), s.busy) {
+        tools.push(
+            ui::btn(look, Kind::Default, "Ask agent about error")
+                .size(Size::Sm)
+                .on_press(Msg::AskAgent(
+                    crate::ask_agent::format_query_error_message(&s.editor.text(), &s.status),
+                    app.settings.folder.clone(),
+                ))
+                .into(),
+        );
+    }
     let editor = ui::code_editor(look, &s.editor, |action| db(DbMsg::Edit(action)), 150.0);
     let mut picks = row![].spacing(ui::tokens::SP1);
     for query in &s.saved {

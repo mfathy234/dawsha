@@ -162,6 +162,8 @@ pub struct FilesState {
     pub close_confirmation: Option<usize>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
+    /// The latest Ask agent collection request; late results are ignored.
+    pub ask_agent_run: u64,
     /// The watch of the project folder; dropping it stops the watcher.
     pub watch: Option<ProjectWatch>,
     /// Set by the watcher's thread when the project changed; the window's tick reads and clears it.
@@ -837,6 +839,10 @@ pub enum FilesMsg {
     NavigationState(Option<String>),
     /// Run code navigation at the active editor caret.
     NavigationGo(dawsha_lsp::nav_client::NavQuery),
+    /// Add the active selection or symbol and its references to an agent prompt.
+    AskAgent,
+    /// The code context was collected for this request and folder.
+    AskAgentDone(u64, String, String, Result<String, String>),
     /// Show callers or callees for the active symbol.
     NavigationCalls(dawsha_lsp::nav_extras::CallDirection),
     /// Show hover documentation at the caret.

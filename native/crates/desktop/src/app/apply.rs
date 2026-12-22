@@ -24,22 +24,38 @@ pub(super) fn drain(app: &mut App) {
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
     match message {
-        Message::Snapshot(snapshot) => match position(app, snapshot.session) {
-            Some(i) => app.panes[i].snapshot = snapshot,
-            None => {
-                let kind = app
-                    .commands
-                    .get(&snapshot.session)
-                    .map_or(Kind::Shell, |c| kind_of(c));
-                let launch = app.launches.remove(&snapshot.session);
-                let mut pane = Pane::new(snapshot, kind);
-                pane.launch = launch;
-                app.panes.push(pane);
-                app.focused = app.panes.len() - 1;
-                return true;
+        Message::Snapshot(snapshot) => {
+            let incoming_session = snapshot.session;
+            let has_output = snapshot.lines.iter().any(|line| !line.trim().is_empty());
+            match position(app, incoming_session) {
+                Some(i) => {
+                    app.panes[i].snapshot = snapshot;
+                    note_ask_output(app, incoming_session, has_output);
+                }
+                None => {
+                    let kind = app
+                        .commands
+                        .get(&snapshot.session)
+                        .map_or(Kind::Shell, |c| kind_of(c));
+                    let launch = app.launches.remove(&snapshot.session);
+                    let mut pane = Pane::new(snapshot, kind);
+                    pane.launch = launch;
+                    app.panes.push(pane);
+                    app.focused = app.panes.len() - 1;
+                    if app.ask_prompt.is_some()
+                        && (app.ask_launching || app.ask_session.is_some())
+                        && app.ask_session != Some(incoming_session)
+                    {
+                        clear_ask(app);
+                    } else {
+                        note_ask_output(app, incoming_session, has_output);
+                    }
+                    return true;
+                }
             }
-        },
+        }
         Message::Delta(delta) => {
+            note_ask_output(app, delta.session, true);
             if let Some(i) = position(app, delta.session) {
                 match app.panes[i].snapshot.apply(&delta) {
                     Ok(next) => app.panes[i].snapshot = next,
@@ -51,6 +67,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             if let Some(i) = position(app, session) {
                 app.panes[i].exit = Some(code);
             }
+            if app.ask_session == Some(session) {
+                clear_ask(app);
+                app.status = "The new agent session closed before the question was added.".into();
+            }
         }
         Message::Info { session, command } => {
             if let Some(i) = position(app, session) {
@@ -58,6 +78,24 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
             app.commands.insert(session, command);
             return true;
+        }
+        Message::SpawnAskResult { request, session } => {
+            if app.ask_request == Some(request) {
+                if let Some(session) = session {
+                    app.ask_launching = false;
+                    app.ask_session = Some(session);
+                    app.ask_wait = Some(super::AskSessionWait {
+                        request,
+                        session,
+                        started: std::time::Instant::now(),
+                        first_output: None,
+                        last_output: None,
+                    });
+                } else {
+                    clear_ask(app);
+                    app.status = "The agent session could not be started.".into();
+                }
+            }
         }
         Message::Started {
             session,
@@ -92,4 +130,30 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         _ => {}
     }
     false
+}
+
+fn note_ask_output(app: &mut App, session: dawsha_core::ids::SessionId, has_output: bool) {
+    if !has_output {
+        return;
+    }
+    let Some(wait) = app.ask_wait.as_mut() else {
+        return;
+    };
+    if wait.session != session || app.ask_request != Some(wait.request) {
+        return;
+    }
+    let now = std::time::Instant::now();
+    if wait.first_output.is_none() {
+        wait.first_output = Some(now);
+    }
+    wait.last_output = Some(now);
+}
+
+fn clear_ask(app: &mut App) {
+    app.ask_prompt = None;
+    app.ask_request = None;
+    app.ask_launching = false;
+    app.ask_session = None;
+    app.ask_wait = None;
+    app.ask_folder = None;
 }

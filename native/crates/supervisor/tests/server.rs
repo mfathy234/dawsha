@@ -93,6 +93,52 @@ fn a_silent_client_does_not_block_the_next_window() {
 }
 
 #[test]
+fn ask_spawn_returns_the_correlated_session_or_failure() {
+    let name = format!("dawsha-native-test-ask-spawn-{}", std::process::id());
+    let key = Credential([12u8; 32]);
+    let serve_name = name.clone();
+    std::thread::spawn(move || serve(&serve_name, key, Duration::from_secs(30)));
+    let (mut reader, mut writer, _) = until(|| connect(&name, Credential([12u8; 32])).ok());
+    writer
+        .send(&Message::SpawnAsk {
+            request: 91,
+            program: "cmd.exe".into(),
+            args: vec!["/c".into(), "exit 0".into()],
+            cols: 80,
+            rows: 24,
+            cwd: String::new(),
+        })
+        .expect("send ask spawn");
+    let session = until(|| match reader.recv().ok()? {
+        Some(Message::SpawnAskResult {
+            request: 91,
+            session,
+        }) => Some(session),
+        _ => None,
+    });
+    assert!(session.is_some());
+
+    writer
+        .send(&Message::SpawnAsk {
+            request: 92,
+            program: "cmd.exe".into(),
+            args: vec!["/c".into(), "exit 0".into()],
+            cols: 80,
+            rows: 24,
+            cwd: "C:\\no\\such\\folder".into(),
+        })
+        .expect("send failing ask spawn");
+    let failed = until(|| match reader.recv().ok()? {
+        Some(Message::SpawnAskResult {
+            request: 92,
+            session,
+        }) => Some(session),
+        _ => None,
+    });
+    assert_eq!(failed, None);
+}
+
+#[test]
 fn sessions_start_in_the_chosen_folder_and_bad_folders_are_reported() {
     let name = format!("dawsha-native-test-cwd-{}", std::process::id());
     let key = Credential([7u8; 32]);

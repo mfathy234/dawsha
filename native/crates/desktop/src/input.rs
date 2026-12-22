@@ -15,9 +15,21 @@ pub fn is_paste(event: &Event) -> bool {
     }
 }
 
-/// Clipboard text as terminal input: line breaks become Enter (CR), as a terminal types them.
+/// Clipboard text as bracketed terminal input, preserving line breaks as pasted text.
 pub fn paste_bytes(text: &str) -> Vec<u8> {
-    text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let mut bytes = b"\x1b[200~".to_vec();
+    bytes.extend_from_slice(normalized.as_bytes());
+    bytes.extend_from_slice(b"\x1b[201~");
+    bytes
+}
+
+/// Removes terminal controls from a prompt while retaining ordinary line breaks.
+pub fn sanitize_prompt(text: &str) -> String {
+    text.replace("\x1b[201~", "")
+        .chars()
+        .filter(|character| *character == '\n' || !character.is_control())
+        .collect()
 }
 
 /// Bytes to send to the focused session for one keyboard event, if any.

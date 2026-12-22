@@ -56,6 +56,18 @@ fn all() -> Vec<Message> {
         Message::Kill {
             session: SessionId(3),
         },
+        Message::SpawnAsk {
+            request: 42,
+            program: "cmd.exe".into(),
+            args: vec!["/k".into(), "claude".into()],
+            cols: 80,
+            rows: 24,
+            cwd: "C:\\work\\مشروع".into(),
+        },
+        Message::SpawnAskResult {
+            request: 42,
+            session: Some(SessionId(7)),
+        },
     ]
 }
 
@@ -70,7 +82,7 @@ fn every_message_round_trips() {
 #[test]
 fn each_kind_has_a_distinct_leading_tag() {
     let tags: Vec<u8> = all().iter().map(|m| encode(m)[0]).collect();
-    assert_eq!(tags, vec![1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10]);
+    assert_eq!(tags, vec![1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 21, 22]);
 }
 
 #[test]

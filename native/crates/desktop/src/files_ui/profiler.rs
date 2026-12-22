@@ -37,6 +37,8 @@ pub struct ProfilerState {
     pub hovered_frame: Option<(String, f64)>,
     /// The latest heap comparison.
     pub heap_diff: Option<HeapDiff>,
+    /// The latest agent question for the trace or heap comparison.
+    pub ask_prompt: Option<String>,
     /// Snapshot ids used by the current comparison.
     pub heap_diff_ids: Option<(String, String)>,
     /// A profiler operation is in progress.
@@ -87,7 +89,67 @@ impl ProfilerState {
         if !self.traces.iter().any(|trace| trace.id == opened.trace.id) {
             self.traces.insert(0, opened.trace);
         }
+        self.refresh_ask_prompt();
     }
+
+    /// Rebuilds the agent question after a process, trace, or heap comparison changes.
+    pub fn refresh_ask_prompt(&mut self) {
+        let target = self
+            .selected_pid
+            .and_then(|pid| self.processes.iter().find(|process| process.pid == pid))
+            .map_or_else(
+                || "the profiled process".to_string(),
+                |process| process.name.clone(),
+            );
+        self.ask_prompt = cpu_prompt(&target, self.flame.as_ref())
+            .or_else(|| heap_prompt(&target, self.heap_diff.as_ref()));
+    }
+}
+
+fn cpu_prompt(
+    target: &str,
+    flame: Option<&dawsha_profiler::speedscope::FlameData>,
+) -> Option<String> {
+    let flame = flame.filter(|flame| !flame.hot.is_empty())?;
+    let total = if flame.total_ms == 0.0 {
+        1.0
+    } else {
+        flame.total_ms
+    };
+    let mut ordered = flame.hot.iter().collect::<Vec<_>>();
+    ordered.sort_by(|left, right| right.self_ms.total_cmp(&left.self_ms));
+    let hotspots: Vec<crate::ask_agent::CpuHotspot<'_>> = ordered
+        .into_iter()
+        .take(crate::ask_agent::MAX_PROFILER_ROWS)
+        .map(|spot| crate::ask_agent::CpuHotspot {
+            name: &spot.name,
+            self_percent: spot.self_ms / total * 100.0,
+            total_percent: spot.total_ms / total * 100.0,
+            source: None,
+        })
+        .collect();
+    Some(crate::ask_agent::format_cpu_profile(target, &hotspots))
+}
+
+fn heap_prompt(target: &str, diff: Option<&HeapDiff>) -> Option<String> {
+    let diff = diff?;
+    let mut rows: Vec<_> = diff
+        .rows
+        .iter()
+        .filter(|row| row.bytes_delta > 0 || row.count_delta > 0)
+        .collect();
+    rows.sort_by_key(|row| std::cmp::Reverse(row.bytes_delta));
+    let growth: Vec<crate::ask_agent::HeapGrowth<'_>> = rows
+        .into_iter()
+        .take(crate::ask_agent::MAX_PROFILER_ROWS)
+        .map(|row| crate::ask_agent::HeapGrowth {
+            kind: &row.name,
+            size_delta: row.bytes_delta,
+            count_delta: row.count_delta,
+        })
+        .collect();
+    (!growth.is_empty())
+        .then(|| crate::ask_agent::format_heap_profile(target, Some(diff.bytes_delta), &growth))
 }
 
 impl ProfilerState {

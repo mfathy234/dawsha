@@ -99,6 +99,20 @@ pub enum Message {
     Deleted {
         removed: u32,
     },
+    /// Window to supervisor: start a session for a specific Ask agent request.
+    SpawnAsk {
+        request: u64,
+        program: String,
+        args: Vec<String>,
+        cols: u16,
+        rows: u16,
+        cwd: String,
+    },
+    /// Supervisor to window: the session started for an Ask agent request, or `None` on failure.
+    SpawnAskResult {
+        request: u64,
+        session: Option<SessionId>,
+    },
 }
 
 /// Errors encountered during message decoding.
@@ -256,6 +270,36 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u8(19);
             w.u32(*removed);
         }
+        Message::SpawnAsk {
+            request,
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+        } => {
+            w.u8(21);
+            w.u64(*request);
+            w.str(program);
+            w.u32(u32::try_from(args.len()).unwrap_or(u32::MAX));
+            for arg in args {
+                w.str(arg);
+            }
+            w.u16(*cols);
+            w.u16(*rows);
+            w.str(cwd);
+        }
+        Message::SpawnAskResult { request, session } => {
+            w.u8(22);
+            w.u64(*request);
+            match session {
+                Some(session) => {
+                    w.bool(true);
+                    w.u64(session.0);
+                }
+                None => w.bool(false),
+            }
+        }
     }
     w.finish()
 }
@@ -377,6 +421,35 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             Message::DeleteRecordings { ids }
         }
         19 => Message::Deleted { removed: r.u32()? },
+        21 => {
+            let request = r.u64()?;
+            let program = r.str()?.to_string();
+            let count = r.u32()?;
+            if count > 1_000_000 {
+                return Err(WireError::BadValue.into());
+            }
+            let mut args = Vec::with_capacity((count as usize).min(PREALLOC));
+            for _ in 0..count {
+                args.push(r.str()?.to_string());
+            }
+            Message::SpawnAsk {
+                request,
+                program,
+                args,
+                cols: r.u16()?,
+                rows: r.u16()?,
+                cwd: r.str()?.to_string(),
+            }
+        }
+        22 => {
+            let request = r.u64()?;
+            let session = if r.bool()? {
+                Some(SessionId(r.u64()?))
+            } else {
+                None
+            };
+            Message::SpawnAskResult { request, session }
+        }
         _ => return Err(MessageError::UnknownTag(tag)),
     };
 

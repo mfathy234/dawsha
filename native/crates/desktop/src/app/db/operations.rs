@@ -59,17 +59,24 @@ fn perform(op: DbOp, state: DbState) -> DbResult {
             }
             DbOp::Columns => {
                 let connection = worker::open_saved(&state, &roots)?;
-                Ok(DbPayload::Columns(worker::edit_info(
-                    &connection,
-                    &state.schema,
-                    &state.table,
-                )?))
+                Ok(DbPayload::Columns {
+                    connection: state.selected.clone(),
+                    schema: state.schema.clone(),
+                    table: state.table.clone(),
+                    columns: worker::edit_info(&connection, &state.schema, &state.table)?,
+                })
             }
             DbOp::Preview => {
                 let connection = worker::open_saved(&state, &roots)?;
                 let (result, info) =
                     worker::table_result(&connection, &state.schema, &state.table)?;
-                Ok(DbPayload::TableResult(result, info))
+                Ok(DbPayload::TableResult {
+                    connection: state.selected.clone(),
+                    schema: state.schema.clone(),
+                    table: state.table.clone(),
+                    result,
+                    info,
+                })
             }
             DbOp::SaveCell => {
                 let connection = worker::open_saved(&state, &roots)?;
@@ -93,7 +100,13 @@ fn perform(op: DbOp, state: DbState) -> DbResult {
                 )?;
                 let (result, info) =
                     worker::table_result(&connection, &state.schema, &state.table)?;
-                Ok(DbPayload::TableResult(result, info))
+                Ok(DbPayload::TableResult {
+                    connection: state.selected.clone(),
+                    schema: state.schema.clone(),
+                    table: state.table.clone(),
+                    result,
+                    info,
+                })
             }
             DbOp::Query | DbOp::Explain | DbOp::Cancel => {
                 if op == DbOp::Cancel {
@@ -283,6 +296,12 @@ pub(crate) fn run(app: &mut App, op: DbOp) -> Task<Msg> {
     if app.db.busy && op != DbOp::Cancel {
         return Task::none();
     }
+    app.db.active_op = Some(op.clone());
+    app.db.query_failed = false;
+    if op == DbOp::Query {
+        app.db.result = None;
+        app.db.plan = None;
+    }
     app.db.busy = true;
     let mut state = app.db.clone();
     state.project_root = app
@@ -301,7 +320,7 @@ pub(crate) fn run(app: &mut App, op: DbOp) -> Task<Msg> {
                 },
             }
         },
-        |result| Msg::Databases(DbMsg::Finished(result)),
+        |result| Msg::Databases(DbMsg::Finished(Box::new(result))),
     )
 }
 
@@ -326,9 +345,9 @@ pub(crate) fn export(app: &mut App, format: dawsha_db::export::ExportFormat) -> 
             write_export(target.path(), &roots, format, &source, rows_cut, row_count)
         },
         |result| {
-            Msg::Databases(DbMsg::Finished(DbResult {
+            Msg::Databases(DbMsg::Finished(Box::new(DbResult {
                 result: result.map(DbPayload::Status),
-            }))
+            })))
         },
     )
 }

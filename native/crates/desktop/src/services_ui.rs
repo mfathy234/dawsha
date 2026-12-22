@@ -122,6 +122,12 @@ pub struct ServicesState {
     pub selected: Option<String>,
     /// Every run, oldest first, as it was last read.
     pub runs: Vec<RunSnapshot>,
+    /// The latest agent question for the filtered service logs.
+    pub ask_prompt: Option<String>,
+    /// Questions for eligible individual request or error rows, aligned with visible log rows.
+    pub ask_row_prompts: Vec<Option<String>>,
+    /// Project folder associated with the latest agent question.
+    pub ask_folder: Option<String>,
     /// The dev ports as they were last read.
     pub ports: Option<PortsSnapshot>,
     /// Why the ports could not be read.
@@ -190,6 +196,89 @@ impl ServicesState {
         *self = Self::with_runtime(runtime, folder);
     }
 
+    /// Rebuilds the service question after log rows, selection, or filters change.
+    pub fn refresh_ask_prompt(&mut self) {
+        let selected = latest_run(
+            &self.runs,
+            self.discovered
+                .as_ref()
+                .map_or("", |found| found.folder.as_str()),
+            self.selected.as_deref().unwrap_or(""),
+        )
+        .map(|run| run.id.clone());
+        let rows = log_rows(
+            &self.runs,
+            selected.as_deref(),
+            &self.log_query,
+            &self.log_level,
+        );
+        let Some(first) = rows.first() else {
+            self.ask_prompt = None;
+            self.ask_row_prompts.clear();
+            self.ask_folder = None;
+            return;
+        };
+        let run = self.runs.iter().find(|run| run.name == first.name);
+        let logs = crate::ask_agent::format_service_logs(
+            &rows
+                .iter()
+                .map(|line| (line.level.as_str(), line.message.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        self.ask_prompt = Some(crate::ask_agent::format_service_message(
+            &first.name,
+            None,
+            None,
+            run.and_then(|run| run.folder.rsplit(['/', '\\']).next()),
+            None,
+            &logs,
+        ));
+        self.ask_folder = run.map(|run| run.folder.clone());
+        self.ask_row_prompts = rows
+            .iter()
+            .map(|row| {
+                if !crate::ask_agent::service_row_can_ask(&row.level, &row.message) {
+                    return None;
+                }
+                let request = crate::ask_agent::parse_http_log_row(&row.message);
+                let selected_rows: Vec<&LogRow> = if request.is_some() {
+                    let problems: Vec<_> = rows
+                        .iter()
+                        .filter(|line| line.level == "error" || line.level == "warn")
+                        .collect();
+                    if problems.is_empty() {
+                        rows.iter().collect()
+                    } else {
+                        problems
+                    }
+                } else {
+                    vec![row]
+                };
+                let logs = crate::ask_agent::format_service_logs(
+                    &selected_rows
+                        .iter()
+                        .map(|line| (line.level.as_str(), line.message.as_str()))
+                        .collect::<Vec<_>>(),
+                );
+                Some(crate::ask_agent::format_service_message(
+                    &row.name,
+                    None,
+                    None,
+                    run.and_then(|run| run.folder.rsplit(['/', '\\']).next()),
+                    request.as_ref().map(|request| {
+                        (
+                            request.method.as_str(),
+                            request.path.as_str(),
+                            request.status,
+                            None,
+                        )
+                    }),
+                    &logs,
+                ))
+            })
+            .collect();
+    }
+
     fn with_runtime(runtime: Arc<Runtime>, folder: Option<String>) -> Self {
         Self {
             runtime,
@@ -199,6 +288,9 @@ impl ServicesState {
             error: None,
             selected: None,
             runs: Vec::new(),
+            ask_prompt: None,
+            ask_row_prompts: Vec::new(),
+            ask_folder: None,
             ports: None,
             ports_error: None,
             ports_next: None,

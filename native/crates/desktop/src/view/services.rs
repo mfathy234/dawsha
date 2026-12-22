@@ -7,7 +7,7 @@ use crate::app::Msg;
 use crate::recent;
 use crate::services_ui::{self as service, Ask, Msg as ServicesMsg, Page, ServicesState, PAGES};
 use crate::theme::Palette;
-use crate::ui::{self, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
+use crate::ui::{self, IconSize, Ink, Kind, Look, Role, SegStyle, Size, Tone};
 use dawsha_services::run_commands::RunCommand;
 use dawsha_services::run_processes::RunSnapshot;
 use iced::widget::{column, row, stack, Column, Space};
@@ -223,6 +223,7 @@ fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
         &state.log_query,
         &state.log_level,
     );
+    let ask = state.ask_prompt.clone();
     let lines = if rows.is_empty() {
         let message = if !state.log_query.is_empty() || !state.log_level.is_empty() {
             "No output matches these filters."
@@ -233,19 +234,36 @@ fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
         };
         note(message, p)
     } else {
-        rows.into_iter()
-            .fold(Column::new().spacing(ui::tokens::SP1), |list, line| {
-                list.push(
-                    row![
-                        ui::t(&look, Role::Caption, line.level).width(Length::Fixed(48.0)),
-                        ui::t(&look, Role::MonoSm, line.name).width(Length::Fixed(120.0)),
-                        ui::t(&look, Role::Secondary, line.message)
-                    ]
-                    .spacing(ui::tokens::SP2),
-                )
-            })
+        rows.into_iter().enumerate().fold(
+            Column::new().spacing(ui::tokens::SP1),
+            |list, (index, line)| {
+                let mut content = row![
+                    ui::t(&look, Role::Caption, line.level).width(Length::Fixed(48.0)),
+                    ui::t(&look, Role::MonoSm, line.name).width(Length::Fixed(120.0)),
+                    ui::t(&look, Role::Secondary, line.message)
+                ]
+                .spacing(ui::tokens::SP2);
+                if let Some(prompt) = state.ask_row_prompts.get(index).and_then(Option::as_ref) {
+                    content = content.push(
+                        ui::btn(&look, Kind::Default, "Ask agent")
+                            .size(Size::Sm)
+                            .on_press(Msg::AskAgent(prompt.clone(), state.ask_folder.clone())),
+                    );
+                }
+                list.push(content.wrap())
+            },
+        )
     };
-    column![search, levels, ui::card(&look, ui::scroll(&look, lines))].spacing(ui::tokens::SP2)
+    let mut body = column![search, levels].spacing(ui::tokens::SP2);
+    if let Some(prompt) = ask {
+        body = body.push(
+            row![ui::btn(&look, Kind::Default, "Send to agent")
+                .size(Size::Sm)
+                .on_press(Msg::AskAgent(prompt, state.ask_folder.clone()))]
+            .wrap(),
+        );
+    }
+    body.push(ui::card(&look, ui::scroll(&look, lines)))
 }
 
 /// The confirmation dialog for freeing a port, removing a command, or updating packages.

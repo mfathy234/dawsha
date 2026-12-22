@@ -1,4 +1,4 @@
-use dawsha_desktop::input::{bytes_for, is_paste, paste_bytes};
+use dawsha_desktop::input::{bytes_for, is_paste, paste_bytes, sanitize_prompt};
 use iced::keyboard::{key::Named, key::Physical, Event, Key, Location, Modifiers};
 
 fn press(key: Key, modifiers: Modifiers, text: Option<&str>) -> Event {
@@ -39,7 +39,20 @@ fn ctrl_v_and_shift_insert_paste() {
 
 #[test]
 fn pasted_line_breaks_become_enter() {
-    assert_eq!(paste_bytes("a\r\nb\nc"), b"a\rb\rc".to_vec());
+    assert_eq!(
+        paste_bytes("a\r\nb\nc"),
+        b"\x1b[200~a\nb\nc\x1b[201~".to_vec()
+    );
+}
+
+#[test]
+fn ask_prompt_is_bracketed_and_strips_terminal_controls_and_markers() {
+    let clean = sanitize_prompt("first\nsecond\x1b[201~\x03");
+    assert_eq!(clean, "first\nsecond");
+    assert_eq!(
+        paste_bytes(&clean),
+        b"\x1b[200~first\nsecond\x1b[201~".to_vec()
+    );
 }
 
 #[test]

@@ -10,7 +10,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 fn temp_file(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dawsha-db-{label}-{}.sqlite", std::process::id()))
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    std::env::temp_dir().join(format!(
+        "dawsha-db-{label}-{}-{nonce}.sqlite",
+        std::process::id()
+    ))
 }
 
 #[test]

@@ -8,20 +8,28 @@ use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
 /// Draws profiler status and the available process and result controls.
-pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'_, Msg> {
+pub(super) fn profiler_view<'a>(
+    state: &'a ProfilerState,
+    folder: Option<&'a str>,
+    p: Palette,
+) -> Element<'a, Msg> {
     let look = Look::new(p);
+    let mut actions = vec![
+        ui::btn(&look, Kind::Primary, "Refresh status and processes")
+            .size(Size::Sm)
+            .on_press(Msg::Files(FilesMsg::ProfilerRefresh))
+            .into(),
+    ];
+    if let Some(prompt) = &state.ask_prompt {
+        actions.push(
+            ui::btn(&look, Kind::Default, "Ask agent")
+                .size(Size::Sm)
+                .on_press(Msg::AskAgent(prompt.clone(), folder.map(str::to_string)))
+                .into(),
+        );
+    }
     let mut body = column![
-        ui::page_header(
-            &look,
-            "Profiler",
-            None,
-            vec![
-                ui::btn(&look, Kind::Primary, "Refresh status and processes")
-                    .size(Size::Sm)
-                    .on_press(Msg::Files(FilesMsg::ProfilerRefresh))
-                    .into()
-            ]
-        ),
+        ui::page_header(&look, "Profiler", None, actions),
         install_tools(&look),
     ]
     .spacing(ui::tokens::SP4);

@@ -93,10 +93,12 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
         }
         ServicesMsg::LogQuery(text) => {
             app.services.log_query = text;
+            app.services.refresh_ask_prompt();
             Task::none()
         }
         ServicesMsg::LogLevel(level) => {
             app.services.log_level = level;
+            app.services.refresh_ask_prompt();
             Task::none()
         }
         ServicesMsg::Refresh => refresh(app),
@@ -169,6 +171,7 @@ fn discovered(app: &mut App, result: Result<Discovered, String>) -> Task<Msg> {
             app.services.deps_error = None;
             app.services.error = None;
             app.services.discovered = Some(found);
+            app.services.refresh_ask_prompt();
         }
         Err(error) => {
             app.services.discovered = None;
@@ -239,6 +242,7 @@ fn checked(app: &mut App, result: Result<CheckedPackages, String>) -> Task<Msg> 
 fn select(app: &mut App, id: String) -> Task<Msg> {
     app.services.selected = Some(id);
     app.services.sample_next = None;
+    app.services.refresh_ask_prompt();
     Task::none()
 }
 

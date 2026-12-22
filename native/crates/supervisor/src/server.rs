@@ -272,7 +272,25 @@ impl Supervisor {
                     cols,
                     rows,
                 };
-                self.spawn(generation, spec, &cwd);
+                self.spawn(generation, spec, &cwd, None);
+            }
+            Message::SpawnAsk {
+                request,
+                program,
+                args,
+                cols,
+                rows,
+                cwd,
+            } => {
+                let spec = SpawnSpec {
+                    program,
+                    args,
+                    cwd: None,
+                    env: vec![],
+                    cols,
+                    rows,
+                };
+                self.spawn(generation, spec, &cwd, Some(request));
             }
             Message::Kill { session } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -325,14 +343,21 @@ impl Supervisor {
         recording::list(Path::new(&self.recording_folder), &self.live_recordings())
     }
 
-    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str) {
+    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str, ask_request: Option<u64>) {
         let folder = (!cwd.is_empty()).then(|| std::path::PathBuf::from(cwd));
         if let Some(dir) = folder.as_ref().filter(|d| !d.is_dir()) {
             let text = format!(
                 "The folder {} does not exist, so nothing was started.",
                 dir.display()
             );
-            self.send_all(vec![Message::Notice { text }]);
+            let mut messages = vec![Message::Notice { text }];
+            if let Some(request) = ask_request {
+                messages.push(Message::SpawnAskResult {
+                    request,
+                    session: None,
+                });
+            }
+            self.send_all(messages);
             return;
         }
         let id = self.ids.0.next_id();
@@ -359,7 +384,14 @@ impl Supervisor {
                 self.sessions.insert(id, session);
                 self.commands.insert(id, command.clone());
                 self.launches.insert(id, launch);
-                self.send_all(vec![
+                let mut messages = Vec::new();
+                if let Some(request) = ask_request {
+                    messages.push(Message::SpawnAskResult {
+                        request,
+                        session: Some(id),
+                    });
+                }
+                messages.extend([
                     Message::Info {
                         session: id,
                         command,
@@ -367,6 +399,7 @@ impl Supervisor {
                     started,
                     Message::Snapshot(snapshot),
                 ]);
+                self.send_all(messages);
             }
             Err(e) => {
                 crate::paths::log(&format!("could not start {}: {e}", spec.program));
@@ -374,7 +407,14 @@ impl Supervisor {
                     "Could not start {}. Check that it is installed, or pick another shell in Settings.",
                     spec.program
                 );
-                self.send_all(vec![Message::Notice { text }]);
+                let mut messages = vec![Message::Notice { text }];
+                if let Some(request) = ask_request {
+                    messages.push(Message::SpawnAskResult {
+                        request,
+                        session: None,
+                    });
+                }
+                self.send_all(messages);
             }
         }
     }

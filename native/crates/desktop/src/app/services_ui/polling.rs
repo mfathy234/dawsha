@@ -25,7 +25,11 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
     }
     app.services.runtime.set_panes(pane_roots(pane_pids(app)));
     if on_services {
-        app.services.runs = app.services.runtime.runs();
+        let runs = app.services.runtime.runs();
+        if app.services.runs != runs {
+            app.services.runs = runs;
+            app.services.refresh_ask_prompt();
+        }
     }
     let mut tasks = Vec::new();
     if ui::due(app.services.ports_next, now, app.services.ports_busy) {

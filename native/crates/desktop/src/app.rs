@@ -61,7 +61,7 @@ use self::folders::{pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
-use self::launch::start;
+use self::launch::{start, start_for_ask};
 use self::mcp::{
     ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
     confirm_remove as confirm_remove_mcp, edit_loaded, form_edit, form_saved, mcp_changed,
@@ -111,7 +111,7 @@ use crate::chat_log::LogRead;
 use crate::companion::Companion;
 use crate::home_data::{HomeLoad, HomeState};
 use crate::http::UreqSend;
-use crate::input::paste_bytes;
+use crate::input::{paste_bytes, sanitize_prompt};
 use crate::layout::{grid_fit, term_size, Rect};
 use crate::limits_worker::OtherLimitsState;
 use crate::link::Link;
@@ -316,6 +316,20 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    /// The prompt waiting for the user to choose a live agent session.
+    pub ask_prompt: Option<String>,
+    /// Project folder the pending question is about, when known.
+    pub ask_folder: Option<String>,
+    /// Request ID tying a prompt to a session launched from its menu.
+    pub ask_request: Option<u64>,
+    /// Whether an Ask agent launch is waiting for its correlated result.
+    pub ask_launching: bool,
+    /// Session returned for the pending Ask agent launch.
+    pub ask_session: Option<SessionId>,
+    /// Output and quiet-period state for a newly launched Ask agent session.
+    pub ask_wait: Option<AskSessionWait>,
+    /// Monotonic ID source for Ask agent session starts.
+    pub ask_next_request: u64,
     /// The saved sessions for the current folder, once listed; None while loading.
     pub resumable: Option<Vec<Resumable>>,
     /// The session waiting for the user to confirm closing it.
@@ -422,6 +436,14 @@ pub struct App {
 #[derive(Debug, Clone)]
 pub enum Msg {
     Tick,
+    /// Send an Ask an agent prompt to the only live session or open the session picker.
+    AskAgent(String, Option<String>),
+    /// Send the pending Ask an agent prompt to this session.
+    AskAgentTo(SessionId),
+    /// Start a new agent session for the pending Ask an agent prompt.
+    StartAskAgent(usize),
+    /// Close the Ask an agent session picker.
+    CancelAskAgent,
     Start(usize),
     Focus(usize),
     Key(keyboard::Event),
@@ -749,6 +771,13 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            ask_prompt: None,
+            ask_folder: None,
+            ask_request: None,
+            ask_launching: false,
+            ask_session: None,
+            ask_wait: None,
+            ask_next_request: 0,
             resumable: None,
             confirm_close: None,
             confirm_bridge: None,
@@ -911,9 +940,128 @@ impl App {
     }
 }
 
+/// Readiness timing for the session started from an Ask agent menu.
+#[derive(Debug, Clone)]
+pub struct AskSessionWait {
+    /// The request this wait belongs to.
+    pub request: u64,
+    /// The session this wait belongs to.
+    pub session: SessionId,
+    /// When the supervisor reported the session as started.
+    pub started: std::time::Instant,
+    /// When the first terminal output arrived, if any.
+    pub first_output: Option<std::time::Instant>,
+    /// When the most recent terminal output arrived, if any.
+    pub last_output: Option<std::time::Instant>,
+}
+
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
+        Msg::AskAgent(prompt, folder) => {
+            let prompt = sanitize_prompt(&prompt);
+            app.ask_next_request = app.ask_next_request.saturating_add(1);
+            app.ask_request = Some(app.ask_next_request);
+            app.ask_launching = false;
+            app.ask_session = None;
+            app.ask_wait = None;
+            app.ask_folder = folder;
+            let live: Vec<(SessionId, String, Option<String>)> = app
+                .panes
+                .iter()
+                .filter(|pane| pane.exit.is_none() && pane.kind.agent().is_some())
+                .map(|pane| {
+                    (
+                        pane.snapshot.session,
+                        pane.name.clone(),
+                        pane.launch.as_ref().map(|launch| launch.cwd.clone()),
+                    )
+                })
+                .collect();
+            let own: Vec<_> = app
+                .ask_folder
+                .as_deref()
+                .map(|folder| {
+                    live.iter()
+                        .filter(|(_, _, cwd)| {
+                            cwd.as_deref()
+                                .is_some_and(|cwd| same_ask_folder(cwd, folder))
+                        })
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default();
+            let sessions = if own.is_empty() { live } else { own };
+            match sessions.as_slice() {
+                [] => {
+                    app.ask_prompt = Some(prompt);
+                    app.show_new = true;
+                    app.ask_session = None;
+                    app.status = "Open a session first.".into();
+                }
+                [(session, name, _)] => {
+                    let session = *session;
+                    let name = name.clone();
+                    if let Some(index) = app
+                        .panes
+                        .iter()
+                        .position(|pane| pane.snapshot.session == session)
+                    {
+                        app.focused = index;
+                        app.send(Message::Input {
+                            session,
+                            bytes: paste_bytes(&prompt),
+                        });
+                        app.ask_prompt = None;
+                        app.ask_request = None;
+                        app.ask_launching = false;
+                        app.ask_folder = None;
+                        app.ask_wait = None;
+                        app.status = format!("Added to {name}. Press Enter there to send it.");
+                    }
+                }
+                _ => {
+                    app.ask_prompt = Some(prompt);
+                    app.ask_request = None;
+                    app.ask_session = None;
+                }
+            }
+        }
+        Msg::AskAgentTo(session) => {
+            if let Some(prompt) = app.ask_prompt.take() {
+                app.ask_request = None;
+                app.ask_launching = false;
+                app.ask_session = None;
+                app.ask_folder = None;
+                app.ask_wait = None;
+                if let Some(index) = app.panes.iter().position(|pane| {
+                    pane.snapshot.session == session
+                        && pane.exit.is_none()
+                        && pane.kind.agent().is_some()
+                }) {
+                    app.focused = index;
+                    app.send(Message::Input {
+                        session,
+                        bytes: paste_bytes(&prompt),
+                    });
+                    app.status = format!(
+                        "Added to {}. Press Enter there to send it.",
+                        app.panes[index].name
+                    );
+                } else {
+                    app.status = "That session is not open any more.".into();
+                }
+            }
+        }
+        Msg::CancelAskAgent => {
+            app.ask_prompt = None;
+            app.ask_request = None;
+            app.ask_launching = false;
+            app.ask_session = None;
+            app.ask_folder = None;
+            app.ask_wait = None;
+            app.show_new = false;
+        }
         Msg::Tick => {
             drain(app);
             run_autostart(app);
@@ -935,6 +1083,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let watch = pr_watch::pr_watch_tick(app);
             setup_tick(app);
             let prompts = prompt_tick(app, now);
+            let ask = ask_agent_tick(app);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -958,11 +1107,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 clicks,
                 updates,
                 prompts,
+                ask,
             ]);
             #[cfg(not(windows))]
             return Task::batch([
                 refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                delivery, files, watch, prompts,
+                delivery, files, watch, prompts, ask,
             ]);
         }
         Msg::Services(message) => return services_update(app, message),
@@ -1082,6 +1232,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return start_in_worktree(app, i);
             }
             start(app, i)
+        }
+        Msg::StartAskAgent(i) => {
+            app.show_new = false;
+            let Some(request) = app.ask_request else {
+                app.ask_prompt = None;
+                return Task::none();
+            };
+            app.ask_launching = true;
+            app.ask_wait = None;
+            app.ask_session = None;
+            app.status = "Starting a new agent session for this question.".into();
+            start_for_ask(app, i, request);
         }
         Msg::ToggleWorktreeLaunch => app.worktree_launch = !app.worktree_launch,
         Msg::WorktreeMade(index, folder, result) => {
@@ -1258,6 +1420,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::ToggleNew => {
             app.show_new = !app.show_new;
+            if !app.show_new && app.ask_request.is_some() {
+                app.ask_prompt = None;
+                app.ask_request = None;
+                app.ask_launching = false;
+                app.ask_session = None;
+                app.ask_folder = None;
+                app.ask_wait = None;
+            }
             app.show_folders = false;
             app.show_resume = false;
             app.show_settings = false;
@@ -1316,6 +1486,66 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::StartAnywayWorktreeSetup(cwd) => self::worktree_flow::start_anyway(app, &cwd),
     }
     Task::none()
+}
+
+fn ask_agent_tick(app: &mut App) -> Task<Msg> {
+    let Some(wait) = app.ask_wait.as_ref() else {
+        return Task::none();
+    };
+    if app.ask_request != Some(wait.request) || app.ask_session != Some(wait.session) {
+        return Task::none();
+    }
+    let now = std::time::Instant::now();
+    let ready = match (wait.first_output, wait.last_output) {
+        (Some(first), Some(last)) => {
+            now.duration_since(last) >= std::time::Duration::from_millis(600)
+                || now.duration_since(first) >= std::time::Duration::from_secs(3)
+        }
+        _ => now.duration_since(wait.started) >= std::time::Duration::from_secs(15),
+    };
+    if !ready {
+        return Task::none();
+    }
+    let session = wait.session;
+    let Some(index) = app.panes.iter().position(|pane| {
+        pane.snapshot.session == session && pane.exit.is_none() && pane.kind.agent().is_some()
+    }) else {
+        app.ask_prompt = None;
+        app.ask_request = None;
+        app.ask_session = None;
+        app.ask_wait = None;
+        app.ask_folder = None;
+        app.status = "The new agent session is not open any more.".into();
+        return Task::none();
+    };
+    let Some(prompt) = app.ask_prompt.take() else {
+        app.ask_request = None;
+        app.ask_wait = None;
+        app.ask_folder = None;
+        return Task::none();
+    };
+    let title = app.panes[index].name.clone();
+    app.focused = index;
+    app.send(dawsha_core::message::Message::Input {
+        session,
+        bytes: paste_bytes(&prompt),
+    });
+    app.ask_request = None;
+    app.ask_session = None;
+    app.ask_wait = None;
+    app.ask_folder = None;
+    app.status = format!("Added to {title}. Press Enter there to send it.");
+    Task::none()
+}
+
+fn same_ask_folder(left: &str, right: &str) -> bool {
+    let clean = |folder: &str| {
+        folder
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_lowercase()
+    };
+    clean(left) == clean(right)
 }
 
 fn effective_fonts(

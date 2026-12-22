@@ -3,6 +3,7 @@ pub mod accounts_view;
 pub mod accounts_worker;
 pub mod app;
 pub mod app_icon;
+pub mod ask_agent;
 pub mod bridge;
 pub mod chat;
 pub mod chat_handover;

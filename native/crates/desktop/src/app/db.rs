@@ -7,7 +7,10 @@ pub(super) use messages::update;
 pub(super) use operations::{export, run};
 
 use dawsha_db::{discovery::Candidate, query_store::SavedQuery};
-use dawsha_db::{edit_apply::EditInfo, types::QueryResult};
+use dawsha_db::{
+    edit_apply::EditInfo,
+    types::{DbColumn, QueryResult},
+};
 use iced::widget::text_editor;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -59,6 +62,10 @@ pub struct DbState {
     pub table: String,
     /// Expanded column labels.
     pub columns: Vec<String>,
+    /// Live schema metadata for the selected table.
+    pub table_columns: Vec<DbColumn>,
+    /// Cached table schema question for the selected table.
+    pub ask_schema_prompt: Option<String>,
     /// Table metadata used to validate a cell edit.
     pub edit_info: Option<EditInfo>,
     /// Selected row for an in-place edit.
@@ -75,6 +82,10 @@ pub struct DbState {
     pub plan: Option<String>,
     /// Most recent error or status.
     pub status: String,
+    /// Whether the latest database query failed.
+    pub query_failed: bool,
+    /// Operation currently running, used to classify a failed result.
+    pub active_op: Option<DbOp>,
     /// Whether a worker request is in progress.
     pub busy: bool,
     /// Saved query names and SQL.
@@ -126,6 +137,8 @@ impl Default for DbState {
             schema: String::new(),
             table: String::new(),
             columns: Vec::new(),
+            table_columns: Vec::new(),
+            ask_schema_prompt: None,
             edit_info: None,
             edit_row: None,
             edit_column: String::new(),
@@ -134,6 +147,8 @@ impl Default for DbState {
             result: None,
             plan: None,
             status: "Loading connections…".into(),
+            query_failed: false,
+            active_op: None,
             busy: false,
             saved: Vec::new(),
             history: Vec::new(),
@@ -200,7 +215,7 @@ pub enum DbMsg {
     /// Start a database operation off the UI thread.
     Run(DbOp),
     /// Receive a completed worker request.
-    Finished(DbResult),
+    Finished(Box<DbResult>),
 }
 
 /// Background database actions.
@@ -256,9 +271,20 @@ enum DbPayload {
     Saved(Vec<SavedQuery>),
     Connection(Value),
     Explore(Vec<String>, Vec<String>),
-    Columns(Vec<String>),
+    Columns {
+        connection: String,
+        schema: String,
+        table: String,
+        columns: Vec<DbColumn>,
+    },
     History(Vec<String>),
-    TableResult(QueryResult, EditInfo),
+    TableResult {
+        connection: String,
+        schema: String,
+        table: String,
+        result: QueryResult,
+        info: EditInfo,
+    },
     Query(QueryResult),
     /// Readable query plan.
     Plan(String),

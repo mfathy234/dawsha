@@ -93,7 +93,9 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
         DbMsg::Table(table) => {
             app.db.table = table;
             app.db.columns.clear();
-            super::run(app, DbOp::Preview)
+            app.db.table_columns.clear();
+            app.db.ask_schema_prompt = None;
+            super::run(app, DbOp::Columns)
         }
         DbMsg::Schema(schema) => {
             app.db.schema = schema;
@@ -229,6 +231,8 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
         DbMsg::Finished(result) => {
             app.db.busy = false;
             app.db.write_confirmed = false;
+            app.db.query_failed = app.db.active_op == Some(DbOp::Query) && result.result.is_err();
+            app.db.active_op = None;
             match result.result {
                 Ok(DbPayload::Connections(connections)) => {
                     app.db.connections = connections;
@@ -272,15 +276,63 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
                         String::new()
                     };
                 }
-                Ok(DbPayload::Columns(columns)) => {
-                    app.db.columns = columns;
+                Ok(DbPayload::Columns {
+                    connection,
+                    schema,
+                    table,
+                    columns,
+                }) => {
+                    if !crate::ask_agent::database_selection_matches(
+                        (&app.db.selected, &app.db.schema, &app.db.table),
+                        (&connection, &schema, &table),
+                    ) {
+                        return super::run(app, DbOp::Columns);
+                    }
+                    app.db.table_columns = columns;
+                    app.db.columns = app
+                        .db
+                        .table_columns
+                        .iter()
+                        .map(|column| format!("{}  ·  {}", column.name, column.kind))
+                        .collect();
+                    app.db.ask_schema_prompt = Some(crate::ask_agent::format_database_message(
+                        database_engine_label(&app.db.engine),
+                        (!app.db.database.is_empty()).then_some(app.db.database.as_str()),
+                        (!app.db.schema.is_empty()).then_some(app.db.schema.as_str()),
+                        &app.db.table,
+                        &app.db
+                            .table_columns
+                            .iter()
+                            .map(|column| {
+                                (
+                                    column.name.as_str(),
+                                    column.kind.as_str(),
+                                    column.nullable,
+                                    column.primary,
+                                )
+                            })
+                            .collect::<Vec<_>>(),
+                    ));
                     app.db.status = if app.db.columns.is_empty() {
                         "No columns found.".into()
                     } else {
                         String::new()
                     };
+                    return super::run(app, DbOp::Preview);
                 }
-                Ok(DbPayload::TableResult(result, info)) => {
+                Ok(DbPayload::TableResult {
+                    connection,
+                    schema,
+                    table,
+                    result,
+                    info,
+                }) => {
+                    if !crate::ask_agent::database_selection_matches(
+                        (&app.db.selected, &app.db.schema, &app.db.table),
+                        (&connection, &schema, &table),
+                    ) {
+                        return super::run(app, DbOp::Columns);
+                    }
                     app.db.columns = info
                         .columns
                         .iter()
@@ -347,5 +399,15 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
             }
             iced::Task::none()
         }
+    }
+}
+
+fn database_engine_label(engine: &str) -> &'static str {
+    match engine {
+        "postgres" => "PostgreSQL",
+        "mysql" => "MySQL",
+        "sqlserver" => "SQL Server",
+        "mongodb" => "MongoDB",
+        _ => "SQLite",
     }
 }

@@ -16,6 +16,43 @@ pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
     spawn_launcher(app, index, extra, cwd);
 }
 
+/// Starts a launcher with the protocol correlation ID for the pending Ask agent question.
+pub(super) fn start_for_ask(app: &mut App, index: usize, request: u64) {
+    let cwd = app.settings.folder.clone().unwrap_or_default();
+    let Some((kind, var, default)) = LAUNCHERS.get(index).copied() else {
+        app.ask_prompt = None;
+        app.ask_request = None;
+        app.ask_launching = false;
+        app.ask_session = None;
+        app.ask_wait = None;
+        app.ask_folder = None;
+        app.status = "That agent could not be started.".into();
+        return;
+    };
+    let configured = std::env::var(var)
+        .ok()
+        .filter(|program| !program.is_empty());
+    let program = match kind {
+        Kind::Shell => configured
+            .or_else(|| app.settings.shell.clone())
+            .unwrap_or_else(default_shell),
+        _ => configured.unwrap_or_else(|| default.to_string()),
+    };
+    let (cols, rows) = next_size(app);
+    let (program, args) = match kind {
+        Kind::Shell => (program, Vec::new()),
+        _ => ("cmd.exe".to_string(), vec!["/k".into(), program]),
+    };
+    app.send(Message::SpawnAsk {
+        request,
+        program,
+        args,
+        cols,
+        rows,
+        cwd,
+    });
+}
+
 /// Starts launcher `index` in `cwd`, with `extra` arguments after the program.
 pub(super) fn spawn_launcher(app: &mut App, index: usize, extra: Vec<String>, cwd: String) {
     let Some((kind, var, default)) = LAUNCHERS.get(index).copied() else {
