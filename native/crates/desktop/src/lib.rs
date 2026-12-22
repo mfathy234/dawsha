@@ -8,6 +8,7 @@ pub mod chat;
 pub mod chat_handover;
 pub mod chat_log;
 pub mod cli;
+mod cli_sessions;
 pub mod clipboard_history;
 pub mod companion;
 pub mod delivery_detail;

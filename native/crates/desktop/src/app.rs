@@ -58,7 +58,7 @@ use self::companion::companion_tick;
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
-use self::folders::{pick_folder, use_folder};
+use self::folders::{add_project, pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
@@ -551,6 +551,11 @@ pub enum Msg {
     Picked(Option<String>),
     /// New sessions start in this folder from now on.
     UseFolder(String),
+    /// Add a project to the CLI project list without changing the active session folder.
+    RegisterProject {
+        folder: String,
+        name: Option<String>,
+    },
     /// Show or hide the right side panel.
     TogglePanel,
     /// Show this tab of the side panel.
@@ -717,6 +722,12 @@ pub enum Msg {
     MissionMerged(Result<(TaskMerge, Option<String>), String>),
     /// The repository folder changed.
     MissionFolder(String),
+    /// Analyze the goal against selected repositories without saving it.
+    AnalyzeMission,
+    /// Load unfinished tasks from a saved mission into the goal editor.
+    LoadSavedMission(String),
+    /// The Analyze step finished and supplied its preview, or an explanation of why it could not.
+    MissionAnalyzed(Result<dawsha_missions::planning::Analysis, String>),
     /// The agent changed.
     MissionAgent(String),
     /// The number of workers that run at once changed.
@@ -1109,7 +1120,21 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MergeMissionTask(index) => return merge_request(app, index),
         Msg::MissionDiffed { merge, refs, shown } => diff_read(app, merge, refs, shown),
         Msg::MissionMerged(result) => return merged(app, result),
-        Msg::MissionFolder(folder) => edit_wizard(app, |d| d.folder = Some(folder)),
+        Msg::MissionFolder(folder) => edit_wizard(app, |draft| {
+            if let Some(index) = draft
+                .repositories
+                .iter()
+                .position(|selected| selected == &folder)
+            {
+                draft.repositories.remove(index);
+            } else if draft.repositories.len() < 10 {
+                draft.repositories.push(folder.clone());
+            }
+            draft.folder = draft.repositories.first().cloned();
+        }),
+        Msg::AnalyzeMission => return missions::analyze_wizard(app),
+        Msg::LoadSavedMission(id) => missions::load_saved_mission(app, &id),
+        Msg::MissionAnalyzed(result) => missions::wizard_analyzed(app, result),
         Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
         Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),
         Msg::SaveNewMission => return save_wizard(app),
@@ -1318,6 +1343,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             return pick_folder(app.settings.folder.clone());
         }
         Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => use_folder(app, &folder),
+        Msg::RegisterProject { folder, name } => add_project(app, &folder, name.as_deref()),
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),

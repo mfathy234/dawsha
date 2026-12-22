@@ -5,6 +5,7 @@ use crate::missions_ui::WizardState;
 use crate::recent;
 use crate::theme::Palette;
 use crate::ui::{self, Look, Role};
+use dawsha_missions::view::MissionView;
 use dawsha_missions::AGENTS;
 use iced::widget::{column, text_editor, Space};
 use iced::Element;
@@ -17,6 +18,7 @@ pub(super) fn wizard_form<'a>(
     wizard: &WizardState,
     goal: &'a text_editor::Content,
     recent: &[String],
+    missions: &[MissionView],
     p: Palette,
 ) -> Element<'a, Msg> {
     let look = Look::new(p);
@@ -29,9 +31,11 @@ pub(super) fn wizard_form<'a>(
         ui::t(&look, Role::Secondary, "Describe the goal. Headings become milestones, list items become tasks, and acceptance criteria and scope sections are read with them."),
         ui::t(&look, Role::Label, "Goal"),
         ui::code_editor(&look, goal, Msg::MissionGoal, 160.0),
-        folder_list(recent, wizard.draft.folder.as_deref(), &look),
+        saved_missions(missions, &look),
+        folder_list(recent, &wizard.draft.repositories, &look),
         agent_choices(&wizard.draft.agent, &look),
         cap_choices(wizard.draft.cap, &look),
+        preview(wizard, &look),
         ui::t(&look, Role::Secondary, save_hint(wizard)),
     ]
     .spacing(ui::tokens::SP3);
@@ -46,12 +50,17 @@ pub(super) fn wizard_form<'a>(
     if let Some(error) = &wizard.error {
         body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
     }
-    let save = ui::btn(&look, ui::Kind::Primary, "Save draft")
-        .on_press_maybe((!wizard.saving).then_some(Msg::SaveNewMission));
+    let analyze = ui::btn(&look, ui::Kind::Default, "Analyze")
+        .on_press_maybe((!wizard.saving && !wizard.analyzing).then_some(Msg::AnalyzeMission));
+    let save = ui::btn(&look, ui::Kind::Primary, "Save draft").on_press_maybe(
+        (!wizard.saving && !wizard.analyzing && wizard.analysis.is_some())
+            .then_some(Msg::SaveNewMission),
+    );
     let actions = vec![
         ui::btn(&look, ui::Kind::Default, "Cancel")
             .on_press(Msg::CancelNewMission)
             .into(),
+        analyze.into(),
         save.into(),
     ];
     ui::modal(
@@ -62,6 +71,46 @@ pub(super) fn wizard_form<'a>(
     )
 }
 
+fn saved_missions(missions: &[MissionView], look: &Look) -> Element<'static, Msg> {
+    let mut items = column![
+        ui::t(look, Role::Label, "Load saved missions"),
+        ui::t(
+            look,
+            Role::Secondary,
+            "Import unfinished tasks as a new plan. The saved mission stays unchanged."
+        )
+    ]
+    .spacing(ui::tokens::SP1);
+    let mut found = false;
+    for mission in missions {
+        let remaining = mission
+            .plan
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                mission
+                    .tasks
+                    .get(*index)
+                    .is_none_or(|task| task.state != "done")
+            })
+            .count();
+        if remaining == 0 {
+            continue;
+        }
+        found = true;
+        items = items.push(
+            ui::list_row(look, mission.plan.title.clone())
+                .secondary(format!("{remaining} unfinished tasks"))
+                .on_press(Msg::LoadSavedMission(mission.id.clone())),
+        );
+    }
+    if !found {
+        items = items.push(ui::t(look, Role::Secondary, "No unfinished tasks found."));
+    }
+    ui::card(look, items).into()
+}
+
 fn save_hint(wizard: &WizardState) -> &'static str {
     if wizard.editing.is_some() {
         "Saving replaces the plan. Saved work can be reset, so you confirm first."
@@ -70,10 +119,18 @@ fn save_hint(wizard: &WizardState) -> &'static str {
     }
 }
 
-fn folder_list(recent: &[String], chosen: Option<&str>, look: &Look) -> Element<'static, Msg> {
-    let mut items = column![ui::t(look, Role::Label, "Repository")].spacing(ui::tokens::SP1);
+fn folder_list(recent: &[String], chosen: &[String], look: &Look) -> Element<'static, Msg> {
+    let mut items = column![
+        ui::t(look, Role::Label, "Repositories (up to 10)"),
+        ui::t(
+            look,
+            Role::Secondary,
+            format!("{} of 10 selected", chosen.len())
+        )
+    ]
+    .spacing(ui::tokens::SP1);
     for folder in recent {
-        let selected = chosen == Some(folder.as_str());
+        let selected = chosen.iter().any(|candidate| candidate == folder);
         items = items.push(
             ui::list_row(look, recent::label(folder))
                 .selected(selected)
@@ -81,6 +138,52 @@ fn folder_list(recent: &[String], chosen: Option<&str>, look: &Look) -> Element<
         );
     }
     items.into()
+}
+
+fn preview<'a>(wizard: &WizardState, look: &Look) -> Element<'a, Msg> {
+    if wizard.analyzing {
+        return ui::loading(look, "Analyzing committed repository files");
+    }
+    let Some(analysis) = wizard.analysis.as_ref() else {
+        return ui::callout(
+            look,
+            ui::Severity::Info,
+            "Analyze the selected repositories to preview tasks before saving.",
+            None,
+        );
+    };
+    let mut lines: iced::widget::Column<'static, Msg> = column![
+        ui::t(look, Role::SectionTitle, analysis.title.clone()),
+        ui::t(
+            look,
+            Role::Secondary,
+            format!(
+                "{} tasks · {} planning questions",
+                analysis.tasks.len(),
+                analysis.questions.len()
+            )
+        )
+    ]
+    .spacing(ui::tokens::SP1);
+    for task in analysis.tasks.iter().take(20) {
+        lines = lines.push(ui::list_row(look, task.title.clone()).secondary(task.repo.clone()));
+    }
+    if analysis.tasks.len() > 20 {
+        lines = lines.push(ui::t(
+            look,
+            Role::Secondary,
+            format!("{} more tasks", analysis.tasks.len() - 20),
+        ));
+    }
+    for question in analysis.questions.iter().take(30) {
+        lines = lines.push(ui::callout(
+            look,
+            ui::Severity::Warning,
+            question.clone(),
+            None,
+        ));
+    }
+    ui::card(look, lines).into()
 }
 
 fn agent_label(agent: &str) -> &'static str {

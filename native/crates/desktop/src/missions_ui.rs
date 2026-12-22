@@ -81,12 +81,16 @@ pub struct Editing {
 }
 
 /// The New mission form: what was typed, whether it is being saved, why it could not be, and the mission it edits, if any.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WizardState {
     pub draft: WizardDraft,
     pub saving: bool,
+    /// Whether repository inventory and plan analysis are running off the window's thread.
+    pub analyzing: bool,
     pub error: Option<String>,
     pub editing: Option<Editing>,
+    /// The plan preview produced by Analyze; it stays in the form until Save draft.
+    pub analysis: Option<dawsha_missions::planning::Analysis>,
 }
 
 /// Everything the Missions layout keeps between frames.

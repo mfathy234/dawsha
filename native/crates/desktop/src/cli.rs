@@ -1,73 +1,345 @@
 //! Routes local CLI commands to the native window's existing messages.
 
 use crate::app::{self, App, Layout, Msg};
+use crate::cli_sessions;
 use dawsha_cli::{CliCommand, Reply, Request};
 use iced::Task;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
 /// Applies a CLI request on the window thread and replies to the waiting command process.
 pub fn handle(app: &mut App, request: Request, reply: Sender<Reply>) -> Task<Msg> {
     let parsed = dawsha_cli::parse(&request.args, &request.cwd);
-    let (result, task) = match parsed {
-        Err(error) => (
-            Reply {
-                ok: false,
-                exit: 2,
-                out: format!("dawsha: {error}"),
-            },
-            Task::none(),
-        ),
-        Ok(CliCommand::Open) => (success("Opened Dawsha"), Task::none()),
-        Ok(CliCommand::OpenLayout { name, .. }) => match Layout::from_name(&name) {
-            Some(layout) => (
-                success(format!("Opened {name}")),
-                app::update(app, Msg::SetLayout(layout)),
-            ),
-            None => (Reply::preview("open"), Task::none()),
-        },
-        Ok(CliCommand::Start {
+    match parsed {
+        Ok(command) => dispatch(app, &request.cwd, command, reply),
+        Err(error) => send_reply(reply, failure_with_exit(2, format!("dawsha: {error}"))),
+    }
+}
+
+fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>) -> Task<Msg> {
+    match command {
+        CliCommand::Open => send_reply(reply, success("Opened Dawsha")),
+        CliCommand::OpenLayout { name, .. } => open_layout(app, name, reply),
+        CliCommand::Start {
             target,
             path,
             agent,
             ..
-        }) => {
-            let Some(path) = path else {
-                let _ = reply.send(Reply::preview("start"));
-                return Task::none();
-            };
-            match safe_folder(&path) {
-                Some(folder) => {
-                    let index = match agent.as_deref() {
-                        None | Some("claude") => 1,
-                        Some("codex") => 2,
-                        Some("agy") => 3,
-                        Some("shell") => 0,
-                        Some(_) => 1,
-                    };
-                    let folder = folder.display().to_string();
-                    let first = app::update(app, Msg::UseFolder(folder.clone()));
-                    let second = app::update(app, Msg::Start(index));
-                    let name = target.unwrap_or_else(|| path_name(&path));
-                    (
-                        success(format!("Started a session in {name}")),
-                        Task::batch([first, second]),
-                    )
-                }
-                None => (
-                    failure("The folder is unavailable or is outside the allowed location."),
-                    Task::none(),
-                ),
-            }
+        } => start_command(app, target, path, agent, reply),
+        CliCommand::Missions => {
+            let task = app::update(app, Msg::SetLayout(Layout::Missions));
+            let _ = reply.send(success("Opened Missions"));
+            task
         }
-        Ok(CliCommand::Missions) => (
-            success("Opened Missions"),
-            app::update(app, Msg::SetLayout(Layout::Missions)),
+        CliCommand::Layouts => send_reply(
+            reply,
+            success("No saved layouts. Use Layouts in the top bar to save one."),
         ),
-        Ok(command) => (Reply::preview(&format!("{command:?}")), Task::none()),
+        CliCommand::Ls => send_reply(reply, list_projects(app)),
+        CliCommand::Sessions { project } => {
+            send_reply(reply, sessions_command(app, project.as_deref()))
+        }
+        CliCommand::Resume {
+            project,
+            path,
+            last,
+            agent,
+        } => resume_command(app, cwd, project, path, last, agent, reply),
+        CliCommand::Add { path, name } => {
+            let (result, task) = add_command(app, cwd, path, name);
+            let _ = reply.send(result);
+            task
+        }
+        command => send_reply(reply, Reply::preview(&format!("{command:?}"))),
+    }
+}
+
+fn open_layout(app: &mut App, name: String, reply: Sender<Reply>) -> Task<Msg> {
+    let Some(layout) = Layout::from_name(&name) else {
+        return send_reply(reply, Reply::preview("open"));
     };
-    let _ = reply.send(result);
+    let task = app::update(app, Msg::SetLayout(layout));
+    let _ = reply.send(success(format!("Opened {name}")));
     task
+}
+
+fn start_command(
+    app: &mut App,
+    target: Option<String>,
+    path: Option<String>,
+    agent: Option<String>,
+    reply: Sender<Reply>,
+) -> Task<Msg> {
+    let Some(path) = path else {
+        return send_reply(reply, Reply::preview("start"));
+    };
+    let Some(folder) = safe_folder(&path) else {
+        return send_reply(
+            reply,
+            failure("The folder is unavailable or is outside the allowed location."),
+        );
+    };
+    let index = agent_index(agent.as_deref());
+    let folder = folder.display().to_string();
+    let first = app::update(app, Msg::UseFolder(folder));
+    let second = app::update(app, Msg::Start(index));
+    let name = match target {
+        Some(value) => value,
+        None => path_name(&path),
+    };
+    let _ = reply.send(success(format!("Started a session in {name}")));
+    Task::batch([first, second])
+}
+
+fn agent_index(agent: Option<&str>) -> usize {
+    match agent {
+        None | Some("claude") => 1,
+        Some("codex") => 2,
+        Some("agy") => 3,
+        Some("shell") => 0,
+        Some(_) => 1,
+    }
+}
+
+fn send_reply(reply: Sender<Reply>, value: Reply) -> Task<Msg> {
+    let _ = reply.send(value);
+    Task::none()
+}
+
+fn sessions_command(app: &App, project: Option<&str>) -> Reply {
+    let Some(folders) = folders_for(app, project) else {
+        let name = project.map_or_else(String::new, |value| value.to_string());
+        return failure(format!("No project named '{name}'. Run dawsha ls."));
+    };
+    cli_sessions::reply_for(&folders)
+}
+
+fn resume_command(
+    app: &mut App,
+    cwd: &str,
+    project: Option<String>,
+    path: Option<String>,
+    last: bool,
+    agent: Option<String>,
+    reply: Sender<Reply>,
+) -> Task<Msg> {
+    let Some(folders) = resume_folders(app, cwd, project.as_deref(), path.as_deref()) else {
+        return send_reply(
+            reply,
+            failure(format!(
+                "No project named '{}'. Run dawsha ls.",
+                project.map_or_else(String::new, |value| value.to_string())
+            )),
+        );
+    };
+    if last {
+        return resume_last(app, folders, agent, reply);
+    }
+    let task = open_resume_picker(app, &folders, project.is_some());
+    let _ = reply.send(success(if project.is_some() {
+        folders.first().map_or_else(
+            || "Opened the resume picker".into(),
+            |folder| {
+                format!(
+                    "Opened the resume picker for {}",
+                    crate::recent::label(folder)
+                )
+            },
+        )
+    } else {
+        "Opened the resume picker".into()
+    }));
+    task
+}
+
+fn resume_folders(
+    app: &App,
+    cwd: &str,
+    project: Option<&str>,
+    path: Option<&str>,
+) -> Option<Vec<String>> {
+    if let Some(project) = project {
+        folders_for(app, Some(project))
+    } else if let Some(path) = path {
+        Some(match folders_for_path(app, path, cwd) {
+            Some(folder) => vec![folder],
+            None => app.settings.recent_folders.clone(),
+        })
+    } else {
+        Some(app.settings.recent_folders.clone())
+    }
+}
+
+fn open_resume_picker(app: &mut App, folders: &[String], choose_project: bool) -> Task<Msg> {
+    if choose_project {
+        if let Some(folder) = folders.first() {
+            let choose = app::update(app, Msg::UseFolder(folder.clone()));
+            let open = app::update(app, Msg::ToggleResume);
+            return Task::batch([choose, open]);
+        }
+    }
+    app::update(app, Msg::ToggleResume)
+}
+
+fn resume_last(
+    app: &mut App,
+    folders: Vec<String>,
+    agent: Option<String>,
+    reply: Sender<Reply>,
+) -> Task<Msg> {
+    let found = cli_sessions::sessions_for(&folders)
+        .into_iter()
+        .find(|session| {
+            agent
+                .as_deref()
+                .is_none_or(|name| cli_sessions::agent_name(session.agent) == name)
+        });
+    let Some(session) = found else {
+        return send_reply(reply, failure("No earlier sessions found."));
+    };
+    let title = session.title.clone();
+    let label = cli_sessions::session_label(session.agent);
+    let pane = app.panes.len().saturating_add(1);
+    let task = app::update(app, Msg::Resume(session));
+    let _ = reply.send(success(format!(
+        "Resumed '{title}' ({label}) in pane {pane}"
+    )));
+    task
+}
+
+fn add_command(app: &mut App, cwd: &str, path: String, name: Option<String>) -> (Reply, Task<Msg>) {
+    let Some(folder) = request_folder(&path, cwd) else {
+        return (
+            failure(format!("{path}: the folder is unavailable.")),
+            Task::none(),
+        );
+    };
+    let named = name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let project = match named {
+        Some(value) => value,
+        None => crate::recent::label(&folder),
+    };
+    if app.settings.recent_folders.iter().any(|saved| {
+        crate::recent::same(saved, &folder)
+            || project_name(app, saved).eq_ignore_ascii_case(&project)
+    }) {
+        return (
+            failure(format!(
+                "A project named '{}' already exists. Use dawsha add <path> --name <name>.",
+                project.to_lowercase()
+            )),
+            Task::none(),
+        );
+    }
+    let task = app::update(
+        app,
+        Msg::RegisterProject {
+            folder: folder.clone(),
+            name,
+        },
+    );
+    (success(format!("Added project {project} ({folder})")), task)
+}
+
+fn project_name(app: &App, folder: &str) -> String {
+    match app
+        .settings
+        .project_names
+        .iter()
+        .find(|(saved, _)| crate::recent::same(saved, folder))
+    {
+        Some((_, name)) => name.clone(),
+        None => crate::recent::label(folder),
+    }
+}
+
+fn list_projects(app: &App) -> Reply {
+    if app.settings.recent_folders.is_empty() {
+        return success("No projects yet. Run dawsha add <path>.");
+    }
+    let rows: Vec<Vec<String>> = app
+        .settings
+        .recent_folders
+        .iter()
+        .map(|folder| {
+            let open = app
+                .panes
+                .iter()
+                .filter(|pane| {
+                    pane.launch
+                        .as_ref()
+                        .is_some_and(|launch| crate::recent::same(&launch.cwd, folder))
+                })
+                .count();
+            vec![
+                project_name(app, folder),
+                "claude".into(),
+                folder.clone(),
+                open.to_string(),
+            ]
+        })
+        .collect();
+    success(cli_sessions::table(
+        &["NAME", "AGENT", "FOLDER", "SESSIONS"],
+        &rows,
+    ))
+}
+
+fn folders_for(app: &App, name: Option<&str>) -> Option<Vec<String>> {
+    match name {
+        None => Some(app.settings.recent_folders.clone()),
+        Some(name) => app
+            .settings
+            .recent_folders
+            .iter()
+            .find(|folder| project_name(app, folder).eq_ignore_ascii_case(name))
+            .cloned()
+            .map(|folder| vec![folder]),
+    }
+}
+
+fn folders_for_path(app: &App, path: &str, cwd: &str) -> Option<String> {
+    let requested = resolve_folder(path, cwd)?;
+    app.settings
+        .recent_folders
+        .iter()
+        .find(|folder| {
+            Path::new(folder)
+                .canonicalize()
+                .ok()
+                .is_some_and(|saved| saved == requested)
+        })
+        .cloned()
+}
+
+fn resolve_folder(path: &str, cwd: &str) -> Option<PathBuf> {
+    let candidate = Path::new(path);
+    let candidate = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        Path::new(cwd).join(candidate)
+    };
+    let canonical = candidate.canonicalize().ok()?;
+    canonical.is_dir().then_some(canonical)
+}
+
+fn request_folder(path: &str, cwd: &str) -> Option<String> {
+    resolve_folder(path, cwd).map(|folder| display_folder(&folder))
+}
+
+fn display_folder(folder: &Path) -> String {
+    let value = folder.to_string_lossy();
+    if let Some(rest) = value.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = value.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        value.into_owned()
+    }
 }
 
 fn success(out: impl Into<String>) -> Reply {
@@ -79,9 +351,13 @@ fn success(out: impl Into<String>) -> Reply {
 }
 
 fn failure(out: impl Into<String>) -> Reply {
+    failure_with_exit(1, out)
+}
+
+fn failure_with_exit(exit: i32, out: impl Into<String>) -> Reply {
     Reply {
         ok: false,
-        exit: 1,
+        exit,
         out: out.into(),
     }
 }
@@ -95,6 +371,6 @@ fn path_name(path: &str) -> String {
     Path::new(path)
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or(path)
+        .map_or(path, |name| name)
         .to_string()
 }

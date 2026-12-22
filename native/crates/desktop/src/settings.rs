@@ -152,6 +152,8 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Folders used before, most recent first (at most [`RECENT_CAP`]).
     pub recent_folders: Vec<String>,
+    /// Optional CLI project names keyed by their canonical folder path.
+    pub project_names: BTreeMap<String, String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
@@ -195,6 +197,7 @@ impl Default for Settings {
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
+            project_names: BTreeMap::new(),
             notify_needs: true,
             clipboard_history: true,
             record_sessions: false,
@@ -378,6 +381,25 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("projectNames") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.project_names = entries
+                    .iter()
+                    .filter_map(|(folder, name)| {
+                        let folder = crate::recent::clean(folder)?;
+                        let name = name.as_str()?.trim();
+                        (!name.is_empty()).then(|| (folder, name.to_string()))
+                    })
+                    .collect();
+                if settings.project_names.len() != entries.len() {
+                    warnings.push("projectNames must map folders to non-empty names".into());
+                }
+            }
+            None => warnings.push("projectNames must be an object".into()),
+        }
+    }
+
     if let Some(v) = obj.get("companionEnabled") {
         match v.as_bool() {
             Some(b) => settings.companion = b,
@@ -492,6 +514,7 @@ pub fn to_json(settings: &Settings) -> String {
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
+        "projectNames": settings.project_names,
         "notifyNeeds": settings.notify_needs,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,

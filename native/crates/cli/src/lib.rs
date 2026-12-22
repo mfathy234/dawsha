@@ -1,5 +1,8 @@
 //! Command parsing and the local protocol used by the Dawsha command-line client.
 
+/// Reusable JSON-RPC stdio transport for mission MCP tools.
+pub mod missions_mcp;
+
 use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -202,7 +205,8 @@ pub fn parse(args: &[String], cwd: &str) -> Result<CliCommand, String> {
         "--version" | "-v" => Ok(CliCommand::Version),
         "agent" => Ok(CliCommand::Agent),
         "http" => Ok(CliCommand::Http),
-        "missions" => Ok(CliCommand::Missions),
+        "missions" if args.len() == 1 => Ok(CliCommand::Missions),
+        "missions" => Err("Mission CLI tools are not available in this window.".into()),
         "." => parse_start_words(args, Some(cwd.to_string()), None),
         "start" if args.len() == 1 => Err("start needs a project name or a folder.".into()),
         "start" => parse_start(args),

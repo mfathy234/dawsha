@@ -17,7 +17,13 @@ use iced::{Element, Length};
 pub(super) fn missions_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let content = match &app.missions.wizard {
-        Some(wizard) => wizard_form(wizard, &app.missions.goal, &app.settings.recent_folders, p),
+        Some(wizard) => wizard_form(
+            wizard,
+            &app.missions.goal,
+            &app.settings.recent_folders,
+            &app.missions.missions,
+            p,
+        ),
         None => board_page(&app.missions, p),
     };
     if let Some(ask) = &app.missions.ask {

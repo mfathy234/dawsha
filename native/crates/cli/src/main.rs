@@ -2,6 +2,13 @@
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--missions-mcp" | "missions-mcp")
+    ) {
+        run_missions_mcp();
+        return;
+    }
     let cwd = std::env::current_dir()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -28,6 +35,34 @@ fn main() {
         println!("{}", reply.out);
     }
     std::process::exit(reply.exit);
+}
+
+fn run_missions_mcp() {
+    let cwd = std::env::current_dir()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let pane = match (
+        std::env::var("DAWSHA_PANE_ID"),
+        std::env::var("DAWSHA_PANE_TOKEN"),
+    ) {
+        (Ok(id), Ok(token)) => Some(dawsha_cli::PaneCredential { id, token }),
+        _ => None,
+    };
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let result = dawsha_cli::missions_mcp::serve_stdio(stdin.lock(), stdout.lock(), |args| {
+        let request = dawsha_cli::Request {
+            args,
+            cwd: cwd.clone(),
+            tty: Some(false),
+            pane: pane.clone(),
+        };
+        dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request)
+            .map_err(|_| "Dawsha is not running.".to_string())
+    });
+    if result.is_err() {
+        std::process::exit(1);
+    }
 }
 
 fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {

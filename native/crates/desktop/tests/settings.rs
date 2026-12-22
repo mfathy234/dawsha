@@ -125,6 +125,45 @@ fn folders_are_read_cleaned_and_written_back() {
 }
 
 #[test]
+fn cli_project_names_round_trip_and_invalid_values_warn() {
+    let text =
+        r#"{"recentFolders":["C:\\Work\\app"],"projectNames":{"C:\\Work\\app":"Arabic مشروع"}}"#;
+    let (settings, warnings) = parse(text);
+    assert!(warnings.is_empty());
+    assert_eq!(
+        settings
+            .project_names
+            .get("C:\\Work\\app")
+            .map(String::as_str),
+        Some("Arabic مشروع")
+    );
+    assert_eq!(parse(&to_json(&settings)), (settings, vec![]));
+
+    let (bad, warnings) = parse(r#"{"projectNames":{"C:\\Work\\app":"  ","C:\\Other":4}}"#);
+    assert!(bad.project_names.is_empty());
+    assert_eq!(
+        warnings,
+        vec!["projectNames must map folders to non-empty names"]
+    );
+}
+
+#[test]
+fn cli_project_name_keys_follow_recent_folder_normalization() {
+    let (settings, warnings) =
+        parse(r#"{"recentFolders":["C:/Work/app"],"projectNames":{"C:/Work/app":"Named"}}"#);
+
+    assert!(warnings.is_empty());
+    assert_eq!(settings.recent_folders, vec!["C:\\Work\\app"]);
+    assert_eq!(
+        settings
+            .project_names
+            .get("C:\\Work\\app")
+            .map(String::as_str),
+        Some("Named")
+    );
+}
+
+#[test]
 fn bad_folder_values_warn_and_keep_defaults() {
     let (s, warnings) = parse(r#"{"folder": 5, "recentFolders": "C:\\x"}"#);
     assert_eq!(s.folder, None);
