@@ -96,7 +96,7 @@ fn pill(app: &App, look: &Look, filter: Filter) -> Item {
     )
 }
 
-fn shown<'a>(app: &'a App) -> impl Iterator<Item = &'a crate::team_board_ui::BoardProject> {
+fn shown(app: &App) -> impl Iterator<Item = &crate::team_board_ui::BoardProject> {
     app.team_board
         .data
         .iter()
