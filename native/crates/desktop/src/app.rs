@@ -84,6 +84,7 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
+pub use self::home::HomeBoardMsg;
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -102,7 +103,7 @@ pub use windows::show_main;
 
 use self::apply::drain;
 use self::bridge::confirm_bridge;
-use self::companion::companion_tick;
+use self::companion::{companion_tick, pet_counted};
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
@@ -1584,6 +1585,8 @@ pub enum Msg {
     HomeAnswer(usize, Vec<u8>),
     /// The pull requests Home lists were read (or failed to read).
     HomePrLoaded(crate::home_pr_load::PrLoad),
+    /// Customize, the day's filter and Pip's card on Home.
+    HomeBoard(HomeBoardMsg),
 }
 
 impl App {
@@ -2422,6 +2425,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
+        Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::AccountsUpdated(request_id, result) => {
             let follow_up = self::account_switch::accounts_answer(app, request_id, result);
             if app.panel.accounts.open_login_after_add == Some(request_id) {
@@ -3356,6 +3360,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             settings.notification_sound = !settings.notification_sound
         }),
         Msg::PetPressed => {
+            pet_counted(app);
             let waiting = mini::rows(&app.panes)
                 .into_iter()
                 .find(|row| row.pill == Pill::NeedsYou);

@@ -26,7 +26,7 @@ fn report(period: WorkPeriod, total: usize) -> WorkReport {
 
 #[test]
 fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
-    let root = std::env::temp_dir().join(format!("dawsha-project-home-{}", std::process::id()));
+    let root = temp_root().join(format!("dawsha-project-home-{}", std::process::id()));
     if root.exists() {
         fs::remove_dir_all(&root).expect("old test folder is removed");
     }
@@ -111,7 +111,7 @@ fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
 
 #[test]
 fn one_unreadable_recent_folder_does_not_hide_other_project_icons() {
-    let root = std::env::temp_dir().join(format!("dawsha-home-icons-{}", std::process::id()));
+    let root = temp_root().join(format!("dawsha-home-icons-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join("public")).expect("valid project is available");
     fs::write(root.join("public/favicon.svg"), "<svg/>").expect("icon is available");
@@ -132,7 +132,7 @@ fn one_unreadable_recent_folder_does_not_hide_other_project_icons() {
 
 #[test]
 fn project_icon_picker_message_saves_only_a_valid_project_local_file() {
-    let root = std::env::temp_dir().join(format!("dawsha-project-icon-{}", std::process::id()));
+    let root = temp_root().join(format!("dawsha-project-icon-{}", std::process::id()));
     if root.exists() {
         fs::remove_dir_all(&root).expect("old test folder is removed");
     }
@@ -235,4 +235,12 @@ fn home_work_reports_keep_electron_refresh_intervals() {
     );
     let app = App::new(None, String::new(), Settings::default());
     let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+}
+
+/// The temp folder by its full name: some PCs hand it out shortened (RUNNER~1), the app saves it in full.
+fn temp_root() -> std::path::PathBuf {
+    let temp = std::env::temp_dir();
+    let full = std::fs::canonicalize(&temp).unwrap_or(temp);
+    let text = full.to_string_lossy().into_owned();
+    std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
 }

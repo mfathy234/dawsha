@@ -43,11 +43,14 @@ mod gallery;
 mod home;
 mod home_board;
 mod home_day;
+mod home_edit;
 mod home_limits;
 mod home_marks;
 mod home_needs;
+mod home_pip;
 mod home_ports;
 mod home_pr;
+mod home_tokens;
 mod home_upnext;
 mod http;
 #[cfg(test)]

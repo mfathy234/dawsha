@@ -181,6 +181,10 @@ pub struct Settings {
     pub record_sessions: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
+    /// Home's cards: which show, their order and sizes.
+    pub home_layout: crate::home_layout::HomeLayout,
+    /// Pip's counters for today and its streak.
+    pub pip_stats: crate::pip_stats::PipStats,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
     /// Whether the Mini list is folded under its header.
@@ -295,6 +299,8 @@ impl Default for Settings {
             clipboard_history: true,
             record_sessions: false,
             companion: true,
+            home_layout: Default::default(),
+            pip_stats: Default::default(),
             mini_bounds: None,
             mini_folded: false,
             mini_compact: false,
@@ -573,6 +579,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
             None => warnings.push("projectNames must be an object".into()),
         }
+    }
+
+    if let Some(v) = obj.get("homeLayout") {
+        settings.home_layout = crate::home_layout::HomeLayout::from_value(v);
+    }
+    if let Some(v) = obj.get("pipStats") {
+        settings.pip_stats = crate::pip_stats::PipStats::from_value(v);
     }
 
     if let Some(v) = obj.get("companionEnabled") {
@@ -925,6 +938,8 @@ pub fn to_json(settings: &Settings) -> String {
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
+        "homeLayout": settings.home_layout.to_value(),
+        "pipStats": settings.pip_stats.to_value(),
         "miniBounds": settings.mini_bounds.map(|b| json!({
             "x": b.x,
             "y": b.y,

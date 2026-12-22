@@ -48,7 +48,9 @@ fn siblings_do_not_overlap(node: &Node) -> bool {
                 < (a.bounds().y + a.size().height).min(b.bounds().y + b.size().height) - 0.5;
             assert!(
                 same_bounds || !overlap_x || !overlap_y,
-                "sibling content overlaps"
+                "sibling content overlaps: {:?} and {:?}",
+                a.bounds(),
+                b.bounds()
             );
         }
     }

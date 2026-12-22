@@ -4,9 +4,12 @@
 
 use super::panel::accounts_refresh;
 use super::panes::resize_all;
-use super::{update, App, Layout, Msg};
+use super::prefs::change_settings;
+use super::{update, App, Layout, Msg, SettingsSection};
 use crate::home_data::{load_home, work_service, HomeLoad};
+use crate::home_layout::HomeLayout;
 use crate::home_pr_load::{load_pull_requests, PrLoad};
+use crate::pane::Kind;
 use crate::services::now_millis;
 use dawsha_core::message::Message;
 use iced::Task;
@@ -15,6 +18,77 @@ use std::time::{Duration, Instant};
 
 /// How often Home asks the accounts for their limits while it shows.
 const LIMITS_EVERY: Duration = Duration::from_secs(60);
+
+/// What the person does on the board itself.
+#[derive(Debug, Clone)]
+pub enum HomeBoardMsg {
+    /// Customize, or Done.
+    Customize(bool),
+    /// Back to the Board preset.
+    Reset,
+    /// Show this card.
+    Add(&'static str),
+    /// Hide this card.
+    Remove(&'static str),
+    /// This card was taken by its handle.
+    Drag(&'static str),
+    /// The dragged card is over this one.
+    Over(&'static str),
+    /// The dragged card was let go.
+    Drop,
+    /// Open or close the day's agent menu.
+    DayMenu(bool),
+    /// Narrow the day to one agent, or show all.
+    DayAgent(Option<Kind>),
+    /// Open the setting that shows or hides Pip.
+    CustomizePip,
+}
+
+/// Applies what was done on the board.
+pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Msg> {
+    match message {
+        HomeBoardMsg::Customize(on) => {
+            app.home.board.editing = on;
+            app.home.board.dragged = None;
+        }
+        HomeBoardMsg::Reset => change_settings(app, |settings| {
+            settings.home_layout = HomeLayout {
+                open_on_start: settings.home_layout.open_on_start,
+                ..HomeLayout::default()
+            };
+        }),
+        HomeBoardMsg::Add(id) => change_settings(app, |settings| {
+            settings.home_layout = settings.home_layout.with(id);
+        }),
+        HomeBoardMsg::Remove(id) => change_settings(app, |settings| {
+            settings.home_layout = settings.home_layout.without(id);
+        }),
+        HomeBoardMsg::Drag(id) => app.home.board.dragged = Some(id.to_string()),
+        HomeBoardMsg::Over(id) => {
+            if let Some(dragged) = app.home.board.dragged.clone() {
+                // The new order is shown at once and saved when the card is let go.
+                app.settings.home_layout = app.settings.home_layout.moved(&dragged, id);
+            }
+        }
+        HomeBoardMsg::Drop => {
+            if app.home.board.dragged.take().is_some() {
+                super::prefs::save_now(app);
+            }
+        }
+        HomeBoardMsg::DayMenu(open) => app.home.board.day_menu = open,
+        HomeBoardMsg::DayAgent(agent) => {
+            app.home.board.day_agent = agent;
+            app.home.board.day_menu = false;
+        }
+        HomeBoardMsg::CustomizePip => {
+            app.settings_section = SettingsSection::General;
+            if !app.show_settings {
+                return update(app, Msg::ToggleSettings);
+            }
+        }
+    }
+    Task::none()
+}
 
 /// Reloads Home's data unless a reload is already running.
 pub(super) fn home_read(app: &mut App) -> Task<Msg> {
@@ -209,7 +283,7 @@ pub(super) fn project_icon_picked(
         return;
     }
     match result {
-        Ok(Some(path)) => super::prefs::change_settings(app, |settings| {
+        Ok(Some(path)) => change_settings(app, |settings| {
             settings.project_icons.insert(folder.to_string(), path);
         }),
         Ok(None) => {}
@@ -225,7 +299,7 @@ pub(super) fn use_detected_project_icon(app: &mut App, folder: &str) {
         .iter()
         .any(|recent| recent == folder)
     {
-        super::prefs::change_settings(app, |settings| {
+        change_settings(app, |settings| {
             settings.project_icons.remove(folder);
         });
     }
