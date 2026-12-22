@@ -32,6 +32,8 @@ pub enum Verb {
     Run,
     /// Empty a list of entries.
     Clear,
+    /// Install a newer version of a program.
+    Update,
 }
 
 impl Verb {
@@ -48,12 +50,13 @@ impl Verb {
             Verb::Restore => "Restore",
             Verb::Run => "Run",
             Verb::Clear => "Clear",
+            Verb::Update => "Update",
         }
     }
 
     /// Whether the action loses something.
     pub fn destructive(self) -> bool {
-        !matches!(self, Verb::Restore | Verb::Run)
+        !matches!(self, Verb::Restore | Verb::Run | Verb::Update)
     }
 }
 
@@ -80,7 +83,8 @@ pub fn confirm_title(verb: Verb, kind: &str) -> String {
 pub fn confirm_label(verb: Verb, item: &str) -> String {
     // The mark keeps the closing quote after an Arabic name.
     let name = shorten(item, 28);
-    let mark = if name.is_ascii() { "" } else { "\u{200E}" };
+    let arabic = name.chars().any(|c| ('\u{590}'..='\u{8FF}').contains(&c));
+    let mark = if arabic { "\u{200E}" } else { "" };
     format!("{} “{name}{mark}”", verb.word())
 }
 

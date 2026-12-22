@@ -174,6 +174,35 @@ impl UsageService {
         now: i64,
         projects: &[Project],
     ) -> Result<PathBuf, String> {
+        let path = folder.join(export_file_name(request.range, now));
+        let csv = self.export_text(homes, request, now, projects);
+        fs::write(&path, csv).map_err(|_| EXPORT_FAILED.to_string())?;
+        self.last_saved = Some(path.clone());
+        Ok(path)
+    }
+
+    /// Writes the CSV export to the file the user chose in a save dialog, replacing it in one step.
+    pub fn export_to(
+        &mut self,
+        homes: &Homes,
+        path: &Path,
+        request: ExportRequest,
+        now: i64,
+        projects: &[Project],
+    ) -> Result<(), String> {
+        let csv = self.export_text(homes, request, now, projects);
+        write_atomic(path, csv.as_bytes()).map_err(|_| EXPORT_FAILED.to_string())?;
+        self.last_saved = Some(path.to_path_buf());
+        Ok(())
+    }
+
+    fn export_text(
+        &self,
+        homes: &Homes,
+        request: ExportRequest,
+        now: i64,
+        projects: &[Project],
+    ) -> String {
         let since = export_since(request.range, now);
         let sessions = read_export_sessions(homes, since);
         let costs = self.export_costs();
@@ -185,10 +214,7 @@ impl UsageService {
             sessions: &sessions,
             costs: &costs,
         });
-        let path = folder.join(export_file_name(request.range, now));
-        fs::write(&path, format!("{BOM}{csv}")).map_err(|_| EXPORT_FAILED.to_string())?;
-        self.last_saved = Some(path.clone());
-        Ok(path)
+        format!("{BOM}{csv}")
     }
 
     /// True only for the file the last export wrote; any other path is refused.

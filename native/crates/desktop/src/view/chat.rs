@@ -1,8 +1,10 @@
 //! The Chat view: the active agent's thread, slash suggestions and the composer.
 
 use super::chat_turns;
+use crate::app::saved_prompts::SavedMsg;
 use crate::app::{composer_id, App, Msg};
-use crate::chat::{suggestions, Row as Row2, RowKind};
+use crate::chat::{fuzzy_score, suggestions, Row as Row2, RowKind};
+use crate::saved_prompts::{one_line, text_to_save};
 use crate::theme::Palette;
 use crate::turn_cards::TurnSummary;
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Tile, Tone};
@@ -330,8 +332,42 @@ fn row_view(
     }
 }
 
+fn saved_rows(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
+    let draft = &app.chat.draft;
+    let query = draft
+        .strip_prefix('/')
+        .filter(|q| !q.contains(char::is_whitespace));
+    let row = |label: String, message: SavedMsg| {
+        ui::btn(look, Kind::Ghost, label)
+            .fill()
+            .on_press(Msg::Saved(message))
+            .into()
+    };
+    let mut rows: Vec<Element<'static, Msg>> = app
+        .settings
+        .saved_prompts
+        .iter()
+        .filter(|p| query.is_some_and(|q| fuzzy_score(q, &p.name).is_some()))
+        .take(SUGGESTION_ROWS)
+        .map(|p| {
+            let label = format!("{} · {}", p.name, one_line(&p.text));
+            row(label, SavedMsg::Use(p.id.clone()))
+        })
+        .collect();
+    let saving = text_to_save(draft).is_some_and(|text| !text.is_empty());
+    if saving || query.is_some_and(|q| !q.is_empty() && "save".starts_with(q)) {
+        let label = "/save · Save the rest of this message as a prompt".to_string();
+        rows.push(row(label, SavedMsg::AskSave));
+    }
+    rows
+}
+
 fn suggestion_list(app: &App, look: &Look) -> Element<'static, Msg> {
     let mut list = Column::new().spacing(ui::tokens::SP1);
+    let saved = saved_rows(app, look);
+    if !saved.is_empty() {
+        list = list.push(ui::t(look, Role::Caption, "Saved")).extend(saved);
+    }
     for command in suggestions(&app.chat.draft, &app.chat.commands)
         .into_iter()
         .take(SUGGESTION_ROWS)

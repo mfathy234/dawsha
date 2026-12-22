@@ -206,6 +206,7 @@ pub(super) fn loaded(
     } else {
         Vec::new()
     };
+    let stuck = stalled(app, &next);
     app.todo_feed = next;
     app.todo_feed_initialized = true;
     if let Some(session) = app.chat.active_session() {
@@ -214,6 +215,14 @@ pub(super) fn loaded(
     let Some(folder) = app.notification_folder.clone() else {
         return Task::none();
     };
+    let mut notices = if app.settings.notify_todo_done {
+        notices
+    } else {
+        Vec::new()
+    };
+    if app.settings.notify_todo_stuck {
+        notices.extend(stuck);
+    }
     if notices.is_empty() || !app.settings.notify_needs {
         return Task::none();
     }
@@ -222,6 +231,48 @@ pub(super) fn loaded(
         async move { deliver(&folder, notices, sound) },
         Msg::Notified,
     )
+}
+
+/// A step in progress this long with a silent log looks stuck.
+pub const STALL_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// The steps that just came to look stuck; each is reported once, until another step runs.
+fn stalled(app: &mut App, next: &std::collections::HashMap<SessionId, Progress>) -> Vec<Notice> {
+    let first = !app.todo_feed_initialized;
+    let mut notices = Vec::new();
+    app.todo_stalled
+        .retain(|session, _| next.contains_key(session));
+    for (session, progress) in next {
+        let Some(pane) = app.panes.iter().find(|p| p.snapshot.session == *session) else {
+            continue;
+        };
+        let quiet = app
+            .todo_cache
+            .get(session)
+            .and_then(|log| log.modified)
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|silent| silent >= STALL_AFTER);
+        let working = pane.activity == Some(dawsha_status::rules::RuleState::Working);
+        if !quiet || !working || all_done(progress) || progress.current.is_empty() {
+            if app.todo_stalled.get(session) != Some(&progress.current) {
+                app.todo_stalled.remove(session);
+            }
+            continue;
+        }
+        let before = app.todo_stalled.insert(*session, progress.current.clone());
+        if !first && before.as_ref() != Some(&progress.current) {
+            notices.push(Notice {
+                session: session.0,
+                title: format!("A step looks stuck: {}", progress.current),
+                pane: pane.name.clone(),
+                project: pane.launch.as_ref().map_or_else(String::new, |launch| {
+                    let folder = launch.cwd.trim_end_matches(['\\', '/']);
+                    folder.rsplit(['\\', '/']).next().unwrap_or("").to_string()
+                }),
+            });
+        }
+    }
+    notices
 }
 
 /// The short progress line used by the sidebar and Home.

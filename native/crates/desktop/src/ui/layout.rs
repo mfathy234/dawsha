@@ -195,6 +195,33 @@ pub fn page_header<'a, M: 'a>(
     .into()
 }
 
+/// The header of a full page: the title, one line about it and end-aligned actions, over a seam.
+pub fn page_head<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    subtitle: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let words = column![
+        tc(look, Role::PageTitle, Ink::Text, title.into()),
+        tc(look, Role::Body, Ink::Text2, subtitle.into()),
+    ]
+    .spacing(SP1);
+    let mut head = row![container(words).width(Length::Fill)]
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    column![
+        container(head)
+            .padding(Padding::from([SP5, SP7]))
+            .width(Length::Fill),
+        super::card::seam(look)
+    ]
+    .into()
+}
+
 /// The tall Home header: the greeting in display type over a soft accent wash.
 pub fn hero_header<'a, M: 'a>(
     look: &Look,
@@ -363,6 +390,24 @@ pub fn scroll_fit<'a, M: 'a>(
     let look = *look;
     container(
         scrollable(content)
+            .direction(thin())
+            .style(move |theme, status| scroll_style(&look, theme, status)),
+    )
+    .max_height(height)
+    .into()
+}
+
+/// [`scroll_fit`] with an id, so it can be scrolled from code.
+pub fn scroll_fit_named<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(
+        scrollable(content)
+            .id(iced::widget::Id::new(id))
             .direction(thin())
             .style(move |theme, status| scroll_style(&look, theme, status)),
     )

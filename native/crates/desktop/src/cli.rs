@@ -38,10 +38,7 @@ fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>)
             task
         }
         CliCommand::Layouts => send_reply(reply, failure(NO_LAYOUTS)),
-        CliCommand::UpdateAgents => send_reply(
-            reply,
-            failure("Updating agents is not available in this version."),
-        ),
+        CliCommand::UpdateAgents => app::agent_update_request(app, reply),
         CliCommand::Ls => send_reply(reply, list_projects(app)),
         CliCommand::Sessions { project } => sessions_command(app, project.as_deref(), reply),
         CliCommand::Resume {
@@ -394,7 +391,7 @@ fn display_folder(folder: &Path) -> String {
     }
 }
 
-fn success(out: impl Into<String>) -> Reply {
+pub(crate) fn success(out: impl Into<String>) -> Reply {
     Reply {
         ok: true,
         exit: 0,
@@ -402,7 +399,7 @@ fn success(out: impl Into<String>) -> Reply {
     }
 }
 
-fn failure(out: impl Into<String>) -> Reply {
+pub(crate) fn failure(out: impl Into<String>) -> Reply {
     failure_with_exit(1, out)
 }
 

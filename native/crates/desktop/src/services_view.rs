@@ -54,8 +54,6 @@ pub struct ViewState {
     pub agent_menu: Option<Option<usize>>,
     /// Memory in MB and CPU percent of each listening process.
     pub usage: HashMap<u32, (f64, Option<f64>)>,
-    /// Whether system and background ports are listed on the Ports page.
-    pub all_ports: bool,
     /// The Performance list's filter words.
     pub filter: String,
     /// The Performance request status filter: 0 all, 1 2xx, 2 4xx, 3 5xx.

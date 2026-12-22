@@ -1,6 +1,8 @@
 //! What the window remembers about a session and a project besides the terminal: the given name,
 //! the tag, the pin, a note, a snooze and spending limits. The rules are Electron's.
 
+mod auto_tag;
+pub use auto_tag::auto_tag;
 pub mod store;
 
 use chrono::{Datelike, Local, TimeZone, Timelike};

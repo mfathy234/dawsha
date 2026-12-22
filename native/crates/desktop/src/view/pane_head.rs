@@ -1,10 +1,11 @@
 //! The header of a terminal pane: mark, number and name, state, the Terminal and Chat switch and the
 //! pane's buttons. What does not fit the pane's width falls away, or moves into the "…" menu.
 
-use super::pane_words::{git_line, note};
+use super::pane_words::{branch_of, git_line, note};
 use super::{home_marks, pr_watch};
 use crate::app::sidebar::{pane_state, Menu, SidebarMsg};
 use crate::app::{App, Layout, Msg};
+use crate::care::{auto_tag, Tag};
 use crate::frame::model::State;
 use crate::pane::{Kind as Agent, Pane};
 use crate::pr_watch_ui::PrWatchMsg;
@@ -269,11 +270,37 @@ pub(super) fn pane_header<'a>(
         spare -= ui::text_width(&words, Role::Secondary, None) + SP2;
         lead.push(ui::line(&look, Role::Secondary, ink, words).into());
     }
+    if let Some(tag) = tag_of(app, pane) {
+        let word = tag.label().to_lowercase();
+        let width = ui::text_width(&word, Role::Secondary, None) + SP2;
+        if spare >= width {
+            spare -= width;
+            let word = ui::line(&look, Role::Secondary, ink, word);
+            let word = match (app.settings.color_sessions_by_tag, focused) {
+                (false, _) => word,
+                (true, true) => word.color(ui::tags::anchor_tag_color(tag)),
+                (true, false) => word.color(ui::tags::tag_color(&look, tag)),
+            };
+            lead.push(word.into());
+        }
+    }
     let fresh = "new session";
     if !renamed && fit.fresh && spare >= ui::text_width(fresh, Role::Secondary, None) {
         lead.push(ui::line(&look, Role::Secondary, ink, fresh).into());
     }
     ui::pane_header(&look, focused, lead, trailing, Msg::Focus(i))
+}
+
+/// The tag given to the session, else the one its branch or name suggests.
+fn tag_of(app: &App, pane: &Pane) -> Option<Tag> {
+    pane.mine.tag.or_else(|| {
+        let name = match &pane.mine.name {
+            Some(given) => given.as_str(),
+            None if generic_name(pane) => "",
+            None => pane.name.as_str(),
+        };
+        auto_tag(branch_of(app, pane), name)
+    })
 }
 
 /// Whether the pane still carries the name it was given by its kind and number.

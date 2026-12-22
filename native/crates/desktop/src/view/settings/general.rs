@@ -1,18 +1,48 @@
 //! Settings > General.
 
-use super::{line, subhead, toggle, Block, Item, Keys};
+use super::{choice, line, subhead, toggle, Block, Item, Keys};
 use crate::app::palette::CommandMsg;
+use crate::app::saved_prompts::SavedMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::shortcut_settings::{rows, PALETTE_ID};
 use crate::app::{App, Msg};
 use crate::recordings::{link_records, unavailable_note};
+use crate::saved_prompts::one_line;
 use crate::shortcuts::format_shortcut;
 use crate::startup::StartupState;
 use crate::ui::{self, Ink, Kind, Look, Role};
+use dawsha_system::CloseBehavior;
 use iced::widget::row;
 
 fn send(message: SettingsMsg) -> Msg {
     Msg::SettingsScreen(message)
+}
+
+fn closing<'a>(app: &App, look: &Look) -> Item<'a> {
+    let current = app.settings.close_behavior;
+    let option = |label, choice| {
+        (
+            label,
+            current == choice,
+            send(SettingsMsg::CloseBehavior(choice)),
+        )
+    };
+    let mut options = vec![option("Quit Dawsha", CloseBehavior::Quit)];
+    if app.tray_ready {
+        options.push(option("Keep in tray", CloseBehavior::Tray));
+    }
+    let hint = if current == CloseBehavior::Tray {
+        "Agents keep running. Show Dawsha from the tray icon to come back."
+    } else {
+        "Closing the window quits Dawsha and its sessions."
+    };
+    choice(
+        look,
+        "When I close the window",
+        Some(hint.into()),
+        options,
+        true,
+    )
 }
 
 fn startup<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
@@ -21,22 +51,27 @@ fn startup<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
         Some(StartupState {
             supported: true,
             enabled,
-        }) => vec![
-            toggle(
+        }) => {
+            let mut rows = vec![toggle(
                 look,
                 title,
                 Some("Start Dawsha when you sign in.".into()),
                 enabled,
                 Some(Msg::SetStartWithWindows(!enabled)),
-            ),
-            toggle(
-                look,
-                "Start hidden in the tray",
-                Some("Keep the main window out of the way when Dawsha starts at sign-in.".into()),
-                app.settings.start_hidden,
-                enabled.then_some(Msg::SetStartHidden(!app.settings.start_hidden)),
-            ),
-        ],
+            )];
+            if app.settings.close_behavior == CloseBehavior::Tray {
+                rows.push(toggle(
+                    look,
+                    "Start hidden in the tray",
+                    Some(
+                        "Keep the main window out of the way when Dawsha starts at sign-in.".into(),
+                    ),
+                    app.settings.start_hidden,
+                    enabled.then_some(Msg::SetStartHidden(!app.settings.start_hidden)),
+                ));
+            }
+            rows
+        }
         Some(_) => vec![toggle(
             look,
             title,
@@ -98,6 +133,44 @@ fn palette_shortcut<'a>(app: &App, look: &Look) -> Item<'a> {
     )
 }
 
+fn saved<'a>(app: &'a App, look: &Look) -> Vec<Item<'a>> {
+    let prompts = &app.settings.saved_prompts;
+    let hint = if prompts.is_empty() {
+        "None yet. In a chat, type your prompt, put /save in front of it and pick Save."
+    } else {
+        "Pick one from the / list in a chat to insert it."
+    };
+    let mut items = vec![line(
+        look,
+        "Saved prompts",
+        Some(hint.into()),
+        row![],
+        Keys::default(),
+    )];
+    for prompt in prompts {
+        let rename = Msg::Saved(SavedMsg::AskRename(prompt.id.clone()));
+        let delete = Msg::Saved(SavedMsg::AskDelete(prompt.id.clone()));
+        let buttons = row![
+            ui::btn(look, Kind::Ghost, "Rename").on_press(rename.clone()),
+            ui::btn(look, Kind::Ghost, "Delete").on_press(delete.clone()),
+        ]
+        .spacing(ui::tokens::SP2);
+        let keys = Keys {
+            activate: Some(rename),
+            back: None,
+            next: Some(delete),
+        };
+        items.push(line(
+            look,
+            ui::fit_text(&prompt.name, 34),
+            Some(ui::fit_text(&one_line(&prompt.text), 48)),
+            buttons,
+            keys,
+        ));
+    }
+    items
+}
+
 fn recordings<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     let on = app.settings.record_sessions;
     let supported = link_records(app.link.as_ref());
@@ -147,9 +220,10 @@ fn recordings<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     ]
 }
 
-pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
+pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
     let s = &app.settings;
-    let mut items = startup(app, look);
+    let mut items = vec![closing(app, look)];
+    items.extend(startup(app, look));
     items.push(palette_shortcut(app, look));
     items.push(toggle(
         look,
@@ -171,6 +245,14 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         Some("Start with the sidebar collapsed.".into()),
         s.sidebar.collapsed,
         Some(send(SettingsMsg::SidebarCollapsed(!s.sidebar.collapsed))),
+    ));
+    items.extend(saved(app, look));
+    items.push(toggle(
+        look,
+        "Tag colours",
+        Some("Colour sessions by their tag (bug, feature, ...).".into()),
+        s.color_sessions_by_tag,
+        Some(send(SettingsMsg::TagColours(!s.color_sessions_by_tag))),
     ));
     items.push(toggle(
         look,

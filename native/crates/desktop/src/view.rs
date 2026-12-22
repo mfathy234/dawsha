@@ -61,6 +61,7 @@ mod home_needs;
 mod home_pip;
 mod home_ports;
 mod home_pr;
+mod home_scheduled;
 mod home_tokens;
 mod home_upnext;
 mod http;
@@ -80,6 +81,7 @@ mod http_tree;
 mod in_chat;
 #[cfg(test)]
 mod layout_check;
+mod limits_menu;
 mod mcp;
 mod mcp_form;
 mod menus;
@@ -93,15 +95,18 @@ mod missions_wizard;
 mod missions_wizard_plan;
 mod missions_wizard_review;
 mod notify_history;
+mod pages;
 pub(crate) mod palette;
 mod pane_foot;
 mod pane_head;
 mod pane_words;
 mod panel;
+mod pip_dialog;
 mod pr_watch;
 mod recordings;
 mod replay;
 mod rewind;
+mod saved_prompts;
 mod scheduled;
 mod scheduled_dialogs;
 mod scheduled_queue;
@@ -127,7 +132,7 @@ pub mod shortcut_sheet;
 mod sidebar;
 mod skills;
 pub mod team_board;
-mod team_board_filters;
+pub(crate) mod team_board_filters;
 mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
@@ -156,7 +161,6 @@ use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
-use crate::theme::COMPANION_SIZE;
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
@@ -194,9 +198,15 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers = layers.push(dialog);
     }
+    if let Some(dialog) = pip_dialog::home_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
     if app.show_view_menu {
         layers = layers.push(top_bar::view_menu(app, p));
     }
+    layers = pages::dialogs(app, p)
+        .into_iter()
+        .fold(layers, iced::widget::Stack::push);
     layers = sessions::overlays(app, p)
         .into_iter()
         .fold(layers, iced::widget::Stack::push);
@@ -218,6 +228,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_more {
         layers = layers.push(more_menu(app, p));
     }
+    if app.show_limits {
+        layers = layers.push(limits_menu::limits_menu(app, p));
+    }
     if app.clips.open {
         layers = layers.push(clips_menu(app, p));
     }
@@ -231,6 +244,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(dialog);
     }
     if let Some(dialog) = notes_clear_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = settings::highlight_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = saved_prompts::dialog(app, p) {
         layers = layers.push(dialog);
     }
     // A waiting question keeps the corner; the notice comes back once it is answered.
@@ -277,6 +296,25 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(question) = missions::ask_layer(app, p) {
         layers = layers.push(question);
+    }
+    if let Some(plan) = &app.agent_update.ask {
+        let look = crate::ui::Look::new(p);
+        let one = plan.names.len() == 1;
+        layers = layers.push(crate::ui::dialog_layer(
+            &look,
+            crate::ui::confirm(
+                &look,
+                crate::ui::Verb::Update,
+                if one { "agent" } else { "pair" },
+                &plan.named(),
+                &format!(
+                    "will be updated in a new shell tab. It runs: {}",
+                    plan.commands()
+                ),
+                crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Confirm),
+                crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Cancel),
+            ),
+        ));
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
@@ -566,7 +604,10 @@ fn footer_room(app: &App) -> f32 {
 
 /// Pip, in the bottom-right corner over the panes.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
-    let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
+    let picture = pip(
+        pip_for(app, std::time::Instant::now()),
+        app.settings.pip.size.pixels(),
+    );
     container(picture)
         .padding(Padding {
             // Pip stays over the terminals, not over the side panel.
@@ -586,6 +627,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if let Some(page) = pages::page_view(app, p) {
+        return page;
+    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }

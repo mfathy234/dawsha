@@ -214,7 +214,7 @@ fn cli_sessions_and_resume_last_do_not_read_transcripts_on_the_window_thread() {
 }
 
 #[test]
-fn cli_says_saved_layouts_and_agent_updates_are_not_available() {
+fn cli_says_saved_layouts_are_not_available() {
     let mut app = App::new(None, String::new(), Settings::default());
     for args in [&["layouts"][..], &["open", "Morning"][..]] {
         let reply = run(&mut app, args);
@@ -224,12 +224,6 @@ fn cli_says_saved_layouts_and_agent_updates_are_not_available() {
             "Saved layouts are not available in this version."
         );
     }
-    let reply = run(&mut app, &["update-agents"]);
-    assert!(!reply.ok);
-    assert_eq!(
-        reply.out,
-        "Updating agents is not available in this version."
-    );
 }
 
 #[test]
