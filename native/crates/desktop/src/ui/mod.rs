@@ -68,6 +68,7 @@ pub mod spinner;
 pub mod splitter;
 pub mod sql;
 pub mod sql_highlight;
+pub mod stacked;
 pub mod states;
 mod surface;
 pub mod svg_path;
@@ -120,12 +121,13 @@ pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
 pub use layout::scroll_named;
 pub use layout::{
-    hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, scroll_fit, scroll_watched, section, side_panel, sidebar, top_bar, view_switch, View,
+    hero_header, inline_views, logo, logo_button, page, page_fixed, page_head, page_header,
+    page_scroll, scroll, scroll_fit, scroll_watched, section, side_panel, sidebar, top_bar,
+    view_switch, View,
 };
 pub use list::{
-    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, panel, setting_row,
-    setting_row_flush, sticky_table, table_frame, Lead,
+    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, option_row, panel,
+    setting_row, setting_row_flush, sort_head, sticky_table, table_frame, tall_row, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{
@@ -137,8 +139,8 @@ pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use picker::{picker, select_field, Choice};
 pub use pieces::{
-    band, choice, flag, framed, list_button, marked, mono_block, pill, surface_card, well_card,
-    ChoiceStyle, Tint,
+    band, choice, flag, flat_card, framed, list_button, marked, mono_block, pill, surface_card,
+    well_card, ChoiceStyle, Tint,
 };
 pub use popover::{anchored, anchored_start};
 pub use project_icon::project_icon;
@@ -152,6 +154,7 @@ pub use segmented::{segment, segment_maybe, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
+pub use stacked::{stacked, Stack};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
     Severity,
@@ -159,7 +162,7 @@ pub use states::{
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{
-    clamp_lines, fill_line, fit_text, fit_width, line, sample, t, tc, text_width, Role,
+    clamp_lines, fill_line, fit_text, fit_width, line, ltr, sample, t, tc, text_width, Role,
 };
 pub use watch::{on_escape, on_release_anywhere};
 pub use well::{area, json_area, Ground};

@@ -68,6 +68,7 @@ mod missions;
 mod missions_details;
 mod missions_wizard;
 mod notify_history;
+mod pages;
 pub(crate) mod palette;
 mod pane_foot;
 mod pane_head;
@@ -159,6 +160,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_view_menu {
         layers = layers.push(top_bar::view_menu(app, p));
     }
+    if app.pages.limits_open {
+        layers = layers.push(top_bar::limits_menu(app, p));
+    }
+    layers = pages::dialogs(app, p)
+        .into_iter()
+        .fold(layers, iced::widget::Stack::push);
     layers = sessions::overlays(app, p)
         .into_iter()
         .fold(layers, iced::widget::Stack::push);
@@ -521,6 +528,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if let Some(page) = pages::page_view(app, p) {
+        return page;
+    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }

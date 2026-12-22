@@ -33,6 +33,32 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.settings.restore_ask {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }
+    if app.pages.limits_open {
+        return Some(Msg::Page(super::pages::PageMsg::ToggleLimits));
+    }
+    if app.layout == super::Layout::Usage && app.pages.usage.asking {
+        return Some(Msg::Page(super::pages::PageMsg::Usage(
+            super::pages::UsageMsg::CancelExport,
+        )));
+    }
+    if app.layout == super::Layout::Projects {
+        if app.pages.projects.menu.is_some() {
+            return Some(Msg::Page(super::pages::PageMsg::Projects(
+                super::pages::ProjectsMsg::Menu(None),
+            )));
+        }
+        if app.pages.tasks.asking.is_some() || app.pages.tasks.deleting.is_some() {
+            return Some(Msg::Page(super::pages::PageMsg::Tasks(
+                super::pages::TasksMsg::Cancel,
+            )));
+        }
+        if app.instructions.confirm_overwrite {
+            return Some(Msg::CancelOverwriteInstruction);
+        }
+        if app.instructions.confirm_discard {
+            return Some(Msg::CancelDiscardInstruction);
+        }
+    }
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }

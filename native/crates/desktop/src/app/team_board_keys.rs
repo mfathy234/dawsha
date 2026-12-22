@@ -10,8 +10,8 @@ use crate::team_board_ui::{
     row_order, view_model, BoardTab, RowKey, TeamBoardMsg as Bm, SCROLL_ID, SEARCH_ID,
 };
 
-/// Whether something in front of the Board has the keyboard.
-fn covered(app: &App) -> bool {
+/// Whether something in front of a page has the keyboard.
+pub(super) fn covered(app: &App) -> bool {
     dialog_keys::dismiss_message(app).is_some()
         || app.keyboard.wants_all_keys()
         || app.delivery.item_choice.is_some()

@@ -98,6 +98,11 @@ fn is_arabic(character: char) -> bool {
         || ('\u{08a0}'..='\u{08ff}').contains(&character)
 }
 
+/// `content` marked left-to-right, so a line that starts with Arabic keeps its place and order.
+pub fn ltr(content: &str) -> String {
+    format!("\u{200E}{content}")
+}
+
 /// `text` cut to at most `max_chars` characters, ending in "…" when it is longer. Cuts only between
 /// characters, so a multi-byte or Arabic character is never split.
 pub fn fit_text(text: &str, max_chars: usize) -> String {
