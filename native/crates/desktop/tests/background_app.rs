@@ -335,3 +335,43 @@ fn the_card_rows_follow_electrons_order_and_the_preview_comes_last() {
     );
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn a_value_moved_with_the_keys_is_saved_after_a_rest() {
+    let dir = temp_dir("keys");
+    let picture = dir.join("wall.png");
+    write_png(&picture);
+    let settings_file = dir.join("settings.json");
+    let mut app = app();
+    app.settings_file = Some(settings_file.clone());
+    chosen_picture(&mut app, &picture);
+    let _ = update(&mut app, Msg::PreviewBackgroundBlur(7));
+    let _ = update(&mut app, Msg::PreviewBackgroundDim(40));
+    let _ = update(&mut app, Msg::Tick);
+    assert!(app.background_unsaved.is_some(), "still moving");
+    std::thread::sleep(background::SETTLE);
+    let _ = update(&mut app, Msg::Tick);
+    let saved = std::fs::read_to_string(&settings_file).expect("the settings file");
+    assert!(
+        saved.contains("\"dim\": 40") && saved.contains("\"blur\": 7"),
+        "{saved}"
+    );
+    assert_eq!(app.background_load.as_ref().map(|load| load.blur), Some(7));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_blur_moved_while_the_picture_is_hidden_is_applied_when_it_shows() {
+    let dir = temp_dir("hidden-blur");
+    let picture = dir.join("wall.png");
+    write_png(&picture);
+    let mut app = app();
+    chosen_picture(&mut app, &picture);
+    let _ = update(&mut app, Msg::SetBackgroundShown(false));
+    let _ = update(&mut app, Msg::PreviewBackgroundBlur(9));
+    let _ = update(&mut app, Msg::ReleaseBackgroundBlur);
+    assert!(app.background_load.is_none(), "nothing is shown");
+    let _ = update(&mut app, Msg::SetBackgroundShown(true));
+    assert_eq!(app.background_load.as_ref().map(|load| load.blur), Some(9));
+    std::fs::remove_dir_all(&dir).ok();
+}

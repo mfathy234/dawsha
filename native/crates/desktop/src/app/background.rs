@@ -8,6 +8,49 @@ use crate::background_image::{self, clamp_dim, Decoded, BLUR_MAX};
 use iced::widget::image::Handle;
 use iced::Task;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+/// How long a slider rests before its value is saved. iced reports letting go only for the mouse,
+/// so a value moved with the arrow keys is saved after this rest.
+pub const SETTLE: Duration = Duration::from_millis(600);
+
+/// A slider value that is shown but not saved yet.
+#[derive(Debug, Clone, Copy)]
+pub struct Unsaved {
+    /// When it last moved.
+    pub moved: Instant,
+    /// Whether the blur moved, so the picture must be decoded again.
+    pub blur: bool,
+}
+
+fn moved(app: &mut App, blur: bool) {
+    let blur = blur || app.background_unsaved.is_some_and(|unsaved| unsaved.blur);
+    app.background_unsaved = Some(Unsaved {
+        moved: Instant::now(),
+        blur,
+    });
+}
+
+/// Saves a slider value that has rested for [`SETTLE`].
+pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    match app.background_unsaved {
+        Some(unsaved) if now.saturating_duration_since(unsaved.moved) >= SETTLE => settle(app),
+        _ => Task::none(),
+    }
+}
+
+/// Saves the moved slider value once; a moved blur decodes the picture again.
+fn settle(app: &mut App) -> Task<Msg> {
+    let Some(unsaved) = app.background_unsaved.take() else {
+        return Task::none();
+    };
+    save_now(app);
+    let image = &app.settings.background_image;
+    match (unsaved.blur && image.enabled, image.path.clone()) {
+        (true, Some(path)) => start(app, path, Origin::Blur),
+        _ => Task::none(),
+    }
+}
 
 /// A picture that is decoded and ready to draw, with the file it came from.
 #[derive(Debug, Clone)]
@@ -16,6 +59,8 @@ pub struct LoadedBackground {
     pub path: String,
     /// The decoded pixels, shared with every frame that draws them.
     pub handle: Handle,
+    /// The blur the pixels were made with.
+    pub blur: u8,
 }
 
 /// Why a load was started.
@@ -38,6 +83,8 @@ pub struct BackgroundLoad {
     pub path: String,
     /// Why the load was started.
     pub origin: Origin,
+    /// The blur the answer will have.
+    pub blur: u8,
 }
 
 /// The rows of the Settings card, in the order Electron's theme picker shows them, with the
@@ -93,13 +140,14 @@ pub fn restore(app: &mut App) -> Task<Msg> {
 fn start(app: &mut App, path: String, origin: Origin) -> Task<Msg> {
     app.background_request += 1;
     let request = app.background_request;
+    let blur = app.settings.background_image.blur;
     app.background_load = Some(BackgroundLoad {
         request,
         path: path.clone(),
         origin,
+        blur,
     });
     let file = PathBuf::from(&path);
-    let blur = app.settings.background_image.blur;
     Task::perform(
         async move {
             match tokio::task::spawn_blocking(move || background_image::load_blurred(&file, blur))
@@ -123,6 +171,7 @@ pub(super) fn loaded(app: &mut App, request: u64, result: Result<Decoded, String
             app.background = Some(LoadedBackground {
                 path: load.path.clone(),
                 handle: Handle::from_rgba(decoded.width, decoded.height, decoded.rgba),
+                blur: load.blur,
             });
             app.background_error = None;
             if load.origin == Origin::Pick {
@@ -159,37 +208,36 @@ pub(super) fn set_shown(app: &mut App, shown: bool) -> Task<Msg> {
     change_settings(app, |s| {
         s.background_image.enabled = shown && s.background_image.path.is_some();
     });
-    if app.settings.background_image.enabled
-        && app.background.is_none()
-        && app.background_load.is_none()
-    {
-        return restore(app);
+    if !app.settings.background_image.enabled || app.background_load.is_some() {
+        return Task::none();
     }
-    Task::none()
+    let blur = app.settings.background_image.blur;
+    match &app.background {
+        None => restore(app),
+        // The blur moved while the picture was hidden.
+        Some(shown) if shown.blur != blur => {
+            let path = shown.path.clone();
+            start(app, path, Origin::Blur)
+        }
+        Some(_) => Task::none(),
+    }
 }
 
 /// Moves the dim while the slider is dragged: the picture follows, nothing is saved yet.
 pub(super) fn preview_dim(app: &mut App, dim: u8) {
     app.settings.background_image.dim = clamp_dim(dim);
-}
-
-/// The slider was let go: the dim is saved once.
-pub(super) fn release_dim(app: &mut App) {
-    save_now(app);
+    moved(app, false);
 }
 
 /// Moves the blur while the slider is dragged: nothing is decoded and nothing is saved yet.
 pub(super) fn preview_blur(app: &mut App, blur: u8) {
     app.settings.background_image.blur = blur.min(BLUR_MAX);
+    moved(app, true);
 }
 
-/// The blur slider was let go: the blur is saved once and the picture is decoded again with it.
-pub(super) fn release_blur(app: &mut App) -> Task<Msg> {
-    save_now(app);
-    match app.settings.background_image.path.clone() {
-        Some(path) => start(app, path, Origin::Blur),
-        None => Task::none(),
-    }
+/// A slider was let go: its value is saved once.
+pub(super) fn release(app: &mut App) -> Task<Msg> {
+    settle(app)
 }
 
 /// Forgets the picture and any load in flight. The file itself is left where it is.

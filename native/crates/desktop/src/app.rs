@@ -53,7 +53,7 @@ pub use self::chat::composer_id;
 pub use apply::apply;
 pub use launch::is_program;
 pub use panes::confirm_name;
-pub use prefs::{load_settings, settings_path};
+pub use prefs::{load_settings, load_settings_from, settings_path};
 pub use status::{scan_status, STATUS_SCAN_EVERY};
 pub use terminal::should_notify_terminal_command;
 pub use windows::show_main;
@@ -461,6 +461,8 @@ pub struct App {
     pub background_request: u64,
     /// The background load in flight, if any.
     pub background_load: Option<background::BackgroundLoad>,
+    /// A dim or blur moved on its slider and not saved yet.
+    pub background_unsaved: Option<background::Unsaved>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
     /// The Missions layout: the engine, the mission list and the New mission form.
@@ -1064,6 +1066,7 @@ impl App {
             background_error: None,
             background_request: 0,
             background_load: None,
+            background_unsaved: None,
             chat: ChatState::default(),
             missions: MissionsState::default(),
             services: ServicesState::new(),
@@ -1294,6 +1297,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let delivery = delivery_tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
+            cli_tasks.push(background::tick(app, now));
             setup_tick(app);
             let prompts = prompt_tick(app, now);
             let refresh = if app.panel.usage_due(now) {
@@ -1819,9 +1823,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BackgroundLoaded(request, result) => background::loaded(app, request, result),
         Msg::SetBackgroundShown(shown) => return background::set_shown(app, shown),
         Msg::PreviewBackgroundDim(dim) => background::preview_dim(app, dim),
-        Msg::ReleaseBackgroundDim => background::release_dim(app),
+        Msg::ReleaseBackgroundDim => return background::release(app),
         Msg::PreviewBackgroundBlur(blur) => background::preview_blur(app, blur),
-        Msg::ReleaseBackgroundBlur => return background::release_blur(app),
+        Msg::ReleaseBackgroundBlur => return background::release(app),
         Msg::RemoveBackground => background::remove(app),
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));

@@ -5,7 +5,7 @@ use crate::app::background::{can_remove, card_rows, shown_dim, CardRow};
 use crate::app::{App, Msg};
 use crate::background_image::{BLUR_MAX, DIM_MAX};
 use crate::ui::{self, Kind, Look, SegStyle, Severity};
-use iced::widget::row;
+use iced::widget::{container, row};
 use iced::Element;
 use std::path::Path;
 
@@ -37,31 +37,52 @@ fn card_row(app: &App, look: &Look, item: CardRow) -> Option<Element<'static, Ms
             ui::setting_row(look, "Show image behind terminals", None, shown)
         }
         CardRow::File => file_row(app, look),
-        CardRow::Error => ui::callout(look, Severity::Warning, app.background_error.clone()?, None),
-        CardRow::Dim => ui::slider(
+        CardRow::Error => padded(ui::callout(
             look,
-            "Dim",
-            0..=DIM_MAX,
-            image.dim,
-            "%",
-            Msg::PreviewBackgroundDim,
-            Msg::ReleaseBackgroundDim,
-        ),
-        CardRow::Blur => ui::slider(
-            look,
-            "Blur",
-            0..=BLUR_MAX,
-            image.blur,
-            "px",
-            Msg::PreviewBackgroundBlur,
-            Msg::ReleaseBackgroundBlur,
-        ),
+            Severity::Warning,
+            app.background_error.clone()?,
+            None,
+        )),
+        CardRow::Dim => {
+            let track = ui::slider(
+                look,
+                0..=DIM_MAX,
+                image.dim,
+                "%",
+                Msg::PreviewBackgroundDim,
+                Msg::ReleaseBackgroundDim,
+            );
+            ui::setting_row(look, "Dim", None, track)
+        }
+        CardRow::Blur => {
+            let track = ui::slider(
+                look,
+                0..=BLUR_MAX,
+                image.blur,
+                "px",
+                Msg::PreviewBackgroundBlur,
+                Msg::ReleaseBackgroundBlur,
+            );
+            ui::setting_row(look, "Blur", None, track)
+        }
         CardRow::Preview => {
             let picture = app.background.as_ref()?;
-            ui::picture_preview(look, &picture.handle, PREVIEW_WIDTH, PREVIEW_HEIGHT)
+            padded(ui::picture_preview(
+                look,
+                &picture.handle,
+                PREVIEW_WIDTH,
+                PREVIEW_HEIGHT,
+            ))
         }
     };
     Some(row)
+}
+
+/// The inset of a setting row, for a row that is not one.
+fn padded(item: Element<'static, Msg>) -> Element<'static, Msg> {
+    container(item)
+        .padding([ui::tokens::SP3, ui::tokens::SP4])
+        .into()
 }
 
 fn file_row(app: &App, look: &Look) -> Element<'static, Msg> {

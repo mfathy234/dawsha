@@ -105,6 +105,16 @@ pub fn pane_frame<'a, M: 'a>(
                     look.p.terminal.background,
                     f32::from(dim),
                 ))),
+                // Clipping is square, so the ground carries the frame's round corners itself.
+                border: Border {
+                    radius: Radius {
+                        top_left: 0.0,
+                        top_right: 0.0,
+                        bottom_left: R_CARD - 1.0,
+                        bottom_right: R_CARD - 1.0,
+                    },
+                    ..Border::default()
+                },
                 ..container::Style::default()
             })
             .into(),
