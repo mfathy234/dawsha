@@ -48,6 +48,7 @@ pub mod missions_ui;
 pub mod notify;
 pub mod notify_history;
 pub mod notify_toast;
+pub mod outline;
 pub mod paint;
 pub mod pane;
 pub mod pane_session;

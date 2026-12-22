@@ -1,3 +1,4 @@
+use dawsha_desktop::app::files::editor::EditorDocument;
 use dawsha_desktop::app::Layout;
 use dawsha_desktop::files_load::ViewFile;
 use dawsha_desktop::files_ui::{search_summary, FilesMode, FilesState, TabBody};
@@ -157,19 +158,61 @@ fn closing_a_tab_before_the_active_one_keeps_the_same_file_active() {
 }
 
 #[test]
-fn a_new_folder_resets_what_was_open_in_the_old_one() {
+fn switching_folders_restores_unsaved_text_and_undo_history() {
     let mut state = FilesState::default();
     assert!(state.set_folder(Some("C:/work/one".into())));
     state.listing = Some(listing());
     state.toggle_folder("src");
     state.open_tab("README.md", None);
+    let mut document = EditorDocument::from_bytes(b"hello", "README.md").expect("text loads");
+    document
+        .editor
+        .set_selections(dawsha_editor::Selections::at(5));
+    document.editor.insert_text("!").expect("text edits");
+    state.editors.insert("README.md".into(), document);
     state.select("README.md");
     assert!(!state.set_folder(Some("C:/work/one".into())));
     assert!(state.set_folder(Some("C:/work/two".into())));
+    state.open_tab("README.md", None);
+    let mut second = EditorDocument::from_bytes(b"there", "README.md").expect("text loads");
+    second
+        .editor
+        .set_selections(dawsha_editor::Selections::at(5));
+    second.editor.insert_text("!").expect("second edit enters");
+    state.editors.insert("README.md".into(), second);
+    assert_eq!(
+        state.dirty_paths(),
+        vec!["C:/work/one — README.md", "C:/work/two — README.md"]
+    );
     assert!(state.listing.is_none());
-    assert!(state.tabs.is_empty());
+    assert_eq!(state.active_path(), Some("README.md"));
+    assert_eq!(state.editors["README.md"].editor.text(), "there!");
     assert!(state.open_folders.is_empty());
-    assert_eq!(state.selected, None);
+    assert_eq!(state.selected.as_deref(), Some("README.md"));
+    assert!(state.set_folder(Some("C:/work/one".into())));
+    assert_eq!(state.active_path(), Some("README.md"));
+    let document = state
+        .editors
+        .get_mut("README.md")
+        .expect("document restores");
+    assert_eq!(document.editor.text(), "hello!");
+    assert!(document.editor.is_dirty());
+    document.editor.undo().expect("undo restores prior text");
+    assert_eq!(document.editor.text(), "hello");
+}
+
+#[test]
+fn an_idle_folder_is_dropped_but_the_ignored_files_choice_is_shared() {
+    let mut state = FilesState::default();
+    state.set_folder(Some("C:/work/one".into()));
+    state.toggle_ignored();
+    state.listing = Some(listing());
+    state.set_folder(Some("C:/work/two".into()));
+
+    assert!(state.folder_states.is_empty());
+    assert!(state.show_ignored);
+    state.set_folder(Some("C:/work/one".into()));
+    assert!(state.show_ignored);
 }
 
 #[test]

@@ -35,7 +35,7 @@ pub(super) fn viewer(
         );
     };
     if let Some(document) = state.editors.get(&tab.path) {
-        return ui::code_editor_view(document, state.editor_focus, p, dark, font_size);
+        return ui::code_editor_view(document, state.editor_focus, dark, font_size);
     }
     if let Some(root) = state.folder.as_deref() {
         if matches!(
@@ -49,7 +49,7 @@ pub(super) fn viewer(
             )
         ) {
             return match dawsha_files::preview_file(root, &tab.path) {
-                Ok(preview) => preview_body(preview, &look),
+                Ok(preview) => preview_body(preview, state, &look),
                 Err(error) => ui::error_block(
                     &look,
                     "This preview could not be opened",
@@ -78,12 +78,35 @@ pub(super) fn viewer(
     }
 }
 
-fn preview_body(preview: dawsha_files::PreviewState, look: &Look) -> Element<'static, Msg> {
+fn preview_body(
+    preview: dawsha_files::PreviewState,
+    state: &FilesState,
+    look: &Look,
+) -> Element<'static, Msg> {
     use dawsha_files::PreviewState;
     match preview {
         PreviewState::Markdown { blocks } => markdown_body(blocks, look),
         PreviewState::Source { text } => source_card(text, look),
         PreviewState::Image { mime, data } => {
+            if let (Some(path), Some((base_path, base))) =
+                (state.active_path(), state.scm.image_base.as_ref())
+            {
+                if path == base_path {
+                    return ui::page(
+                        look,
+                        iced::widget::column![
+                            ui::section(
+                                look,
+                                "Main version",
+                                None,
+                                ui::image_preview(base.clone())
+                            ),
+                            ui::section(look, "Working file", None, ui::image_preview(data)),
+                        ]
+                        .spacing(ui::tokens::SP3),
+                    );
+                }
+            }
             let preview = if mime == "image/svg+xml" {
                 ui::svg_preview(data)
             } else {
@@ -220,12 +243,13 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             .editors
             .get(&tab.path)
             .is_some_and(crate::app::files::editor::EditorDocument::is_dirty);
-        let label = tab.path.clone();
         let mut item = ui::tab(
-            label,
+            format!("\u{200E}{}", tab_label(state, &tab.path)),
             state.active == Some(index),
             Msg::Files(FilesMsg::ActivateTab(index)),
         );
+        item.lead = Some(ui::file_mark(&look, &tab.path));
+        item.italic = state.preview_tab.as_deref() == Some(tab.path.as_str());
         let unsaved: Element<'_, Msg> = if dirty {
             ui::chip::<Msg>(&look, ui::Tone::Needs, "Unsaved").into()
         } else {
@@ -249,6 +273,21 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         items.push(item);
     }
     ui::tabs(&look, true, items)
+}
+
+/// A tab says the file name, with its folder only when another tab has the same name.
+fn tab_label(state: &FilesState, path: &str) -> String {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let twice = state
+        .tabs
+        .iter()
+        .any(|tab| tab.path != path && tab.path.rsplit('/').next() == Some(name));
+    let parent = folder.rsplit('/').next().unwrap_or_default();
+    if twice && !parent.is_empty() {
+        format!("{parent}/{name}")
+    } else {
+        name.to_string()
+    }
 }
 
 /// Encoding choices for the active file; dirty documents cannot be reopened until they are saved or discarded.

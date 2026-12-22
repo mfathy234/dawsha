@@ -1,10 +1,9 @@
 //! Syntax highlighting as styled spans per line, using syntect's bundled syntaxes. A change re-highlights from its first line and stops where the old lines resume.
 
 use crate::language::Language;
+use crate::palette;
 use std::sync::OnceLock;
-use syntect::highlighting::{
-    FontStyle, HighlightIterator, HighlightState, Highlighter, Theme, ThemeSet,
-};
+use syntect::highlighting::{FontStyle, HighlightIterator, HighlightState, Highlighter, Theme};
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
 
 /// One run of characters in a line with one style. Offsets are characters within the line.
@@ -29,20 +28,16 @@ pub struct SyntaxHighlighter {
     language: Language,
     syntax: &'static SyntaxReference,
     theme: Theme,
+    dark: bool,
     before: Vec<Checkpoint>,
     texts: Vec<String>,
     spans: Vec<Vec<Span>>,
 }
 
 static SYNTAXES: OnceLock<SyntaxSet> = OnceLock::new();
-static THEMES: OnceLock<ThemeSet> = OnceLock::new();
 
 fn syntaxes() -> &'static SyntaxSet {
     SYNTAXES.get_or_init(SyntaxSet::load_defaults_newlines)
-}
-
-fn themes() -> &'static ThemeSet {
-    THEMES.get_or_init(ThemeSet::load_defaults)
 }
 
 impl SyntaxHighlighter {
@@ -52,16 +47,11 @@ impl SyntaxHighlighter {
         let syntax = set
             .find_syntax_by_name(language.syntax_name())
             .unwrap_or_else(|| set.find_syntax_plain_text());
-        let theme_name = if dark {
-            "base16-ocean.dark"
-        } else {
-            "InspiredGitHub"
-        };
-        let theme = themes().themes.get(theme_name).cloned().unwrap_or_default();
         Self {
             language,
             syntax,
-            theme,
+            theme: palette::theme(dark),
+            dark,
             before: Vec::new(),
             texts: Vec::new(),
             spans: Vec::new(),
@@ -149,6 +139,9 @@ impl SyntaxHighlighter {
                 });
             }
             at += width;
+        }
+        if palette::is_c_like(self.language) {
+            spans = palette::recolor(line, &spans, self.language, self.dark);
         }
         (spans, checkpoint)
     }

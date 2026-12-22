@@ -136,7 +136,12 @@ pub(super) fn problems(
             );
         }
     }
-    ui::card(look, entries).width(Length::Fill).into()
+    ui::scroll(
+        look,
+        iced::widget::container(entries)
+            .width(Length::Fill)
+            .padding([ui::tokens::SP2, ui::tokens::SP3]),
+    )
 }
 
 /// Draws find and replace controls for the active editor.

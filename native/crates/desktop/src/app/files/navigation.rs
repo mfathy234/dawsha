@@ -23,16 +23,13 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 return Some(Task::none());
             }
             app.files.outline_loading = false;
-            match result {
-                Ok(symbols) => {
+            // Without a server, or with nothing from it, what was read from the text stays.
+            if let Ok(symbols) = result {
+                if !symbols.is_empty() {
                     app.files.outline_symbols = symbols;
-                    app.files.outline_error = None;
-                }
-                Err(error) => {
-                    app.files.outline_symbols.clear();
-                    app.files.outline_error = Some(error);
                 }
             }
+            app.files.outline_error = None;
         }
         FilesMsg::OutlineOpen(path, line) => return Some(open_navigation(app, &path, line)),
         FilesMsg::NavigationGo(kind) => return Some(navigation_go(app, kind)),
@@ -92,9 +89,9 @@ pub(super) fn outline_refresh(app: &mut App) -> Task<Msg> {
         app.files.outline_loading = false;
         return Task::none();
     };
-    let _ = document;
+    app.files.outline_symbols = crate::outline::local_outline(&path, &document.editor.text());
     app.files.outline_request = Some((path.clone(), run));
-    app.files.outline_loading = true;
+    app.files.outline_loading = app.files.outline_symbols.is_empty();
     app.files.outline_error = None;
     let result_path = path.clone();
     Task::perform(

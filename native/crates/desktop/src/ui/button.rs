@@ -525,8 +525,9 @@ pub fn run_config_picker<'a, M: Clone + 'a>(
     let look = *look;
     let face = row![
         super::icon_sized(super::icons::SETTINGS, ICON_SM, look.p.text2),
-        super::typo::plain(Role::Label, label.into()),
-        Space::new().width(Length::Fill),
+        container(super::typo::plain(Role::Label, label.into()))
+            .width(Length::Fill)
+            .clip(true),
         super::icon_sized(
             if expanded {
                 super::icons::CHEVRON_UP
@@ -542,14 +543,64 @@ pub fn run_config_picker<'a, M: Clone + 'a>(
     let button = super::press::press(
         container(face)
             .height(Length::Fill)
-            .width(Length::Fixed(190.0))
+            .width(Length::Fixed(204.0))
             .padding(Padding::from([0.0, SP3]))
             .align_y(Vertical::Center),
     )
     .height(Length::Fixed(H_LG))
+    .padding(0)
     .on_press(on_press)
     .style(move |_, status| style(paint(&look, Kind::Default, status), R_CONTROL.into()));
     tip_on(&look, button, "Choose a run configuration")
+}
+
+/// A button of the Files run bar: an icon and a word on a control corner, with no border. `go` fills it
+/// with the accent; without a message it is greyed out.
+pub fn run_button<'a, M: Clone + 'a>(
+    look: &Look,
+    go: bool,
+    icon: Icon,
+    label: &'static str,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let (bg, ink) = if go {
+        (look.p.accent, look.ink(Ink::OnAccent))
+    } else {
+        (look.hover, look.p.text)
+    };
+    let fade = if on_press.is_some() { 100.0 } else { 45.0 };
+    let face = row![
+        super::icon_sized(icon, ICON_SM, alpha(ink, fade)),
+        super::typo::plain(Role::Label, label),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, SP3]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| {
+        let bg = match status {
+            iced::widget::button::Status::Hovered if !go => look.press,
+            iced::widget::button::Status::Disabled => alpha(bg, 45.0),
+            _ => bg,
+        };
+        iced::widget::button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: alpha(ink, fade),
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..iced::widget::button::Style::default()
+        }
+    })
+    .into()
 }
 
 /// A split half: clear at rest (the shared pill shows), its own hover and press colours otherwise.

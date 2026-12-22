@@ -28,7 +28,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             .map_or_else(|| label.to_string(), |count| format!("{label} {count}"));
         tab_items.push(ui::tab(
             label,
-            app.files.bottom_panel == tab && app.files.bottom_panel_open,
+            app.files.bottom_panel == tab,
             Msg::Files(FilesMsg::BottomPanelSelect(tab)),
         ));
     }

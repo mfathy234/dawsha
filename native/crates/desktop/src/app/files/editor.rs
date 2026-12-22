@@ -181,22 +181,16 @@ pub fn map_pointer_offset(
     font_size: f32,
     scroll_offset: f32,
 ) -> usize {
-    let line_height = (font_size * 1.3).max(1.0);
-    let mut y = (point.y + scroll_offset.max(0.0)).max(0.0);
+    let line_height = crate::ui::code_layout::line_height(font_size);
+    let mut y = (point.y + scroll_offset.max(0.0) - crate::ui::code_layout::PAD_TOP).max(0.0);
     let mut line = 0;
     while y >= line_height && line + 1 < buffer.line_count() {
         y -= line_height;
         line += 1;
     }
     let text = buffer.line(line).unwrap_or_default();
-    let mut x = (point.x - 58.0).max(0.0);
-    let cell_width = (font_size * 0.6).max(1.0);
-    let mut cell = 0;
-    while x >= cell_width {
-        x -= cell_width;
-        cell += 1;
-    }
-    let column = dawsha_editor::bidi::column_at_cell(&text, cell);
+    let x = (point.x - crate::ui::code_layout::TEXT_LEFT).max(0.0);
+    let column = crate::ui::code_layout::column_at_x(&text, x, font_size);
     buffer.offset_of(dawsha_editor::Position { line, column })
 }
 
@@ -248,6 +242,11 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("p"))
         {
             return Some(Task::done(Msg::Files(FilesMsg::FocusFileFilter)));
+        }
+    }
+    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
+        if let Some(task) = super::row_menu::key(app, key, *modifiers) {
+            return Some(task);
         }
     }
     if !app.files.editor_focus {
@@ -322,7 +321,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     {
         app.files.last_editor_input = Some(std::time::Instant::now());
     }
-    let line_height = (app.settings.font_size * 1.3).max(1.0);
+    let line_height = crate::ui::code_layout::line_height(app.settings.font_size);
     let estimate = (app.window.height - 180.0).max(line_height);
     let viewport_height = app.files.editor_viewport_height.max(estimate);
     let document_lines = app

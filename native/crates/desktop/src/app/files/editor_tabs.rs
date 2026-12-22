@@ -12,6 +12,9 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             if index < app.files.tabs.len() {
                 let changed = app.files.active != Some(index);
                 app.files.active = Some(index);
+                if let Some(path) = app.files.active_path().map(str::to_string) {
+                    app.files.reveal_in_tree(&path);
+                }
                 app.files.editor_focus = true;
                 if changed {
                     clear_history(&mut app.files);
@@ -120,7 +123,12 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 Err(error) => app.files.notice = Some(error),
             }
         }
-        FilesMsg::SaveActive => return Some(editor_ops::save_active(app)),
+        FilesMsg::SaveActive => {
+            if app.files.preview_tab.as_deref() == app.files.active_path() {
+                app.files.preview_tab = None;
+            }
+            return Some(editor_ops::save_active(app));
+        }
         FilesMsg::EditorPaste(text) => {
             if let Some(document) = editor::active_document_for_editing(&mut app.files) {
                 match document.editor.insert_text(&text) {
@@ -156,7 +164,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             };
             let offset = editor::map_pointer_offset(
                 document.editor.buffer(),
-                point,
+                editor_ops::scrolled(point, app.files.editor_scroll_x),
                 app.settings.font_size,
                 app.files.editor_scroll_offset,
             );
@@ -173,6 +181,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         }
         FilesMsg::EditorPointerReleased => app.files.editor_drag_anchor = None,
         FilesMsg::EditorScrolled(offset, height) => {
+            app.files.editor_scroll_offset = offset.max(0.0);
+            app.files.editor_viewport_height = height.max(0.0);
+        }
+        FilesMsg::EditorScrolledTo(x, offset, height) => {
+            app.files.editor_scroll_x = x.max(0.0);
             app.files.editor_scroll_offset = offset.max(0.0);
             app.files.editor_viewport_height = height.max(0.0);
         }

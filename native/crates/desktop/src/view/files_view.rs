@@ -101,13 +101,15 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 Msg::Files(FilesMsg::ColumnResizeEnd),
             )
         });
+    // The drag strip takes the columns' colour, so only its one pixel seam shows.
+    let explorer_splitter = ui::region(p.surface, explorer_splitter).height(Length::Fill);
     let mut horizontal = row![rail, ui::seam_v(&look), left, explorer_splitter].push(
         ui::region(p.surface, right_content)
             .width(Length::Fill)
             .height(Length::Fill),
     );
     if let Some(splitter) = inspector_splitter {
-        horizontal = horizontal.push(splitter);
+        horizontal = horizontal.push(ui::region(p.surface, splitter).height(Length::Fill));
     }
     horizontal = horizontal.push(inspector);
     let screen: Element<'_, Msg> = column![super::files_run_bar::view(app, p), horizontal]
@@ -184,19 +186,18 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
         return Space::new().height(Length::Shrink).into();
     };
     let mut crumbs = row![]
-        .spacing(ui::tokens::SP1)
+        .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
     for (index, part) in path.split('/').enumerate() {
         if index > 0 {
-            crumbs = crumbs.push(ui::t(look, Role::Secondary, "›"));
+            crumbs = crumbs.push(crumb_mark(look));
         }
         crumbs = crumbs.push(ui::t(look, Role::Secondary, part.to_string()));
     }
     if let Some(symbol) = active_symbol(state) {
-        crumbs =
-            crumbs
-                .push(ui::t(look, Role::Secondary, "›"))
-                .push(ui::t(look, Role::Label, symbol));
+        crumbs = crumbs
+            .push(crumb_mark(look))
+            .push(ui::t(look, Role::Label, symbol));
     }
     let mode = ui::segmented(
         look,
@@ -215,6 +216,18 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
             ),
         ],
     );
+    let side_by_side: Element<'a, Msg> = if state.mode == FilesMode::SourceControl {
+        ui::icon_btn(
+            look,
+            ui::icons::LAYOUT,
+            "Side by side",
+            IconSize::Sm,
+            !state.scm.inline,
+            Some(Msg::Files(FilesMsg::ScmLayout)),
+        )
+    } else {
+        Space::new().into()
+    };
     let bar = row![
         ui::icon_btn(
             look,
@@ -236,6 +249,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
         crumbs,
         Space::new().width(Length::Fill),
         mode,
+        side_by_side,
         ui::icon_btn(
             look,
             ui::icons::MORE,
@@ -282,6 +296,10 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
     } else {
         bar.into()
     }
+}
+
+fn crumb_mark<'a>(look: &Look) -> Element<'a, Msg> {
+    ui::icon_ink(look, ui::icons::CHEVRON_RIGHT, 12.0, ui::Ink::Text3)
 }
 
 fn active_symbol(state: &FilesState) -> Option<String> {

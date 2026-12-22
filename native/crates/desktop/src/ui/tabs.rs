@@ -14,6 +14,10 @@ pub struct Tab<'a, M> {
     pub label: String,
     /// An optional trailing element (a counter chip, a close button).
     pub extra: Option<Element<'a, M>>,
+    /// An optional leading mark.
+    pub lead: Option<Element<'a, M>>,
+    /// Draws the label in italics.
+    pub italic: bool,
     /// Whether this tab is open.
     pub selected: bool,
     /// Opens the tab.
@@ -25,6 +29,8 @@ pub fn tab<'a, M>(label: impl Into<String>, selected: bool, on_press: M) -> Tab<
     Tab {
         label: label.into(),
         extra: None,
+        lead: None,
+        italic: false,
         selected,
         on_press,
     }
@@ -59,9 +65,21 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     let chosen = items.iter().position(|item| item.selected);
     for item in items {
         let selected = item.selected;
-        let mut label = row![super::typo::plain(Role::Label, item.label)]
-            .spacing(6)
-            .align_y(Vertical::Center);
+        let mut words = super::typo::plain(Role::Label, item.label);
+        if item.italic {
+            // The bundled interface font has no italic face, so a system one stands in.
+            words = words.font(iced::Font {
+                family: iced::font::Family::Name("Segoe UI"),
+                style: iced::font::Style::Italic,
+                weight: iced::font::Weight::Medium,
+                ..iced::Font::DEFAULT
+            });
+        }
+        let mut label = row![].spacing(6).align_y(Vertical::Center);
+        if let Some(lead) = item.lead {
+            label = label.push(lead);
+        }
+        label = label.push(words);
         if let Some(extra) = item.extra {
             label = label.push(extra);
         }
@@ -77,6 +95,11 @@ fn tabs_with_width<'a, M: Clone + 'a>(
         strip = strip.push(
             super::press::press(face)
                 .height(Length::Fixed(H_XL))
+                .width(if equal_width {
+                    Length::FillPortion(1)
+                } else {
+                    Length::Shrink
+                })
                 .padding(0)
                 .on_press(item.on_press)
                 .style(move |_, status| {

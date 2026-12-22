@@ -3,7 +3,7 @@
 use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
 use crate::theme::Palette;
-use crate::ui::{self, Kind, Lead, Look, Size};
+use crate::ui::{self, Lead, Look};
 use iced::widget::row;
 use iced::Element;
 
@@ -35,24 +35,27 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         .is_some_and(|config| config.can_hot)
         && !app.files.debug.starting;
     controls = controls
-        .push(
-            ui::btn(&look, Kind::Primary, "Run")
-                .size(Size::Md)
-                .icon(ui::icons::PLAY)
-                .on_press_maybe(ready.then_some(Msg::Files(FilesMsg::DebugRun))),
-        )
-        .push(
-            ui::btn(&look, Kind::Default, "Debug")
-                .size(Size::Md)
-                .icon(ui::icons::CODE)
-                .on_press_maybe(ready.then_some(Msg::Files(FilesMsg::DebugStart))),
-        )
-        .push(
-            ui::btn(&look, Kind::Default, "Hot Reload")
-                .size(Size::Md)
-                .icon(ui::icons::REFRESH)
-                .on_press_maybe(hot_ready.then_some(Msg::Files(FilesMsg::DebugHot))),
-        );
+        .push(ui::run_button(
+            &look,
+            true,
+            ui::icons::PLAY,
+            "Run",
+            ready.then_some(Msg::Files(FilesMsg::DebugRun)),
+        ))
+        .push(ui::run_button(
+            &look,
+            false,
+            ui::files_icons::BUG,
+            "Debug",
+            ready.then_some(Msg::Files(FilesMsg::DebugStart)),
+        ))
+        .push(ui::run_button(
+            &look,
+            false,
+            ui::files_icons::LIGHTNING,
+            "Hot Reload",
+            hot_ready.then_some(Msg::Files(FilesMsg::DebugHot)),
+        ));
     let controls: Element<'static, Msg> = controls
         .height(iced::Length::Fill)
         .align_y(iced::alignment::Vertical::Center)

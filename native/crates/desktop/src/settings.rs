@@ -190,6 +190,8 @@ pub struct Settings {
     pub files_explorer_width: f32,
     /// Width of the Files inspector in pixels.
     pub files_inspector_width: f32,
+    /// Git starting points keyed by supervisor session id, saved with the session workspace.
+    pub session_baselines: BTreeMap<String, serde_json::Value>,
 }
 
 /// A window's place and size in pixels.
@@ -236,6 +238,7 @@ impl Default for Settings {
             files_panel_open: false,
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
+            session_baselines: BTreeMap::new(),
         }
     }
 }
@@ -474,6 +477,18 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("worktreeSetup must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("sessionBaselines") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.session_baselines = entries
+                    .iter()
+                    .filter(|(key, _)| key.parse::<u64>().is_ok())
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect();
+            }
+            None => warnings.push("sessionBaselines must be an object".into()),
+        }
+    }
 
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
@@ -622,6 +637,7 @@ pub fn to_json(settings: &Settings) -> String {
         "miniCompact": settings.mini_compact,
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
+        "sessionBaselines": settings.session_baselines,
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
         "filesPanelHeight": settings.files_panel_height,

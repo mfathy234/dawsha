@@ -8,10 +8,14 @@ pub mod blocks;
 pub mod button;
 pub mod card;
 pub mod chip;
-pub mod code_view;
+pub mod code_layout;
+mod code_view;
 pub mod dialog;
 pub mod enter;
 pub mod field;
+pub mod file_mark;
+pub mod file_row;
+pub mod files_icons;
 pub mod fonts;
 pub mod icons;
 pub mod layout;
@@ -39,14 +43,16 @@ pub mod typo;
 pub use bar::{bar, BarSize, Level};
 pub use blocks::{span, swatch};
 pub use button::{
-    btn, icon_btn, icon_btn_badged, run_config_picker, split, split_with_icon, tip_on, IconSize,
-    Kind, Size,
+    btn, icon_btn, icon_btn_badged, run_button, run_config_picker, split, split_with_icon, tip_on,
+    IconSize, Kind, Size,
 };
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use field::{check, check_maybe, code_editor, field, toggle};
+pub use file_mark::{file_mark, folder_mark};
+pub use file_row::{file_row, FileRow};
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
     scroll, section, side_panel, sidebar, top_bar, view_switch, View,

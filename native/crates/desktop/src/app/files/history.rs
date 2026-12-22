@@ -1,392 +1,401 @@
-//! Loads, compares, and restores saved versions in the Files History panel.
+//! Read-only file commit history, commit metadata, and snapshots from Git.
 
-use crate::app::{App, Msg};
-use crate::files_ui::{FilesMsg, HistoryRequest, LocalHistoryState};
-use iced::Task;
+use dawsha_git::{repo_root, run_git, QUICK_TIMEOUT};
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
-const CURRENT_VERSION: &str = "now";
-const MAX_DIFF_ROWS: usize = 400;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
-/// Handles History panel messages and starts isolated store operations.
-pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
-    match message {
-        FilesMsg::HistoryRefresh => return Some(refresh(app)),
-        FilesMsg::HistoryListed(request, result) => {
-            if app.files.history.list_request.as_ref() != Some(&request)
-                || !is_current_file(app, &request)
-            {
-                return Some(Task::none());
-            }
-            app.files.history.list_request = None;
-            app.files.history.error = result.as_ref().err().cloned();
-            app.files.history.versions = result.unwrap_or_default();
-            if let Some(id) = app.files.history.selected.clone() {
-                if app
-                    .files
-                    .history
-                    .versions
-                    .iter()
-                    .any(|version| version.id == id)
-                {
-                    return Some(read(app, id));
-                }
-            }
-            app.files.history.selected = None;
-            app.files.history.text = None;
-            app.files.history.text_request = None;
-            app.files.history.comparison.clear();
-        }
-        FilesMsg::HistorySelect(id) => return Some(read(app, id)),
-        FilesMsg::HistoryRead(request, result) => {
-            if app.files.history.read_request.as_ref() != Some(&request)
-                || !is_current_file(app, &request)
-            {
-                return Some(Task::none());
-            }
-            app.files.history.read_request = None;
-            app.files.history.selected = Some(request.id.clone());
-            app.files.history.error = result.as_ref().err().cloned();
-            app.files.history.text = result.ok();
-            app.files.history.text_request = Some(request);
-            app.files.history.comparison.clear();
-        }
-        FilesMsg::HistoryCompare => compare(app),
-        FilesMsg::HistoryCompareWith(id) => return Some(read_comparison(app, id)),
-        FilesMsg::HistoryCompared(request, result) => {
-            if app.files.history.compare_request.as_ref() != Some(&request)
-                || !is_current_file(app, &request)
-                || app
-                    .files
-                    .history
-                    .text_request
-                    .as_ref()
-                    .is_none_or(|origin| {
-                        origin.folder != request.folder || origin.path != request.path
-                    })
-            {
-                return Some(Task::none());
-            }
-            app.files.history.compare_request = None;
-            if let Ok(target) = result {
-                compare_text(app, &target);
-                app.files.history.comparison_target = Some(request.id);
-            } else {
-                app.files.history.comparison.clear();
-                app.files.history.error = Some("That version is no longer kept.".to_string());
-            }
-        }
-        FilesMsg::HistoryAskRestore(id) => {
-            if let Some(request) = app
-                .files
-                .history
-                .text_request
-                .clone()
-                .filter(|request| request.id == id && is_current_file(app, request))
-            {
-                app.files.history.confirm_restore = Some(id);
-                app.files.history.restore_request = Some(request);
-            }
-        }
-        FilesMsg::HistoryConfirmRestore(confirmed) => {
-            let Some(id) = app.files.history.confirm_restore.take() else {
-                return Some(Task::none());
-            };
-            let request = app.files.history.restore_request.take();
-            if confirmed {
-                let Some(restore_request) = request.filter(|request| {
-                    request.id == id
-                        && app.files.history.text_request.as_ref() == Some(request)
-                        && is_current_file(app, request)
-                }) else {
-                    return Some(Task::none());
-                };
-                if app.files.history.text.is_none() {
-                    return Some(read(app, id));
-                }
-                return Some(restore(app, id, restore_request));
-            }
-        }
-        FilesMsg::HistoryRestoreSnapshot(request, text, original, result) => {
-            if !is_current_file(app, &request)
-                || app.files.history.text_request.as_ref() != Some(&request)
-            {
-                return Some(Task::none());
-            }
-            if let Err(error) = result {
-                app.files.notice = Some(format!(
-                    "Could not keep the current text before restore: {error}"
-                ));
-                return Some(Task::none());
-            }
-            let Some(document) = app.files.editors.get_mut(&request.path) else {
-                return Some(Task::none());
-            };
-            if document.read_only {
-                app.files.notice = Some("This large file is read-only.".to_string());
-                return Some(Task::none());
-            }
-            if document.editor.text() != original {
-                app.files.notice = Some(
-                    "The editor changed while the version was being prepared. Restore was stopped."
-                        .to_string(),
-                );
-                return Some(Task::none());
-            }
-            let expected = document.disk;
-            document.editor.select_all();
-            if document.editor.insert_text(&text).is_err() {
-                app.files.notice = Some(
-                    "Could not replace the editor text with this history version.".to_string(),
-                );
-                return Some(Task::none());
-            }
-            app.files.history.selected = Some(request.id);
-            return Some(super::editor_ops::save_path(
-                app,
-                &request.path,
-                Some(expected),
-            ));
-        }
-        _ => return None,
-    }
-    Some(Task::none())
+const MAX_DIFF_BYTES: usize = 4 * 1024 * 1024;
+const DIFF_TIMEOUT: Duration = Duration::from_secs(15);
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// One commit that changed a project file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCommit {
+    /// Full commit id.
+    pub hash: String,
+    /// Short commit id for the window.
+    pub short: String,
+    /// Commit author.
+    pub author: String,
+    /// Unix time in seconds.
+    pub authored_at: u64,
+    /// Subject line.
+    pub subject: String,
 }
 
-pub(super) fn queue_saved_record(
-    app: &mut App,
-    folder: String,
-    path: String,
-    text: String,
-) -> Task<Msg> {
-    app.local_history_queue.push_back((folder, path, text));
-    flush_next(app)
+/// Metadata and the file snapshot selected in the commit detail view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCommitDetails {
+    /// Full commit id.
+    pub hash: String,
+    /// Author name and email.
+    pub author: String,
+    /// Commit author timestamp.
+    pub authored_at: u64,
+    /// Parent commit ids.
+    pub parents: Vec<String>,
+    /// Subject and body.
+    pub message: String,
+    /// Branches that contain this commit.
+    pub branches: Vec<String>,
+    /// Local refs and tags pointing at this commit.
+    pub refs: Vec<String>,
+    /// Number of files changed by this commit.
+    pub files_changed: usize,
+    /// Paths and line totals changed by this commit.
+    pub files: Vec<CommitFileChange>,
+    /// Lines added across the commit.
+    pub added: u64,
+    /// Lines removed across the commit.
+    pub removed: u64,
+    /// Full text content when it is valid UTF-8 and no larger than 1 MB.
+    pub text: Option<String>,
+    /// Bounded commit diff for this file.
+    pub diff: String,
+    /// Whether the diff was shortened at 4 MB.
+    pub truncated: bool,
+    /// Whether Git reports a binary patch.
+    pub binary: bool,
 }
 
-pub(super) fn flush_next(app: &mut App) -> Task<Msg> {
-    if app.local_history_running {
-        return Task::none();
-    }
-    let Some(record) = app.local_history_queue.pop_front() else {
-        return Task::none();
-    };
-    app.local_history_running = true;
-    app.local_history_current = Some(record.clone());
-    let store = app.local_history.clone();
-    Task::perform(
-        async move {
-            std::thread::spawn(move || {
-                store.record(
-                    &record.0,
-                    &record.1,
-                    &record.2,
-                    dawsha_files::RecordOptions {
-                        source: dawsha_files::HistorySource::You,
-                        by: None,
-                        label: Some("Saved".to_string()),
-                        at: None,
-                    },
-                );
-                store.flush()
+/// One path changed by a commit and its text line totals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitFileChange {
+    /// Repository relative path at this commit.
+    pub path: String,
+    /// Added lines, or none for binary data.
+    pub added: Option<u64>,
+    /// Removed lines, or none for binary data.
+    pub removed: Option<u64>,
+}
+
+/// Reads the latest 20 commits touching a confined project-relative file.
+pub fn file_history(folder: &str, path: &str) -> Result<Vec<FileCommit>, String> {
+    validate_path(path)?;
+    let path = dawsha_workspace::resolve_project_file(folder, path)
+        .map_err(|error| error.message)?
+        .real_rel;
+    let root =
+        repo_root(folder).ok_or_else(|| "This folder is not a Git repository.".to_string())?;
+    let output = run_git(
+        Path::new(&root),
+        &[
+            "log",
+            "-n",
+            "20",
+            "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e",
+            "--",
+            &path,
+        ],
+        QUICK_TIMEOUT,
+    )?;
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .split('\u{1e}')
+        .filter_map(|record| {
+            let fields: Vec<&str> = record.trim().split('\u{1f}').collect();
+            Some(FileCommit {
+                hash: (*fields.first()?).to_string(),
+                short: (*fields.get(1)?).to_string(),
+                author: (*fields.get(2)?).to_string(),
+                authored_at: fields.get(3)?.parse().ok()?,
+                subject: fields.get(4).copied().unwrap_or_default().to_string(),
             })
-            .join()
-            .map_err(|_| "Local History could not finish saving.".to_string())?
-        },
-        Msg::LocalHistoryFlushed,
-    )
-}
-
-/// Lists saved versions of the active editor file.
-pub(super) fn refresh(app: &mut App) -> Task<Msg> {
-    let (Some(folder), Some(path)) = (
-        app.files.folder.clone(),
-        app.files.active_path().map(str::to_string),
-    ) else {
-        app.files.history = LocalHistoryState::default();
-        return Task::none();
-    };
-    let request = next_request(
-        &mut app.files.history,
-        folder.clone(),
-        path.clone(),
-        String::new(),
-    );
-    app.files.history.list_request = Some(request.clone());
-    let store = app.local_history.clone();
-    Task::perform(
-        async move { Ok(dawsha_files::history_versions(&store, &folder, &path, true)) },
-        move |result| Msg::Files(FilesMsg::HistoryListed(request, result)),
-    )
-}
-
-fn read(app: &mut App, id: String) -> Task<Msg> {
-    let (Some(folder), Some(path)) = (
-        app.files.folder.clone(),
-        app.files.active_path().map(str::to_string),
-    ) else {
-        return Task::none();
-    };
-    let request = next_request(
-        &mut app.files.history,
-        folder.clone(),
-        path.clone(),
-        id.clone(),
-    );
-    app.files.history.read_request = Some(request.clone());
-    if id == CURRENT_VERSION {
-        let text = app
-            .files
-            .active_path()
-            .and_then(|path| app.files.editors.get(path))
-            .map(|document| document.editor.text())
-            .unwrap_or_default();
-        return Task::done(Msg::Files(FilesMsg::HistoryRead(request, Ok(text))));
-    }
-    let read_id = id.clone();
-    let store = app.local_history.clone();
-    Task::perform(
-        async move { dawsha_files::history_read(&store, &folder, &path, &read_id) },
-        move |result| Msg::Files(FilesMsg::HistoryRead(request, result)),
-    )
-}
-
-fn read_comparison(app: &mut App, id: String) -> Task<Msg> {
-    let (Some(folder), Some(path)) = (
-        app.files.folder.clone(),
-        app.files.active_path().map(str::to_string),
-    ) else {
-        return Task::none();
-    };
-    let request = next_request(
-        &mut app.files.history,
-        folder.clone(),
-        path.clone(),
-        id.clone(),
-    );
-    app.files.history.compare_request = Some(request.clone());
-    if id == CURRENT_VERSION {
-        let text = app
-            .files
-            .active_path()
-            .and_then(|path| app.files.editors.get(path))
-            .map(|document| document.editor.text())
-            .unwrap_or_default();
-        return Task::done(Msg::Files(FilesMsg::HistoryCompared(request, Ok(text))));
-    }
-    let read_id = id.clone();
-    let store = app.local_history.clone();
-    Task::perform(
-        async move { dawsha_files::history_read(&store, &folder, &path, &read_id) },
-        move |result| Msg::Files(FilesMsg::HistoryCompared(request, result)),
-    )
-}
-
-fn compare(app: &mut App) {
-    if app
-        .files
-        .history
-        .text_request
-        .as_ref()
-        .is_none_or(|request| !is_current_file(app, request))
-    {
-        return;
-    }
-    let Some(old) = app.files.history.text.clone() else {
-        return;
-    };
-    let Some(path) = app.files.active_path() else {
-        return;
-    };
-    let Some(document) = app.files.editors.get(path) else {
-        return;
-    };
-    let current = document.editor.text();
-    app.files.history.comparison = comparison_lines(&old, &current);
-    app.files.history.comparison_target = Some(CURRENT_VERSION.to_string());
-}
-
-fn compare_text(app: &mut App, target: &str) {
-    let Some(old) = app.files.history.text.clone() else {
-        return;
-    };
-    app.files.history.comparison = comparison_lines(&old, target);
-}
-
-fn comparison_lines(old: &str, target: &str) -> Vec<(bool, String)> {
-    let before = dawsha_files::split_lines(old);
-    let after = dawsha_files::split_lines(target);
-    dawsha_files::diff_hunks(&before, &after)
-        .into_iter()
-        .flat_map(|hunk| {
-            before[hunk.start..hunk.end]
-                .iter()
-                .cloned()
-                .map(|line| (false, line))
-                .chain(hunk.lines.into_iter().map(|line| (true, line)))
         })
-        .take(MAX_DIFF_ROWS)
+        .collect())
+}
+
+/// Reads commit metadata, the selected file diff, and its content at that commit.
+pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDetails, String> {
+    validate_hash(hash)?;
+    validate_path(path)?;
+    let path = dawsha_workspace::resolve_project_file(folder, path)
+        .map_err(|error| error.message)?
+        .real_rel;
+    let root =
+        repo_root(folder).ok_or_else(|| "This folder is not a Git repository.".to_string())?;
+    let root_path = Path::new(&root);
+    let meta = run_git(
+        root_path,
+        &[
+            "show",
+            "--no-patch",
+            "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%P%x1f%s%x1f%b",
+            hash,
+        ],
+        QUICK_TIMEOUT,
+    )?;
+    let meta_text = String::from_utf8_lossy(&meta.stdout);
+    let fields: Vec<&str> = meta_text.trim_end_matches('\n').split('\u{1f}').collect();
+    if fields.len() < 7 {
+        return Err("Could not read this commit's details.".to_string());
+    }
+    let refs = run_git(
+        root_path,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "--points-at",
+            hash,
+            "refs/heads",
+            "refs/tags",
+        ],
+        QUICK_TIMEOUT,
+    )?;
+    let branches = run_git(
+        root_path,
+        &["branch", "--contains", hash, "--format=%(refname:short)"],
+        QUICK_TIMEOUT,
+    )?;
+    let stats = run_git(
+        root_path,
+        &[
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--numstat",
+            "-r",
+            "-z",
+            hash,
+        ],
+        QUICK_TIMEOUT,
+    )?;
+    let files = parse_stats(&String::from_utf8_lossy(&stats.stdout));
+    let files_changed = files.len();
+    let added = files
+        .iter()
+        .filter_map(|file| file.added)
+        .fold(0_u64, u64::saturating_add);
+    let removed = files
+        .iter()
+        .filter_map(|file| file.removed)
+        .fold(0_u64, u64::saturating_add);
+    let (diff, truncated) = git_text_bounded(
+        root_path,
+        &[
+            "show",
+            "--no-color",
+            "--format=",
+            "--no-ext-diff",
+            "--unified=3",
+            hash,
+            "--",
+            &path,
+        ],
+        MAX_DIFF_BYTES,
+    )?;
+    let spec = format!("{hash}:{path}");
+    let tree = run_git(
+        root_path,
+        &["ls-tree", "-z", hash, "--", &path],
+        QUICK_TIMEOUT,
+    )?;
+    let text = if tree.stdout.is_empty() {
+        None
+    } else {
+        let output = run_git(root_path, &["show", &spec], QUICK_TIMEOUT)?;
+        if output.stdout.len() > 1024 * 1024 || output.stdout.contains(&0) {
+            None
+        } else {
+            Some(
+                String::from_utf8(output.stdout)
+                    .map_err(|_| "This file is not valid UTF-8.".to_string())?,
+            )
+        }
+    };
+    let authored_at = fields[3]
+        .parse()
+        .map_err(|_| "Could not read this commit's date.".to_string())?;
+    Ok(FileCommitDetails {
+        hash: fields[0].to_string(),
+        author: format!("{} <{}>", fields[1], fields[2]),
+        authored_at,
+        parents: fields[4].split_whitespace().map(str::to_string).collect(),
+        message: if fields[6].trim().is_empty() {
+            fields[5].to_string()
+        } else {
+            format!("{}\n\n{}", fields[5], fields[6].trim())
+        },
+        branches: lines(&String::from_utf8_lossy(&branches.stdout)),
+        refs: lines(&String::from_utf8_lossy(&refs.stdout)),
+        files_changed,
+        files,
+        added,
+        removed,
+        text,
+        binary: diff.contains("Binary files ") || diff.contains("GIT binary patch"),
+        diff,
+        truncated,
+    })
+}
+
+fn git_text_bounded(root: &Path, args: &[&str], limit: usize) -> Result<(String, bool), String> {
+    let mut command = Command::new("git");
+    command
+        .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+        .args(args)
+        .current_dir(root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
+        .spawn()
+        .map_err(|_| "Could not start Git to read this commit diff.".to_string())?;
+    let Some(mut stdout) = child.stdout.take() else {
+        stop_child(
+            &mut child,
+            "Could not stop Git after its output pipe failed.",
+        )?;
+        return Err("Could not read this commit diff.".to_string());
+    };
+    let (sender, receiver) = mpsc::channel();
+    let read_limit = limit.saturating_add(1);
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = stdout
+            .by_ref()
+            .take(u64::try_from(read_limit).unwrap_or(u64::MAX))
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
+        let _ = sender.send(result);
+    });
+    let bytes = match receiver.recv_timeout(DIFF_TIMEOUT) {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => {
+            stop_child(
+                &mut child,
+                "Could not stop Git after reading its output failed.",
+            )?;
+            return Err("Could not read this commit diff.".to_string());
+        }
+        Err(_) => {
+            stop_child(&mut child, "Could not stop Git after its time limit.")?;
+            return Err("Git took too long to read this commit diff.".to_string());
+        }
+    };
+    let truncated = bytes.len() > limit;
+    if truncated {
+        match child.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                stop_child(
+                    &mut child,
+                    "Could not stop Git after reaching the diff limit.",
+                )?;
+            }
+            Err(_) => {
+                stop_child(
+                    &mut child,
+                    "Could not stop Git after checking its status failed.",
+                )?;
+                return Err("Could not check Git after reading the diff.".to_string());
+            }
+        }
+    } else {
+        let deadline = Instant::now() + DIFF_TIMEOUT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(Some(_)) => return Err("Could not read this commit diff.".to_string()),
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
+                    stop_child(&mut child, "Could not stop Git after its time limit.")?;
+                    return Err("Git took too long to read this commit diff.".to_string());
+                }
+                Err(_) => {
+                    stop_child(
+                        &mut child,
+                        "Could not stop Git after checking its status failed.",
+                    )?;
+                    return Err("Could not check Git after reading the diff.".to_string());
+                }
+            }
+        }
+    }
+    let shown = bytes.get(..limit).unwrap_or(bytes.as_slice());
+    Ok((String::from_utf8_lossy(shown).into_owned(), truncated))
+}
+
+fn stop_child(child: &mut std::process::Child, message: &str) -> Result<(), String> {
+    child.kill().map_err(|_| message.to_string())?;
+    child.wait().map_err(|_| message.to_string())?;
+    Ok(())
+}
+
+fn lines(value: &str) -> Vec<String> {
+    value
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
         .collect()
 }
 
-fn restore(app: &mut App, id: String, request: HistoryRequest) -> Task<Msg> {
-    let (Some(folder), Some(path)) = (
-        app.files.folder.clone(),
-        app.files.active_path().map(str::to_string),
-    ) else {
-        return Task::none();
-    };
-    let Some(text) = app.files.history.text.clone() else {
-        return read(app, id);
-    };
-    let Some(origin) = app.files.history.text_request.as_ref() else {
-        return read(app, id);
-    };
-    if origin.id != id || !is_current_file(app, origin) {
-        return read(app, id);
+fn parse_stats(value: &str) -> Vec<CommitFileChange> {
+    let mut records = value.split('\0').peekable();
+    let mut files = Vec::new();
+    while let Some(record) = records.next() {
+        if record.is_empty() {
+            continue;
+        }
+        let mut fields = record.splitn(3, '\t');
+        let Some(insertions) = fields.next() else {
+            continue;
+        };
+        let Some(deletions) = fields.next() else {
+            continue;
+        };
+        let Some(mut path) = fields.next() else {
+            continue;
+        };
+        if path.is_empty() {
+            if records.next().is_none() {
+                break;
+            }
+            let Some(renamed) = records.next() else {
+                break;
+            };
+            path = renamed;
+        }
+        files.push(CommitFileChange {
+            path: path.to_string(),
+            added: insertions.parse::<u64>().ok(),
+            removed: deletions.parse::<u64>().ok(),
+        });
     }
-    if id == CURRENT_VERSION {
-        return Task::none();
-    }
-    let Some(document) = app.files.editors.get(&path) else {
-        return Task::none();
-    };
-    let current = document.editor.text();
-    let snapshot_text = current.clone();
-    let store = app.local_history.clone();
-    Task::perform(
-        async move {
-            dawsha_files::history_snapshot(
-                &store,
-                &folder,
-                &path,
-                &snapshot_text,
-                dawsha_files::HistorySource::Buffer,
-            )?;
-            store.flush()
-        },
-        move |result| {
-            Msg::Files(FilesMsg::HistoryRestoreSnapshot(
-                request, text, current, result,
-            ))
-        },
-    )
+    files
 }
 
-fn next_request(
-    state: &mut LocalHistoryState,
-    folder: String,
-    path: String,
-    id: String,
-) -> HistoryRequest {
-    state.request_number = state.request_number.saturating_add(1);
-    HistoryRequest {
-        folder,
-        path,
-        id,
-        number: state.request_number,
+fn validate_hash(hash: &str) -> Result<(), String> {
+    if (7..=40).contains(&hash.len()) && hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("That commit hash is not valid.".to_string())
     }
 }
 
-fn is_current_file(app: &App, request: &HistoryRequest) -> bool {
-    app.files.folder.as_deref() == Some(request.folder.as_str())
-        && app.files.active_path() == Some(request.path.as_str())
+fn validate_path(path: &str) -> Result<(), String> {
+    let value = Path::new(path);
+    if path.is_empty()
+        || value.is_absolute()
+        || value
+            .components()
+            .any(|component| !matches!(component, std::path::Component::Normal(_)))
+        || path.contains('\0')
+    {
+        Err("That file path is not valid.".to_string())
+    } else {
+        Ok(())
+    }
 }

@@ -1,181 +1,111 @@
-//! Project tree rows and their actions.
+//! Project tree rows, the section's actions and the flat rows of changed and open files.
 
 use crate::app::Msg;
-use crate::files_tree::{is_folder, TreeRow};
 use crate::files_ui::{FilesMsg, FilesState};
-use crate::ui::{self, Kind, Lead, Look, Role, Tone};
+use crate::ui::{self, files_icons, FileRow, Ink, Look, Role};
 use dawsha_files::EntryKind;
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
+
+const INDENT: f32 = 14.0;
 
 fn act(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
 
-/// Draws tree actions and any selected entry actions.
+/// The project section's actions, at its right end.
 pub(super) fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    let selected = state.selected.clone();
-    let folder = selected.as_deref().is_some_and(|path| {
-        state
-            .listing
-            .as_ref()
-            .is_some_and(|listing| is_folder(&listing.files, &listing.ignored, path))
-    });
-    let icon = |icon, tip, on, message: Msg| {
-        ui::icon_btn(look, icon, tip, ui::IconSize::Sm, on, Some(message))
+    let icon = |icon, tip, on, message: FilesMsg| {
+        ui::icon_btn(look, icon, tip, ui::IconSize::Sm, on, Some(act(message)))
     };
-    let head = row![
+    row![
+        Space::new().width(Length::Fill),
         icon(
-            ui::icons::PLUS,
+            files_icons::NEW_FILE,
             "New file",
             false,
-            act(FilesMsg::AskNew(EntryKind::File)),
+            FilesMsg::AskNew(EntryKind::File),
         ),
         icon(
-            ui::icons::FOLDER,
+            files_icons::NEW_FOLDER,
             "New folder",
             false,
-            act(FilesMsg::AskNew(EntryKind::Folder)),
+            FilesMsg::AskNew(EntryKind::Folder),
         ),
+        icon(files_icons::RELOAD, "Refresh", false, FilesMsg::Refresh),
         icon(
-            ui::icons::DIM,
-            "Show ignored",
-            state.show_ignored,
-            act(FilesMsg::ToggleIgnored),
-        ),
-        icon(ui::icons::REFRESH, "Refresh", false, act(FilesMsg::Refresh)),
-        icon(
-            ui::icons::COLLAPSE,
+            files_icons::FOLD_ALL,
             "Collapse all folders",
             false,
-            act(FilesMsg::CollapseFolders),
+            FilesMsg::CollapseFolders,
+        ),
+        icon(
+            files_icons::EYE,
+            "Show ignored files",
+            state.show_ignored,
+            FilesMsg::ToggleIgnored,
         ),
     ]
     .spacing(ui::tokens::SP1)
-    .wrap();
-    let Some(path) = selected else {
-        return head.into();
-    };
-    let kind = if folder {
-        EntryKind::Folder
-    } else {
-        EntryKind::File
-    };
-    let picked = row![
-        ui::btn(look, Kind::Default, "Open").on_press(act(FilesMsg::FileAction(
-            crate::file_actions::FileAction::OpenDefault,
-            Some(path.clone())
-        ))),
-        ui::btn(look, Kind::Ghost, "Open in VS Code").on_press(act(FilesMsg::FileAction(
-            crate::file_actions::FileAction::OpenVsCode {
-                line: None,
-                column: None
-            },
-            Some(path.clone())
-        ))),
-        ui::btn(look, Kind::Ghost, "Open in browser").on_press(act(FilesMsg::FileAction(
-            crate::file_actions::FileAction::OpenBrowser,
-            Some(path.clone())
-        ))),
-        ui::btn(look, Kind::Ghost, "Reveal").on_press(act(FilesMsg::FileAction(
-            crate::file_actions::FileAction::Reveal,
-            Some(path.clone())
-        ))),
-        ui::btn(look, Kind::Ghost, "Rename").on_press(act(FilesMsg::AskRename(path.clone()))),
-        ui::btn(look, Kind::Ghost, "Move").on_press(act(FilesMsg::AskMove(path.clone()))),
-        ui::btn(look, Kind::DangerQuiet, "Delete").on_press(act(FilesMsg::AskDelete(path, kind))),
-    ]
-    .spacing(ui::tokens::SP1)
-    .wrap();
-    row![head, picked].spacing(ui::tokens::SP1).wrap().into()
+    .into()
 }
 
-fn tree_row(
-    state: &FilesState,
-    row_data: &TreeRow,
-    selected: bool,
-    look: &Look,
-) -> Element<'static, Msg> {
-    let message = if row_data.folder {
-        act(FilesMsg::ToggleFolder(row_data.path.clone()))
-    } else {
-        act(FilesMsg::Open(row_data.path.clone(), None))
-    };
-    let indent = "  ".repeat(row_data.depth);
-    let lead = if row_data.folder {
-        row![
-            ui::icon_ink(
-                look,
-                if row_data.open {
-                    ui::icons::CHEVRON_DOWN
-                } else {
-                    ui::icons::CHEVRON_RIGHT
-                },
-                12.0,
-                ui::Ink::Text3,
-            ),
-            ui::icon_ink(look, ui::icons::FOLDER, 14.0, ui::Ink::Text2),
-        ]
-        .spacing(ui::tokens::SP1)
-        .into()
-    } else {
-        row![
-            Space::new().width(Length::Fixed(12.0)),
-            ui::t(look, Role::Caption, file_mark(&row_data.name)),
-        ]
-        .spacing(ui::tokens::SP1)
-        .into()
-    };
-    let mut view = ui::list_row(look, format!("{indent}{}", row_data.name))
-        .lead(Lead::Element(lead))
-        .compact()
-        .light()
-        .selected(selected)
-        .on_press(message);
-    let change = state.scm.status.as_ref().and_then(|status| {
-        status
-            .info
-            .files
-            .iter()
-            .find(|file| file.path == row_data.path)
-            .map(|file| {
-                if file.conflicted {
-                    "!"
-                } else if file.untracked {
-                    "U"
-                } else if file.worktree == 'A' || file.index == 'A' {
-                    "A"
-                } else if file.worktree != '.' || file.index != '.' {
-                    "M"
-                } else {
-                    ""
-                }
-            })
-    });
-    if let Some(change) = change.filter(|change| !change.is_empty()) {
-        view = view.trailing(ui::chip(look, Tone::Needs, change));
-    }
-    view.into()
-}
-
-fn file_mark(name: &str) -> &'static str {
-    let extension = std::path::Path::new(name)
-        .extension()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default();
-    if extension.eq_ignore_ascii_case("ts") || extension.eq_ignore_ascii_case("tsx") {
-        "TS"
-    } else if extension.eq_ignore_ascii_case("js") || extension.eq_ignore_ascii_case("jsx") {
-        "JS"
-    } else if extension.eq_ignore_ascii_case("json") {
-        "{}"
-    } else if extension.eq_ignore_ascii_case("rs") {
-        "RS"
-    } else if extension.eq_ignore_ascii_case("md") {
+/// The Git letter of a changed file, if it has one.
+fn letter(state: &FilesState, path: &str) -> Option<&'static str> {
+    let status = state.scm.status.as_ref()?;
+    let file = status.info.files.iter().find(|file| file.path == path)?;
+    let either = |code| file.index == code || file.worktree == code;
+    Some(if file.conflicted {
+        "!"
+    } else if file.untracked || either('A') {
+        "A"
+    } else if either('D') {
+        "D"
+    } else if either('R') {
+        "R"
+    } else if either('M') {
         "M"
     } else {
-        "•"
-    }
+        return None;
+    })
+}
+
+fn badge(look: &Look, letter: &'static str) -> Element<'static, Msg> {
+    let ink = match letter {
+        "M" => Ink::Needs,
+        "A" => Ink::Accent,
+        "D" | "!" => Ink::Danger,
+        _ => Ink::Text3,
+    };
+    ui::tc(look, Role::Caption, ink, letter).into()
+}
+
+/// A row of the Changes and Open in sessions sections: mark, name, folder and Git letter.
+pub(super) fn flat_row(
+    state: &FilesState,
+    look: &Look,
+    path: &str,
+    who: &str,
+    message: FilesMsg,
+) -> Element<'static, Msg> {
+    let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let folder = [folder, who]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    ui::file_row(
+        look,
+        FileRow {
+            lead: ui::file_mark(look, path),
+            name: name.to_string(),
+            folder,
+            trailing: letter(state, path).map(|found| badge(look, found)),
+            selected: state.active_path() == Some(path),
+            on_press: act(message),
+            on_right_press: Some(act(FilesMsg::RowMenu(path.to_string(), false))),
+        },
+    )
 }
 
 /// Draws the project tree or its loading and empty state.
@@ -196,7 +126,7 @@ pub(super) fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
         return ui::loading(look, "Loading files…");
     };
     let filter = state.file_filter.trim().to_lowercase();
-    let rows = state
+    let items = state
         .tree_rows()
         .into_iter()
         .filter(|row| {
@@ -204,8 +134,9 @@ pub(super) fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
                 || row.name.to_lowercase().contains(&filter)
                 || row.path.to_lowercase().contains(&filter)
         })
+        .map(|row_data| tree_row(state, row_data, look))
         .collect::<Vec<_>>();
-    if rows.is_empty() {
+    if items.is_empty() {
         return ui::empty_line(
             look,
             if listing.files.is_empty() {
@@ -215,14 +146,81 @@ pub(super) fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             },
         );
     }
-    let selected = state.selected.as_deref();
-    let items = rows.iter().map(|row_data| {
-        tree_row(
-            state,
-            row_data,
-            selected == Some(row_data.path.as_str()),
-            look,
-        )
-    });
     ui::scroll(look, column(items).width(Length::Fill))
+}
+
+fn tree_row(
+    state: &FilesState,
+    row_data: crate::files_tree::TreeRow,
+    look: &Look,
+) -> Element<'static, Msg> {
+    let path = row_data.path;
+    let chevron: Element<'static, Msg> = if row_data.folder {
+        ui::icon_ink(
+            look,
+            if row_data.open {
+                ui::icons::CHEVRON_DOWN
+            } else {
+                ui::icons::CHEVRON_RIGHT
+            },
+            12.0,
+            Ink::Text3,
+        )
+    } else {
+        Space::new().into()
+    };
+    let mark = if row_data.folder {
+        ui::folder_mark(look, row_data.open)
+    } else {
+        ui::file_mark(look, &path)
+    };
+    let lead = row![
+        Space::new().width(Length::Fixed(row_data.depth as f32 * INDENT)),
+        iced::widget::container(chevron).center_x(Length::Fixed(14.0)),
+        mark,
+    ]
+    .spacing(ui::tokens::SP1)
+    .align_y(iced::Alignment::Center)
+    .into();
+    let trailing = if row_data.folder {
+        changed_in(state, &path)
+            .map(|count| ui::tc(look, Role::Caption, Ink::Text3, count.to_string()).into())
+    } else {
+        letter(state, &path).map(|found| badge(look, found))
+    };
+    let message = if row_data.folder {
+        FilesMsg::ToggleFolder(path.clone())
+    } else {
+        FilesMsg::OpenPreview(path.clone())
+    };
+    ui::file_row(
+        look,
+        FileRow {
+            lead,
+            name: row_data.name,
+            folder: String::new(),
+            trailing,
+            selected: state.selected.as_deref() == Some(path.as_str()),
+            on_press: act(message),
+            on_right_press: Some(act(FilesMsg::RowMenu(path, row_data.folder))),
+        },
+    )
+}
+
+/// How many files under `folder` have changes.
+fn changed_in(state: &FilesState, folder: &str) -> Option<usize> {
+    let count = state
+        .scm
+        .status
+        .as_ref()?
+        .info
+        .files
+        .iter()
+        .filter(|file| {
+            file.path
+                .strip_prefix(folder)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+        .count();
+    (count > 0).then_some(count)
 }

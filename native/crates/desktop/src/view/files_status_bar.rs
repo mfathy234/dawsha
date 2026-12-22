@@ -21,19 +21,17 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             .position_of(document.editor.selections().primary().head)
     });
     let left: Element<'_, Msg> = if let Some(position) = caret {
-        row![
-            ui::t(
-                &look,
-                Role::Secondary,
-                format!("Ln {}, Col {}", position.line + 1, position.column + 1)
+        ui::tc(
+            &look,
+            Role::Label,
+            ui::Ink::Text2,
+            format!(
+                "Ln {}, Col {} · {}",
+                position.line + 1,
+                position.column + 1,
+                active.map_or("Text", |document| language_name(document.language))
             ),
-            ui::t(
-                &look,
-                Role::Secondary,
-                active.map_or("Text", |document| language_name(document.language)),
-            ),
-        ]
-        .spacing(ui::tokens::SP2)
+        )
         .into()
     } else {
         ui::empty_line(&look, "")
@@ -42,7 +40,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         .files
         .active_path()
         .and_then(|path| app.files.editors.get(path))
-        .map(|document| document.encoding.as_str())
+        .map(|document| encoding_label(&document.encoding))
         .unwrap_or("UTF-8");
     let branch = if app
         .files
@@ -82,7 +80,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
                     .active_path()
                     .map(|_| Msg::Files(FilesMsg::EncodingMenuToggle))
             ),
-        ui::t(&look, Role::Secondary, project_status),
+        ui::tc(&look, Role::Label, ui::Ink::Text2, project_status),
     ]
     .spacing(ui::tokens::SP2)
     .padding(iced::Padding::from([0.0, ui::tokens::SP2]))
@@ -90,6 +88,14 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     .height(Length::Fixed(27.0))
     .width(Length::Fill);
     status.into()
+}
+
+/// The name a person reads for an encoding id.
+fn encoding_label(id: &str) -> &str {
+    crate::file_encoding::CHOICES
+        .iter()
+        .find(|choice| choice.id == id)
+        .map_or(id, |choice| choice.label)
 }
 
 fn language_name(language: dawsha_editor::Language) -> &'static str {

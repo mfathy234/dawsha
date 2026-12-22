@@ -3,7 +3,7 @@
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesInspectorTab, FilesMsg};
 use crate::theme::Palette;
-use crate::ui::{self, IconSize, Kind, Look};
+use crate::ui::{self, IconSize, Look};
 use iced::widget::row;
 use iced::{Element, Length};
 
@@ -51,7 +51,6 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         Some(Msg::Files(FilesMsg::InspectorToggle)),
     ));
     let header = row![ui::tabs_fill(&look, false, tabs)]
-        .push(iced::widget::Space::new().width(Length::Fill))
         .push(row(controls).spacing(ui::tokens::SP1))
         .spacing(ui::tokens::SP1)
         .align_y(iced::Alignment::Center)
@@ -82,18 +81,6 @@ fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
     if app.files.outline_loading {
         return ui::loading(look, "Reading the file outline…");
     }
-    if let Some(error) = &app.files.outline_error {
-        return ui::callout(
-            look,
-            ui::Severity::Info,
-            error.clone(),
-            Some(
-                ui::btn(look, Kind::Ghost, "Try again")
-                    .on_press(Msg::Files(FilesMsg::OutlineRefresh))
-                    .into(),
-            ),
-        );
-    }
     let Some(path) = app.files.active_path().map(str::to_string) else {
         return ui::empty_line(look, "Open a file to see its outline.");
     };
@@ -101,25 +88,48 @@ fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
         return ui::empty_line(look, "Nothing to outline in this file.");
     }
     let rows = app.files.outline_symbols.iter().map(|symbol| {
-        let indent = "  ".repeat(symbol.depth);
-        ui::list_row(look, format!("{indent}{}", symbol.name))
-            .lead(ui::Lead::Element(
-                ui::chip(look, ui::Tone::Muted, symbol_mark(&symbol.kind)).into(),
-            ))
-            .compact()
-            .meta(symbol.line.to_string())
-            .on_press(Msg::Files(FilesMsg::OutlineOpen(path.clone(), symbol.line)))
-            .into()
+        let (mark, ink) = symbol_mark(&symbol.kind);
+        let lead = row![
+            iced::widget::Space::new().width(Length::Fixed(symbol.depth as f32 * 14.0)),
+            iced::widget::container(ui::tc(look, ui::Role::Label, ink, mark))
+                .center_x(Length::Fixed(14.0)),
+        ]
+        .into();
+        ui::file_row(
+            look,
+            ui::FileRow {
+                lead,
+                name: symbol.name.clone(),
+                folder: String::new(),
+                trailing: Some(
+                    ui::tc(
+                        look,
+                        ui::Role::Caption,
+                        ui::Ink::Text3,
+                        symbol.line.to_string(),
+                    )
+                    .into(),
+                ),
+                selected: false,
+                on_press: Msg::Files(FilesMsg::OutlineOpen(path.clone(), symbol.line)),
+                on_right_press: None,
+            },
+        )
     });
-    ui::scroll(look, iced::widget::column(rows).width(Length::Fill))
+    ui::scroll(
+        look,
+        iced::widget::container(iced::widget::column(rows).width(Length::Fill))
+            .padding(iced::Padding::from([0.0, ui::tokens::SP2])),
+    )
 }
 
-fn symbol_mark(kind: &str) -> &'static str {
+fn symbol_mark(kind: &str) -> (&'static str, ui::Ink) {
     match kind {
-        "class" | "struct" => "C",
-        "function" | "method" | "constructor" => "ƒ",
-        "interface" | "enum" | "type parameter" => "T",
-        "constant" | "variable" => "=",
-        _ => "•",
+        "class" | "struct" => ("C", ui::Ink::Needs),
+        "function" | "method" | "constructor" => ("ƒ", ui::Ink::Accent),
+        "interface" | "enum" | "type parameter" => ("T", ui::Ink::Needs),
+        "constant" | "variable" => ("=", ui::Ink::Text3),
+        "heading" => ("#", ui::Ink::Text3),
+        _ => ("•", ui::Ink::Text3),
     }
 }

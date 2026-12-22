@@ -174,7 +174,7 @@ fn bottom_and_inspector_tabs_share_their_header_baselines() {
         .iter()
         .find(|area| area.width >= 220.0 && area.width <= 280.0 && (area.height - 38.0).abs() < 0.5)
         .expect("inspector has its 38 pixel tab row");
-    let inspector_tabs: Vec<_> = geometry
+    let mut inspector_tabs: Vec<_> = geometry
         .iter()
         .filter(|area| {
             area.width > 90.0
@@ -186,6 +186,8 @@ fn bottom_and_inspector_tabs_share_their_header_baselines() {
                 && area.y + area.height <= inspector.y + inspector.height
         })
         .collect();
+    // A tab's button and its face share one rectangle.
+    inspector_tabs.dedup_by(|a, b| (a.x - b.x).abs() < 0.5);
     assert_eq!(
         inspector_tabs.len(),
         2,

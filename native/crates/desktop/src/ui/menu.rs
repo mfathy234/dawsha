@@ -113,6 +113,8 @@ pub enum Anchor {
     BottomStart(f32),
     /// Above the status bar, inset from the window's end edge.
     BottomEnd(f32),
+    /// With its top start corner at this point of the window.
+    At(f32, f32),
 }
 
 /// Places `popup` over the window; a click outside it sends `on_close`.
@@ -157,6 +159,16 @@ pub fn popup_layer<'a, M: Clone + 'a>(
             },
             Horizontal::Left,
             Vertical::Bottom,
+        ),
+        Anchor::At(x, y) => (
+            Padding {
+                top: y.max(0.0),
+                left: x.max(0.0),
+                right: 0.0,
+                bottom: 0.0,
+            },
+            Horizontal::Left,
+            Vertical::Top,
         ),
         Anchor::BottomEnd(inset) => (
             Padding {

@@ -83,9 +83,14 @@ pub(super) fn replace_all(state: &mut FilesState) {
     let _ = document.editor.apply(edit);
 }
 
+/// A pointer position in the editor's content, when it is scrolled sideways.
+pub(super) fn scrolled(point: iced::Point, x: f32) -> iced::Point {
+    iced::Point::new(point.x + x, point.y)
+}
+
 pub(super) fn pointer_pressed(app: &mut App) -> bool {
     app.files.editor_focus = true;
-    let point = app.files.editor_pointer;
+    let point = scrolled(app.files.editor_pointer, app.files.editor_scroll_x);
     let font_size = app.settings.font_size;
     let modifiers = app.files.editor_modifiers;
     let scroll_offset = app.files.editor_scroll_offset;
@@ -144,6 +149,7 @@ pub(super) fn pointer_moved(app: &mut App, point: iced::Point) {
     };
     let font_size = app.settings.font_size;
     let scroll_offset = app.files.editor_scroll_offset;
+    let point = scrolled(point, app.files.editor_scroll_x);
     let Some(document) = editor::active_document_for_reading(&mut app.files) else {
         return;
     };
@@ -313,6 +319,6 @@ pub(super) fn saved(
         Err(SaveFailure::Failed(error)) => app.files.notice = Some(error),
     }
     history_record.map_or_else(Task::none, |(folder, path, text)| {
-        super::history::queue_saved_record(app, folder, path, text)
+        super::local_history::queue_saved_record(app, folder, path, text)
     })
 }

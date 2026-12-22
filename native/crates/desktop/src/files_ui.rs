@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 /// The height of one line of the viewer, in pixels; a search hit scrolls by it.
-pub const LINE_HEIGHT: f32 = 18.0;
+pub const LINE_HEIGHT: f32 = 22.0;
 
 /// The id of the viewer's scrollable, so a search hit can scroll it to its line.
 pub fn viewer_id() -> iced::widget::Id {
@@ -173,6 +173,8 @@ impl SearchForm {
 /// Everything the Files view shows and remembers while it is open.
 #[derive(Default)]
 pub struct FilesState {
+    /// Files view state retained for folders that are not currently shown.
+    pub folder_states: std::collections::HashMap<String, Box<FilesState>>,
     /// The project folder the view shows.
     pub folder: Option<String>,
     /// The project's files, once listed.
@@ -267,6 +269,18 @@ pub struct FilesState {
     pub editor_drag_anchor: Option<usize>,
     /// The editor's current vertical scroll position, in pixels.
     pub editor_scroll_offset: f32,
+    /// The editor's sideways scroll position, in pixels.
+    pub editor_scroll_x: f32,
+    /// The explorer row menu, when open.
+    pub row_menu: Option<RowMenu>,
+    /// The open picker at the top of the explorer.
+    pub location_menu: Option<LocationMenu>,
+    /// Where the open picker was asked for.
+    pub location_at: iced::Point,
+    /// The tab a single click opened, which the next single click takes over.
+    pub preview_tab: Option<String>,
+    /// The last row clicked for a preview, to tell a double click.
+    pub preview_click: Option<(String, std::time::Instant)>,
     /// The editor's visible height, in pixels.
     pub editor_viewport_height: f32,
     /// Current keyboard modifiers, used because iced mouse-area presses omit them.
@@ -516,6 +530,43 @@ impl FilesState {
         self.diagnostics
             .retain(|diagnostic| diagnostic.path != path);
     }
+
+    /// Returns the names of dirty documents in this folder and every retained folder.
+    pub fn dirty_paths(&self) -> Vec<String> {
+        let mut entries = Vec::new();
+        self.collect_dirty_paths(&mut entries);
+        let multiple_folders = entries
+            .iter()
+            .map(|(folder, _)| folder)
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            > 1;
+        let mut paths = entries
+            .into_iter()
+            .map(|(folder, path)| {
+                if multiple_folders {
+                    format!("{folder} — {path}")
+                } else {
+                    path
+                }
+            })
+            .collect::<Vec<_>>();
+        paths.sort();
+        paths
+    }
+
+    fn collect_dirty_paths(&self, paths: &mut Vec<(String, String)>) {
+        let folder = self.folder.as_deref().unwrap_or_default().to_string();
+        paths.extend(
+            self.editors
+                .values()
+                .filter(|document| document.is_dirty())
+                .map(|document| (folder.clone(), document.path.clone())),
+        );
+        for state in self.folder_states.values() {
+            state.collect_dirty_paths(paths);
+        }
+    }
 }
 
 /// Counts errors and warnings for the Files status bar.
@@ -728,59 +779,168 @@ pub struct ScmState {
     pub replace_preview: Option<dawsha_files::ReplacePreview>,
     /// An open conflict merge with one choice slot per conflict.
     pub conflict: Option<ScmConflict>,
+    /// Branches returned by the latest branch request.
+    pub branches: Vec<ScmBranch>,
+    /// Branch name entered for switch or create.
+    pub branch_name: String,
+    /// Branch waiting for the user's confirmation to stash and switch.
+    pub pending_switch: Option<ScmBranch>,
+    /// Hunk waiting for a revert confirmation.
+    pub pending_hunk: Option<(String, ScmHunk)>,
+    /// Commits touching the selected file.
+    pub history: Vec<crate::app::files::history::FileCommit>,
+    /// Metadata and snapshot for the selected historical commit.
+    pub commit_detail: Option<crate::app::files::history::FileCommitDetails>,
+    /// Requested commit for late-response filtering.
+    pub selected_commit: Option<String>,
+    /// Whether file history is loading.
+    pub history_busy: bool,
+    /// Snapshot recorded for session-since comparisons.
+    pub baseline: Option<dawsha_git::SessionBaseline>,
+    /// Session whose baseline is currently shown.
+    pub baseline_session: Option<(dawsha_core::ids::SessionId, u64)>,
+    /// Files changed after the recorded baseline.
+    pub since_status: Option<dawsha_git::RepoStatus>,
+    /// Selected file diff against the session baseline.
+    pub since_diff: Option<ScmDiff>,
+    /// Path whose session baseline diff is displayed.
+    pub since_selected: Option<String>,
+    /// Whether the baseline or session status worker is running.
+    pub baseline_busy: bool,
+    /// Merge-base image bytes loaded for the active image path.
+    pub image_base: Option<(String, Vec<u8>)>,
+    /// Active image base request path for late-result filtering.
+    pub image_base_loading: Option<String>,
+    /// Whether the dirty-switch dialog includes new files in the stash.
+    pub switch_untracked: bool,
+    /// Bounded report shown in the branch guard and dirty report section.
+    pub dirty_report: Option<crate::app::files::git_extras::DirtyReport>,
+    /// New folders that can be added to the root .gitignore.
+    pub untracked_folders: Vec<crate::app::files::git_extras::UntrackedFolder>,
+}
+
+/// One local or remote Git branch shown in the source control picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScmBranch {
+    /// Branch name as Git reports it, including the remote for remote branches.
+    pub name: String,
+    /// Whether this branch is a remote tracking ref.
+    pub remote: bool,
+    /// Whether this is the checked out local branch.
+    pub current: bool,
 }
 
 impl FilesState {
+    /// Whether `folder` is the folder shown, however either path is written.
+    pub fn is_folder(&self, folder: &str) -> bool {
+        self.folder
+            .as_deref()
+            .is_some_and(|shown| same_folder(Some(shown), Some(folder)))
+    }
+
     /// Whether `folder` names the same folder this state currently shows.
     pub fn shows_folder(&self, folder: Option<&str>) -> bool {
         same_folder(self.folder.as_deref(), folder)
     }
 
     /// Shows another project folder. Returns false, changing nothing, when it is the one already shown.
+    /// Each project keeps its own state; what belongs to the window goes along to the next one.
     pub fn set_folder(&mut self, folder: Option<String>) -> bool {
         if same_folder(self.folder.as_deref(), folder.as_deref()) {
             return false;
         }
-        let show_ignored = self.show_ignored;
-        let search = std::mem::take(&mut self.search);
-        let pending_open = if self.folder.is_none() {
-            self.pending_open.take()
-        } else {
-            None
-        };
-        let bottom_panel = self.bottom_panel;
-        let bottom_panel_open = self.bottom_panel_open;
-        let bottom_panel_height = self.bottom_panel_height;
-        let explorer_width = self.explorer_width;
-        let inspector_width = self.inspector_width;
-        let inspector_tab = self.inspector_tab;
-        let inspector_hidden = self.inspector_hidden;
-        let encoding_menu_open = self.encoding_menu_open;
-        let open_sessions_run = self.open_sessions_run.saturating_add(1);
-        let file_filter = std::mem::take(&mut self.file_filter);
-        let run = self.search_run + 1;
-        *self = Self {
-            folder,
-            show_ignored,
-            mode: self.mode,
-            search,
-            pending_open,
-            bottom_panel,
-            bottom_panel_open,
-            bottom_panel_height,
-            explorer_width,
-            inspector_width,
-            inspector_tab,
-            inspector_hidden,
-            encoding_menu_open,
-            open_sessions_run,
-            file_filter,
-            search_run: run,
-            changed: Arc::clone(&self.changed),
-            watch_error: Arc::clone(&self.watch_error),
-            ..Self::default()
-        };
+        let mut folders = std::mem::take(&mut self.folder_states);
+        let mut previous = std::mem::take(self);
+        folders.retain(|_, state| state.should_retain_when_hidden());
+        let mut next = folder
+            .as_deref()
+            .and_then(|wanted| hidden_key(&folders, wanted))
+            .and_then(|key| folders.remove(&key))
+            .map_or_else(|| previous.fresh(), |state| *state);
+        if previous.folder.is_none() && next.pending_open.is_none() {
+            next.pending_open = previous.pending_open.take();
+        }
+        previous.hand_window_to(&mut next);
+        next.folder = next.folder.take().or(folder);
+        if previous.should_retain_when_hidden() {
+            if let Some(key) = previous.folder.as_deref().map(folder_key) {
+                folders.insert(key, Box::new(previous));
+            }
+        }
+        next.folder_states = folders;
+        *self = next;
         true
+    }
+
+    /// The retained state of a project that is not shown.
+    pub fn hidden_state_mut(&mut self, folder: &str) -> Option<&mut FilesState> {
+        let key = hidden_key(&self.folder_states, folder)?;
+        self.folder_states.get_mut(&key).map(|state| state.as_mut())
+    }
+
+    /// Puts a hidden project's state in front for one background answer, without touching the shown
+    /// one. Returns the shown state, to be given back to `return_folder`; None when nothing is retained.
+    pub fn borrow_folder(&mut self, folder: &str) -> Option<FilesState> {
+        let key = hidden_key(&self.folder_states, folder)?;
+        let mut borrowed = *self.folder_states.remove(&key)?;
+        borrowed.folder_states = std::mem::take(&mut self.folder_states);
+        self.hand_window_to(&mut borrowed);
+        Some(std::mem::replace(self, borrowed))
+    }
+
+    /// Ends a `borrow_folder`: the shown state comes back and the borrowed one is retained again.
+    pub fn return_folder(&mut self, shown: FilesState) {
+        let mut borrowed = std::mem::replace(self, shown);
+        let mut folders = std::mem::take(&mut borrowed.folder_states);
+        if let Some(key) = borrowed.folder.as_deref().map(folder_key) {
+            folders.insert(key, Box::new(borrowed));
+        }
+        self.folder_states = folders;
+    }
+
+    /// A state for a project not seen yet. Request numbers keep rising so old answers stay old.
+    fn fresh(&self) -> Self {
+        Self {
+            search_run: self.search_run.saturating_add(1),
+            open_sessions_run: self.open_sessions_run.saturating_add(1),
+            action_request_number: self.action_request_number.saturating_add(1),
+            outline_request_number: self.outline_request_number.saturating_add(1),
+            encoding_request_number: self.encoding_request_number.saturating_add(1),
+            ..Self::default()
+        }
+    }
+
+    /// Copies what belongs to the window, not to a project.
+    fn hand_window_to(&self, next: &mut Self) {
+        next.show_ignored = self.show_ignored;
+        next.mode = self.mode;
+        next.bottom_panel = self.bottom_panel;
+        next.bottom_panel_open = self.bottom_panel_open;
+        next.bottom_panel_height = self.bottom_panel_height;
+        next.bottom_panel_drag_start = self.bottom_panel_drag_start;
+        next.explorer_width = self.explorer_width;
+        next.inspector_width = self.inspector_width;
+        next.column_drag_start = self.column_drag_start;
+        next.inspector_tab = self.inspector_tab;
+        next.inspector_hidden = self.inspector_hidden;
+    }
+
+    fn should_retain_when_hidden(&self) -> bool {
+        !self.tabs.is_empty()
+            || self.editors.values().any(|document| document.is_dirty())
+            || self.pending_open.is_some()
+            || self.loading
+            || self.writing
+            || self.debug.loading
+            || self.debug.session.is_some()
+            || self.testing.running
+            || self.testing.discovering
+            || self.profiler.busy
+            || self.profiler.counters_running
+            || self.profiler.counter_read_pending
+            || self.scm.busy
+            || self.scm.baseline_busy
+            || self.scm.history_busy
     }
 
     /// Expands a folder that is closed, or closes one that is open.
@@ -841,6 +1001,7 @@ impl FilesState {
                 }
             }
             self.active = Some(index);
+            self.reveal_in_tree(path);
             self.editor_focus = true;
             return (index, false);
         }
@@ -852,6 +1013,7 @@ impl FilesState {
         });
         let index = self.tabs.len() - 1;
         self.active = Some(index);
+        self.reveal_in_tree(path);
         self.editor_focus = true;
         (index, true)
     }
@@ -861,6 +1023,14 @@ impl FilesState {
         if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.path == path) {
             tab.body = body;
         }
+    }
+
+    /// Selects a file's row and unfolds the folders above it.
+    pub fn reveal_in_tree(&mut self, path: &str) {
+        for (at, _) in path.match_indices('/') {
+            self.open_folders.insert(path[..at].to_string());
+        }
+        self.selected = Some(path.to_string());
     }
 
     /// Closes the tab at `index`. The tab in front stays in front; when it was the one closed, the tab
@@ -893,7 +1063,7 @@ fn same_folder(left: Option<&str>, right: Option<&str>) -> bool {
             let left = folder_key(left);
             let right = folder_key(right);
             if cfg!(windows) {
-                left.eq_ignore_ascii_case(&right)
+                left.to_lowercase() == right.to_lowercase()
             } else {
                 left == right
             }
@@ -902,13 +1072,27 @@ fn same_folder(left: Option<&str>, right: Option<&str>) -> bool {
     }
 }
 
+fn hidden_key(
+    folders: &std::collections::HashMap<String, Box<FilesState>>,
+    folder: &str,
+) -> Option<String> {
+    folders
+        .keys()
+        .find(|key| same_folder(Some(key), Some(folder)))
+        .cloned()
+}
+
 fn folder_key(folder: &str) -> String {
-    let mut normalized = folder.replace('/', "\\");
+    let mut normalized = if cfg!(windows) {
+        folder.replace('/', "\\")
+    } else {
+        folder.to_string()
+    };
     let is_drive_root = normalized.chars().count() == 3
         && normalized.chars().nth(1) == Some(':')
         && normalized.ends_with('\\');
     if !is_drive_root {
-        while normalized.ends_with('\\') {
+        while normalized.ends_with('\\') || normalized.len() > 1 && normalized.ends_with('/') {
             normalized.pop();
         }
     }
@@ -965,6 +1149,12 @@ impl FilesState {
                 self.editors.insert(new, document);
             }
         }
+        if let Some(preview) = &mut self.preview_tab {
+            if is_within(preview, from) {
+                let rest = preview.get(from.len()..).unwrap_or_default();
+                *preview = format!("{to}{rest}");
+            }
+        }
         for tab in &mut self.tabs {
             if is_within(&tab.path, from) {
                 let rest = tab.path.get(from.len()..).unwrap_or_default();
@@ -1012,6 +1202,26 @@ pub type DebugLoad = Result<
     ),
     String,
 >;
+
+/// The explorer's menu for one row, where it was asked for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowMenu {
+    /// The row's project path.
+    pub path: String,
+    /// Whether the row is a folder.
+    pub folder: bool,
+    /// Where the pointer was in the window.
+    pub at: iced::Point,
+}
+
+/// Which picker at the top of the explorer is open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocationMenu {
+    /// Projects and worktrees.
+    Project,
+    /// Branches.
+    Branch,
+}
 
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
@@ -1096,16 +1306,24 @@ pub enum FilesMsg {
     ReopenEncoding(String),
     /// Reopening the file with a selected encoding finished.
     EditorEncodingOpened(EncodingReadRequest, Result<EditorDocument, String>),
+    /// A Files worker completed for the folder where it started.
+    FolderDone(String, Box<FilesMsg>),
     /// Refresh source control status.
     ScmRefresh,
     /// A source control worker completed.
     ScmDone(Result<ScmResult, String>),
+    /// A source control worker completed for a particular project folder.
+    ScmFolderDone(String, Box<FilesMsg>),
     /// Select a changed path and load its diff.
     ScmSelect(String),
     /// Change the commit message.
     ScmMessage(String),
     /// Toggle the diff layout.
     ScmLayout,
+    /// Stage or ask to revert one hunk from the selected file.
+    ScmHunkAction(String, usize, bool),
+    /// Confirm or cancel a hunk revert.
+    ScmHunkConfirm(bool),
     /// Run a source control action.
     ScmAction(ScmAction),
     /// Confirm or cancel a pending discard.
@@ -1132,6 +1350,67 @@ pub enum FilesMsg {
     ScmConflictDone(Result<ScmConflict, String>),
     /// Saving the resolved merge finished.
     ScmConflictSaved(Result<String, String>),
+    /// Run Fetch, Stash, Apply last stash, or switch/create a branch.
+    ScmQuick(ScmQuickAction),
+    /// Load local and remote branch names.
+    ScmBranches,
+    /// A fresh dirty report for a branch switch completed.
+    ScmSwitchCheckDone(
+        ScmBranch,
+        Result<crate::app::files::git_extras::DirtyReport, String>,
+    ),
+    /// The branch list worker completed.
+    ScmBranchesDone(Result<Vec<ScmBranch>, String>),
+    /// Change the branch name field.
+    ScmBranchName(String),
+    /// Confirm or cancel stashing before a branch switch.
+    ScmSwitchConfirm(bool),
+    /// Include or leave untracked files in a branch-switch stash.
+    ScmSwitchUntracked(bool),
+    /// Refresh the bounded dirty report.
+    ScmDirtyReport,
+    /// The dirty report worker completed.
+    ScmDirtyReportDone(Result<crate::app::files::git_extras::DirtyReport, String>),
+    /// Refresh untracked folder rows.
+    ScmUntrackedFolders,
+    /// The untracked folder worker completed.
+    ScmUntrackedFoldersDone(Result<Vec<crate::app::files::git_extras::UntrackedFolder>, String>),
+    /// Add one untracked folder to .gitignore.
+    ScmIgnoreFolder(String),
+    /// The ignore update finished.
+    ScmIgnoreDone(Result<(String, bool), String>),
+    /// Load the selected file's commit history.
+    ScmHistoryLoad(String),
+    /// File history completed, tagged with its requested path.
+    ScmHistoryDone(
+        String,
+        Result<Vec<crate::app::files::history::FileCommit>, String>,
+    ),
+    /// Load one commit's details and file snapshot.
+    ScmCommitLoad(String, String),
+    /// Commit details completed, tagged with their path and commit.
+    ScmCommitDone(
+        String,
+        String,
+        Result<crate::app::files::history::FileCommitDetails, String>,
+    ),
+    /// Record a repository baseline for this session.
+    ScmBaseline,
+    /// Baseline worker completed.
+    ScmBaselineDone(Result<dawsha_git::SessionBaseline, String>),
+    /// Changed files were loaded against a session baseline.
+    ScmBaselineStatusDone(
+        dawsha_git::SessionBaseline,
+        Result<dawsha_git::RepoStatus, String>,
+    ),
+    /// Select one file changed since the baseline.
+    ScmSinceSelect(String),
+    /// Session diff worker completed, tagged with its path.
+    ScmSinceDone(String, Result<ScmDiff, String>),
+    /// Load an image snapshot from the merge base.
+    ImageBaseLoad(String),
+    /// Image snapshot result tagged with its requested path.
+    ImageBaseDone(String, Result<Vec<u8>, String>),
     /// The listing of a folder came back; it is dropped when the folder is no longer the one shown.
     Listed(String, Result<ExplorerListing, String>),
     /// Reads the listing again.
@@ -1214,6 +1493,26 @@ pub enum FilesMsg {
     EditorPointerReleased,
     /// Updates the editor's scroll offset and visible height.
     EditorScrolled(f32, f32),
+    /// The editor scrolled: sideways offset, downward offset and visible height.
+    EditorScrolledTo(f32, f32, f32),
+    /// Opens the menu of an explorer row; true for a folder.
+    RowMenu(String, bool),
+    /// Closes the explorer's menus.
+    MenusClose,
+    /// Closes the menus and does what the picked entry says.
+    MenuPick(Box<FilesMsg>),
+    /// Copies a row's path: false for the full path, true for the project path.
+    CopyPath(String, bool),
+    /// Shows what changed in a file.
+    ShowChanges(String),
+    /// Opens a file in a tab that stays.
+    OpenPinned(String),
+    /// Opens a file in the preview tab.
+    OpenPreview(String),
+    /// Opens or closes a picker at the top of the explorer.
+    LocationToggle(LocationMenu),
+    /// Shows another project or worktree folder.
+    ChooseFolder(String),
     /// The requested editor save finished.
     EditorSaved(String, Vec<u8>, Result<Saved, SaveFailure>),
     /// The open files were read again, for the project folder named.
@@ -1489,6 +1788,17 @@ pub struct ScmDiff {
     pub base: String,
     /// The current working tree version.
     pub current: String,
+    /// Hunks that can be staged or reverted.
+    pub hunks: Vec<ScmHunk>,
+}
+
+/// One bounded text hunk from a Git diff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScmHunk {
+    /// Old start and count, then new start and count.
+    pub coordinates: [usize; 4],
+    /// Header and body sent to `git apply`.
+    pub patch: String,
 }
 
 /// A Git conflict's three-way merge and the user's per-conflict choices.
@@ -1531,6 +1841,23 @@ pub enum ScmAction {
     Push,
     /// Pull from the configured upstream using a fast-forward only merge.
     Pull,
+}
+
+/// A Git operation exposed by the Files source control panel.
+#[derive(Debug, Clone)]
+pub enum ScmQuickAction {
+    /// Fetch remote refs and prune deleted ones.
+    Fetch,
+    /// Stash tracked and untracked changes.
+    Stash,
+    /// Apply and remove the latest stash.
+    StashPop,
+    /// Switch to a local branch.
+    Switch(ScmBranch),
+    /// Stash all local changes, then switch to a local branch.
+    StashAndSwitch(ScmBranch, bool),
+    /// Create and switch to a branch.
+    Create(String),
 }
 
 /// The user's choice when closing a tab with unsaved changes.

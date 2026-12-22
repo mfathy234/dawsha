@@ -67,6 +67,8 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             ));
         }
         FilesMsg::WorkspaceSelected(Ok(folder)) => {
+            let session = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+            app.files_choice = Some((session, folder.clone()));
             if app.files.set_folder(Some(folder)) {
                 app.files.config = Default::default();
                 app.files.workspaces = Default::default();

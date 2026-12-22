@@ -18,6 +18,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return Task::done(Msg::SetLayout(Layout::Files));
     }
     if let Some(task) = crate::app::files::editor::key(app, event) {
+        crate::app::files::settle_preview(&mut app.files);
         return task;
     }
     if app.layout == Layout::Files && shortcut(event, "f") {
