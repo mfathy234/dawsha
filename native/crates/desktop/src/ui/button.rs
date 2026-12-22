@@ -215,6 +215,7 @@ pub struct Btn<'a, M> {
     hint: Option<String>,
     on_press: Option<M>,
     fill: bool,
+    pressed: bool,
     fill_start: bool,
     font: Option<iced::Font>,
     _life: std::marker::PhantomData<&'a ()>,
@@ -232,6 +233,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         hint: None,
         on_press: None,
         fill: false,
+        pressed: false,
         fill_start: false,
         font: None,
         _life: std::marker::PhantomData,
@@ -289,6 +291,11 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.fill = true;
         self
     }
+    /// Shows a switched-on state (soft accent fill), for a button that toggles an option.
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
+        self
+    }
     /// Stretches from the start edge and leaves the keyboard hint at the end.
     pub fn fill_start(mut self) -> Self {
         self.fill = true;
@@ -311,7 +318,12 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         } else {
             b.size.metrics()
         };
-        let ink_at_rest = paint(&look, kind, iced::widget::button::Status::Active).ink;
+        let pressed = b.pressed;
+        let ink_at_rest = if pressed {
+            look.accent_ink
+        } else {
+            paint(&look, kind, iced::widget::button::Status::Active).ink
+        };
         let icon_size = if matches!(b.size, Size::Xs | Size::Sm) {
             ICON_SM
         } else {
@@ -348,7 +360,17 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             .width(width)
             .padding(Padding::from([0.0, pad]))
             .on_press_maybe(b.on_press)
-            .style(move |_, status| button_style(&look, kind, status))
+            .style(move |_, status| {
+                if !pressed {
+                    return button_style(&look, kind, status);
+                }
+                let painted = Paint {
+                    bg: look.accent_soft,
+                    ink: look.accent_ink,
+                    border: Color::TRANSPARENT,
+                };
+                style(painted, corner(kind).into())
+            })
             .into()
     }
 }

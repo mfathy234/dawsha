@@ -39,7 +39,9 @@ pub mod git_status;
 mod home;
 pub mod http;
 mod http_editor;
+pub mod http_json;
 mod http_run;
+pub mod http_view_data;
 pub mod inventory_service;
 mod item_start;
 mod keys;
@@ -87,7 +89,7 @@ mod team_board;
 mod team_board_keys;
 mod terminal;
 pub mod todo_feed;
-pub(super) mod tools;
+pub mod tools;
 #[cfg(windows)]
 mod tray;
 pub mod turns;
@@ -3451,6 +3453,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             {
                 app.font_menu = None;
                 return Task::none();
+            }
+            if app.layout == Layout::Http {
+                if let Some(task) = http::key(app, &event) {
+                    return task;
+                }
             }
             if app.panel.accounts.editing_id.is_some() && is_escape(&event) {
                 app.panel.accounts.editing_id = None;

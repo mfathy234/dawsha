@@ -28,7 +28,12 @@ fn directory_event_folders_must_exist_and_are_normalized_for_windows() {
     std::fs::create_dir_all(&folder).expect("create private test folder");
     let shown = dawsha_supervisor::paths::existing_folder(&folder.to_string_lossy())
         .expect("existing folder is accepted");
-    assert_eq!(std::path::Path::new(&shown), folder);
+    // The temporary folder may be given by its short name (`RUNNER~1`), so the places are compared.
+    assert_eq!(
+        std::fs::canonicalize(&shown).expect("shown folder"),
+        std::fs::canonicalize(&folder).expect("test folder")
+    );
+    assert!(!shown.starts_with(r"\\?\"), "{shown}");
     assert!(!shown.ends_with('\\') || std::path::Path::new(&shown).file_name().is_none());
     assert!(
         dawsha_supervisor::paths::existing_folder("C:\\not-a-real-dawsha-folder-xyz").is_none()

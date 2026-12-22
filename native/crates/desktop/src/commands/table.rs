@@ -100,8 +100,8 @@ pub const DEFS: &[Def] = &[
     def("http.new", "New HTTP request", "http request api send tab", &[]),
     def("view.usage", "Open Usage", "tokens cost limits history", &[]),
     def("view.settings", "Open Settings", "preferences options shortcut notifications updates changelog about", &["Ctrl+,"]),
-    def("view.grid-layout", "Switch to grid view", "panes layout", &["Ctrl+Shift+B"]),
     def("view.board", "Switch to board view", "kanban columns layout", &["Ctrl+Shift+B"]),
+    def("view.grid-layout", "Switch to grid view", "panes layout", &["Ctrl+Shift+B"]),
     def(
         "view.panel",
         "Switch to side panel view",

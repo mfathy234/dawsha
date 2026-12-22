@@ -37,3 +37,26 @@ fn http_layout_routes_and_sends_to_a_local_listener() {
         Some(200)
     );
 }
+
+#[test]
+fn websocket_events_are_recorded_by_http_update() {
+    use dawsha_desktop::app::{http::HttpMsg, update, App, Msg};
+    let mut app = App::new(
+        None,
+        String::new(),
+        dawsha_desktop::settings::Settings::default(),
+    );
+    app.http.workspace = Some(json!({"collections":[]}));
+    app.http.request_id = Some("socket-1".into());
+    app.http.ws_connection_id = Some("socket-1".into());
+    let _task = update(
+        &mut app,
+        Msg::Http(HttpMsg::WebSocketEvent(json!({
+            "connectionId":"socket-1",
+            "kind":"message-in",
+            "at":123,
+            "text":"مرحبا"
+        }))),
+    );
+    assert_eq!(app.http.ws_log[0]["text"], "مرحبا");
+}
