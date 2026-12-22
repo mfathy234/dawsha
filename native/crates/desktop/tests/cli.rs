@@ -7,7 +7,7 @@ use dawsha_desktop::settings::Settings;
 use std::sync::mpsc;
 
 fn request(args: &[&str]) -> Request {
-    request_at(args, &std::env::temp_dir().to_string_lossy())
+    request_at(args, &temp_root().to_string_lossy())
 }
 
 fn request_at(args: &[&str], cwd: &str) -> Request {
@@ -68,8 +68,8 @@ fn cli_rejects_a_missing_start_folder_without_changing_the_window() {
 
 #[test]
 fn cli_lists_projects_from_the_window_settings_and_says_saved_layouts_are_not_available() {
-    let first = std::env::temp_dir().join(format!("dawsha-cli-list-a-{}", std::process::id()));
-    let second = std::env::temp_dir().join(format!("dawsha-cli-list-b-{}", std::process::id()));
+    let first = temp_root().join(format!("dawsha-cli-list-a-{}", std::process::id()));
+    let second = temp_root().join(format!("dawsha-cli-list-b-{}", std::process::id()));
     std::fs::create_dir_all(&first).expect("first folder");
     std::fs::create_dir_all(&second).expect("second folder");
     let settings = Settings {
@@ -97,11 +97,11 @@ fn cli_lists_projects_from_the_window_settings_and_says_saved_layouts_are_not_av
 
 #[test]
 fn cli_add_canonicalizes_and_adds_a_folder_through_the_window_message() {
-    let folder = std::env::temp_dir().join(format!("dawsha-cli-add-{}", std::process::id()));
+    let folder = temp_root().join(format!("dawsha-cli-add-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("temp folder");
-    let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+    let cwd = temp_root().to_string_lossy().into_owned();
     let path = folder
-        .strip_prefix(std::env::temp_dir())
+        .strip_prefix(temp_root())
         .expect("under temp folder")
         .to_string_lossy()
         .into_owned();
@@ -127,10 +127,8 @@ fn cli_add_canonicalizes_and_adds_a_folder_through_the_window_message() {
 
 #[test]
 fn cli_add_rejects_duplicate_names_and_saves_custom_names_without_changing_the_active_folder() {
-    let folder =
-        std::env::temp_dir().join(format!("dawsha-cli-add-existing-{}", std::process::id()));
-    let named_folder =
-        std::env::temp_dir().join(format!("dawsha-cli-add-named-{}", std::process::id()));
+    let folder = temp_root().join(format!("dawsha-cli-add-existing-{}", std::process::id()));
+    let named_folder = temp_root().join(format!("dawsha-cli-add-named-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("temp folder");
     std::fs::create_dir_all(&named_folder).expect("named temp folder");
     let folder_text = folder.to_string_lossy().into_owned();
@@ -236,7 +234,7 @@ fn cli_says_saved_layouts_and_agent_updates_are_not_available() {
 
 #[test]
 fn start_with_a_project_name_opens_that_project_or_says_there_is_none() {
-    let folder = std::env::temp_dir().join(format!("dawsha-cli-named-{}", std::process::id()));
+    let folder = temp_root().join(format!("dawsha-cli-named-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
     let settings = Settings {
         recent_folders: vec![folder.to_string_lossy().into_owned()],
@@ -263,7 +261,7 @@ fn start_with_a_project_name_opens_that_project_or_says_there_is_none() {
 
 #[test]
 fn network_and_device_paths_are_refused_unless_a_project_holds_them() {
-    let folder = std::env::temp_dir().join(format!("dawsha-cli-device-{}", std::process::id()));
+    let folder = temp_root().join(format!("dawsha-cli-device-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
     let device = format!(r"\\?\{}", folder.display());
     let mut app = App::new(None, String::new(), Settings::default());
@@ -273,4 +271,12 @@ fn network_and_device_paths_are_refused_unless_a_project_holds_them() {
         assert!(!reply.ok, "{words:?}: {}", reply.out);
     }
     assert!(app.settings.recent_folders.is_empty());
+}
+
+/// The temp folder by its full name: some PCs hand it out shortened (RUNNER~1), the app saves it in full.
+fn temp_root() -> std::path::PathBuf {
+    let temp = std::env::temp_dir();
+    let full = std::fs::canonicalize(&temp).unwrap_or(temp);
+    let text = full.to_string_lossy().into_owned();
+    std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
 }

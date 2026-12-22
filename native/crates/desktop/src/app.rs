@@ -39,6 +39,7 @@ mod http_run;
 mod item_start;
 mod keys;
 mod launch;
+pub mod live_info;
 mod mcp;
 mod missions;
 mod notify;
@@ -73,11 +74,13 @@ mod skills;
 mod startup;
 mod status;
 mod team_board;
+mod team_board_keys;
 mod terminal;
 pub mod todo_feed;
 pub(super) mod tools;
 #[cfg(windows)]
 mod tray;
+pub mod turns;
 mod update;
 mod windows;
 mod worktree_flow;
@@ -85,6 +88,7 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
+pub use self::home::HomeBoardMsg;
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -103,7 +107,7 @@ pub use windows::show_main;
 
 use self::apply::drain;
 use self::bridge::confirm_bridge;
-use self::companion::companion_tick;
+use self::companion::{companion_tick, pet_counted};
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
@@ -497,6 +501,10 @@ pub struct App {
     pub waiting: usize,
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
+    /// The status line's readings, and which panes show a footer.
+    pub live: crate::live_info::LiveInfo,
+    /// The chat's reply cards and their checks.
+    pub turns: crate::turns_state::Turns,
     pub layout: Layout,
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     pub keyboard: palette::CommandsState,
@@ -1419,6 +1427,10 @@ pub enum Msg {
         )>,
     ),
     TodoFeedScanned(todo_feed::TodoFeedRead),
+    /// The status line's files were read.
+    LiveStatusRead(live_info::StatusRead),
+    /// A reply card, its checks or the Session tab's context actions.
+    Turn(turns::TurnMsg),
     /// A Windows notification was opened or one of its approval buttons was pressed.
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
@@ -1585,6 +1597,8 @@ pub enum Msg {
     HomeAnswer(usize, Vec<u8>),
     /// The pull requests Home lists were read (or failed to read).
     HomePrLoaded(crate::home_pr_load::PrLoad),
+    /// Customize, the day's filter and Pip's card on Home.
+    HomeBoard(HomeBoardMsg),
 }
 
 impl App {
@@ -1670,6 +1684,8 @@ impl App {
             launches: HashMap::new(),
             waiting: 0,
             bridge: None,
+            live: crate::live_info::LiveInfo::default(),
+            turns: crate::turns_state::Turns::default(),
             layout: Layout::Grid,
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
@@ -2278,6 +2294,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             let supervisor = drain(app);
+            cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
+            cli_tasks.push(turns::tick(app));
             run_autostart(app);
             scan_status(app);
             windows::track_away_work(app, std::time::Instant::now());
@@ -2423,6 +2441,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
+        Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::AccountsUpdated(request_id, result) => {
             let follow_up = self::account_switch::accounts_answer(app, request_id, result);
             if app.panel.accounts.open_login_after_add == Some(request_id) {
@@ -2943,8 +2962,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
-        Msg::ChatRead(session, result) => chat::read_done(app, session, result),
+        Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
         Msg::ChatCommands(commands) => app.chat.commands = commands,
+        Msg::LiveStatusRead(read) => live_info::read(app, read),
+        Msg::Turn(message) => return turns::update(app, message),
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, request, result) => {
             return chat::finish_switch(app, to, request, result)
@@ -3359,6 +3380,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             settings.notification_sound = !settings.notification_sound
         }),
         Msg::PetPressed => {
+            pet_counted(app);
             let waiting = mini::rows(&app.panes)
                 .into_iter()
                 .find(|row| row.pill == Pill::NeedsYou);

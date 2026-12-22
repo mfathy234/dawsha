@@ -1,15 +1,20 @@
 //! The Board's stories and tasks: grouped by stage, each row opening its details in place.
 
 use super::team_board::{act, linked, nothing, section_head};
+use super::team_board_pulls::{is_github, work_mark};
 use crate::app::{App, Msg};
-use crate::team_board_ui::{linked_pr_text, work_stage, TeamBoardMsg as Bm, TeamBoardViewModel};
-use crate::ui::{self, Ink, Kind, Look, Role};
+use crate::team_board_rows::{current_row, STAGES};
+use crate::team_board_text::{first_name, linked_pr_text, work_short_label};
+use crate::team_board_ui::{row_order, work_stage, RowKey, TeamBoardMsg as Bm, TeamBoardViewModel};
+use crate::ui::{self, Ink, Kind, Look, MetaPart, Role};
 use dawsha_devops::model::WorkItem;
-use iced::widget::{column, container, row};
-use iced::{Element, Length};
+use iced::widget::{column, container, row, Space};
+use iced::{Element, Length, Padding};
 
 const MEASURE: f32 = 560.0;
-const STAGES: [&str; 3] = ["In progress", "To do", "Resolved, waiting to close"];
+const START: &str = "Start a session";
+/// The most of a pull request's title its link shows, so it stays inside a narrow row.
+const LINK_CHARS: usize = 44;
 
 fn paragraphs(
     mut into: iced::widget::Column<'static, Msg>,
@@ -64,12 +69,15 @@ fn item_detail(app: &App, project_id: &str, item: &WorkItem, look: &Look) -> Ele
             links = links.push(
                 match linked(app, project_id, |p| &p.prs, |pull| pull.id == *id) {
                     Some(pull) => Element::from(
-                        ui::btn(look, Kind::Ghost, format!("PR #{id} {}", pull.title)).on_press(
-                            act(Bm::OpenPullRequest {
-                                project_id: project_id.to_string(),
-                                id: *id,
-                            }),
-                        ),
+                        ui::btn(
+                            look,
+                            Kind::Ghost,
+                            format!("PR #{id} {}", ui::fit_text(&pull.title, LINK_CHARS)),
+                        )
+                        .on_press(act(Bm::OpenPullRequest {
+                            project_id: project_id.to_string(),
+                            id: *id,
+                        })),
                     ),
                     None => ui::line(look, Role::Body, Ink::Text3, format!("PR #{id}")).into(),
                 },
@@ -94,42 +102,30 @@ fn item_detail(app: &App, project_id: &str, item: &WorkItem, look: &Look) -> Ele
     ui::board_detail(look, body.push(actions))
 }
 
-fn item_row(
-    app: &App,
-    project_id: &str,
-    project: &str,
-    item: &WorkItem,
-    look: &Look,
-) -> Element<'static, Msg> {
+/// The facts on a story or task's second line.
+fn facts(app: &App, project_id: &str, project: &str, item: &WorkItem) -> Vec<MetaPart> {
     let who = if item.mine == Some(true) {
         "You".to_string()
     } else {
-        item.assigned_to
-            .clone()
-            .unwrap_or_else(|| "Nobody yet".into())
+        let first = first_name(item.assigned_to.as_deref().unwrap_or_default());
+        if first.is_empty() {
+            "Nobody yet".to_string()
+        } else {
+            first
+        }
     };
-    let mut meta = vec![
-        format!(
-            "{} #{}",
-            item.item_type.as_deref().unwrap_or("Work item"),
-            item.id
-        ),
-        who,
-        project.to_string(),
+    let kind = item.item_type.as_deref();
+    let mut parts = vec![
+        MetaPart::Work(work_mark(kind), work_short_label(kind, item.id)),
+        MetaPart::Text(who),
+        MetaPart::Text(project.to_string()),
     ];
-    meta.extend(
-        item.iteration
-            .as_deref()
-            .and_then(|path| path.rsplit('\\').next())
-            .filter(|sprint| !sprint.is_empty())
-            .map(str::to_string),
-    );
-    let name = item.assigned_to.as_deref().unwrap_or("?");
-    let open = app
-        .team_board
-        .expanded
-        .as_ref()
-        .is_some_and(|(at, id)| at == project_id && *id == item.id);
+    let sprint = item
+        .iteration
+        .as_deref()
+        .and_then(|path| path.rsplit('\\').next())
+        .filter(|sprint| !sprint.is_empty());
+    parts.extend(sprint.map(|sprint| MetaPart::Text(sprint.to_string())));
     let prs: Vec<String> = item
         .pull_requests
         .iter()
@@ -139,30 +135,115 @@ fn item_row(
         })
         .collect();
     if !prs.is_empty() {
-        meta.push(prs.join(", "));
+        parts.push(MetaPart::Provider {
+            github: is_github(app, project_id),
+        });
+        parts.push(MetaPart::Text(prs.join(", ")));
+    } else if work_stage(&item.state) != "To do" {
+        parts.push(MetaPart::Text("no pull request yet".to_string()));
     }
-    let head = ui::board_row(
+    parts
+}
+
+/// The state, and before it "Start a session" while the row is pointed at or chosen. The button's place is always
+/// kept, so showing it does not move the row.
+fn aside(
+    app: &App,
+    key: &RowKey,
+    item: &WorkItem,
+    (shown, focused): (bool, bool),
+    look: &Look,
+) -> Element<'static, Msg> {
+    let width = ui::text_width(START, Role::Label, None).ceil() + 2.0 * ui::tokens::SP3 + 6.0;
+    let start: Element<'static, Msg> = if shown {
+        let button = ui::btn(look, Kind::Ghost, START)
+            .size(ui::Size::Sm)
+            .on_press(act(Bm::StartItem {
+                project_id: key.project.clone(),
+                id: key.id,
+            }));
+        ui::focus_ring(
+            look,
+            focused && app.team_board.start_focus,
+            ui::tokens::R_PILL,
+            ui::tip_on(look, button, format!("Start a session on {}", item.title)),
+        )
+    } else {
+        Space::new().into()
+    };
+    let ink = if work_stage(&item.state) == "In progress" {
+        Ink::Accent
+    } else {
+        Ink::Text3
+    };
+    let height = Length::Fixed(ui::tokens::H_LG);
+    let content = row![
+        container(start)
+            .width(Length::Fixed(width))
+            .height(height)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Center),
+        container(ui::line(look, Role::Secondary, ink, item.state.clone()))
+            .height(height)
+            .align_y(iced::alignment::Vertical::Center),
+    ]
+    .spacing(ui::tokens::SP2);
+    container(content)
+        .padding(Padding {
+            top: ui::tokens::SP2 - 1.0,
+            right: ui::tokens::SP3,
+            ..Padding::ZERO
+        })
+        .into()
+}
+
+fn item_row(
+    app: &App,
+    project_id: &str,
+    project: &str,
+    item: &WorkItem,
+    current: Option<&RowKey>,
+    look: &Look,
+) -> Element<'static, Msg> {
+    let key = RowKey::item(project_id, item.id);
+    let open = app
+        .team_board
+        .expanded
+        .as_ref()
+        .is_some_and(|(at, id)| at == project_id && *id == item.id);
+    let selected = current == Some(&key);
+    let hovered = app.team_board.hovered.as_ref() == Some(&key);
+    let face = ui::board_face(
         look,
         ui::BoardRow {
-            name: name.to_string(),
+            name: item.assigned_to.clone().unwrap_or_else(|| "?".into()),
             title: item.title.clone(),
-            meta: crate::team_board_ui::detail_line(&meta),
-            side: item.state.clone(),
-            failed: false,
             unread: 0,
-            selected: open,
-            open,
+            side: None,
+            meta: facts(app, project_id, project, item),
+            tip: String::new(),
         },
-        act(Bm::Lookup {
-            project_id: project_id.to_string(),
-            id: item.id,
-        }),
     );
-    if open {
-        column![head, item_detail(app, project_id, item, look)].into()
-    } else {
-        head
-    }
+    let element = ui::board_item(
+        look,
+        ui::BoardItem {
+            face,
+            aside: aside(app, &key, item, (selected || hovered, selected), look),
+            detail: open.then(|| item_detail(app, project_id, item, look)),
+            selected: selected && !open,
+            hovered,
+            press: act(Bm::Lookup {
+                project_id: project_id.to_string(),
+                id: item.id,
+            }),
+            enter: act(Bm::HoverRow(key.clone())),
+            exit: act(Bm::LeaveRow(key.clone())),
+        },
+    );
+    container(element)
+        .id(key.id_of())
+        .width(Length::Fill)
+        .into()
 }
 
 pub(super) fn item_sections(
@@ -175,11 +256,13 @@ pub(super) fn item_sections(
         .data
         .iter()
         .flat_map(|data| &data.projects)
+        .filter(|project| !app.settings.devops_hidden_project_ids.contains(&project.id))
         .map(|project| project.items.len())
         .sum();
     if model.items.is_empty() {
-        return nothing(total, "Nothing is open here.", look);
+        return nothing(app, total, "Nothing is open here.", look);
     }
+    let current = current_row(&app.team_board, &row_order(&app.team_board, model));
     let mut out = column![].spacing(ui::tokens::SP5);
     for stage in STAGES {
         let rows: Vec<_> = model
@@ -190,12 +273,20 @@ pub(super) fn item_sections(
         if rows.is_empty() {
             continue;
         }
-        let mut section =
-            column![section_head(app, stage, rows.len(), look)].spacing(ui::tokens::SP_H);
+        let mut section = column![section_head(app, stage, rows.len(), None, look)];
         if !app.team_board.collapsed.contains(stage) {
+            let mut list = column![].spacing(ui::tokens::SP_H);
             for (project_id, project, item) in rows {
-                section = section.push(item_row(app, project_id, project, item, look));
+                list = list.push(item_row(
+                    app,
+                    project_id,
+                    project,
+                    item,
+                    current.as_ref(),
+                    look,
+                ));
             }
+            section = section.push(list).spacing(ui::tokens::SP2);
         }
         out = out.push(section);
     }

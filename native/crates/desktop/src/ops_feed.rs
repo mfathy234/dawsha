@@ -105,6 +105,7 @@ pub fn list_ops(dirs: &[PathBuf], tracked: &[String]) -> Result<Vec<OpsSnapshot>
         .map_err(|_| "The ops snapshot cache is unavailable.".to_string())?
         .clone();
     let mut seen = std::collections::HashSet::new();
+    let mut roots = Vec::new();
     for dir in dirs {
         let Ok(root) = std::fs::canonicalize(dir) else {
             continue;
@@ -114,6 +115,7 @@ pub fn list_ops(dirs: &[PathBuf], tracked: &[String]) -> Result<Vec<OpsSnapshot>
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => continue,
         };
+        roots.push(root.clone());
         for entry in entries {
             let Ok(entry) = entry else { continue };
             if entry.path().extension().and_then(|value| value.to_str()) != Some("json") {
@@ -166,10 +168,14 @@ pub fn list_ops(dirs: &[PathBuf], tracked: &[String]) -> Result<Vec<OpsSnapshot>
             }
         }
     }
-    cached.retain(|path, _| seen.contains(path));
-    *cache
+    // Only files that are gone from the folders just read are forgotten: another read may be keeping its own.
+    let mut shared = cache
         .lock()
-        .map_err(|_| "The ops snapshot cache is unavailable.".to_string())? = cached;
+        .map_err(|_| "The ops snapshot cache is unavailable.".to_string())?;
+    shared
+        .retain(|path, _| seen.contains(path) || !roots.iter().any(|root| path.starts_with(root)));
+    shared.extend(cached.into_iter().filter(|(path, _)| seen.contains(path)));
+    drop(shared);
     let mut snapshots: Vec<_> = newest.into_values().collect();
     snapshots.sort_by(|left, right| left.session_id.cmp(&right.session_id));
     Ok(snapshots)

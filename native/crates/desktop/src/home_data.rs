@@ -70,6 +70,19 @@ pub struct HomeLoad {
     pub icon_paths: HashMap<String, Option<String>>,
 }
 
+/// What the person is doing on the board right now.
+#[derive(Debug, Default)]
+pub struct HomeBoard {
+    /// Whether the cards can be shown, hidden and moved.
+    pub editing: bool,
+    /// The card being dragged.
+    pub dragged: Option<String>,
+    /// The agent the day is narrowed to.
+    pub day_agent: Option<crate::pane::Kind>,
+    /// Whether the day's agent menu is open.
+    pub day_menu: bool,
+}
+
 /// What Home shows and what it has loaded so far.
 #[derive(Default)]
 pub struct HomeState {
@@ -101,6 +114,8 @@ pub struct HomeState {
     /// Whether a pull request read is running.
     pub pr_loading: bool,
     pub pr_gate: PrGate,
+    /// Customizing, dragging and the day's agent filter.
+    pub board: HomeBoard,
     /// Whether a reload is running.
     pub loading: bool,
     pub gate: RefreshGate,
@@ -122,6 +137,8 @@ pub fn load_home(
         Ok((recap, items)) => (Ok(recap), Ok(items)),
         Err(error) => (Err(error.clone()), Err(error)),
     };
+    crate::home_clock::read_system_format();
+    crate::home_limits::remember_installed(&std::env::var_os("PATH").unwrap_or_default());
     HomeLoad {
         recap,
         day,

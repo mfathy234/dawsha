@@ -16,6 +16,7 @@ use std::path::Path;
 
 fn row(kind: RowKind, who: &str, text: &str) -> Row {
     Row {
+        tool: None,
         kind,
         who: who.into(),
         text: text.into(),

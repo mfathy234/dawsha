@@ -230,7 +230,7 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
         Some("Background refresh is read-only.".into()),
         ui::segmented(&look, ui::SegStyle::Accent, true, refresh_segments),
     ));
-    let panel = ui::card_headed(&look, "Connected accounts", vec![check.into()], body);
+    let panel = ui::card_rows(&look, "Connected accounts", vec![check.into()], body);
     if let Some(account) = state.remove_account.as_ref() {
         let confirm = ui::confirm(
             &look,

@@ -1,160 +1,292 @@
-//! The Board's toolbar: the search, the choices for the open tab and the project picker.
+//! The Board's one filter row: the search, the switch of the open tab, the filter pills and "Clear all".
 
 use super::team_board::act;
 use crate::app::{App, Msg};
-use crate::team_board_ui::{BoardTab, PrShow, TeamBoardMsg as Bm};
-use crate::ui::{self, Choice, Look};
-use dawsha_devops::model::BoardScope;
+use crate::team_board_text::review_requested_of_me;
+use crate::team_board_ui::{BoardTab, Pill, PrShow, TeamBoardMsg as Bm, SEARCH_ID};
+use crate::ui::{self, Lead, Look, Role};
+use dawsha_devops::model::{BoardScope, PullRequest, WorkItem};
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
 
-const SEARCH_WIDTH: f32 = 420.0;
-/// In a narrower window the search takes its own line, as the filters need the room.
-const ONE_LINE: f32 = 1100.0;
+const SEARCH_BASIS: f32 = 260.0;
+const SEARCH_MAX: f32 = 420.0;
+const MENU_HEIGHT: f32 = 320.0;
+/// The room a menu row needs beside its words: its padding and the check.
+const MENU_ROOM: f32 = 56.0;
+const MENU_WIDEST: f32 = 420.0;
+const BUILDS: [(&str, &str); 5] = [
+    ("", "Any"),
+    ("passed", "Passed"),
+    ("failed", "Failed"),
+    ("running", "Running"),
+    ("unknown", "No build"),
+];
 
-/// "Any …" followed by each value once.
-fn choices(first: &[(&str, &str)], values: impl Iterator<Item = String>) -> Vec<Choice> {
-    let mut list: Vec<Choice> = first
+type Item = (Option<Element<'static, Msg>>, f32);
+
+/// The fixed choices followed by each name once.
+fn choices(fixed: &[(&str, &str)], names: impl Iterator<Item = String>) -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = fixed
         .iter()
-        .map(|(value, label)| Choice::new(*value, *label))
+        .map(|(value, label)| (value.to_string(), label.to_string()))
         .collect();
-    let seen: std::collections::BTreeSet<String> = values.collect();
-    list.extend(
-        seen.into_iter()
-            .map(|value| Choice::new(value.clone(), value)),
-    );
+    let seen: std::collections::BTreeSet<String> = names.filter(|name| !name.is_empty()).collect();
+    list.extend(seen.into_iter().map(|name| (name.clone(), name)));
     list
 }
 
-fn project_picker(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
-    let data = app.team_board.data.as_ref()?;
-    let shown: Vec<Choice> = data
-        .projects
-        .iter()
-        .filter(|project| !app.settings.devops_hidden_project_ids.contains(&project.id))
-        .map(|project| Choice::new(project.id.clone(), project.name.clone()))
-        .collect();
-    if shown.len() < 2 {
-        return None;
-    }
-    let mut list = vec![Choice::new("", "All projects")];
-    list.extend(shown);
-    Some(ui::picker(
-        look,
-        list,
-        &app.team_board.project_filter,
-        |id| act(Bm::ProjectChanged(id)),
-    ))
+/// One filter: what it is called, its choices, the chosen one, its resting value and what a choice sends.
+struct Filter {
+    pill: Pill,
+    label: &'static str,
+    list: Vec<(String, String)>,
+    value: String,
+    rest: &'static str,
+    change: fn(String) -> Bm,
 }
 
-fn pr_filters(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
-    let state = &app.team_board;
-    let segment = |label: &'static str, value: PrShow| {
-        (label, state.pr_show == value, act(Bm::PrShowChanged(value)))
-    };
-    let authors = state
+fn menu(look: &Look, filter: &Filter) -> Element<'static, Msg> {
+    let widest = filter
+        .list
+        .iter()
+        .map(|(_, label)| ui::text_width(label, Role::Body, None))
+        .fold(0.0, f32::max);
+    let items = filter
+        .list
+        .iter()
+        .map(|(value, label)| {
+            ui::menu_item(
+                look,
+                Lead::None,
+                ui::fit_width(label, MENU_WIDEST - MENU_ROOM, Role::Body, None),
+                None,
+                *value == filter.value,
+                Some(act((filter.change)(value.clone()))),
+            )
+        })
+        .collect();
+    ui::scroll_fit(
+        look,
+        ui::menu(look, (widest + MENU_ROOM).clamp(180.0, MENU_WIDEST), items),
+        MENU_HEIGHT,
+    )
+}
+
+fn pill(app: &App, look: &Look, filter: Filter) -> Item {
+    let value = filter
+        .list
+        .iter()
+        .find(|(value, _)| *value == filter.value)
+        .map_or_else(|| filter.value.clone(), |(_, label)| label.clone());
+    let (face, width) = ui::board_pill(
+        look,
+        ui::Pill {
+            label: filter.label,
+            value,
+            open: act(Bm::TogglePill(filter.pill)),
+            reset: (filter.value != filter.rest)
+                .then(|| act((filter.change)(filter.rest.to_string()))),
+        },
+    );
+    let open = (app.team_board.open_pill == Some(filter.pill)).then(|| menu(look, &filter));
+    (
+        Some(ui::anchored_start(face, open, act(Bm::ClosePill))),
+        width,
+    )
+}
+
+fn shown(app: &App) -> impl Iterator<Item = &crate::team_board_ui::BoardProject> {
+    app.team_board
         .data
         .iter()
         .flat_map(|data| &data.projects)
-        .flat_map(|project| &project.prs)
-        .map(|pull| pull.author.clone());
-    vec![
-        ui::flat_choices(
-            look,
-            ui::tokens::H_MD,
-            vec![
-                segment("Everything", PrShow::Everything),
-                segment("Asked to review", PrShow::AskedToReview),
-                segment("Mine", PrShow::Mine),
-            ],
-        ),
-        ui::picker(
-            look,
-            choices(&[("", "Any author")], authors),
-            &state.pr_author,
-            |author| act(Bm::PrAuthorChanged(author)),
-        ),
-    ]
+        .filter(|project| !app.settings.devops_hidden_project_ids.contains(&project.id))
 }
 
-fn item_filters(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
+/// The project filter, only while more than one project is shown.
+fn project_filter(app: &App) -> Option<Filter> {
+    let mut projects: Vec<(String, String)> = shown(app)
+        .map(|project| (project.id.clone(), project.name.clone()))
+        .collect();
+    if projects.len() < 2 {
+        return None;
+    }
+    projects.sort_by_key(|(_, name)| name.to_lowercase());
+    let mut list = vec![(String::new(), "All".to_string())];
+    list.extend(projects);
+    Some(Filter {
+        pill: Pill::Project,
+        label: "Project",
+        list,
+        value: app.team_board.project_filter.clone(),
+        rest: "",
+        change: Bm::ProjectChanged,
+    })
+}
+
+fn pr_row(app: &App, look: &Look) -> (Element<'static, Msg>, f32, Vec<Filter>, bool) {
     let state = &app.team_board;
-    let items = || {
-        state
-            .data
-            .iter()
-            .flat_map(|data| &data.projects)
-            .flat_map(|project| &project.items)
+    let pulls: Vec<&PullRequest> = shown(app).flat_map(|project| &project.prs).collect();
+    let segment = |label, value: PrShow, count| ui::Segment {
+        label,
+        count,
+        on: state.pr_show == value,
+        press: act(Bm::PrShowChanged(value)),
     };
-    let scope = |label: &'static str, value: BoardScope| {
-        (label, state.scope == value, act(Bm::ScopeChanged(value)))
+    let asked = pulls
+        .iter()
+        .filter(|pull| review_requested_of_me(pull))
+        .count();
+    let (switch, width) = ui::board_segments(
+        look,
+        vec![
+            segment("Everything", PrShow::Everything, 0),
+            segment("Asked to review", PrShow::AskedToReview, asked),
+            segment("Mine", PrShow::Mine, 0),
+        ],
+    );
+    let mut filters = vec![Filter {
+        pill: Pill::Author,
+        label: "Author",
+        list: choices(&[("", "Any")], pulls.iter().map(|pull| pull.author.clone())),
+        value: state.pr_author.clone(),
+        rest: "",
+        change: Bm::PrAuthorChanged,
+    }];
+    filters.extend(project_filter(app));
+    filters.push(Filter {
+        pill: Pill::Build,
+        label: "Build",
+        list: choices(&BUILDS, std::iter::empty()),
+        value: state.pr_build.clone(),
+        rest: "",
+        change: Bm::PrBuildChanged,
+    });
+    let set = !(state.pr_author.is_empty()
+        && state.project_filter.is_empty()
+        && state.pr_build.is_empty());
+    (switch, width, filters, set)
+}
+
+fn item_row(app: &App, look: &Look) -> (Element<'static, Msg>, f32, Vec<Filter>, bool) {
+    let state = &app.team_board;
+    let items: Vec<&WorkItem> = shown(app).flat_map(|project| &project.items).collect();
+    let segment = |label, value: BoardScope| ui::Segment {
+        label,
+        count: 0,
+        on: state.scope == value,
+        press: act(Bm::ScopeChanged(value)),
     };
-    vec![
-        ui::flat_choices(
-            look,
-            ui::tokens::H_MD,
-            vec![
-                scope("Current sprint", BoardScope::Sprint),
-                scope("All open", BoardScope::Open),
-            ],
-        ),
-        ui::picker(
-            look,
-            choices(
+    let (switch, width) = ui::board_segments(
+        look,
+        vec![
+            segment("Current sprint", BoardScope::Sprint),
+            segment("All open", BoardScope::Open),
+        ],
+    );
+    let mut filters = vec![
+        Filter {
+            pill: Pill::Assignee,
+            label: "Assigned to",
+            list: choices(
                 &[
-                    ("me", "Assigned to me"),
+                    ("me", "Me"),
                     ("everyone", "Everyone"),
                     ("unassigned", "Nobody yet"),
                 ],
-                items().filter_map(|item| item.assigned_to.clone()),
+                items.iter().filter_map(|item| item.assigned_to.clone()),
             ),
-            &state.item_person,
-            |person| act(Bm::ItemPersonChanged(person)),
-        ),
-        ui::picker(
-            look,
-            choices(
-                &[("", "Every type")],
-                items().filter_map(|item| item.item_type.clone()),
+            value: state.item_person.clone(),
+            rest: "me",
+            change: Bm::ItemPersonChanged,
+        },
+        Filter {
+            pill: Pill::Type,
+            label: "Type",
+            list: choices(
+                &[("", "Any")],
+                items.iter().filter_map(|item| item.item_type.clone()),
             ),
-            &state.item_type,
-            |kind| act(Bm::ItemTypeChanged(kind)),
-        ),
-    ]
+            value: state.item_type.clone(),
+            rest: "",
+            change: Bm::ItemTypeChanged,
+        },
+    ];
+    filters.extend(project_filter(app));
+    let set = state.item_person != "me"
+        || !state.item_type.is_empty()
+        || !state.project_filter.is_empty();
+    (switch, width, filters, set)
 }
 
-pub(super) fn toolbar(app: &App, look: &Look) -> Element<'static, Msg> {
+/// Splits the items into lines as a wrapping row does: the next one starts a line when it no longer fits.
+fn lines(items: Vec<Item>, width: f32) -> Vec<(Vec<Item>, f32)> {
+    let mut out: Vec<(Vec<Item>, f32)> = Vec::new();
+    for item in items {
+        match out.last_mut() {
+            Some((line, used)) if *used + ui::tokens::SP3 + item.1 <= width => {
+                *used += ui::tokens::SP3 + item.1;
+                line.push(item);
+            }
+            _ => {
+                let used = item.1;
+                out.push((vec![item], used));
+            }
+        }
+    }
+    out
+}
+
+fn search(app: &App, look: &Look, width: f32) -> Element<'static, Msg> {
     let hint = if app.team_board.tab == BoardTab::Items {
         "Search by title, number or person"
     } else {
         "Search by title, number, person or branch"
     };
-    let search = ui::field(look, hint, app.team_board.query.clone())
-        .search()
-        .compact()
-        .on_input(|query| act(Bm::QueryChanged(query)));
-    let filters = if app.team_board.tab == BoardTab::Items {
-        item_filters(app, look)
+    container(ui::board_search(
+        look,
+        SEARCH_ID,
+        hint,
+        &app.team_board.query,
+        |query| act(Bm::QueryChanged(query)),
+    ))
+    .width(Length::Fixed(width))
+    .height(Length::Fixed(ui::SEARCH_HEIGHT))
+    .into()
+}
+
+/// The filter row for a page `width` wide.
+pub(super) fn toolbar(app: &App, look: &Look, width: f32) -> Element<'static, Msg> {
+    let (switch, switch_width, filters, set) = if app.team_board.tab == BoardTab::Items {
+        item_row(app, look)
     } else {
-        pr_filters(app, look)
+        pr_row(app, look)
     };
-    let project = project_picker(app, look);
-    let below = app.window.width < ONE_LINE;
-    let mut controls = row![]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center);
-    for filter in filters.into_iter().chain(project) {
-        controls = controls.push(filter);
+    let (mark, mark_width) = ui::board_separator(look);
+    let mut items: Vec<Item> = vec![
+        (None, SEARCH_BASIS.min(width)),
+        (Some(switch), switch_width),
+        (Some(mark), mark_width),
+    ];
+    items.extend(filters.into_iter().map(|filter| pill(app, look, filter)));
+    if set {
+        let (clear, clear_width) = ui::board_clear(look, act(Bm::ClearPills));
+        items.push((Some(clear), clear_width));
     }
-    let search = container(search)
-        .width(Length::Fill)
-        .max_width(SEARCH_WIDTH);
-    if below {
-        column![search, controls].spacing(ui::tokens::SP2).into()
-    } else {
-        row![search, controls]
-            .spacing(ui::tokens::SP4)
-            .align_y(iced::Alignment::Center)
-            .into()
+    let mut out = column![].spacing(ui::tokens::SP2);
+    for (line, used) in lines(items, width) {
+        let mut bar = row![]
+            .spacing(ui::tokens::SP3)
+            .height(Length::Fixed(ui::SEARCH_HEIGHT))
+            .align_y(iced::Alignment::Center);
+        for (element, basis) in line {
+            bar = bar.push(element.unwrap_or_else(|| {
+                let spare = (width - used).max(0.0);
+                search(app, look, (basis + spare).min(SEARCH_MAX).min(width))
+            }));
+        }
+        out = out.push(bar);
     }
+    out.into()
 }

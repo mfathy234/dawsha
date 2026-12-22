@@ -80,6 +80,8 @@ pub struct Row {
     /// Who wrote the row: "You", the agent's name or "Tool".
     pub who: String,
     pub text: String,
+    /// The call behind a tool row.
+    pub tool: Option<Box<dawsha_chat::ToolCall>>,
     /// Source session for image actions, when this row came from a session log.
     pub session: Option<SessionId>,
     /// Turn index for image actions, when this row came from a session log.
@@ -364,6 +366,7 @@ impl ChatState {
                     kind: RowKind::Divider,
                     who: String::new(),
                     text: divider.clone(),
+                    tool: None,
                     session: None,
                     turn_index: None,
                     images: Vec::new(),
@@ -394,6 +397,14 @@ impl ChatState {
             }));
         }
         rows
+    }
+
+    /// How many rows [`rows`](Self::rows) would make, without building them.
+    pub fn row_count(&self) -> usize {
+        self.stretches
+            .iter()
+            .map(|stretch| usize::from(stretch.divider.is_some()) + stretch.turns.len())
+            .sum()
     }
 
     /// The thread's last rows, the most the view draws.
@@ -517,6 +528,7 @@ fn row_of(
             kind: RowKind::User,
             who: "You".into(),
             text: turn.text.clone(),
+            tool: turn.tool.clone(),
             session: Some(session),
             turn_index: Some(turn_index),
             images,
@@ -527,6 +539,7 @@ fn row_of(
             kind: RowKind::Tool,
             who: "Tool".into(),
             text: turn.text.clone(),
+            tool: turn.tool.clone(),
             session: Some(session),
             turn_index: Some(turn_index),
             images,
@@ -537,6 +550,7 @@ fn row_of(
             kind: RowKind::Reply,
             who: kind.label().into(),
             text: turn.text.clone(),
+            tool: turn.tool.clone(),
             session: Some(session),
             turn_index: Some(turn_index),
             images,

@@ -1,7 +1,14 @@
 //! Team Board state, window messages and the grouped rows shown by the Board view.
 
+pub use crate::team_board_rows::{detail_line, pr_lane, row_order, work_stage, Pill, RowKey};
+use crate::team_board_text::build_value;
 use dawsha_devops::directory::DevopsProject;
 use dawsha_devops::model::{BoardScope, Deployment, ProviderKind, PullRequest, WorkItem};
+
+/// The id of the Board's scrolling page.
+pub const SCROLL_ID: &str = "board-scroll";
+/// The id of the Board's search box, so "/" can jump to it.
+pub const SEARCH_ID: &str = "board-search";
 
 /// Which half of the Team Board is visible.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -111,6 +118,16 @@ pub struct TeamBoardState {
     pub item_person: String,
     /// Exact work item type filter; empty means every type.
     pub item_type: String,
+    /// Pull request build filter: passed, failed, running or unknown; empty means any build.
+    pub pr_build: String,
+    /// The row the keyboard is on; the first row when it is not on the screen.
+    pub selected: Option<RowKey>,
+    /// The story or task row under the pointer.
+    pub hovered: Option<RowKey>,
+    /// The keyboard stands on the selected row's "Start a session".
+    pub start_focus: bool,
+    /// The filter pill whose menu is open.
+    pub open_pill: Option<Pill>,
 }
 
 impl Default for TeamBoardState {
@@ -134,6 +151,11 @@ impl Default for TeamBoardState {
             project_filter: String::new(),
             item_person: "me".to_string(),
             item_type: String::new(),
+            pr_build: String::new(),
+            selected: None,
+            hovered: None,
+            start_focus: false,
+            open_pill: None,
         }
     }
 }
@@ -145,6 +167,18 @@ pub enum TeamBoardMsg {
     ToggleSection(&'static str),
     /// Show everything again.
     ClearFilters,
+    /// Put every filter pill of the open tab back.
+    ClearPills,
+    /// Build filter changed.
+    PrBuildChanged(String),
+    /// Open or close a filter pill's menu.
+    TogglePill(Pill),
+    /// Close the open filter menu.
+    ClosePill,
+    /// The pointer is on a story or task row.
+    HoverRow(RowKey),
+    /// The pointer left a story or task row.
+    LeaveRow(RowKey),
     /// Open a work item in the browser.
     OpenUrl(String),
     /// User asked the current scope and deployments to refresh.
@@ -232,7 +266,15 @@ pub fn view_model(state: &TeamBoardState, hidden_project_ids: &[String]) -> Team
             org: None,
         })
         .collect();
-    let query = state.query.to_lowercase();
+    // The search belongs to the open tab; the other tab's count does not follow it.
+    let searched = |tab| {
+        if state.tab == tab {
+            state.query.to_lowercase()
+        } else {
+            String::new()
+        }
+    };
+    let query = searched(BoardTab::PullRequests);
     let prs = data
         .projects
         .iter()
@@ -257,10 +299,14 @@ pub fn view_model(state: &TeamBoardState, hidden_project_ids: &[String]) -> Team
                     PrShow::Mine => pull.is_mine,
                 })
                 .filter(|pull| state.pr_author.is_empty() || pull.author == state.pr_author)
+                .filter(|pull| {
+                    state.pr_build.is_empty() || build_value(pull.pipeline) == state.pr_build
+                })
                 .cloned()
                 .map(|pull| (project.id.clone(), project.name.clone(), pull))
         })
         .collect();
+    let query = searched(BoardTab::Items);
     let items = data
         .projects
         .iter()
@@ -311,82 +357,5 @@ pub fn view_model(state: &TeamBoardState, hidden_project_ids: &[String]) -> Team
         items,
         deployments,
         error: state.error.clone().or_else(|| data.error.clone()),
-    }
-}
-
-/// The Electron Board's PR lane, or none when the PR is not in its review workflow.
-pub fn pr_lane(pull: &PullRequest) -> Option<&'static str> {
-    let requested_changes = pull.reviewers.iter().any(|reviewer| {
-        !reviewer.is_me && reviewer.vote == dawsha_devops::model::ReviewerVote::RequestChanges
-    });
-    let needs_reply = pull.unread_since_mine > 0
-        && (pull.is_mine || pull.reviewers.iter().any(|reviewer| reviewer.is_me));
-    if pull.waiting_on_me
-        || (pull.is_mine
-            && (pull.pipeline == dawsha_devops::model::PipelineStatus::Failed || requested_changes))
-        || needs_reply
-    {
-        return Some("Needs you");
-    }
-    if pull.last_comment_by_me
-        || pull.reviewers.iter().any(|reviewer| {
-            reviewer.is_me && reviewer.vote != dawsha_devops::model::ReviewerVote::Waiting
-        })
-    {
-        return Some("Waiting on others");
-    }
-    let passing = !matches!(
-        pull.pipeline,
-        dawsha_devops::model::PipelineStatus::Failed
-            | dawsha_devops::model::PipelineStatus::Running
-    );
-    if pull.is_mine
-        && passing
-        && !requested_changes
-        && pull.reviewers.iter().all(|reviewer| {
-            reviewer.is_me || reviewer.vote == dawsha_devops::model::ReviewerVote::Approve
-        })
-    {
-        return Some("Ready to merge");
-    }
-    None
-}
-
-/// The detail line of a Board row. Each part is isolated, so a right-to-left name cannot reorder the line round it.
-pub fn detail_line(parts: &[String]) -> String {
-    let isolated: Vec<String> = parts
-        .iter()
-        .map(|part| format!("\u{2068}{part}\u{2069}"))
-        .collect();
-    isolated.join(" · ")
-}
-
-/// "User Story #7", or only the number while the story is not on the Board.
-pub fn linked_item_label(id: u64, item: Option<&WorkItem>) -> String {
-    match item.and_then(|item| item.item_type.as_deref()) {
-        Some(kind) => format!("{kind} #{id}"),
-        None => format!("#{id}"),
-    }
-}
-
-/// "PR #42 Failed", or "PR #42" while the pull request is not in the list.
-pub fn linked_pr_text(id: u64, pull: Option<&PullRequest>) -> String {
-    match pull {
-        Some(pull) => format!(
-            "PR #{id} {}",
-            crate::delivery_ui::pipeline_text(pull.pipeline)
-        ),
-        None => format!("PR #{id}"),
-    }
-}
-
-/// The grouped Team Board stage for a provider's work item state.
-pub fn work_stage(state: &str) -> &'static str {
-    match state.trim().to_ascii_lowercase().as_str() {
-        "active" | "in progress" | "doing" | "committed" | "started" => "In progress",
-        "resolved" | "in review" | "ready for test" | "testing" | "ready" => {
-            "Resolved, waiting to close"
-        }
-        _ => "To do",
     }
 }
