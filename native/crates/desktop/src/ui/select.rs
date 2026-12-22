@@ -1,12 +1,15 @@
 //! Searchable font selectors built from the shared field, menu, list and chip components.
 
 use super::fonts::FontSlot;
+use super::look::mix;
+use super::tokens::*;
 use super::{Element, Kind, Look, Role, Tone};
 use crate::font_list::{
     filter_arabic, filter_monospace, group_families, no_match_message, FontFamily,
 };
+use iced::alignment::Vertical;
 use iced::widget::{column, container, row};
-use iced::Length;
+use iced::{Background, Border, Length, Padding};
 
 /// The current state and filtered source of a font menu.
 pub struct MenuData<'a> {
@@ -45,11 +48,52 @@ pub fn select<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let displayed = display_name(name);
     let family = actual_family(name);
-    let chevron = if expanded { "⌃" } else { "⌄" };
-    super::btn(look, Kind::Default, format!("{displayed}  {chevron}"))
-        .font(super::fonts::named_font(family))
-        .on_press(on_press)
-        .into()
+    let chevron = if expanded {
+        super::icons::CHEVRON_UP
+    } else {
+        super::icons::CHEVRON_DOWN
+    };
+    let face = row![
+        super::typo::plain(Role::Label, displayed.to_string())
+            .font(super::fonts::named_font(family)),
+        super::icon_sized(chevron, ICON_SM, look.p.text3),
+    ]
+    .spacing(SP3)
+    .align_y(Vertical::Center);
+    let look = *look;
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, SP3]))
+    .on_press(on_press)
+    .style(move |_, status| trigger_style(&look, status))
+    .into()
+}
+
+/// The style of a picker's trigger: a well with the field's edge.
+pub fn trigger_style(
+    look: &Look,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let fill = match status {
+        iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
+            mix(look.p.text, look.p.well, 7.0)
+        }
+        _ => look.p.well,
+    };
+    iced::widget::button::Style {
+        background: Some(Background::Color(fill)),
+        text_color: look.p.text,
+        border: Border {
+            color: look.field_ring,
+            width: 1.0,
+            radius: R_CONTROL.into(),
+        },
+        ..iced::widget::button::Style::default()
+    }
 }
 
 /// The searchable menu content for one selector.

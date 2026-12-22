@@ -56,7 +56,7 @@ pub fn segmented<'a, M: Clone + 'a>(
                 .height(Length::Fixed(height))
                 .padding(Padding::from([0.0, pad]))
                 .on_press_maybe(item.on_press)
-                .style(move |_, status| seg_style(&look, style, selected, status)),
+                .style(move |_, status| segment_style(&look, style, selected, status)),
         );
     }
     let pill = match style {
@@ -66,59 +66,57 @@ pub fn segmented<'a, M: Clone + 'a>(
             radius: R_PILL,
         },
         SegStyle::Quiet => super::slide::Mark::Pill {
-            fill: look.p.surface,
-            edge: look.line,
+            fill: look.p.pop,
+            edge: look.sel_ring,
             radius: R_PILL,
         },
     };
     container(super::slide::slide(track, chosen, pill))
         .padding(3)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(match style {
-                SegStyle::Accent => look.p.surface,
-                SegStyle::Quiet => super::look::alpha(look.p.text, 6.0),
-            })),
-            border: Border {
-                color: if style == SegStyle::Accent {
-                    look.line
-                } else {
-                    Color::TRANSPARENT
-                },
-                width: 1.0,
-                radius: R_PILL.into(),
-            },
-            ..container::Style::default()
-        })
+        .style(move |_| track_style(&look, style))
         .into()
 }
 
-fn seg_style(
+/// The track under the segments: outlined for the accent style, a bare fill for the quiet one.
+pub fn track_style(look: &Look, style: SegStyle) -> container::Style {
+    let (fill, edge, width) = match style {
+        SegStyle::Accent => (look.p.surface, look.line, 1.0),
+        SegStyle::Quiet => (look.hover, Color::TRANSPARENT, 0.0),
+    };
+    container::Style {
+        background: Some(Background::Color(fill)),
+        border: Border {
+            color: edge,
+            width,
+            radius: R_PILL.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The style of one segment in `status`.
+pub fn segment_style(
     look: &Look,
     style: SegStyle,
     selected: bool,
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     use iced::widget::button::Status::{Disabled, Hovered, Pressed};
-    let (bg, ink, edge) = match (selected, style, status) {
+    let (bg, ink) = match (selected, style, status) {
         // The sliding pill paints the chosen segment's fill and edge.
-        (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent, Color::TRANSPARENT),
-        (true, SegStyle::Quiet, _) => (Color::TRANSPARENT, look.p.text, Color::TRANSPARENT),
-        (false, _, Hovered) => (look.hover, look.p.text, Color::TRANSPARENT),
-        (false, _, Pressed) => (look.press, look.p.text, Color::TRANSPARENT),
-        (false, _, Disabled) => (
-            Color::TRANSPARENT,
-            super::look::alpha(look.p.text2, 55.0),
-            Color::TRANSPARENT,
-        ),
-        _ => (Color::TRANSPARENT, look.p.text2, Color::TRANSPARENT),
+        (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent),
+        (true, SegStyle::Quiet, _) => (Color::TRANSPARENT, look.p.text),
+        (false, _, Hovered) => (look.hover, look.p.text),
+        (false, _, Pressed) => (look.press, look.p.text),
+        (false, _, Disabled) => (Color::TRANSPARENT, super::look::alpha(look.p.text2, 55.0)),
+        _ => (Color::TRANSPARENT, look.p.text2),
     };
     iced::widget::button::Style {
         background: Some(Background::Color(bg)),
         text_color: ink,
         border: Border {
-            color: edge,
-            width: 1.0,
             radius: R_PILL.into(),
+            ..Border::default()
         },
         ..iced::widget::button::Style::default()
     }

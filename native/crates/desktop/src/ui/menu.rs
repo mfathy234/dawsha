@@ -53,24 +53,31 @@ pub fn menu_item<'a, M: Clone + 'a>(
     .height(Length::Fixed(H_LG))
     .padding(Padding::from([0.0, 10.0]))
     .on_press_maybe(on_press)
-    .style(move |_, status| {
-        let bg = match status {
-            _ if checked => look.accent_soft,
-            iced::widget::button::Status::Hovered => look.hover,
-            iced::widget::button::Status::Pressed => look.press,
-            _ => Color::TRANSPARENT,
-        };
-        iced::widget::button::Style {
-            background: Some(Background::Color(bg)),
-            text_color: look.p.text,
-            border: Border {
-                radius: R_CONTROL.into(),
-                ..Border::default()
-            },
-            ..iced::widget::button::Style::default()
-        }
-    })
+    .style(move |_, status| item_style(&look, checked, status))
     .into()
+}
+
+/// The style of a menu option.
+pub fn item_style(
+    look: &Look,
+    checked: bool,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let bg = match status {
+        _ if checked => look.accent_soft,
+        iced::widget::button::Status::Hovered => look.hover,
+        iced::widget::button::Status::Pressed => look.press,
+        _ => Color::TRANSPARENT,
+    };
+    iced::widget::button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: look.p.text,
+        border: Border {
+            radius: R_TILE.into(),
+            ..Border::default()
+        },
+        ..iced::widget::button::Style::default()
+    }
 }
 
 /// A group label inside a menu.
@@ -87,7 +94,7 @@ pub fn menu_group<'a, M: 'a>(look: &Look, label: impl Into<String>) -> Element<'
 
 /// A rule between menu groups.
 pub fn menu_separator<'a, M: 'a>(look: &Look) -> Element<'a, M> {
-    container(super::card::seam(look))
+    container(super::card::rule(look.line))
         .padding(Padding::from([SP1, 0.0]))
         .into()
 }
@@ -165,6 +172,13 @@ pub fn popup_layer<'a, M: Clone + 'a>(
     iced::widget::stack![backdrop, placed].into()
 }
 
+/// The surface of a toast; its icon alone says how serious it is.
+pub fn toast_style(look: &Look) -> container::Style {
+    let mut style = super::card::overlay_style(look, R_CARD);
+    style.border.color = look.line;
+    style
+}
+
 /// A toast at the bottom end corner: a message about something the user just did or background work.
 pub fn toast<'a, M: Clone + 'a>(
     look: &Look,
@@ -201,17 +215,15 @@ pub fn toast<'a, M: Clone + 'a>(
         Some(on_close),
     ));
     let look = *look;
-    let error = severity == Severity::Error;
     let card = container(content)
         .max_width(380.0)
-        .padding(Padding::from([SP3, SP4]))
-        .style(move |_| {
-            let mut style = super::card::overlay_style(&look, R_CARD);
-            if error {
-                style.border.color = super::look::alpha(look.p.err, 45.0);
-            }
-            style
-        });
+        .padding(Padding {
+            top: 6.0,
+            right: 6.0,
+            bottom: 6.0,
+            left: 10.0,
+        })
+        .style(move |_| toast_style(&look));
     container(super::enter::enter(card, 8.0, super::motion::ARRIVE))
         .padding(SP4)
         .width(Length::Fill)

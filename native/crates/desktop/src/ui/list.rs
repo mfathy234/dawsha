@@ -189,26 +189,34 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         .height(Length::Fixed(height))
         .padding(Padding::from([0.0, SP3]))
         .on_press_maybe(r.on_press)
-        .style(move |_, status| {
-            let (bg, edge) = match (selected, status) {
-                (true, _) if raised => (look.p.raised, look.line),
-                (true, _) => (look.accent_soft, Color::TRANSPARENT),
-                (false, iced::widget::button::Status::Hovered) => (look.hover, Color::TRANSPARENT),
-                (false, iced::widget::button::Status::Pressed) => (look.press, Color::TRANSPARENT),
-                _ => (Color::TRANSPARENT, Color::TRANSPARENT),
-            };
-            iced::widget::button::Style {
-                background: Some(Background::Color(bg)),
-                text_color: look.p.text,
-                border: Border {
-                    color: edge,
-                    width: 1.0,
-                    radius: R_TILE.into(),
-                },
-                ..iced::widget::button::Style::default()
-            }
-        })
+        .style(move |_, status| row_style(&look, selected, raised, status))
         .into()
+    }
+}
+
+/// The style of a list row: fills only, and a quiet ring round a raised selection.
+pub fn row_style(
+    look: &Look,
+    selected: bool,
+    raised: bool,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let (bg, edge, width) = match (selected, status) {
+        (true, _) if raised => (look.p.raised, look.ring, 1.0),
+        (true, _) => (look.accent_soft, Color::TRANSPARENT, 0.0),
+        (false, iced::widget::button::Status::Hovered) => (look.hover, Color::TRANSPARENT, 0.0),
+        (false, iced::widget::button::Status::Pressed) => (look.press, Color::TRANSPARENT, 0.0),
+        _ => (Color::TRANSPARENT, Color::TRANSPARENT, 0.0),
+    };
+    iced::widget::button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: look.p.text,
+        border: Border {
+            color: edge,
+            width,
+            radius: R_TILE.into(),
+        },
+        ..iced::widget::button::Style::default()
     }
 }
 
@@ -263,13 +271,11 @@ pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M
     for (i, item) in rows.into_iter().enumerate() {
         col = col.push(container(item).height(Length::Shrink));
         if i + 1 < count {
-            col = col.push(container(super::card::seam(look)).padding(Padding::from([0.0, SP4])));
+            col = col
+                .push(container(super::card::rule(look.line)).padding(Padding::from([0.0, SP4])));
         }
     }
-    let look = *look;
-    container(col)
-        .style(move |_| super::card::card_style(&look))
-        .into()
+    super::card::card(look, col).padding(0).into()
 }
 
 /// A table header cell: 34 px, secondary medium text.
@@ -279,17 +285,15 @@ pub fn head_cell<'a, M: 'a>(
     width: Length,
 ) -> Element<'a, M> {
     let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
-    container(line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()))
-        .width(width)
-        .height(Length::Fixed(34.0))
-        .padding(Padding::from([0.0, 10.0]))
-        .align_y(Vertical::Center)
-        .clip(true)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(bg)),
-            ..container::Style::default()
-        })
-        .into()
+    let cell = container(
+        line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()),
+    )
+    .width(width)
+    .height(Length::Fixed(34.0))
+    .padding(Padding::from([0.0, 10.0]))
+    .align_y(Vertical::Center)
+    .clip(true);
+    super::surface::head_band(bg, cell)
 }
 
 /// A data-grid cell: 36 px, mono text; pressing it (when editable) picks the cell. `null` shows as a quiet word.
@@ -328,6 +332,7 @@ pub fn data_cell<'a, M: Clone + 'a>(
 pub fn table_frame<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let look = *look;
     container(content)
+        .padding(1)
         .clip(true)
         .style(move |_| container::Style {
             background: Some(Background::Color(look.p.surface)),

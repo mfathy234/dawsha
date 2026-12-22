@@ -35,6 +35,7 @@ pub mod slide;
 pub mod slider;
 pub mod spinner;
 pub mod states;
+mod surface;
 pub mod svg_path;
 pub mod switch;
 pub mod tabs;
