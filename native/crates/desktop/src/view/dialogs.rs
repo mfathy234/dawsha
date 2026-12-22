@@ -49,8 +49,11 @@ pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
 }
 
 /// Names every unsaved file before the window discards changes and quits.
-pub(super) fn quit_dialog<'a>(files: &[String], p: Palette) -> Element<'a, Msg> {
+pub(super) fn quit_dialog<'a>(files: &[String], rows: String, p: Palette) -> Element<'a, Msg> {
     let look = Look::new(p);
+    if !rows.is_empty() {
+        return ui::dialog_layer(&look, unsaved_rows(&look, files, &rows));
+    }
     ui::dialog_layer(
         &look,
         ui::confirm_many(
@@ -61,6 +64,41 @@ pub(super) fn quit_dialog<'a>(files: &[String], p: Palette) -> Element<'a, Msg> 
             Msg::ConfirmQuit,
             Msg::CancelQuit,
         ),
+    )
+}
+
+/// The quit question when database rows are unsaved: each table and file that would be lost.
+fn unsaved_rows<'a>(look: &Look, files: &[String], rows: &str) -> Element<'a, Msg> {
+    let count = files.len();
+    let noun = if count == 1 { "file" } else { "files" };
+    let also = if count == 0 {
+        String::new()
+    } else {
+        format!(" and {count} unsaved {noun}")
+    };
+    let mut body = iced::widget::column![ui::tc(
+        look,
+        Role::Body,
+        Ink::Text2,
+        format!("Not saved: {rows}.")
+    )]
+    .spacing(ui::tokens::SP2);
+    for file in files.iter().take(5) {
+        body = body.push(ui::tc(look, Role::Mono, Ink::Text, ui::fit_text(file, 60)));
+    }
+    let discard = ui::fit_text(&format!("Discard {rows}{also} and quit"), 60);
+    ui::dialog_frame(
+        look,
+        format!("Quit and discard {rows}{also}?"),
+        body.into(),
+        vec![
+            ui::btn(look, Kind::Default, "Cancel")
+                .on_press(Msg::CancelQuit)
+                .into(),
+            ui::btn(look, Kind::Danger, discard)
+                .on_press(Msg::ConfirmQuit)
+                .into(),
+        ],
     )
 }
 

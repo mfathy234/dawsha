@@ -228,5 +228,9 @@ fn demo_starts() -> Vec<Msg> {
     if var("DAWSHA_NATIVE_SETTINGS").is_some() {
         starts.push(Msg::ToggleSettings);
     }
+    // DAWSHA_NATIVE_DB=<connection> or <connection>/<table>, with the databases layout.
+    if let Some(spec) = var("DAWSHA_NATIVE_DB") {
+        starts.push(Msg::Databases(dawsha_desktop::app::DbMsg::Demo(spec)));
+    }
     starts
 }

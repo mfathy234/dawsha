@@ -11,6 +11,11 @@ pub mod clips;
 mod companion;
 mod connected_accounts;
 pub(crate) mod db;
+pub use db::{
+    explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
+    DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
+    COPY_FORMATS,
+};
 mod delivery;
 mod delivery_review;
 mod delivery_review_read;
@@ -1880,10 +1885,11 @@ impl App {
     }
 }
 
-/// Asks before quitting when any open editor has unsaved changes.
+/// Asks before quitting when an editor or a database grid has unsaved changes.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
     let files = app.files.dirty_paths();
-    if files.is_empty() {
+    app.db.hold_cells();
+    if files.is_empty() && app.db.pending_changes() == 0 {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
@@ -1907,7 +1913,6 @@ fn is_escape(event: &keyboard::Event) -> bool {
     )
 }
 
-/// Applies one message.
 fn file_links_tick(app: &mut App) -> Task<Msg> {
     if !matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat) {
         return Task::none();
@@ -2019,6 +2024,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
     Task::batch(tasks)
 }
 
+/// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
@@ -3343,6 +3349,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.services.runtime.stop_container_log();
             }
             app.layout = layout;
+            if layout == Layout::Databases {
+                app.services.page = crate::services_ui::Page::Databases;
+            }
             app.show_more = false;
             resize_all(app);
             if layout == Layout::Chat {
@@ -3354,7 +3363,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if layout == Layout::Missions {
                 return missions_show(app);
             }
-            if layout == Layout::Services {
+            if matches!(layout, Layout::Services | Layout::Databases) {
+                if layout == Layout::Databases
+                    || app.services.page == crate::services_ui::Page::Databases
+                {
+                    let services = services_show(app);
+                    let databases = db::load(app);
+                    return Task::batch([services, databases]);
+                }
                 return services_show(app);
             }
             if layout == Layout::Delivery {
@@ -3365,9 +3381,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Files {
                 return files_tick(app);
-            }
-            if layout == Layout::Databases {
-                return db::run(app, db::DbOp::Load);
             }
             if layout == Layout::Http && app.http.workspace.is_none() {
                 return http::update(app, http::HttpMsg::Load);

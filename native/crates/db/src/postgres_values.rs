@@ -1,5 +1,5 @@
 //! PostgreSQL row streaming and value conversions.
-use crate::types::{DbCell, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS};
+use crate::types::{DbCell, Origin, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS};
 use fallible_iterator::FallibleIterator;
 use postgres::{
     types::{FromSql, Json, ToSql, Type},
@@ -20,6 +20,11 @@ pub(super) fn stream_query(
         .iter()
         .map(|c| c.name().to_owned())
         .collect::<Vec<_>>();
+    let sources = statement
+        .columns()
+        .iter()
+        .map(|c| c.table_oid().zip(c.column_id()))
+        .collect::<Vec<_>>();
     let mut iter = client
         .query_raw(&statement, std::iter::empty::<&(dyn ToSql + Sync)>())
         .map_err(|e| e.to_string())?;
@@ -33,6 +38,7 @@ pub(super) fn stream_query(
             truncated: false,
             ms: millis(started),
             affected: Some(affected),
+            origin: None,
         });
     }
     let cap = options.max_rows.clamp(1, MAX_RESULT_ROWS);
@@ -66,6 +72,10 @@ pub(super) fn stream_query(
         budget -= cost;
         rows.push(cells);
     }
+    drop(iter);
+    let origin = crate::sql_policy::is_single_table_select(sql)
+        .then(|| origin(client, &sources))
+        .flatten();
     Ok(QueryResult {
         row_count: rows.len(),
         columns,
@@ -73,7 +83,37 @@ pub(super) fn stream_query(
         truncated,
         ms: millis(started),
         affected: None,
+        origin,
     })
+}
+/// Names the table and columns the result's column ids point at; `None` when it cannot.
+fn origin(client: &mut Client, sources: &[Option<(u32, i16)>]) -> Option<Origin> {
+    let table = sources.iter().flatten().next()?.0;
+    if sources.iter().flatten().any(|(oid, _)| *oid != table) {
+        return None;
+    }
+    let rows = client
+        .query(
+            "SELECT a.attnum, a.attname::text, n.nspname::text, c.relname::text \
+             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid \
+             JOIN pg_namespace n ON n.oid = c.relnamespace \
+             WHERE c.oid = $1 AND a.attnum > 0 AND NOT a.attisdropped",
+            &[&table],
+        )
+        .ok()?;
+    let mut names = std::collections::HashMap::new();
+    for row in &rows {
+        let number: i16 = row.try_get(0).ok()?;
+        let name: String = row.try_get(1).ok()?;
+        let schema: String = row.try_get(2).ok()?;
+        let relation: String = row.try_get(3).ok()?;
+        names.insert(number, (schema, relation, name));
+    }
+    let columns = sources
+        .iter()
+        .map(|source| source.and_then(|(_, number)| names.get(&number).cloned()))
+        .collect::<Vec<_>>();
+    Origin::of(&columns)
 }
 pub(super) fn row_values(row: &Row) -> Vec<DbCell> {
     row.columns()

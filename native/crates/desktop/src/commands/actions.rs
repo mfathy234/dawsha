@@ -59,7 +59,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
             folder(app).is_some()
         }
         "pane.changes" => in_repository(app),
-        "view.sidebar" => !matches!(app.layout, Layout::Files | Layout::Databases),
+        "view.sidebar" => app.layout != Layout::Files,
         "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
         "files.branch" => files && app.files.folder.is_some(),
         "files.definition"

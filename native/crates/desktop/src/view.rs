@@ -2,7 +2,7 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{palette, Palette, GAP, PANE_PAD};
+use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
@@ -114,7 +114,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let replaying = app.recording_replay.is_some();
     let mut body = if replaying {
         row![sidebar(app, p), replay::replay_page(app, p)].height(Length::Fill)
-    } else if matches!(app.layout, Layout::Files | Layout::Databases) {
+    } else if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
@@ -281,7 +281,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
-        layers = layers.push(dialogs::quit_dialog(files, p));
+        layers = layers.push(dialogs::quit_dialog(files, app.db.unsaved_words(), p));
     }
     if let Some(preview) = &app.settings_import {
         layers = layers.push(dialogs::settings_import_dialog(preview, p));
@@ -376,11 +376,22 @@ pub fn pip_floats(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus)
 }
 
+/// The room between Pip and the edges of the panes.
+const PIP_GAP: f32 = 16.0;
+
 /// Pip, in the bottom-right corner over the panes.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
     container(picture)
-        .padding(16)
+        .padding(Padding {
+            // Pip stays over the terminals, not over the side panel.
+            right: if app.panel.open {
+                PANEL_WIDTH + PIP_GAP
+            } else {
+                PIP_GAP
+            },
+            ..Padding::from(PIP_GAP)
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
@@ -389,9 +400,6 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
-    if app.layout == Layout::Databases {
-        return db::databases_view(app, p);
-    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }
@@ -413,8 +421,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Missions {
         return missions::missions_view(app, p);
     }
-    if app.layout == Layout::Services {
-        return services::services_view(&app.services, p);
+    if matches!(app.layout, Layout::Services | Layout::Databases) {
+        return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
         let folder = app.settings.folder.as_deref().unwrap_or_default();

@@ -1,267 +1,354 @@
-//! Database workspace state and background operations.
+//! State of the Databases workspace: connections, the explorer and the open documents.
 
+mod answers;
+mod arrived;
+mod ask;
+mod context;
+mod discover;
+mod doc;
+mod export;
+mod finished;
+mod form;
+mod grid_update;
+mod keys;
+mod leave;
 mod messages;
 mod operations;
+mod queries;
+mod run;
+mod save;
+mod source;
+mod types;
 mod worker;
+
+pub(crate) use ask::{picked as ask_table, sessions as ask_sessions};
+pub(crate) use context::{entries as context_entries, Entry as ContextEntry};
+pub use doc::{CellEdit, Doc, DocError, DocKind, Grid, Mode, Resize};
+pub use form::ConnectionForm;
+pub use grid_update::CELL_ID as CELL_TEXT_ID;
+pub(crate) use grid_update::{follow_ids, CELL_ID};
+pub(super) use keys::{dismiss, key, visible};
+pub(crate) use leave::changes_to;
 pub(super) use messages::update;
-pub(super) use operations::{export, run};
+pub(super) use run::load;
+pub use types::{
+    Confirm, Context, ContextMenu, DbMenu, DbMsg, DbOp, DbPayload, DbResult, GridMsg, SaveDialog,
+    Tag, COPY_FORMATS,
+};
 
-use dawsha_db::{discovery::Candidate, query_store::SavedQuery};
-use dawsha_db::{edit_apply::EditInfo, types::QueryResult};
-use iced::widget::text_editor;
+use dawsha_db::{discovery::Candidate, query_history::HistoryEntry, query_store::SavedQuery};
+use dawsha_db::{
+    edit_apply::EditInfo,
+    types::{DbTable, QueryResult},
+};
 use serde_json::Value;
-use std::path::PathBuf;
+use std::collections::HashMap;
 
-/// State shown by the Databases workspace.
-#[derive(Debug, Clone)]
+/// Converts table and view catalog rows into filtered explorer objects.
+pub fn explorer_objects(result: &QueryResult, filter: &str) -> Vec<DbTable> {
+    let filter = filter.to_lowercase();
+    result
+        .rows
+        .iter()
+        .filter_map(|row| {
+            let name = row.first()?.as_str()?;
+            let kind = row.get(1)?.as_str()?;
+            name.to_lowercase().contains(&filter).then(|| DbTable {
+                name: name.to_owned(),
+                kind: kind.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// What the Databases screen shows.
+#[derive(Debug)]
 pub struct DbState {
+    /// The open right-click menu.
+    pub context: Option<ContextMenu>,
+    /// Where the last right press landed in the workspace.
+    pub pointer: (f32, f32),
     /// Saved public connection records.
     pub connections: Vec<Value>,
+    /// Whether the saved connections have been read once.
+    pub loaded: bool,
+    /// Why the saved connections could not be read.
+    pub load_error: Option<String>,
     /// Selected connection id.
     pub selected: String,
-    /// Current form values.
-    pub name: String,
-    /// Engine selection.
-    pub engine: String,
-    /// Host field.
-    pub host: String,
-    /// Port field.
-    pub port: String,
-    /// Database field.
-    pub database: String,
-    /// SQLite file field.
-    pub file: String,
-    /// Username field.
-    pub user: String,
-    /// Password field; only sealed by the connection store.
-    pub password: String,
-    /// Connection string field.
-    pub connection_string: String,
-    /// Enable TLS for supported network engines.
-    pub ssl: bool,
-    /// Refuse all writes on this connection.
-    pub read_only: bool,
-    /// Use SQL Server's Windows account authentication.
-    pub auth_windows: bool,
-    /// Query editor contents.
-    pub editor: text_editor::Content,
-    /// Name for the next saved query.
-    pub query_name: String,
-    /// Current explorer filter.
-    pub filter: String,
+    /// Open tables and queries.
+    pub docs: Vec<Doc>,
+    /// The document on screen.
+    pub active: Option<u64>,
+    /// Next document id.
+    pub next_doc: u64,
+    /// Query tabs opened on this connection.
+    pub query_count: u64,
+    /// The last request number handed out.
+    pub request: u64,
+    /// The newest explorer request; older answers are dropped.
+    pub explore_request: u64,
+    /// The newest connection dialog request.
+    pub form_request: u64,
+    /// SQL Server catalogs of the selected connection.
+    pub database_catalogs: Vec<String>,
+    /// SQL Server catalog in use.
+    pub selected_database: String,
+    /// The catalog last chosen for each connection.
+    pub database_by_connection: HashMap<String, String>,
     /// Schema names.
     pub schemas: Vec<String>,
-    /// Table and collection names.
-    pub tables: Vec<String>,
-    /// Selected schema or database in the explorer.
+    /// Selected schema.
     pub schema: String,
-    /// Selected table whose columns are expanded.
-    pub table: String,
-    /// Expanded column labels.
-    pub columns: Vec<String>,
-    /// Table metadata used to validate a cell edit.
-    pub edit_info: Option<EditInfo>,
-    /// Selected row for an in-place edit.
-    pub edit_row: Option<usize>,
-    /// Selected column for an in-place edit.
-    pub edit_column: String,
-    /// Draft cell value.
-    pub edit_value: String,
-    /// Current results page, with 100 rows per page.
-    pub page: usize,
-    /// Query output rows.
-    pub result: Option<QueryResult>,
-    /// Readable execution plan returned by Explain.
-    pub plan: Option<String>,
-    /// Most recent error or status.
-    pub status: String,
-    /// Whether a worker request is in progress.
-    pub busy: bool,
-    /// Saved query names and SQL.
+    /// Tables of the schema.
+    pub tables: Vec<DbTable>,
+    /// Whether the table list is being read.
+    pub exploring: bool,
+    /// Why the explorer could not be read.
+    pub explorer_error: Option<String>,
+    /// Table filter.
+    pub filter: String,
+    /// Tables whose columns are unfolded.
+    pub expanded: Vec<String>,
+    /// Columns read for unfolded tables.
+    pub table_columns: HashMap<String, Result<EditInfo, String>>,
+    /// The open menu.
+    pub menu: Option<DbMenu>,
+    /// Saved queries of the selected connection.
     pub saved: Vec<SavedQuery>,
-    /// Recent query history.
-    pub history: Vec<String>,
-    /// Connection awaiting explicit removal confirmation.
-    pub remove_pending: Option<(String, String)>,
-    /// Write waiting for confirmation, with its connection and statement kind.
-    pub write_pending: Option<(String, String, String)>,
-    /// Whether the current query request has a one-shot write approval.
-    pub write_confirmed: bool,
-    /// Saved query waiting for delete confirmation.
-    pub saved_remove_pending: Option<(String, String)>,
-    /// Saved query selected for rename through the query name field.
-    pub rename_saved: Option<String>,
+    /// Why the saved queries could not be read.
+    pub saved_error: Option<String>,
+    /// Recent statements of the selected connection.
+    pub history: Vec<HistoryEntry>,
+    /// Why the history could not be read.
+    pub history_error: Option<String>,
+    /// The dialog that names a saved query.
+    pub save_dialog: Option<SaveDialog>,
+    /// A column name and whole value shown in a dialog.
+    pub inspect: Option<(String, String)>,
+    /// The open confirmation.
+    pub confirm: Option<Confirm>,
+    /// Whether the SQL preview is shown under a grid.
+    pub show_sql: bool,
+    /// Height of the SQL editor.
+    pub query_editor_height: f32,
+    /// The connection dialog's values.
+    pub form: ConnectionForm,
+    /// Whether the connection dialog is open.
+    pub connection_dialog_open: bool,
+    /// Whether the dialog edits an existing connection.
+    pub editing_connection: bool,
+    /// Whether the dialog is testing or saving.
+    pub busy: bool,
+    /// The connection dialog's and the screen's message.
+    pub status: String,
     /// Whether the local discovery choices are open.
     pub discovery_open: bool,
-    /// Local database candidates, not yet connected.
+    /// Local database candidates.
     pub candidates: Vec<Candidate>,
-    /// Whether history clearing awaits confirmation.
-    pub clear_history_pending: bool,
-    /// Current project root for database file confinement and local discovery.
-    pub project_root: Option<PathBuf>,
+    /// A connection and table to open at start, for screenshots and demos.
+    pub demo: Option<(String, Option<String>)>,
 }
 
 impl Default for DbState {
     fn default() -> Self {
         Self {
+            context: None,
+            pointer: (0.0, 0.0),
             connections: Vec::new(),
+            loaded: false,
+            load_error: None,
             selected: String::new(),
-            name: String::new(),
-            engine: "sqlite".into(),
-            host: "localhost".into(),
-            port: "5432".into(),
-            database: String::new(),
-            file: String::new(),
-            user: String::new(),
-            password: String::new(),
-            connection_string: String::new(),
-            ssl: false,
-            read_only: false,
-            auth_windows: false,
-            editor: text_editor::Content::new(),
-            query_name: "Saved query".into(),
-            filter: String::new(),
+            docs: Vec::new(),
+            active: None,
+            next_doc: 1,
+            query_count: 0,
+            request: 0,
+            explore_request: 0,
+            form_request: 0,
+            database_catalogs: Vec::new(),
+            selected_database: String::new(),
+            database_by_connection: HashMap::new(),
             schemas: Vec::new(),
-            tables: Vec::new(),
             schema: String::new(),
-            table: String::new(),
-            columns: Vec::new(),
-            edit_info: None,
-            edit_row: None,
-            edit_column: String::new(),
-            edit_value: String::new(),
-            page: 0,
-            result: None,
-            plan: None,
-            status: "Loading connections…".into(),
-            busy: false,
+            tables: Vec::new(),
+            exploring: false,
+            explorer_error: None,
+            filter: String::new(),
+            expanded: Vec::new(),
+            table_columns: HashMap::new(),
+            menu: None,
             saved: Vec::new(),
+            saved_error: None,
             history: Vec::new(),
-            remove_pending: None,
-            write_pending: None,
-            write_confirmed: false,
-            saved_remove_pending: None,
-            rename_saved: None,
+            history_error: None,
+            save_dialog: None,
+            inspect: None,
+            confirm: None,
+            show_sql: true,
+            query_editor_height: 220.0,
+            form: ConnectionForm::default(),
+            connection_dialog_open: false,
+            editing_connection: false,
+            busy: false,
+            status: String::new(),
             discovery_open: false,
             candidates: Vec::new(),
-            clear_history_pending: false,
-            project_root: None,
+            demo: None,
         }
     }
 }
 
-/// User actions for the database workspace.
-#[derive(Debug, Clone)]
-pub enum DbMsg {
-    /// Load the saved connection list.
-    Load,
-    /// Change a form field.
-    Field(&'static str, String),
-    /// Change a boolean connection option.
-    Toggle(&'static str, bool),
-    /// Select and open a saved connection for editing.
-    Select(String),
-    /// Put a saved statement into the query editor.
-    SetQuery(String),
-    /// Select a result cell for editing.
-    EditCell(usize, String),
-    /// Change the draft cell value.
-    CellValue(String),
-    /// Discard the draft cell edit.
-    DiscardCell,
-    /// Change the visible results page.
-    Page(bool),
-    /// Expand a table or collection in the explorer.
-    Table(String),
-    /// Select a schema, database or collection group.
-    Schema(String),
-    /// Ask to remove a named connection.
-    AskRemove(String),
-    /// Confirm or cancel connection removal.
-    ConfirmRemove(bool),
-    /// Ask before running a statement classified as a write.
-    ConfirmWrite(bool),
-    /// Select a local candidate to prefill the form.
-    PickCandidate(usize),
-    /// Ask before deleting a saved query.
-    AskSavedRemove(String),
-    /// Confirm or cancel saved query deletion.
-    ConfirmSavedRemove(bool),
-    /// Select a saved query for rename.
-    RenameSaved(String),
-    /// Ask before clearing this connection's history.
-    AskClearHistory,
-    /// Confirm or cancel history clearing.
-    ConfirmClearHistory(bool),
-    /// Save the current result grid in one of Electron's export formats.
-    Export(dawsha_db::export::ExportFormat),
-    /// Change the query editor.
-    Edit(text_editor::Action),
-    /// Start a database operation off the UI thread.
-    Run(DbOp),
-    /// Receive a completed worker request.
-    Finished(DbResult),
-}
+impl DbState {
+    /// The selected connection's record.
+    pub fn connection(&self) -> Option<&Value> {
+        self.connections
+            .iter()
+            .find(|c| c["id"].as_str() == Some(&self.selected))
+    }
 
-/// Background database actions.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DbOp {
-    /// Read saved connections.
-    Load,
-    /// Open saved connection details.
-    Edit,
-    /// Check connection details.
-    Test,
-    /// Save connection details.
-    Save,
-    /// Remove a confirmed connection.
-    Remove,
-    /// Load the explorer tree.
-    Explore,
-    /// Execute the editor statement.
-    Query,
-    /// Cancel the active statement.
-    Cancel,
-    /// Request a read-only query plan.
-    Explain,
-    /// Save the current statement.
-    SaveQuery,
-    /// Load saved statements.
-    LoadSaved,
-    /// Load recent statement history.
-    LoadHistory,
-    /// Load table column metadata.
-    Columns,
-    /// Preview a selected table.
-    Preview,
-    /// Apply a parameterized cell update.
-    SaveCell,
-    /// Discover local database candidates without connecting.
-    Discover,
-    /// Delete a confirmed saved query.
-    DeleteQuery,
-    /// Clear confirmed connection history.
-    ClearHistory,
-}
+    /// A text field of the selected connection.
+    pub fn connection_text(&self, key: &str) -> &str {
+        self.connection()
+            .and_then(|c| c[key].as_str())
+            .unwrap_or_default()
+    }
 
-/// Result from one background database action.
-#[derive(Debug, Clone)]
-pub struct DbResult {
-    result: Result<DbPayload, String>,
-}
+    /// The selected connection's engine.
+    pub fn engine(&self) -> &str {
+        self.connection_text("engine")
+    }
 
-#[derive(Debug, Clone)]
-enum DbPayload {
-    Connections(Vec<Value>),
-    Saved(Vec<SavedQuery>),
-    Connection(Value),
-    Explore(Vec<String>, Vec<String>),
-    Columns(Vec<String>),
-    History(Vec<String>),
-    TableResult(QueryResult, EditInfo),
-    Query(QueryResult),
-    /// Readable query plan.
-    Plan(String),
-    Status(String),
-    Candidates(Vec<Candidate>),
+    /// Whether the selected connection refuses writes.
+    pub fn read_only(&self) -> bool {
+        self.connection()
+            .and_then(|c| c["readOnly"].as_bool())
+            .unwrap_or(false)
+    }
+
+    /// The document on screen.
+    pub fn active_doc(&self) -> Option<&Doc> {
+        let id = self.active?;
+        self.docs.iter().find(|d| d.id == id)
+    }
+
+    /// The document on screen, for changing.
+    pub fn active_doc_mut(&mut self) -> Option<&mut Doc> {
+        let id = self.active?;
+        self.doc_mut(id)
+    }
+
+    /// A document by id.
+    pub fn doc_mut(&mut self, id: u64) -> Option<&mut Doc> {
+        self.docs.iter_mut().find(|d| d.id == id)
+    }
+
+    /// Hands out a request number.
+    pub fn next_request(&mut self) -> u64 {
+        self.request = self.request.wrapping_add(1);
+        self.request
+    }
+
+    /// Sets the query editor height within the supported range.
+    pub fn resize_query_editor(&mut self, height: f32) {
+        if height.is_finite() {
+            self.query_editor_height = height.clamp(90.0, 680.0);
+        }
+    }
+
+    /// Opens a query document holding `text` and shows it.
+    pub fn new_query(&mut self, text: &str) -> u64 {
+        self.query_count = self.query_count.saturating_add(1);
+        let doc = Doc::query(
+            self.next_doc,
+            &self.selected,
+            &self.selected_database,
+            self.query_count,
+            text,
+        );
+        self.push_doc(doc)
+    }
+
+    fn push_doc(&mut self, doc: Doc) -> u64 {
+        let id = doc.id;
+        self.next_doc = self.next_doc.saturating_add(1);
+        self.docs.push(doc);
+        self.active = Some(id);
+        id
+    }
+
+    /// Shows a table. A single click makes a preview tab the next table replaces. Returns the
+    /// id of a document whose rows still have to be read.
+    pub fn open_table(&mut self, table: &str, keep: bool) -> Option<u64> {
+        let (schema, catalog) = (self.schema.clone(), self.selected_database.clone());
+        if let Some(found) = self
+            .docs
+            .iter_mut()
+            .find(|d| d.is_table(&schema, table, &catalog))
+        {
+            found.keep |= keep;
+            self.active = Some(found.id);
+            return None;
+        }
+        let id = self.next_doc;
+        let mut doc = Doc::table(id, &self.selected, &catalog, &schema, table);
+        doc.keep = keep;
+        let preview = self
+            .docs
+            .iter()
+            .position(|d| matches!(d.kind, DocKind::Table { .. }) && !d.keep);
+        match preview {
+            Some(at) => {
+                self.next_doc = self.next_doc.saturating_add(1);
+                self.docs[at] = doc;
+                self.active = Some(id);
+            }
+            None => {
+                self.push_doc(doc);
+            }
+        }
+        Some(id)
+    }
+
+    /// Closes a document without asking; callers ask first when it holds changes.
+    pub fn close_doc(&mut self, id: u64) {
+        let Some(index) = self.docs.iter().position(|d| d.id == id) else {
+            return;
+        };
+        self.docs.remove(index);
+        if self.active == Some(id) {
+            self.active = self
+                .docs
+                .get(index)
+                .or_else(|| self.docs.last())
+                .map(|d| d.id);
+        }
+    }
+
+    /// Forgets everything read for the connection; tabs belong to one connection.
+    pub fn reset_workspace(&mut self) {
+        self.docs.clear();
+        self.active = None;
+        self.query_count = 0;
+        self.database_catalogs.clear();
+        self.selected_database.clear();
+        self.saved.clear();
+        self.history.clear();
+        self.menu = None;
+        self.context = None;
+        self.save_dialog = None;
+        self.reset_explorer();
+    }
+
+    /// Forgets the schemas and tables.
+    pub fn reset_explorer(&mut self) {
+        self.schemas.clear();
+        self.schema.clear();
+        self.tables.clear();
+        self.filter.clear();
+        self.expanded.clear();
+        self.table_columns.clear();
+        self.explorer_error = None;
+        self.exploring = false;
+    }
 }
