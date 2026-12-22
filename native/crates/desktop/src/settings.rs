@@ -7,6 +7,39 @@ use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// A compared pair whose sides are worktrees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedCompare {
+    pub short: String,
+    pub repo: String,
+    pub project: String,
+    pub prompt: String,
+}
+
+impl SavedCompare {
+    fn parse(value: &Value) -> Option<Self> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        let saved = Self {
+            short: text("short")?,
+            repo: text("repo")?,
+            project: text("project")?,
+            prompt: text("prompt")?,
+        };
+        (dawsha_workspace::is_short_id(&saved.short)
+            && dawsha_core::local_path::is_local(std::path::Path::new(&saved.repo)))
+        .then_some(saved)
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "short": self.short,
+            "repo": self.repo,
+            "project": self.project,
+            "prompt": self.prompt,
+        })
+    }
+}
+
 /// Represents one of the visual themes offered by the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
@@ -209,6 +242,8 @@ pub struct Settings {
     pub devops_hidden_project_ids: Vec<String>,
     /// Minutes between private provider refreshes.
     pub devops_refresh_minutes: u64,
+    /// The person's names and links for tickets on the Work page.
+    pub ticket_notes: crate::work_notes::TicketNotes,
     /// Height of the Files bottom panel in pixels.
     pub files_panel_height: f32,
     /// Whether the Files bottom panel is expanded.
@@ -225,8 +260,14 @@ pub struct Settings {
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
     pub mission_agent_access: bool,
+    /// Electron's `http`: what agents may do with the HTTP workspace.
+    pub http: dawsha_http::agent::AgentSettings,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
+    /// Compared pairs that started in their own worktrees, so their bar survives a restart.
+    pub compares: Vec<SavedCompare>,
+    /// The leftover-worktree count each project was last offered a cleanup at.
+    pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
@@ -319,6 +360,7 @@ impl Default for Settings {
             run_commands: Vec::new(),
             devops_hidden_project_ids: Vec::new(),
             devops_refresh_minutes: 5,
+            ticket_notes: Default::default(),
             files_panel_height: 220.0,
             files_panel_open: false,
             files_explorer_width: 280.0,
@@ -327,7 +369,10 @@ impl Default for Settings {
             turn_checks: BTreeMap::new(),
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
+            http: Default::default(),
             agent_opened: BTreeMap::new(),
+            compares: Vec::new(),
+            cleanup_offered: BTreeMap::new(),
             sidebar: Default::default(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
@@ -753,6 +798,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
         }
     }
+    settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
     settings.care = crate::care::Store::parse(obj, &mut warnings);
 
@@ -779,11 +825,28 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("missionAgentAccess must be a boolean".into()),
         }
     }
+    if let Some(v) = obj.get("http") {
+        settings.http = crate::settings_http::parse(v, &mut warnings);
+    }
     if let Some(v) = obj.get("agentOpened") {
         match v.as_object() {
             Some(entries) => settings.agent_opened = parse_opened(entries),
             None => warnings.push("agentOpened must be an object".into()),
         }
+    }
+    if let Some(v) = obj.get("nativeCompares") {
+        match v.as_array() {
+            Some(entries) => {
+                settings.compares = entries.iter().filter_map(SavedCompare::parse).collect();
+            }
+            None => warnings.push("nativeCompares must be an array".into()),
+        }
+    }
+    if let Some(entries) = obj.get("worktreeCleanupOffered").and_then(Value::as_object) {
+        settings.cleanup_offered = entries
+            .iter()
+            .filter_map(|(id, count)| Some((id.clone(), count.as_u64()?)))
+            .collect();
     }
 
     (settings, warnings)
@@ -990,7 +1053,10 @@ pub fn to_json(settings: &Settings) -> String {
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
+        "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
+        "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),
+        "worktreeCleanupOffered": settings.cleanup_offered,
         "devops": {
             "refreshMinutes": settings.devops_refresh_minutes,
             "hiddenProjectIds": settings.devops_hidden_project_ids
@@ -1011,6 +1077,7 @@ pub fn to_json(settings: &Settings) -> String {
         settings.sidebar.write(object);
         settings.care.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
+        settings.ticket_notes.write(object);
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

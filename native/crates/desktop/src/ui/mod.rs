@@ -46,6 +46,7 @@ pub mod list;
 pub mod look;
 pub mod markdown;
 pub mod menu;
+pub mod mission;
 pub mod motion;
 pub mod nav;
 pub mod notice;
@@ -74,6 +75,7 @@ pub mod spinner;
 pub mod splitter;
 pub mod sql;
 pub mod sql_highlight;
+pub mod stacked;
 pub mod states;
 mod surface;
 pub mod svg_path;
@@ -88,6 +90,7 @@ pub mod typo;
 pub mod watch;
 pub mod well;
 pub mod wipe;
+pub mod wizard;
 
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
@@ -106,11 +109,12 @@ pub use board_bar::{
 pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
-    btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker, split,
-    split_with_icon, tip_on, IconSize, Kind, Size,
+    block_row, btn, content_button, detail_select, icon_btn, icon_btn_badged, run_button,
+    run_config_picker, split, split_with_icon, tip_on, IconSize, Kind, Size,
 };
 pub use card::{
-    anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
+    anchor, card, card_button, card_headed, card_rows, filled, region, seam, seam_v, speech, tile,
+    Tile,
 };
 pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
@@ -119,22 +123,24 @@ pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
-    check, check_maybe, code_editor, code_editor_with_placeholder, field, toggle, toggle_maybe,
+    check, check_maybe, code_editor, code_editor_with_placeholder, field, text_box, toggle,
+    toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
-pub use hover::hover_area;
+pub use hover::{hover_actions, hover_area};
 pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, scroll_fit, scroll_sized, scroll_watched, section, side_panel, sidebar, top_bar,
-    view_switch, View,
+    scroll, scroll_fit, scroll_sized, scroll_watched, section, settings_scroll, side_panel,
+    sidebar, top_bar, view_switch, View,
 };
 pub use list::{
-    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, panel, setting_row,
-    setting_row_flush, sticky_table, table_frame, Lead,
+    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab, panel,
+    pref_row, pref_stack, row_mark, setting_row, setting_row_flush, sticky_table, subhead,
+    table_frame, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{
@@ -162,6 +168,7 @@ pub use segmented::{segment, segment_maybe, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
+pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
     Severity,

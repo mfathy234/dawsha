@@ -51,6 +51,7 @@ pub(super) fn spawn_request(
             extra.extend(crate::mcp_attach::args(entry, kind));
         }
     }
+    extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
     let program = match kind {
         Kind::Shell => configured

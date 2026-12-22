@@ -234,6 +234,8 @@ pub(super) fn bulk_params(params: &[Value]) -> String {
         .join("\n")
 }
 
+#[path = "http_agents.rs"]
+pub mod agents;
 #[path = "http_tabs.rs"]
 mod http_tabs;
 use http_tabs::*;

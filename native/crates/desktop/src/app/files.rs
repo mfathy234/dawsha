@@ -197,11 +197,8 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         app.files.bottom_panel_drag_start = None;
         app.files.column_drag_start = None;
         if app.files.profiler.counters_running {
-            app.files.profiler.counters_running = false;
-            app.files.profiler.counter_due = None;
-            if let Some(service) = &app.files.profiler.service {
-                service.counters_stop();
-            }
+            profiler::stop_counters(&mut app.files);
+            app.files.profiler.resume_counters = true;
         }
         return Task::none();
     }
@@ -334,6 +331,11 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         .unwrap_or_default();
     for event in events {
         app.files.testing.apply_event(event);
+    }
+    if std::mem::take(&mut app.files.profiler.resume_counters)
+        && app.files.mode == crate::files_ui::FilesMode::Profiler
+    {
+        return profiler::show(&mut app.files);
     }
     if app.files.mode == crate::files_ui::FilesMode::Profiler
         && app.files.profiler.counters_running
@@ -701,11 +703,15 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
             app.files.mode = mode;
             if was_profiler && mode != crate::files_ui::FilesMode::Profiler {
-                app.files.profiler.counters_running = false;
-                app.files.profiler.counter_due = None;
-                if let Some(service) = &app.files.profiler.service {
-                    service.counters_stop();
-                }
+                app.files.profiler.target_open = false;
+                profiler::stop_counters(&mut app.files);
+            }
+            if mode == crate::files_ui::FilesMode::Profiler {
+                return if app.files.profiler.loaded_folder != app.files.folder {
+                    testing_profiler::profiler_refresh(&mut app.files)
+                } else {
+                    profiler::show(&mut app.files)
+                };
             }
             if mode == crate::files_ui::FilesMode::Debug {
                 return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);

@@ -6,8 +6,11 @@ use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+/// The height of a compared pair's header and footer, as the released app's.
+pub(crate) const COMPARE_HEAD: f32 = 40.0;
+pub(crate) const COMPARE_FOOT: f32 = 48.0;
+
 mod account_card;
-mod account_prefs;
 mod accounts;
 mod agent_control;
 mod ask_menu;
@@ -19,6 +22,7 @@ mod chat_links;
 mod chat_turns;
 mod clips;
 mod companion;
+mod compare;
 pub mod connected_accounts;
 mod db;
 pub mod delivery;
@@ -34,6 +38,9 @@ mod files_menus;
 mod files_nav;
 mod files_profiler;
 mod files_profiler_chart;
+mod files_profiler_heap;
+mod files_profiler_results;
+mod files_profiler_stage;
 mod files_rail;
 mod files_run_bar;
 mod files_scm;
@@ -57,6 +64,7 @@ mod home_pr;
 mod home_tokens;
 mod home_upnext;
 mod http;
+mod http_approval;
 mod http_drawers;
 mod http_environments;
 pub mod http_geometry;
@@ -75,10 +83,15 @@ mod layout_check;
 mod mcp;
 mod mcp_form;
 mod menus;
+mod merge_back;
 pub mod mini;
 mod missions;
 mod missions_details;
+mod missions_lanes;
+mod missions_tabs;
 mod missions_wizard;
+mod missions_wizard_plan;
+mod missions_wizard_review;
 mod notify_history;
 pub(crate) mod palette;
 mod pane_foot;
@@ -88,6 +101,7 @@ mod panel;
 mod pr_watch;
 mod recordings;
 mod replay;
+mod rewind;
 mod services;
 mod services_containers;
 mod services_logs;
@@ -113,6 +127,10 @@ pub mod tools;
 mod top_bar;
 mod turn_dialogs;
 mod usage;
+mod work;
+mod work_rows;
+mod work_sessions;
+mod work_tickets;
 mod worktrees;
 
 use self::clips::{clip_dialog, clips_menu};
@@ -125,7 +143,7 @@ use self::menus::{folder_menu, resume_menu, shell_history_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
-use self::settings::settings_panel;
+use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
@@ -142,14 +160,16 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
     let replaying = app.recording_replay.is_some();
-    let mut body = if replaying {
+    let mut body = if app.show_settings {
+        row![sidebar(app, p), settings_page(app, p)].height(Length::Fill)
+    } else if replaying {
         row![sidebar(app, p), replay::replay_page(app, p)].height(Length::Fill)
     } else if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
     };
-    if app.panel.open && !replaying {
+    if app.panel.open && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
     let content = column![top_bar(app, p)];
@@ -159,11 +179,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let mut layers = stack![page];
     // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && pip_floats(app.layout) {
+    if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
         layers = layers.push(companion_layer(app));
-    }
-    if app.show_settings {
-        layers = layers.push(settings_panel(app, p));
     }
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers = layers.push(dialog);
@@ -229,6 +246,11 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
         layers = layers.push(layer);
     }
+    if app.layout == Layout::Delivery {
+        if let Some(toast) = work::toast(app, p) {
+            layers = layers.push(toast);
+        }
+    }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
         layers = layers.push(merge);
     }
@@ -240,6 +262,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
+    }
+    if let Some(question) = missions::ask_layer(app, p) {
+        layers = layers.push(question);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
@@ -303,6 +328,18 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             layers = layers.push(dialog);
         }
     }
+    if let Some(layer) = merge_back::layer(app, p) {
+        layers = layers.push(layer);
+    }
+    if let Some(layer) = compare::layer(app, p) {
+        layers = layers.push(layer);
+    }
+    for layer in rewind::layers(app, p) {
+        layers = layers.push(layer);
+    }
+    if let Some(toast) = nudge_toast(app, p) {
+        layers = layers.push(toast);
+    }
     for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
         layers = layers.push(layer);
     }
@@ -361,6 +398,10 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     .flatten()
     {
         layers = layers.push(layer);
+    }
+    // Above everything, so a waiting request can always be answered.
+    if let Some(prompt) = http_approval::layer(app, p) {
+        layers = layers.push(prompt);
     }
     let dragging = app.panel.accounts.drag_source.is_some();
     crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
@@ -558,6 +599,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
+        if app.delivery.detail.is_none() && !app.delivery.pr_tool.open {
+            return work::work_view(app, p);
+        }
         let folder = app.settings.folder.as_deref().unwrap_or_default();
         let session = app
             .delivery
@@ -573,6 +617,16 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return sessions::board::board(app, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
+    for (pair, area) in crate::app::compare::groups(app) {
+        layer = layer.push(
+            container(compare::group(app, pair, area, p)).padding(Padding {
+                top: area.y,
+                left: area.x,
+                right: 0.0,
+                bottom: 0.0,
+            }),
+        );
+    }
     for (i, rect) in app.visible() {
         let Some(pane) = app.panes.get(i) else {
             continue;
@@ -629,6 +683,23 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .into(),
         None => panes,
     }
+}
+
+/// The one notice about worktrees left from closed sessions.
+fn nudge_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    use crate::app::cleanup_nudge::NudgeMsg;
+    let (_, name, count) = app.nudge.offer.as_ref()?;
+    let look = crate::ui::Look::new(p);
+    let clean = crate::ui::btn(&look, crate::ui::Kind::Ghost, "Clean up")
+        .size(crate::ui::Size::Sm)
+        .on_press(Msg::Nudge(NudgeMsg::CleanUp));
+    Some(crate::ui::toast(
+        &look,
+        crate::ui::Severity::Info,
+        dawsha_workspace::nudge_text(name, *count),
+        vec![clean.into()],
+        Msg::Nudge(NudgeMsg::Dismiss),
+    ))
 }
 
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {

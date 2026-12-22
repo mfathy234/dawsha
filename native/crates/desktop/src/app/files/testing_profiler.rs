@@ -2,7 +2,7 @@
 
 use super::wrap;
 use crate::app::Msg;
-use crate::files_ui::{FilesMsg, FilesState};
+use crate::files_ui::{FilesMsg, FilesState, ProfilerWork};
 use dawsha_testing::model::{TestRunRequest, TestScope};
 use iced::Task;
 
@@ -52,6 +52,11 @@ pub(super) fn update(app: &mut crate::app::App, message: FilesMsg) -> Option<Tas
 }
 
 pub(super) fn profiler_refresh(state: &mut FilesState) -> Task<Msg> {
+    let Some(folder) = state.folder.clone() else {
+        state.profiler.message = Some("Open a project to profile it.".into());
+        return Task::none();
+    };
+    state.profiler.loaded_folder = Some(folder);
     state.profiler.busy = true;
     let service = state.profiler.service();
     Task::perform(
@@ -99,11 +104,11 @@ pub(super) fn testing_coverage(state: &mut FilesState) -> Task<Msg> {
 
 pub(super) fn profiler_counters_start(state: &mut FilesState) -> Task<Msg> {
     let Some(pid) = state.profiler.selected_pid else {
-        state.profiler.message = Some("Pick a process before starting counters.".into());
         return Task::none();
     };
     let service = state.profiler.service();
-    state.profiler.message = None;
+    state.profiler.counters_starting = true;
+    state.profiler.counters_note = None;
     Task::perform(async move { service.counters_start(pid) }, |result| {
         wrap(FilesMsg::ProfilerCountersStarted(result))
     })
@@ -126,16 +131,18 @@ pub(super) fn profiler_record_start(state: &mut FilesState) -> Task<Msg> {
         return Task::none();
     };
     let service = state.profiler.service();
-    state.profiler.busy = true;
+    state.profiler.work = Some(ProfilerWork::Record);
+    state.profiler.message = None;
     Task::perform(
         async move { service.record_start(process.pid, &process.name) },
-        |result| wrap(FilesMsg::ProfilerOperationDone(result)),
+        |result| wrap(FilesMsg::ProfilerRecordStarted(result)),
     )
 }
 
 pub(super) fn profiler_record_stop(state: &mut FilesState) -> Task<Msg> {
     let service = state.profiler.service();
-    state.profiler.busy = true;
+    state.profiler.work = Some(ProfilerWork::Stop);
+    state.profiler.message = Some("Finishing the trace…".into());
     Task::perform(async move { service.record_stop() }, |result| {
         wrap(FilesMsg::ProfilerTraceOpened(result))
     })
@@ -143,7 +150,7 @@ pub(super) fn profiler_record_stop(state: &mut FilesState) -> Task<Msg> {
 
 pub(super) fn profiler_open_trace(state: &mut FilesState, id: String) -> Task<Msg> {
     let service = state.profiler.service();
-    state.profiler.message = Some("Reading trace…".into());
+    state.profiler.message = Some("Reading the trace…".into());
     Task::perform(async move { service.open_trace(&id) }, |result| {
         wrap(FilesMsg::ProfilerTraceOpened(result))
     })
@@ -166,10 +173,11 @@ pub(super) fn profiler_heap_take(state: &mut FilesState) -> Task<Msg> {
         return Task::none();
     };
     let service = state.profiler.service();
-    state.profiler.busy = true;
+    state.profiler.work = Some(ProfilerWork::Heap);
+    state.profiler.message = None;
     Task::perform(
         async move { service.heap_take(process.pid, &process.name).map(|_| ()) },
-        |result| wrap(FilesMsg::ProfilerOperationDone(result)),
+        |result| wrap(FilesMsg::ProfilerHeapTaken(result)),
     )
 }
 

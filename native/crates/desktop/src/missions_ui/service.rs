@@ -2,13 +2,11 @@
 //! the worker CLIs and the verifier, plus the list read and the New mission save. Every function here does file or process
 //! work and is called from a background task, never from the window's thread.
 
-use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use dawsha_missions::engine::{MissionEngine, Permission, Permit, RunnerExecutor, ShellVerifier};
-use dawsha_missions::inventory::{read_inventory, ProjectRef};
 use dawsha_missions::paths::same_location;
 use dawsha_missions::planning::screen_text;
 use dawsha_missions::provider::CliWorkers;
@@ -18,7 +16,7 @@ use dawsha_missions::{validate_plan, MissionStore, MissionTask, Phase, Plan, Wor
 
 use super::locator::{locate, override_var, search_from_env};
 use super::quota::{snapshot, Readings};
-use super::wizard::{agent_workers, inspect_repositories, plan_for, validate, WizardDraft};
+use super::steps::read_repository;
 use super::{Engine, Loaded};
 
 /// The folder under the native data folder where the mission store lives, as Electron keeps it under its profile.
@@ -141,86 +139,51 @@ pub fn load(
     Ok(Loaded { engine, missions })
 }
 
-/// Saves a New mission draft as a draft plan, the way the Electron save does: the repository is read again, the goal is
-/// planned against its files, the workers are resolved and the plan is validated and stored. Nothing starts.
-pub fn create_draft(
+/// Saves the wizard's plan as a new draft, or over the mission being edited. Each repository is read again and must still
+/// be at the commit the tasks were planned on. Saving starts nothing: a draft waits for its own approval.
+#[allow(clippy::too_many_arguments)]
+pub fn save_plan(
     existing: Option<Engine>,
     root: &Path,
     folders: Arc<Mutex<Vec<String>>>,
     readings: &Readings,
     recent: &[String],
-    draft: &WizardDraft,
+    selected: &[String],
+    mut plan: Plan,
+    editing: Option<(&str, i64)>,
 ) -> Result<(Engine, String), String> {
-    validate(draft, recent)?;
-    let engine = ensure(existing, root, folders, readings)?;
-    let plan = draft_plan(draft)?;
-    let mut store = MissionStore::open(&root.join(STORE_FILE))?;
-    let id = store.create(plan)?;
-    Ok((engine, id))
-}
-
-/// Saves an edited mission as a new plan for the same mission, the way the Electron save does: the plan is made from the goal
-/// as `create_draft` makes it, then stored over the mission's current revision. Nothing starts.
-pub fn replan_draft(
-    existing: Option<Engine>,
-    root: &Path,
-    folders: Arc<Mutex<Vec<String>>>,
-    readings: &Readings,
-    recent: &[String],
-    draft: &WizardDraft,
-    mission: (&str, i64),
-) -> Result<(Engine, String), String> {
-    validate(draft, recent)?;
-    let engine = ensure(existing, root, folders, readings)?;
-    let plan = draft_plan(draft)?;
-    let mut store = MissionStore::open(&root.join(STORE_FILE))?;
-    store.replan(mission.0, mission.1, plan)?;
-    Ok((engine, mission.0.to_string()))
-}
-
-/// The plan a draft makes: its goal is read against its repository, the workers are resolved and the plan is validated.
-fn draft_plan(draft: &WizardDraft) -> Result<Plan, String> {
-    let selected = if draft.repositories.is_empty() {
-        draft.folder.iter().cloned().collect::<Vec<_>>()
-    } else {
-        draft.repositories.clone()
-    };
-    let projects: Vec<ProjectRef> = selected
-        .iter()
-        .map(|folder| ProjectRef {
-            id: folder.clone(),
-            folder: PathBuf::from(folder),
-        })
-        .collect();
-    let inventory: Vec<_> = projects
-        .iter()
-        .map(|project| read_inventory(std::slice::from_ref(project), &project.id))
-        .collect::<Result<_, _>>()?;
-    let analysis = inspect_repositories(draft, &selected)?;
-    let workers = resolve_workers(&agent_workers(&draft.agent)?, false)?;
-    let mut plan = plan_for(
-        analysis,
-        inventory
-            .first()
-            .map(|repo| repo.root.as_str())
-            .unwrap_or_default(),
-        inventory
-            .first()
-            .map(|repo| repo.head.as_str())
-            .unwrap_or_default(),
-        workers,
-        draft.cap,
-    );
-    plan.bases = Some(
-        inventory
-            .iter()
-            .map(|repo| (repo.root.clone(), repo.head.clone()))
-            .collect::<BTreeMap<_, _>>(),
-    );
     validate_plan(&plan)?;
-    let json = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
-    screen_text(&json)?;
-    Ok(plan)
+    screen_text(&serde_json::to_string(&plan).map_err(|e| e.to_string())?)?;
+    if selected.is_empty() || selected.len() > 10 {
+        return Err("Choose one to ten repositories.".into());
+    }
+    if selected.iter().any(|folder| !recent.contains(folder)) {
+        return Err("Choose a registered project.".into());
+    }
+    let repos = selected
+        .iter()
+        .map(|folder| read_repository(folder))
+        .collect::<Result<Vec<_>, _>>()?;
+    let moved = plan.tasks.iter().any(|task| {
+        !repos.iter().any(|repo| {
+            repo.root == task.repo
+                && plan.bases.as_ref().and_then(|b| b.get(&repo.root)) == Some(&repo.head)
+        })
+    });
+    if moved {
+        return Err("Repository changed. Analyze again.".into());
+    }
+    plan.workers = resolve_workers(&plan.workers, plan.allow_switch == Some(true))?;
+    let engine = ensure(existing, root, folders, readings)?;
+    let mut store = MissionStore::open(&root.join(STORE_FILE))?;
+    let id = match editing {
+        Some((id, revision)) => {
+            store.replan(id, revision, plan)?;
+            id.to_string()
+        }
+        None => store.create(plan)?,
+    };
+    Ok((engine, id))
 }
 
 /// Records a merged task in the store, after its merge has reached git. The merge itself is already done when this runs.

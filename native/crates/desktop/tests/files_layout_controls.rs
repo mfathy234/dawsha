@@ -64,6 +64,29 @@ fn node_count(node: &Node) -> usize {
     1 + node.children().iter().map(node_count).sum::<usize>()
 }
 
+fn has_overlay(app: &App, width: f32) -> bool {
+    let mut element = view(app, window::Id::unique());
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        Default::default(),
+        Pixels(13.0),
+        Some("tiny-skia"),
+    ))
+    .expect("software renderer is available");
+    let mut tree = Tree::new(&element);
+    let size = Size::new(width, 800.0);
+    let node = element
+        .as_widget_mut()
+        .layout(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+    let overlay = element.as_widget_mut().overlay(
+        &mut tree,
+        iced::advanced::Layout::new(&node),
+        &renderer,
+        &iced::Rectangle::with_size(size),
+        iced::Vector::ZERO,
+    );
+    overlay.is_some()
+}
+
 fn send(app: &mut App, message: Msg) {
     drop(app::update(app, message));
 }
@@ -227,10 +250,10 @@ fn path_bar_changes_view_and_opens_native_history_actions() {
             line: 1,
             depth: 0,
         });
-    let before = node_count(&layout(&app, 1280.0));
+    assert!(!has_overlay(&app, 1280.0));
     send(&mut app, Msg::Files(FilesMsg::PathMenuToggle));
     assert!(app.files.path_menu_open);
-    assert!(node_count(&layout(&app, 1280.0)) > before);
+    assert!(has_overlay(&app, 1280.0));
     send(
         &mut app,
         Msg::Files(FilesMsg::SetMode(

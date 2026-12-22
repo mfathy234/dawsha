@@ -29,6 +29,10 @@ pub enum Effect {
     Merge(TaskRefs),
     /// Replace the mission's plan with the New mission form's draft.
     Replan,
+    /// Take the task with this id out of the New mission form's plan.
+    RemoveTask(String),
+    /// Close the New mission form and drop what it holds.
+    Discard,
 }
 
 /// A command waiting for the person to confirm it.
@@ -223,16 +227,75 @@ pub fn merge_ask(m: &MissionView, index: usize, refs: TaskRefs, target: &str) ->
     }
 }
 
-/// The question before the edited draft replaces the mission's plan; tasks with saved work may be reset by it.
-pub fn replan_ask(m: &MissionView) -> Ask {
-    plain(
-        m,
-        m.plan.title.clone(),
-        "Replace this mission's plan? Tasks with saved checkpoints or finished work may be reset."
-            .into(),
-        format!("Replace plan for {}", m.plan.title),
-        Effect::Replan,
+/// The question before an edited plan is saved over finished work: the tasks it sends back to the queue are named.
+pub fn replan_ask(m: &MissionView, lost: &[String]) -> Ask {
+    let mission = &m.plan.title;
+    let names = lost.join(", ");
+    let (title, what, whose) = match lost {
+        [one] => (format!("Reset {one}?"), one.clone(), "its"),
+        _ => (
+            format!("Reset {} finished tasks?", lost.len()),
+            format!("{} tasks", lost.len()),
+            "their",
+        ),
+    };
+    let body = format!(
+        "Saving these changes to {mission} sends {names} back to the queue and clears {whose} checkpoint and review. Branches already created under mission/ stay in your repository."
+    );
+    Ask {
+        danger: true,
+        ..plain(
+            m,
+            title,
+            body,
+            format!("Reset {what} in {mission}"),
+            Effect::Replan,
+        )
+    }
+}
+
+/// A question about the New mission form itself, which belongs to no saved mission yet.
+fn form_ask(title: String, body: String, label: String, effect: Effect) -> Ask {
+    Ask {
+        mission_id: String::new(),
+        revision: 0,
+        effect,
+        title,
+        body,
+        label,
+        danger: true,
+        commands: Vec::new(),
+    }
+}
+
+/// The question before a task leaves the plan being built.
+pub fn remove_task_ask(mission: &str, id: &str, name: &str) -> Ask {
+    form_ask(
+        format!("Remove {name}?"),
+        format!("{name} and its files, criteria and estimates leave the plan of {mission}. Nothing in your repository changes."),
+        format!("Remove {name}"),
+        Effect::RemoveTask(id.to_string()),
     )
+}
+
+/// The question before the New mission form is closed with work in it. `saved` says whether it edits a saved mission.
+pub fn discard_ask(mission: &str, saved: bool) -> Ask {
+    let (title, body, label) = if saved {
+        (
+            format!("Discard your changes to {mission}?"),
+            format!(
+                "The edits you made to {mission} are dropped. The saved mission stays as it is."
+            ),
+            format!("Discard changes to {mission}"),
+        )
+    } else {
+        (
+            format!("Discard {mission}?"),
+            format!("The goal and the plan you made for {mission} are dropped. Nothing was saved."),
+            format!("Discard {mission}"),
+        )
+    };
+    form_ask(title, body, label, Effect::Discard)
 }
 
 /// Opens the question; a new one replaces an older one still waiting.

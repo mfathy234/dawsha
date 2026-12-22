@@ -235,6 +235,9 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             if twice {
                 return super::care::update(app, super::care::CareMsg::Rename(session));
             }
+            if app.show_settings {
+                super::background::close_settings(app);
+            }
             return open(app, session);
         }
         SidebarMsg::Care(msg) => return super::care::update(app, msg),

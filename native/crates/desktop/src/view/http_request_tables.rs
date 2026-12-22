@@ -401,7 +401,7 @@ fn table_row<'a>(
     )
 }
 
-fn rows_of<'a>(root: &'a mut Value, table: Table) -> Option<&'a mut Vec<Value>> {
+fn rows_of(root: &mut Value, table: Table) -> Option<&mut Vec<Value>> {
     match table.field() {
         Some(field) => root.get_mut(field),
         None => Some(root),

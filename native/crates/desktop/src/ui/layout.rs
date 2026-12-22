@@ -284,6 +284,30 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// The Settings page's scroll area: the column starts under the header and keeps one gutter.
+pub fn settings_scroll<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(
+        container(content)
+            .padding(Padding {
+                top: SP4,
+                right: SP7,
+                bottom: SP7,
+                left: SP7,
+            })
+            .width(Length::Fill),
+    )
+    .id(id)
+    .direction(thin())
+    .height(Length::Fill)
+    .style(move |theme, status| scroll_style(&look, theme, status))
+    .into()
+}
+
 /// A plain vertical scroll area sized as one pane in a split view.
 pub fn scroll_sized<'a, M: 'a>(
     look: &Look,
