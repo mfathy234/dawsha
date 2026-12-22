@@ -13,6 +13,7 @@ pub mod code_layout;
 pub mod code_view;
 pub mod context_area;
 pub mod dialog;
+pub mod diff;
 pub mod doc_tabs;
 pub mod enter;
 pub mod field;
@@ -59,6 +60,7 @@ pub mod tokens;
 pub mod tree;
 pub mod typo;
 pub mod watch;
+pub mod wipe;
 
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, BarSize, Level};
