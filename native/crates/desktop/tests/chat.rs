@@ -457,6 +457,7 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
         Msg::ChatRead(
             FIRST,
             Ok(dawsha_desktop::chat_log::LogRead {
+                plan: Default::default(),
                 turns: vec![Turn {
                     role: "user".into(),
                     text: "What is in this picture?".into(),

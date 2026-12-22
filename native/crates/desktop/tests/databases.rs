@@ -20,6 +20,14 @@ fn temp_file(label: &str) -> PathBuf {
     path
 }
 
+fn clear_temp_file(path: &std::path::Path) {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("temporary database could not be reset: {error}"),
+    }
+}
+
 #[test]
 fn databases_layout_name_is_available_and_case_insensitive() {
     assert_eq!(Layout::from_name("databases"), Some(Layout::Databases));
@@ -29,6 +37,7 @@ fn databases_layout_name_is_available_and_case_insensitive() {
 #[test]
 fn sqlite_worker_surface_returns_bounded_arabic_rows() {
     let path = temp_file("arabic");
+    clear_temp_file(&path);
     let client = SqliteClient::open(&path, false).expect("temporary sqlite file opens");
     client
         .execute_batch("CREATE TABLE items (name TEXT); INSERT INTO items VALUES ('مرحبا');")
@@ -46,19 +55,21 @@ fn sqlite_worker_surface_returns_bounded_arabic_rows() {
     assert_eq!(result.rows[0][0].as_str(), Some("مرحبا"));
     assert!(!result.truncated);
     client.close().expect("sqlite client closes");
-    let _ = std::fs::remove_file(path);
+    drop(client);
+    clear_temp_file(&path);
 }
 
 #[test]
 fn sqlite_missing_read_only_file_returns_an_error() {
     let path = temp_file("missing");
-    let _ = std::fs::remove_file(&path);
+    clear_temp_file(&path);
     assert!(SqliteClient::open(&path, true).is_err());
 }
 
 #[test]
 fn sqlite_edit_uses_the_crate_parameterized_row_update() {
     let path = temp_file("edit");
+    clear_temp_file(&path);
     let mut client = SqliteClient::open(&path, false).expect("temporary sqlite file opens");
     client.execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items VALUES (7, 'old');").expect("fixture is created");
     let info = client
@@ -83,5 +94,6 @@ fn sqlite_edit_uses_the_crate_parameterized_row_update() {
         .expect("updated row can be read");
     assert_eq!(result.rows[0][0].as_str(), Some("مرحبا"));
     client.close().expect("sqlite client closes");
-    let _ = std::fs::remove_file(path);
+    drop(client);
+    clear_temp_file(&path);
 }

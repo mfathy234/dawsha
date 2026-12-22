@@ -9,6 +9,7 @@ use alacritty_terminal::term::Config;
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::Term;
 
+use crate::osc::{OscEvent, OscParser};
 use alacritty_terminal::term::cell::Cell;
 use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor};
 use dawsha_core::ids::SessionId;
@@ -37,6 +38,8 @@ pub struct Screen {
     term: Term<Replies>,
     replies: Replies,
     parser: Processor,
+    osc: OscParser,
+    osc_events: Vec<OscEvent>,
 }
 
 impl Screen {
@@ -53,12 +56,20 @@ impl Screen {
             term,
             replies,
             parser,
+            osc: OscParser::default(),
+            osc_events: Vec::new(),
         }
     }
 
     /// Feeds bytes into the terminal's processor.
     pub fn feed(&mut self, bytes: &[u8]) {
+        self.osc_events.extend(self.osc.feed(bytes));
         self.parser.advance(&mut self.term, bytes);
+    }
+
+    /// Takes terminal events collected from the same PTY bytes as the screen.
+    pub fn take_osc_events(&mut self) -> Vec<OscEvent> {
+        std::mem::take(&mut self.osc_events)
     }
 
     /// Resizes the terminal to the given columns and rows.

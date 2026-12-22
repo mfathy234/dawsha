@@ -120,6 +120,27 @@ pub enum Message {
         title: String,
         error: Option<String>,
     },
+    /// Supervisor to window: bounded terminal events captured from shell integration output.
+    TerminalEvent {
+        session: SessionId,
+        event: TerminalEventData,
+    },
+}
+
+/// A terminal event delivered with its owning session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalEventData {
+    /// OSC 9;4 taskbar progress.
+    Progress { state: u8, percent: u8 },
+    /// A shell integration command completion. The command is never inferred from typed keys.
+    CommandFinished {
+        exit_code: i32,
+        duration_ms: u64,
+        command: String,
+        folder: String,
+    },
+    /// OSC 7 working directory.
+    Directory(String),
 }
 
 /// Errors encountered during message decoding.
@@ -278,12 +299,12 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u32(*removed);
         }
         Message::SetRecordingPaused { session, paused } => {
-            w.u8(21);
+            w.u8(24);
             w.u64(session.0);
             w.bool(*paused);
         }
         Message::RecordingPaused { session, paused } => {
-            w.u8(22);
+            w.u8(25);
             w.u64(session.0);
             w.bool(paused.is_some());
             if let Some(paused) = paused {
@@ -291,7 +312,7 @@ pub fn encode(message: &Message) -> Vec<u8> {
             }
         }
         Message::SetRecordingTitle { session, title } => {
-            w.u8(23);
+            w.u8(26);
             w.u64(session.0);
             w.str(title);
         }
@@ -300,12 +321,39 @@ pub fn encode(message: &Message) -> Vec<u8> {
             title,
             error,
         } => {
-            w.u8(24);
+            w.u8(27);
             w.u64(session.0);
             w.str(title);
             w.bool(error.is_some());
             if let Some(error) = error {
                 w.str(error);
+            }
+        }
+        Message::TerminalEvent { session, event } => {
+            w.u8(21);
+            w.u64(session.0);
+            match event {
+                TerminalEventData::Progress { state, percent } => {
+                    w.u8(1);
+                    w.u8(*state);
+                    w.u8(*percent);
+                }
+                TerminalEventData::CommandFinished {
+                    exit_code,
+                    duration_ms,
+                    command,
+                    folder,
+                } => {
+                    w.u8(2);
+                    w.u32(u32::from_be_bytes(exit_code.to_be_bytes()));
+                    w.u64(*duration_ms);
+                    w.str(command);
+                    w.str(folder);
+                }
+                TerminalEventData::Directory(folder) => {
+                    w.u8(3);
+                    w.str(folder);
+                }
             }
         }
     }
@@ -429,20 +477,20 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             Message::DeleteRecordings { ids }
         }
         19 => Message::Deleted { removed: r.u32()? },
-        21 => Message::SetRecordingPaused {
+        24 => Message::SetRecordingPaused {
             session: SessionId(r.u64()?),
             paused: r.bool()?,
         },
-        22 => {
+        25 => {
             let session = SessionId(r.u64()?);
             let paused = if r.bool()? { Some(r.bool()?) } else { None };
             Message::RecordingPaused { session, paused }
         }
-        23 => Message::SetRecordingTitle {
+        26 => Message::SetRecordingTitle {
             session: SessionId(r.u64()?),
             title: r.str()?.to_string(),
         },
-        24 => {
+        27 => {
             let session = SessionId(r.u64()?);
             let title = r.str()?.to_string();
             let error = if r.bool()? {
@@ -455,6 +503,43 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
                 title,
                 error,
             }
+        }
+        21 => {
+            let session = SessionId(r.u64()?);
+            let event = match r.u8()? {
+                1 => {
+                    let state = r.u8()?;
+                    let percent = r.u8()?;
+                    if state > 4 || percent > 100 {
+                        return Err(WireError::BadValue.into());
+                    }
+                    TerminalEventData::Progress { state, percent }
+                }
+                2 => {
+                    let exit_code = i32::from_be_bytes(r.u32()?.to_be_bytes());
+                    let duration_ms = r.u64()?;
+                    let command = r.str()?.to_string();
+                    let folder = r.str()?.to_string();
+                    if command.len() > 4096 || folder.len() > 4096 {
+                        return Err(WireError::BadValue.into());
+                    }
+                    TerminalEventData::CommandFinished {
+                        exit_code,
+                        duration_ms,
+                        command,
+                        folder,
+                    }
+                }
+                3 => {
+                    let folder = r.str()?.to_string();
+                    if folder.len() > 4096 {
+                        return Err(WireError::BadValue.into());
+                    }
+                    TerminalEventData::Directory(folder)
+                }
+                _ => return Err(WireError::BadValue.into()),
+            };
+            Message::TerminalEvent { session, event }
         }
         _ => return Err(MessageError::UnknownTag(tag)),
     };

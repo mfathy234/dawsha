@@ -19,6 +19,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     {
         return Task::done(Msg::ToggleShellHistory);
     }
+    if mini_shortcut(event) {
+        return super::update(app, Msg::ToggleMini);
+    }
     if shortcut(event, "e") {
         return Task::done(Msg::SetLayout(Layout::Files));
     }
@@ -62,6 +65,11 @@ fn shell_history_shortcut(event: &keyboard::Event) -> bool {
     matches!(event, keyboard::Event::KeyPressed {
         key: Key::Character(value), modifiers, ..
     } if modifiers.control() && modifiers.alt() && !modifiers.shift() && value.eq_ignore_ascii_case("r"))
+}
+
+fn mini_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
+        if modifiers.control() && modifiers.alt() && value.eq_ignore_ascii_case("m"))
 }
 
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {

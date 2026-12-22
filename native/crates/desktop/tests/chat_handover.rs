@@ -219,6 +219,7 @@ fn a_written_handover_is_reachable_from_the_chat_view_and_can_be_revealed() {
             SessionId(2),
             request,
             LogRead {
+                plan: Default::default(),
                 turns: Vec::new(),
                 handovers: 0,
                 todo: None,

@@ -1,6 +1,6 @@
 use dawsha_core::handshake::Credential;
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::{decode, encode, Message, MessageError};
+use dawsha_core::message::{decode, encode, Message, MessageError, TerminalEventData};
 use dawsha_core::snapshot::{Cursor, Delta, Snapshot};
 
 fn all() -> Vec<Message> {
@@ -77,6 +77,15 @@ fn all() -> Vec<Message> {
             title: "New title".into(),
             error: Some("The recording ended.".into()),
         },
+        Message::TerminalEvent {
+            session: SessionId(3),
+            event: TerminalEventData::CommandFinished {
+                exit_code: 7,
+                duration_ms: 125,
+                command: "echo مرحبا".into(),
+                folder: "C:\\Work".into(),
+            },
+        },
     ]
 }
 
@@ -91,7 +100,10 @@ fn every_message_round_trips() {
 #[test]
 fn each_kind_has_a_distinct_leading_tag() {
     let tags: Vec<u8> = all().iter().map(|m| encode(m)[0]).collect();
-    assert_eq!(&tags[tags.len() - 5..], &[21, 22, 22, 23, 24]);
+    assert_eq!(
+        tags,
+        vec![1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 24, 25, 25, 26, 27, 21]
+    );
 }
 
 #[test]
@@ -235,6 +247,15 @@ fn recording_control_messages_round_trip() {
         },
         Message::DeleteRecordings { ids: vec![] },
         Message::Deleted { removed: 2 },
+        Message::TerminalEvent {
+            session: SessionId(3),
+            event: TerminalEventData::CommandFinished {
+                exit_code: 7,
+                duration_ms: 125,
+                command: "echo مرحبا".into(),
+                folder: "C:\\Work".into(),
+            },
+        },
     ];
     for m in messages {
         assert_eq!(decode(&encode(&m)), Ok(m.clone()), "{m:?}");
