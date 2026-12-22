@@ -1,5 +1,6 @@
 //! Settings page rows for appearance, startup, notifications, recordings, worktree setup and the MCP servers.
 
+use super::background::background_card;
 use super::mcp::mcp_body;
 use crate::app::{App, Msg, SettingsSection};
 use crate::recordings::{link_records, unavailable_note};
@@ -746,6 +747,7 @@ fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
         vec![],
         column![
             ui::t(&look, Role::Secondary, "New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts."),
+            ui::t(&look, Role::Secondary, app.setup_note.as_str()),
             ui::code_editor(&look, &app.setup_patterns_editor, Msg::SetupPatternsEdit, 112.0),
             ui::t(&look, Role::Secondary, "Saved in .worktreeinclude in the main checkout. Use .gitignore patterns, # comments and ! exclusions. Only ignored files inside the repository are copied, up to 50 MB."),
             ui::btn(&look, Kind::Default, "Save local files")
@@ -864,9 +866,13 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ]
         .spacing(ui::tokens::SP4)
         .into(),
-        SettingsSection::Appearance => column![theme_rows(app, look), font_rows(app, &look)]
-            .spacing(ui::tokens::SP4)
-            .into(),
+        SettingsSection::Appearance => column![
+            theme_rows(app, look),
+            background_card(app, look),
+            font_rows(app, &look)
+        ]
+        .spacing(ui::tokens::SP4)
+        .into(),
         SettingsSection::ProjectSetup => setup_rows(app, look),
         SettingsSection::Accounts => {
             super::accounts::account_preferences(&app.settings.account_settings, look)
