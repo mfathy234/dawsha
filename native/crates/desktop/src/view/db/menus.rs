@@ -139,8 +139,16 @@ fn connections<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
                 } else {
                     icons::DATABASE
                 }))
-                .secondary(ui::fit_text(&connection_detail(value), 34))
+                .secondary(ui::fit_text(&connection_detail(value), 29))
                 .selected(current)
+                .trailing(ui::icon_btn(
+                    look,
+                    icons::TOOL_EDIT,
+                    "Edit connection",
+                    IconSize::Sm,
+                    false,
+                    Some(db(DbMsg::EditConnection(id.clone()))),
+                ))
                 .trailing(ui::icon_btn(
                     look,
                     icons::TRASH,
