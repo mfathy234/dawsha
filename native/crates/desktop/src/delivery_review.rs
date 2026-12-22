@@ -6,6 +6,11 @@ use dawsha_devops::runtime::DevopsAction;
 use dawsha_editor::{language_for_path, Span, SyntaxHighlighter};
 use iced::widget::text_editor;
 
+/// The id a thread's card has on the page, to bring it into view.
+pub fn thread_id(id: &str) -> iced::widget::Id {
+    iced::widget::Id::from(format!("review-thread-{id}"))
+}
+
 /// The id of the review page's main column.
 pub const SCROLL_ID: &str = "review-main";
 /// The longest diff of one file that is drawn.
@@ -367,6 +372,10 @@ pub enum ReviewMsg {
     MoveLine(i32),
     /// Comment on the line under the keyboard's cursor.
     CommentHere,
+    /// Go to the next or previous thread, wrapping round.
+    StepThread(i32),
+    /// Read a pull request that did not open again.
+    Retry,
     /// The pointer came over a changed line.
     Hover(LineAnchor),
     /// The pointer left a changed line.

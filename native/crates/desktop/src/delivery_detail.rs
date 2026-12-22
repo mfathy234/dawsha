@@ -91,6 +91,10 @@ pub struct DetailPane {
     pub drafts: Vec<Draft>,
     /// The open comment box.
     pub composer: Option<Draft>,
+    /// The pull request's address, known before it is read.
+    pub url: String,
+    /// The thread the keyboard stepped to.
+    pub thread: Option<String>,
     /// The changed line the keyboard is on.
     pub cursor: Option<LineAnchor>,
     /// The changed line under the pointer.
@@ -163,6 +167,8 @@ impl DetailPane {
             selected: String::new(),
             drafts: Vec::new(),
             composer: None,
+            url: String::new(),
+            thread: None,
             cursor: None,
             hovered: None,
             collapsed: BTreeSet::new(),

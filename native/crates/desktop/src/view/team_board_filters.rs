@@ -9,7 +9,7 @@ use iced::widget::{column, container, row};
 use iced::{Element, Length};
 
 const SEARCH_WIDTH: f32 = 420.0;
-/// In a narrower window the search takes its own line when there is a project picker too, as the filters need the room.
+/// In a narrower window the search takes its own line, as the filters need the room.
 const ONE_LINE: f32 = 1100.0;
 
 /// "Any …" followed by each value once.
@@ -139,7 +139,7 @@ pub(super) fn toolbar(app: &App, look: &Look) -> Element<'static, Msg> {
         pr_filters(app, look)
     };
     let project = project_picker(app, look);
-    let below = app.window.width < ONE_LINE && project.is_some();
+    let below = app.window.width < ONE_LINE;
     let mut controls = row![]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);

@@ -3,7 +3,7 @@
 use super::look::Look;
 use super::tokens::*;
 use super::typo::Role;
-use iced::widget::{overlay::menu, pick_list};
+use iced::widget::{container, overlay::menu, pick_list, stack};
 use iced::{Background, Border, Element, Length, Padding, Pixels};
 
 /// One choice: the value sent and the words shown.
@@ -38,11 +38,18 @@ pub fn picker<'a, M: Clone + 'a>(
     let look = *look;
     let (size, line, font) = Role::Body.metrics();
     let current = choices.iter().find(|item| item.value == selected).cloned();
-    pick_list(choices, current, move |choice: Choice| {
+    let ink = look.p.text2;
+    let list = pick_list(choices, current, move |choice: Choice| {
         on_pick(choice.value)
     })
     .width(Length::Shrink)
-    .padding(Padding::from([(H_MD - line) / 2.0, SP3]))
+    .handle(pick_list::Handle::None)
+    .padding(Padding {
+        top: (H_MD - line) / 2.0,
+        bottom: (H_MD - line) / 2.0,
+        left: SP3,
+        right: SP3 + ICON_SM + SP1,
+    })
     .text_size(Pixels(size))
     .text_line_height(iced::widget::text::LineHeight::Absolute(Pixels(line)))
     .font(font)
@@ -70,6 +77,16 @@ pub fn picker<'a, M: Clone + 'a>(
         selected_text_color: look.p.text,
         selected_background: Background::Color(look.accent_soft),
         shadow: iced::Shadow::default(),
-    })
-    .into()
+    });
+    // The released app's chevron, drawn over the list: the press goes through it.
+    let chevron = container(super::icon_sized(super::icons::CHEVRON_DOWN, ICON_SM, ink))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Right)
+        .align_y(iced::alignment::Vertical::Center)
+        .padding(Padding {
+            right: SP3,
+            ..Padding::ZERO
+        });
+    stack![list, chevron].into()
 }

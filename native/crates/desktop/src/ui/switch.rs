@@ -28,9 +28,18 @@ pub struct Switch<'a, M> {
 
 /// A switch showing `on`; `on_toggle` gets the new value.
 pub fn switch<'a, M>(look: &Look, on: bool, on_toggle: impl Fn(bool) -> M + 'a) -> Switch<'a, M> {
+    switch_maybe(look, on, Some(Box::new(on_toggle)))
+}
+
+/// A switch that can be disabled while an update is in flight.
+pub fn switch_maybe<'a, M>(
+    look: &Look,
+    on: bool,
+    on_toggle: Option<Box<dyn Fn(bool) -> M + 'a>>,
+) -> Switch<'a, M> {
     Switch {
         on,
-        on_toggle: Some(Box::new(on_toggle)),
+        on_toggle,
         look: *look,
     }
 }

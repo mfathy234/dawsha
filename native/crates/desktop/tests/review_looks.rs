@@ -8,6 +8,7 @@ use dawsha_desktop::delivery_review::{changed_ranges, parse_patch, split_rows, R
 use dawsha_desktop::delivery_ui::DeliveryMsg;
 use dawsha_desktop::pr_watch_ui::{menu_position, merge_ask, with_admin, PrWatchMsg};
 use dawsha_desktop::settings::Settings;
+use dawsha_desktop::team_board_ui::BoardTab;
 use dawsha_desktop::team_board_ui::{
     linked_item_label, linked_pr_text, BoardProject, TeamBoardData, TeamBoardMsg,
 };
@@ -322,4 +323,166 @@ mod common {
         });
         pane
     }
+}
+
+/// Where the code of a diff line starts: the left edge of the widest block that wrapped on to further lines.
+fn wrapped_code_left(text: &str) -> f32 {
+    use iced::advanced::layout::{Limits, Node};
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::widget::Tree;
+
+    fn find(node: &Node, x: f32, out: &mut Vec<(f32, f32)>) {
+        let x = x + node.bounds().x;
+        if node.children().is_empty() && node.size().height > 30.0 {
+            out.push((node.size().width, x));
+        }
+        for child in node.children() {
+            find(child, x, out);
+        }
+    }
+
+    for font in dawsha_desktop::ui::fonts::FILES {
+        iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("fonts")
+            .load_font(std::borrow::Cow::Borrowed(*font));
+    }
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        dawsha_desktop::ui::fonts::ui(),
+        iced::Pixels(13.0),
+        Some("tiny-skia"),
+    ))
+    .expect("a software renderer");
+    let settings = Settings::default();
+    let look = dawsha_desktop::ui::Look::new(dawsha_desktop::theme::palette(
+        settings.theme,
+        settings.accent,
+    ));
+    let code = dawsha_desktop::ui::Code {
+        text,
+        mark: dawsha_desktop::ui::DiffMark::Same,
+        spans: &[],
+        changed: None,
+    };
+    let mut element: iced::Element<'_, ()> =
+        dawsha_desktop::ui::diff_line(&look, code, Some(1), Some(1), None);
+    let mut tree = Tree::new(&element);
+    let limits = Limits::new(iced::Size::ZERO, iced::Size::new(340.0, 1000.0));
+    let node = element
+        .as_widget_mut()
+        .layout(&mut tree, &renderer, &limits);
+    let mut found = Vec::new();
+    find(&node, 0.0, &mut found);
+    found
+        .into_iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .expect("a wrapped block")
+        .1
+}
+
+#[test]
+fn a_wrapped_line_carries_on_under_its_code() {
+    let words = "let total = sum(request.lines) + tax(request.lines) + shipping(request)";
+    let flat = wrapped_code_left(words);
+    let indented = wrapped_code_left(&format!("        {words}"));
+    assert!(
+        (indented - flat - 8.0 * 7.5).abs() < 2.0,
+        "{flat} then {indented}"
+    );
+}
+
+/// Every leaf of `element` laid out in `size`: where it is and how big.
+fn leaves<M>(mut element: iced::Element<'_, M>, size: iced::Size) -> Vec<iced::Rectangle> {
+    use iced::advanced::layout::{Limits, Node};
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::widget::Tree;
+
+    fn walk(node: &Node, x: f32, y: f32, out: &mut Vec<iced::Rectangle>) {
+        let at = node.bounds();
+        let (x, y) = (x + at.x, y + at.y);
+        if node.children().is_empty() {
+            out.push(iced::Rectangle::new(iced::Point::new(x, y), at.size()));
+        }
+        for child in node.children() {
+            walk(child, x, y, out);
+        }
+    }
+
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        dawsha_desktop::ui::fonts::ui(),
+        iced::Pixels(13.0),
+        Some("tiny-skia"),
+    ))
+    .expect("a software renderer");
+    let mut tree = Tree::new(&element);
+    let node =
+        element
+            .as_widget_mut()
+            .layout(&mut tree, &renderer, &Limits::new(iced::Size::ZERO, size));
+    let mut out = Vec::new();
+    walk(&node, 0.0, 0.0, &mut out);
+    out
+}
+
+#[test]
+fn an_open_board_row_has_its_detail_under_its_title() {
+    let settings = Settings::default();
+    let look = dawsha_desktop::ui::Look::new(dawsha_desktop::theme::palette(
+        settings.theme,
+        settings.accent,
+    ));
+    let detail: iced::Element<'_, ()> = dawsha_desktop::ui::board_detail(
+        &look,
+        iced::widget::Space::new().width(10.0).height(10.0),
+    );
+    let at = leaves(detail, iced::Size::new(600.0, 200.0))[0].x;
+    // The row's padding, its 24 px avatar and the gap after it.
+    assert!((at - 48.0).abs() < 0.5, "{at}");
+}
+
+#[test]
+fn the_back_button_stays_put_while_the_page_loads() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    let settings = Settings::default();
+    let palette = dawsha_desktop::theme::palette(settings.theme, settings.accent);
+    let chevron = |app: &App| {
+        let page = dawsha_desktop::view::delivery::delivery_view(
+            &app.delivery,
+            "C:\\repo",
+            palette,
+            false,
+        );
+        leaves(page, iced::Size::new(1100.0, 700.0))
+            .into_iter()
+            .filter(|leaf| leaf.width == leaf.height && (10.0..=16.0).contains(&leaf.width))
+            .min_by(|a, b| a.y.total_cmp(&b.y))
+            .expect("the chevron")
+            .x
+    };
+    app.delivery.detail = Some(DetailPane::loading(
+        "C:\\repo",
+        42,
+        Some(ProviderKind::Github),
+    ));
+    let loading = chevron(&app);
+    app.delivery.detail = open_review().delivery.detail;
+    let loaded = chevron(&app);
+    assert!((loading - loaded).abs() < 0.5, "{loading} then {loaded}");
+}
+
+#[test]
+fn the_board_search_is_not_squashed_without_a_project_picker() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.settings.companion = false;
+    app.layout = Layout::TeamBoard;
+    app.window = iced::Size::new(1000.0, 800.0);
+    app.team_board.tab = BoardTab::Items;
+    app.team_board.data = Some(TeamBoardData::default());
+    let page = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    let widest = leaves(page, app.window)
+        .into_iter()
+        .filter(|leaf| leaf.x > 280.0 && (100.0..200.0).contains(&leaf.y) && leaf.height <= 30.0)
+        .map(|leaf| leaf.width)
+        .fold(0.0, f32::max);
+    assert!(widest > 300.0, "{widest}");
 }

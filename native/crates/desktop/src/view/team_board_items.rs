@@ -146,7 +146,7 @@ fn item_row(
         ui::BoardRow {
             name: name.to_string(),
             title: item.title.clone(),
-            meta: meta.join(" · "),
+            meta: crate::team_board_ui::detail_line(&meta),
             side: item.state.clone(),
             failed: false,
             unread: 0,

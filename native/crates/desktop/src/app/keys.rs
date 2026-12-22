@@ -2,10 +2,9 @@
 
 use super::panes::{remove_pane, resize_all};
 use super::pointer::scroll_focused;
+use super::review_nav::review_key;
 use super::{Layout, Msg};
 use crate::app::App;
-use crate::delivery_review::ReviewMsg;
-use crate::delivery_ui::DeliveryMsg;
 use crate::input::{bytes_for, is_paste};
 use crate::pane::Pane;
 use dawsha_core::message::Message;
@@ -25,6 +24,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if app.layout == Layout::Files && shortcut(event, "f") {
         app.files.mode = crate::files_ui::FilesMode::Search;
         return Task::none();
+    }
+    if find_shortcut(event) {
+        return super::update(app, Msg::Sidebar(super::sidebar::SidebarMsg::Find));
     }
     if let Some(message) = review_key(app, event) {
         return super::update(app, message);
@@ -55,31 +57,15 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     Task::none()
 }
 
-/// Arrows walk the changed lines of an open review and Enter comments on one.
-fn review_key(app: &App, event: &keyboard::Event) -> Option<Msg> {
-    let pane = app.delivery.detail.as_ref()?;
-    if app.layout != Layout::Delivery || app.delivery.pr_tool.open || pane.composer.is_some() {
-        return None;
-    }
-    let keyboard::Event::KeyPressed {
-        key: Key::Named(named),
-        ..
-    } = event
-    else {
-        return None;
-    };
-    let message = match named {
-        Named::ArrowUp => ReviewMsg::MoveLine(-1),
-        Named::ArrowDown => ReviewMsg::MoveLine(1),
-        Named::Enter => ReviewMsg::CommentHere,
-        _ => return None,
-    };
-    Some(Msg::Delivery(DeliveryMsg::Review(message)))
-}
-
 fn mini_shortcut(event: &keyboard::Event) -> bool {
     matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
         if modifiers.control() && modifiers.alt() && value.eq_ignore_ascii_case("m"))
+}
+
+/// Ctrl+K types in the sidebar's "Find a session".
+fn find_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
+        if modifiers.control() && !modifiers.shift() && !modifiers.alt() && value.eq_ignore_ascii_case("k"))
 }
 
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {

@@ -510,5 +510,8 @@ fn open_detail(app: &mut App, index: usize) -> Task<Msg> {
     let Some(row) = app.delivery.prs.get(index).cloned() else {
         return Task::none();
     };
-    delivery_review::open(app, &row.folder, row.number, row.provider, false)
+    let url = row.url.clone();
+    let task = delivery_review::open(app, &row.folder, row.number, row.provider, false);
+    delivery_review::update_detail(app, |pane| pane.url = url);
+    task
 }

@@ -244,15 +244,17 @@ fn open_pull(app: &mut App, project_id: &str, id: u64) -> Task<Msg> {
         project
             .prs
             .iter()
-            .any(|pull| pull.id == id)
-            .then(|| (project.folder.clone(), project.provider))
+            .find(|pull| pull.id == id)
+            .map(|pull| (project.folder.clone(), project.provider, pull.url.clone()))
     });
-    let Some((folder, provider)) = found else {
+    let Some((folder, provider, url)) = found else {
         app.team_board.error = Some("That pull request is no longer on the Board.".to_string());
         return Task::none();
     };
     app.layout = Layout::Delivery;
-    delivery_review::open(app, &folder, id, Some(provider), true)
+    let task = delivery_review::open(app, &folder, id, Some(provider), true);
+    delivery_review::update_detail(app, |pane| pane.url = url);
+    task
 }
 
 /// Offers the agents for one Board work item, found by project id. The Board stays on screen.

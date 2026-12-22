@@ -148,14 +148,19 @@ fn items_body(state: &DeliveryState, look: Look) -> Element<'static, Msg> {
     list.into()
 }
 
-/// The Delivery page: pull requests, assigned work items and refresh status.
-pub fn delivery_view<'a>(state: &'a DeliveryState, folder: &str, p: Palette) -> Element<'a, Msg> {
+/// The Pull requests page of `folder`; `session` says the pull request under review already has a session.
+pub fn delivery_view<'a>(
+    state: &'a DeliveryState,
+    folder: &str,
+    p: Palette,
+    session: bool,
+) -> Element<'a, Msg> {
     let look = Look::new(p);
     if state.pr_tool.open {
         return delivery_pr_tool::page(state, folder, &look);
     }
     if let Some(pane) = state.detail.as_ref() {
-        return delivery_review::page(state, pane, &look);
+        return delivery_review::page(state, pane, &look, session);
     }
     let mut content =
         column![heading(crate::recent::label(folder), &look)].spacing(ui::tokens::SP4);

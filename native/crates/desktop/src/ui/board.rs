@@ -109,7 +109,7 @@ pub fn board_detail<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) 
             top: SP2,
             right: SP3,
             bottom: SP4,
-            left: SP3 * 2.0 + H_MD,
+            left: SP3 * 2.0 + SP6,
         })
         .style(fill(look, true, radius))
         .into()

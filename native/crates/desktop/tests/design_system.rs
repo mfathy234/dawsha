@@ -122,3 +122,50 @@ fn a_confirmation_names_the_item_on_its_button() {
         10
     );
 }
+
+/// Whether `text` holds UTF-8 that was once read as Windows-1252, such as two characters where a
+/// middle dot, an ellipsis or an Arabic letter was meant.
+fn garbled(text: &str) -> bool {
+    let second = |c: char| {
+        ('\u{80}'..='\u{BF}').contains(&c)
+            || "\u{20AC}\u{201A}\u{192}\u{201E}\u{2026}\u{2020}\u{2021}\u{2C6}\u{2030}\u{160}\u{2039}\u{152}\u{17D}\u{2018}\u{2019}\u{201C}\u{201D}\u{2022}\u{2013}\u{2014}\u{2DC}\u{2122}\u{161}\u{203A}\u{153}\u{17E}\u{178}"
+                .contains(c)
+    };
+    let mut before = ' ';
+    text.chars().any(|c| {
+        let found = match before {
+            '\u{C2}' | '\u{C3}' | '\u{D8}' | '\u{D9}' => second(c),
+            '\u{E2}' => c == '\u{20AC}' || c == '\u{2020}' || c == '\u{2C6}',
+            _ => false,
+        };
+        before = c;
+        found
+    })
+}
+
+#[test]
+fn no_source_file_has_a_byte_order_mark_or_garbled_text() {
+    assert!(garbled("a \u{C2}\u{B7} b") && garbled("Checking\u{E2}\u{20AC}\u{A6}"));
+    assert!(!garbled("مرحبا · … − é"));
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(crates).expect("crates folder") {
+        let source = entry.expect("entry").path().join("src");
+        if source.is_dir() {
+            files(&source, &mut all);
+        }
+    }
+    let problems: Vec<String> = all
+        .iter()
+        .filter(|path| {
+            let text = std::fs::read_to_string(path).expect("source");
+            text.starts_with('\u{FEFF}') || garbled(&text)
+        })
+        .map(|path| path.display().to_string())
+        .collect();
+    assert!(
+        problems.is_empty(),
+        "Re-save as UTF-8:\n{}",
+        problems.join("\n")
+    );
+}

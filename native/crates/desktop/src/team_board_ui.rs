@@ -352,6 +352,15 @@ pub fn pr_lane(pull: &PullRequest) -> Option<&'static str> {
     None
 }
 
+/// The detail line of a Board row. Each part is isolated, so a right-to-left name cannot reorder the line round it.
+pub fn detail_line(parts: &[String]) -> String {
+    let isolated: Vec<String> = parts
+        .iter()
+        .map(|part| format!("\u{2068}{part}\u{2069}"))
+        .collect();
+    isolated.join(" · ")
+}
+
 /// "User Story #7", or only the number while the story is not on the Board.
 pub fn linked_item_label(id: u64, item: Option<&WorkItem>) -> String {
     match item.and_then(|item| item.item_type.as_deref()) {

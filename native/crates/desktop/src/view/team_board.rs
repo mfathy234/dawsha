@@ -79,7 +79,7 @@ fn notices(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
     if !failed.is_empty() {
         let accounts = ui::btn(look, Kind::Ghost, "Connected accounts")
             .size(ui::Size::Sm)
-            .on_press(Msg::ToggleSettings);
+            .on_press(Msg::OpenConnectedAccounts);
         out.push(
             row![
                 ui::t(look, Role::Secondary, failed.join(" ")).width(Length::Fill),
@@ -169,7 +169,7 @@ fn pr_row(
         ui::BoardRow {
             name: pull.author.clone(),
             title: pull.title.clone(),
-            meta: meta.join(" · "),
+            meta: crate::team_board_ui::detail_line(&meta),
             side: pipeline_text(pull.pipeline).to_string(),
             failed: pull.pipeline == PipelineStatus::Failed,
             unread: pull.unread_since_mine,

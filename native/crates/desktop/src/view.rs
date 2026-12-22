@@ -6,7 +6,10 @@ use crate::theme::{palette, Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+mod account_card;
+mod account_prefs;
 mod accounts;
+mod background;
 mod branch_picker;
 mod chat;
 mod clips;
@@ -39,6 +42,8 @@ mod home_ports;
 mod home_pr;
 mod home_upnext;
 mod http;
+#[cfg(test)]
+mod layout_check;
 mod mcp;
 mod mcp_form;
 mod menus;
@@ -47,6 +52,7 @@ mod missions;
 mod missions_details;
 mod missions_wizard;
 mod notify_history;
+mod pane_head;
 mod panel;
 mod pr_watch;
 mod recordings;
@@ -71,14 +77,14 @@ mod worktrees;
 use self::clips::{clip_dialog, clips_menu};
 use self::companion::{pip, pip_for};
 use self::dialogs::{
-    account_dialog, bridge_dialog, confirm_dialog, recording_dialog, update_dialog,
+    account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
+    update_dialog,
 };
 use self::menus::{folder_menu, resume_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
 use self::settings::settings_panel;
-use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
@@ -135,6 +141,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.notes.open {
         layers = layers.push(notes_menu(app, p));
     }
+    layers = sidebar::layers(app, p)
+        .into_iter()
+        .fold(layers, iced::widget::Stack::push);
     if let Some(dialog) = clip_dialog(app, p) {
         layers = layers.push(dialog);
     }
@@ -142,6 +151,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(dialog);
     }
     if let Some(toast) = status_toast(app, p) {
+        layers = layers.push(toast);
+    }
+    if let Some(toast) = limit_notice_toast(app, p) {
         layers = layers.push(toast);
     }
     let now = crate::services_ui::now_millis();
@@ -167,7 +179,52 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(bridge_dialog(action, p));
     }
     if let Some(confirm) = &app.panel.accounts.confirm {
-        layers = layers.push(account_dialog(confirm, p));
+        layers = layers.push(account_dialog(
+            confirm,
+            app.panel.accounts.tabs_choice.as_ref().map(Vec::len),
+            p,
+        ));
+    }
+    if app.panel.accounts.confirm_add {
+        let replacing = app.panel.accounts.add_replace_id.as_ref().and_then(|id| {
+            app.panel
+                .accounts
+                .view
+                .as_ref()?
+                .rows
+                .iter()
+                .find(|account| &account.id == id)
+                .map(|account| account.name.clone())
+        });
+        layers = layers.push(add_account_dialog(p, replacing));
+    }
+    if app.instructions.confirm_overwrite {
+        if let Some(name) = app.instructions.editing {
+            let look = crate::ui::Look::new(p);
+            layers = layers.push(crate::ui::confirm(
+                &look,
+                crate::ui::Verb::Overwrite,
+                "file",
+                name.as_str(),
+                "will replace the version on disk with your edits.",
+                Msg::ConfirmOverwriteInstruction,
+                Msg::CancelOverwriteInstruction,
+            ));
+        }
+    }
+    if app.instructions.confirm_discard {
+        if let Some(name) = app.instructions.editing {
+            let look = crate::ui::Look::new(p);
+            layers = layers.push(crate::ui::confirm(
+                &look,
+                crate::ui::Verb::Discard,
+                "edits",
+                name.as_str(),
+                "will be lost.",
+                Msg::ConfirmDiscardInstruction,
+                Msg::CancelDiscardInstruction,
+            ));
+        }
     }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
         layers = layers.push(dialog);
@@ -200,7 +257,76 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(catch_up) = &app.catch_up {
         layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
-    layers.into()
+    let dragging = app.panel.accounts.drag_source.is_some();
+    crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
+}
+
+fn limit_notice_toast(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let look = crate::ui::Look::new(p);
+    if let Some(toast) = account_toast(app, &look) {
+        return Some(toast);
+    }
+    if let Some(message) = &app.limit_warning {
+        return Some(crate::ui::toast(
+            &look,
+            crate::ui::Severity::Warning,
+            message.clone(),
+            Vec::new(),
+            Msg::DismissLimitWarning,
+        ));
+    }
+    let suggestion = app.account_suggestion.as_ref()?;
+    let name = app
+        .panel
+        .accounts
+        .view
+        .as_ref()
+        .and_then(|view| view.rows.iter().find(|row| row.id == suggestion.to_id))
+        .map(|row| row.name.clone())
+        .unwrap_or_else(|| suggestion.to_id.clone());
+    Some(crate::ui::toast(
+        &look,
+        crate::ui::Severity::Info,
+        suggestion.message.clone(),
+        vec![
+            crate::ui::btn(&look, crate::ui::Kind::Default, format!("Switch to {name}"))
+                .on_press(Msg::UseSuggestedAccount)
+                .into(),
+        ],
+        Msg::AccountSuggestionDismissed,
+    ))
+}
+
+/// A restart that failed, or what the last switch did.
+fn account_toast(app: &App, look: &crate::ui::Look) -> Option<Element<'static, Msg>> {
+    let accounts = &app.panel.accounts;
+    if let Some(failed) = accounts.resume_failed.first() {
+        return Some(crate::ui::toast(
+            look,
+            crate::ui::Severity::Error,
+            format!(
+                "Could not restart Claude Code in {}. {}",
+                failed.cwd, failed.reason
+            ),
+            vec![crate::ui::btn(look, crate::ui::Kind::Default, "Try again")
+                .on_press(Msg::RetryAccountResume)
+                .into()],
+            Msg::DismissAccountResume,
+        ));
+    }
+    let notice = accounts.notice.as_ref()?;
+    let undo = notice.undo.as_ref().map(|_| {
+        crate::ui::btn(look, crate::ui::Kind::Default, "Undo")
+            .on_press_maybe((!accounts.busy).then_some(Msg::UndoAccountSwitch))
+            .into()
+    });
+    Some(crate::ui::toast(
+        look,
+        crate::ui::Severity::Info,
+        notice.text.clone(),
+        undo.into_iter().collect(),
+        Msg::DismissAccountNotice,
+    ))
 }
 
 /// Whether Pip floats in the bottom-right corner for this layout.
@@ -250,7 +376,12 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.layout == Layout::Delivery {
         let folder = app.settings.folder.as_deref().unwrap_or_default();
-        return delivery::delivery_view(&app.delivery, folder, p);
+        let session = app
+            .delivery
+            .detail
+            .as_ref()
+            .is_some_and(|pane| app.pr_session(&pane.folder, pane.number).is_some());
+        return delivery::delivery_view(&app.delivery, folder, p, session);
     }
     if app.layout == Layout::TeamBoard {
         return team_board::view(app, p);
@@ -260,7 +391,17 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let Some(pane) = app.panes.get(i) else {
             continue;
         };
-        let placed = container(pane_view(app, pane, i, rect.w, rect.h, p)).padding(Padding {
+        let placed = container(pane_view(
+            app,
+            pane,
+            i,
+            iced::Rectangle::new(
+                iced::Point::new(rect.x, rect.y),
+                iced::Size::new(rect.w, rect.h),
+            ),
+            p,
+        ))
+        .padding(Padding {
             top: rect.y,
             left: rect.x,
             right: 0.0,
@@ -274,11 +415,18 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if let Some(menu) = pr_watch::menu(app, p) {
         layer = layer.push(menu);
     }
-    container(layer)
+    let panes: Element<'_, Msg> = container(layer)
         .padding(GAP)
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
+        .into();
+    match background::layer(app) {
+        Some(picture) => stack![picture, panes]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        None => panes,
+    }
 }
 
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -294,12 +442,11 @@ fn pane_view<'a>(
     app: &'a App,
     pane: &'a Pane,
     i: usize,
-    w: f32,
-    h: f32,
+    rect: iced::Rectangle,
     p: Palette,
 ) -> Element<'a, Msg> {
     let focused = i == app.focused;
-    let header = pane_header(app, pane, i, p);
+    let header = pane_head::pane_header(app, pane, i, rect, p);
     let body = mouse_area(terminal_text(app, pane, focused, p))
         .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
@@ -308,87 +455,13 @@ fn pane_view<'a>(
         .on_scroll(move |delta| Msg::Wheel(i, delta));
     let look = crate::ui::Look::new(p);
     let body = container(body).padding(PANE_PAD).height(Length::Fill);
-    crate::ui::pane_frame(&look, focused, pane.ended(), header, body.into(), w, h)
-}
-
-fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
-    use crate::ui::{self, Ink, Role, Tone};
-    let focused = i == app.focused;
-    let base = ui::Look::new(p);
-    let look = if focused { base.on_anchor() } else { base };
-    let mut lead: Vec<Element<'a, Msg>> = vec![
-        home_marks::agent_mark(&look, pane.kind, app.settings.theme),
-        ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
-    ];
-    if let Some(launch) = pane.launch.as_ref() {
-        if let Some(status) = app
-            .pane_git_roots
-            .get(&launch.cwd)
-            .and_then(|root| app.pane_git_status.get(root))
-            .or_else(|| app.pane_git_status.get(&launch.cwd))
-        {
-            match status {
-                crate::app::PaneGitStatus::Ready(status) => {
-                    if let Some(branch) = status.info.branch.as_deref() {
-                        lead.push(
-                            ui::btn(&look, crate::ui::Kind::Ghost, branch.to_string())
-                                .on_press(Msg::OpenPaneGit(i))
-                                .into(),
-                        );
-                        lead.push(
-                            ui::chip(
-                                &look,
-                                Tone::Muted,
-                                format!(
-                                    "{} changed · ↑{} ↓{}",
-                                    status.info.files.len(),
-                                    status.info.ahead,
-                                    status.info.behind
-                                ),
-                            )
-                            .into(),
-                        );
-                    }
-                }
-                crate::app::PaneGitStatus::Failed(error) => {
-                    lead.push(ui::chip(&look, Tone::Needs, format!("Git: {error}")).into());
-                }
-                crate::app::PaneGitStatus::NotRepository => {}
-            }
-        }
-    }
-    lead.extend(pr_watch::header_items(app, pane, &look));
-    let ink = if focused { Ink::Anchor } else { Ink::Needs };
-    if let Some(code) = pane.exit {
-        let note = match code {
-            Some(c) => format!("Ended with code {c}. Press Enter to close."),
-            None => "Ended. Press Enter to close.".to_string(),
-        };
-        let tone = if focused {
-            Tone::NeedsOnDark
-        } else {
-            Tone::Needs
-        };
-        lead.push(ui::chip(&look, tone, note).into());
-    } else if pane.offset > 0 {
-        lead.push(
-            ui::line(
-                &look,
-                Role::Secondary,
-                ink,
-                format!(
-                    "{} lines back. Type or Shift+PageDown to return.",
-                    pane.offset
-                ),
-            )
-            .into(),
-        );
-    }
-    ui::pane_header(
+    crate::ui::pane_frame(
         &look,
         focused,
-        lead,
-        vec![close_button(i, look)],
-        Msg::Focus(i),
+        pane.ended(),
+        header,
+        body.into(),
+        (rect.width, rect.height),
+        crate::app::background::shown_dim(app),
     )
 }

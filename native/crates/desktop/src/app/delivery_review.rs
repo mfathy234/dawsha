@@ -6,6 +6,7 @@ use iced::Task;
 
 use super::delivery::read_inputs;
 use super::delivery_review_read;
+use super::review_nav;
 use super::{App, Layout, Msg};
 use crate::delivery_detail::{DetailPane, DetailView};
 use crate::delivery_load::{act_on_pull_request, load_pull_request};
@@ -100,8 +101,10 @@ pub(super) fn update(app: &mut App, message: ReviewMsg) -> Task<Msg> {
             pane.selected = path;
             pane.cursor = None;
         }),
+        ReviewMsg::StepThread(step) => return review_nav::step_thread(app, step),
+        ReviewMsg::Retry => return retry(app),
         ReviewMsg::Split(split) => app.delivery.review_split = split,
-        ReviewMsg::MoveLine(step) => return move_line(app, step),
+        ReviewMsg::MoveLine(step) => return review_nav::move_line(app, step),
         ReviewMsg::CommentHere => {
             let at = app
                 .delivery
@@ -155,52 +158,30 @@ pub(super) fn update(app: &mut App, message: ReviewMsg) -> Task<Msg> {
     Task::none()
 }
 
-/// Steps the cursor over the changed lines of the file shown, and keeps it roughly in view.
-fn move_line(app: &mut App, step: i32) -> Task<Msg> {
-    let Some(pane) = app.delivery.detail.as_mut() else {
+/// Reads a pull request that did not open again, as it was opened.
+fn retry(app: &mut App) -> Task<Msg> {
+    let Some(pane) = app.delivery.detail.take() else {
         return Task::none();
     };
-    let Some(file) = pane
-        .view
-        .as_ref()
-        .and_then(|view| view.files.iter().find(|file| file.path == pane.selected))
-    else {
-        return Task::none();
-    };
-    let lines: Vec<_> = file.hunks.iter().flat_map(|hunk| &hunk.lines).collect();
-    let changed: Vec<(usize, _)> = lines
-        .iter()
-        .enumerate()
-        .filter_map(|(row, line)| Some((row, line.anchor(&file.path)?)))
-        .collect();
-    let Some(last) = changed.len().checked_sub(1) else {
-        return Task::none();
-    };
-    let next = match changed
-        .iter()
-        .position(|(_, at)| Some(at) == pane.cursor.as_ref())
-    {
-        Some(at) if step < 0 => at.saturating_sub(1),
-        Some(at) => (at + 1).min(last),
-        None => 0,
-    };
-    let (row, at) = changed[next].clone();
-    pane.cursor = Some(at);
-    let y = row as f32 / lines.len().saturating_sub(1).max(1) as f32;
-    iced::widget::operation::snap_to(
-        iced::widget::Id::new(crate::delivery_review::SCROLL_ID),
-        iced::widget::scrollable::RelativeOffset { x: 0.0, y },
-    )
+    let task = open(
+        app,
+        &pane.folder,
+        pane.number,
+        pane.provider,
+        pane.from_board,
+    );
+    update_detail(app, |new| new.url = pane.url);
+    task
 }
 
+/// Opens the pull request's page. Only an https address is opened.
 fn open_in_browser(app: &mut App) {
-    let url = app
-        .delivery
-        .detail
-        .as_ref()
-        .and_then(|pane| pane.view.as_ref())
-        .map(|view| view.url.clone());
-    if let Some(url) = url {
+    let url = app.delivery.detail.as_ref().map(|pane| {
+        pane.view
+            .as_ref()
+            .map_or_else(|| pane.url.clone(), |view| view.url.clone())
+    });
+    if let Some(url) = url.filter(|url| url.starts_with("https://")) {
         if let Err(error) = crate::external::open_web_url(&url) {
             say(app, &error);
         }

@@ -224,7 +224,7 @@ fn the_board_review_page_and_accounts_fit_their_window() {
                 let node = lay(view::team_board::view(&board, palette), width);
                 check(&node, 0.0, width, "board");
             }
-            let page = view::delivery::delivery_view(&review.delivery, "C:\\x", palette);
+            let page = view::delivery::delivery_view(&review.delivery, "C:\\x", palette, false);
             check(&lay(page, width), 0.0, width, "review");
             let section = view::connected_accounts::section(&accounts, palette);
             check(&lay(section, width.min(720.0)), 0.0, width, "accounts");

@@ -32,7 +32,7 @@ pub(super) fn one_line(look: &Look, role: Role, ink: Ink, text: String) -> Eleme
 /// Below this width the session button says less, so the votes keep their room.
 const NARROW: f32 = 760.0;
 
-fn head_row(pane: &DetailPane, look: &Look, narrow: bool) -> Element<'static, Msg> {
+fn head_row(pane: &DetailPane, look: &Look, narrow: bool, session: bool) -> Element<'static, Msg> {
     let back = if pane.from_board { "Board" } else { "Reviews" };
     let mut bar = row![
         ui::btn(look, Kind::Ghost, back)
@@ -49,7 +49,9 @@ fn head_row(pane: &DetailPane, look: &Look, narrow: bool) -> Element<'static, Ms
                 ui::btn(
                     look,
                     Kind::Ghost,
-                    if narrow {
+                    if session {
+                        "Go to session"
+                    } else if narrow {
                         "Start a session"
                     } else {
                         "Start a session on this"
@@ -81,6 +83,7 @@ fn header(
     view: &DetailView,
     look: &Look,
     narrow: bool,
+    session: bool,
 ) -> Element<'static, Msg> {
     let place = match pane.provider {
         Some(ProviderKind::Azure) => "Azure DevOps",
@@ -108,7 +111,6 @@ fn header(
             ));
     }
     let mut lines = column![
-        head_row(pane, look, narrow),
         ui::review_title(look, &view.title),
         ui::merge_line(
             look,
@@ -123,11 +125,28 @@ fn header(
     for notice in view.notices.iter().chain(&pane.action_notice) {
         lines = lines.push(ui::line(look, Role::Secondary, Ink::Text3, notice.clone()));
     }
-    container(lines)
+    // The title stands a little inside the back button, which has its own padding.
+    let lines = container(lines).padding(Padding {
+        left: ui::tokens::SP1,
+        ..Padding::ZERO
+    });
+    container(column![head_row(pane, look, narrow, session), lines].spacing(6))
         .padding(Padding {
             top: ui::tokens::SP3,
             right: ui::tokens::SP6,
             bottom: ui::tokens::SP4,
+            left: ui::tokens::SP5,
+        })
+        .into()
+}
+
+/// The header's first line alone, where it stands on the loaded page.
+fn top_line(pane: &DetailPane, look: &Look, session: bool) -> Element<'static, Msg> {
+    container(head_row(pane, look, false, session))
+        .padding(Padding {
+            top: ui::tokens::SP3,
+            right: ui::tokens::SP6,
+            bottom: ui::tokens::SP3,
             left: ui::tokens::SP5,
         })
         .into()
@@ -225,6 +244,7 @@ pub(super) fn page<'a>(
     state: &'a DeliveryState,
     pane: &'a DetailPane,
     look: &Look,
+    session: bool,
 ) -> Element<'a, Msg> {
     let content: Element<'a, Msg> = match (&pane.view, &pane.error) {
         (Some(view), _) => {
@@ -238,7 +258,7 @@ pub(super) fn page<'a>(
             responsive(move |size| {
                 let narrow = size.width < NARROW;
                 column![
-                    header(pane, view, &look, narrow),
+                    header(pane, view, &look, narrow, session),
                     ui::seam(&look),
                     body(pane, view, &page, look),
                 ]
@@ -247,17 +267,30 @@ pub(super) fn page<'a>(
             .into()
         }
         (None, Some(error)) => {
+            let mut actions = vec![
+                ui::btn(look, Kind::Primary, "Try again")
+                    .on_press(act(Rm::Retry))
+                    .into(),
+                ui::btn(look, Kind::Default, "Connected accounts")
+                    .on_press(Msg::OpenConnectedAccounts)
+                    .into(),
+            ];
+            if pane.url.starts_with("https://") {
+                actions.push(
+                    ui::btn(look, Kind::Default, "Open in browser")
+                        .on_press(act(Rm::OpenInBrowser))
+                        .into(),
+                );
+            }
             let failed = ui::error_block(
                 look,
                 "This pull request didn't open",
                 error.clone(),
                 None,
-                vec![ui::btn(look, Kind::Default, "Connected accounts")
-                    .on_press(Msg::ToggleSettings)
-                    .into()],
+                actions,
             );
             column![
-                container(head_row(pane, look, false)).padding(ui::tokens::SP3),
+                top_line(pane, look, session),
                 container(container(failed).max_width(560.0))
                     .center_x(Length::Fill)
                     .padding(Padding {
@@ -267,11 +300,7 @@ pub(super) fn page<'a>(
             ]
             .into()
         }
-        (None, None) => column![
-            container(head_row(pane, look, false)).padding(ui::tokens::SP3),
-            ui::review_skeleton(look),
-        ]
-        .into(),
+        (None, None) => column![top_line(pane, look, session), ui::review_skeleton(look),].into(),
     };
     container(content)
         .width(Length::Fill)

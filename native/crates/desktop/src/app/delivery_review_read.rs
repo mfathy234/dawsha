@@ -30,6 +30,8 @@ fn show(app: &mut App, detail: &PullRequestDetail) {
                 .first()
                 .map(|file| file.path.clone())
                 .unwrap_or_default();
+            pane.cursor = None;
+            pane.hovered = None;
         }
         pane.view = Some(view);
         pane.error = None;

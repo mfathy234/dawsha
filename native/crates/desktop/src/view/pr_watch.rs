@@ -2,7 +2,7 @@
 
 use crate::app::{App, Msg};
 use crate::pane::Pane;
-use crate::pr_watch_ui::{self as pw, MenuState, PrWatchMsg, MERGE_TITLE};
+use crate::pr_watch_ui::{self as pw, MenuState, PrWatchMsg, FIX_CI_LABEL, MERGE_TITLE};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use dawsha_devops::watch_text::pr_line;
@@ -17,21 +17,55 @@ fn act(message: PrWatchMsg) -> Msg {
     Msg::PrWatch(message)
 }
 
-/// The one pull request button of a session's pane header, or nothing when the session has no pull request.
-pub(super) fn header_items(app: &App, pane: &Pane, look: &Look) -> Vec<Element<'static, Msg>> {
+/// The pull request line of a pane and its chip, which opens the pull request menu.
+pub(super) fn header_chip(
+    app: &App,
+    pane: &Pane,
+    look: &Look,
+) -> Option<(String, Element<'static, Msg>)> {
     let key = pane.snapshot.session.0.to_string();
-    let Some(state) = app.pr_watch.states.get(&key) else {
-        return Vec::new();
-    };
+    let state = app.pr_watch.states.get(&key)?;
     let tone = if state.failed_count > 0 {
         Tone::Error
     } else {
         Tone::Muted
     };
-    vec![ui::chip(look, tone, pr_line(state))
+    let words = pr_line(state);
+    let chip = ui::chip(look, tone, words.clone())
         .icon(ui::icons::PR_OPEN)
         .on_press(act(PrWatchMsg::ToggleMenu(key)))
-        .into()]
+        .into();
+    Some((words, chip))
+}
+
+/// The actions of a pane's pull request, for its menu: what each says and sends.
+pub(super) fn actions(app: &App, pane: &Pane) -> Vec<(String, Option<Msg>)> {
+    let key = pane.snapshot.session.0.to_string();
+    let Some(state) = app.pr_watch.states.get(&key) else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    if pw::fix_failed(Some(state)).is_some() {
+        let busy = app.pr_watch.fixing.contains(&key);
+        let press = (!busy).then(|| act(PrWatchMsg::Fix(key.clone())));
+        items.push((FIX_CI_LABEL.to_string(), press));
+    }
+    if pw::can_merge(Some(state)) {
+        let armed = app.pr_watch.armed.contains_key(&key);
+        let (label, message) = if armed {
+            (
+                format!("Merge armed #{}", state.number),
+                PrWatchMsg::DisarmMerge(key.clone()),
+            )
+        } else {
+            (
+                "Merge when green".to_string(),
+                PrWatchMsg::AskMerge(key.clone()),
+            )
+        };
+        items.push((label, Some(act(message))));
+    }
+    items
 }
 
 /// The open pull request menu, placed under the header of its pane inside the grid.

@@ -3,7 +3,7 @@
 use super::delivery_review::act;
 use crate::app::Msg;
 use crate::delivery_detail::{DetailPane, DetailView, ThreadBlock};
-use crate::delivery_review::{actionable, Draft, ReviewMsg as Rm, Target};
+use crate::delivery_review::{actionable, thread_id, Draft, ReviewMsg as Rm, Target};
 use crate::delivery_ui::DeliveryState;
 use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_devops::model::PipelineStatus;
@@ -147,7 +147,10 @@ impl<'a> Page<'a> {
             }
             body = self.thread_actions(thread, body);
         }
-        ui::thread_card(look, thread.resolved, body)
+        container(ui::thread_card(look, thread.resolved, body))
+            .id(thread_id(&thread.id))
+            .width(Length::Fill)
+            .into()
     }
 
     fn thread_actions(

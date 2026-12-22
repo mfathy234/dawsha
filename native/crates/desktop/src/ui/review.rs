@@ -39,6 +39,31 @@ const NUMBER: f32 = 38.0;
 const GUTTER: f32 = 22.0;
 const LINE: f32 = 20.0;
 const CODE_SIZE: f32 = 12.5;
+/// The width of one character of the code font.
+const CELL: f32 = CODE_SIZE * 0.6;
+/// A tab's width in cells, as the text shaper draws it.
+const TAB: usize = 8;
+/// The deepest indent a wrapped line carries on under.
+const HANG: usize = 24;
+
+/// How many leading characters of a line are indent, and how many cells they take.
+fn indent(text: &str) -> (usize, usize) {
+    let mut cells = 0;
+    let mut chars = 0;
+    for letter in text.chars() {
+        let step = match letter {
+            ' ' => 1,
+            '\t' => TAB,
+            _ => break,
+        };
+        if cells + step > HANG {
+            break;
+        }
+        cells += step;
+        chars += 1;
+    }
+    (chars, cells)
+}
 
 fn tint(look: &Look, mark: DiffMark, percent: f32) -> Option<Color> {
     match mark {
@@ -59,16 +84,19 @@ fn filled<'a, M: 'a>(content: impl Into<Element<'a, M>>, fill: Option<Color>) ->
         .into()
 }
 
-/// The code of a line in its syntax colours, with the changed characters on a stronger tint. Long lines wrap.
+/// The code of a line in its syntax colours, with the changed characters on a stronger tint. Long lines wrap, and carry
+/// on under where the line's own indent ends.
 fn code<'a, M: 'a>(look: &Look, code: &Code<'_>) -> Element<'a, M> {
     let chars: Vec<char> = code.text.chars().collect();
     let strong = tint(look, code.mark, 28.0);
-    let mut cuts = vec![0, chars.len()];
+    let mut cuts = vec![chars.len()];
     cuts.extend(code.spans.iter().flat_map(|span| [span.start, span.end]));
     if let Some((from, to)) = code.changed {
         cuts.extend([from, to]);
     }
-    cuts.retain(|at| *at <= chars.len());
+    let (skip, cells) = indent(code.text);
+    cuts.push(skip);
+    cuts.retain(|at| *at >= skip && *at <= chars.len());
     cuts.sort_unstable();
     cuts.dedup();
     let mut runs: Vec<TextSpan<'a, ()>> = Vec::new();
@@ -90,13 +118,21 @@ fn code<'a, M: 'a>(look: &Look, code: &Code<'_>) -> Element<'a, M> {
         }
         runs.push(run);
     }
-    iced::widget::text::Rich::with_spans(runs)
+    let words = iced::widget::text::Rich::with_spans(runs)
         .size(CODE_SIZE)
         .line_height(LineHeight::Absolute(Pixels(LINE)))
         .font(super::fonts::mono())
         .wrapping(Wrapping::WordOrGlyph)
-        .width(Length::Fill)
-        .into()
+        .width(Length::Fill);
+    if cells == 0 {
+        return words.into();
+    }
+    row![
+        Space::new().width(Length::Fixed(cells as f32 * CELL)),
+        words
+    ]
+    .width(Length::Fill)
+    .into()
 }
 
 fn number<'a, M: 'a>(look: &Look, value: Option<u64>) -> Element<'a, M> {

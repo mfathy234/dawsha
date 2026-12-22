@@ -124,8 +124,14 @@ fn account_row(app: &App, look: &Look, account: &AccountStatus) -> Element<'stat
             content = content.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
         }
     }
-    column![content, ui::seam(look)]
-        .spacing(ui::tokens::SP2)
+    inset(column![content, ui::seam(look)].spacing(ui::tokens::SP2))
+}
+
+/// Stands content where the card's setting rows have theirs.
+fn inset(content: impl Into<Element<'static, Msg>>) -> Element<'static, Msg> {
+    iced::widget::container(content)
+        .width(Length::Fill)
+        .padding(iced::Padding::from([0.0, ui::tokens::SP4]))
         .into()
 }
 
@@ -144,29 +150,41 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
     )
     .size(ui::Size::Sm)
     .on_press_maybe((!state.busy).then(|| message(CMsg::Refresh)));
-    let mut body = column![ui::t(
+    let mut body = column![inset(ui::t(
         &look,
         Role::Secondary,
-        "Connect GitHub and Azure DevOps. Saved tokens go only to the system credential store."
-    ),]
+        "Saved tokens go only to the system credential store."
+    ))]
     .spacing(ui::tokens::SP2);
     if let Some(error) = state
         .error
         .as_ref()
         .filter(|_| state.token_account.is_none())
     {
-        body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+        body = body.push(inset(ui::callout(
+            &look,
+            ui::Severity::Error,
+            error.clone(),
+            None,
+        )));
     }
     if let Some(note) = state.snapshot.as_ref().and_then(|data| data.note.clone()) {
-        body = body.push(ui::callout(&look, ui::Severity::Info, note, None));
+        body = body.push(inset(ui::callout(&look, ui::Severity::Info, note, None)));
     }
     if let Some(snapshot) = state.snapshot.as_ref() {
         for account in &snapshot.accounts {
             body = body.push(account_row(app, &look, account));
         }
-        body = body.push(ui::group_header(&look, "Projects", vec![]));
+        body = body.push(
+            iced::widget::container(ui::group_header(&look, "Projects", vec![])).padding(
+                iced::Padding {
+                    left: ui::tokens::SP1,
+                    ..iced::Padding::ZERO
+                },
+            ),
+        );
         if snapshot.projects.is_empty() {
-            body = body.push(ui::empty_line(&look, "No projects added yet."));
+            body = body.push(inset(ui::empty_line(&look, "No projects added yet.")));
         }
         for project in &snapshot.projects {
             let visible = !app.settings.devops_hidden_project_ids.contains(&project.id);
@@ -189,12 +207,12 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
             ));
         }
     } else if state.busy {
-        body = body.push(ui::loading(&look, "Checking connections…"));
+        body = body.push(inset(ui::loading(&look, "Checking connections…")));
     } else {
-        body = body.push(ui::empty_line(
+        body = body.push(inset(ui::empty_line(
             &look,
             "Check provider connections and projects.",
-        ));
+        )));
     }
     let refresh_segments = [1_u64, 5, 10, 15]
         .into_iter()
