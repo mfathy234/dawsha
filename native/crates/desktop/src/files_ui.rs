@@ -5,7 +5,9 @@
 mod profiler;
 mod scm_panel;
 mod testing;
-pub use profiler::ProfilerState;
+pub use profiler::{
+    HotSort, ProfilerConfirm, ProfilerState, ProfilerTab, ProfilerWork, COUNTER_POINTS,
+};
 pub use scm_panel::{CommitDraft, ImagePair, ImageView, ScmMenu, ScmPanel, ScmUi};
 pub use testing::TestingState;
 
@@ -1005,6 +1007,7 @@ impl FilesState {
             || self.profiler.busy
             || self.profiler.counters_running
             || self.profiler.counter_read_pending
+            || self.profiler.work.is_some()
             || self.scm.busy
             || self.scm.baseline_busy
             || self.scm.history_busy
@@ -1876,6 +1879,24 @@ pub enum FilesMsg {
         String,
         Result<dawsha_profiler::gcdump::HeapDiff, String>,
     ),
+    /// Opens the profiler's document on a view, or closes it.
+    ProfilerStage(Option<ProfilerTab>),
+    /// Opens or closes the process list.
+    ProfilerTargetToggle,
+    /// Opens a saved trace in the document.
+    ProfilerPickTrace(String),
+    /// Opens the heap view on a snapshot and the one before it.
+    ProfilerPickHeap(String),
+    /// Pauses or resumes the live counters.
+    ProfilerPause,
+    /// Sorts the hot spots.
+    ProfilerSort(HotSort),
+    /// Answers the profiler's question.
+    ProfilerConfirm(bool),
+    /// A recording started, or did not.
+    ProfilerRecordStarted(Result<(), String>),
+    /// A heap snapshot was taken, or was not.
+    ProfilerHeapTaken(Result<(), String>),
     /// Export the open trace or its hot paths through a save dialog.
     ProfilerExport(String, bool),
     /// A profiler operation completed.

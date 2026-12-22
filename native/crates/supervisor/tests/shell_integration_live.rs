@@ -41,11 +41,12 @@ fn completion(session: &mut Session, command: &str) -> OscEvent {
 
 #[test]
 fn real_powershell_reports_successful_command_and_start_folder() {
-    let folder = std::env::temp_dir();
+    // PowerShell names the folder in full even when it was started by a short name.
+    let folder = std::fs::canonicalize(std::env::temp_dir()).expect("temporary folder");
     let mut session = powershell();
     let event = completion(&mut session, "echo dawsha-live-ok");
     assert!(
-        matches!(&event, OscEvent::CommandFinished { exit_code: 0, folder: value, command: reported, .. } if std::path::Path::new(value) == folder && reported == "echo dawsha-live-ok"),
+        matches!(&event, OscEvent::CommandFinished { exit_code: 0, folder: value, command: reported, .. } if std::fs::canonicalize(value).is_ok_and(|at| at == folder) && reported == "echo dawsha-live-ok"),
         "unexpected event {event:?}, expected folder {}",
         folder.display()
     );

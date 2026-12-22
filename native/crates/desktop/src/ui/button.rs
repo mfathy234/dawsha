@@ -466,6 +466,75 @@ pub fn icon_btn_badged<'a, M: Clone + 'a>(
     iced::widget::stack![button, badge].into()
 }
 
+/// A list entry of two lines, each ending in "…" when it does not fit; `selected` raises it.
+pub fn block_row<'a, M: Clone + 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    detail: impl Into<String>,
+    selected: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let words = iced::widget::column![
+        super::list::fit_line(&look, Role::Label, Ink::Text, title.into()),
+        super::list::fit_line(&look, Role::Caption, Ink::Text3, detail.into()),
+    ]
+    .spacing(1);
+    super::press::press(container(words).width(Length::Fill))
+        .width(Length::Fill)
+        .padding(Padding::from([SP1, SP2]))
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut painted = paint(&look, Kind::Ghost, status);
+            if selected {
+                painted.bg = look.p.raised;
+            }
+            style(painted, R_CONTROL.into())
+        })
+        .into()
+}
+
+/// A full-width drop-down trigger: the choice on one line and, when there is any, its detail under it.
+pub fn detail_select<'a, M: Clone + 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    detail: Option<String>,
+    open: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let title = title.into();
+    let words = match detail {
+        Some(detail) => iced::widget::column![
+            super::list::fit_line(&look, Role::Body, Ink::Text, title),
+            super::list::fit_line(&look, Role::Caption, Ink::Text3, detail),
+        ],
+        None => iced::widget::column![super::typo::tc(&look, Role::Body, Ink::Text, title)],
+    }
+    .width(Length::Fill)
+    .spacing(1);
+    let face = row![
+        words,
+        super::icon_sized(
+            if open {
+                super::icons::CHEVRON_UP
+            } else {
+                super::icons::CHEVRON_DOWN
+            },
+            ICON_SM,
+            look.p.text2,
+        ),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    super::press::press(container(face).width(Length::Fill))
+        .width(Length::Fill)
+        .padding(Padding::from([7.0, SP3]))
+        .on_press(on_press)
+        .style(move |_, status| super::select::trigger_style(&look, status))
+        .into()
+}
+
 /// Shows `label` as a tooltip under `content`.
 pub fn tip_on<'a, M: 'a>(
     look: &Look,

@@ -61,7 +61,9 @@ pub(super) fn viewer(
         }
     }
     match &tab.body {
-        TabBody::Loading => ui::loading(&look, "Opening file…"),
+        TabBody::Loading => iced::widget::container(ui::loading(&look, "Opening file…"))
+            .padding(ui::tokens::SP4)
+            .into(),
         TabBody::Failed(error) => ui::error_block(
             &look,
             "This file could not be opened",

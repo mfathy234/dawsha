@@ -7,6 +7,39 @@ use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// A compared pair whose sides are worktrees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedCompare {
+    pub short: String,
+    pub repo: String,
+    pub project: String,
+    pub prompt: String,
+}
+
+impl SavedCompare {
+    fn parse(value: &Value) -> Option<Self> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        let saved = Self {
+            short: text("short")?,
+            repo: text("repo")?,
+            project: text("project")?,
+            prompt: text("prompt")?,
+        };
+        (dawsha_workspace::is_short_id(&saved.short)
+            && dawsha_core::local_path::is_local(std::path::Path::new(&saved.repo)))
+        .then_some(saved)
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "short": self.short,
+            "repo": self.repo,
+            "project": self.project,
+            "prompt": self.prompt,
+        })
+    }
+}
+
 /// Represents one of the visual themes offered by the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
@@ -227,6 +260,10 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
+    /// Compared pairs that started in their own worktrees, so their bar survives a restart.
+    pub compares: Vec<SavedCompare>,
+    /// The leftover-worktree count each project was last offered a cleanup at.
+    pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
@@ -328,6 +365,8 @@ impl Default for Settings {
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             agent_opened: BTreeMap::new(),
+            compares: Vec::new(),
+            cleanup_offered: BTreeMap::new(),
             sidebar: Default::default(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
@@ -785,6 +824,20 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("agentOpened must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("nativeCompares") {
+        match v.as_array() {
+            Some(entries) => {
+                settings.compares = entries.iter().filter_map(SavedCompare::parse).collect();
+            }
+            None => warnings.push("nativeCompares must be an array".into()),
+        }
+    }
+    if let Some(entries) = obj.get("worktreeCleanupOffered").and_then(Value::as_object) {
+        settings.cleanup_offered = entries
+            .iter()
+            .filter_map(|(id, count)| Some((id.clone(), count.as_u64()?)))
+            .collect();
+    }
 
     (settings, warnings)
 }
@@ -991,6 +1044,8 @@ pub fn to_json(settings: &Settings) -> String {
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
         "agentOpened": opened_json(&settings.agent_opened),
+        "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),
+        "worktreeCleanupOffered": settings.cleanup_offered,
         "devops": {
             "refreshMinutes": settings.devops_refresh_minutes,
             "hiddenProjectIds": settings.devops_hidden_project_ids
