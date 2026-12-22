@@ -112,3 +112,20 @@ fn read_head_branch_returns_none_so_git_is_asked_instead() {
     fs::create_dir_all(root.join(".git")).expect("git folder");
     assert_eq!(read_head_branch(&root), None);
 }
+
+#[test]
+fn a_pointer_to_a_network_share_is_not_followed() {
+    for target in [
+        r"\\host\share\.git",
+        "//host/share/.git",
+        r"\/host/share/.git",
+        r"\\?\UNC\host\share\.git",
+        r"\??\UNC\host\share\.git",
+    ] {
+        assert_eq!(
+            parse_gitdir_file(&format!("gitdir: {target}\n"), Path::new("C:\\work\\wt")),
+            None,
+            "{target}"
+        );
+    }
+}

@@ -82,7 +82,7 @@ fn setup<'a>(app: &'a App, look: &Look, chosen: &'static Algorithm) -> Element<'
     );
     let open = app.tools.crypto_picker_open;
     let pick = ui::dropdown(
-        ui::picker(
+        ui::list_button(
             look,
             chosen.label(),
             open,

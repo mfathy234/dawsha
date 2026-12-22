@@ -1,0 +1,174 @@
+//! What the Sessions page remembers, saved under Electron's keys: the layout, how the grid is
+//! arranged, dimming and the Side panel.
+
+use crate::app::Layout;
+use serde_json::{json, Map, Value};
+
+/// The Side panel's narrowest, widest and first width.
+pub const PANEL_MIN: f32 = 280.0;
+/// The widest.
+pub const PANEL_MAX: f32 = 640.0;
+/// The first width.
+pub const PANEL_DEFAULT: f32 = 380.0;
+/// The session beside the Side panel never gets narrower than this.
+pub const SESSION_MIN: f32 = 480.0;
+
+/// How the Grid layout arranges its sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridStyle {
+    /// Calm focus: one large session, the rest beside it.
+    #[default]
+    Focus,
+    /// Mission control: every session the same size.
+    Tiles,
+}
+
+impl GridStyle {
+    /// The words the menus use.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Focus => "Calm focus",
+            Self::Tiles => "Mission control",
+        }
+    }
+}
+
+/// The tabs of the Side panel that have something to show in this app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SideTab {
+    /// The session's context and outputs.
+    #[default]
+    Session,
+    /// The files changed in its folder.
+    Changes,
+    /// Its to-do list.
+    Plan,
+}
+
+impl SideTab {
+    /// Every tab, in Electron's order.
+    pub const ALL: [Self; 3] = [Self::Session, Self::Changes, Self::Plan];
+
+    /// The saved word.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Session => "session",
+            Self::Changes => "changes",
+            Self::Plan => "plan",
+        }
+    }
+
+    /// The shown word.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Session => "Session",
+            Self::Changes => "Changes",
+            Self::Plan => "Plan",
+        }
+    }
+}
+
+/// The Sessions page's saved choices.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionsPrefs {
+    /// Grid, Board or Panel; an older save may name Focus or Chat.
+    pub layout: Layout,
+    /// How the Grid layout arranges its sessions.
+    pub grid_style: GridStyle,
+    /// Whether the session picked in Calm focus moves to the large spot.
+    pub focus_moves_selected: bool,
+    /// Whether sessions other than the focused one are dimmed.
+    pub dim_others: bool,
+    /// Whether the Side panel is open rather than folded to its rail.
+    pub panel_open: bool,
+    /// The Side panel's width.
+    pub panel_width: f32,
+    /// Its open tab.
+    pub panel_tab: SideTab,
+}
+
+impl Default for SessionsPrefs {
+    fn default() -> Self {
+        Self {
+            layout: Layout::Grid,
+            grid_style: GridStyle::Focus,
+            focus_moves_selected: false,
+            dim_others: false,
+            panel_open: true,
+            panel_width: PANEL_DEFAULT,
+            panel_tab: SideTab::Session,
+        }
+    }
+}
+
+fn layout_id(layout: Layout) -> &'static str {
+    match layout {
+        Layout::Board => "board",
+        Layout::Panel => "panel",
+        _ => "grid",
+    }
+}
+
+/// Reads the choices from a settings object; anything missing or unknown keeps its default.
+pub fn read(object: &Map<String, Value>) -> SessionsPrefs {
+    let text = |key: &str| object.get(key).and_then(Value::as_str);
+    let flag = |key: &str| object.get(key).and_then(Value::as_bool);
+    let panel = object.get("sidePanel").and_then(Value::as_object);
+    let start = SessionsPrefs::default();
+    SessionsPrefs {
+        layout: match text("sessionsLayout") {
+            Some("board") => Layout::Board,
+            Some("panel") => Layout::Panel,
+            Some("focus") => Layout::Focus,
+            Some("chat") => Layout::Chat,
+            _ => Layout::Grid,
+        },
+        grid_style: match text("gridStyle") {
+            Some("tiles") => GridStyle::Tiles,
+            _ => GridStyle::Focus,
+        },
+        focus_moves_selected: flag("focusMovesSelected").unwrap_or(false),
+        dim_others: flag("dimOtherPanes").unwrap_or(false),
+        panel_open: panel
+            .and_then(|p| p.get("open"))
+            .and_then(Value::as_bool)
+            .unwrap_or(start.panel_open),
+        panel_width: panel
+            .and_then(|p| p.get("width"))
+            .and_then(Value::as_f64)
+            .filter(|width| width.is_finite())
+            .map_or(start.panel_width, |width| {
+                (width.round() as f32).clamp(PANEL_MIN, PANEL_MAX)
+            }),
+        panel_tab: panel
+            .and_then(|p| p.get("tab"))
+            .and_then(Value::as_str)
+            .and_then(|id| SideTab::ALL.into_iter().find(|tab| tab.id() == id))
+            .unwrap_or_default(),
+    }
+}
+
+/// Writes the choices into a settings object.
+pub fn write(prefs: &SessionsPrefs, object: &mut Map<String, Value>) {
+    let mut put = |key: &str, value: Value| {
+        object.insert(key.to_string(), value);
+    };
+    put("sessionsLayout", json!(layout_id(prefs.layout)));
+    put(
+        "gridStyle",
+        json!(match prefs.grid_style {
+            GridStyle::Focus => "focus",
+            GridStyle::Tiles => "tiles",
+        }),
+    );
+    put("focusMovesSelected", json!(prefs.focus_moves_selected));
+    put("dimOtherPanes", json!(prefs.dim_others));
+    put(
+        "sidePanel",
+        json!({
+            "open": prefs.panel_open,
+            "width": prefs.panel_width,
+            "tab": prefs.panel_tab.id(),
+        }),
+    );
+}

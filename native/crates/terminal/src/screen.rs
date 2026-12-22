@@ -5,7 +5,7 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::test::TermSize;
-use alacritty_terminal::term::Config;
+use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::Term;
 
@@ -13,7 +13,7 @@ use crate::osc::{OscEvent, OscParser};
 use alacritty_terminal::term::cell::Cell;
 use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor};
 use dawsha_core::ids::SessionId;
-use dawsha_core::snapshot::{Cursor, Snapshot};
+use dawsha_core::snapshot::{Cursor, LinkRun, Snapshot};
 use dawsha_core::style::{
     runs_from_looks, Color, Look, Run, BOLD, DIM, INVERSE, ITALIC, STRIKE, UNDERLINE,
 };
@@ -108,6 +108,26 @@ impl Screen {
         result
     }
 
+    /// Whether the program asked for pasted text to be bracketed.
+    pub fn bracketed_paste(&self) -> bool {
+        self.term.mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
+    /// The last `count` lines of the history and the screen together, ignoring where the view is scrolled to.
+    pub fn tail(&self, count: usize) -> String {
+        let (_, rows) = self.size();
+        let history = i32::try_from(self.term.grid().history_size()).unwrap_or(i32::MAX);
+        let mut lines: Vec<String> = (-history..i32::from(rows))
+            .map(|line| self.cells(Line(line)).0.trim_end_matches(' ').to_string())
+            .collect();
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        lines
+            .split_off(lines.len().saturating_sub(count))
+            .join("\n")
+    }
+
     /// Scrolls the view into the history: positive `lines` go back (up), negative come forward.
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));
@@ -167,8 +187,11 @@ impl Screen {
     /// One row's characters and the look of each one, wide-character spacers skipped and
     /// combining marks kept (each mark takes its base character's look).
     fn row(&self, y: usize) -> (String, Vec<Look>) {
+        self.cells(Line(i32::try_from(y).unwrap_or(i32::MAX) - self.offset()))
+    }
+
+    fn cells(&self, line: Line) -> (String, Vec<Look>) {
         let (cols, _) = self.size();
-        let line = Line(i32::try_from(y).unwrap_or(i32::MAX) - self.offset());
         let mut text = String::new();
         let mut looks = Vec::with_capacity(usize::from(cols));
         for x in 0..usize::from(cols) {
@@ -196,6 +219,53 @@ impl Screen {
         (0..count)
             .map(|y| runs_from_looks(&self.row(y).1))
             .collect()
+    }
+}
+
+/// The longest hyperlink address kept, and the most link runs one screen reports.
+const LINK_BYTES: usize = 2048;
+const LINK_RUNS: usize = 512;
+
+impl Screen {
+    /// The hyperlinks (OSC 8) on screen, as runs of characters of [`Screen::lines`].
+    pub fn links(&self) -> Vec<LinkRun> {
+        let (cols, rows) = self.size();
+        let mut runs: Vec<LinkRun> = Vec::new();
+        for y in 0..rows {
+            let line = Line(i32::from(y) - self.offset());
+            let mut at: u16 = 0;
+            for x in 0..usize::from(cols) {
+                let cell = &self.term.grid()[line][Column(x)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                let marks = cell.zerowidth().map_or(0, <[char]>::len);
+                let width = u16::try_from(marks + 1).unwrap_or(1);
+                if let Some(link) = cell.hyperlink() {
+                    let url = link.uri();
+                    let room = runs.len() < LINK_RUNS;
+                    match runs.last_mut() {
+                        Some(run) if run.row == y && run.col + run.len == at && run.url == url => {
+                            run.len = run.len.saturating_add(width);
+                        }
+                        _ if room && url.len() <= LINK_BYTES => {
+                            runs.push(LinkRun {
+                                row: y,
+                                col: at,
+                                len: width,
+                                url: url.to_string(),
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                at = at.saturating_add(width);
+            }
+        }
+        runs
     }
 }
 
@@ -252,4 +322,27 @@ fn named_index(named: NamedColor) -> Option<u8> {
         Foreground | Background | Cursor | BrightForeground | DimForeground => return None,
     };
     Some(index)
+}
+
+/// Text to type into a program as one insertion, as Electron's `insertionData` builds it. Control characters go, so
+/// nothing inside the text can end a paste; several lines are bracketed, or joined when the program did not ask for that.
+pub fn insertion_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let clean: String = text
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    if !clean.contains('\n') {
+        return clean.into_bytes();
+    }
+    if bracketed {
+        return format!("\x1b[200~{}\x1b[201~", clean.replace('\n', "\r")).into_bytes();
+    }
+    let lines: Vec<&str> = clean
+        .split('\n')
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.join(" ").into_bytes()
 }

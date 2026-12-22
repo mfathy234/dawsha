@@ -1,0 +1,192 @@
+//! A session's row: agent mark, title and time, then its state.
+
+use super::care_rows;
+use super::rows::send;
+use super::{menu_top, open, Data};
+use crate::app::sidebar::{Hover, Menu, SidebarMsg};
+use crate::app::{App, Msg};
+use crate::frame::model::{session_time, status_line, State};
+use crate::pane::Pane;
+use crate::ui::frame::{cut_line, row_shell, RowSpec};
+use crate::ui::{self, icons, IconSize, Ink, Look, Role, Tone};
+use iced::widget::{column, container, row, Space};
+use iced::{Alignment, Element, Length, Padding};
+
+/// Where a session's row is.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Listing {
+    Own,
+    Dimmed,
+    Waiting,
+    Pinned,
+}
+
+pub(super) fn session<'a>(
+    app: &'a App,
+    look: &Look,
+    data: &Data,
+    at: usize,
+    s: usize,
+    listing: Listing,
+) -> Element<'a, Msg> {
+    let session = &data.sessions[s];
+    let Some(pane) = app.panes.get(session.pane) else {
+        return Space::new().into();
+    };
+    let hover = Hover::Session(session.id);
+    let hovered = app.sidebar.hover.as_ref() == Some(&hover) && listing != Listing::Waiting;
+    let mark = super::super::pane_head::mark_box(look, app, pane.kind);
+    let renaming = app.sidebar.care.renaming.as_ref();
+    let typed = renaming.filter(|(id, _)| *id == session.id && listing != Listing::Waiting);
+    if let Some((_, typed)) = typed {
+        // The mark stays where the row had it.
+        let left = if listing == Listing::Pinned {
+            ui::tokens::SP3
+        } else {
+            ui::tokens::SP4 + ui::tokens::SP6
+        };
+        return care_rows::renaming(look, mark, typed, left);
+    }
+    let ink = if listing == Listing::Dimmed {
+        Ink::Text3
+    } else {
+        Ink::Text
+    };
+    let mut title = row![cut_line(look, Role::Body, ink, session.title.clone())]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center);
+    let time = session_time(session.state, session.secs);
+    if !hovered && !time.is_empty() && listing != Listing::Dimmed {
+        title = title.push(ui::line(look, Role::Caption, Ink::Text3, time));
+    }
+    let second: Element<'a, Msg> = match listing {
+        Listing::Waiting => {
+            let ask = crate::mini::permission_prompt(pane).unwrap_or_else(|| "Needs you".into());
+            let project = data
+                .projects
+                .iter()
+                .find(|p| p.id == session.project)
+                .map_or(String::new(), |p| format!(" · {}", p.name));
+            cut_line(look, Role::Secondary, Ink::Needs, format!("{ask}{project}"))
+        }
+        Listing::Dimmed => pill(look, Tone::Muted, "Waiting, listed above".into(), false),
+        Listing::Own | Listing::Pinned => {
+            let tone = match session.state {
+                State::Needs => Tone::Needs,
+                State::Working => Tone::Accent,
+                State::Done => Tone::Done,
+                State::Exited => Tone::Error,
+                State::Idle => Tone::Muted,
+            };
+            let words = status_line(session.state, running_agents(app, pane));
+            let mut line = row![pill(look, tone, words, session.state == State::Working)]
+                .spacing(ui::tokens::SP2)
+                .align_y(Alignment::Center);
+            let progress = app
+                .todo_feed
+                .get(&pane.snapshot.session)
+                .map(crate::app::todo_feed::progress_line);
+            if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
+                line = line.push(ui::line(look, Role::Caption, Ink::Accent, words));
+            }
+            line.into()
+        }
+    };
+    // Both lines end before the buttons that show on hover.
+    let tray = if hovered { 2.0 * ui::tokens::H_SM } else { 0.0 };
+    let words = container(column![title, second].spacing(2).width(Length::Fill))
+        .width(Length::Fill)
+        .padding(Padding {
+            right: tray,
+            ..Padding::ZERO
+        })
+        .clip(true);
+    let face = row![mark, words]
+        .spacing(ui::tokens::SP3)
+        .align_y(Alignment::Start)
+        .padding(Padding::from([6.0, 0.0]));
+    let top = menu_top(&data.rows, at, app.sidebar.scroll);
+    let menu = open(Menu::Session(session.id, top));
+    let actions = hovered.then(|| {
+        row![
+            ui::icon_btn(
+                look,
+                icons::MORE,
+                "Session actions",
+                IconSize::Sm,
+                false,
+                Some(menu.clone())
+            ),
+            ui::icon_btn(
+                look,
+                icons::CLOSE,
+                "Close session",
+                IconSize::Sm,
+                false,
+                Some(send(SidebarMsg::Close(session.id)))
+            ),
+        ]
+        .into()
+    });
+    // A session sits in from its project; a waiting one has no project above it.
+    let (inset, indent) = if matches!(listing, Listing::Waiting | Listing::Pinned) {
+        (0.0, ui::tokens::SP3)
+    } else {
+        (ui::tokens::SP4, ui::tokens::SP6)
+    };
+    let card = row_shell(
+        look,
+        face,
+        actions,
+        RowSpec {
+            height: data.rows[at].height(),
+            indent,
+            selected: session.pane == app.focused
+                && matches!(listing, Listing::Own | Listing::Pinned),
+            on_press: send(SidebarMsg::Open(session.id)),
+            on_enter: send(SidebarMsg::Enter(hover.clone())),
+            on_exit: send(SidebarMsg::Leave(hover)),
+            on_context: Some(menu),
+        },
+    );
+    let card = match care_rows::tip(data, session, pane, listing == Listing::Pinned) {
+        Some(tip) => ui::button::tip_on(look, card, tip),
+        None => card,
+    };
+    container(card)
+        .padding(Padding {
+            left: inset,
+            ..Padding::ZERO
+        })
+        .into()
+}
+
+/// The session's operations snapshot, matched by its saved agent session.
+fn snapshot<'a>(app: &'a App, pane: &Pane) -> Option<&'a crate::ops_feed::OpsSnapshot> {
+    app.ops
+        .snapshots
+        .iter()
+        .find(|snapshot| pane.agent_session.as_deref() == Some(snapshot.session_id.as_str()))
+}
+
+/// How many agents the session runs, from what the "In this chat" tab reads.
+pub(super) fn running_agents(app: &App, pane: &Pane) -> usize {
+    snapshot(app, pane).map_or(0, |found| found.running_agents)
+}
+
+/// The plan the session's operations snapshot reports, if it has one.
+fn ops_line(app: &App, pane: &Pane) -> Option<String> {
+    snapshot(app, pane)?
+        .plan
+        .as_ref()
+        .map(|(_, done, total)| format!("Plan {done:.0}/{total:.0}"))
+}
+
+fn pill<'a>(look: &Look, tone: Tone, words: String, dot: bool) -> Element<'a, Msg> {
+    let chip = ui::chip(look, tone, words).size(ui::ChipSize::Sm);
+    if dot {
+        chip.dot().into()
+    } else {
+        chip.into()
+    }
+}

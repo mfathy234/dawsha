@@ -10,6 +10,18 @@ use iced::{Element, Length};
 /// Draws the current hover card or navigation result list above the editor.
 pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static, Msg>> {
     let look = Look::new(p);
+    if state.nav_lookup_visible {
+        return Some(ui::callout(
+            &look,
+            ui::Severity::Info,
+            "Looking up code navigation results",
+            Some(
+                ui::btn(&look, Kind::Default, "Cancel")
+                    .on_press(Msg::Files(FilesMsg::NavigationCancel))
+                    .into(),
+            ),
+        ));
+    }
     if let Some(rename) = &state.nav_rename {
         let mut body = column![
             ui::t(

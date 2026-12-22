@@ -14,6 +14,7 @@ pub mod indent;
 pub mod language;
 pub mod lines;
 pub mod motion;
+pub mod palette;
 pub mod selection;
 
 pub use buffer::{Buffer, Change, EditError, Position};
@@ -26,4 +27,5 @@ pub use highlight::{Span, SyntaxHighlighter};
 pub use indent::{indent, indent_rules, outdent, IndentRules};
 pub use language::{language_for_path, CommentToken, Language};
 pub use motion::Motion;
+pub use palette::{editor_colors, EditorColors};
 pub use selection::{Selection, Selections};

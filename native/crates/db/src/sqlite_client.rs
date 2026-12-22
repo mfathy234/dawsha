@@ -2,13 +2,16 @@
 use crate::{
     edit_apply::{build_statements, Change, EditInfo, Engine},
     edit_meta::{build_info, RawColumn, RawKey},
-    types::{DbCell, Driver, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS},
+    types::{DbCell, Driver, Origin, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS},
 };
 use rusqlite::{types::ValueRef, Connection, InterruptHandle, OpenFlags};
 use serde_json::Value;
 use std::{
     path::Path,
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::Instant,
 };
@@ -119,6 +122,16 @@ impl SqliteClient {
     }
     /// Applies changes in a single transaction; any statement failure rolls the batch back.
     pub fn apply(&mut self, info: &EditInfo, changes: &[Change]) -> Result<usize, String> {
+        self.apply_marking(info, changes, &AtomicUsize::new(0))
+    }
+    /// Like SqliteClient::apply, leaving in failed one more than the index of the change
+    /// that was running when it failed, or zero when none was.
+    pub fn apply_marking(
+        &mut self,
+        info: &EditInfo,
+        changes: &[Change],
+        failed: &AtomicUsize,
+    ) -> Result<usize, String> {
         let statements = build_statements(Engine::Sqlite, info, changes)?;
         let mut connection = self
             .connection
@@ -126,6 +139,7 @@ impl SqliteClient {
             .map_err(|_| "The database connection is unavailable.".to_owned())?;
         let tx = connection.transaction().map_err(|e| e.to_string())?;
         for statement in &statements {
+            failed.store(statement.change + 1, Ordering::SeqCst);
             let affected = tx
                 .execute(
                     &statement.sql,
@@ -138,6 +152,7 @@ impl SqliteClient {
                 return Err(format!("This change matched {affected} rows instead of one, so nothing was changed. Reload the rows and try again."));
             }
         }
+        failed.store(0, Ordering::SeqCst);
         tx.commit().map_err(|e| e.to_string())?;
         Ok(statements.len())
     }
@@ -203,6 +218,7 @@ impl Driver for SqliteClient {
                 truncated: false,
                 ms: elapsed(started),
                 affected: Some(u64::try_from(affected).unwrap_or(u64::MAX)),
+                origin: None,
             });
         }
         let cap = options.max_rows.clamp(1, MAX_RESULT_ROWS);
@@ -252,6 +268,11 @@ impl Driver for SqliteClient {
         let _ = timer.join();
         let truncated = rows.len() > cap;
         rows.truncate(cap);
+        let origin = crate::select::sqlite_source(sql).map(|table| Origin {
+            schema: "main".into(),
+            table,
+            columns: columns.iter().cloned().map(Some).collect(),
+        });
         Ok(QueryResult {
             row_count: rows.len(),
             columns,
@@ -259,6 +280,7 @@ impl Driver for SqliteClient {
             truncated,
             ms: elapsed(started),
             affected: None,
+            origin,
         })
     }
     fn explain(&self, sql: &str) -> Result<QueryResult, String> {

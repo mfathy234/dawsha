@@ -1,0 +1,289 @@
+//! Home's arranged cards: which show, in what order and at what size, saved under `homeLayout` as the Electron
+//! app saves it, and where each card stands on a grid of twelve, six or one column. Pure.
+
+use serde_json::{json, Value};
+
+/// Columns of the widest grid.
+pub const GRID_COLUMNS: u16 = 12;
+const MAX_ROWS: u16 = 12;
+const LAYOUT_VERSION: u64 = 2;
+
+/// A card this window can draw: its title, what it shows, its default and smallest size, and the size it takes on a
+/// narrower grid while it still has its default size.
+#[derive(Debug, Clone, Copy)]
+pub struct WidgetInfo {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub w: u16,
+    pub h: u16,
+    min_w: u16,
+    min_h: u16,
+    narrow: Option<(u16, u16)>,
+}
+
+#[allow(clippy::too_many_arguments)]
+const fn info(
+    id: &'static str,
+    title: &'static str,
+    description: &'static str,
+    (w, h): (u16, u16),
+    (min_w, min_h): (u16, u16),
+    narrow: Option<(u16, u16)>,
+) -> WidgetInfo {
+    WidgetInfo {
+        id,
+        title,
+        description,
+        w,
+        h,
+        min_w,
+        min_h,
+        narrow,
+    }
+}
+
+/// Every card this window draws.
+pub const WIDGETS: [WidgetInfo; 13] = [
+    info("welcome", "Welcome", "Your greeting, what is happening now, today’s progress, limits and the one thing that needs you.", (7, 4), (6, 4), Some((6, 4))),
+    info("pip", "Pip", "Pip, big: what it is doing with your sessions, and its day of cheers, pets and naps.", (5, 4), (4, 4), Some((6, 5))),
+    info("limits", "Agent limits", "One card per installed agent with how much of its limit is used and when it resets.", (3, 5), (2, 3), Some((6, 3))),
+    info("day", "Your day", "Each session as a bar across the hours, coloured by state, with a line at now.", (6, 5), (4, 4), Some((6, 5))),
+    info("needs", "Needs you", "Sessions waiting on an answer, with quick replies.", (4, 3), (3, 2), None),
+    info("pr", "Pull request", "Your open pull request, from checks to review to merge.", (3, 3), (3, 3), Some((3, 3))),
+    info("upnext", "Up next", "When your limits reset.", (3, 3), (2, 3), Some((3, 3))),
+    info("tokens", "Tokens today", "Tokens by hour today, with the current hour highlighted.", (7, 5), (4, 3), Some((6, 4))),
+    info("sessions", "Live sessions", "Open sessions with their state and plan progress.", (4, 4), (3, 2), None),
+    info("recap", "What I worked on", "Today’s sessions and commits.", (6, 6), (3, 3), None),
+    info("week", "This week", "How this week compares to the last.", (4, 5), (3, 3), None),
+    info("usage", "Usage", "Spend and tokens over the last 7 days.", (6, 5), (3, 3), None),
+    info("ports", "Dev ports", "The dev servers listening on this computer and who started them.", (4, 5), (3, 3), None),
+];
+
+/// The card called `id`, when this window draws it.
+pub fn widget_info(id: &str) -> Option<&'static WidgetInfo> {
+    WIDGETS.iter().find(|item| item.id == id)
+}
+
+/// One placed card: its name and its size in columns and rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeWidget {
+    pub id: String,
+    pub w: u16,
+    pub h: u16,
+}
+
+/// The saved arrangement. Cards only the Electron app draws are kept as they were.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HomeLayout {
+    pub widgets: Vec<HomeWidget>,
+    pub compact: bool,
+    pub open_on_start: bool,
+}
+
+impl Default for HomeLayout {
+    /// The Board preset.
+    fn default() -> Self {
+        let board = [
+            ("welcome", 7, 4),
+            ("pip", 5, 4),
+            ("limits", 3, 6),
+            ("day", 6, 6),
+            ("needs", 3, 3),
+            ("pr", 3, 3),
+            ("upnext", 3, 4),
+            ("tokens", 9, 4),
+        ];
+        Self {
+            widgets: board
+                .iter()
+                .map(|&(id, w, h)| HomeWidget {
+                    id: id.to_string(),
+                    w,
+                    h,
+                })
+                .collect(),
+            compact: false,
+            open_on_start: true,
+        }
+    }
+}
+
+fn size_in(value: Option<&Value>, min: u16, max: u16, fallback: u16) -> u16 {
+    value
+        .and_then(Value::as_f64)
+        .filter(|number| number.is_finite())
+        .map_or(fallback, |number| {
+            number.round().clamp(f64::from(min), f64::from(max)) as u16
+        })
+}
+
+impl HomeLayout {
+    /// Reads the saved value; anything unreadable gives the default.
+    pub fn from_value(value: &Value) -> Self {
+        let compact = value.get("density").and_then(Value::as_str) == Some("compact");
+        let open_on_start = value.get("openOnStart").and_then(Value::as_bool) != Some(false);
+        let Some(list) = value.get("widgets").and_then(Value::as_array) else {
+            return Self {
+                compact,
+                open_on_start,
+                ..Self::default()
+            };
+        };
+        let mut widgets: Vec<HomeWidget> = Vec::new();
+        for item in list {
+            let Some(id) = item.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if widgets.iter().any(|seen| seen.id == id) || widgets.len() >= 64 {
+                continue;
+            }
+            let (min_w, min_h, w, h) = widget_info(id).map_or((1, 1, 6, 4), |info| {
+                (info.min_w, info.min_h, info.w, info.h)
+            });
+            widgets.push(HomeWidget {
+                id: id.to_string(),
+                w: size_in(item.get("w"), min_w, GRID_COLUMNS, w),
+                h: size_in(item.get("h"), min_h, MAX_ROWS, h),
+            });
+        }
+        Self {
+            widgets,
+            compact,
+            open_on_start,
+        }
+    }
+
+    /// The value saved under `homeLayout`.
+    pub fn to_value(&self) -> Value {
+        json!({
+            "widgets": self.widgets.iter()
+                .map(|item| json!({ "id": item.id, "w": item.w, "h": item.h }))
+                .collect::<Vec<_>>(),
+            "density": if self.compact { "compact" } else { "comfortable" },
+            "openOnStart": self.open_on_start,
+            "version": LAYOUT_VERSION,
+        })
+    }
+
+    /// Without the card `id`.
+    pub fn without(&self, id: &str) -> Self {
+        let mut next = self.clone();
+        next.widgets.retain(|item| item.id != id);
+        next
+    }
+
+    /// With the card `id` added at the end at its default size.
+    pub fn with(&self, id: &str) -> Self {
+        let mut next = self.clone();
+        if let Some(info) = widget_info(id) {
+            if !next.widgets.iter().any(|item| item.id == id) {
+                next.widgets.push(HomeWidget {
+                    id: id.to_string(),
+                    w: info.w,
+                    h: info.h,
+                });
+            }
+        }
+        next
+    }
+
+    /// With the card `id` standing where the card `target` stands now.
+    pub fn moved(&self, id: &str, target: &str) -> Self {
+        let mut next = self.clone();
+        let at = |wanted: &str| self.widgets.iter().position(|item| item.id == wanted);
+        if let (Some(from), Some(to)) = (at(id), at(target)) {
+            if from != to {
+                let item = next.widgets.remove(from);
+                next.widgets.insert(to, item);
+            }
+        }
+        next
+    }
+
+    /// The cards this window can add.
+    pub fn hidden(&self) -> Vec<&'static WidgetInfo> {
+        WIDGETS
+            .iter()
+            .filter(|info| !self.widgets.iter().any(|item| item.id == info.id))
+            .collect()
+    }
+}
+
+/// Columns of the grid at this content width.
+pub fn columns_for(width: f32) -> u16 {
+    if width >= 840.0 {
+        GRID_COLUMNS
+    } else if width >= 640.0 {
+        6
+    } else {
+        1
+    }
+}
+
+/// Where a card stands: its first column and row, and how many of each it covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cell {
+    pub col: u16,
+    pub row: u16,
+    pub span: u16,
+    pub rows: u16,
+}
+
+fn size_on(item: &HomeWidget, info: &WidgetInfo, columns: u16) -> (u16, u16) {
+    let narrow = info.narrow.filter(|_| columns < GRID_COLUMNS);
+    let rows = match narrow {
+        Some((_, rows)) if item.w == info.w && item.h == info.h => rows,
+        _ => item.h,
+    };
+    let span = match narrow {
+        Some((width, _)) if item.w == info.w => {
+            if columns == 1 {
+                1
+            } else {
+                width.min(columns)
+            }
+        }
+        _ if columns >= GRID_COLUMNS => item.w.min(columns),
+        _ if columns == 1 => 1,
+        _ => ((item.w * columns + GRID_COLUMNS / 2) / GRID_COLUMNS).clamp(1, columns),
+    };
+    (span, rows.max(1))
+}
+
+/// Places the cards this window draws, in order, each at the first free place from the top (dense rows).
+pub fn place(layout: &HomeLayout, columns: u16) -> Vec<(&'static str, Cell)> {
+    let columns = columns.max(1);
+    let mut placed: Vec<(&'static str, Cell)> = Vec::new();
+    for item in &layout.widgets {
+        let Some(info) = widget_info(&item.id) else {
+            continue;
+        };
+        let (span, rows) = size_on(item, info, columns);
+        let free = |col: u16, row: u16| {
+            !placed.iter().any(|(_, other)| {
+                col < other.col + other.span
+                    && other.col < col + span
+                    && row < other.row + other.rows
+                    && other.row < row + rows
+            })
+        };
+        let mut row = 0;
+        let col = loop {
+            if let Some(col) = (0..=columns - span).find(|&col| free(col, row)) {
+                break col;
+            }
+            row += 1;
+        };
+        placed.push((
+            info.id,
+            Cell {
+                col,
+                row,
+                span,
+                rows,
+            },
+        ));
+    }
+    placed
+}

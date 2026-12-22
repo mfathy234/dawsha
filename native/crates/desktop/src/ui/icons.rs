@@ -36,6 +36,48 @@ pub const CODE: Icon = Icon {
     body: r#"<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>"#,
     stroke: 1.75,
 };
+/// `database` in the Services icon set.
+pub const DATABASE: Icon = Icon {
+    size: 16,
+    body: r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>"#,
+    stroke: 1.75,
+};
+/// `cpu` in the Services icon set.
+pub const CPU: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>"#,
+    stroke: 1.75,
+};
+/// `memory` in the Services icon set.
+pub const MEMORY: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="8" width="18" height="8" rx="1.5"/><path d="M7 16v3M12 16v3M17 16v3M7 11v2M12 11v2M17 11v2"/>"#,
+    stroke: 1.75,
+};
+/// `table` in the Services icon set.
+pub const TABLE: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>"#,
+    stroke: 1.75,
+};
+/// `key` in the Services icon set.
+pub const KEY: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/>"#,
+    stroke: 1.75,
+};
+/// `column` in the Services icon set.
+pub const COLUMN: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="2.5"/>"#,
+    stroke: 1.75,
+};
+/// `trash` in the Services icon set.
+pub const TRASH: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>"#,
+    stroke: 1.75,
+};
 /// `solution` in the Electron icon set.
 pub const SOLUTION: Icon = Icon {
     size: 16,
@@ -360,6 +402,13 @@ pub const COMPARE: Icon = Icon {
     body: r#"<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>"#,
     stroke: 1.75,
 };
+/// A hollow ring: a step not started.
+pub const CIRCLE: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="8.5"/>"#,
+    stroke: 1.75,
+};
+
 /// `dim` in the Electron icon set.
 pub const DIM: Icon = Icon {
     size: 16,
@@ -579,6 +628,7 @@ pub const TOOL_QUESTION: Icon = Icon {
 
 /// Every icon with its Electron name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
+    ("circle", CIRCLE),
     ("code", CODE),
     ("solution", SOLUTION),
     ("terminal", TERMINAL),

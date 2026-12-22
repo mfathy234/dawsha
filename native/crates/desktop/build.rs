@@ -1,4 +1,4 @@
-//! Embeds Dawsha's icon in the Windows executable, so Explorer, the taskbar and shortcuts show it.
+//! Embeds the native app icon as a Windows resource.
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");

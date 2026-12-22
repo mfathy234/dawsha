@@ -31,12 +31,73 @@ pub(super) fn perf_list(state: &ui::ServicesState) -> Vec<PerfItem> {
 
 /// Shows a page; the pages that list containers read them at once.
 pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
-    if page != Page::Containers {
+    let stop_http = page != Page::Performance
+        && (app.services.live_requests.is_some() || app.services.live_requests_busy);
+    if stop_http {
+        let runtime = Arc::clone(&app.services.runtime);
+        let ticket = runtime.cancel_live_requests();
+        app.services.live_requests = None;
+        app.services.live_requests_busy = false;
+        app.services.live_requests_next = None;
+        if let Some(ticket) = ticket {
+            app.services.live_requests_ticket = ticket;
+        }
+    }
+    let before = app.services.page;
+    if !matches!(page, Page::Containers | Page::Logs) {
         app.services.runtime.stop_container_log();
     }
+    if page == Page::Overview && app.services.container_id.is_some() {
+        app.services.container_id = None;
+        app.services.container_log = None;
+    }
+    if page == Page::Containers && app.services.view.followed.is_some() {
+        app.services.view.followed = None;
+        app.services.view.run_filter.clear();
+    }
+    if matches!(page, Page::Containers | Page::Logs)
+        && !matches!(before, Page::Containers | Page::Logs)
+    {
+        if let Some(id) = &app.services.container_id {
+            app.services.runtime.start_container_log(id);
+        }
+    }
+    app.services.view.stamp = 0;
+    app.services.view.agent_menu = None;
+    if page != Page::Databases && app.layout == super::Layout::Databases {
+        app.layout = super::Layout::Services;
+    }
     app.services.page = page;
+    app.services.more_open = false;
+    if page == Page::Databases {
+        return super::db::load(app);
+    }
+    // Reached from the Databases rail entry, the screen may not have read a project yet.
+    if app.services.folder.is_none() && !stop_http {
+        return super::services_ui::services_show(app);
+    }
     if matches!(page, Page::Containers | Page::Performance) {
-        return containers_read(app);
+        let read = containers_read(app);
+        if stop_http {
+            let runtime = Arc::clone(&app.services.runtime);
+            let ticket = app.services.live_requests_ticket;
+            return Task::batch(vec![
+                read,
+                Task::perform(
+                    async move { runtime.stop_live_requests(ticket) },
+                    |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+                ),
+            ]);
+        }
+        return read;
+    }
+    if stop_http {
+        let runtime = Arc::clone(&app.services.runtime);
+        let ticket = app.services.live_requests_ticket;
+        return Task::perform(
+            async move { runtime.stop_live_requests(ticket) },
+            |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+        );
     }
     Task::none()
 }
@@ -103,12 +164,9 @@ pub(super) fn view_container(app: &mut App, id: String) -> Task<Msg> {
     Task::none()
 }
 
-/// Copies newly arrived lines into the view state while the Containers page is visible.
+/// Copies newly arrived lines into the view state.
 pub(super) fn container_log_tick(app: &mut App) {
-    if app.layout == super::Layout::Services
-        && app.services.page == Page::Containers
-        && app.services.container_id.is_some()
-    {
+    if app.services.container_id.is_some() {
         app.services.container_log = Some(app.services.runtime.container_log_snapshot());
     }
 }
@@ -135,13 +193,29 @@ pub(super) fn sample_performance(app: &mut App) -> Option<Task<Msg>> {
     app.services.sample_busy = true;
     let runtime = Arc::clone(&app.services.runtime);
     let at = ui::now_millis();
-    Some(Task::perform(
+    let sample = Task::perform(
         async move {
             let live = runtime.sample(&pids, &containers);
             readings_of(&items, &live)
         },
         move |readings| wrap(ServicesMsg::Sampled { at, readings }),
-    ))
+    );
+    let mut tasks = vec![sample];
+    if let Some(item) = perf_list(&app.services)
+        .into_iter()
+        .find(|item| Some(&item.key) == app.services.perf_selected.as_ref())
+    {
+        if let (Some(pid), Some(started_at)) = (item.pid, item.started_at) {
+            let runtime = Arc::clone(&app.services.runtime);
+            let key = item.key;
+            let request_key = key.clone();
+            tasks.push(Task::perform(
+                async move { runtime.process_activity(&request_key, pid, started_at) },
+                move |result| wrap(ServicesMsg::PerfActivityLoaded { key, result }),
+            ));
+        }
+    }
+    Some(Task::batch(tasks))
 }
 
 /// The CPU and memory of each item, matched to its process or to its container by the id's first twelve characters.
@@ -184,7 +258,8 @@ pub(super) fn save_local(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let seq = LOCAL_SEQ.fetch_add(1, Ordering::Relaxed);
-    let id = new_local_id(ui::now_millis(), seq);
+    let edited = app.services.view.editing.clone();
+    let id = edited.unwrap_or_else(|| new_local_id(ui::now_millis(), seq));
     let command = match local_command(&app.services.draft, &id) {
         Ok(command) => command,
         Err(error) => {
@@ -193,7 +268,7 @@ pub(super) fn save_local(app: &mut App) -> Task<Msg> {
         }
     };
     let name = command.name.clone();
-    let next = local_with(&existing, command);
+    let next = local_with(&local_without(&existing, &command.id), command);
     app.services.busy = true;
     let runtime = Arc::clone(&app.services.runtime);
     Task::perform(
@@ -213,6 +288,7 @@ pub(super) fn local_saved(app: &mut App, result: Result<String, String>) -> Task
     match result {
         Ok(text) => {
             app.services.draft = LocalDraft::default();
+            app.services.view.editing = None;
             let overrides = app.services.runtime.overrides();
             change_settings(app, |settings| settings.run_commands = overrides);
             notice(app, &text, false);

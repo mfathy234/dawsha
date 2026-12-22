@@ -1,3 +1,4 @@
+use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::settings::{parse, to_json, Settings, Theme};
 
 #[test]
@@ -120,6 +121,52 @@ fn round_trips_through_json() {
 }
 
 #[test]
+fn account_preferences_match_electron_keys_and_round_trip() {
+    let (settings, warnings) = parse(
+        r#"{"accounts":{"nearLimit":"auto","threshold":82,"window":"seven_day","pickBy":"order","openTabs":"leave","showInTopbar":false,"fetchLimits":false}}"#,
+    );
+    assert!(warnings.is_empty());
+    let prefs = &settings.account_settings;
+    assert_eq!(prefs.near_limit, dawsha_accounts::NearLimit::Auto);
+    assert_eq!(prefs.threshold, 82.0);
+    assert_eq!(prefs.window, dawsha_accounts::WindowChoice::SevenDay);
+    assert_eq!(prefs.pick_by, dawsha_accounts::PickBy::Order);
+    assert_eq!(prefs.open_tabs, dawsha_accounts::OpenTabs::Leave);
+    assert!(!prefs.show_in_topbar);
+    assert!(!prefs.fetch_limits);
+    assert_eq!(parse(&to_json(&settings)).0, settings);
+}
+
+#[test]
+fn settings_section_selection_changes_the_visible_section_in_the_window() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    let _ = update(
+        &mut app,
+        Msg::SettingsSectionChanged(dawsha_desktop::app::SettingsSection::Accounts),
+    );
+    assert_eq!(
+        app.settings_section,
+        dawsha_desktop::app::SettingsSection::Accounts
+    );
+    let window = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    drop(window);
+}
+
+#[test]
+fn session_baselines_round_trip_and_ignore_invalid_session_ids() {
+    let (settings, warnings) = parse(
+        r#"{"sessionBaselines":{"41":{"ref":"abc123","at":1730000000,"untracked":["ملاحظات.txt"]},"bad":{"ref":"no"}}}"#,
+    );
+    assert!(warnings.is_empty());
+    assert_eq!(settings.session_baselines.len(), 1);
+    assert_eq!(
+        settings.session_baselines["41"]["untracked"][0],
+        "ملاحظات.txt"
+    );
+    assert_eq!(parse(&to_json(&settings)), (settings, vec![]));
+}
+
+#[test]
 fn folders_are_read_cleaned_and_written_back() {
     let (s, warnings) = parse(
         r#"{"folder": "C:/Work/dawsha/", "recentFolders": ["C:\\Work\\dawsha", "c:/work/DAWSHA", "D:\\x"]}"#,
@@ -131,6 +178,45 @@ fn folders_are_read_cleaned_and_written_back() {
         vec!["C:\\Work\\dawsha".to_string(), "D:\\x".to_string()]
     );
     assert_eq!(parse(&to_json(&s)), (s.clone(), vec![]));
+}
+
+#[test]
+fn cli_project_names_round_trip_and_invalid_values_warn() {
+    let text =
+        r#"{"recentFolders":["C:\\Work\\app"],"projectNames":{"C:\\Work\\app":"Arabic مشروع"}}"#;
+    let (settings, warnings) = parse(text);
+    assert!(warnings.is_empty());
+    assert_eq!(
+        settings
+            .project_names
+            .get("C:\\Work\\app")
+            .map(String::as_str),
+        Some("Arabic مشروع")
+    );
+    assert_eq!(parse(&to_json(&settings)), (settings, vec![]));
+
+    let (bad, warnings) = parse(r#"{"projectNames":{"C:\\Work\\app":"  ","C:\\Other":4}}"#);
+    assert!(bad.project_names.is_empty());
+    assert_eq!(
+        warnings,
+        vec!["projectNames must map folders to non-empty names"]
+    );
+}
+
+#[test]
+fn cli_project_name_keys_follow_recent_folder_normalization() {
+    let (settings, warnings) =
+        parse(r#"{"recentFolders":["C:/Work/app"],"projectNames":{"C:/Work/app":"Named"}}"#);
+
+    assert!(warnings.is_empty());
+    assert_eq!(settings.recent_folders, vec!["C:\\Work\\app"]);
+    assert_eq!(
+        settings
+            .project_names
+            .get("C:\\Work\\app")
+            .map(String::as_str),
+        Some("Named")
+    );
 }
 
 #[test]

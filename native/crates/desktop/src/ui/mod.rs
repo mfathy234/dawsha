@@ -3,17 +3,38 @@
 //! so the whole app follows one design and a change here reaches every screen.
 //! The spec is `docs/native/design-system.md`.
 
+pub mod backdrop;
 pub mod bar;
 pub mod blocks;
+pub mod board;
+pub mod board_bar;
+pub mod board_meta;
+pub mod board_tabs;
 pub mod button;
 pub mod card;
+pub mod chart;
 pub mod chip;
+pub mod code_layout;
 pub mod code_view;
+pub mod context_area;
+pub mod dash;
+mod dash_anchor;
+mod dash_data;
 pub mod dialog;
+pub mod diff;
+pub mod doc_tabs;
 pub mod dropdown;
 pub mod enter;
 pub mod field;
+pub mod file_mark;
+pub mod file_row;
+pub mod files_icons;
 pub mod fonts;
+pub mod frame;
+pub mod frame_icons;
+pub mod grid;
+mod grid_scroll;
+mod height_grip;
 pub mod icons;
 pub mod layout;
 pub mod list;
@@ -21,54 +42,124 @@ pub mod look;
 pub mod markdown;
 pub mod menu;
 pub mod motion;
+pub mod nav;
+pub mod notice;
+pub mod overlay;
+pub mod palette;
 pub mod pane;
+pub mod picker;
 pub mod pieces;
 pub mod pip;
+pub mod placed;
+pub mod popover;
 pub mod press;
+pub mod project_icon;
+pub mod reveal;
+pub mod review;
+pub mod review_page;
+pub mod rings;
+pub mod seek;
 pub mod segmented;
 pub mod select;
+pub mod sessions;
 pub mod slide;
+pub mod slider;
 pub mod spinner;
+pub mod splitter;
+pub mod sql;
+pub mod sql_highlight;
 pub mod states;
+mod surface;
 pub mod svg_path;
 pub mod switch;
+pub mod table;
 pub mod tabs;
+pub mod tags;
 pub mod theme_card;
 pub mod tokens;
+pub mod tree;
 pub mod typo;
+pub mod watch;
+pub mod wipe;
 pub mod well;
 
-pub use bar::{bar, BarSize, Level};
-pub use blocks::{span, swatch};
-pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
-pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
-pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
+pub use backdrop::{backdrop, preview as picture_preview};
+pub use bar::{bar, charge, BarSize, Level};
+pub use blocks::{
+    account_drag_handle, account_drop_target, account_tint, inset, reply_card, span, swatch,
+    tint_row, InsetFill,
+};
+pub use board::{
+    board_detail, board_face, board_item, board_row, board_skeleton, focus_ring, BoardItem,
+    BoardRow, SideTone, BOARD_ROW,
+};
+pub use board_bar::{
+    board_clear, board_notice, board_pill, board_search, board_segments, board_separator,
+    fold_head, Pill, Segment, PILL_HEIGHT, SEARCH_HEIGHT,
+};
+pub use board_meta::{MetaPart, WorkMark};
+pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
+pub use button::{
+    btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker, split,
+    split_with_icon, tip_on, IconSize, Kind, Size,
+};
+pub use card::{
+    anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
+};
+pub use chart::{chart, Chart};
+pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
+pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use dropdown::{dropdown, dropdown_panel};
-pub use field::{check, check_maybe, code_editor, code_editor_with_placeholder, field, toggle};
+pub use field::{check, check_maybe, code_editor, code_editor_with_placeholder, field, toggle, toggle_maybe};
+pub use file_mark::{file_mark, folder_mark};
+pub use file_row::{file_row, FileRow};
+pub use height_grip::height_grip;
+pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, section, side_panel, sidebar, top_bar, view_switch, View,
+    scroll, scroll_fit, scroll_watched, section, side_panel, sidebar, top_bar, view_switch, View,
 };
 pub use list::{
-    data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
+    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, panel, setting_row,
+    setting_row_flush, sticky_table, table_frame, Lead,
 };
 pub use look::{Ink, Look};
-pub use markdown::{image_preview, markdown_table, markdown_text, svg_preview};
-pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
-pub use pane::{pane_frame, pane_header, pane_title};
+pub use markdown::{
+    image_full_handle, image_in_thread, image_preview, image_thumbnail, image_thumbnail_handle,
+    linked_text, markdown_table, markdown_text, svg_preview,
+};
+pub use menu::{menu, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor};
+pub use notice::notice;
+pub use pane::{pane_frame, pane_header, pane_title, state_mark};
+pub use picker::{picker, select_field, Choice};
 pub use pieces::{
-    band, choice, flag, framed, inset, marked, mono_block, picker, pill, surface_card, ChoiceStyle,
-    Tint,
+    band, choice, flag, framed, inset, list_button, marked, mono_block, pill, surface_card,
+    ChoiceStyle, Tint,
 };
-pub use segmented::{segment, segmented, SegStyle};
+pub use popover::{anchored, anchored_start};
+pub use project_icon::project_icon;
+pub use review::{
+    diff_line, diff_pair, diff_side, draft_box, surface_band, thread_card, Code, Comment, DiffMark,
+    Half,
+};
+pub use review_page::{merge_line, review_file_row, review_skeleton, review_title};
+pub use seek::{seek, seek_element, seek_markers, SeekMarker};
+pub use segmented::{segment, segment_maybe, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
+pub use slider::slider;
+pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use states::{
-    callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
+    callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
+    Severity,
 };
-pub use tabs::{pill_tabs, tab, tabs};
-pub use typo::{fit_text, fit_width, line, sample, t, tc, text_width, Role};
+pub use table::{line_band, link, state_word, sunk, table_row, well};
+pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
+pub use typo::{
+    clamp_lines, fill_line, fit_text, fit_width, line, sample, t, tc, text_width, Role,
+};
+pub use watch::{on_escape, on_release_anywhere};
 pub use well::{area, json_area, Ground};
 
 use iced::widget::svg;

@@ -1,224 +1,247 @@
-//! The Files layout's explorer tree, its actions, and find-in-files results.
+//! The Files layout's explorer: project and branch pickers, the tree and the changed and open files.
 
 use crate::app::Msg;
-use crate::files_tree::{is_folder, TreeRow};
-use crate::files_ui::{FilesMsg, FilesState, SearchOption};
+use crate::files_ui::{FilesMsg, FilesState, LocationMenu};
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Lead, Look, Tone};
-use dawsha_files::EntryKind;
-use iced::widget::{column, row};
+use iced::widget::{column, container, row};
 use iced::{Element, Length};
+
+#[path = "files_explorer_sections.rs"]
+mod files_explorer_sections;
+#[path = "files_explorer_tree.rs"]
+mod files_explorer_tree;
+
+use self::files_explorer_tree::{actions, flat_row, tree};
+
+/// More rows than this in the two lower sections scroll on their own.
+const LOWER_ROWS: usize = 6;
+const LOWER_HEIGHT: f32 = 230.0;
 
 fn act(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
 
-fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    let selected = state.selected.clone();
-    let folder = selected.as_deref().is_some_and(|path| {
-        state
-            .listing
-            .as_ref()
-            .is_some_and(|listing| is_folder(&listing.files, &listing.ignored, path))
-    });
-    let icon = |icon, tip, on, message: Msg| {
-        ui::icon_btn(look, icon, tip, ui::IconSize::Sm, on, Some(message))
-    };
-    let head = ui::group_header(
-        look,
-        "Explorer",
-        vec![
-            icon(
-                ui::icons::PLUS,
-                "New file",
-                false,
-                act(FilesMsg::AskNew(EntryKind::File)),
-            ),
-            icon(
-                ui::icons::FOLDER,
-                "New folder",
-                false,
-                act(FilesMsg::AskNew(EntryKind::Folder)),
-            ),
-            icon(
-                ui::icons::DIM,
-                "Show ignored",
-                state.show_ignored,
-                act(FilesMsg::ToggleIgnored),
-            ),
-            icon(ui::icons::REFRESH, "Refresh", false, act(FilesMsg::Refresh)),
-        ],
-    );
-    let Some(path) = selected else {
-        return head;
-    };
-    let kind = if folder {
-        EntryKind::Folder
-    } else {
-        EntryKind::File
-    };
-    let picked = row![
-        ui::btn(look, Kind::Ghost, "Rename").on_press(act(FilesMsg::AskRename(path.clone()))),
-        ui::btn(look, Kind::Ghost, "Move").on_press(act(FilesMsg::AskMove(path.clone()))),
-        ui::btn(look, Kind::DangerQuiet, "Delete").on_press(act(FilesMsg::AskDelete(path, kind))),
-    ]
-    .spacing(ui::tokens::SP1);
-    column![head, picked].spacing(ui::tokens::SP1).into()
-}
-
-fn tree_row(row_data: &TreeRow, selected: bool, look: &Look) -> Element<'static, Msg> {
-    let message = if row_data.folder {
-        act(FilesMsg::ToggleFolder(row_data.path.clone()))
-    } else {
-        act(FilesMsg::Open(row_data.path.clone(), None))
-    };
-    let indent = "  ".repeat(row_data.depth);
-    let lead = if row_data.folder {
-        ui::icons::FOLDER
-    } else {
-        ui::icons::FILE
-    };
-    ui::list_row(look, format!("{indent}{}", row_data.name))
-        .lead(Lead::Icon(lead))
-        .light()
-        .selected(selected)
-        .on_press(message)
-        .into()
-}
-
-fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    if state.folder.is_none() {
-        return ui::empty_line(look, "Choose a folder first.");
-    }
-    if let Some(error) = &state.error {
-        return ui::error_block(
-            look,
-            "Files could not be loaded",
-            error.clone(),
-            None,
-            Vec::new(),
-        );
-    }
-    let Some(listing) = &state.listing else {
-        return ui::loading(look, "Loading files…");
-    };
-    let rows = state.tree_rows();
-    if rows.is_empty() {
-        return ui::empty_line(
-            look,
-            if listing.files.is_empty() {
-                "This project has no files."
-            } else {
-                "No files match."
-            },
-        );
-    }
-    let selected = state.selected.as_deref();
-    let items = rows
-        .iter()
-        .map(|row_data| tree_row(row_data, selected == Some(row_data.path.as_str()), look));
-    ui::scroll(
-        look,
-        column(items).spacing(ui::tokens::SP1).width(Length::Fill),
-    )
-}
-
-/// The explorer: actions for the selected entry above the project tree.
+/// The explorer column.
 pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut content = column![actions(state, &look)]
-        .spacing(ui::tokens::SP3)
-        .height(Length::Fill);
+    let project_open = state.project_section_open.unwrap_or(true);
+    let project_name = project_name(state);
+    let mut content = loc_head(state, &look).height(Length::Fill);
+    content = content.push(ui::seam(&look)).push(
+        ui::btn(&look, Kind::Default, "Go to file…")
+            .icon(ui::icons::SEARCH)
+            .hint("Ctrl+P")
+            .fill_start()
+            .on_press(act(FilesMsg::FocusFileFilter)),
+    );
     if let Some(notice) = &state.notice {
-        content = content.push(ui::callout(
-            &look,
-            ui::Severity::Info,
-            notice.clone(),
-            Some(
-                ui::btn(&look, Kind::Ghost, "Dismiss")
-                    .on_press(act(FilesMsg::DismissNotice))
-                    .into(),
-            ),
-        ));
+        content = content.push(notice_line(&look, notice));
     }
-    content.push(tree(state, &look)).into()
-}
-
-fn search_toggle(
-    label: &'static str,
-    on: bool,
-    option: SearchOption,
-    look: &Look,
-) -> Element<'static, Msg> {
-    ui::chip(look, if on { Tone::Accent } else { Tone::Muted }, label)
-        .on_press(act(FilesMsg::SearchToggle(option)))
+    content = content.push(
+        ui::list_row(&look, project_name)
+            .lead(chevron(&look, project_open))
+            .compact()
+            .on_press(act(FilesMsg::ToggleProjectSection)),
+    );
+    if project_open {
+        content = content
+            .push(actions(state, &look))
+            .push(
+                ui::field(&look, "Filter files", &state.file_filter)
+                    .id(crate::files_ui::file_filter_id())
+                    .search()
+                    .on_input(|filter| act(FilesMsg::FilterFiles(filter))),
+            )
+            .push(container(tree(state, &look)).height(Length::Fill));
+    } else {
+        content = content.push(iced::widget::Space::new().height(Length::Fill));
+    }
+    content = content.push(lower(state, &look));
+    ui::region(p.chrome, content)
+        .padding(ui::tokens::SP3)
         .into()
 }
 
-/// The Files search form.
-pub(super) fn search_box(state: &FilesState, p: Palette) -> Element<'_, Msg> {
-    let look = Look::new(p);
-    let form = &state.search;
-    column![
-        ui::field(&look, "Search in files", &form.query)
-            .search()
-            .on_input(|value| act(FilesMsg::SearchText(value)))
-            .on_submit(act(FilesMsg::SearchSubmit)),
-        row![
-            search_toggle("Aa", form.match_case, SearchOption::MatchCase, &look),
-            search_toggle("ab", form.whole_word, SearchOption::WholeWord, &look),
-            search_toggle(".*", form.regex, SearchOption::Regex, &look),
-        ]
-        .spacing(ui::tokens::SP2)
-        .wrap(),
-        ui::field(&look, "Files to include, e.g. *.ts, src/**", &form.include)
-            .on_input(|value| act(FilesMsg::SearchIncludeText(value)))
-            .on_submit(act(FilesMsg::SearchSubmit)),
+fn project_name(state: &FilesState) -> String {
+    state
+        .folder
+        .as_deref()
+        .and_then(|folder| std::path::Path::new(folder).file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Project".to_string())
+}
+
+/// The project and branch pickers above the column, shared with Source control.
+pub(super) fn loc_head<'a>(state: &FilesState, look: &Look) -> iced::widget::Column<'a, Msg> {
+    let mut content = column![picker(
+        look,
+        ui::icons::FOLDER,
+        project_name(state),
+        LocationMenu::Project
+    )]
+    .spacing(ui::tokens::SP1);
+    if let Some(branch) = state
+        .listing
+        .as_ref()
+        .filter(|listing| listing.repo)
+        .and(state.scm.status.as_ref())
+        .and_then(|status| status.info.branch.clone())
+    {
+        content = content.push(picker(
+            look,
+            ui::icons::BRANCH,
+            branch,
+            LocationMenu::Branch,
+        ));
+    }
+    content
+}
+
+fn picker<'a>(
+    look: &Look,
+    icon: ui::icons::Icon,
+    label: String,
+    menu: LocationMenu,
+) -> Element<'a, Msg> {
+    ui::list_row(look, label)
+        .lead(Lead::Icon(icon))
+        .trailing(ui::icon_ink(
+            look,
+            ui::icons::CHEVRON_DOWN,
+            14.0,
+            ui::Ink::Text3,
+        ))
+        .light()
+        .compact()
+        .on_press(act(FilesMsg::LocationToggle(menu)))
+        .into()
+}
+
+fn chevron<'a>(look: &Look, open: bool) -> Lead<'a, Msg> {
+    Lead::Element(ui::icon_ink(
+        look,
+        if open {
+            ui::icons::CHEVRON_DOWN
+        } else {
+            ui::icons::CHEVRON_RIGHT
+        },
+        14.0,
+        ui::Ink::Text3,
+    ))
+}
+
+fn notice_line<'a>(look: &Look, notice: &str) -> Element<'a, Msg> {
+    let failed = notice.starts_with("Could not") || notice.starts_with("Choose");
+    let ink = if failed {
+        ui::Ink::Danger
+    } else {
+        ui::Ink::Text2
+    };
+    row![
+        container(ui::tc(look, ui::Role::Secondary, ink, notice.to_string())).width(Length::Fill),
+        ui::icon_btn(
+            look,
+            ui::icons::CLOSE_SMALL,
+            "Dismiss",
+            ui::IconSize::Sm,
+            false,
+            Some(act(FilesMsg::DismissNotice)),
+        ),
     ]
-    .spacing(ui::tokens::SP3)
+    .spacing(ui::tokens::SP1)
+    .padding([0.0, ui::tokens::SP2])
     .into()
 }
 
-fn search_summary(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    if state.searching {
-        return ui::loading(look, "Searching…");
+/// The Changes and Open in sessions sections, at the foot of the column.
+fn lower(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+    let changed = state.scm.status.as_ref().map_or_else(Vec::new, |status| {
+        status
+            .info
+            .files
+            .iter()
+            .filter(|file| file.index != '.' || file.worktree != '.' || file.untracked)
+            .collect()
+    });
+    let mut rows = 0;
+    let mut content = column![ui::list_row(look, "Changes")
+        .lead(chevron(look, state.changes_section_open))
+        .compact()
+        .trailing(ui::counter(look, Tone::Muted, changed.len().to_string()))
+        .on_press(act(FilesMsg::ToggleChangesSection))]
+    .spacing(ui::tokens::SP1);
+    if state.changes_section_open {
+        for file in &changed {
+            rows += 1;
+            let open = FilesMsg::ScmSelect(file.path.clone());
+            content = content.push(flat_row(state, look, &file.path, "", open));
+        }
     }
-    if let Some(error) = &state.search_error {
-        return ui::tc(look, ui::Role::Secondary, ui::Ink::Danger, error.clone()).into();
-    }
-    match &state.results {
-        Some(found) => ui::t(
-            look,
-            ui::Role::Secondary,
-            crate::files_ui::search_summary(found),
-        )
-        .into(),
-        None => ui::t(
-            look,
-            ui::Role::Secondary,
-            "Search the files of this project. Ignored files are skipped.",
-        )
-        .into(),
-    }
-}
-
-/// The search pane with grouped file results and line previews.
-pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
-    let look = Look::new(p);
-    let mut body =
-        column![search_box(state, p), search_summary(state, &look)].spacing(ui::tokens::SP3);
-    if let Some(found) = &state.results {
-        for file in &found.files {
-            body = body.push(ui::group_header(&look, file.path.clone(), Vec::new()));
-            for item in &file.matches {
-                body = body.push(
-                    ui::list_row(&look, item.text.clone())
-                        .light()
-                        .meta(item.line.to_string())
-                        .on_press(act(FilesMsg::Open(file.path.clone(), Some(item.line)))),
-                );
+    content = content.push(
+        ui::list_row(look, "Open in sessions")
+            .lead(chevron(look, state.open_sessions_section_open))
+            .compact()
+            .trailing(ui::counter(
+                look,
+                Tone::Muted,
+                state.open_session_files.len().to_string(),
+            ))
+            .on_press(act(FilesMsg::ToggleOpenSessionsSection)),
+    );
+    if state.open_sessions_section_open {
+        if state.open_sessions_loading {
+            content = content.push(ui::loading(look, "Looking at your sessions…"));
+        } else if let Some(error) = &state.open_sessions_error {
+            content = content.push(ui::callout(
+                look,
+                ui::Severity::Error,
+                error.clone(),
+                Some(
+                    ui::btn(look, Kind::Ghost, "Retry")
+                        .on_press(act(FilesMsg::OpenSessionsRefresh))
+                        .into(),
+                ),
+            ));
+        } else if state.open_session_files.is_empty() {
+            content = content.push(ui::empty_line(
+                look,
+                "No open session has edited a file yet.",
+            ));
+        } else {
+            for file in &state.open_session_files {
+                rows += 1;
+                let who = file.sessions.join(", ");
+                let open = FilesMsg::OpenPinned(file.path.clone());
+                content = content.push(flat_row(state, look, &file.path, &who, open));
             }
         }
     }
-    ui::scroll(&look, body)
+    if rows > LOWER_ROWS {
+        container(ui::scroll(look, content))
+            .height(Length::Fixed(LOWER_HEIGHT))
+            .into()
+    } else {
+        content.into()
+    }
+}
+
+/// Draws the project search results.
+pub(super) fn search(state: &FilesState, palette: Palette) -> Element<'_, Msg> {
+    files_explorer_sections::search(state, palette)
+}
+
+/// Draws the selected file's local history.
+pub(super) fn history(state: &FilesState, palette: Palette) -> Element<'_, Msg> {
+    files_explorer_sections::history(state, palette)
+}
+
+/// Draws project configuration values.
+pub(super) fn config(state: &FilesState, palette: Palette) -> Element<'_, Msg> {
+    files_explorer_sections::config(state, palette)
+}
+
+/// Draws available Git checkouts.
+pub(super) fn workspaces(state: &FilesState, palette: Palette) -> Element<'_, Msg> {
+    files_explorer_sections::workspaces(state, palette)
 }

@@ -258,7 +258,7 @@ pub fn flag<'a, M: Clone + 'a>(
 }
 
 /// A button that opens a list: its current value and a chevron.
-pub fn picker<'a, M: Clone + 'a>(
+pub fn list_button<'a, M: Clone + 'a>(
     look: &Look,
     label: impl Into<String>,
     open: bool,

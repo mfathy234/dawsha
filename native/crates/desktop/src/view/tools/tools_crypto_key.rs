@@ -58,7 +58,7 @@ fn actions<'a>(
 ) -> Element<'a, Msg> {
     let open = app.tools.crypto_saved_open;
     let saved = ui::dropdown(
-        ui::picker(
+        ui::list_button(
             look,
             app.tools
                 .crypto_loaded

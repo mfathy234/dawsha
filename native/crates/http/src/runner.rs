@@ -1,4 +1,4 @@
-﻿//! Collection request ordering and compact run records.
+//! Collection request ordering and compact run records.
 
 use serde_json::Value;
 use std::collections::HashSet;

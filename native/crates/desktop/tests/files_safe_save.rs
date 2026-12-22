@@ -4,8 +4,9 @@ use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::files_load::{
     read_open_files, save_editor, DiskStamp, SaveFailure, Saved, WorkspaceGuard,
 };
-use dawsha_desktop::files_ui::{CloseChoice, DiskChoice, FilesMsg};
+use dawsha_desktop::files_ui::{CloseChoice, Dialog, DiskChoice, FilesMsg, Written};
 use dawsha_desktop::settings::Settings;
+use dawsha_files::{SearchEngine, SearchFile, SearchMatch, SearchResult};
 use iced::keyboard::{self, key::Named, Key, Location, Modifiers};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -58,9 +59,10 @@ fn start_save(app: &mut App, folder: &str) -> (Vec<u8>, Result<Saved, SaveFailur
 }
 
 fn finish_save(app: &mut App, sent: Vec<u8>, result: Result<Saved, SaveFailure>) {
+    let folder = app.files.folder.clone().expect("project folder is set");
     send(
         app,
-        FilesMsg::EditorSaved("note.txt".to_string(), sent, result),
+        FilesMsg::EditorSaved(folder, "note.txt".to_string(), sent, result),
     );
 }
 
@@ -384,4 +386,194 @@ fn a_shorter_or_longer_save_leaves_exactly_the_new_text() {
         assert_eq!(disk(&folder), text);
         stamp = saved.stamp;
     }
+}
+
+#[test]
+fn a_late_load_updates_its_original_folder_after_switching_projects() {
+    let (_, first) = project("late-load-a", b"from project A");
+    let (_, second) = project("late-load-b", b"from project B");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.settings_file = None;
+    app.files.set_folder(Some(first.clone()));
+    app.files.open_tab("note.txt", None);
+    app.files.set_folder(Some(second.clone()));
+    app.files.open_tab("note.txt", None);
+    let mut project_b =
+        EditorDocument::from_bytes(b"edited project B", "note.txt").expect("project B text loads");
+    project_b
+        .editor
+        .set_selections(dawsha_editor::Selections::at(16));
+    project_b
+        .editor
+        .insert_text("!")
+        .expect("project B text edits");
+    app.files.editors.insert("note.txt".to_string(), project_b);
+
+    send(
+        &mut app,
+        FilesMsg::FolderDone(
+            first,
+            Box::new(FilesMsg::EditorLoaded(
+                "note.txt".to_string(),
+                Ok(EditorDocument::from_bytes(b"from project A", "note.txt")
+                    .expect("project A text loads")),
+            )),
+        ),
+    );
+
+    assert_eq!(doc(&app).editor.text(), "edited project B!");
+    assert!(doc(&app).is_dirty());
+    let hidden_a = app
+        .files
+        .folder_states
+        .values()
+        .next()
+        .expect("project A retained");
+    assert_eq!(hidden_a.editors["note.txt"].editor.text(), "from project A");
+}
+
+#[test]
+fn a_late_save_clears_saving_on_its_original_document_only() {
+    let (folder_a, first) = project("late-save-a", b"A");
+    let (_, second) = project("late-save-b", b"B");
+    let mut app = open(&first, "note.txt");
+    type_text(&mut app, "!");
+    let sent = doc(&app).editor.to_bytes();
+    let result = save_editor(&first, "note.txt", &sent, "A", Some(doc(&app).disk));
+    doc_mut(&mut app).saving = true;
+    app.files.set_folder(Some(second));
+    app.files.open_tab("note.txt", None);
+    let mut project_b = EditorDocument::from_bytes(b"B", "note.txt").expect("project B loads");
+    project_b
+        .editor
+        .set_selections(dawsha_editor::Selections::at(1));
+    project_b.editor.insert_text("?").expect("project B edits");
+    app.files.editors.insert("note.txt".to_string(), project_b);
+
+    send(
+        &mut app,
+        FilesMsg::FolderDone(
+            first.clone(),
+            Box::new(FilesMsg::EditorSaved(
+                first,
+                "note.txt".to_string(),
+                sent,
+                result,
+            )),
+        ),
+    );
+
+    assert!(!doc(&app).saving);
+    assert!(doc(&app).is_dirty());
+    assert_eq!(doc(&app).editor.text(), "B?");
+    assert_eq!(
+        fs::read_to_string(folder_a.join("note.txt")).expect("A saves"),
+        "!A"
+    );
+}
+
+#[test]
+fn late_search_debug_rename_and_test_answers_update_only_their_project() {
+    let (_, first) = project("late-answers-a", b"A");
+    let (_, second) = project("late-answers-b", b"B");
+    let mut app = open(&first, "note.txt");
+    app.files.search_run = 7;
+    app.files.debug.loading = true;
+    app.files.testing.running = true;
+    app.files.testing.run_id = Some("test-run-a".to_string());
+    app.files.dialog = Some(Dialog::Rename {
+        path: "note.txt".to_string(),
+        name: "renamed.txt".to_string(),
+        error: None,
+    });
+    app.files.writing = true;
+    app.files.set_folder(Some(second));
+    app.files.open_tab("note.txt", None);
+    let mut project_b = EditorDocument::from_bytes(b"B", "note.txt").expect("project B loads");
+    project_b
+        .editor
+        .set_selections(dawsha_editor::Selections::at(1));
+    project_b.editor.insert_text("?").expect("project B edits");
+    app.files.editors.insert("note.txt".to_string(), project_b);
+
+    send(
+        &mut app,
+        FilesMsg::FolderDone(
+            first.clone(),
+            Box::new(FilesMsg::SearchDone(
+                7,
+                Ok(SearchResult {
+                    files: vec![SearchFile {
+                        path: "note.txt".to_string(),
+                        matches: vec![SearchMatch {
+                            line: 1,
+                            text: "A".to_string(),
+                        }],
+                    }],
+                    total: 1,
+                    truncated: false,
+                    engine: SearchEngine::Git,
+                }),
+            )),
+        ),
+    );
+    send(
+        &mut app,
+        FilesMsg::FolderDone(
+            first.clone(),
+            Box::new(FilesMsg::DebugLoaded(
+                first.clone(),
+                Err("debug read failed".to_string()),
+            )),
+        ),
+    );
+    send(
+        &mut app,
+        FilesMsg::FolderDone(
+            first.clone(),
+            Box::new(FilesMsg::Written(Ok(Written::Moved {
+                from: "note.txt".to_string(),
+                to: "renamed.txt".to_string(),
+            }))),
+        ),
+    );
+    send(
+        &mut app,
+        FilesMsg::FolderDone(
+            first,
+            Box::new(FilesMsg::TestingEvent(dawsha_testing::model::TestEvent {
+                run_id: "test-run-a".to_string(),
+                done: Some(dawsha_testing::model::RunDone {
+                    ok: true,
+                    cancelled: false,
+                    error: None,
+                    coverage: false,
+                }),
+                ..dawsha_testing::model::TestEvent::default()
+            })),
+        ),
+    );
+
+    assert_eq!(doc(&app).path, "note.txt");
+    assert_eq!(doc(&app).editor.text(), "B?");
+    let project_a = app
+        .files
+        .folder_states
+        .values()
+        .next()
+        .expect("project A retained");
+    assert_eq!(
+        project_a.results.as_ref().map(|result| result.total),
+        Some(1)
+    );
+    assert_eq!(project_a.debug.error.as_deref(), Some("debug read failed"));
+    assert_eq!(project_a.tabs[0].path, "renamed.txt");
+    assert!(!project_a.testing.running);
+}
+
+fn doc_mut(app: &mut App) -> &mut EditorDocument {
+    app.files
+        .editors
+        .get_mut("note.txt")
+        .expect("document is open")
 }

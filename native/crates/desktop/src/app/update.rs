@@ -198,7 +198,8 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let files = dirty_files(app);
-    if !files.is_empty() {
+    app.db.hold_cells();
+    if !files.is_empty() || app.db.pending_changes() > 0 {
         app.restart_after_quit = true;
         app.confirm_quit = Some(files);
         return super::windows::show_main(app.main_window);
@@ -231,15 +232,7 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
 }
 
 fn dirty_files(app: &App) -> Vec<String> {
-    let mut files: Vec<String> = app
-        .files
-        .editors
-        .values()
-        .filter(|document| document.is_dirty())
-        .map(|document| document.path.clone())
-        .collect();
-    files.sort();
-    files
+    app.files.dirty_paths()
 }
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.
