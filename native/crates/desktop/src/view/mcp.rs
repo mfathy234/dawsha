@@ -151,6 +151,10 @@ fn server_row(
             ui::btn(look, Kind::Ghost, "Reveal")
                 .on_press_maybe((!state.busy).then_some(Msg::RevealMcp(server.id.clone()))),
         )
+        .trailing(
+            ui::btn(look, Kind::Ghost, "Open config")
+                .on_press_maybe((!state.busy).then_some(Msg::OpenMcpConfig(server.id.clone()))),
+        )
         .trailing(ui::btn(look, Kind::DangerQuiet, "Remove").on_press_maybe(
             (writable && !state.busy).then_some(Msg::AskRemoveMcp(server.id.clone())),
         ));

@@ -34,6 +34,7 @@ pub struct ListRow<'a, M> {
     raised_selection: bool,
     on_press: Option<M>,
     font: Option<iced::Font>,
+    compact: bool,
 }
 
 /// A row titled `title`.
@@ -50,6 +51,7 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         raised_selection: false,
         on_press: None,
         font: None,
+        compact: false,
     }
 }
 
@@ -97,6 +99,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// Uses a chosen typeface for the row title.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
+        self
+    }
+    /// Sets a compact 28 px row height for dense trees and lists.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
 }
@@ -183,7 +190,13 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         for item in r.trailing {
             content = content.push(item);
         }
-        let height = if tall { ROW_TALL } else { ROW };
+        let height = if tall {
+            ROW_TALL
+        } else if r.compact {
+            28.0
+        } else {
+            ROW
+        };
         let selected = r.selected;
         let raised = r.raised_selection;
         super::press::press(
@@ -193,7 +206,7 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         )
         .width(Length::Fill)
         .height(Length::Fixed(height))
-        .padding(Padding::from([0.0, SP3]))
+        .padding(Padding::from([0.0, if r.compact { SP2 } else { SP3 }]))
         .on_press_maybe(r.on_press)
         .style(move |_, status| {
             let (bg, edge) = match (selected, status) {

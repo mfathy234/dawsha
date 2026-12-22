@@ -1584,6 +1584,7 @@ dependencies = [
  "dawsha-usage",
  "dawsha-winsafe",
  "dawsha-workspace",
+ "encoding_rs",
  "fontdb",
  "iced",
  "iced_runtime",

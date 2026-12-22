@@ -10,6 +10,7 @@ pub(super) fn start_symbol_rename(state: &mut FilesState) {
     let Some((path, document)) = state
         .active_path()
         .and_then(|path| state.editors.get(path).map(|doc| (path.to_string(), doc)))
+        .filter(|(_, document)| !document.read_only)
     else {
         return;
     };
@@ -99,6 +100,14 @@ pub(super) fn preview_symbol_rename(state: &mut FilesState) {
 }
 
 pub(super) fn apply_symbol_rename(state: &mut FilesState) -> Task<Msg> {
+    if state
+        .active_path()
+        .and_then(|path| state.editors.get(path))
+        .is_some_and(|document| document.read_only)
+    {
+        state.notice = Some("This large file is read-only.".to_string());
+        return Task::none();
+    }
     let Some(folder) = state.folder.clone() else {
         return Task::none();
     };

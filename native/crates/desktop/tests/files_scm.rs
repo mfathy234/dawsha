@@ -855,6 +855,7 @@ fn selected_image_compares_with_the_main_merge_base_in_the_files_view() {
         path: "picture.png".into(),
         body: TabBody::Loading,
         line: None,
+        column: None,
     });
     window.files.active = Some(0);
     window.files.scm.image_base = Some(("picture.png".into(), main));

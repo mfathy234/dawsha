@@ -14,6 +14,10 @@ pub struct Tab<'a, M> {
     pub label: String,
     /// An optional trailing element (a counter chip, a close button).
     pub extra: Option<Element<'a, M>>,
+    /// An optional leading mark.
+    pub lead: Option<Element<'a, M>>,
+    /// Draws the label in italics.
+    pub italic: bool,
     /// Whether this tab is open.
     pub selected: bool,
     /// Opens the tab.
@@ -25,6 +29,8 @@ pub fn tab<'a, M>(label: impl Into<String>, selected: bool, on_press: M) -> Tab<
     Tab {
         label: label.into(),
         extra: None,
+        lead: None,
+        italic: false,
         selected,
         on_press,
     }
@@ -36,24 +42,64 @@ pub fn tabs<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
+    tabs_with_width(look, filled, false, items)
+}
+
+/// A row of underline tabs that share the available width equally.
+pub fn tabs_fill<'a, M: Clone + 'a>(
+    look: &Look,
+    filled: bool,
+    items: Vec<Tab<'a, M>>,
+) -> Element<'a, M> {
+    tabs_with_width(look, filled, true, items)
+}
+
+fn tabs_with_width<'a, M: Clone + 'a>(
+    look: &Look,
+    filled: bool,
+    equal_width: bool,
+    items: Vec<Tab<'a, M>>,
+) -> Element<'a, M> {
     let look = *look;
     let mut strip = row![].spacing(SP_H).align_y(Vertical::Bottom);
     let chosen = items.iter().position(|item| item.selected);
     for item in items {
         let selected = item.selected;
-        let mut label = row![super::typo::plain(Role::Label, item.label)]
-            .spacing(6)
-            .align_y(Vertical::Center);
+        let mut words = super::typo::plain(Role::Label, item.label);
+        if item.italic {
+            // The bundled interface font has no italic face, so a system one stands in.
+            words = words.font(iced::Font {
+                family: iced::font::Family::Name("Segoe UI"),
+                style: iced::font::Style::Italic,
+                weight: iced::font::Weight::Medium,
+                ..iced::Font::DEFAULT
+            });
+        }
+        let mut label = row![].spacing(6).align_y(Vertical::Center);
+        if let Some(lead) = item.lead {
+            label = label.push(lead);
+        }
+        label = label.push(words);
         if let Some(extra) = item.extra {
             label = label.push(extra);
         }
         let face = container(label)
             .height(Length::Fill)
+            .width(if equal_width {
+                Length::FillPortion(1)
+            } else {
+                Length::Shrink
+            })
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, SP3]));
         strip = strip.push(
             super::press::press(face)
                 .height(Length::Fixed(H_XL))
+                .width(if equal_width {
+                    Length::FillPortion(1)
+                } else {
+                    Length::Shrink
+                })
                 .padding(0)
                 .on_press(item.on_press)
                 .style(move |_, status| {
@@ -89,5 +135,10 @@ pub fn tabs<'a, M: Clone + 'a>(
         height: 2.0,
         inset: 0.0,
     };
-    super::slide::slide(strip, chosen, underline).into()
+    let strip_width = if equal_width {
+        Length::Fill
+    } else {
+        Length::Shrink
+    };
+    super::slide::slide(strip.width(strip_width), chosen, underline).into()
 }

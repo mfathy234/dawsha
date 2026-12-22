@@ -14,35 +14,56 @@ pub(super) fn terminal_text<'a>(
     app: &'a App,
     pane: &'a Pane,
     focused: bool,
+    pane_index: usize,
     p: Palette,
 ) -> Element<'a, Msg> {
     terminal_snapshot(
         app,
         &pane.snapshot,
         pane.kind,
-        pane.offset,
         pane.selection,
-        focused,
+        focused && !pane.ended() && pane.offset == 0,
+        pane.launch
+            .as_ref()
+            .map(|launch| (pane_index, launch.cwd.as_str())),
         p,
     )
 }
 
-/// Draws a detached terminal snapshot with the same styled cell renderer as a live pane.
+/// Draws a terminal snapshot, with its cursor or without. `links` is the pane's place and folder,
+/// for the files its rows name; a replay has none.
 pub(super) fn terminal_snapshot<'a>(
     app: &'a App,
     snapshot: &dawsha_core::snapshot::Snapshot,
     kind: crate::pane::Kind,
-    offset: u32,
     selection: Option<crate::selection::Selection>,
-    focused: bool,
+    with_cursor: bool,
+    links: Option<(usize, &'a str)>,
     p: Palette,
 ) -> Element<'a, Msg> {
     let (_, cell_h) = app.cell();
     let size = app.settings.font_size;
     let dark = !app.settings.theme.is_light();
-    let cursor = (focused && offset == 0).then_some(snapshot.cursor);
+    let cursor = with_cursor.then_some(snapshot.cursor);
     let rows = snapshot.lines.iter().enumerate().map(|(r, raw)| {
         let line = crate::pane::display_line(raw, kind.prints_visual_order());
+        let file_segments = links.and_then(|(_, folder)| {
+            crate::file_links::cached_segments(&app.file_link_cache, folder, &line)
+                .map(<[_]>::to_vec)
+        });
+        let mut file_refs = Vec::new();
+        let mut file_ranges = Vec::new();
+        if let Some(segments) = &file_segments {
+            let mut offset = 0usize;
+            for segment in segments {
+                let end = offset + segment.text.chars().count();
+                if let Some(file) = &segment.link {
+                    file_ranges.push((offset, end, file_refs.len()));
+                    file_refs.push(file.clone());
+                }
+                offset = end;
+            }
+        }
         let runs = snapshot.styles.get(r).map_or(&[][..], Vec::as_slice);
         let selected = selection.filter(|s| {
             let (a, b) = s.ordered();
@@ -53,16 +74,14 @@ pub(super) fn terminal_snapshot<'a>(
             .map(|c| usize::from(c.col));
         // Plain rows (most of them) skip the per-character work.
         // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
-        if cursor_col.is_none()
-            && selected.is_none()
-            && is_plain(runs)
-            && !line.chars().any(is_arabic)
-        {
-            return text(line)
-                .font(crate::ui::fonts::terminal())
-                .size(size)
-                .line_height(iced::Pixels(cell_h))
-                .into();
+        if cursor_col.is_none() && selected.is_none() && is_plain(runs) && file_ranges.is_empty() {
+            return {
+                text(line)
+                    .font(crate::ui::fonts::terminal())
+                    .size(size)
+                    .line_height(iced::Pixels(cell_h))
+                    .into()
+            };
         }
         // Visual-order rows were turned back into reading order, so their runs no longer line up
         // character by character; they keep only the row's first look.
@@ -80,13 +99,43 @@ pub(super) fn terminal_snapshot<'a>(
             runs.to_vec()
         };
         let chars: Vec<char> = line.chars().collect();
+        let hovered = app
+            .hovered_cell()
+            .filter(|(index, point)| {
+                links.is_some_and(|(pane, _)| *index == pane) && point.row == r
+            })
+            .map(|(_, point)| point.col);
+        let link_active = |start: usize, end: usize| {
+            crate::file_links::link_should_underline(app.modifiers.control(), hovered, start..end)
+        };
         let cell = |c: usize| Cell {
             look: look_at(&runs, c),
             selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
             cursor: Some(c) == cursor_col,
+            link: file_ranges
+                .iter()
+                .find(|(start, end, _)| (*start..*end).contains(&c))
+                .map(|(_, _, index)| *index),
+            link_underlined: file_ranges
+                .iter()
+                .find(|(start, end, _)| (*start..*end).contains(&c))
+                .is_some_and(|(start, end, _)| link_active(*start, *end)),
         };
-        let spans = row_spans(&chars, &runs, cursor_col, cell, &p, dark);
+        let spans = row_spans(
+            &chars,
+            &runs,
+            cursor_col,
+            &file_refs,
+            cell,
+            RowStyle {
+                palette: &p,
+                dark,
+                font: crate::ui::fonts::terminal(),
+            },
+        );
+        let folder = links.map(|(_, folder)| folder.to_string());
         rich_text(spans)
+            .on_link_click(move |file| Msg::FileLinkClick(folder.clone().unwrap_or_default(), file))
             .size(size)
             .line_height(iced::Pixels(cell_h))
             .into()
@@ -100,6 +149,14 @@ struct Cell {
     look: Look,
     selected: bool,
     cursor: bool,
+    link: Option<usize>,
+    link_underlined: bool,
+}
+
+struct RowStyle<'a> {
+    palette: &'a Palette,
+    dark: bool,
+    font: iced::Font,
 }
 
 /// Splits a row into spans of characters that are drawn the same way. The row runs as far as its
@@ -108,10 +165,10 @@ fn row_spans<'a>(
     chars: &[char],
     runs: &[Run],
     cursor: Option<usize>,
+    links: &[crate::file_links::FileRef],
     cell: impl Fn(usize) -> Cell,
-    p: &Palette,
-    dark: bool,
-) -> Vec<Span<'a, (), iced::Font>> {
+    style: RowStyle<'_>,
+) -> Vec<Span<'a, crate::file_links::FileRef, iced::Font>> {
     let styled: usize = runs.iter().map(|r| usize::from(r.len)).sum();
     let len = chars
         .len()
@@ -132,7 +189,15 @@ fn row_spans<'a>(
         let piece: String = (start..end)
             .map(|i| chars.get(i).copied().unwrap_or(' '))
             .collect();
-        spans.push(cell_span(piece, kind, p, dark, arabic));
+        spans.push(cell_span(
+            piece,
+            kind,
+            kind.link.and_then(|index| links.get(index)).cloned(),
+            style.palette,
+            style.dark,
+            arabic,
+            style.font,
+        ));
         start = end;
     }
     spans
@@ -141,20 +206,26 @@ fn row_spans<'a>(
 fn cell_span<'a>(
     piece: String,
     cell: Cell,
+    link: Option<crate::file_links::FileRef>,
     p: &Palette,
     dark: bool,
     arabic: bool,
-) -> Span<'a, (), iced::Font> {
+    terminal_font: iced::Font,
+) -> Span<'a, crate::file_links::FileRef, iced::Font> {
     let look = paint(cell.look, p, dark);
-    let font = if arabic {
-        crate::ui::fonts::with_family(look.font, crate::ui::fonts::arabic())
+    let family = if arabic {
+        crate::ui::fonts::arabic()
     } else {
-        look.font
+        terminal_font
     };
-    let s = span(piece)
+    let font = crate::ui::fonts::with_family(look.font, family);
+    let mut s = span(piece)
         .font(font)
         .underline(look.underline)
         .strikethrough(look.strike);
+    if let Some(link) = link {
+        s = s.link(link).underline(cell.link_underlined);
+    }
     if cell.cursor {
         return s.background(p.accent).color(p.on_accent);
     }

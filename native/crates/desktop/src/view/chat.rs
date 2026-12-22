@@ -135,12 +135,22 @@ fn agent_bar(app: &App, look: &Look) -> Element<'static, Msg> {
 
 fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let rows = app.chat.visible_rows();
+    let folder = app
+        .chat
+        .active_session()
+        .and_then(|session| {
+            app.panes
+                .iter()
+                .find(|pane| pane.snapshot.session == session)
+        })
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone());
     let mut lines = Column::new().spacing(ui::tokens::SP4).width(Length::Fill);
     if rows.is_empty() {
         lines = lines.push(ui::empty_line(look, empty_line(app)));
     }
     for row in &rows {
-        lines = lines.push(row_view(row, look));
+        lines = lines.push(row_view(row, look, folder.as_deref(), &app.file_link_cache));
     }
     ui::scroll_watched(look, lines, |viewport| {
         Msg::ChatScrolled(viewport.relative_offset().y)
@@ -155,16 +165,40 @@ fn empty_line(app: &App) -> &'static str {
     }
 }
 
-fn row_view(row: &Row2, look: &Look) -> Element<'static, Msg> {
+fn row_view(
+    row: &Row2,
+    look: &Look,
+    folder: Option<&str>,
+    cache: &crate::file_links::LinkSegmentCache,
+) -> Element<'static, Msg> {
     if row.kind == RowKind::Divider {
         return center_x(ui::t(look, Role::Caption, row.text.clone())).into();
     }
     let mine = row.kind == RowKind::User;
-    let text = |ink| ui::tc(look, Role::Body, ink, row.text.clone());
+    let linked = folder.and_then(|folder| {
+        let segments = crate::file_links::cached_segments(cache, folder, &row.text)?;
+        segments
+            .iter()
+            .any(|segment| segment.link.is_some())
+            .then(|| {
+                let folder = folder.to_string();
+                ui::linked_text(
+                    look,
+                    Role::Body,
+                    segments
+                        .iter()
+                        .map(|segment| (segment.text.clone(), segment.link.clone()))
+                        .collect(),
+                    move |file| Msg::FileLinkClick(folder.clone(), file),
+                )
+            })
+    });
+    let text =
+        |ink| linked.unwrap_or_else(|| ui::tc(look, Role::Body, ink, row.text.clone()).into());
     let message: Element<'static, Msg> = match row.kind {
         RowKind::User => ui::tile(look, Tile::Raised, text(Ink::Text)).into(),
-        RowKind::Tool => text(Ink::Text3).into(),
-        _ => text(Ink::Text).into(),
+        RowKind::Tool => text(Ink::Text3),
+        _ => text(Ink::Text),
     };
     let mut body = column![message].spacing(ui::tokens::SP2).align_x(if mine {
         Alignment::End

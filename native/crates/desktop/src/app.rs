@@ -83,8 +83,8 @@ use self::launch::start;
 use self::mcp::{
     ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
     confirm_remove as confirm_remove_mcp, edit_loaded, form_edit, form_saved, mcp_changed,
-    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, request_edit, reveal, revealed,
-    save_form, toggle as toggle_mcp_switch,
+    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, open_config, request_edit, reveal,
+    revealed, save_form, toggle as toggle_mcp_switch,
 };
 use self::missions::{
     ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
@@ -386,6 +386,10 @@ pub struct App {
     pub pane_git_loading: std::collections::HashSet<String>,
     pub focused: usize,
     pub window: Size,
+    /// The project or worktree chosen in Files, held while the same session stays focused.
+    pub files_choice: Option<(Option<SessionId>, String)>,
+    /// Last cursor position, used for window-level drag gestures.
+    pub cursor_position: iced::Point,
     pub settings: Settings,
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
@@ -553,6 +557,10 @@ pub struct App {
     pub delivery: crate::delivery_ui::DeliveryState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
+    /// Starts external file actions; tests can replace this with a recording launcher.
+    pub file_launcher: Arc<dyn crate::file_actions::ProgramLauncher>,
+    /// Per-user local history store; tests replace it with a temp-folder store.
+    pub local_history: Arc<dawsha_files::HistoryStore>,
     /// The HTTP workspace, request editor, response, and runner.
     pub http: http::HttpState,
     /// Run and debug services, created the first time the Files panel starts an app.
@@ -596,6 +604,40 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// Keyboard modifiers last reported by the window, used by terminal and chat file links.
+    pub modifiers: keyboard::Modifiers,
+    /// Number of files accepted from the current native drop gesture.
+    pub dropped_file_count: usize,
+    /// Paths reported by the OS for the current hover gesture.
+    pub dropped_hover_paths: Vec<PathBuf>,
+    /// Whether the current native gesture has already been handled as a group.
+    pub drop_gesture_done: bool,
+    /// Increasing id used to ignore delayed native drop work.
+    pub drop_request_number: u64,
+    /// Verified file-link segments keyed by project and exact row text.
+    pub file_link_cache: crate::file_links::LinkSegmentCache,
+    /// Rows already being checked by a background task.
+    pub file_link_pending: std::collections::HashSet<(String, String)>,
+    /// The last visible pane snapshot scanned for file references.
+    pub file_link_pane_seq: HashMap<SessionId, (String, u64)>,
+    /// When the throttled file-link scan last checked pane revisions.
+    pub file_link_scan_at: Option<std::time::Instant>,
+    /// Generation used to discard file-link answers made before a project watcher event.
+    pub file_link_generation: u64,
+    /// Rows copied for file-link analysis, used to keep idle ticks cheap.
+    pub file_link_rows_copied: usize,
+    /// Distinct candidate paths checked for file links.
+    pub file_link_disk_checks: usize,
+    /// The active chat log revision last included in file-link scans.
+    pub file_link_chat_revision: Option<(SessionId, std::time::Instant)>,
+    /// Increasing request number for clicked terminal and chat links.
+    pub file_link_click_number: u64,
+    /// Local History records waiting for ordered background persistence.
+    pub local_history_queue: std::collections::VecDeque<(String, String, String)>,
+    /// Whether one Local History record is currently being stored and flushed.
+    pub local_history_running: bool,
+    /// The record currently being persisted, retained so quit can flush it too.
+    pub local_history_current: Option<(String, String, String)>,
     /// The current in-window usage warning, when one needs to be shown.
     pub limit_warning: Option<String>,
     /// The current account switch suggestion, when one needs to be shown.
@@ -699,6 +741,8 @@ pub enum Msg {
         std::sync::mpsc::Sender<dawsha_cli::Reply>,
     ),
     Tick,
+    /// The main-window pointer moved.
+    CursorMoved(iced::Point),
     /// Open the selected pane's folder in Files/SCM from its branch chip.
     OpenPaneGit(usize),
     /// Git status for each folder captured by one pane poll.
@@ -766,6 +810,45 @@ pub enum Msg {
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
+    /// Opens a verified terminal or chat file reference in the Files layout.
+    FileLinkClick(String, crate::file_links::FileRef),
+    /// A background file-link probe completed for one project row.
+    FileLinksPaneLoaded(
+        String,
+        SessionId,
+        u64,
+        u64,
+        usize,
+        Vec<(String, Vec<crate::file_links::Segment>)>,
+    ),
+    /// A clicked file reference was rechecked off the window thread.
+    FileLinkResolved(
+        u64,
+        String,
+        crate::file_links::FileRef,
+        Result<Vec<dawsha_files::ProbeEntry>, String>,
+    ),
+    /// A Local History record and flush completed.
+    LocalHistoryFlushed(Result<(), String>),
+    /// Local History finished its final flush before quit.
+    QuitHistoryFlushed(Result<(), String>),
+    /// Inserts one native file drop into the focused terminal or chat composer.
+    DropFile(PathBuf),
+    /// Inserts all paths reported for one native drop gesture.
+    DropFiles(Vec<PathBuf>),
+    /// A native drop was resolved off the window thread.
+    DropPasted {
+        /// Request number captured when the gesture started.
+        number: u64,
+        /// Session under the pointer when the gesture started.
+        session: dawsha_core::ids::SessionId,
+        /// Pane index captured when the gesture started.
+        pane: usize,
+        /// Whether the target was the chat composer.
+        chat: bool,
+        /// Quoted paths or the reason they could not be read.
+        result: Result<String, String>,
+    },
     /// A message from the HTTP workspace.
     Http(http::HttpMsg),
     /// A message of a pane header or the merge-when-green confirm.
@@ -1058,6 +1141,10 @@ pub enum Msg {
     RevealMcp(String),
     /// The folder was opened, or why it could not be.
     McpRevealed(Result<(), String>),
+    /// Open the server's config file.
+    OpenMcpConfig(String),
+    /// Opening the server's config file finished.
+    McpConfigOpened(Result<(), String>),
     /// Ask the user to confirm removing a server.
     AskRemoveMcp(String),
     CancelRemoveMcp,
@@ -1387,6 +1474,11 @@ pub enum Msg {
 }
 
 impl App {
+    /// Returns the pane and terminal cell currently under the pointer, when known.
+    pub fn hovered_cell(&self) -> Option<(usize, Point)> {
+        self.hover
+    }
+
     /// Whether Run and Debug has been used, so its events need reading.
     pub fn has_debug_runtime(&self) -> bool {
         self.debug_runtime.is_some()
@@ -1394,6 +1486,13 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        let files = crate::files_ui::FilesState {
+            bottom_panel_height: settings.files_panel_height,
+            bottom_panel_open: settings.files_panel_open,
+            explorer_width: settings.files_explorer_width,
+            inspector_width: settings.files_inspector_width,
+            ..crate::files_ui::FilesState::default()
+        };
         let locations = Locations::from_env();
         let setup_command_editor = text_editor::Content::with_text(
             settings
@@ -1414,6 +1513,8 @@ impl App {
             pane_git_loading: std::collections::HashSet::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
+            files_choice: None,
+            cursor_position: iced::Point::ORIGIN,
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
@@ -1526,7 +1627,11 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
-            files: crate::files_ui::FilesState::default(),
+            files,
+            file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
+            local_history: Arc::new(dawsha_files::HistoryStore::new(
+                dawsha_supervisor::paths::data_dir().join("local-history"),
+            )),
             http: http::HttpState::default(),
             debug_runtime: None,
             worktree_launch: false,
@@ -1549,6 +1654,23 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            modifiers: keyboard::Modifiers::default(),
+            dropped_file_count: 0,
+            dropped_hover_paths: Vec::new(),
+            drop_gesture_done: false,
+            drop_request_number: 0,
+            file_link_cache: crate::file_links::LinkSegmentCache::new(),
+            file_link_pending: std::collections::HashSet::new(),
+            file_link_pane_seq: HashMap::new(),
+            file_link_scan_at: None,
+            file_link_generation: 0,
+            file_link_rows_copied: 0,
+            file_link_disk_checks: 0,
+            file_link_chat_revision: None,
+            file_link_click_number: 0,
+            local_history_queue: std::collections::VecDeque::new(),
+            local_history_running: false,
+            local_history_current: None,
             limit_warning: None,
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
@@ -1721,9 +1843,235 @@ fn is_escape(event: &keyboard::Event) -> bool {
 }
 
 /// Applies one message.
+fn file_links_tick(app: &mut App) -> Task<Msg> {
+    if !matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat) {
+        return Task::none();
+    }
+    let now = std::time::Instant::now();
+    if app
+        .file_link_scan_at
+        .is_some_and(|at| now.duration_since(at) < std::time::Duration::from_millis(250))
+    {
+        return Task::none();
+    }
+    app.file_link_scan_at = Some(now);
+    app.file_link_cache
+        .expire(now, std::time::Duration::from_secs(60));
+    let chat_session = if app.layout == Layout::Chat {
+        app.chat.active_session()
+    } else {
+        None
+    };
+    let chat_revision = chat_session.zip(app.chat.loaded_at);
+    let mut work: std::collections::HashMap<SessionId, (String, u64, Vec<String>)> =
+        std::collections::HashMap::new();
+    let focused_only = app.layout == Layout::Focus;
+    for (index, pane) in app.panes.iter().enumerate() {
+        if focused_only && index != app.focused {
+            continue;
+        }
+        if app.layout == Layout::Chat && Some(pane.snapshot.session) != chat_session {
+            continue;
+        }
+        let Some(launch) = pane.launch.as_ref() else {
+            continue;
+        };
+        let session = pane.snapshot.session;
+        let folder = launch.cwd.clone();
+        let changed =
+            app.file_link_pane_seq.get(&session) != Some(&(folder.clone(), pane.snapshot.seq));
+        if !changed {
+            continue;
+        }
+        app.file_link_pane_seq
+            .insert(session, (folder.clone(), pane.snapshot.seq));
+        let rows = pane
+            .snapshot
+            .lines
+            .iter()
+            .map(|line| pane.display_line(line))
+            .filter(|text| crate::file_links::has_path_candidate(text))
+            .filter(|text| {
+                !app.file_link_cache.contains(&folder, text)
+                    && app.file_link_pending.insert((folder.clone(), text.clone()))
+            })
+            .collect::<Vec<_>>();
+        app.file_link_rows_copied = app.file_link_rows_copied.saturating_add(rows.len());
+        work.insert(session, (folder, pane.snapshot.seq, rows));
+    }
+    if chat_revision != app.file_link_chat_revision {
+        app.file_link_chat_revision = chat_revision;
+        if let Some(session) = chat_session {
+            if let Some(pane) = app
+                .panes
+                .iter()
+                .find(|pane| pane.snapshot.session == session)
+            {
+                if let Some(launch) = &pane.launch {
+                    let work_item = work
+                        .entry(session)
+                        .or_insert_with(|| (launch.cwd.clone(), pane.snapshot.seq, Vec::new()));
+                    for row in app.chat.visible_rows() {
+                        if crate::file_links::has_path_candidate(&row.text)
+                            && !app.file_link_cache.contains(&work_item.0, &row.text)
+                            && app
+                                .file_link_pending
+                                .insert((work_item.0.clone(), row.text.clone()))
+                        {
+                            work_item.2.push(row.text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let tasks = work
+        .into_iter()
+        .filter(|(_, (_, _, rows))| !rows.is_empty())
+        .map(|(session, (folder, seq, rows))| {
+            let result_folder = folder.clone();
+            let generation = app.file_link_generation;
+            iced::Task::perform(
+                async move {
+                    let (output, checks) = crate::file_links::existing_file_segments_for_rows(
+                        std::path::Path::new(&folder),
+                        &rows,
+                    );
+                    (checks, rows.into_iter().zip(output).collect::<Vec<_>>())
+                },
+                move |(checks, segments)| {
+                    Msg::FileLinksPaneLoaded(
+                        result_folder,
+                        session,
+                        seq,
+                        generation,
+                        checks,
+                        segments,
+                    )
+                },
+            )
+        });
+    Task::batch(tasks)
+}
+
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
+        Msg::CursorMoved(position) => {
+            app.cursor_position = position;
+            if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
+                let max = (app.window.height * 0.7).max(160.0);
+                app.files.bottom_panel_height =
+                    (start_height + start_y - position.y).clamp(160.0, max);
+            }
+            if let Some((splitter, start_x, explorer, inspector)) = app.files.column_drag_start {
+                let dx = position.x - start_x;
+                let available = (app.window.width - 46.0 - 300.0 - 8.0).max(200.0);
+                match splitter {
+                    crate::files_ui::FilesSplitter::Explorer => {
+                        let max = (available - inspector).clamp(200.0, 560.0);
+                        app.files.explorer_width = (explorer + dx).clamp(200.0, max);
+                    }
+                    crate::files_ui::FilesSplitter::Inspector => {
+                        let max = (available - explorer).clamp(200.0, 520.0);
+                        app.files.inspector_width = (inspector - dx).clamp(200.0, max);
+                    }
+                }
+            }
+        }
+        Msg::FileLinkClick(folder, file) => {
+            if app.modifiers.command() {
+                return files::open_file_link(app, folder, file);
+            }
+            return Task::none();
+        }
+        Msg::FileLinkResolved(number, folder, file, result) => {
+            return files::file_link_resolved(app, number, folder, file, result);
+        }
+        Msg::FileLinksPaneLoaded(folder, session, seq, generation, checks, segments) => {
+            let current = app.panes.iter().any(|pane| {
+                pane.snapshot.session == session
+                    && pane.snapshot.seq == seq
+                    && pane
+                        .launch
+                        .as_ref()
+                        .is_some_and(|launch| launch.cwd == folder)
+            });
+            app.file_link_disk_checks = app.file_link_disk_checks.saturating_add(checks);
+            for (text, found) in segments {
+                app.file_link_pending
+                    .remove(&(folder.clone(), text.clone()));
+                if current && generation == app.file_link_generation {
+                    app.file_link_cache.insert(
+                        folder.clone(),
+                        text,
+                        found,
+                        std::time::Instant::now(),
+                    );
+                }
+            }
+            if !current {
+                app.file_link_pane_seq.remove(&session);
+            }
+            while app.file_link_cache.len() > 20_000 {
+                let Some((root, text)) = app.file_link_cache.oldest() else {
+                    break;
+                };
+                app.file_link_cache.remove(&root, &text);
+            }
+        }
+        Msg::LocalHistoryFlushed(result) => {
+            app.local_history_running = false;
+            app.local_history_current = None;
+            if let Err(error) = result {
+                app.files.notice = Some(format!("Local History could not be saved: {error}"));
+            }
+            return files::flush_local_history_next(app);
+        }
+        Msg::QuitHistoryFlushed(result) => {
+            return windows::quit_finished(app, result);
+        }
+        Msg::DropFile(path) => return files::drop_files(app, vec![path]),
+        Msg::DropFiles(paths) => return files::drop_files(app, paths),
+        Msg::DropPasted {
+            number,
+            session,
+            pane: _,
+            chat,
+            result,
+        } => {
+            if number != app.drop_request_number {
+                return Task::none();
+            }
+            if chat {
+                if app.layout != Layout::Chat || app.chat.active_session() != Some(session) {
+                    app.status = "The chat for this drop is no longer active.".to_string();
+                    return Task::none();
+                }
+            } else {
+                let Some(index) = app
+                    .panes
+                    .iter()
+                    .position(|target| target.snapshot.session == session && !target.ended())
+                else {
+                    app.status = "The session for this drop is no longer available.".to_string();
+                    return Task::none();
+                };
+                if app.layout == Layout::Chat {
+                    app.status = "The target session is no longer visible.".to_string();
+                    return Task::none();
+                }
+                app.focused = index;
+            }
+            match result {
+                Ok(text) if chat => app.chat.draft.push_str(&text),
+                Ok(text) => app.send(dawsha_core::message::Message::Input {
+                    session,
+                    bytes: paste_bytes(&text),
+                }),
+                Err(error) => app.status = format!("Files could not be dropped: {error}"),
+            }
+        }
         Msg::PaneGitStatusDone(folder, status) => git_status::loaded(app, folder, status),
         Msg::PaneGitStatusBatchDone(statuses) => {
             for (folder, status) in statuses {
@@ -1793,6 +2141,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let resume = self::resume::refresh_due(app, now);
             let pane_git = git_status::tick(app, now);
             let chat = chat::refresh(app, now);
+            let file_links = file_links_tick(app);
             let account_tasks = accounts_tick(app, now);
             let warning_task = other_limits_tick(app, now);
             cli_tasks.extend(account_tasks);
@@ -1837,6 +2186,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     updates,
                     prompts,
                     resume,
+                    file_links,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1860,6 +2210,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     watch,
                     prompts,
                     resume,
+                    file_links,
                     rules_startup,
                 ]);
                 return Task::batch(cli_tasks);
@@ -2094,6 +2445,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::McpChanged(result) => return mcp_changed(app, result),
         Msg::RevealMcp(id) => return reveal(app, id),
         Msg::McpRevealed(result) => revealed(app, result),
+        Msg::OpenMcpConfig(id) => return open_config(app, id),
+        Msg::McpConfigOpened(result) => {
+            if let Err(error) = result {
+                app.panel.mcp.error = Some(error);
+            }
+        }
         Msg::AskRemoveMcp(id) => ask_remove_mcp(app, id),
         Msg::CancelRemoveMcp => cancel_remove_mcp(app),
         Msg::ConfirmRemoveMcp => return confirm_remove_mcp(app),
@@ -2342,8 +2699,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.instructions.conflict = None;
             app.instructions.pending_reload = false;
             if let Some(folder) = app.instructions.pending_folder.take() {
-                use_folder(app, &folder);
-                return crate::instruction_files::load(app);
+                let opened = use_folder(app, &folder);
+                return Task::batch([opened, crate::instruction_files::load(app)]);
             }
             if let Some(name) = app.instructions.pending_open.take() {
                 app.instructions.pending_reload = false;
@@ -2673,6 +3030,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Focus(_) => {}
         Msg::Key(event) => {
+            app.modifiers = match &event {
+                keyboard::Event::KeyPressed { modifiers, .. }
+                | keyboard::Event::KeyReleased { modifiers, .. }
+                | keyboard::Event::ModifiersChanged(modifiers) => *modifiers,
+            };
             if let Some(task) = dialog_key(app, &event) {
                 return task;
             }
@@ -2876,6 +3238,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            if app.layout == Layout::Files && layout != Layout::Files {
+                app.files.bottom_panel_drag_start = None;
+                app.files.column_drag_start = None;
+                app.files.watch = None;
+                if let Some(cancel) = app.files.timeline.search_cancel.take() {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             recordings::leave_replay(app);
             if layout != Layout::Chat {
                 app.chat.switching = false;
@@ -3089,10 +3459,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.instructions.confirm_discard = true;
                 return Task::none();
             }
-            use_folder(app, &folder);
+            let opened = use_folder(app, &folder);
             if app.show_settings {
-                return crate::instruction_files::load(app);
+                let rules = crate::instruction_files::load(app);
+                return Task::batch([opened, rules]);
             }
+            return opened;
         }
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),

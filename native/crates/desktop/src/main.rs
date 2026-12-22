@@ -143,6 +143,19 @@ fn subscription(app: &App) -> Subscription<Msg> {
                 .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
         );
     }
+    if app.layout == dawsha_desktop::app::Layout::Files {
+        parts.push(iced::event::listen_with(
+            |event, _status, _window| match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                    Some(Msg::CursorMoved(position))
+                }
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Left,
+                )) => Some(Msg::Files(dawsha_desktop::files_ui::FilesMsg::DragEnd)),
+                _ => None,
+            },
+        ));
+    }
     Subscription::batch(parts)
 }
 

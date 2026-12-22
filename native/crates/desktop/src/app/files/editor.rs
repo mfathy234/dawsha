@@ -32,6 +32,16 @@ pub struct EditorDocument {
     pub path: String,
     /// The editable text, cursor selections, and undo history.
     pub editor: Editor,
+    /// Encoding used to read and write this tab.
+    pub encoding: String,
+    /// Whether the opened file had a byte-order mark.
+    pub bom: bool,
+    /// Indentation rules resolved from the project when this document opened.
+    pub indent_rules: dawsha_editor::IndentRules,
+    /// Whether this tab only shows a bounded head of a large file.
+    pub read_only: bool,
+    /// Whether the visible text leaves the rest of the file out.
+    pub truncated: bool,
     /// The text last read from or saved to disk.
     pub saved_text: String,
     /// The syntax language selected from the file name.
@@ -64,10 +74,45 @@ impl EditorDocument {
                 saved_text.push(character);
             }
         }
+        let encoding = match editor.encoding() {
+            dawsha_editor::document::Encoding::Utf8 => "utf8",
+            dawsha_editor::document::Encoding::Utf8Bom => "utf8bom",
+            dawsha_editor::document::Encoding::Utf16Le => "utf16le",
+            dawsha_editor::document::Encoding::Utf16Be => "utf16be",
+        };
         Ok(Self {
             path: path.to_string(),
             editor,
+            encoding: encoding.to_string(),
+            bom: bytes.starts_with(&[0xef, 0xbb, 0xbf])
+                || bytes.starts_with(&[0xff, 0xfe])
+                || bytes.starts_with(&[0xfe, 0xff]),
+            indent_rules: dawsha_editor::IndentRules::default(),
+            read_only: false,
+            truncated: false,
             saved_text,
+            language: dawsha_editor::language_for_path(path),
+            disk: DiskStamp::of(bytes),
+            notice: None,
+            saving: false,
+        })
+    }
+
+    /// Loads bytes using a selected encoding while retaining their original line endings for saving.
+    pub fn from_encoded_bytes(bytes: &[u8], path: &str, encoding: &str) -> Result<Self, String> {
+        let text = crate::file_encoding::decode(bytes, encoding)?;
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        Ok(Self {
+            path: path.to_string(),
+            editor: Editor::from_text(&normalized),
+            encoding: encoding.to_string(),
+            bom: bytes.starts_with(&[0xef, 0xbb, 0xbf])
+                || bytes.starts_with(&[0xff, 0xfe])
+                || bytes.starts_with(&[0xfe, 0xff]),
+            indent_rules: dawsha_editor::IndentRules::default(),
+            read_only: false,
+            truncated: false,
+            saved_text: text,
             language: dawsha_editor::language_for_path(path),
             disk: DiskStamp::of(bytes),
             notice: None,
@@ -136,22 +181,16 @@ pub fn map_pointer_offset(
     font_size: f32,
     scroll_offset: f32,
 ) -> usize {
-    let line_height = (font_size * 1.3).max(1.0);
-    let mut y = (point.y + scroll_offset.max(0.0)).max(0.0);
+    let line_height = crate::ui::code_layout::line_height(font_size);
+    let mut y = (point.y + scroll_offset.max(0.0) - crate::ui::code_layout::PAD_TOP).max(0.0);
     let mut line = 0;
     while y >= line_height && line + 1 < buffer.line_count() {
         y -= line_height;
         line += 1;
     }
     let text = buffer.line(line).unwrap_or_default();
-    let mut x = (point.x - 58.0).max(0.0);
-    let cell_width = (font_size * 0.6).max(1.0);
-    let mut cell = 0;
-    while x >= cell_width {
-        x -= cell_width;
-        cell += 1;
-    }
-    let column = dawsha_editor::bidi::column_at_cell(&text, cell);
+    let x = (point.x - crate::ui::code_layout::TEXT_LEFT).max(0.0);
+    let column = crate::ui::code_layout::column_at_x(&text, x, font_size);
     buffer.offset_of(dawsha_editor::Position { line, column })
 }
 
@@ -167,9 +206,24 @@ pub fn visible_line_count(viewport_height: f32, line_height: f32, document_lines
     visible
 }
 
-pub(crate) fn active_document_mut(state: &mut FilesState) -> Option<&mut EditorDocument> {
+pub(crate) fn active_document_for_reading(state: &mut FilesState) -> Option<&mut EditorDocument> {
     let index = state.active?;
     let path = state.tabs.get(index)?.path.clone();
+    state.editors.get_mut(&path)
+}
+
+/// Returns the active document when editing is allowed, otherwise leaves a visible read-only notice.
+pub(crate) fn active_document_for_editing(state: &mut FilesState) -> Option<&mut EditorDocument> {
+    let index = state.active?;
+    let path = state.tabs.get(index)?.path.clone();
+    if state
+        .editors
+        .get(&path)
+        .is_some_and(|document| document.read_only)
+    {
+        state.notice = Some("This file is read-only.".to_string());
+        return None;
+    }
     state.editors.get_mut(&path)
 }
 
@@ -181,6 +235,19 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if let keyboard::Event::ModifiersChanged(modifiers) = event {
         app.files.editor_modifiers = *modifiers;
         return app.files.editor_focus.then_some(Task::none());
+    }
+    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
+        if modifiers.control()
+            && !modifiers.alt()
+            && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("p"))
+        {
+            return Some(Task::done(Msg::Files(FilesMsg::FocusFileFilter)));
+        }
+    }
+    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
+        if let Some(task) = super::row_menu::key(app, key, *modifiers) {
+            return Some(task);
+        }
     }
     if !app.files.editor_focus {
         return None;
@@ -254,7 +321,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     {
         app.files.last_editor_input = Some(std::time::Instant::now());
     }
-    let line_height = (app.settings.font_size * 1.3).max(1.0);
+    let line_height = crate::ui::code_layout::line_height(app.settings.font_size);
     let estimate = (app.window.height - 180.0).max(line_height);
     let viewport_height = app.files.editor_viewport_height.max(estimate);
     let document_lines = app
@@ -264,7 +331,12 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         .and_then(|tab| app.files.editors.get(&tab.path))
         .map_or(1, |document| document.editor.buffer().line_count());
     let page_lines = visible_line_count(viewport_height, line_height, document_lines);
-    let document = active_document_mut(&mut app.files)?;
+    let document = active_document_for_reading(&mut app.files)?;
+    if document.read_only && read_only_edit_key(key, *modifiers) {
+        app.files.notice = Some("This file is read-only.".to_string());
+        return Some(Task::none());
+    }
+    let indent = document.indent_rules.clone();
     let control = modifiers.control();
     let shift = modifiers.shift();
     let alt = modifiers.alt();
@@ -327,20 +399,18 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             let _ = document.editor.insert_text("\n");
         }
         Key::Named(Named::Tab) if shift => {
-            let rules = dawsha_editor::IndentRules::default();
             let edit = dawsha_editor::outdent(
                 document.editor.buffer(),
                 document.editor.selections(),
-                &rules,
+                &indent,
             );
             let _ = document.editor.apply(edit);
         }
         Key::Named(Named::Tab) => {
-            let rules = dawsha_editor::IndentRules::default();
             let edit = dawsha_editor::indent(
                 document.editor.buffer(),
                 document.editor.selections(),
-                &rules,
+                &indent,
             );
             let _ = document.editor.apply(edit);
         }
@@ -394,6 +464,20 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         _ => return None,
     }
     Some(Task::none())
+}
+
+fn read_only_edit_key(key: &Key, modifiers: keyboard::Modifiers) -> bool {
+    if modifiers.control() && !modifiers.alt() {
+        return matches!(key, Key::Character(value) if matches!(value.to_lowercase().as_str(), "s" | "z" | "y" | "x" | "v" | "/"));
+    }
+    match key {
+        Key::Named(Named::Backspace | Named::Delete | Named::Enter | Named::Tab) => true,
+        Key::Named(Named::ArrowUp | Named::ArrowDown) if modifiers.alt() && modifiers.shift() => {
+            true
+        }
+        Key::Character(value) => !modifiers.alt() && !value.chars().all(char::is_control),
+        _ => false,
+    }
 }
 
 fn apply_line_command(document: &mut EditorDocument, duplicate: bool, down: bool) {

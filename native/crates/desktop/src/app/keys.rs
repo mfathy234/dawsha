@@ -62,6 +62,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return Task::done(Msg::SetLayout(Layout::Files));
     }
     if let Some(task) = crate::app::files::editor::key(app, event) {
+        crate::app::files::settle_preview(&mut app.files);
         return task;
     }
     if app.layout == Layout::Files && shortcut(event, "f") {
@@ -75,6 +76,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         if is_paste(event) {
             return super::chat::paste_image();
         }
+        return Task::none();
+    }
+    if !terminal_shown(app) {
         return Task::none();
     }
     if is_copy(app, event) {
@@ -98,6 +102,14 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return send_input(app, bytes);
     }
     Task::none()
+}
+
+/// Whether a terminal is on the screen; only then may a key no field used go to it. Anywhere else
+/// Enter could answer an agent's question the user does not see.
+fn terminal_shown(app: &App) -> bool {
+    matches!(app.layout, Layout::Grid | Layout::Focus)
+        && !app.show_settings
+        && app.recording_replay.is_none()
 }
 
 fn shell_history_shortcut(event: &keyboard::Event) -> bool {

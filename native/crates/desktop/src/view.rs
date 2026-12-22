@@ -17,13 +17,20 @@ mod companion;
 mod db;
 mod delivery;
 mod dialogs;
+mod files_bottom_panel;
 mod files_debug;
 mod files_explorer;
+mod files_menus;
 mod files_nav;
 mod files_profiler;
 mod files_profiler_chart;
+mod files_rail;
+mod files_run_bar;
 mod files_scm;
+mod files_side;
+mod files_status_bar;
 mod files_testing;
+mod files_timeline;
 mod files_view;
 mod files_viewer;
 mod gallery;
@@ -104,7 +111,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.panel.open && !replaying {
         body = body.push(panel(app, p));
     }
-    let page = crate::ui::region(p.bg, column![top_bar(app, p), body])
+    let content = column![top_bar(app, p)];
+    let page = crate::ui::region(p.bg, content.push(body))
         .width(Length::Fill)
         .height(Length::Fill);
     let mut layers = stack![page];
@@ -220,6 +228,14 @@ fn main_view(app: &App) -> Element<'_, Msg> {
                 Msg::ConfirmDiscardInstruction,
                 Msg::CancelDiscardInstruction,
             ));
+        }
+    }
+    if app.layout == Layout::Files {
+        if let Some(menu) = files_menus::view(app, p) {
+            layers = layers.push(menu);
+        }
+        if let Some(dialog) = files_scm::switch_dialog(&app.files.scm, &crate::ui::Look::new(p)) {
+            layers = layers.push(dialog);
         }
     }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
@@ -440,7 +456,7 @@ fn pane_view<'a>(
 ) -> Element<'a, Msg> {
     let focused = i == app.focused;
     let header = pane_head::pane_header(app, pane, i, rect, p);
-    let body = mouse_area(terminal_text(app, pane, focused, p))
+    let body = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)
