@@ -9,7 +9,6 @@ pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::sidebar::SidebarMsg;
 use crate::app::{App, Layout, Msg};
-use crate::panel::PanelTab;
 use crate::theme::Palette;
 use crate::ui::nav::NavEntry;
 use crate::ui::tokens::{H_LG, H_MD, SP1, SP2, SP3, SP4, SP_H};
@@ -229,7 +228,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         utilities.push(
             ui::btn(&look, Kind::Ghost, name)
                 .size(Size::Sm)
-                .on_press(Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Accounts)))
+                .on_press(Msg::OpenAccountSwitcher)
                 .into(),
         );
     }

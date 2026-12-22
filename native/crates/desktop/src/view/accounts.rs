@@ -1,24 +1,27 @@
-//! Saved Claude accounts, their usage limits, and switch, remove and save actions.
+//! Saved Claude accounts and the signed-in agents, as the side panel lists them.
 
-use crate::accounts_view::{AccountRow, AccountsView, LimitBar};
+use super::account_card::{account_card, CardState};
+use crate::accounts_view::AccountsView;
+use crate::agent_accounts::{AccountKind, AgentAccount};
 use crate::app::{App, Msg};
-use crate::panel::Confirm;
-use crate::services::AccountOp;
 use crate::theme::Palette;
-use crate::ui::{self, BarSize, Ink, Kind, Level, Look, Role, Tone};
-use iced::widget::{column, container, row, Space};
-use iced::{Element, Length};
+use crate::ui::{self, Ink, Kind, Look, Role};
+use iced::widget::column;
+use iced::Element;
 
-const HIGH_USE: f64 = 80.0;
-const FULL_USE: f64 = 95.0;
-const ADD_HINT: &str = "Add an account in the Dawsha app for now.";
+pub(super) use super::account_prefs::account_preferences;
+
+const FOOTNOTE: &str = "Logins are encrypted with your system keystore and kept in Dawsha\u{2019}s own folder. They never leave this computer, and Dawsha never signs an account out.";
 
 pub(super) fn accounts_body(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let accounts = &app.panel.accounts;
     let busy = accounts.busy;
     let mut body = column![].spacing(ui::tokens::SP3);
-    if let Some(error) = &accounts.error {
+    for error in [&accounts.error, &accounts.watch_error]
+        .into_iter()
+        .flatten()
+    {
         body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
     }
     if let Some(message) = &accounts.message {
@@ -32,30 +35,56 @@ pub(super) fn accounts_body(app: &App, p: Palette) -> Element<'_, Msg> {
     match &accounts.view {
         None if busy => body = body.push(ui::loading(&look, "Loading accounts…")),
         None => {}
-        Some(view) => body = body.push(account_list(view, busy, look)),
+        Some(view) => {
+            let state = CardState {
+                busy,
+                pending_add: view.pending_add,
+                fetch_limits: app.settings.account_settings.fetch_limits,
+                editing: accounts.editing_id.as_deref(),
+                draft: &accounts.editing_label,
+                menu: accounts.account_menu.as_deref(),
+            };
+            body = body.push(account_list(view, &state, look));
+        }
     }
-    body.push(ui::t(&look, Role::Caption, ADD_HINT)).into()
+    body.into()
 }
 
-fn account_list(view: &AccountsView, busy: bool, look: Look) -> Element<'static, Msg> {
+fn account_list(view: &AccountsView, state: &CardState<'_>, look: Look) -> Element<'static, Msg> {
+    let mut list = column![].spacing(ui::tokens::SP3);
+    list = list.push(ui::group_header(&look, "Signed in agents", vec![]));
+    for (name, identity) in [
+        ("Claude Code", &view.agent_accounts.claude),
+        ("Codex", &view.agent_accounts.codex),
+        ("Antigravity", &view.agent_accounts.agy),
+    ] {
+        list = list.push(agent_identity(name, identity, look));
+    }
     if !view.available {
         let reason = view
             .reason
             .clone()
             .unwrap_or_else(|| "Accounts cannot be stored on this computer.".into());
-        return ui::callout(&look, ui::Severity::Warning, reason, None);
+        return list
+            .push(ui::callout(&look, ui::Severity::Warning, reason, None))
+            .into();
     }
-    let mut list = column![].spacing(ui::tokens::SP3);
+    list = list.push(ui::group_header(&look, "Saved Claude accounts", vec![]));
     if view.rows.is_empty() {
         list = list.push(ui::empty(
             &look,
-            "No saved accounts yet",
-            "Save an account in the Dawsha app to see its limits here.",
+            "Switch between Claude accounts",
+            "Save each Claude login once, then move between them in a click \u{2014} handy when one account reaches its limit, or to keep work and personal apart.",
             vec![],
         ));
     }
-    for account in &view.rows {
-        list = list.push(account_card(account, busy, look));
+    for index in 0..view.rows.len() {
+        list = list.push(account_card(&view.rows, index, state, look));
+    }
+    list = list.push(add_control(view.pending_add, state.busy, look));
+    if !view.rows.is_empty() {
+        let saved = format!("{} saved \u{b7} drag to reorder", view.rows.len());
+        list = list.push(ui::tc(&look, Role::Caption, Ink::Text3, saved));
     }
     if let (Some(email), false) = (&view.live_email, view.live_saved) {
         list = list.push(ui::setting_row(
@@ -63,94 +92,48 @@ fn account_list(view: &AccountsView, busy: bool, look: Look) -> Element<'static,
             format!("Signed in as {email}"),
             None,
             ui::btn(&look, Kind::Default, "Save current")
-                .on_press_maybe((!busy).then_some(Msg::SaveAccount)),
+                .on_press_maybe((!state.busy).then_some(Msg::SaveAccount)),
         ));
     }
-    list.into()
+    list.push(ui::tc(&look, Role::Caption, Ink::Text3, FOOTNOTE))
+        .into()
 }
 
-fn account_card(account: &AccountRow, busy: bool, look: Look) -> Element<'static, Msg> {
-    let mut title = row![ui::tc(
-        &look,
-        Role::CardTitle,
-        Ink::Text,
-        account.name.clone()
-    )]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center);
-    if account.active {
-        title = title.push(ui::chip(&look, Tone::Accent, "Current"));
-    } else if !account.enabled {
-        title = title.push(ui::chip(&look, Tone::Muted, "Off"));
+fn add_control(pending: bool, busy: bool, look: Look) -> Element<'static, Msg> {
+    if !pending {
+        return ui::btn(&look, Kind::Primary, "Add Claude account")
+            .on_press_maybe((!busy).then_some(Msg::AskAddAccount(None)))
+            .into();
     }
-    let mut content = column![title, ui::t(&look, Role::Secondary, account.email.clone())]
-        .spacing(ui::tokens::SP2);
-    if account.needs_login {
-        content = content.push(ui::callout(
+    column![
+        ui::callout(
             &look,
-            ui::Severity::Warning,
-            "Its login stopped working. Sign in again in the Dawsha app.",
+            ui::Severity::Info,
+            "Sign in in the new Claude tab. Cancel restores the login that was active before.",
             None,
-        ));
-    }
-    for limit in &account.limits {
-        content = content.push(limit_row(limit, look));
-    }
-    if !account.active {
-        content = content.push(actions(account, busy, look));
-    }
-    ui::card(&look, content).into()
-}
-
-fn actions(account: &AccountRow, busy: bool, look: Look) -> Element<'static, Msg> {
-    let switch = account.enabled.then(|| {
-        Msg::AskAccount(Confirm {
-            op: AccountOp::Switch(account.id.clone()),
-            label: account.name.clone(),
-        })
-    });
-    let remove = Msg::AskAccount(Confirm {
-        op: AccountOp::Remove(account.id.clone()),
-        label: account.name.clone(),
-    });
-    row![
-        Space::new().width(Length::Fill),
-        ui::btn(&look, Kind::Default, "Switch").on_press_maybe(switch.filter(|_| !busy)),
-        ui::btn(
-            &look,
-            Kind::DangerQuiet,
-            format!("Remove {}…", account.name)
-        )
-        .on_press_maybe((!busy).then_some(remove)),
+        ),
+        ui::btn(&look, Kind::Default, "Cancel sign-in")
+            .on_press_maybe((!busy).then_some(Msg::CancelAddAccount)),
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap()
+    .spacing(ui::tokens::SP3)
     .into()
 }
 
-fn limit_row(bar: &LimitBar, look: Look) -> Element<'static, Msg> {
-    let used = bar.percent.clamp(0.0, 100.0);
-    let level = if used >= FULL_USE {
-        Level::Full
-    } else if used >= HIGH_USE {
-        Level::High
-    } else {
-        Level::Normal
+fn agent_identity(
+    name: &'static str,
+    identity: &AgentAccount,
+    look: Look,
+) -> Element<'static, Msg> {
+    let status = match identity.kind {
+        AccountKind::Account => {
+            let email = identity.email.clone().unwrap_or_default();
+            identity
+                .plan
+                .as_ref()
+                .map_or(email.clone(), |plan| format!("{email} · {plan}"))
+        }
+        AccountKind::ApiKey => "API key".to_string(),
+        AccountKind::None => "Not signed in".to_string(),
     };
-    row![
-        ui::t(&look, Role::Secondary, bar.label.clone()).width(Length::Fixed(64.0)),
-        container(ui::bar(
-            &look,
-            Some((used / 100.0) as f32),
-            BarSize::Sm,
-            level,
-            false
-        ))
-        .width(Length::Fill),
-        ui::t(&look, Role::MonoSm, format!("{}%", used.round())),
-        ui::t(&look, Role::Caption, bar.reset.clone()),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center)
-    .into()
+    ui::setting_row(&look, name, Some(status), iced::widget::Space::new())
 }

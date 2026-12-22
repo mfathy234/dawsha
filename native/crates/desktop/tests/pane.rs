@@ -65,10 +65,10 @@ fn shells_and_ended_sessions_have_no_activity() {
         cursor: dawsha_core::snapshot::Cursor { row: 0, col: 0 },
     };
     let shell = Pane::new(snapshot.clone(), Kind::Shell);
-    assert_eq!(read_activity(&shell), None);
+    assert_eq!(read_activity(&shell, &[]), None);
     let mut ended = Pane::new(snapshot, Kind::Claude);
     ended.exit = Some(Some(0));
-    assert_eq!(read_activity(&ended), None);
+    assert_eq!(read_activity(&ended, &[]), None);
     assert_eq!(waiting_count(&[shell, ended]), 0);
 }
 
@@ -98,7 +98,7 @@ fn a_claude_permission_prompt_counts_as_waiting() {
         cursor: dawsha_core::snapshot::Cursor { row: 0, col: 0 },
     };
     let mut pane = Pane::new(snapshot, Kind::Claude);
-    pane.activity = read_activity(&pane);
+    pane.activity = read_activity(&pane, &[]);
     assert_eq!(
         pane.activity,
         Some(dawsha_status::rules::RuleState::Blocked)

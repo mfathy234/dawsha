@@ -6,6 +6,8 @@ use crate::theme::{palette, Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+mod account_card;
+mod account_prefs;
 mod accounts;
 mod background;
 mod branch_picker;
@@ -35,6 +37,8 @@ mod home_ports;
 mod home_pr;
 mod home_upnext;
 mod http;
+#[cfg(test)]
+mod layout_check;
 mod mcp;
 mod mcp_form;
 mod menus;
@@ -65,7 +69,8 @@ mod worktrees;
 use self::clips::{clip_dialog, clips_menu};
 use self::companion::{pip, pip_for};
 use self::dialogs::{
-    account_dialog, bridge_dialog, confirm_dialog, recording_dialog, update_dialog,
+    account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
+    update_dialog,
 };
 use self::menus::{folder_menu, resume_menu};
 use self::mini::mini_window;
@@ -140,6 +145,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(toast) = status_toast(app, p) {
         layers = layers.push(toast);
     }
+    if let Some(toast) = limit_notice_toast(app, p) {
+        layers = layers.push(toast);
+    }
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
         layers = layers.push(layer);
@@ -157,7 +165,52 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(bridge_dialog(action, p));
     }
     if let Some(confirm) = &app.panel.accounts.confirm {
-        layers = layers.push(account_dialog(confirm, p));
+        layers = layers.push(account_dialog(
+            confirm,
+            app.panel.accounts.tabs_choice.as_ref().map(Vec::len),
+            p,
+        ));
+    }
+    if app.panel.accounts.confirm_add {
+        let replacing = app.panel.accounts.add_replace_id.as_ref().and_then(|id| {
+            app.panel
+                .accounts
+                .view
+                .as_ref()?
+                .rows
+                .iter()
+                .find(|account| &account.id == id)
+                .map(|account| account.name.clone())
+        });
+        layers = layers.push(add_account_dialog(p, replacing));
+    }
+    if app.instructions.confirm_overwrite {
+        if let Some(name) = app.instructions.editing {
+            let look = crate::ui::Look::new(p);
+            layers = layers.push(crate::ui::confirm(
+                &look,
+                crate::ui::Verb::Overwrite,
+                "file",
+                name.as_str(),
+                "will replace the version on disk with your edits.",
+                Msg::ConfirmOverwriteInstruction,
+                Msg::CancelOverwriteInstruction,
+            ));
+        }
+    }
+    if app.instructions.confirm_discard {
+        if let Some(name) = app.instructions.editing {
+            let look = crate::ui::Look::new(p);
+            layers = layers.push(crate::ui::confirm(
+                &look,
+                crate::ui::Verb::Discard,
+                "edits",
+                name.as_str(),
+                "will be lost.",
+                Msg::ConfirmDiscardInstruction,
+                Msg::CancelDiscardInstruction,
+            ));
+        }
     }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
         layers = layers.push(dialog);
@@ -190,7 +243,76 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(catch_up) = &app.catch_up {
         layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
-    layers.into()
+    let dragging = app.panel.accounts.drag_source.is_some();
+    crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
+}
+
+fn limit_notice_toast(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let look = crate::ui::Look::new(p);
+    if let Some(toast) = account_toast(app, &look) {
+        return Some(toast);
+    }
+    if let Some(message) = &app.limit_warning {
+        return Some(crate::ui::toast(
+            &look,
+            crate::ui::Severity::Warning,
+            message.clone(),
+            Vec::new(),
+            Msg::DismissLimitWarning,
+        ));
+    }
+    let suggestion = app.account_suggestion.as_ref()?;
+    let name = app
+        .panel
+        .accounts
+        .view
+        .as_ref()
+        .and_then(|view| view.rows.iter().find(|row| row.id == suggestion.to_id))
+        .map(|row| row.name.clone())
+        .unwrap_or_else(|| suggestion.to_id.clone());
+    Some(crate::ui::toast(
+        &look,
+        crate::ui::Severity::Info,
+        suggestion.message.clone(),
+        vec![
+            crate::ui::btn(&look, crate::ui::Kind::Default, format!("Switch to {name}"))
+                .on_press(Msg::UseSuggestedAccount)
+                .into(),
+        ],
+        Msg::AccountSuggestionDismissed,
+    ))
+}
+
+/// A restart that failed, or what the last switch did.
+fn account_toast(app: &App, look: &crate::ui::Look) -> Option<Element<'static, Msg>> {
+    let accounts = &app.panel.accounts;
+    if let Some(failed) = accounts.resume_failed.first() {
+        return Some(crate::ui::toast(
+            look,
+            crate::ui::Severity::Error,
+            format!(
+                "Could not restart Claude Code in {}. {}",
+                failed.cwd, failed.reason
+            ),
+            vec![crate::ui::btn(look, crate::ui::Kind::Default, "Try again")
+                .on_press(Msg::RetryAccountResume)
+                .into()],
+            Msg::DismissAccountResume,
+        ));
+    }
+    let notice = accounts.notice.as_ref()?;
+    let undo = notice.undo.as_ref().map(|_| {
+        crate::ui::btn(look, crate::ui::Kind::Default, "Undo")
+            .on_press_maybe((!accounts.busy).then_some(Msg::UndoAccountSwitch))
+            .into()
+    });
+    Some(crate::ui::toast(
+        look,
+        crate::ui::Severity::Info,
+        notice.text.clone(),
+        undo.into_iter().collect(),
+        Msg::DismissAccountNotice,
+    ))
 }
 
 /// Whether Pip floats in the bottom-right corner for this layout.
