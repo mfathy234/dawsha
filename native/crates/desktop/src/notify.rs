@@ -7,7 +7,7 @@ use dawsha_system::{
     load_notifications, notify_text, save_notifications, NotificationText, PermissionDetail,
 };
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// What one pane's waiting state asks for in this scan.
@@ -24,6 +24,51 @@ pub struct NeedsEvents {
 pub struct NeedsWatch {
     waiting: HashSet<SessionId>,
     announced: HashSet<SessionId>,
+}
+
+/// Remembers agent turns that the window saw working, so a settled idle screen can be announced once.
+#[derive(Debug, Default)]
+pub struct DoneWatch {
+    sessions: HashMap<SessionId, DoneMemory>,
+}
+
+#[derive(Debug, Default)]
+struct DoneMemory {
+    working: bool,
+    idle_scans: u8,
+}
+
+impl DoneWatch {
+    /// Reports whether one pane finished a previously observed turn after two idle scans.
+    pub fn observe(&mut self, session: SessionId, working: bool, blocked: bool) -> bool {
+        let memory = self.sessions.entry(session).or_default();
+        if working {
+            memory.working = true;
+            memory.idle_scans = 0;
+            return false;
+        }
+        if blocked {
+            memory.working = false;
+            memory.idle_scans = 0;
+            return false;
+        }
+        if !memory.working {
+            memory.idle_scans = 0;
+            return false;
+        }
+        memory.idle_scans = memory.idle_scans.saturating_add(1);
+        if memory.idle_scans < 2 {
+            return false;
+        }
+        memory.working = false;
+        memory.idle_scans = 0;
+        true
+    }
+
+    /// Forgets sessions that are no longer open.
+    pub fn retain(&mut self, open: &[SessionId]) {
+        self.sessions.retain(|session, _| open.contains(session));
+    }
 }
 
 impl NeedsWatch {

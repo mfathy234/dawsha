@@ -54,6 +54,243 @@ fn panes_take_kind_and_name_from_the_command() {
 }
 
 #[test]
+fn ctrl_alt_m_toggles_the_mini_window() {
+    use iced::keyboard::{Event, Key, Modifiers};
+
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    let press = || {
+        Msg::Key(Event::KeyPressed {
+            key: Key::Character("m".into()),
+            modified_key: Key::Character("m".into()),
+            physical_key: iced::keyboard::key::Physical::Unidentified(
+                iced::keyboard::key::NativeCode::Unidentified,
+            ),
+            location: iced::keyboard::Location::Standard,
+            modifiers: Modifiers::CTRL | Modifiers::ALT,
+            text: Some("m".into()),
+            repeat: false,
+        })
+    };
+
+    let _ = update(&mut app, press());
+    assert!(app.mini_window.is_some(), "Ctrl+Alt+M opens Mini");
+    let _ = update(&mut app, press());
+    assert!(app.mini_window.is_none(), "Ctrl+Alt+M closes Mini");
+}
+
+#[test]
+fn view_menu_exposes_mini_and_closes_after_opening_it() {
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    let _ = update(&mut app, Msg::ToggleViewMenu);
+    assert!(app.show_view_menu);
+    let _ = update(&mut app, Msg::ToggleMini);
+    assert!(app.mini_window.is_some());
+    assert!(!app.show_view_menu);
+}
+
+#[test]
+fn mini_hide_and_unhide_update_saved_rows() {
+    let mut app = app_with(&[(7, "powershell.exe")]);
+    let _ = update(&mut app, Msg::MiniHide(0));
+    assert_eq!(app.settings.mini_hidden, vec![7]);
+    assert!(dawsha_desktop::mini::visible_rows(&app.panes, &app.settings.mini_hidden).is_empty());
+
+    let _ = update(&mut app, Msg::MiniUnhide);
+    assert!(app.settings.mini_hidden.is_empty());
+    assert_eq!(
+        dawsha_desktop::mini::visible_rows(&app.panes, &app.settings.mini_hidden).len(),
+        1
+    );
+}
+
+#[test]
+fn mini_controls_toggle_fold_compact_and_idle_visibility() {
+    let mut app = app_with(&[(7, "powershell.exe")]);
+    let _ = update(&mut app, Msg::MiniToggleFold);
+    let _ = update(&mut app, Msg::MiniToggleCompact);
+    let _ = update(&mut app, Msg::MiniToggleIdle);
+    assert!(app.settings.mini_folded);
+    assert!(app.settings.mini_compact);
+    assert!(app.settings.mini_idle_open);
+    let _ = update(&mut app, Msg::MiniToggleSound);
+    assert!(app.settings.notification_sound);
+    let _ = update(&mut app, Msg::MiniNew);
+    assert!(app.show_new);
+}
+
+#[test]
+fn hidden_startup_preference_changes_through_settings_message() {
+    let mut app = app_with(&[(7, "powershell.exe")]);
+    let _ = update(&mut app, Msg::SetStartHidden(true));
+    assert!(app.settings.start_hidden);
+    let _ = update(&mut app, Msg::SetStartHidden(false));
+    assert!(!app.settings.start_hidden);
+}
+
+#[test]
+fn notification_sound_setting_changes_through_the_window_message() {
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    assert!(
+        !app.settings.notification_sound,
+        "Electron defaults sound off"
+    );
+
+    let _ = update(&mut app, Msg::SetNotificationSound(true));
+    assert!(app.settings.notification_sound);
+    let _ = update(&mut app, Msg::SetNotificationSound(false));
+    assert!(!app.settings.notification_sound);
+}
+
+#[test]
+fn unseen_agent_turns_emit_one_done_session_notification() {
+    use dawsha_desktop::app::done_notices;
+    use dawsha_status::rules::RuleState;
+
+    let mut app = app_with(&[(3, "cmd.exe /k claude")]);
+    app.window_focused = false;
+    app.panes[0].activity = Some(RuleState::Working);
+    assert!(done_notices(&mut app).is_empty());
+
+    app.panes[0].activity = Some(RuleState::Idle);
+    assert!(
+        done_notices(&mut app).is_empty(),
+        "one idle scan is not settled"
+    );
+    assert_eq!(done_notices(&mut app), vec![SessionId(3)]);
+    assert!(
+        done_notices(&mut app).is_empty(),
+        "the turn is announced once"
+    );
+}
+
+#[test]
+fn toast_approval_only_answers_the_same_visible_prompt() {
+    let prompt = "Run npm test?\nDo you want to proceed?\n1. Yes\n2. No";
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    app.panes[0].snapshot.lines = vec![prompt.into()];
+    let _ = update(
+        &mut app,
+        Msg::NotifyActivated(dawsha_desktop::notify_toast::Activation {
+            session: 1,
+            answer: Some(true),
+            prompt: Some(prompt.into()),
+        }),
+    );
+    assert!(matches!(app.unsent.last(), Some(Message::Input { bytes, .. }) if bytes == b"\r"));
+
+    app.unsent.clear();
+    app.panes[0].snapshot.lines = vec!["A different prompt".into()];
+    let _ = update(
+        &mut app,
+        Msg::NotifyActivated(dawsha_desktop::notify_toast::Activation {
+            session: 1,
+            answer: Some(true),
+            prompt: Some(prompt.into()),
+        }),
+    );
+    assert!(
+        app.unsent.is_empty(),
+        "a stale notification cannot answer a replacement prompt"
+    );
+}
+
+#[test]
+fn todo_feed_updates_the_session_model_and_emits_completion_only_after_a_change() {
+    use dawsha_chat::todo::Progress;
+
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    app.notification_folder =
+        Some(std::env::temp_dir().join(format!("dawsha-todo-window-test-{}", std::process::id())));
+    app.window_focused = false;
+    let pending = Progress {
+        done: 1,
+        total: 2,
+        current: "Run tests".into(),
+    };
+    let _ = update(
+        &mut app,
+        Msg::TodoFeedLoaded(vec![(SessionId(1), Some(pending), Vec::new())]),
+    );
+    assert_eq!(
+        dawsha_desktop::app::todo_feed::progress_line(&app.todo_feed[&SessionId(1)]),
+        "To-dos 1/2 · Run tests"
+    );
+
+    let complete = Progress {
+        done: 2,
+        total: 2,
+        current: String::new(),
+    };
+    let _ = update(
+        &mut app,
+        Msg::TodoFeedLoaded(vec![(SessionId(1), Some(complete.clone()), Vec::new())]),
+    );
+    assert_eq!(app.todo_feed.get(&SessionId(1)), Some(&complete));
+}
+
+#[test]
+fn browser_requests_reject_non_web_urls_without_starting_a_process() {
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    let _ = update(&mut app, Msg::OpenExternal("file:///C:/private.txt".into()));
+    assert_eq!(
+        app.status,
+        "Only HTTP and HTTPS links can be opened in the browser."
+    );
+
+    app.status.clear();
+    let _ = update(&mut app, Msg::OpenExternal("https://example.com/".into()));
+    assert!(
+        app.status.is_empty(),
+        "a valid URL is queued for the browser"
+    );
+}
+
+#[test]
+fn settings_import_preview_requires_an_apply_message() {
+    let mut app = app_with(&[]);
+    let expected = Settings {
+        theme: dawsha_desktop::settings::Theme::Nord,
+        ..Settings::default()
+    };
+    let preview = dawsha_desktop::settings_transfer::ImportPreview {
+        path: std::env::temp_dir().join(format!("dawsha-import-{}.json", std::process::id())),
+        settings: expected.clone(),
+        changed: vec!["theme".into()],
+    };
+    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(preview))));
+    assert_eq!(app.settings, Settings::default());
+    assert!(app.settings_import.is_some());
+
+    let _ = update(&mut app, Msg::ApplySettingsImport);
+    assert_eq!(app.settings, expected);
+    assert!(app.settings_import.is_none());
+}
+
+#[test]
+fn closing_the_window_names_unsaved_files_and_waits_for_a_choice() {
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    let mut document =
+        dawsha_desktop::app::files::editor::EditorDocument::from_bytes(b"original", "src/draft.rs")
+            .expect("test document loads");
+    document
+        .editor
+        .insert_text("changed")
+        .expect("test edit applies");
+    app.files.editors.insert(document.path.clone(), document);
+    let main = iced::window::Id::unique();
+    app.main_window = Some(main);
+
+    let _ = update(
+        &mut app,
+        Msg::Window(main, iced::window::Event::CloseRequested),
+    );
+    assert_eq!(app.confirm_quit, Some(vec!["src/draft.rs".into()]));
+
+    let _ = update(&mut app, Msg::CancelQuit);
+    assert!(app.confirm_quit.is_none(), "cancel keeps the window open");
+}
+
+#[test]
 fn closing_a_running_session_asks_first_and_names_it() {
     let mut app = app_with(&[(1, "cmd.exe /k claude"), (2, "cmd.exe /k claude")]);
     dawsha_desktop::pane::name_panes(&mut app.panes);

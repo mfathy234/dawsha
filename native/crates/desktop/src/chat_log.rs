@@ -27,6 +27,19 @@ pub struct LogRead {
     pub handovers: usize,
     /// The to-do list the agent last wrote, if any.
     pub todo: Option<Progress>,
+    /// The latest agent plan, with each step's saved label and status.
+    pub plan: Vec<PlanLine>,
+}
+
+/// One line from the latest to-do plan in an agent log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlanLine {
+    /// The step label shown in Mini.
+    pub label: String,
+    /// The saved status, such as `completed`, `in_progress` or `pending`.
+    pub status: String,
+    /// Present-tense wording supplied while the step is running.
+    pub active: Option<String>,
 }
 
 /// Reads the part of the log `part` names (see [`part_of`]). Without a request, or when the log is not there yet, the chat is empty.
@@ -39,6 +52,7 @@ pub fn read_log(
         turns: Vec::new(),
         handovers: 0,
         todo: None,
+        plan: Vec::new(),
     };
     let Some(request) = request else {
         return Ok(empty);
@@ -50,11 +64,16 @@ pub fn read_log(
     };
     let whole = read_file(agent_name(request.agent), &path, TRANSCRIPT_MAX_BYTES)
         .map_err(|error| format!("The chat log could not be read: {error}"))?;
-    let todo = read_tail(&path).ok().and_then(|text| latest_todo(&text));
+    let plan = read_tail(&path)
+        .ok()
+        .and_then(|text| latest_plan(&text))
+        .unwrap_or_default();
+    let todo = progress_of(&plan);
     Ok(LogRead {
         turns: part_of(&whole, part),
         handovers: handovers_in(&whole),
         todo,
+        plan,
     })
 }
 
@@ -78,11 +97,17 @@ fn read_tail(path: &Path) -> io::Result<String> {
 
 /// The newest TodoWrite call in a Claude log: how many steps are done, and the step under way (or the next one).
 pub fn latest_todo(text: &str) -> Option<Progress> {
-    let steps = text
-        .lines()
+    progress_of(&latest_plan(text)?)
+}
+
+fn latest_plan(text: &str) -> Option<Vec<PlanLine>> {
+    text.lines()
         .rev()
         .filter(|line| line.contains("TodoWrite"))
-        .find_map(todos_of_line)?;
+        .find_map(todos_of_line)
+}
+
+fn progress_of(steps: &[PlanLine]) -> Option<Progress> {
     if steps.is_empty() {
         return None;
     }
@@ -94,7 +119,7 @@ pub fn latest_todo(text: &str) -> Option<Progress> {
         .iter()
         .find(|step| step.status == "in_progress")
         .or_else(|| steps.iter().find(|step| step.status != "completed"))
-        .map(|step| step.label.clone())
+        .map(|step| step.active.as_ref().unwrap_or(&step.label).clone())
         .unwrap_or_default();
     Some(Progress {
         done,
@@ -103,12 +128,7 @@ pub fn latest_todo(text: &str) -> Option<Progress> {
     })
 }
 
-struct Step {
-    status: String,
-    label: String,
-}
-
-fn todos_of_line(line: &str) -> Option<Vec<Step>> {
+fn todos_of_line(line: &str) -> Option<Vec<PlanLine>> {
     let record: Value = serde_json::from_str(line).ok()?;
     let content = record.pointer("/message/content")?.as_array()?;
     let todos = content
@@ -126,16 +146,17 @@ fn todos_of_line(line: &str) -> Option<Vec<Step>> {
                     .get("status")
                     .and_then(Value::as_str)
                     .unwrap_or("pending");
-                let label = if status == "in_progress" {
-                    todo.get("activeForm").and_then(Value::as_str)
-                } else {
-                    None
-                }
-                .or_else(|| todo.get("content").and_then(Value::as_str))
-                .unwrap_or("")
-                .to_string();
-                Step {
+                let label = todo
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                PlanLine {
                     status: status.to_string(),
+                    active: todo
+                        .get("activeForm")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                     label,
                 }
             })

@@ -68,6 +68,7 @@ fn boot() -> (App, Task<Msg>) {
     let pending = std::env::var("DAWSHA_NATIVE_AUTOSTART")
         .map(|l| autostart_indexes(&l))
         .unwrap_or_default();
+    let start_hidden = std::env::args().any(|argument| argument == "--hidden");
     let mut starts = Vec::new();
     // DAWSHA_NATIVE_PANEL=accounts|usage|skills|session opens the side panel on that tab at start
     // (for screenshots and demos).
@@ -94,6 +95,7 @@ fn boot() -> (App, Task<Msg>) {
     starts.extend(demo_starts());
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
+        visible: !start_hidden,
         exit_on_close_request: false,
         icon: dawsha_desktop::app_icon::window_icon(),
         ..window::Settings::default()
@@ -101,6 +103,7 @@ fn boot() -> (App, Task<Msg>) {
     let mut app = App::new(link, status, settings);
     app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
+    app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);
     let mut tasks = std::iter::once(opened.discard())

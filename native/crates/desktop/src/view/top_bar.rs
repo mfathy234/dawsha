@@ -64,14 +64,30 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
     });
     let mut utilities: Vec<Element<'_, Msg>> = Vec::new();
     if show_pill(&app.update) {
-        let action = matches!(app.update.status, UpdateStatus::Ready | UpdateStatus::Error)
-            .then_some(Msg::UpdatePressed);
+        let action = match app.update.status {
+            UpdateStatus::Available => Some(Msg::ShowUpdateOffer),
+            UpdateStatus::Ready | UpdateStatus::Error => Some(Msg::UpdatePressed),
+            _ => None,
+        };
         utilities.push(
             ui::btn(&look, Kind::Default, pill_label(&app.update))
                 .size(Size::Sm)
                 .on_press_maybe(action)
                 .into(),
         );
+        if matches!(
+            app.update.status,
+            UpdateStatus::Available | UpdateStatus::Error | UpdateStatus::Ready
+        ) {
+            utilities.push(ui::icon_btn(
+                &look,
+                icons::CLOSE,
+                "Dismiss update",
+                IconSize::Sm,
+                false,
+                Some(Msg::DismissUpdate),
+            ));
+        }
     }
     utilities.push(ui::icon_btn(
         &look,
@@ -97,6 +113,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         app.panel.open,
         Some(Msg::TogglePanel),
     ));
+    utilities.push(
+        ui::btn(&look, Kind::Default, "View")
+            .size(Size::Sm)
+            .on_press(Msg::ToggleViewMenu)
+            .into(),
+    );
     utilities.push(ui::icon_btn(
         &look,
         icons::SETTINGS,
@@ -126,6 +148,30 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         context,
         utilities,
         new_session,
+    )
+}
+
+/// The View menu, including the always-on-top Mini window and its keyboard shortcut.
+pub(super) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    ui::popup_layer(
+        ui::menu(
+            &look,
+            220.0,
+            vec![
+                ui::menu_group(&look, "View"),
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    "Mini window",
+                    Some("Ctrl+Alt+M".into()),
+                    app.mini_window.is_some(),
+                    Some(Msg::ToggleMini),
+                ),
+            ],
+        ),
+        ui::Anchor::TopEnd(ui::tokens::SP4),
+        Msg::ToggleViewMenu,
     )
 }
 

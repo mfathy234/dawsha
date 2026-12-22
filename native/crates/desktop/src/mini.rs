@@ -57,6 +57,22 @@ pub fn pill_for(pane: &Pane) -> Pill {
     }
 }
 
+/// The exact permission prompt to attach to Mini's Allow and Deny buttons, if one is visible.
+pub fn permission_prompt(pane: &Pane) -> Option<String> {
+    let agent = pane.kind.agent()?;
+    if pane.ended() {
+        return None;
+    }
+    let lines = &pane.snapshot.lines;
+    let tail = lines
+        .iter()
+        .skip(lines.len().saturating_sub(crate::pane::STATUS_TAIL_ROWS))
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join("\n");
+    dawsha_status::rules::detect_permission_prompt(&tail, agent).then_some(tail)
+}
+
 /// One session in the Mini window's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -82,6 +98,18 @@ pub fn rows(panes: &[Pane]) -> Vec<Row> {
         .collect();
     rows.sort_by_key(|row| row.pill.rank());
     rows
+}
+
+/// The Mini rows that are not in the saved hidden-session list.
+pub fn visible_rows(panes: &[Pane], hidden: &[u64]) -> Vec<Row> {
+    rows(panes)
+        .into_iter()
+        .filter(|row| {
+            panes
+                .get(row.pane)
+                .is_some_and(|pane| !hidden.contains(&pane.snapshot.session.0))
+        })
+        .collect()
 }
 
 /// How many sessions wait for the user.

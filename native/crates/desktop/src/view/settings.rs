@@ -260,7 +260,29 @@ fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
         Some(_) => ui::t(&look, Role::Secondary, "Installed build only").into(),
         None => ui::loading(&look, "Checkingâ€¦"),
     };
-    ui::setting_row(&look, "Start with Windows", None, control)
+    let mut rows = column![ui::setting_row(&look, "Start with Windows", None, control)];
+    if app.startup.is_some_and(|state| state.supported) {
+        let hidden = ui::segmented(
+            &look,
+            SegStyle::Accent,
+            true,
+            vec![
+                ui::segment("On", app.settings.start_hidden, Msg::SetStartHidden(true)),
+                ui::segment(
+                    "Off",
+                    !app.settings.start_hidden,
+                    Msg::SetStartHidden(false),
+                ),
+            ],
+        );
+        rows = rows.push(ui::setting_row(
+            &look,
+            "Start hidden in the tray",
+            None,
+            hidden,
+        ));
+    }
+    rows.into()
 }
 
 fn clipboard_row(app: &App, look: Look) -> Element<'static, Msg> {
@@ -304,6 +326,50 @@ fn notify_row(app: &App, look: Look) -> Element<'static, Msg> {
         ],
     );
     ui::setting_row(&look, "Notify when a session needs you", None, control)
+}
+
+fn notification_sound_row(app: &App, look: &Look) -> Element<'static, Msg> {
+    let control = ui::segmented(
+        look,
+        SegStyle::Accent,
+        true,
+        vec![
+            ui::segment(
+                "On",
+                app.settings.notification_sound,
+                Msg::SetNotificationSound(true),
+            ),
+            ui::segment(
+                "Off",
+                !app.settings.notification_sound,
+                Msg::SetNotificationSound(false),
+            ),
+        ],
+    );
+    ui::setting_row(
+        look,
+        "Notification sound",
+        Some("Play the Windows notification sound".into()),
+        control,
+    )
+}
+
+fn catch_up_row(app: &App, look: &Look) -> Element<'static, Msg> {
+    let control = ui::segmented(
+        look,
+        SegStyle::Accent,
+        true,
+        vec![
+            ui::segment("On", app.settings.catch_up, Msg::SetCatchUp(true)),
+            ui::segment("Off", !app.settings.catch_up, Msg::SetCatchUp(false)),
+        ],
+    );
+    ui::setting_row(
+        look,
+        "Catch up after being away",
+        Some("Show sessions that need you after 20 minutes away".into()),
+        control,
+    )
 }
 
 fn record_row(app: &App, look: Look) -> Element<'static, Msg> {
@@ -479,6 +545,8 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         font,
         confirm,
         notify_row(app, look),
+        notification_sound_row(app, &look),
+        catch_up_row(app, &look),
         clipboard_row(app, look),
         startup_row(app, look),
         record_row(app, look),
@@ -491,6 +559,8 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         theme_rows(app, look),
         font_rows(app, &look),
         ui::panel(&look, rows),
+        transfer_card(&look),
+        about_card(&look),
         setup_rows(app, look),
         mcp_section(app, p, look),
         ui::tc(
@@ -534,6 +604,58 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
             ..iced::Padding::ZERO
         }),
     )
+}
+
+fn transfer_card(look: &Look) -> Element<'static, Msg> {
+    ui::card_headed(
+        look,
+        "Settings file",
+        vec![],
+        column![
+            ui::t(
+                look,
+                Role::Secondary,
+                "Save a backup or preview settings from another Dawsha export."
+            ),
+            iced::widget::row![
+                ui::btn(look, Kind::Default, "Export settings").on_press(Msg::ExportSettings),
+                ui::btn(look, Kind::Default, "Import settings").on_press(Msg::ImportSettings),
+            ]
+            .spacing(ui::tokens::SP2)
+            .wrap(),
+        ]
+        .spacing(ui::tokens::SP3),
+    )
+    .into()
+}
+
+fn about_card(look: &Look) -> Element<'static, Msg> {
+    let info = crate::app_info::app_info();
+    ui::card_headed(
+        look,
+        "About",
+        vec![],
+        iced::widget::column![
+            ui::setting_row(
+                look,
+                info.name,
+                None,
+                ui::t(look, Role::Secondary, format!("Version {}", info.version))
+            ),
+            ui::setting_row(
+                look,
+                "Platform",
+                None,
+                ui::t(
+                    look,
+                    Role::Secondary,
+                    format!("{} · {}", info.platform, info.architecture)
+                )
+            ),
+        ]
+        .spacing(ui::tokens::SP2),
+    )
+    .into()
 }
 
 /// The Settings page's scroll area.

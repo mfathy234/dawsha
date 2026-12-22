@@ -154,6 +154,12 @@ pub struct Settings {
     pub recent_folders: Vec<String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
+    /// Whether Windows notifications play the system sound (Electron's `sessionInfo.sound`).
+    pub notification_sound: bool,
+    /// Whether returning after a long absence shows waiting and finished agent sessions.
+    pub catch_up: bool,
+    /// Whether Windows startup launches the main window hidden with the tray icon available.
+    pub start_hidden: bool,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
@@ -162,6 +168,14 @@ pub struct Settings {
     pub companion: bool,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
+    /// Session IDs hidden from the Mini window while remaining open in Dawsha.
+    pub mini_hidden: Vec<u64>,
+    /// Whether the Mini list is folded under its header.
+    pub mini_folded: bool,
+    /// Whether Mini rows show only one line.
+    pub mini_compact: bool,
+    /// Whether idle and ended sessions are shown in Mini.
+    pub mini_idle_open: bool,
     /// The setup command run in a new worktree of each folder, keyed by folder (Electron's per-project `worktreeSetup`).
     pub worktree_setup: BTreeMap<String, String>,
     /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
@@ -196,10 +210,17 @@ impl Default for Settings {
             folder: None,
             recent_folders: Vec::new(),
             notify_needs: true,
+            notification_sound: false,
+            catch_up: false,
+            start_hidden: false,
             clipboard_history: true,
             record_sessions: false,
             companion: true,
             mini_bounds: None,
+            mini_hidden: Vec::new(),
+            mini_folded: false,
+            mini_compact: false,
+            mini_idle_open: false,
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
             run_commands: Vec::new(),
@@ -348,6 +369,26 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("notificationSound") {
+        match v.as_bool() {
+            Some(b) => settings.notification_sound = b,
+            None => warnings.push("notificationSound must be a boolean".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("catchUp") {
+        match v.as_bool() {
+            Some(b) => settings.catch_up = b,
+            None => warnings.push("catchUp must be a boolean".into()),
+        }
+    }
+    if let Some(v) = obj.get("startHidden") {
+        match v.as_bool() {
+            Some(b) => settings.start_hidden = b,
+            None => warnings.push("startHidden must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("clipboardHistory") {
         match v.as_bool() {
             Some(b) => settings.clipboard_history = b,
@@ -392,6 +433,30 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
                 Some(bounds) => settings.mini_bounds = Some(bounds),
                 None => warnings.push("miniBounds must hold x, y, width and height numbers".into()),
             },
+        }
+    }
+
+    if let Some(v) = obj.get("miniHidden") {
+        match v.as_array() {
+            Some(items) => {
+                settings.mini_hidden = items.iter().filter_map(Value::as_u64).collect();
+                if settings.mini_hidden.len() != items.len() {
+                    warnings.push("miniHidden must only hold session IDs".into());
+                }
+            }
+            None => warnings.push("miniHidden must be a list".into()),
+        }
+    }
+    for (key, target) in [
+        ("miniFolded", &mut settings.mini_folded),
+        ("miniCompact", &mut settings.mini_compact),
+        ("miniIdleOpen", &mut settings.mini_idle_open),
+    ] {
+        if let Some(value) = obj.get(key) {
+            match value.as_bool() {
+                Some(enabled) => *target = enabled,
+                None => warnings.push(format!("{key} must be a boolean")),
+            }
         }
     }
 
@@ -493,6 +558,9 @@ pub fn to_json(settings: &Settings) -> String {
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
         "notifyNeeds": settings.notify_needs,
+        "notificationSound": settings.notification_sound,
+        "catchUp": settings.catch_up,
+        "startHidden": settings.start_hidden,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
@@ -502,6 +570,10 @@ pub fn to_json(settings: &Settings) -> String {
             "width": b.width,
             "height": b.height
         })),
+        "miniHidden": settings.mini_hidden,
+        "miniFolded": settings.mini_folded,
+        "miniCompact": settings.mini_compact,
+        "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands)

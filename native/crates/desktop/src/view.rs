@@ -106,6 +106,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_settings {
         layers = layers.push(settings_panel(app, p));
     }
+    if app.show_view_menu {
+        layers = layers.push(top_bar::view_menu(app, p));
+    }
     if app.show_folders {
         layers = layers.push(folder_menu(app, p));
     }
@@ -166,6 +169,18 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let (true, Some(version)) = (app.update_confirm, app.update.version.as_deref()) {
         layers = layers.push(update_dialog(version, p));
+    }
+    if let (true, Some(version)) = (app.update_offer_open, app.update.version.as_deref()) {
+        layers = layers.push(dialogs::update_offer_dialog(version, p));
+    }
+    if let Some(files) = app.confirm_quit.as_deref() {
+        layers = layers.push(dialogs::quit_dialog(files, p));
+    }
+    if let Some(preview) = &app.settings_import {
+        layers = layers.push(dialogs::settings_import_dialog(preview, p));
+    }
+    if let Some(catch_up) = &app.catch_up {
+        layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
     layers.into()
 }

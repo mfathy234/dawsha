@@ -7,6 +7,8 @@ use super::{prefs::change_settings, App, Msg};
 use crate::mini;
 use crate::settings::MiniBounds;
 use crate::ui::motion::{set_reduced, system_reduced_motion};
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::Message;
 use iced::window;
 use iced::{Point, Task};
 
@@ -19,6 +21,84 @@ pub(super) fn toggle_mini(app: &mut App) -> Task<Msg> {
         }
         None => open_mini(app),
     }
+}
+
+/// Sends the Mini composer text to its selected live agent, then presses Enter after the agent's paste delay.
+pub(super) fn mini_send(app: &mut App) -> Task<Msg> {
+    let Some(session) = app.mini_composer else {
+        return Task::none();
+    };
+    let Some(pane) = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+    else {
+        app.mini_composer = None;
+        app.mini_draft.clear();
+        app.status = "That session is no longer open.".into();
+        return Task::none();
+    };
+    if pane.kind.agent().is_none()
+        || pane.ended()
+        || pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
+        || crate::mini::permission_prompt(pane).is_some()
+    {
+        app.status = "This session can't receive a message right now.".into();
+        return Task::none();
+    }
+    let Some(bytes) = crate::chat::composer_bytes(&app.mini_draft) else {
+        return Task::none();
+    };
+    let kind = pane.kind;
+    app.mini_draft.clear();
+    app.mini_composer = None;
+    app.status.clear();
+    app.send(Message::Input { session, bytes });
+    super::chat::submit_later(session, kind)
+}
+
+/// Opens the selected session's project in Source Control so the user can review its changed files.
+pub(super) fn mini_review(app: &mut App, session: SessionId) -> Task<Msg> {
+    let Some(index) = app
+        .panes
+        .iter()
+        .position(|pane| pane.snapshot.session == session)
+    else {
+        app.status = "That session is no longer open.".into();
+        return Task::none();
+    };
+    let folder = app.panes[index]
+        .launch
+        .as_ref()
+        .map(|launch| launch.cwd.clone())
+        .filter(|folder| !folder.is_empty())
+        .or_else(|| app.settings.folder.clone());
+    app.focused = index;
+    app.layout = super::Layout::Files;
+    app.files.set_folder(folder);
+    let refresh = super::files::files_update(
+        app,
+        crate::files_ui::FilesMsg::SetMode(crate::files_ui::FilesMode::SourceControl),
+    );
+    Task::batch([refresh, show_main(app.main_window)])
+}
+
+/// Opens Chat on the selected agent or hands an existing chat over to it.
+pub(super) fn mini_switch_agent(app: &mut App, session: SessionId) -> Task<Msg> {
+    let Some(index) = app.panes.iter().position(|pane| {
+        pane.snapshot.session == session && pane.kind.agent().is_some() && !pane.ended()
+    }) else {
+        app.status = "That agent is no longer available.".into();
+        return Task::none();
+    };
+    app.focused = index;
+    app.layout = super::Layout::Chat;
+    let chat = if app.chat.active_session().is_some() {
+        super::chat::begin_switch(app, session)
+    } else {
+        super::chat::open(app)
+    };
+    Task::batch([chat, show_main(app.main_window)])
 }
 
 fn open_mini(app: &mut App) -> Task<Msg> {
@@ -51,17 +131,14 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         return Task::none();
     }
     match event {
-        window::Event::CloseRequested => quit(app),
+        window::Event::CloseRequested => super::request_quit(app),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
-            app.window_focused = true;
+            let task = focus_changed(app, true);
             set_reduced(system_reduced_motion());
-            Task::none()
+            task
         }
-        window::Event::Unfocused => {
-            app.window_focused = false;
-            Task::none()
-        }
+        window::Event::Unfocused => focus_changed(app, false),
         window::Event::Resized(size) => {
             app.window = size;
             resize_all(app);
@@ -69,6 +146,57 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         }
         _ => Task::none(),
     }
+}
+
+pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
+    app.window_focused = focused;
+    if !focused {
+        app.away_since = app.settings.catch_up.then(std::time::Instant::now);
+        return Task::none();
+    }
+    let Some(since) = app.away_since.take() else {
+        return Task::none();
+    };
+    let away = std::time::Instant::now().saturating_duration_since(since);
+    if !app.settings.catch_up || away < std::time::Duration::from_secs(20 * 60) {
+        return Task::none();
+    }
+    let mut rows = app
+        .panes
+        .iter()
+        .filter_map(|pane| {
+            let label = if pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
+                Some("Needs you")
+            } else if pane.ended() && pane.kind.agent().is_some() {
+                Some("Done")
+            } else {
+                None
+            }?;
+            Some(super::CatchUpRow {
+                session: pane.snapshot.session,
+                name: pane.name.clone(),
+                label: label.into(),
+            })
+        })
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|row| (row.label != "Needs you", row.name.clone()));
+    if !rows.is_empty() {
+        let minutes = away.as_secs() / 60;
+        let hours = minutes / 60;
+        let remainder = minutes % 60;
+        let elapsed = if hours == 0 {
+            format!("{minutes}m")
+        } else if remainder == 0 {
+            format!("{hours}h")
+        } else {
+            format!("{hours}h {remainder}m")
+        };
+        app.catch_up = Some(super::CatchUp {
+            away: elapsed,
+            rows,
+        });
+    }
+    Task::none()
 }
 
 /// Stops the Missions engine before the app exits.

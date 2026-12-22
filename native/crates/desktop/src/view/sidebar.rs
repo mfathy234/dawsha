@@ -68,15 +68,18 @@ fn session_row<'a>(app: &'a App, look: &Look, pane: &'a Pane, i: usize) -> Eleme
         Lead::Element(ui::mark(look, letter, bg, fg, ui::tokens::ICON_XL))
     };
     let (word, tone) = state(pane);
-    ui::list_row(look, pane.name.clone())
+    let mut item = ui::list_row(look, pane.name.clone())
         .light()
         .lead(lead)
         .trailing(ui::chip(look, tone, word).size(ui::ChipSize::Sm))
         .trailing(close_button(i, *look))
         .selected(i == app.focused)
         .raised_selection()
-        .on_press(Msg::Focus(i))
-        .into()
+        .on_press(Msg::Focus(i));
+    if let Some(progress) = app.todo_feed.get(&pane.snapshot.session) {
+        item = item.secondary(crate::app::todo_feed::progress_line(progress));
+    }
+    item.into()
 }
 
 fn state(pane: &Pane) -> (String, Tone) {

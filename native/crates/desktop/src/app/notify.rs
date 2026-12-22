@@ -6,6 +6,8 @@ use crate::notify::{append_history, needs_entry, needs_text, NeedsEvents};
 use crate::notify_toast;
 use crate::pane::{Pane, STATUS_TAIL_ROWS};
 use dawsha_core::ids::SessionId;
+use dawsha_core::message::Message;
+use dawsha_status::rules::detect_permission_prompt;
 use dawsha_status::rules::RuleState;
 use dawsha_system::NotificationText;
 use iced::Task;
@@ -17,6 +19,13 @@ pub struct NeedsAlert {
     project: Option<String>,
     events: NeedsEvents,
     text: NotificationText,
+    prompt: Option<String>,
+}
+
+struct DoneAlert {
+    session: SessionId,
+    title: String,
+    project: Option<String>,
 }
 
 /// Decides, for each pane, whether it started waiting or should be announced, and delivers those notices off the
@@ -24,9 +33,21 @@ pub struct NeedsAlert {
 pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     let open: Vec<SessionId> = app.panes.iter().map(|p| p.snapshot.session).collect();
     app.needs.retain(&open);
+    let completed = done_notices(app);
     let mut alerts = Vec::new();
+    let mut done = Vec::new();
     for (index, pane) in app.panes.iter().enumerate() {
         let waiting = pane.activity == Some(RuleState::Blocked);
+        if completed.contains(&pane.snapshot.session) {
+            done.push(DoneAlert {
+                session: pane.snapshot.session,
+                title: pane.name.clone(),
+                project: pane
+                    .launch
+                    .as_ref()
+                    .and_then(|launch| folder_name(&launch.cwd)),
+            });
+        }
         let events = app.needs.observe(
             pane.snapshot.session,
             waiting,
@@ -37,17 +58,39 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
             alerts.push(alert(pane, events));
         }
     }
-    if alerts.is_empty() {
+    if alerts.is_empty() && done.is_empty() {
         return Task::none();
     }
     // The preview keeps its own history: the Electron app may be running and writing its file.
-    let folder = dawsha_supervisor::paths::data_dir();
+    let Some(folder) = app.notification_folder.clone() else {
+        return Task::none();
+    };
     let now = crate::services::now_millis();
     let show_toasts = app.settings.notify_needs;
+    let sound = app.settings.notification_sound;
     Task::perform(
-        async move { deliver(&folder, alerts, show_toasts, now) },
+        async move { deliver(&folder, alerts, done, show_toasts, sound, now) },
         Msg::Notified,
     )
+}
+
+/// Applies the settled-turn watch to the current window state and returns unseen sessions that just finished.
+pub fn done_notices(app: &mut App) -> Vec<SessionId> {
+    let open: Vec<SessionId> = app.panes.iter().map(|pane| pane.snapshot.session).collect();
+    app.done.retain(&open);
+    app.panes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, pane)| {
+            let completed = app.done.observe(
+                pane.snapshot.session,
+                pane.activity == Some(RuleState::Working),
+                pane.activity == Some(RuleState::Blocked),
+            );
+            (completed && (!app.window_focused || index != app.focused))
+                .then_some(pane.snapshot.session)
+        })
+        .collect()
 }
 
 fn alert(pane: &Pane, events: NeedsEvents) -> NeedsAlert {
@@ -63,12 +106,14 @@ fn alert(pane: &Pane, events: NeedsEvents) -> NeedsAlert {
         .collect::<Vec<_>>()
         .join("\n");
     let agent = pane.kind.agent().unwrap_or("shell");
+    let prompt = detect_permission_prompt(&tail, agent).then_some(tail.clone());
     NeedsAlert {
         session: pane.snapshot.session,
         title: pane.name.clone(),
         project: project.clone(),
         events,
         text: needs_text(&pane.name, project.as_deref(), agent, &tail),
+        prompt,
     }
 }
 
@@ -85,7 +130,9 @@ fn folder_name(cwd: &str) -> Option<String> {
 fn deliver(
     folder: &std::path::Path,
     alerts: Vec<NeedsAlert>,
+    done: Vec<DoneAlert>,
     show_toasts: bool,
+    sound: bool,
     now: i64,
 ) -> Result<(), String> {
     let mut failures = Vec::new();
@@ -105,8 +152,39 @@ fn deliver(
             }
         }
         if alert.events.toast && show_toasts {
-            if let Err(e) = notify_toast::show(&alert.text, false, alert.session.0) {
+            if let Err(e) =
+                notify_toast::show(&alert.text, !sound, alert.session.0, alert.prompt.clone())
+            {
                 failures.push(e);
+            }
+        }
+    }
+    for alert in done {
+        let text = NotificationText {
+            title: format!("{} is done", alert.title),
+            body: "Finished and waiting for you.".into(),
+            attribution: alert.project.clone().unwrap_or_default(),
+        };
+        if let Err(error) = append_history(folder, |id| {
+            let mut entry = serde_json::json!({
+                "id": id,
+                "message": text.title,
+                "kind": "done",
+                "source": "done",
+                "at": now,
+                "read": false,
+                "target": {"type": "pane", "paneId": alert.session.0.to_string()}
+            });
+            if let Some(project) = alert.project.as_deref() {
+                entry["group"] = serde_json::json!(project);
+            }
+            entry
+        }) {
+            failures.push(error);
+        }
+        if show_toasts {
+            if let Err(error) = notify_toast::show(&text, !sound, alert.session.0, None) {
+                failures.push(error);
             }
         }
     }
@@ -118,22 +196,53 @@ fn deliver(
 }
 
 /// Focuses the pane of each toast the user clicked, and brings the window to the front.
-pub(super) fn notify_clicks(app: &App) -> Task<Msg> {
-    let clicks = notify_toast::take_clicks();
-    if clicks.is_empty() {
+pub(super) fn notify_clicks() -> Task<Msg> {
+    let activations = notify_toast::take_activations();
+    if activations.is_empty() {
         return Task::none();
     }
-    let mut tasks = vec![show_window()];
-    for click in clicks {
-        if let Some(index) = app
-            .panes
+    Task::batch(
+        activations
+            .into_iter()
+            .map(Msg::NotifyActivated)
+            .map(Task::done),
+    )
+}
+
+/// Applies a toast activation only while its original approval prompt is still on screen.
+pub(super) fn activated(app: &mut App, activation: notify_toast::Activation) -> Task<Msg> {
+    let Some(index) = app
+        .panes
+        .iter()
+        .position(|p| p.snapshot.session == SessionId(activation.session))
+    else {
+        return Task::none();
+    };
+    if let (Some(answer), Some(prompt)) = (activation.answer, activation.prompt) {
+        let pane = &app.panes[index];
+        let agent = pane.kind.agent().unwrap_or("shell");
+        let tail = pane
+            .snapshot
+            .lines
             .iter()
-            .position(|p| p.snapshot.session == SessionId(click))
-        {
-            tasks.push(Task::done(Msg::Focus(index)));
+            .skip(pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS))
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let valid = tail == prompt && detect_permission_prompt(&tail, agent) && !pane.ended();
+        if valid {
+            app.send(Message::Input {
+                session: SessionId(activation.session),
+                bytes: if answer {
+                    b"\r".to_vec()
+                } else {
+                    b"\x1b".to_vec()
+                },
+            });
+            return Task::none();
         }
     }
-    Task::batch(tasks)
+    Task::batch([show_window(), Task::done(Msg::Focus(index))])
 }
 
 fn show_window() -> Task<Msg> {

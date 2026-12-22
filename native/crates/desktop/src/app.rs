@@ -32,9 +32,11 @@ mod resume;
 mod services_pages_ui;
 mod services_ui;
 mod session;
+mod settings_transfer;
 mod skills;
 mod startup;
 mod status;
+pub mod todo_feed;
 pub(super) mod tools;
 #[cfg(windows)]
 mod tray;
@@ -75,6 +77,7 @@ use self::missions::{
     missions_show, missions_tick, open_wizard, save_wizard, select_mission, select_task, set_tab,
     wizard_saved,
 };
+pub use self::notify::done_notices;
 use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found, without_open};
 use self::panel::{
@@ -95,7 +98,8 @@ use self::skills::{
     ask_remove, cancel_remove, change_skill, confirm_remove, copy_path, export_skill,
     export_skills, skill_changed, skills_exported, skills_loaded, skills_read,
 };
-use self::startup::{startup_loaded, startup_read, startup_set};
+use self::startup::{startup_hidden_set, startup_loaded, startup_read, startup_set};
+use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
 #[cfg(windows)]
 use self::tray::tray_actions;
 use self::update::{
@@ -294,6 +298,26 @@ impl Layout {
 }
 
 /// Everything the window knows.
+/// The catch-up rows shown after the window has been unfocused for at least twenty minutes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatchUp {
+    /// The absence length shown in the dialog heading.
+    pub away: String,
+    /// Waiting or completed sessions to review.
+    pub rows: Vec<CatchUpRow>,
+}
+
+/// One session shown in the return-from-away dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatchUpRow {
+    /// The session to focus when selected.
+    pub session: SessionId,
+    /// The session name.
+    pub name: String,
+    /// Why the session is in the list.
+    pub label: String,
+}
+
 pub struct App {
     /// Requests from the local CLI, received on the window thread.
     pub cli_receiver: Option<
@@ -366,10 +390,18 @@ pub struct App {
     pub update: UpdateState,
     /// The downloaded installer, once its checksum matched.
     pub update_file: Option<PathBuf>,
+    /// The release whose download can be retried without checking again.
+    pub update_offer: Option<Offer>,
+    /// Whether the update offer's Download, release-page and Dismiss actions are open.
+    pub update_offer_open: bool,
+    /// A validated settings file waiting for Apply or Cancel.
+    pub settings_import: Option<crate::settings_transfer::ImportPreview>,
     /// When the next automatic update check is due; None while one is running or none is scheduled.
     pub update_check_at: Option<std::time::Instant>,
     /// True while the restart question for the ready update is open.
     pub update_confirm: bool,
+    /// The unsaved file names waiting for a quit decision.
+    pub confirm_quit: Option<Vec<String>>,
     commands: HashMap<SessionId, String>,
     /// Messages that had no connection to go to, newest last (at most [`UNSENT_CAP`]).
     pub unsent: Vec<Message>,
@@ -411,6 +443,8 @@ pub struct App {
     pub main_window: Option<window::Id>,
     /// The Mini window, while it is open.
     pub mini_window: Option<window::Id>,
+    /// Whether the View menu is open.
+    pub show_view_menu: bool,
     /// Pip, the companion: its mood and motion.
     pub companion: Companion,
     /// Whether Windows asks for reduced motion, which keeps Pip still.
@@ -420,8 +454,30 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// When the main window last lost focus, while catch-up is enabled.
+    pub away_since: Option<std::time::Instant>,
+    /// Sessions needing attention when returning from a long absence.
+    pub catch_up: Option<CatchUp>,
     /// Which panes were waiting at the last scan, and which of their prompts were announced.
     pub needs: NeedsWatch,
+    /// Active turns that may notify once they settle while unseen.
+    pub done: crate::notify::DoneWatch,
+    /// Latest to-do progress read for each open agent session.
+    pub todo_feed: HashMap<SessionId, dawsha_chat::todo::Progress>,
+    /// Latest plan lines for Mini, including completed and in-progress steps.
+    pub todo_plans: HashMap<SessionId, Vec<crate::chat_log::PlanLine>>,
+    /// The Mini session whose message composer is open.
+    pub mini_composer: Option<SessionId>,
+    /// Text typed into the Mini message composer.
+    pub mini_draft: String,
+    /// Whether a to-do feed read is running off the window thread.
+    pub todo_feed_running: bool,
+    /// Whether the first feed read has established its baseline.
+    pub todo_feed_initialized: bool,
+    /// When the next to-do feed read is due.
+    pub todo_feed_at: Option<std::time::Instant>,
+    /// Where notification history is saved; tests can pass an isolated temporary folder.
+    pub notification_folder: Option<PathBuf>,
     /// Start with Windows as Windows has it; None until it is first read.
     pub startup: Option<StartupState>,
     /// Home's recap and usage, and when they were last loaded.
@@ -445,10 +501,40 @@ pub enum Msg {
     Window(window::Id, window::Event),
     /// Quit the app after stopping the Missions engine.
     Quit,
+    /// Cancel the quit question for unsaved files.
+    CancelQuit,
+    /// Discard the named unsaved file changes and quit.
+    ConfirmQuit,
     /// Open or close the Mini window.
     ToggleMini,
+    /// Open or close the View menu.
+    ToggleViewMenu,
     /// Focus this session's pane in the main window, from the Mini window's list.
     MiniFocus(usize),
+    /// Open or close the Mini message composer for an agent session.
+    MiniCompose(SessionId),
+    /// Edit the Mini message composer.
+    MiniDraft(String),
+    /// Send the Mini message to its selected agent session.
+    MiniSend,
+    /// Open Source Control to review the selected session's project changes.
+    MiniReview(SessionId),
+    /// Switch the Chat view to the selected agent session.
+    MiniSwitchAgent(SessionId),
+    /// Hide one session from the Mini list while it continues running.
+    MiniHide(usize),
+    /// Show all sessions hidden from the Mini list again.
+    MiniUnhide,
+    /// Fold or open the Mini session list.
+    MiniToggleFold,
+    /// Show one line per Mini session.
+    MiniToggleCompact,
+    /// Show or hide idle and ended sessions in Mini.
+    MiniToggleIdle,
+    /// Open the main window's new-session picker from Mini.
+    MiniNew,
+    /// Toggle the notification sound from Mini.
+    MiniToggleSound,
     /// Pip was clicked: show the session that waits for the user.
     PetPressed,
     /// Show or hide Pip.
@@ -572,6 +658,28 @@ pub enum Msg {
     UpdateDownloaded(Result<PathBuf, String>),
     /// The update pill was pressed.
     UpdatePressed,
+    /// Hide the current update notice.
+    DismissUpdate,
+    /// Show the update offer actions.
+    ShowUpdateOffer,
+    /// Download the currently offered release.
+    DownloadUpdate,
+    /// Choose a settings export destination.
+    ExportSettings,
+    /// The settings export finished.
+    SettingsExported(Result<Option<PathBuf>, String>),
+    /// Choose and validate a settings import file.
+    ImportSettings,
+    /// The settings import preview is ready, cancelled or invalid.
+    SettingsImported(Result<Option<crate::settings_transfer::ImportPreview>, String>),
+    /// Apply the settings shown in the import preview.
+    ApplySettingsImport,
+    /// Cancel the settings import preview.
+    CancelSettingsImport,
+    /// Open a validated HTTP or HTTPS link in the system browser.
+    OpenExternal(String),
+    /// The browser request finished or failed.
+    ExternalOpened(Result<(), String>),
     /// Ask the user to confirm restarting into the ready update.
     AskRestartUpdate,
     CancelRestartUpdate,
@@ -660,12 +768,32 @@ pub enum Msg {
     WindowFocus(bool),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
+    /// To-do progress from the open agent logs.
+    TodoFeedLoaded(
+        Vec<(
+            SessionId,
+            Option<dawsha_chat::todo::Progress>,
+            Vec<crate::chat_log::PlanLine>,
+        )>,
+    ),
+    /// A Windows notification was opened or one of its approval buttons was pressed.
+    NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
     SetNotifyNeeds(bool),
+    /// Whether session notifications play the Windows notification sound.
+    SetNotificationSound(bool),
+    /// Whether to show a catch-up card after a long absence.
+    SetCatchUp(bool),
+    /// Dismiss the return-from-away catch-up card.
+    DismissCatchUp,
+    /// Focus a session from the return-from-away catch-up card.
+    FocusCatchUp(SessionId),
     /// Start with Windows was read or changed.
     StartupLoaded(Result<StartupState, String>),
     /// Start the native preview with Windows, or not.
     SetStartWithWindows(bool),
+    /// Start the native preview with Windows hidden in the tray.
+    SetStartHidden(bool),
     /// Record sessions started from now on, or stop recording.
     SetRecordSessions(bool),
     /// List the recordings again.
@@ -792,8 +920,12 @@ impl App {
             other_limits: OtherLimitsState::default(),
             update: update::initial_state(),
             update_file: None,
+            update_offer: None,
+            update_offer_open: false,
+            settings_import: None,
             update_check_at: Some(first_check_at(std::time::Instant::now())),
             update_confirm: false,
+            confirm_quit: None,
             commands: HashMap::new(),
             unsent: Vec::new(),
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
@@ -816,12 +948,24 @@ impl App {
             pending_prompts: Vec::new(),
             main_window: None,
             mini_window: None,
+            show_view_menu: false,
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
             hover: None,
             dragging: false,
             window_focused: true,
+            away_since: None,
+            catch_up: None,
             needs: NeedsWatch::new(),
+            done: crate::notify::DoneWatch::default(),
+            todo_feed: HashMap::new(),
+            todo_plans: HashMap::new(),
+            mini_composer: None,
+            mini_draft: String::new(),
+            todo_feed_running: false,
+            todo_feed_initialized: false,
+            todo_feed_at: None,
+            notification_folder: None,
             startup: None,
             home: HomeState::default(),
         };
@@ -932,6 +1076,23 @@ impl App {
     }
 }
 
+/// Asks before quitting when any open editor has unsaved changes.
+pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
+    let mut files = app
+        .files
+        .editors
+        .values()
+        .filter(|document| document.is_dirty())
+        .map(|document| document.path.clone())
+        .collect::<Vec<_>>();
+    files.sort();
+    if files.is_empty() {
+        return windows::quit(app);
+    }
+    app.confirm_quit = Some(files);
+    Task::none()
+}
+
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
@@ -950,7 +1111,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             run_autostart(app);
             scan_status(app);
             let alerts = needs_scan(app);
-            let clicks = notify_clicks(app);
+            let clicks = notify_clicks();
+            let todos = todo_feed_tick(app, std::time::Instant::now());
             companion_tick(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
@@ -988,6 +1150,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     watch,
                     alerts,
                     clicks,
+                    todos,
                     updates,
                     prompts,
                 ]);
@@ -996,8 +1159,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             {
                 cli_tasks.extend([
-                    refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                    delivery, files, watch, prompts,
+                    refresh, sessions, chat, alerts, clicks, todos, updates, home, missions,
+                    services, delivery, files, watch, prompts,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1024,6 +1187,44 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::UpdateChecked { manual, result } => return checked(app, manual, result),
         Msg::UpdateDownloaded(result) => downloaded(app, result),
         Msg::UpdatePressed => return pill_pressed(app),
+        Msg::DismissUpdate => update::dismiss(app),
+        Msg::ShowUpdateOffer => app.update_offer_open = true,
+        Msg::DownloadUpdate => {
+            app.update_offer_open = false;
+            return update::download(app);
+        }
+        Msg::ExportSettings => return settings_transfer::export(app),
+        Msg::SettingsExported(result) => match result {
+            Ok(Some(path)) => app.status = format!("Settings saved to {}", path.display()),
+            Ok(None) => {}
+            Err(error) => app.status = error,
+        },
+        Msg::ImportSettings => return settings_transfer::import(app),
+        Msg::SettingsImported(Ok(preview)) => app.settings_import = preview,
+        Msg::SettingsImported(Err(error)) => app.status = error,
+        Msg::ApplySettingsImport => {
+            if let Some(preview) = app.settings_import.take() {
+                change_settings(app, |settings| *settings = preview.settings);
+                crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
+                    ui: app.settings.ui_font.clone(),
+                    code: app.settings.code_font.clone(),
+                    arabic: app.settings.arabic_font.clone(),
+                });
+            }
+        }
+        Msg::CancelSettingsImport => app.settings_import = None,
+        Msg::OpenExternal(url) => {
+            if !crate::external::is_web_url(&url) {
+                app.status = "Only HTTP and HTTPS links can be opened in the browser.".into();
+            } else {
+                return Task::perform(
+                    async move { crate::external::open_web_url(&url) },
+                    Msg::ExternalOpened,
+                );
+            }
+        }
+        Msg::ExternalOpened(Err(error)) => app.status = error,
+        Msg::ExternalOpened(Ok(())) => {}
         Msg::AskRestartUpdate => ask_restart(app),
         Msg::CancelRestartUpdate => cancel_restart(app),
         Msg::ConfirmRestartUpdate => return confirm_restart(app),
@@ -1080,12 +1281,39 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
-        Msg::WindowFocus(focused) => app.window_focused = focused,
+        Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
         Msg::Notified(Err(error)) => app.status = error,
         Msg::Notified(Ok(())) => {}
+        Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
+        Msg::NotifyActivated(activation) => return notify::activated(app, activation),
         Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),
+        Msg::SetNotificationSound(on) => change_settings(app, |s| s.notification_sound = on),
+        Msg::SetCatchUp(on) => {
+            change_settings(app, |s| s.catch_up = on);
+            if !on {
+                app.away_since = None;
+                app.catch_up = None;
+            }
+        }
+        Msg::DismissCatchUp => app.catch_up = None,
+        Msg::FocusCatchUp(session) => {
+            app.catch_up = None;
+            if let Some(index) = app
+                .panes
+                .iter()
+                .position(|pane| pane.snapshot.session == session)
+            {
+                app.focused = index;
+            }
+        }
         Msg::StartupLoaded(result) => startup_loaded(app, result),
-        Msg::SetStartWithWindows(on) => return startup_set(on),
+        Msg::SetStartWithWindows(on) => return startup_set(on, app.settings.start_hidden),
+        Msg::SetStartHidden(hidden) => {
+            change_settings(app, |settings| settings.start_hidden = hidden);
+            if let Some(state) = app.startup.filter(|state| state.enabled) {
+                return startup_hidden_set(hidden, state.enabled);
+            }
+        }
         Msg::SetRecordSessions(on) => set_record_sessions(app, on),
         Msg::ReadRecordings => return read_recordings(app),
         Msg::AskDeleteRecording { id, title } => ask_delete_recording(app, id, title),
@@ -1154,12 +1382,75 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
-        Msg::Quit => return windows::quit(app),
-        Msg::ToggleMini => return toggle_mini(app),
+        Msg::Quit => return request_quit(app),
+        Msg::CancelQuit => app.confirm_quit = None,
+        Msg::ConfirmQuit => {
+            app.confirm_quit = None;
+            return windows::quit(app);
+        }
+        Msg::ToggleMini => {
+            app.show_view_menu = false;
+            return toggle_mini(app);
+        }
+        Msg::ToggleViewMenu => app.show_view_menu = !app.show_view_menu,
         Msg::MiniFocus(i) => {
             let focus = update(app, Msg::Focus(i));
             return Task::batch([focus, show_main(app.main_window)]);
         }
+        Msg::MiniCompose(session) => {
+            if app.mini_composer == Some(session) {
+                app.mini_composer = None;
+                app.mini_draft.clear();
+            } else if app.panes.iter().any(|pane| {
+                pane.snapshot.session == session
+                    && pane.kind.agent().is_some()
+                    && !pane.ended()
+                    && pane.activity != Some(dawsha_status::rules::RuleState::Blocked)
+                    && crate::mini::permission_prompt(pane).is_none()
+            }) {
+                app.mini_composer = Some(session);
+                app.mini_draft.clear();
+            } else {
+                app.status = "This session can't receive a message right now.".into();
+            }
+        }
+        Msg::MiniDraft(text) => {
+            if text.chars().count() <= 8000 {
+                app.mini_draft = text;
+            } else {
+                app.status = "Messages must be 8,000 characters or fewer.".into();
+            }
+        }
+        Msg::MiniSend => return windows::mini_send(app),
+        Msg::MiniReview(session) => return windows::mini_review(app, session),
+        Msg::MiniSwitchAgent(session) => return windows::mini_switch_agent(app, session),
+        Msg::MiniHide(index) => {
+            if let Some(session) = app.panes.get(index).map(|pane| pane.snapshot.session.0) {
+                change_settings(app, |settings| {
+                    if !settings.mini_hidden.contains(&session) {
+                        settings.mini_hidden.push(session);
+                    }
+                });
+            }
+        }
+        Msg::MiniUnhide => change_settings(app, |settings| settings.mini_hidden.clear()),
+        Msg::MiniToggleFold => {
+            change_settings(app, |settings| settings.mini_folded = !settings.mini_folded)
+        }
+        Msg::MiniToggleCompact => change_settings(app, |settings| {
+            settings.mini_compact = !settings.mini_compact
+        }),
+        Msg::MiniToggleIdle => change_settings(app, |settings| {
+            settings.mini_idle_open = !settings.mini_idle_open
+        }),
+        Msg::MiniNew => {
+            app.show_new = true;
+            app.show_folders = false;
+            return windows::show_main(app.main_window);
+        }
+        Msg::MiniToggleSound => change_settings(app, |settings| {
+            settings.notification_sound = !settings.notification_sound
+        }),
         Msg::PetPressed => {
             let waiting = mini::rows(&app.panes)
                 .into_iter()
