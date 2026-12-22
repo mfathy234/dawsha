@@ -7,6 +7,7 @@ use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
 mod accounts;
+mod background;
 mod branch_picker;
 mod chat;
 mod clips;
@@ -272,11 +273,18 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
     }
-    container(layer)
+    let panes: Element<'_, Msg> = container(layer)
         .padding(GAP)
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
+        .into();
+    match background::layer(app) {
+        Some(picture) => stack![picture, panes]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        None => panes,
+    }
 }
 
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -311,7 +319,7 @@ fn pane_view<'a>(
         pane.ended(),
         header,
         body.into(),
-        rect.width,
-        rect.height,
+        (rect.width, rect.height),
+        crate::app::background::shown_dim(app),
     )
 }
