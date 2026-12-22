@@ -36,8 +36,8 @@ use checks::checks_read;
 pub use checks::finished;
 pub(super) use checks::tick;
 use checks::{pick, pick_read, pick_save, pick_toggle, plan_checks, send_failures, stop_watched};
-use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use commit::CommitRead;
+use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
 

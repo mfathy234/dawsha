@@ -12,7 +12,7 @@ pub(super) fn project_of(app: &App, session: SessionId) -> Option<String> {
         .filter(|project| !project.is_empty())
 }
 
-pub(super) fn config_of<'a>(app: &'a App, session: SessionId) -> Option<&'a TurnChecksConfig> {
+pub(super) fn config_of(app: &App, session: SessionId) -> Option<&TurnChecksConfig> {
     app.settings.turn_checks.get(&project_of(app, session)?)
 }
 

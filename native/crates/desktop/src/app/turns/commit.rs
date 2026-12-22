@@ -102,8 +102,6 @@ pub(super) fn git(folder: &str, args: &[&str], timeout: Duration) -> Result<Stri
     }
 }
 
-const QUICK: Duration = Duration::from_secs(30);
-
 const REMOTE: Duration = Duration::from_secs(120);
 
 pub(super) fn commit_run(app: &mut App, key: CardKey) -> Task<Msg> {
