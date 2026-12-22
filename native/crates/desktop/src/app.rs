@@ -11,6 +11,7 @@ mod delivery;
 mod dialog_keys;
 pub mod files;
 mod folders;
+pub mod git_status;
 mod home;
 pub mod http;
 mod http_editor;
@@ -337,6 +338,17 @@ pub struct CatchUpRow {
     pub what: String,
 }
 
+/// The pane's cached Git lookup, with a separate not-a-repository state for the chip view.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaneGitStatus {
+    /// Status loaded from Git.
+    Ready(dawsha_git::RepoStatus),
+    /// The folder is not inside a Git repository.
+    NotRepository,
+    /// Git could not read the repository status.
+    Failed(String),
+}
+
 /// Everything the window knows.
 pub struct App {
     /// Requests from the local CLI, received on the window thread.
@@ -350,6 +362,14 @@ pub struct App {
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
     pub panes: Vec<Pane>,
+    /// Git status cached for pane folders; views only read this background result.
+    pub pane_git_status: HashMap<String, PaneGitStatus>,
+    /// Repository roots discovered by the pane status workers, keyed by pane folder.
+    pub pane_git_roots: HashMap<String, String>,
+    /// Next time pane Git status may be refreshed.
+    pub pane_git_due: Option<std::time::Instant>,
+    /// Whether a pane Git status worker is running.
+    pub pane_git_loading: std::collections::HashSet<String>,
     pub focused: usize,
     pub window: Size,
     pub settings: Settings,
@@ -383,6 +403,8 @@ pub struct App {
     pub pending_autostart: Vec<usize>,
     /// When the window started.
     pub started: std::time::Instant,
+    /// Unix time at window startup, used to distinguish live starts from reconnect snapshots.
+    pub started_unix_ms: u64,
     /// When the panes' agent sessions were last matched.
     pub last_session_scan: Option<std::time::Instant>,
     /// Whether a session match is running off the window's thread.
@@ -542,6 +564,19 @@ pub enum Msg {
         std::sync::mpsc::Sender<dawsha_cli::Reply>,
     ),
     Tick,
+    /// Open the selected pane's folder in Files/SCM from its branch chip.
+    OpenPaneGit(usize),
+    /// Git status for each folder captured by one pane poll.
+    PaneGitStatusDone(String, PaneGitStatus),
+    /// Git statuses for folders resolved together on the worker so one repository is read once.
+    PaneGitStatusBatchDone(Vec<(String, PaneGitStatus)>),
+    /// The repository baseline recorded when one session started.
+    SessionBaselineDone(
+        SessionId,
+        u64,
+        String,
+        Result<dawsha_git::SessionBaseline, String>,
+    ),
     Start(usize),
     Focus(usize),
     Key(keyboard::Event),
@@ -958,6 +993,10 @@ impl App {
             link,
             status,
             panes: Vec::new(),
+            pane_git_status: HashMap::new(),
+            pane_git_roots: HashMap::new(),
+            pane_git_due: None,
+            pane_git_loading: std::collections::HashSet::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
             settings,
@@ -977,6 +1016,11 @@ impl App {
             last_status_scan: None,
             pending_autostart: Vec::new(),
             started: std::time::Instant::now(),
+            started_unix_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+                .unwrap_or(u64::MAX),
             last_session_scan: None,
             session_scan_running: false,
             launches: HashMap::new(),
@@ -1167,14 +1211,7 @@ impl App {
 
 /// Asks before quitting when any open editor has unsaved changes.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
-    let mut files = app
-        .files
-        .editors
-        .values()
-        .filter(|document| document.is_dirty())
-        .map(|document| document.path.clone())
-        .collect::<Vec<_>>();
-    files.sort();
+    let files = app.files.dirty_paths();
     if files.is_empty() {
         app.restart_after_quit = false;
         return windows::quit(app);
@@ -1188,6 +1225,31 @@ pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
+        Msg::PaneGitStatusDone(folder, status) => git_status::loaded(app, folder, status),
+        Msg::PaneGitStatusBatchDone(statuses) => {
+            for (folder, status) in statuses {
+                git_status::loaded(app, folder, status);
+            }
+        }
+        Msg::SessionBaselineDone(session, started_at, folder, result) => {
+            return files::scm::session_baseline_loaded(app, session, started_at, folder, result);
+        }
+        Msg::OpenPaneGit(index) => {
+            let Some(folder) = app
+                .panes
+                .get(index)
+                .and_then(|pane| pane.launch.as_ref())
+                .map(|launch| launch.cwd.clone())
+            else {
+                return Task::none();
+            };
+            app.focused = index;
+            app.files.set_folder(Some(folder));
+            app.files.mode = crate::files_ui::FilesMode::SourceControl;
+            app.layout = Layout::Files;
+            resize_all(app);
+            return files_tick(app);
+        }
         Msg::Tick => {
             let requests = app
                 .cli_receiver
@@ -1209,6 +1271,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let ops = ops::tick(app, now);
+            let pane_git = git_status::tick(app, now);
             let chat = chat::refresh(app, now);
             accounts_tick(app, now);
             other_limits_tick(app, now);
@@ -1233,6 +1296,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 cli_tasks.extend([
                     tray_actions(app.main_window),
                     supervisor,
+                    pane_git,
                     refresh,
                     sessions,
                     ops,
@@ -1254,8 +1318,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             {
                 cli_tasks.extend([
-                    supervisor, refresh, sessions, ops, chat, alerts, clicks, todos, updates, home,
-                    missions, services, delivery, files, watch, prompts,
+                    supervisor, pane_git, refresh, sessions, chat, alerts, clicks, todos, updates,
+                    home, missions, services, delivery, files, watch, prompts, ops,
                 ]);
                 return Task::batch(cli_tasks);
             }

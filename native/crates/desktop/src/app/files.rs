@@ -9,6 +9,8 @@ mod editor_ops;
 mod editor_tabs;
 mod explorer;
 mod file_history;
+pub mod git_extras;
+pub mod history;
 pub mod nav;
 pub mod nav_history;
 pub mod nav_rename;
@@ -20,6 +22,7 @@ pub mod scm;
 mod search;
 mod stale;
 mod testing_profiler;
+pub mod trash_project;
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -58,6 +61,15 @@ fn current_folder(app: &App) -> Option<String> {
 /// Runs on the window's tick while the Files layout shows: follows the folder, starts its watch, lists it when it
 /// has not been listed, and reads it again when the watcher saw a change.
 pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
+    let folder = current_folder(app);
+    let task = files_tick_inner(app);
+    match folder {
+        Some(folder) => tag_folder_task(task, folder),
+        None => task,
+    }
+}
+
+fn files_tick_inner(app: &mut App) -> Task<Msg> {
     if app.layout != Layout::Files {
         if app.files.profiler.counters_running {
             app.files.profiler.counters_running = false;
@@ -120,6 +132,52 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
                 folder.clone(),
             )));
         }
+    }
+    if let Some((session, started_at, baseline)) = app
+        .panes
+        .get(app.focused)
+        .filter(|pane| {
+            folder.as_deref().is_some_and(|folder| {
+                pane.launch
+                    .as_ref()
+                    .is_some_and(|launch| launch.cwd == folder)
+            })
+        })
+        .and_then(|pane| {
+            pane.baseline.clone().and_then(|baseline| {
+                pane.launch
+                    .as_ref()
+                    .map(|launch| (pane.snapshot.session, launch.started_at, baseline))
+            })
+        })
+        .filter(|(session, started_at, _)| {
+            app.files.scm.baseline_session != Some((*session, *started_at))
+        })
+    {
+        return scm::show_session_baseline(app, session, started_at, baseline);
+    }
+    let focused_baseline = app
+        .panes
+        .get(app.focused)
+        .filter(|pane| {
+            folder.as_deref().is_some_and(|folder| {
+                pane.launch
+                    .as_ref()
+                    .is_some_and(|launch| launch.cwd == folder)
+            })
+        })
+        .and_then(|pane| {
+            pane.launch
+                .as_ref()
+                .map(|launch| (pane.snapshot.session, launch.started_at))
+        });
+    if app.files.scm.baseline_session != focused_baseline {
+        app.files.scm.baseline = None;
+        app.files.scm.baseline_session = None;
+        app.files.scm.since_status = None;
+        app.files.scm.since_diff = None;
+        app.files.scm.since_selected = None;
+        app.files.scm.baseline_busy = false;
     }
     sync_navigation(&mut app.files);
     for event in nav::take_events() {
@@ -323,6 +381,41 @@ fn refresh(app: &mut App) -> Task<Msg> {
 
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
+    let active_folder = app.files.folder.clone();
+    let (folder, message) = match message {
+        FilesMsg::FolderDone(folder, message) => (folder, *message),
+        message => {
+            let Some(folder) = active_folder.clone() else {
+                return files_update_inner(app, message);
+            };
+            return tag_folder_task(files_update_inner(app, message), folder);
+        }
+    };
+    if active_folder.as_deref() != Some(folder.as_str()) {
+        let retained = app.files.folder_states.contains_key(&folder);
+        if !retained {
+            return Task::none();
+        }
+        app.files.set_folder(Some(folder.clone()));
+    }
+    let task = tag_folder_task(files_update_inner(app, message), folder);
+    if active_folder.as_deref() != app.files.folder.as_deref() {
+        app.files.set_folder(active_folder);
+    }
+    task
+}
+
+fn tag_folder_task(task: Task<Msg>, folder: String) -> Task<Msg> {
+    task.map(move |message| match message {
+        Msg::Files(message) => Msg::Files(FilesMsg::FolderDone(folder.clone(), Box::new(message))),
+        other => other,
+    })
+}
+
+fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
+    if matches!(&message, FilesMsg::FolderDone(_, _)) {
+        return files_update(app, message);
+    }
     if let FilesMsg::FileLogRead {
         folder,
         path,
@@ -343,10 +436,13 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     if matches!(
         &message,
         FilesMsg::ScmRefresh
+            | FilesMsg::ScmFolderDone(_, _)
             | FilesMsg::ScmDone(_)
             | FilesMsg::ScmSelect(_)
             | FilesMsg::ScmMessage(_)
             | FilesMsg::ScmLayout
+            | FilesMsg::ScmHunkAction(_, _, _)
+            | FilesMsg::ScmHunkConfirm(_)
             | FilesMsg::ScmAction(_)
             | FilesMsg::ScmDiscardConfirm(_)
             | FilesMsg::ScmReplacePreview
@@ -360,6 +456,29 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             | FilesMsg::ScmCancelConflict
             | FilesMsg::ScmConflictDone(_)
             | FilesMsg::ScmConflictSaved(_)
+            | FilesMsg::ScmQuick(_)
+            | FilesMsg::ScmBranches
+            | FilesMsg::ScmSwitchCheckDone(_, _)
+            | FilesMsg::ScmBranchesDone(_)
+            | FilesMsg::ScmBranchName(_)
+            | FilesMsg::ScmSwitchConfirm(_)
+            | FilesMsg::ScmDirtyReport
+            | FilesMsg::ScmDirtyReportDone(_)
+            | FilesMsg::ScmUntrackedFolders
+            | FilesMsg::ScmUntrackedFoldersDone(_)
+            | FilesMsg::ScmIgnoreFolder(_)
+            | FilesMsg::ScmIgnoreDone(_)
+            | FilesMsg::ScmHistoryLoad(_)
+            | FilesMsg::ScmHistoryDone(_, _)
+            | FilesMsg::ScmCommitLoad(_, _)
+            | FilesMsg::ScmCommitDone(_, _, _)
+            | FilesMsg::ScmBaseline
+            | FilesMsg::ScmBaselineDone(_)
+            | FilesMsg::ScmBaselineStatusDone(_, _)
+            | FilesMsg::ScmSinceSelect(_)
+            | FilesMsg::ScmSinceDone(_, _)
+            | FilesMsg::ImageBaseLoad(_)
+            | FilesMsg::ImageBaseDone(_, _)
     ) {
         return scm::update(app, message);
     }
@@ -396,7 +515,12 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
             }
             if mode == crate::files_ui::FilesMode::SourceControl {
-                return scm::update(app, FilesMsg::ScmRefresh);
+                return Task::batch([
+                    scm::update(app, FilesMsg::ScmRefresh),
+                    scm::update(app, FilesMsg::ScmBranches),
+                    scm::update(app, FilesMsg::ScmUntrackedFolders),
+                    scm::update(app, FilesMsg::ScmDirtyReport),
+                ]);
             }
         }
         FilesMsg::DismissNotice => app.files.notice = None,

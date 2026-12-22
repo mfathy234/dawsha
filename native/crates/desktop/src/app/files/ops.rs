@@ -4,7 +4,7 @@ use dawsha_files::{entry_name_error, name_of, parent_of, EntryKind};
 use iced::Task;
 
 use crate::app::{App, Msg};
-use crate::files_load::{create, delete, rename};
+use crate::files_load::{create, rename};
 use crate::files_tree::{child_names, child_path, is_folder};
 use crate::files_ui::{Dialog, FilesMsg, FilesState, Written};
 
@@ -128,13 +128,20 @@ pub(super) fn confirm(app: &mut App) -> Task<Msg> {
     let (Some(folder), Some(dialog)) = (app.files.folder.clone(), app.files.dialog.clone()) else {
         return Task::none();
     };
+    let mut projects = app.settings.recent_folders.clone();
+    if let Some(default) = &app.settings.folder {
+        if !projects.iter().any(|known| known == default) {
+            projects.push(default.clone());
+        }
+    }
     let Some(write) = plan_write(&mut app.files, dialog) else {
         return Task::none();
     };
     app.files.writing = true;
-    Task::perform(async move { run_write(&folder, write) }, |result| {
-        wrap(FilesMsg::Written(result))
-    })
+    Task::perform(
+        async move { run_write(&folder, &projects, write) },
+        |result| wrap(FilesMsg::Written(result)),
+    )
 }
 
 fn plan_write(state: &mut FilesState, dialog: Dialog) -> Option<Write> {
@@ -165,11 +172,17 @@ fn plan_write(state: &mut FilesState, dialog: Dialog) -> Option<Write> {
     }
 }
 
-fn run_write(folder: &str, write: Write) -> Result<Written, String> {
+fn run_write(folder: &str, projects: &[String], write: Write) -> Result<Written, String> {
     match write {
         Write::Create(kind, path) => create(folder, &path, kind).map(|()| Written::Created(path)),
         Write::Move(from, to) => rename(folder, &from, &to).map(|()| Written::Moved { from, to }),
-        Write::Delete(path) => delete(folder, &path).map(|()| Written::Deleted(path)),
+        Write::Delete(path) => crate::app::files::trash_project::trash_project_path(
+            projects,
+            folder,
+            &path,
+            |target| trash::delete(target).map_err(|error| error.to_string()),
+        )
+        .map(|()| Written::Deleted(path)),
     }
 }
 
