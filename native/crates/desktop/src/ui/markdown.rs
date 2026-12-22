@@ -95,6 +95,12 @@ pub fn image_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
 pub fn image_thumbnail<'a, M: 'a>(look: &Look, data: Vec<u8>) -> Element<'a, M> {
     let look = *look;
     let handle = image::Handle::from_bytes(data);
+    image_thumbnail_handle(&look, handle)
+}
+
+/// Shows a small image using a handle retained by the caller.
+pub fn image_thumbnail_handle<'a, M: 'a>(look: &Look, handle: image::Handle) -> Element<'a, M> {
+    let look = *look;
     container(image(handle).content_fit(ContentFit::Contain))
         .width(Length::Fixed(128.0))
         .height(Length::Fixed(88.0))

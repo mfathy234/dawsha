@@ -19,6 +19,10 @@ fn row(kind: RowKind, who: &str, text: &str) -> Row {
         kind,
         who: who.into(),
         text: text.into(),
+        session: None,
+        turn_index: None,
+        images: Vec::new(),
+        image_errors: Vec::new(),
     }
 }
 
@@ -155,9 +159,29 @@ fn token_counts_read_like_the_chat_shows_them() {
 fn a_handover_file_is_written_into_its_folder_and_read_back() {
     let dir = std::env::temp_dir().join(format!("dawsha-chat-handover-{}", std::process::id()));
     let text = "Привет · مرحبا";
-    let path = write_handover(&dir, "handover-test.md", text).unwrap_or_default();
+    let path = write_handover(&dir, "relay-1", "handover-test.md", text).unwrap_or_default();
+    assert!(path.starts_with(dir.join("relay-1")));
     assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), text);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn relay_handover_files_keep_only_the_newest_thirty_per_relay() {
+    let dir = std::env::temp_dir().join(format!("dawsha-relay-prune-{}", std::process::id()));
+    for index in 0..31 {
+        let name = format!("handover-{index:02}.md");
+        let _ = write_handover(&dir, "relay-a", &name, &name);
+    }
+    let entries = std::fs::read_dir(dir.join("relay-a")).expect("relay folder should exist");
+    assert_eq!(entries.count(), 30);
+}
+
+#[test]
+fn an_oversized_relay_handover_is_rejected_before_writing() {
+    let dir = std::env::temp_dir().join(format!("dawsha-relay-oversize-{}", std::process::id()));
+    let text = "x".repeat(2_000_001);
+    assert!(write_handover(&dir, "relay-a", "handover-too-large.md", &text).is_err());
+    assert!(!dir.exists());
 }
 
 #[test]

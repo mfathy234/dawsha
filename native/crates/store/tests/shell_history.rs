@@ -45,14 +45,18 @@ fn a_missing_file_gives_an_empty_history_and_add_creates_the_folder() {
 }
 
 #[test]
-fn a_damaged_file_does_not_stop_the_history_from_starting() {
+fn a_damaged_file_is_preserved_when_a_save_is_attempted() {
     let folder = temp("history-damaged");
     std::fs::create_dir_all(&folder).expect("dir");
     std::fs::write(folder.join("shell-history.json"), "{broken").expect("write");
     let mut history = ShellHistory::open(&folder);
     assert!(history.list("project").is_empty());
-    history.add("project", "ls", "/", 1).expect("add");
-    assert_eq!(ShellHistory::open(&folder).list("project").len(), 1);
+    let result = history.add("project", "ls", "/", 1);
+    assert!(result.is_err());
+    assert_eq!(
+        std::fs::read(folder.join("shell-history.json")).expect("read damaged file"),
+        b"{broken"
+    );
 }
 
 #[test]
@@ -116,4 +120,26 @@ fn leaves_no_temporary_file_behind() {
     let mut history = ShellHistory::open(&folder);
     history.add("project", "pwd", "/", 1).expect("add");
     assert!(!folder.join("shell-history.json.tmp").exists());
+}
+
+#[test]
+fn simultaneous_saves_keep_both_commands() {
+    let folder = temp("history-concurrent");
+    let mut first = ShellHistory::open(&folder);
+    let mut second = ShellHistory::open(&folder);
+    let left = std::thread::spawn(move || first.add("project", "left", "/", 1));
+    let right = std::thread::spawn(move || second.add("project", "right", "/", 2));
+    left.join().expect("first save thread").expect("first save");
+    right
+        .join()
+        .expect("second save thread")
+        .expect("second save");
+    let commands: Vec<String> = ShellHistory::open(&folder)
+        .list("project")
+        .into_iter()
+        .map(|entry| entry.command)
+        .collect();
+    assert_eq!(commands.len(), 2);
+    assert!(commands.iter().any(|command| command == "left"));
+    assert!(commands.iter().any(|command| command == "right"));
 }

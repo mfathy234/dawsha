@@ -30,6 +30,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return Task::none();
     }
     if app.layout == Layout::Chat {
+        if is_paste(event) {
+            return iced::clipboard::read().map(Msg::Paste);
+        }
         return Task::none();
     }
     if is_copy(app, event) {
@@ -154,12 +157,11 @@ pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
         }
         return Task::none();
     }
-    let tasks = super::shell_history::capture_input(app, &bytes);
     if let Some(pane) = app.panes.get(app.focused) {
         app.send(Message::Input {
             session: pane.snapshot.session,
             bytes,
         });
     }
-    Task::batch(tasks)
+    Task::none()
 }

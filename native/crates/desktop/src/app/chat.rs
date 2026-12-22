@@ -16,6 +16,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::widget::{operation, Id};
 use iced::Task;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -142,7 +143,7 @@ pub(super) fn draft(app: &mut App, text: String) {
     app.chat.draft = text;
 }
 
-/// Picks one supported image and reads it only after its resolved path is inside the project or paste folder.
+/// Picks one supported image and reads it only after its resolved path and size have been checked.
 pub(super) fn pick_image(app: &mut App) -> Task<Msg> {
     let Some(session) = app.chat.active_session() else {
         return Task::none();
@@ -177,39 +178,43 @@ pub(super) fn pick_image(app: &mut App) -> Task<Msg> {
     )
 }
 
-fn check_image_attachment(
+pub fn check_image_attachment(
     folder: &str,
     path: &Path,
 ) -> Result<crate::chat::ChatAttachment, String> {
     if network_path(path) {
         return Err("Network image paths are not allowed in Chat.".into());
     }
-    let project = std::fs::canonicalize(folder)
+    std::fs::canonicalize(folder)
         .map_err(|error| format!("Could not open the project folder: {error}"))?;
-    let paste = std::env::var_os("DAWSHA_PASTE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("dawsha-paste"));
-    let paste = std::fs::canonicalize(paste).ok();
     let resolved = std::fs::canonicalize(path)
         .map_err(|error| format!("Could not open the selected image: {error}"))?;
-    if network_path(&resolved)
-        || (!resolved.starts_with(&project)
-            && !paste
-                .as_ref()
-                .is_some_and(|root| resolved.starts_with(root)))
-    {
-        return Err("Choose an image inside this project or the Dawsha paste folder.".into());
+    if network_path(&resolved) {
+        return Err("Network image paths are not allowed in Chat.".into());
     }
-    let bytes = std::fs::read(&resolved)
+    let metadata = std::fs::metadata(&resolved)
+        .map_err(|error| format!("Could not check the selected image: {error}"))?;
+    if metadata.len() > dawsha_chat::images::MAX_IMAGE_BYTES {
+        return Err("The image is too large for Chat.".into());
+    }
+    let mut file = std::fs::File::open(&resolved)
         .map_err(|error| format!("Could not read the selected image: {error}"))?;
-    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > dawsha_chat::images::MAX_IMAGE_BYTES {
+    let mut bytes = Vec::new();
+    let limit = dawsha_chat::images::MAX_IMAGE_BYTES.saturating_add(1);
+    file.by_ref()
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read the selected image: {error}"))?;
+    let byte_count = u64::try_from(bytes.len())
+        .map_err(|_| "The image size could not be checked.".to_string())?;
+    if byte_count > dawsha_chat::images::MAX_IMAGE_BYTES {
         return Err("The image is too large for Chat.".into());
     }
     dawsha_chat::images::validate(&resolved)
         .map_err(|error| format!("The selected file is not a supported image: {error}"))?;
     Ok(crate::chat::ChatAttachment {
         path: plain_path(&resolved),
-        bytes,
+        image: iced::widget::image::Handle::from_bytes(bytes),
     })
 }
 
@@ -226,6 +231,70 @@ fn plain_path(path: &Path) -> String {
         return format!(r"\\{unc}");
     }
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
+}
+
+/// Checks a dropped image off the window thread using the same validation as the picker.
+pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
+    if app.layout != super::Layout::Chat {
+        return Task::none();
+    }
+    let Some(session) = app.chat.active_session() else {
+        return Task::none();
+    };
+    let Some(folder) = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone())
+    else {
+        app.chat.error = Some("The project folder is not ready for image attachments.".into());
+        return Task::none();
+    };
+    app.chat.attachment_request = app.chat.attachment_request.saturating_add(1);
+    let request = app.chat.attachment_request;
+    Task::perform(
+        async move { check_image_attachment(&folder, &path).map(Some) },
+        move |result| Msg::ChatImagePicked(session, request, result),
+    )
+}
+
+/// Reads clipboard image data on a worker, then sends the saved image through normal attachment checks.
+pub(super) fn paste_image() -> Task<Msg> {
+    Task::perform(
+        async move { crate::clipboard_image::save_clipboard_image() },
+        Msg::ChatClipboardImage,
+    )
+}
+
+/// Routes a clipboard image through the same path checks used for picker and dropped files.
+pub(super) fn clipboard_image(app: &mut App, result: Result<Option<PathBuf>, String>) -> Task<Msg> {
+    match result {
+        Ok(Some(path)) => attach_path(app, path),
+        Ok(None) => Task::none(),
+        Err(error) => {
+            app.chat.error = Some(error);
+            Task::none()
+        }
+    }
+}
+
+/// Runs a transcript image action off the window thread using the retained image bytes.
+pub(super) fn image_action(
+    app: &mut App,
+    session: SessionId,
+    turn_index: usize,
+    image_index: usize,
+    action: crate::chat::ChatImageAction,
+) -> Task<Msg> {
+    let Some(bytes) = app.chat.image_bytes(session, turn_index, image_index) else {
+        app.chat.error = Some("That transcript image is no longer available.".into());
+        return Task::none();
+    };
+    Task::perform(
+        async move { crate::chat_image_action::run(action, bytes) },
+        Msg::ChatImageActionDone,
+    )
 }
 
 pub(super) fn image_picked(
@@ -283,6 +352,10 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     let kind = pane.kind;
     let mut text = String::new();
     for attachment in &app.chat.attachments {
+        if attachment.path.contains(['"', '\r', '\n']) {
+            app.chat.error = Some("Image paths cannot contain quotes or line breaks.".into());
+            return Task::none();
+        }
         if kind == Kind::Shell || attachment.path.chars().any(char::is_whitespace) {
             text.push('"');
             text.push_str(&attachment.path);
@@ -387,10 +460,15 @@ pub(super) fn finish_switch(
         app.chat.active_session().map_or(0, |session| session.0),
         now_millis()
     );
+    let relay = app
+        .chat
+        .relay_id
+        .clone()
+        .unwrap_or_else(|| format!("session-{}", to.0));
     let folder = std::env::temp_dir().join(HANDOVER_DIR);
     let text = handover.text.clone();
     Task::perform(
-        async move { write_handover(&folder, &name, &text).map_err(|error| error.to_string()) },
+        async move { write_handover(&folder, &relay, &name, &text).map_err(|error| error.to_string()) },
         move |result| Msg::HandoverWritten(to, request, read, handover, result),
     )
 }
@@ -462,19 +540,16 @@ pub(super) fn reveal_handover(app: &App) -> Task<Msg> {
     };
     Task::perform(
         async move {
+            let allowed_root = std::env::temp_dir()
+                .join(HANDOVER_DIR)
+                .canonicalize()
+                .map_err(|error| format!("Could not find the handover folder: {error}"))?;
             let resolved = std::fs::canonicalize(&path)
                 .map_err(|error| format!("Could not find the handover transcript: {error}"))?;
-            let plain = resolved.to_string_lossy();
-            let plain = plain
-                .strip_prefix(r"\\?\UNC\")
-                .map(|tail| format!(r"\\{tail}"))
-                .or_else(|| plain.strip_prefix(r"\\?\").map(str::to_string))
-                .unwrap_or_else(|| plain.into_owned());
-            std::process::Command::new("explorer.exe")
-                .arg(format!("/select,{plain}"))
-                .spawn()
-                .map_err(|error| format!("Could not reveal the handover transcript: {error}"))?;
-            Ok(())
+            if !resolved.starts_with(&allowed_root) {
+                return Err("The handover transcript is outside its allowed folder.".into());
+            }
+            crate::explorer::select(&resolved)
         },
         Msg::Notified,
     )

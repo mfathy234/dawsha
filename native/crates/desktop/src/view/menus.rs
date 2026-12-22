@@ -21,19 +21,6 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             .search()
             .on_input(Msg::ResumeQuery),
     );
-    let mut projects = Row::new().spacing(ui::tokens::SP1);
-    projects = projects.push(
-        ui::chip(
-            &look,
-            if app.resume_project.is_none() {
-                ui::Tone::Accent
-            } else {
-                ui::Tone::Neutral
-            },
-            "All projects",
-        )
-        .on_press(Msg::ResumeProject(None)),
-    );
     let mut folders = app.settings.recent_folders.clone();
     if let Some(current) = app.settings.folder.as_ref() {
         if !folders
@@ -43,21 +30,38 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             folders.insert(0, current.clone());
         }
     }
-    for folder in &folders {
-        projects = projects.push(
-            ui::chip(
+    let selected = app
+        .resume_project
+        .as_deref()
+        .map(crate::recent::label)
+        .unwrap_or_else(|| "All projects".into());
+    body = body.push(
+        ui::btn(&look, ui::Kind::Default, format!("Project: {selected}  ▾"))
+            .on_press(Msg::ToggleResumeProjects),
+    );
+    if app.resume_project_menu {
+        let mut options = vec![ui::menu_item(
+            &look,
+            Lead::None,
+            "All projects",
+            None,
+            app.resume_project.is_none(),
+            Some(Msg::ResumeProject(None)),
+        )];
+        for folder in &folders {
+            options.push(ui::menu_item(
                 &look,
-                if app.resume_project.as_deref() == Some(folder.as_str()) {
-                    ui::Tone::Accent
-                } else {
-                    ui::Tone::Neutral
-                },
+                Lead::Icon(icons::FOLDER),
                 crate::recent::label(folder),
-            )
-            .on_press(Msg::ResumeProject(Some(folder.clone()))),
-        );
+                Some(folder.clone()),
+                app.resume_project
+                    .as_deref()
+                    .is_some_and(|selected| crate::recent::same(selected, folder)),
+                Some(Msg::ResumeProject(Some(folder.clone()))),
+            ));
+        }
+        body = body.push(ui::menu(&look, 420.0, options));
     }
-    body = body.push(projects.wrap());
     let mut agents = Row::new().spacing(ui::tokens::SP1);
     for (agent, label) in [
         (None, "All agents"),
@@ -79,6 +83,12 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         );
     }
     body = body.push(agents.wrap());
+    for folder in &app.resume_missing {
+        body = body.push(ui::empty_line(
+            &look,
+            format!("Project folder is missing: {folder}"),
+        ));
+    }
     match &app.resumable {
         None => body = body.push(ui::loading(&look, "Looking for sessions…")),
         Some(found) => {
@@ -86,7 +96,7 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             let visible = found.iter().filter(|entry| {
                 app.resume_project
                     .as_deref()
-                    .is_none_or(|folder| folder == entry.folder)
+                    .is_none_or(|folder| crate::recent::same(folder, &entry.folder))
                     && app
                         .resume_agent
                         .is_none_or(|agent| agent == entry.session.agent)
@@ -163,6 +173,15 @@ pub(super) fn shell_history_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             }
         }
     }
+    items.push(
+        ui::tc(
+            &look,
+            ui::Role::Caption,
+            ui::Ink::Text3,
+            "Enter types the command. It does not run it.",
+        )
+        .into(),
+    );
     ui::popup_layer(
         ui::menu(&look, 520.0, items),
         ANCHOR,

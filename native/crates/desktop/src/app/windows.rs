@@ -51,6 +51,9 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         return Task::none();
     }
     match event {
+        window::Event::FileDropped(path) if app.layout == super::Layout::Chat => {
+            super::chat::attach_path(app, path)
+        }
         window::Event::CloseRequested => quit(app),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {

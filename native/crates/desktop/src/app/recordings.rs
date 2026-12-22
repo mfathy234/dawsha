@@ -10,6 +10,39 @@ use iced::Task;
 use std::fs;
 use std::path::Path;
 
+/// Replaces the recording list and prepares rows matching the current search.
+pub(super) fn set_entries(app: &mut App, entries: Vec<dawsha_core::recording::RecordingEntry>) {
+    app.panel.recordings.filtered_entries = filter_entries(&entries, &app.panel.recordings.query);
+    app.panel.recordings.entries = Some(entries);
+}
+
+/// Updates the recording search and its visible list on user input.
+pub(super) fn search(app: &mut App, query: String) {
+    app.panel.recordings.query = query;
+    if let Some(entries) = &app.panel.recordings.entries {
+        app.panel.recordings.filtered_entries =
+            filter_entries(entries, &app.panel.recordings.query);
+    }
+}
+
+/// Returns recordings whose title, project or agent matches the query, newest first.
+pub fn filter_entries(
+    entries: &[dawsha_core::recording::RecordingEntry],
+    query: &str,
+) -> Vec<dawsha_core::recording::RecordingEntry> {
+    let needle = query.trim().to_lowercase();
+    entries
+        .iter()
+        .filter(|entry| {
+            needle.is_empty()
+                || entry.title.to_lowercase().contains(&needle)
+                || entry.project_name.to_lowercase().contains(&needle)
+                || entry.agent.to_lowercase().contains(&needle)
+        })
+        .cloned()
+        .collect()
+}
+
 fn recording_supported(app: &App) -> bool {
     link_records(app.link.as_ref())
 }
@@ -60,40 +93,51 @@ pub(super) fn confirm_delete_recording(app: &mut App) {
     });
 }
 
-pub(super) fn read_recording(id: String, request: u64) -> Task<Msg> {
+pub(super) fn read_recording(
+    id: String,
+    title: String,
+    agent: String,
+    duration_ms: f64,
+    request: u64,
+) -> Task<Msg> {
     let read_id = id.clone();
     Task::perform(
         async move {
-            dawsha_recordings::RecordingStore::new(dawsha_recordings::paths::recordings_dir())
-                .read(&read_id)
-                .map_err(|error| error.to_string())
+            let cast =
+                dawsha_recordings::RecordingStore::new(dawsha_recordings::paths::recordings_dir())
+                    .read(&read_id)
+                    .map_err(|error| error.to_string())?;
+            let mut parsed = crate::recording_replay::Replay::parse(read_id, title, agent, &cast)?;
+            parsed.extend_duration(duration_ms);
+            Ok(parsed)
         },
         move |result| Msg::RecordingLoaded(id, request, result),
     )
 }
 
-pub(super) fn recording_loaded(app: &mut App, id: String, result: Result<String, String>) {
+pub(super) fn recording_loaded(
+    app: &mut App,
+    id: String,
+    result: Result<crate::recording_replay::ParsedReplay, String>,
+) {
     match result {
-        Ok(cast) => {
+        Ok(replay) => {
             let entry = app
                 .panel
                 .recordings
                 .entries
                 .as_ref()
                 .and_then(|entries| entries.iter().find(|entry| entry.id == id));
-            let (title, agent, live) = entry.map_or_else(
-                || (id.clone(), String::from("shell"), false),
-                |entry| (entry.title.clone(), entry.agent.clone(), entry.live),
-            );
-            match crate::recording_replay::Replay::parse(id, title.clone(), agent, &cast) {
-                Ok(replay) => {
-                    app.recording_title_draft = title;
-                    app.recording_replay = Some(replay);
-                    if live {
-                        app.status = "This recording is still live; its title can be changed after it stops.".into();
-                    }
-                }
-                Err(error) => app.status = error,
+            let title = entry.map_or_else(|| id.clone(), |entry| entry.title.clone());
+            let agent = entry.map_or_else(|| "shell".to_string(), |entry| entry.agent.clone());
+            let live = entry.is_some_and(|entry| entry.live);
+            app.recording_title_draft = title.clone();
+            app.recording_replay = Some(crate::recording_replay::Replay::from_parsed(
+                id, title, agent, replay,
+            ));
+            if live {
+                app.status =
+                    "This recording is live; title changes are sent to the supervisor.".into();
             }
         }
         Err(error) => app.status = error,
@@ -156,7 +200,7 @@ pub fn write_recording_title(root: &Path, id: &str, title: &str) -> Result<Strin
         .take(dawsha_recordings::format::MAX_TITLE_CHARS)
         .collect();
     meta.title = title.clone();
-    fs::write(&resolved, meta.to_json())
+    dawsha_recordings::format::write_meta_atomic(&resolved, &meta.to_json())
         .map_err(|error| format!("Could not save the recording title: {error}"))?;
     Ok(title)
 }
@@ -181,7 +225,7 @@ pub(super) fn ask_delete_all(app: &mut App) {
     let count = app.panel.recordings.entries.as_ref().map_or(0, |entries| {
         entries.iter().filter(|entry| !entry.live).count()
     });
-    app.panel.recordings.confirm_all_count = Some(count);
+    app.panel.recordings.confirm_all_count = (count > 0).then_some(count);
 }
 
 pub(super) fn cancel_delete_all(app: &mut App) {
@@ -210,15 +254,40 @@ pub(super) fn confirm_delete_all(app: &mut App) {
         return;
     }
     app.panel.recordings.delete_all_pending = true;
+    app.panel.recordings.delete_all_expected = Some(count);
+    app.panel.recordings.delete_all_deadline =
+        Some(std::time::Instant::now() + std::time::Duration::from_secs(8));
     app.send(Message::DeleteRecordings { ids });
 }
 
-pub(super) fn delete_all_finished(app: &mut App, result: Result<usize, String>) {
+pub(super) fn delete_all_finished(app: &mut App, expected: usize, result: Result<usize, String>) {
     app.panel.recordings.delete_all_pending = false;
+    app.panel.recordings.delete_all_expected = None;
+    app.panel.recordings.delete_all_deadline = None;
     match result {
         Ok(removed) => {
-            app.status = format!("Deleted {removed} recordings.");
-            app.send(Message::ListRecordings);
+            if removed == expected {
+                let noun = if removed == 1 {
+                    "recording"
+                } else {
+                    "recordings"
+                };
+                app.status = format!("Deleted {removed} {noun}.");
+                app.send(Message::ListRecordings);
+            } else if removed == 0 {
+                let noun = if expected == 1 {
+                    "recording"
+                } else {
+                    "recordings"
+                };
+                app.status = format!("Could not delete any of the {expected} {noun}.");
+                app.send(Message::ListRecordings);
+            } else {
+                app.status = format!(
+                    "Deleted {removed} of {expected} recordings; some could not be deleted."
+                );
+                app.send(Message::ListRecordings);
+            }
         }
         Err(error) => app.status = error,
     }

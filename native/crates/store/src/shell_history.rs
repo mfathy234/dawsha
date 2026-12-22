@@ -4,11 +4,13 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// Newest commands kept per project.
 pub const HISTORY_LIMIT: usize = 500;
 const FILE_NAME: &str = "shell-history.json";
 const MAX_COMMAND_UNITS: usize = 8000;
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 
 /// One command the user ran in a shell, with the folder it ran in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +47,8 @@ impl ShellHistory {
     pub fn open(folder: &Path) -> Self {
         let path = folder.join(FILE_NAME);
         let entries = std::fs::read(&path)
-            .map(|bytes| parse_entries(&bytes))
+            .ok()
+            .and_then(|bytes| parse_entries(&bytes).ok())
             .unwrap_or_default();
         Self {
             folder: folder.to_path_buf(),
@@ -64,6 +67,14 @@ impl ShellHistory {
         if !valid_history_command(command) {
             return Ok(());
         }
+        let _guard = HISTORY_LOCK.lock().map_err(|_| {
+            io::Error::other("Shell history is unavailable because another save failed.")
+        })?;
+        self.entries = match std::fs::read(&self.path) {
+            Ok(bytes) => parse_entries(&bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) => return Err(error),
+        };
         let newest = ShellHistoryEntry {
             command: command.to_string(),
             cwd: cwd.to_string(),
@@ -82,11 +93,17 @@ impl ShellHistory {
     }
 }
 
-fn parse_entries(bytes: &[u8]) -> BTreeMap<String, Vec<ShellHistoryEntry>> {
-    let Ok(Value::Object(projects)) = serde_json::from_slice::<Value>(bytes) else {
-        return BTreeMap::new();
+fn parse_entries(bytes: &[u8]) -> io::Result<BTreeMap<String, Vec<ShellHistoryEntry>>> {
+    let value = serde_json::from_slice::<Value>(bytes).map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidData, "Shell history file is damaged.")
+    })?;
+    let Value::Object(projects) = value else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Shell history file is damaged.",
+        ));
     };
-    projects
+    Ok(projects
         .iter()
         .filter_map(|(project, values)| {
             let list = values.as_array()?;
@@ -98,7 +115,7 @@ fn parse_entries(bytes: &[u8]) -> BTreeMap<String, Vec<ShellHistoryEntry>> {
                     .collect(),
             ))
         })
-        .collect()
+        .collect())
 }
 
 fn entry_from_json(value: &Value) -> Option<ShellHistoryEntry> {

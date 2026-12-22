@@ -83,18 +83,64 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Notice { text } => app.status = text,
-        Message::Recordings { entries } => app.panel.recordings.entries = Some(entries),
+        Message::Recordings { entries } => super::recordings::set_entries(app, entries),
         Message::Deleted { removed } => {
             if app.panel.recordings.delete_all_pending {
+                let Some(expected) = app.panel.recordings.delete_all_expected else {
+                    app.panel.recordings.delete_all_pending = false;
+                    app.status = "The delete confirmation expired before the reply arrived.".into();
+                    return false;
+                };
                 match usize::try_from(removed) {
-                    Ok(removed) => super::recordings::delete_all_finished(app, Ok(removed)),
+                    Ok(removed) => {
+                        super::recordings::delete_all_finished(app, expected, Ok(removed))
+                    }
                     Err(_) => super::recordings::delete_all_finished(
                         app,
+                        expected,
                         Err("The supervisor returned an invalid recording count.".into()),
                     ),
                 }
             } else {
                 app.send(Message::ListRecordings);
+            }
+        }
+        Message::RecordingPaused { session, paused } => {
+            if let Some(paused) = paused {
+                app.recording_paused.insert(session, paused);
+                app.status = if paused {
+                    "Recording paused for this terminal.".into()
+                } else {
+                    "Recording resumed.".into()
+                };
+            } else {
+                app.status = "This session is not being recorded.".into();
+            }
+        }
+        Message::RecordingTitleResult {
+            session,
+            title,
+            error,
+        } => {
+            if let Some(error) = error {
+                app.status = error;
+            } else {
+                if let Some(replay) = app
+                    .recording_replay
+                    .as_mut()
+                    .filter(|replay| crate::recordings::session_id(&replay.id) == Some(session))
+                {
+                    replay.title = title.clone();
+                }
+                if let Some(entries) = app.panel.recordings.entries.as_mut() {
+                    if let Some(entry) = entries
+                        .iter_mut()
+                        .find(|entry| crate::recordings::session_id(&entry.id) == Some(session))
+                    {
+                        entry.title = title;
+                    }
+                }
+                app.status = "Recording title saved.".into();
             }
         }
         Message::Bye => {

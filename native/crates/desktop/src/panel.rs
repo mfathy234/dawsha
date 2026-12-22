@@ -185,6 +185,10 @@ pub struct SessionState {
 pub struct RecordingsState {
     /// The recordings the supervisor listed, newest first; None until the first list arrives.
     pub entries: Option<Vec<RecordingEntry>>,
+    /// Search text for the recording picker list.
+    pub query: String,
+    /// Rows matching the search text, prepared when input or the recording list changes.
+    pub filtered_entries: Vec<RecordingEntry>,
     /// The recording the user asked to delete, until they confirm or cancel.
     pub confirm: Option<RecordingDelete>,
     /// Count and size loaded from the recordings folder.
@@ -195,6 +199,10 @@ pub struct RecordingsState {
     pub confirm_all_count: Option<usize>,
     /// True while a confirmed bulk delete is awaiting the supervisor reply.
     pub delete_all_pending: bool,
+    /// The number named in the active bulk-delete confirmation.
+    pub delete_all_expected: Option<usize>,
+    /// Deadline for clearing a bulk delete whose supervisor did not answer.
+    pub delete_all_deadline: Option<std::time::Instant>,
 }
 
 /// A recording waiting to be deleted, with its title for the dialog's message and button.

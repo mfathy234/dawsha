@@ -106,11 +106,16 @@ pub(super) fn recording_dialog<'a>(delete: &RecordingDelete, p: Palette) -> Elem
 
 /// Confirms bulk deletion with the number of stopped recordings named in both places.
 pub(super) fn recordings_all_dialog(count: usize, p: Palette) -> Element<'static, Msg> {
+    let noun = if count == 1 {
+        "recording"
+    } else {
+        "recordings"
+    };
     ask(
         p,
-        format!("Delete all {count} stopped recordings?"),
-        format!("Dawsha will remove {count} stopped recordings. Recordings in progress stay open. This cannot be undone."),
-        format!("Delete {count} recordings"),
+        format!("Delete all {count} stopped {noun}?"),
+        format!("Dawsha will remove {count} stopped {noun}. Recordings in progress stay open. This cannot be undone."),
+        format!("Delete {count} {noun}"),
         Kind::Danger,
         Msg::ConfirmDeleteAllRecordings,
         Msg::CancelDeleteAllRecordings,

@@ -48,7 +48,7 @@ fn halves(stream: Stream) -> (Half, Half) {
 /// Largest frame either side accepts (a full screen snapshot fits easily).
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// Protocol version spoken by this build.
-pub const PROTOCOL: u16 = 1;
+pub const PROTOCOL: u16 = 2;
 const TICK: Duration = Duration::from_millis(16);
 
 enum Event {
@@ -288,6 +288,32 @@ impl Supervisor {
                 let removed =
                     recording::delete(&self.recording_folder, &self.live_recordings(), &ids);
                 self.send_all(vec![Message::Deleted { removed }]);
+            }
+            Message::SetRecordingPaused { session, paused } => {
+                let result = self.recorder.set_paused(&recording::key(session), paused);
+                match result {
+                    Ok(paused) => self.send_all(vec![Message::RecordingPaused { session, paused }]),
+                    Err(error) => self.send_all(vec![Message::Notice {
+                        text: format!("Could not change recording pause state: {error}"),
+                    }]),
+                }
+            }
+            Message::SetRecordingTitle { session, title } => {
+                let key = recording::key(session);
+                let result = if self.recorder.is_paused(&key).is_some() {
+                    self.recorder.set_title(&key, &title)
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "This session is not being recorded.",
+                    ))
+                };
+                let error = result.err().map(|error| error.to_string());
+                self.send_all(vec![Message::RecordingTitleResult {
+                    session,
+                    title,
+                    error,
+                }]);
             }
             _ => {}
         }

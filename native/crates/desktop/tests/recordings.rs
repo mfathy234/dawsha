@@ -1,5 +1,6 @@
 //! Window messages and view reachability for recordings and replay.
 
+use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_desktop::app::{apply, update, App, Msg};
@@ -133,7 +134,17 @@ fn entry(id: &str, live: bool) -> RecordingEntry {
 fn recording_loaded(app: &mut App, id: &str) {
     app.recording_replay_request = Some((id.into(), 0));
     let cast = "{\"version\":2,\"width\":30,\"height\":5}\n[0.01,\"o\",\"hello\"]";
-    let _ = update(app, Msg::RecordingLoaded(id.into(), 0, Ok(cast.into())));
+    let replay = dawsha_desktop::recording_replay::Replay::parse(
+        id.into(),
+        "2026-12-21/one".into(),
+        "codex".into(),
+        cast,
+    )
+    .expect("cast parses");
+    let _ = update(
+        app,
+        Msg::RecordingLoaded("2026-12-21/one".into(), 0, Ok(replay)),
+    );
 }
 
 #[test]
@@ -148,7 +159,12 @@ fn replay_load_message_builds_a_window_model_and_ignores_late_results() {
         Msg::RecordingLoaded(
             "2026-12-21/one".into(),
             request,
-            Ok("{\"version\":2,\"width\":30,\"height\":5}\n[0.01,\"o\",\"hello\"]".into()),
+            dawsha_desktop::recording_replay::Replay::parse(
+                "2026-12-21/one".into(),
+                "one".into(),
+                "codex".into(),
+                "{\"version\":2,\"width\":30,\"height\":5}\n[0.01,\"o\",\"hello\"]",
+            ),
         ),
     );
     assert!(
@@ -163,7 +179,12 @@ fn replay_load_message_builds_a_window_model_and_ignores_late_results() {
         Msg::RecordingLoaded(
             "2026-12-21/one".into(),
             request,
-            Ok("{\"version\":2,\"width\":30,\"height\":5}\n[0.01,\"o\",\"hello\"]".into()),
+            dawsha_desktop::recording_replay::Replay::parse(
+                "2026-12-21/one".into(),
+                "one".into(),
+                "codex".into(),
+                "{\"version\":2,\"width\":30,\"height\":5}\n[0.01,\"o\",\"hello\"]",
+            ),
         ),
     );
     let replay = app.recording_replay.as_ref().expect("replay is open");
@@ -194,11 +215,71 @@ fn replay_play_message_controls_and_advances_the_recording() {
         .iter()
         .any(|line| line.contains("hello")));
     let _ = update(&mut app, Msg::SetReplayPlaying(true));
+    assert_eq!(
+        app.recording_replay
+            .as_ref()
+            .map(|replay| replay.position_ms),
+        Some(0.0),
+        "play after the end starts the recording again"
+    );
     let _ = update(&mut app, Msg::SetReplayPlaying(false));
     assert!(!app
         .recording_replay
         .as_ref()
         .is_some_and(|replay| replay.playing));
+}
+
+#[test]
+fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
+    let mut app = window();
+    let cast = concat!(
+        "{\"version\":2,\"width\":30,\"height\":5}\n",
+        "[0,\"o\",\"first\\r\\n\"]\n",
+        "[0.01,\"m\",\"prompt\"]\n",
+        "[100,\"o\",\"last\\r\\n\"]"
+    );
+    let mut parsed = dawsha_desktop::recording_replay::Replay::parse(
+        "2026-12-21/one".into(),
+        "one".into(),
+        "codex".into(),
+        cast,
+    )
+    .expect("cast parses");
+    parsed.extend_duration(120_000.0);
+    let replay = dawsha_desktop::recording_replay::Replay::from_parsed(
+        "2026-12-21/one".into(),
+        "one".into(),
+        "codex".into(),
+        parsed,
+    );
+    app.recording_replay = Some(replay);
+    assert_eq!(
+        app.recording_replay.as_ref().map(|replay| replay.speed),
+        Some(4)
+    );
+    assert_eq!(
+        app.recording_replay
+            .as_ref()
+            .map(|replay| replay.markers.len()),
+        Some(1)
+    );
+
+    let _ = update(&mut app, Msg::ReplaySeek(1_010.0));
+    assert!(app.recording_replay.as_ref().is_some_and(|replay| replay
+        .snapshot()
+        .lines
+        .iter()
+        .any(|line| line.contains("last"))));
+    let _ = update(&mut app, Msg::ReplaySpeed(16));
+    let _ = update(&mut app, Msg::ReplaySkipIdle(false));
+
+    let replay = app.recording_replay.as_ref().expect("replay remains open");
+    assert_eq!(replay.speed, 16);
+    assert!(!replay.skip_idle);
+    assert_eq!(replay.total_ms, 120_000.0);
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
 }
 
 #[test]
@@ -304,6 +385,10 @@ fn recording_title_write_stays_in_a_temp_root_and_keeps_arabic() {
         .expect("saved recording details parse");
     assert_eq!(title, "جلسة جديدة");
     assert_eq!(saved.title, title);
+    assert_eq!(saved.project_name, "Project");
+    assert_eq!(saved.exit_code, Some(0));
+    assert_eq!(saved.started_at, 1_700_000_000_000);
+    assert!(!folder.join("term-a.json.tmp").exists());
     assert!(
         dawsha_desktop::app::write_recording_title(&root, r"..\2026-12-21\term-a", "escape")
             .is_err()
@@ -335,5 +420,117 @@ fn bulk_delete_names_count_and_sends_only_stopped_recordings_after_confirmation(
     assert!(app.panel.recordings.delete_all_pending);
     apply(&mut app, Message::Deleted { removed: 1 });
     assert!(!app.panel.recordings.delete_all_pending);
-    assert_eq!(app.status, "Deleted 1 recordings.");
+    assert_eq!(app.status, "Deleted 1 recording.");
+}
+
+#[test]
+fn bulk_delete_reports_partial_failure_and_clears_a_missing_reply() {
+    let mut app = window();
+    app.panel.recordings.entries = Some(vec![
+        entry("2026-12-21/one", false),
+        entry("2026-12-21/two", false),
+    ]);
+    let _ = update(&mut app, Msg::AskDeleteAllRecordings);
+    assert_eq!(app.panel.recordings.confirm_all_count, Some(2));
+    let _ = update(&mut app, Msg::ConfirmDeleteAllRecordings);
+    apply(&mut app, Message::Deleted { removed: 1 });
+    assert_eq!(
+        app.status,
+        "Deleted 1 of 2 recordings; some could not be deleted."
+    );
+    assert!(!app.panel.recordings.delete_all_pending);
+
+    let _ = update(&mut app, Msg::AskDeleteAllRecordings);
+    let _ = update(&mut app, Msg::ConfirmDeleteAllRecordings);
+    app.panel.recordings.delete_all_deadline = Some(std::time::Instant::now());
+    let _ = update(&mut app, Msg::Tick);
+    assert!(!app.panel.recordings.delete_all_pending);
+    assert_eq!(
+        app.status,
+        "The supervisor did not confirm the recording deletion."
+    );
+}
+
+#[test]
+fn delete_all_is_disabled_when_there_are_no_finished_recordings() {
+    let mut app = window();
+    app.panel.recordings.entries = Some(vec![entry("2026-12-21/live", true)]);
+    let _ = update(&mut app, Msg::AskDeleteAllRecordings);
+    assert!(app.panel.recordings.confirm_all_count.is_none());
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+    let _ = update(&mut app, Msg::ConfirmDeleteAllRecordings);
+    assert!(app.unsent.is_empty());
+}
+
+#[test]
+fn live_recording_window_controls_send_pause_and_title_requests() {
+    let mut app = window();
+    let id = "2026-12-21/42";
+    app.panel.recordings.entries = Some(vec![entry(id, true)]);
+    let _ = update(&mut app, Msg::SetRecordingPaused(SessionId(42), true));
+    assert_eq!(
+        app.unsent.pop(),
+        Some(Message::SetRecordingPaused {
+            session: SessionId(42),
+            paused: true
+        })
+    );
+    apply(
+        &mut app,
+        Message::RecordingPaused {
+            session: SessionId(42),
+            paused: Some(true),
+        },
+    );
+    assert_eq!(app.recording_paused.get(&SessionId(42)), Some(&true));
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+
+    let parsed = dawsha_desktop::recording_replay::Replay::parse(
+        id.into(),
+        "Old title".into(),
+        "codex".into(),
+        "{\"version\":2,\"width\":30,\"height\":5}\n[0.01,\"o\",\"live\"]",
+    )
+    .expect("cast parses");
+    app.recording_replay = Some(dawsha_desktop::recording_replay::Replay::from_parsed(
+        id.into(),
+        "Old title".into(),
+        "codex".into(),
+        parsed,
+    ));
+    let _ = update(&mut app, Msg::RecordingTitleInput("New live title".into()));
+    let _ = update(&mut app, Msg::SaveRecordingTitle);
+    assert_eq!(
+        app.unsent.pop(),
+        Some(Message::SetRecordingTitle {
+            session: SessionId(42),
+            title: "New live title".into()
+        })
+    );
+    apply(
+        &mut app,
+        Message::RecordingTitleResult {
+            session: SessionId(42),
+            title: "New live title".into(),
+            error: None,
+        },
+    );
+    assert_eq!(
+        app.recording_replay
+            .as_ref()
+            .map(|replay| replay.title.as_str()),
+        Some("New live title")
+    );
+    assert_eq!(
+        app.panel
+            .recordings
+            .entries
+            .as_ref()
+            .map(|entries| entries[0].title.as_str()),
+        Some("New live title")
+    );
 }

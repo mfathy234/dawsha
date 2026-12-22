@@ -35,6 +35,19 @@ pub enum RowKind {
     Divider,
 }
 
+/// An action available on an image in the Chat transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatImageAction {
+    /// Put the image on the system clipboard.
+    Copy,
+    /// Open a saved image in its default application.
+    Open,
+    /// Save a copy in Dawsha's paste folder.
+    Save,
+    /// Select the saved image in Explorer.
+    Reveal,
+}
+
 /// One row of the thread as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -42,6 +55,14 @@ pub struct Row {
     /// Who wrote the row: "You", the agent's name or "Tool".
     pub who: String,
     pub text: String,
+    /// Source session for image actions, when this row came from a session log.
+    pub session: Option<SessionId>,
+    /// Turn index for image actions, when this row came from a session log.
+    pub turn_index: Option<usize>,
+    /// Cached image handles attached to this turn.
+    pub images: Vec<iced::widget::image::Handle>,
+    /// Image paths that failed validation, shown beside other transcript content.
+    pub image_errors: Vec<String>,
 }
 
 /// One stretch of the chat in which one agent answered.
@@ -63,13 +84,15 @@ pub struct Stretch {
 pub struct ChatAttachment {
     /// The resolved file path the agent receives.
     pub path: String,
-    /// Image bytes already read and checked off the window thread.
-    pub bytes: Vec<u8>,
+    /// Decoded image handle retained so drawing does not copy the image on each frame.
+    pub image: iced::widget::image::Handle,
 }
 
 /// Everything the Chat view knows.
 #[derive(Debug, Default)]
 pub struct ChatState {
+    /// Stable identifier for this relay, preserved as the active agent changes.
+    pub relay_id: Option<String>,
     /// The stretches in order; the last one is the agent that takes the composer.
     pub stretches: Vec<Stretch>,
     /// How many user turns each agent had seen when the chat last left it; a return is caught up from there.
@@ -94,6 +117,8 @@ pub struct ChatState {
     pub handover_file: Option<PathBuf>,
     /// Validated image attachments for the next message.
     pub attachments: Vec<ChatAttachment>,
+    /// Cached transcript image handles keyed by session, turn and image index.
+    pub image_handles: HashMap<(SessionId, usize, usize), iced::widget::image::Handle>,
     /// Monotonic id for image picker and preview work.
     pub attachment_request: u64,
 }
@@ -112,6 +137,23 @@ impl ChatState {
     /// Only the active agent takes messages; the others are read-only in the chat.
     pub fn writable(&self, session: SessionId) -> bool {
         self.active_session() == Some(session)
+    }
+
+    /// Gets an image's shared bytes for an action without copying the full image on the window thread.
+    pub fn image_bytes(
+        &self,
+        session: SessionId,
+        turn_index: usize,
+        image_index: usize,
+    ) -> Option<std::sync::Arc<[u8]>> {
+        self.stretches
+            .iter()
+            .find(|stretch| stretch.session == session)?
+            .turns
+            .get(turn_index)?
+            .image_data
+            .get(image_index)
+            .cloned()
     }
 
     /// Whether the active agent's log is due for another read.
@@ -135,6 +177,7 @@ impl ChatState {
             turns: Vec::new(),
             divider: None,
         }];
+        self.relay_id = Some(format!("session-{}", session.0));
         self.seen.clear();
         self.todo = None;
         self.loaded_at = None;
@@ -187,6 +230,16 @@ impl ChatState {
             return false;
         }
         if let Some(stretch) = self.stretches.last_mut() {
+            self.image_handles
+                .retain(|(owner, _, _), _| *owner != session);
+            for (turn_index, turn) in turns.iter().enumerate() {
+                for (image_index, data) in turn.image_data.iter().enumerate() {
+                    self.image_handles.insert(
+                        (session, turn_index, image_index),
+                        iced::widget::image::Handle::from_bytes(data.as_ref().to_vec()),
+                    );
+                }
+            }
             stretch.turns = turns;
         }
         self.todo = todo;
@@ -212,9 +265,25 @@ impl ChatState {
                     kind: RowKind::Divider,
                     who: String::new(),
                     text: divider.clone(),
+                    session: None,
+                    turn_index: None,
+                    images: Vec::new(),
+                    image_errors: Vec::new(),
                 });
             }
-            rows.extend(stretch.turns.iter().map(|turn| row_of(turn, stretch.kind)));
+            rows.extend(stretch.turns.iter().enumerate().map(|(turn_index, turn)| {
+                let images = turn
+                    .image_data
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(image_index, _)| {
+                        self.image_handles
+                            .get(&(stretch.session, turn_index, image_index))
+                            .cloned()
+                    })
+                    .collect();
+                row_of(turn, stretch.kind, stretch.session, turn_index, images)
+            }));
         }
         rows
     }
@@ -246,22 +315,40 @@ impl ChatState {
     }
 }
 
-fn row_of(turn: &Turn, kind: Kind) -> Row {
+fn row_of(
+    turn: &Turn,
+    kind: Kind,
+    session: SessionId,
+    turn_index: usize,
+    images: Vec<iced::widget::image::Handle>,
+) -> Row {
     match turn.role.as_str() {
         "user" => Row {
             kind: RowKind::User,
             who: "You".into(),
             text: turn.text.clone(),
+            session: Some(session),
+            turn_index: Some(turn_index),
+            images,
+            image_errors: turn.image_errors.clone(),
         },
         "tool" => Row {
             kind: RowKind::Tool,
             who: "Tool".into(),
             text: turn.text.clone(),
+            session: Some(session),
+            turn_index: Some(turn_index),
+            images,
+            image_errors: turn.image_errors.clone(),
         },
         _ => Row {
             kind: RowKind::Reply,
             who: kind.label().into(),
             text: turn.text.clone(),
+            session: Some(session),
+            turn_index: Some(turn_index),
+            images,
+            image_errors: turn.image_errors.clone(),
         },
     }
 }

@@ -42,3 +42,9 @@ pub fn size_text(bytes: u64) -> String {
         format!("{:.1} MB", bytes as f64 / MB as f64)
     }
 }
+
+/// Finds the live session key appended to a recording id.
+pub fn session_id(id: &str) -> Option<dawsha_core::ids::SessionId> {
+    let suffix = id.rsplit('/').next()?;
+    suffix.parse::<u64>().ok().map(dawsha_core::ids::SessionId)
+}

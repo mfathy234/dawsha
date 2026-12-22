@@ -24,6 +24,9 @@ fn turn(role: &str, text: &str) -> Turn {
     Turn {
         role: role.into(),
         text: text.into(),
+        image_data: Vec::new(),
+        image_paths: Vec::new(),
+        image_errors: Vec::new(),
     }
 }
 
@@ -355,7 +358,7 @@ fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
         .into_owned();
     let attachment = dawsha_desktop::chat::ChatAttachment {
         path: path.clone(),
-        bytes: vec![137, 80, 78, 71, 13, 10, 26, 10],
+        image: iced::widget::image::Handle::from_bytes(vec![137, 80, 78, 71, 13, 10, 26, 10]),
     };
     let _ = update(
         &mut app,
@@ -369,7 +372,7 @@ fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
             .join(format!("dawsha-native-{}-old.png", std::process::id()))
             .to_string_lossy()
             .into_owned(),
-        bytes: vec![137, 80, 78, 71, 13, 10, 26, 10],
+        image: iced::widget::image::Handle::from_bytes(vec![137, 80, 78, 71, 13, 10, 26, 10]),
     };
     let _ = update(
         &mut app,
@@ -392,4 +395,140 @@ fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
             if String::from_utf8_lossy(bytes).starts_with(&format!("\"{path}\" Please inspect this image"))
     ));
     assert!(app.chat.attachments.is_empty());
+}
+
+#[test]
+fn a_picker_image_outside_the_project_is_accepted() {
+    let root = std::env::temp_dir().join(format!("dawsha-chat-{}", std::process::id()));
+    let project = root.join("project");
+    let picked = root.join("picked elsewhere");
+    std::fs::create_dir_all(&project).expect("project temp folder should exist");
+    std::fs::create_dir_all(&picked).expect("picked temp folder should exist");
+    let path = picked.join("picture.png");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(1, 1)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("valid png should be encoded");
+    std::fs::write(&path, png.into_inner()).expect("test image should be written");
+
+    let attachment =
+        dawsha_desktop::app::chat::check_image_attachment(&project.to_string_lossy(), &path)
+            .expect("a user-picked image outside the project should be accepted");
+    let resolved = path.canonicalize().expect("image exists");
+    let canonical = resolved.to_string_lossy();
+    let plain = canonical.strip_prefix(r"\\?\").unwrap_or(&canonical);
+    assert_eq!(attachment.path, plain);
+}
+
+#[test]
+fn paths_with_quotes_or_line_breaks_never_reach_the_agent() {
+    for bad_path in ["C:\\safe\\image\".png", "C:\\safe\\image\n.png"] {
+        let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+        app.layout = Layout::Chat;
+        app.chat.start(FIRST, Kind::Claude);
+        app.chat
+            .attachments
+            .push(dawsha_desktop::chat::ChatAttachment {
+                path: bad_path.to_string(),
+                image: iced::widget::image::Handle::from_bytes(vec![1]),
+            });
+        let _ = update(&mut app, Msg::ChatSend);
+        assert!(app.unsent.is_empty());
+        assert!(app
+            .chat
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("quotes or line breaks")));
+    }
+}
+
+#[test]
+fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    app.layout = Layout::Chat;
+    app.chat.start(FIRST, Kind::Claude);
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(1, 1)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .expect("png should encode");
+    let image_bytes: std::sync::Arc<[u8]> = encoded.into_inner().into();
+    let _ = update(
+        &mut app,
+        Msg::ChatRead(
+            FIRST,
+            Ok(dawsha_desktop::chat_log::LogRead {
+                turns: vec![Turn {
+                    role: "user".into(),
+                    text: "What is in this picture?".into(),
+                    image_data: vec![image_bytes],
+                    image_paths: Vec::new(),
+                    image_errors: Vec::new(),
+                }],
+                handovers: 0,
+                todo: None,
+            }),
+        ),
+    );
+    let rows = app.chat.rows();
+    assert_eq!(rows[0].images.len(), 1);
+    assert_eq!(rows[0].session, Some(FIRST));
+    assert_eq!(rows[0].turn_index, Some(0));
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+    let _task = update(
+        &mut app,
+        Msg::ChatImageAction(FIRST, 0, 0, dawsha_desktop::chat::ChatImageAction::Save),
+    );
+    let folder = std::env::temp_dir().join(format!("dawsha-chat-save-{}", std::process::id()));
+    let bytes = app
+        .chat
+        .image_bytes(FIRST, 0, 0)
+        .expect("the transcript image stays available for actions");
+    let saved = dawsha_desktop::chat_image_action::save_image(&folder, &bytes)
+        .expect("the transcript image should save under the supplied temp folder");
+    assert_eq!(
+        std::fs::read(&saved).expect("saved image should be readable"),
+        bytes.as_ref()
+    );
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn a_chat_relay_keeps_one_storage_id_across_agent_switches() {
+    let mut app = app_with(&[(1, "cmd.exe /k claude"), (2, "cmd.exe /k codex")]);
+    app.chat.start(FIRST, Kind::Claude);
+    let relay = app.chat.relay_id.clone();
+    app.chat
+        .switch(SECOND, Kind::Codex, 0, "Switched to Codex".into());
+    assert_eq!(app.chat.relay_id, relay);
+}
+
+#[test]
+fn transcript_images_are_read_only_inside_the_canonical_project_or_paste_folder() {
+    let root = std::env::temp_dir().join(format!("dawsha-chat-log-image-{}", std::process::id()));
+    let project = root.join("project");
+    let other = root.join("outside");
+    std::fs::create_dir_all(&project).expect("project temp folder should exist");
+    std::fs::create_dir_all(&other).expect("outside temp folder should exist");
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(1, 1)
+        .write_to(&mut png, image::ImageFormat::Png)
+        .expect("test png should encode");
+    let data = png.into_inner();
+    let inside = project.join("inside.png");
+    let outside = other.join("outside.png");
+    std::fs::write(&inside, &data).expect("inside test image should be written");
+    std::fs::write(&outside, &data).expect("outside test image should be written");
+
+    assert_eq!(
+        dawsha_desktop::chat_log::read_transcript_image(&inside, &project)
+            .expect("project image should be readable"),
+        data
+    );
+    assert!(
+        dawsha_desktop::chat_log::read_transcript_image(&outside, &project)
+            .expect_err("an image outside the project should be blocked")
+            .contains("outside its allowed folder")
+    );
 }

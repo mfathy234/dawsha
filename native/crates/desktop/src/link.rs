@@ -25,13 +25,13 @@ impl Link {
     /// Connects, starting `dawsha-supervisor.exe` from this program's folder if none is running.
     pub fn open() -> io::Result<Self> {
         let name = pipe_name();
-        if let Some(link) = Self::try_connect(&name) {
+        if let Some(link) = Self::try_connect(&name)? {
             return Ok(link);
         }
         start_supervisor()?;
         let end = Instant::now() + Duration::from_secs(10);
         while Instant::now() < end {
-            if let Some(mut link) = Self::try_connect(&name) {
+            if let Some(mut link) = Self::try_connect(&name)? {
                 link.started_by_window = true;
                 return Ok(link);
             }
@@ -43,9 +43,20 @@ impl Link {
         ))
     }
 
-    fn try_connect(name: &str) -> Option<Self> {
-        let credential = read_credential().ok()?;
-        let (mut reader, writer, generation) = connect(name, credential).ok()?;
+    fn try_connect(name: &str) -> io::Result<Option<Self>> {
+        let Ok(credential) = read_credential() else {
+            return Ok(None);
+        };
+        let (mut reader, writer, generation) = match connect(name, credential) {
+            Ok(connection) => connection,
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "The session supervisor is out of date. Restart the background service to use recording controls.",
+                ));
+            }
+            Err(_) => return Ok(None),
+        };
         let (tx, inbox) = mpsc::channel();
         std::thread::spawn(move || {
             while let Ok(Some(message)) = reader.recv() {
@@ -54,12 +65,12 @@ impl Link {
                 }
             }
         });
-        Some(Self {
+        Ok(Some(Self {
             inbox,
             writer: Arc::new(Mutex::new(writer)),
             generation,
             started_by_window: false,
-        })
+        }))
     }
 
     /// Sends one message; returns false when the connection is gone.

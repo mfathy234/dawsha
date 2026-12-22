@@ -69,9 +69,83 @@ fn a_late_resume_scan_is_ignored_after_the_picker_closes() {
                     modified: SystemTime::UNIX_EPOCH,
                 },
             }],
+            stamps: std::collections::HashMap::new(),
+            missing: Vec::new(),
         },
     );
     assert!(app.resumable.is_none());
+}
+
+#[test]
+fn resume_refresh_replaces_only_changed_projects_and_reports_missing_folders() {
+    let old = |folder: &str, id: &str| ResumeEntry {
+        folder: folder.into(),
+        session: Resumable {
+            agent: Agent::Claude,
+            id: id.into(),
+            title: format!("Old {id}"),
+            modified: SystemTime::UNIX_EPOCH,
+        },
+    };
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.show_resume = true;
+    app.resume_request = 7;
+    app.resumable = Some(vec![
+        old(r"C:\work\one", "one-old"),
+        old(r"C:\work\two", "two-kept"),
+    ]);
+    let replacement = ResumeEntry {
+        folder: r"c:/WORK/ONE".into(),
+        session: Resumable {
+            agent: Agent::Codex,
+            id: "one-new".into(),
+            title: "New one".into(),
+            modified: SystemTime::UNIX_EPOCH,
+        },
+    };
+    let mut stamps = std::collections::HashMap::new();
+    stamps.insert(r"c:/WORK/ONE".into(), 19);
+
+    let _ = update(
+        &mut app,
+        Msg::ResumeList {
+            request: 7,
+            entries: vec![replacement],
+            stamps,
+            missing: vec![r"C:\work\missing".into()],
+        },
+    );
+
+    let entries = app.resumable.as_ref().expect("resume list");
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().any(|entry| entry.session.id == "one-new"));
+    assert!(entries.iter().any(|entry| entry.session.id == "two-kept"));
+    assert!(!entries.iter().any(|entry| entry.session.id == "one-old"));
+    assert_eq!(app.resume_missing, vec![r"C:\work\missing"]);
+}
+
+#[test]
+fn resume_projects_use_a_single_reachable_selector_for_many_folders() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.show_resume = true;
+    app.settings.recent_folders = (0..20)
+        .map(|index| format!("C:\\projects\\project-{index}"))
+        .collect();
+    let _ = update(&mut app, Msg::ToggleResumeProjects);
+    assert!(app.resume_project_menu);
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+
+    let _ = update(
+        &mut app,
+        Msg::ResumeProject(Some("C:\\projects\\project-19".into())),
+    );
+    assert!(!app.resume_project_menu);
+    assert_eq!(
+        app.resume_project.as_deref(),
+        Some("C:\\projects\\project-19")
+    );
 }
 
 #[test]
@@ -181,6 +255,46 @@ fn project_shell_history_loads_into_the_window_and_old_project_answers_are_ignor
 }
 
 #[test]
+fn shell_history_uses_the_project_root_when_a_pane_runs_in_a_subfolder() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::snapshot::{Cursor, Snapshot};
+    use dawsha_supervisor::pane_env::Launch;
+
+    let mut app = App::new(
+        None,
+        String::new(),
+        Settings {
+            folder: Some(r"C:\work\project".into()),
+            ..Settings::default()
+        },
+    );
+    let snapshot = Snapshot {
+        session: SessionId(9),
+        generation: 1,
+        seq: 0,
+        cols: 80,
+        rows: 24,
+        lines: vec![String::new()],
+        styles: Vec::new(),
+        cursor: Cursor { row: 0, col: 0 },
+    };
+    let mut pane = Pane::new(snapshot, Kind::Shell);
+    pane.launch = Some(Launch {
+        pid: 1,
+        started_at: 1,
+        cwd: r"C:\work\project\packages\api".into(),
+    });
+    app.panes.push(pane);
+
+    let _ = update(&mut app, Msg::ToggleShellHistory);
+
+    assert_eq!(
+        app.shell_history.folder.as_deref(),
+        Some(r"C:\work\project")
+    );
+}
+
+#[test]
 fn choosing_a_shell_history_command_types_it_without_running_it() {
     use dawsha_core::ids::SessionId;
     use dawsha_core::snapshot::{Cursor, Snapshot};
@@ -209,23 +323,12 @@ fn choosing_a_shell_history_command_types_it_without_running_it() {
 }
 
 #[test]
-fn typed_shell_commands_are_buffered_until_enter() {
+fn typing_and_enter_in_a_shell_only_send_input() {
     use dawsha_core::ids::SessionId;
+    use dawsha_core::message::Message;
     use dawsha_core::snapshot::{Cursor, Snapshot};
 
-    let folder = std::env::temp_dir().join(format!(
-        "dawsha-native-{}-shell-history",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&folder).expect("fixture folder is created");
-    let mut app = App::new(
-        None,
-        String::new(),
-        Settings {
-            folder: Some(folder.to_string_lossy().into_owned()),
-            ..Settings::default()
-        },
-    );
+    let mut app = App::new(None, String::new(), Settings::default());
     let snapshot = Snapshot {
         session: SessionId(8),
         generation: 1,
@@ -238,14 +341,10 @@ fn typed_shell_commands_are_buffered_until_enter() {
     };
     app.panes.push(Pane::new(snapshot, Kind::Shell));
 
-    let _ = update(&mut app, Msg::Paste(Some("echo مرحبا".into())));
-    assert_eq!(
-        app.shell_drafts.get(&SessionId(8)).map(String::as_str),
-        Some("echo مرحبا")
-    );
-    let _task = update(&mut app, Msg::Paste(Some("\r".into())));
-    assert_eq!(
-        app.shell_drafts.get(&SessionId(8)).map(String::as_str),
-        Some("")
-    );
+    let _task = update(&mut app, Msg::Paste(Some("sudo ssh user@host\r".into())));
+    assert!(app.shell_history.entries.is_none());
+    assert!(matches!(
+        app.unsent.as_slice(),
+        [Message::Input { session: SessionId(8), bytes }] if bytes == b"sudo ssh user@host\r"
+    ));
 }

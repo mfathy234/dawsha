@@ -4,6 +4,7 @@ use super::launch::spawn_launcher;
 use super::{App, Msg, RESUME_LIMIT};
 use dawsha_agents::scan::{resume_args, Agent, Resumable};
 use iced::Task;
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(3);
@@ -86,26 +87,32 @@ pub(super) fn load_resumable(folders: Vec<String>, request: u64) -> Task<Msg> {
     Task::perform(
         async move {
             let mut all = Vec::new();
-            for folder in folders {
+            let mut missing = Vec::new();
+            let stamps = project_stamps(&folders);
+            for folder in &folders {
+                if checked_folder(folder).is_err() {
+                    missing.push(folder.clone());
+                    continue;
+                }
                 let mut sessions = Vec::new();
                 if let Some(dir) = dawsha_agents::scan::claude_projects_dir() {
                     sessions.extend(dawsha_agents::scan::claude_sessions(
                         &dir,
-                        &folder,
+                        folder,
                         RESUME_LIMIT,
                     ));
                 }
                 if let Some(home) = dawsha_agents::scan::codex_home() {
                     sessions.extend(dawsha_agents::scan::codex_sessions(
                         &home,
-                        &folder,
+                        folder,
                         RESUME_LIMIT,
                     ));
                 }
                 if let Some(home) = dawsha_agents::scan::agy_home() {
                     sessions.extend(dawsha_agents::scan::agy_sessions(
                         &home,
-                        &folder,
+                        folder,
                         RESUME_LIMIT,
                     ));
                 }
@@ -116,16 +123,33 @@ pub(super) fn load_resumable(folders: Vec<String>, request: u64) -> Task<Msg> {
             }
             all.sort_by_key(|entry| std::cmp::Reverse(entry.session.modified));
             all.truncate(RESUME_LIMIT * 10);
-            all
+            (all, stamps, missing)
         },
-        move |entries| Msg::ResumeList { request, entries },
+        move |(entries, stamps, missing)| Msg::ResumeList {
+            request,
+            entries,
+            stamps,
+            missing,
+        },
     )
 }
 
-/// Starts a fresh listing of every recent project and tags it so older answers are ignored.
-pub(super) fn refresh(app: &mut App) -> Task<Msg> {
-    app.resume_request = app.resume_request.saturating_add(1);
-    app.resume_loading = true;
+fn project_stamps(folders: &[String]) -> HashMap<String, u64> {
+    let Some(homes) = dawsha_sessions::SessionHomes::from_env() else {
+        return HashMap::new();
+    };
+    let projects = folders
+        .iter()
+        .map(|folder| dawsha_sessions::Project {
+            id: folder.clone(),
+            name: crate::recent::label(folder),
+            folder: folder.clone(),
+        })
+        .collect::<Vec<_>>();
+    dawsha_sessions::watch::folder_stamps(&projects, &homes)
+}
+
+fn folders(app: &App) -> Vec<String> {
     let mut folders = app.settings.recent_folders.clone();
     if let Some(current) = app.settings.folder.as_ref() {
         if !folders
@@ -135,7 +159,59 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
             folders.insert(0, current.clone());
         }
     }
-    load_resumable(folders, app.resume_request)
+    folders
+}
+
+/// Starts a fresh listing of every recent project and tags it so older answers are ignored.
+pub(super) fn refresh(app: &mut App) -> Task<Msg> {
+    app.resume_request = app.resume_request.saturating_add(1);
+    app.resume_loading = true;
+    load_resumable(folders(app), app.resume_request)
+}
+
+/// Applies a completed watcher check and scans only changed project folders.
+pub(super) fn probed(
+    app: &mut App,
+    request: u64,
+    stamps: HashMap<String, u64>,
+    missing: Vec<String>,
+) -> Task<Msg> {
+    if request != app.resume_request || !app.show_resume {
+        return Task::none();
+    }
+    let current = folders(app);
+    let changed = current
+        .iter()
+        .filter(|folder| {
+            let current_stamp = stamps
+                .iter()
+                .find(|(key, _)| crate::recent::same(key, folder))
+                .map(|(_, stamp)| stamp);
+            let previous_stamp = app
+                .resume_stamps
+                .iter()
+                .find(|(key, _)| crate::recent::same(key, folder))
+                .map(|(_, stamp)| stamp);
+            current_stamp != previous_stamp
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    if let Some(entries) = app.resumable.as_mut() {
+        entries.retain(|entry| {
+            current
+                .iter()
+                .any(|folder| crate::recent::same(folder, &entry.folder))
+        });
+    }
+    app.resume_missing = missing;
+    if changed.is_empty() {
+        app.resume_stamps = stamps;
+        app.resume_loading = false;
+        app.resume_loaded_at = Some(Instant::now());
+        return Task::none();
+    }
+    app.resume_stamps = stamps;
+    load_resumable(changed, request)
 }
 
 /// Refreshes an open Resume picker every three seconds, like Electron's session subscriptions.
@@ -146,7 +222,29 @@ pub(super) fn refresh_due(app: &mut App, now: Instant) -> Task<Msg> {
             .resume_loaded_at
             .is_none_or(|loaded| now.duration_since(loaded) >= REFRESH_EVERY)
     {
-        refresh(app)
+        if !app.resume_watcher_ready {
+            refresh(app)
+        } else {
+            app.resume_request = app.resume_request.saturating_add(1);
+            app.resume_loading = true;
+            let request = app.resume_request;
+            let projects = folders(app);
+            Task::perform(
+                async move {
+                    let missing = projects
+                        .iter()
+                        .filter(|folder| checked_folder(folder).is_err())
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    (project_stamps(&projects), missing)
+                },
+                move |(stamps, missing)| Msg::ResumeProbed {
+                    request,
+                    stamps,
+                    missing,
+                },
+            )
+        }
     } else {
         Task::none()
     }

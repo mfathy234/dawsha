@@ -91,7 +91,36 @@ fn row_view(row: &Row, look: &Look) -> Element<'static, Msg> {
         Tile::Raised,
         ui::tc(look, Role::Body, ink, row.text.clone()),
     );
-    column![speaker, message].spacing(ui::tokens::SP1).into()
+    let mut body = column![speaker, message].spacing(ui::tokens::SP1);
+    for error in &row.image_errors {
+        body = body.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
+    }
+    if !row.images.is_empty() {
+        let mut images = iced::widget::Row::new()
+            .spacing(ui::tokens::SP2)
+            .align_y(Alignment::Center);
+        for (image_index, handle) in row.images.iter().enumerate() {
+            let mut actions = iced::widget::Row::new().spacing(ui::tokens::SP1);
+            if let (Some(session), Some(turn_index)) = (row.session, row.turn_index) {
+                for (label, action) in [
+                    ("Copy", crate::chat::ChatImageAction::Copy),
+                    ("Open", crate::chat::ChatImageAction::Open),
+                    ("Save", crate::chat::ChatImageAction::Save),
+                    ("Reveal", crate::chat::ChatImageAction::Reveal),
+                ] {
+                    actions = actions.push(ui::btn(look, Kind::Ghost, label).on_press(
+                        Msg::ChatImageAction(session, turn_index, image_index, action),
+                    ));
+                }
+            }
+            images = images.push(iced::widget::column![
+                ui::image_thumbnail_handle(look, handle.clone()),
+                actions.wrap()
+            ]);
+        }
+        body = body.push(images.wrap());
+    }
+    body.into()
 }
 
 fn suggestion_list(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -122,7 +151,7 @@ fn composer(app: &App, look: &Look) -> Element<'static, Msg> {
     for attachment in &app.chat.attachments {
         body = body.push(
             row![
-                ui::image_thumbnail(look, attachment.bytes.clone()),
+                ui::image_thumbnail_handle(look, attachment.image.clone()),
                 ui::t(look, Role::Secondary, attachment.path.clone()),
                 ui::btn(look, Kind::Ghost, "Remove image")
                     .on_press(Msg::ChatRemoveImage(attachment.path.clone())),

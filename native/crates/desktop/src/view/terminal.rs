@@ -16,14 +16,35 @@ pub(super) fn terminal_text<'a>(
     focused: bool,
     p: Palette,
 ) -> Element<'a, Msg> {
+    terminal_snapshot(
+        app,
+        &pane.snapshot,
+        pane.kind,
+        pane.offset,
+        pane.selection,
+        focused,
+        p,
+    )
+}
+
+/// Draws a detached terminal snapshot with the same styled cell renderer as a live pane.
+pub(super) fn terminal_snapshot<'a>(
+    app: &'a App,
+    snapshot: &dawsha_core::snapshot::Snapshot,
+    kind: crate::pane::Kind,
+    offset: u32,
+    selection: Option<crate::selection::Selection>,
+    focused: bool,
+    p: Palette,
+) -> Element<'a, Msg> {
     let (_, cell_h) = app.cell();
     let size = app.settings.font_size;
     let dark = !app.settings.theme.is_light();
-    let cursor = (focused && !pane.ended() && pane.offset == 0).then_some(pane.snapshot.cursor);
-    let rows = pane.snapshot.lines.iter().enumerate().map(|(r, raw)| {
-        let line = pane.display_line(raw);
-        let runs = pane.snapshot.styles.get(r).map_or(&[][..], Vec::as_slice);
-        let selected = pane.selection.filter(|s| {
+    let cursor = (focused && offset == 0).then_some(snapshot.cursor);
+    let rows = snapshot.lines.iter().enumerate().map(|(r, raw)| {
+        let line = crate::pane::display_line(raw, kind.prints_visual_order());
+        let runs = snapshot.styles.get(r).map_or(&[][..], Vec::as_slice);
+        let selected = selection.filter(|s| {
             let (a, b) = s.ordered();
             !s.is_empty() && (a.row..=b.row).contains(&r)
         });
@@ -45,19 +66,19 @@ pub(super) fn terminal_text<'a>(
         }
         // Visual-order rows were turned back into reading order, so their runs no longer line up
         // character by character; they keep only the row's first look.
-        let runs: Vec<Run> =
-            if pane.kind.prints_visual_order() && dawsha_terminal::bidi::has_arabic(raw) {
-                runs.first()
-                    .map(|r| {
-                        vec![Run {
-                            len: u16::MAX,
-                            look: r.look,
-                        }]
-                    })
-                    .unwrap_or_default()
-            } else {
-                runs.to_vec()
-            };
+        let runs: Vec<Run> = if kind.prints_visual_order() && dawsha_terminal::bidi::has_arabic(raw)
+        {
+            runs.first()
+                .map(|r| {
+                    vec![Run {
+                        len: u16::MAX,
+                        look: r.look,
+                    }]
+                })
+                .unwrap_or_default()
+        } else {
+            runs.to_vec()
+        };
         let chars: Vec<char> = line.chars().collect();
         let cell = |c: usize| Cell {
             look: look_at(&runs, c),

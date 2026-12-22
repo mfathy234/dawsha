@@ -1,6 +1,8 @@
 //! Reads Claude and Codex JSONL session files into plain chat turns.
 
 use crate::Turn;
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde_json::Value;
 use std::fs;
 use std::io;
@@ -86,8 +88,73 @@ fn push(out: &mut Vec<Turn>, role: &str, text: String) {
         out.push(Turn {
             role: role.into(),
             text,
+            image_data: Vec::new(),
+            image_paths: Vec::new(),
+            image_errors: Vec::new(),
         });
     }
+}
+
+fn push_with_images(out: &mut Vec<Turn>, role: &str, text: String, image_data: Vec<Vec<u8>>) {
+    let text = clean(text);
+    if !text.trim().is_empty() || !image_data.is_empty() {
+        out.push(Turn {
+            role: role.into(),
+            text,
+            image_data: image_data.into_iter().map(std::sync::Arc::from).collect(),
+            image_paths: Vec::new(),
+            image_errors: Vec::new(),
+        });
+    }
+}
+
+fn push_with_path(out: &mut Vec<Turn>, role: &str, text: String, path: std::path::PathBuf) {
+    out.push(Turn {
+        role: role.into(),
+        text: clean(text),
+        image_data: Vec::new(),
+        image_paths: vec![path],
+        image_errors: Vec::new(),
+    });
+}
+
+fn inline_images(content: &Value) -> Vec<Vec<u8>> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| {
+            let source = part.get("source")?;
+            if part.get("type")?.as_str()? != "image" || source.get("type")?.as_str()? != "base64" {
+                return None;
+            }
+            let encoded = source.get("data")?.as_str()?;
+            decode_image(encoded)
+        })
+        .collect()
+}
+
+fn data_url_images(content: &Value) -> Vec<Vec<u8>> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| {
+            if part.get("type")?.as_str()? != "input_image" {
+                return None;
+            }
+            let url = part.get("image_url")?.as_str()?;
+            let (_, encoded) = url.split_once(";base64,")?;
+            decode_image(encoded)
+        })
+        .collect()
+}
+
+fn decode_image(encoded: &str) -> Option<Vec<u8>> {
+    let bytes = STANDARD.decode(encoded).ok()?;
+    (u64::try_from(bytes.len()).is_ok_and(|length| length <= crate::images::MAX_IMAGE_BYTES)
+        && crate::images::image_type(&bytes).is_some())
+    .then_some(bytes)
 }
 
 fn content_text(value: &Value) -> String {
@@ -112,8 +179,11 @@ fn claude_record(record: &Value, out: &mut Vec<Turn>) {
     let content = message.get("content").unwrap_or(&Value::Null);
     if kind == "user" && record.get("isMeta").and_then(Value::as_bool) != Some(true) {
         let text = content_text(content);
+        let images = inline_images(content);
         if !text.trim().starts_with('<') && !text.trim().starts_with("[Request interrupted") {
-            push(out, "user", text.trim().into());
+            push_with_images(out, "user", text.trim().into(), images);
+        } else if !images.is_empty() {
+            push_with_images(out, "user", String::new(), images);
         }
         if let Some(parts) = content.as_array() {
             for part in parts {
@@ -188,6 +258,15 @@ fn codex_record(
             ),
             _ => {}
         }
+    } else if kind == "response_item"
+        && payload.get("type").and_then(Value::as_str) == Some("message")
+        && payload.get("role").and_then(Value::as_str) == Some("user")
+    {
+        let images = data_url_images(payload.get("content").unwrap_or(&Value::Null));
+        if let Some(turn) = out.iter_mut().rev().find(|turn| turn.role == "user") {
+            turn.image_data
+                .extend(images.into_iter().map(std::sync::Arc::from));
+        }
     }
 }
 
@@ -232,6 +311,30 @@ fn codex_item(
             "user",
             content_text(item.get("content").unwrap_or(&Value::Null)),
         ),
+        "ImageView" => {
+            if let Some(path) = item
+                .get("path")
+                .and_then(Value::as_str)
+                .and_then(image_path)
+            {
+                push_with_path(out, "tool", "Viewed image".into(), path);
+            }
+        }
+        "Extension" => {
+            if item
+                .get("kind")
+                .and_then(Value::as_str)
+                .is_some_and(|kind| kind.starts_with("image"))
+            {
+                if let Some(path) = item
+                    .get("savedPath")
+                    .and_then(Value::as_str)
+                    .and_then(image_path)
+                {
+                    push_with_path(out, "tool", "Generated image".into(), path);
+                }
+            }
+        }
         "AgentMessage" => say(
             out,
             events,
@@ -259,4 +362,15 @@ fn codex_item(
         }
         _ => {}
     }
+}
+
+fn image_path(value: &str) -> Option<std::path::PathBuf> {
+    let path = value.strip_prefix("file://").unwrap_or(value);
+    let path = if path.as_bytes().first() == Some(&b'/') && path.as_bytes().get(2) == Some(&b':') {
+        path.get(1..)?
+    } else {
+        path
+    };
+    let path = std::path::PathBuf::from(path);
+    path.is_absolute().then_some(path)
 }

@@ -11,7 +11,7 @@ use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use serde_json::Value;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The sentence shown when the agents' folders cannot be found.
 const NO_HOME: &str = "Could not find your home folder.";
@@ -27,6 +27,52 @@ pub struct LogRead {
     pub handovers: usize,
     /// The to-do list the agent last wrote, if any.
     pub todo: Option<Progress>,
+}
+
+/// Checks a transcript image against its canonical project or paste root before reading bounded bytes.
+pub fn read_transcript_image(path: &Path, project_folder: &Path) -> Result<Vec<u8>, String> {
+    let project = std::fs::canonicalize(project_folder)
+        .map_err(|error| format!("Could not check the project folder for this image: {error}"))?;
+    let paste = std::env::var_os("DAWSHA_PASTE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("dawsha-paste"));
+    let mut roots = vec![project];
+    match std::fs::canonicalize(paste) {
+        Ok(root) => roots.push(root),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(format!(
+                "Could not check the paste folder for this image: {error}"
+            ))
+        }
+    }
+    let resolved = std::fs::canonicalize(path)
+        .map_err(|error| format!("Could not open the transcript image: {error}"))?;
+    if !roots.iter().any(|root| resolved.starts_with(root)) {
+        return Err("The transcript image is outside its allowed folder.".into());
+    }
+    let metadata = std::fs::metadata(&resolved)
+        .map_err(|error| format!("Could not check the transcript image size: {error}"))?;
+    if metadata.len() > dawsha_chat::images::MAX_IMAGE_BYTES {
+        return Err("The transcript image is too large.".into());
+    }
+    let mut file = File::open(&resolved)
+        .map_err(|error| format!("Could not read the transcript image: {error}"))?;
+    let bound = dawsha_chat::images::MAX_IMAGE_BYTES.saturating_add(1);
+    let mut bytes = Vec::new();
+    file.by_ref()
+        .take(bound)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read the transcript image: {error}"))?;
+    let count = u64::try_from(bytes.len())
+        .map_err(|_| "The transcript image size could not be checked.".to_string())?;
+    if count > dawsha_chat::images::MAX_IMAGE_BYTES {
+        return Err("The transcript image is too large.".into());
+    }
+    if dawsha_chat::images::image_type(&bytes).is_none() {
+        return Err("The transcript file is not a supported image.".into());
+    }
+    Ok(bytes)
 }
 
 /// Reads the part of the log `part` names (see [`part_of`]). Without a request, or when the log is not there yet, the chat is empty.
@@ -50,9 +96,18 @@ pub fn read_log(
     };
     let whole = read_file(agent_name(request.agent), &path, TRANSCRIPT_MAX_BYTES)
         .map_err(|error| format!("The chat log could not be read: {error}"))?;
+    let mut turns = part_of(&whole, part);
+    for turn in &mut turns {
+        for path in turn.image_paths.drain(..) {
+            match read_transcript_image(&path, Path::new(&request.folder)) {
+                Ok(bytes) => turn.image_data.push(bytes.into()),
+                Err(error) => turn.image_errors.push(error),
+            }
+        }
+    }
     let todo = read_tail(&path).ok().and_then(|text| latest_todo(&text));
     Ok(LogRead {
-        turns: part_of(&whole, part),
+        turns,
         handovers: handovers_in(&whole),
         todo,
     })
