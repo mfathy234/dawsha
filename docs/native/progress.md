@@ -13,7 +13,19 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 | `onExit` | wip | `Exit` message; ended panes stay until dismissed | `tests/session.rs` |
 | `listSessions` | wip | snapshots of every session on attach | `tests/server.rs` (reconnect) |
 
-## Milestone 2: daily driver (done, in the window)
+## Audit of 2026-12-21
+
+Milestones 2 to 4 were marked complete too early. Every Electron feature was then compared with the native code. A feature counts as done only when a person can use it in the window.
+
+| Milestone | Done | Partly done | Missing | Not needed | Unsure |
+|---|---|---|---|---|---|
+| 2: daily driver | 37 | 72 | 25 | 6 | 0 |
+| 3: workspace | 51 | 51 | 34 | 1 | 1 |
+| 4: Files and IDE | 43 | 23 | 21 | 0 | 0 |
+
+The counts are from the day of the audit; work since then has closed some of the gaps. Milestones 2 to 5 stay open until the rest are closed. A review of every screen's design comes after that, then milestone 6.
+
+## Milestone 2: daily driver (in progress)
 
 | Ledger feature | Status | Native code | Test |
 |---|---|---|---|
@@ -46,9 +58,9 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 | live account limits | wip | one accounts service on its own thread; limits refreshed when the Accounts tab opens and every minute while open | desktop `tests/accounts_worker.rs` |
 | update download | wip | `native-v` releases only; installer and `.sha256` verified before the "Restart to update" pill; asks first, naming the version | desktop `tests/update_check.rs`, `tests/updates.rs` |
 
-Milestone 2 is complete in the window; every row above is `wip` until it has an acceptance test matching the Electron one.
+Every row above is `wip` until it has an acceptance test matching the Electron one. The largest gaps: adding and renaming accounts, account limit warnings, editing instruction files, most notification types, Mini window actions, the full resume list, recording replay, and the "In this chat" tab.
 
-## Milestone 3: workspace (in progress, screens in the window)
+## Milestone 3: workspace (in progress)
 
 | Area | Status | Native code | Test |
 |---|---|---|---|

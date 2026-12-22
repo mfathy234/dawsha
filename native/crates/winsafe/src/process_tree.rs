@@ -1,0 +1,157 @@
+//! Reads a process and its descendants from one Toolhelp snapshot, and confirms by creation time that a pid still names the same process (CreateToolhelp32Snapshot, GetProcessTimes).
+
+/// One process of a tree: its pid and its creation time, which tells a reused pid apart from the original process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeProcess {
+    /// The process id.
+    pub pid: u32,
+    /// The creation time in 100-nanosecond FILETIME ticks.
+    pub created: u64,
+}
+
+/// The process `pid` and every descendant of it, root first. Empty when the root cannot be inspected.
+#[cfg(windows)]
+pub fn process_tree(pid: u32) -> Vec<TreeProcess> {
+    use windows_tree::{children_of, identity, parent_links};
+    let Some(root) = identity(pid) else {
+        return Vec::new();
+    };
+    let links = parent_links();
+    let mut tree = vec![root];
+    let mut next = 0;
+    while next < tree.len() {
+        let parent = tree[next];
+        for child_pid in children_of(&links, parent.pid) {
+            if tree.iter().any(|known| known.pid == child_pid) {
+                continue;
+            }
+            if let Some(child) = identity(child_pid).filter(|child| child.created >= parent.created)
+            {
+                tree.push(child);
+            }
+        }
+        next += 1;
+    }
+    tree
+}
+
+/// Outside Windows there is no process tree to read.
+#[cfg(not(windows))]
+pub fn process_tree(_pid: u32) -> Vec<TreeProcess> {
+    Vec::new()
+}
+
+/// Whether `process` is still running as the same process: its pid is alive, its creation time matches and it has not exited.
+#[cfg(windows)]
+pub fn is_running(process: &TreeProcess) -> bool {
+    use windows_tree::{creation_ticks, open, still_active};
+    let Some(handle) = open(process.pid) else {
+        return false;
+    };
+    creation_ticks(&handle) == Some(process.created) && still_active(&handle)
+}
+
+/// Outside Windows no process is reported as running.
+#[cfg(not(windows))]
+pub fn is_running(_process: &TreeProcess) -> bool {
+    false
+}
+
+#[cfg(windows)]
+mod windows_tree {
+    use std::mem::size_of;
+
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, STILL_ACTIVE};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    use super::TreeProcess;
+
+    /// An open kernel handle, closed exactly once when dropped.
+    pub(super) struct Handle(HANDLE);
+
+    impl Drop for Handle {
+        #[allow(unsafe_code)]
+        fn drop(&mut self) {
+            // SAFETY: the handle came from a successful OpenProcess or CreateToolhelp32Snapshot call and is closed only here.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    /// Opens a process for limited queries. None when the pid has no process or Windows refuses it.
+    #[allow(unsafe_code)]
+    pub(super) fn open(pid: u32) -> Option<Handle> {
+        // SAFETY: OpenProcess takes plain values and returns a new handle that the Handle wrapper owns.
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .ok()
+            .map(Handle)
+    }
+
+    /// The creation time of an open process, in FILETIME ticks.
+    #[allow(unsafe_code)]
+    pub(super) fn creation_ticks(handle: &Handle) -> Option<u64> {
+        let mut created = FILETIME::default();
+        let mut exited = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        // SAFETY: GetProcessTimes writes four FILETIME values into the live locals passed by pointer, on an open handle.
+        unsafe { GetProcessTimes(handle.0, &mut created, &mut exited, &mut kernel, &mut user) }
+            .ok()?;
+        Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+
+    /// Whether an open process has not exited yet.
+    #[allow(unsafe_code)]
+    pub(super) fn still_active(handle: &Handle) -> bool {
+        let mut code = 0u32;
+        // SAFETY: GetExitCodeProcess writes one u32 into the live local passed by pointer, on an open handle.
+        let read = unsafe { GetExitCodeProcess(handle.0, &mut code) };
+        read.is_ok() && code == STILL_ACTIVE.0 as u32
+    }
+
+    /// The pid and creation time of a process, or None when it cannot be inspected.
+    pub(super) fn identity(pid: u32) -> Option<TreeProcess> {
+        let handle = open(pid)?;
+        let created = creation_ticks(&handle)?;
+        Some(TreeProcess { pid, created })
+    }
+
+    /// Every (pid, parent pid) pair in one process snapshot. Empty when the snapshot cannot be taken.
+    #[allow(unsafe_code)]
+    pub(super) fn parent_links() -> Vec<(u32, u32)> {
+        // SAFETY: the snapshot handle is owned by the Handle wrapper and closed once. PROCESSENTRY32W is written only through
+        // the pointer to a live local whose dwSize is set before the first call, as the Toolhelp API requires.
+        unsafe {
+            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map(Handle) else {
+                return Vec::new();
+            };
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut links = Vec::new();
+            if Process32FirstW(snapshot.0, &mut entry).is_err() {
+                return links;
+            }
+            loop {
+                links.push((entry.th32ProcessID, entry.th32ParentProcessID));
+                if Process32NextW(snapshot.0, &mut entry).is_err() {
+                    return links;
+                }
+            }
+        }
+    }
+
+    /// The pids whose parent is `parent`, excluding the process itself.
+    pub(super) fn children_of(links: &[(u32, u32)], parent: u32) -> impl Iterator<Item = u32> + '_ {
+        links
+            .iter()
+            .filter(move |(pid, parent_pid)| *parent_pid == parent && *pid != parent)
+            .map(|(pid, _)| *pid)
+    }
+}

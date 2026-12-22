@@ -1,9 +1,11 @@
 //! The Files screen: its activity rail, project explorer and open source files.
 
 use super::{files_browser, files_debug, files_explorer, files_scm, files_viewer};
+use crate::app::files::editor::DiskNotice;
 use crate::app::{App, Msg};
 use crate::files_ui::{
-    diagnostics_counts, CloseChoice, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
+    diagnostics_counts, CloseChoice, ConflictTarget, DiagnosticSeverity, Dialog, DiskChoice,
+    DiskDialog, FilesMode, FilesMsg, FilesState,
 };
 use crate::theme::Palette;
 use crate::ui::{self, IconSize, Ink, Kind, Look, Role, Tone};
@@ -98,6 +100,9 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         if app.files.find_open {
             editor = editor.push(find_bar(&app.files, &look));
         }
+        if let Some(notice) = disk_notice(&app.files, &look) {
+            editor = editor.push(notice);
+        }
         let viewer = files_viewer::viewer(
             &app.files,
             p,
@@ -121,6 +126,26 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     .padding(ui::tokens::SP3)
     .height(Length::Fill)
     .into()
+}
+
+fn disk_notice<'a>(state: &FilesState, look: &Look) -> Option<Element<'a, Msg>> {
+    let path = state.active_path()?;
+    let document = state.editors.get(path)?;
+    let text = match document.notice? {
+        DiskNotice::Changed => "This file changed on disk.",
+        DiskNotice::Deleted if document.is_dirty() => "This file was deleted on disk.",
+        DiskNotice::Deleted => return None,
+    };
+    Some(
+        row![
+            ui::tc(look, Role::Secondary, Ink::Danger, text),
+            ui::btn(look, Kind::Default, "Choose…")
+                .on_press(Msg::Files(FilesMsg::DiskReview(path.to_string()))),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::alignment::Vertical::Center)
+        .into(),
+    )
 }
 
 fn rail_button(
@@ -331,7 +356,11 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
             }
         }
         let ready = dawsha_files::all_resolved(&conflict.merge, &conflict.resolutions);
-        let save = ui::btn(&look, Kind::Primary, "Save")
+        let label = match conflict.target {
+            ConflictTarget::Working(_) => "Save",
+            ConflictTarget::Editor(_) => "Use merged text",
+        };
+        let save = ui::btn(&look, Kind::Primary, label)
             .on_press_maybe(ready.then_some(Msg::Files(FilesMsg::ScmSaveConflict)));
         body = body.push(
             row![
@@ -359,12 +388,10 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
             ),
         ));
     }
-    if let Some(index) = state.close_confirmation {
-        let name = state
-            .tabs
-            .get(index)
-            .map(|tab| tab.path.as_str())
-            .unwrap_or("");
+    if let Some(dialog) = &state.disk_dialog {
+        return Some(ui::dialog_layer(&look, disk_dialog(&look, dialog)));
+    }
+    if let Some(name) = &state.close_confirmation {
         let dialog = ui::dialog_frame(
             &look,
             format!("Save changes to {name}?"),
@@ -465,4 +492,42 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
         .wrap(),
     );
     Some(ui::dialog_layer(&look, ui::dialog_card(&look, 420.0, body)))
+}
+
+fn disk_dialog<'a>(look: &Look, dialog: &DiskDialog) -> Element<'a, Msg> {
+    let name = ui::dialog::shorten(dawsha_files::name_of(&dialog.path), 40);
+    let choice = |choice| Msg::Files(FilesMsg::DiskChoice(choice));
+    let mut actions =
+        row![ui::btn(look, Kind::Default, "Cancel").on_press(choice(DiskChoice::Cancel))]
+            .spacing(ui::tokens::SP2);
+    let title = if dialog.seen.is_some() {
+        actions = actions
+            .push(ui::btn(look, Kind::Default, "Merge…").on_press(choice(DiskChoice::Merge)))
+            .push(
+                ui::btn(
+                    look,
+                    Kind::DangerQuiet,
+                    format!("Reload {name} (discard my edits)"),
+                )
+                .on_press(choice(DiskChoice::Reload)),
+            )
+            .push(
+                ui::btn(look, Kind::Danger, format!("Keep mine (overwrite {name})"))
+                    .on_press(choice(DiskChoice::Overwrite)),
+            );
+        format!("{name} changed on disk.")
+    } else {
+        actions = actions.push(
+            ui::btn(look, Kind::Primary, format!("Keep mine (recreate {name})"))
+                .on_press(choice(DiskChoice::Overwrite)),
+        );
+        format!("{name} was deleted on disk.")
+    };
+    let body = column![
+        ui::t(look, Role::DialogTitle, title),
+        ui::t(look, Role::Body, "Nothing was saved."),
+        actions.wrap(),
+    ]
+    .spacing(ui::tokens::SP3);
+    ui::dialog_card(look, 540.0, body)
 }

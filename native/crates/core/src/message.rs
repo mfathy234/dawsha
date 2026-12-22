@@ -99,6 +99,27 @@ pub enum Message {
     Deleted {
         removed: u32,
     },
+    /// Supervisor to window: bounded terminal events captured from shell integration output.
+    TerminalEvent {
+        session: SessionId,
+        event: TerminalEventData,
+    },
+}
+
+/// A terminal event delivered with its owning session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TerminalEventData {
+    /// OSC 9;4 taskbar progress.
+    Progress { state: u8, percent: u8 },
+    /// A shell integration command completion. The command is never inferred from typed keys.
+    CommandFinished {
+        exit_code: i32,
+        duration_ms: u64,
+        command: String,
+        folder: String,
+    },
+    /// OSC 7 working directory.
+    Directory(String),
 }
 
 /// Errors encountered during message decoding.
@@ -256,6 +277,33 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u8(19);
             w.u32(*removed);
         }
+        Message::TerminalEvent { session, event } => {
+            w.u8(21);
+            w.u64(session.0);
+            match event {
+                TerminalEventData::Progress { state, percent } => {
+                    w.u8(1);
+                    w.u8(*state);
+                    w.u8(*percent);
+                }
+                TerminalEventData::CommandFinished {
+                    exit_code,
+                    duration_ms,
+                    command,
+                    folder,
+                } => {
+                    w.u8(2);
+                    w.u32(u32::from_be_bytes(exit_code.to_be_bytes()));
+                    w.u64(*duration_ms);
+                    w.str(command);
+                    w.str(folder);
+                }
+                TerminalEventData::Directory(folder) => {
+                    w.u8(3);
+                    w.str(folder);
+                }
+            }
+        }
     }
     w.finish()
 }
@@ -377,6 +425,43 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             Message::DeleteRecordings { ids }
         }
         19 => Message::Deleted { removed: r.u32()? },
+        21 => {
+            let session = SessionId(r.u64()?);
+            let event = match r.u8()? {
+                1 => {
+                    let state = r.u8()?;
+                    let percent = r.u8()?;
+                    if state > 4 || percent > 100 {
+                        return Err(WireError::BadValue.into());
+                    }
+                    TerminalEventData::Progress { state, percent }
+                }
+                2 => {
+                    let exit_code = i32::from_be_bytes(r.u32()?.to_be_bytes());
+                    let duration_ms = r.u64()?;
+                    let command = r.str()?.to_string();
+                    let folder = r.str()?.to_string();
+                    if command.len() > 4096 || folder.len() > 4096 {
+                        return Err(WireError::BadValue.into());
+                    }
+                    TerminalEventData::CommandFinished {
+                        exit_code,
+                        duration_ms,
+                        command,
+                        folder,
+                    }
+                }
+                3 => {
+                    let folder = r.str()?.to_string();
+                    if folder.len() > 4096 {
+                        return Err(WireError::BadValue.into());
+                    }
+                    TerminalEventData::Directory(folder)
+                }
+                _ => return Err(WireError::BadValue.into()),
+            };
+            Message::TerminalEvent { session, event }
+        }
         _ => return Err(MessageError::UnknownTag(tag)),
     };
 

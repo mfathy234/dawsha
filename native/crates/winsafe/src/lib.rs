@@ -1,8 +1,10 @@
-//! Safe, narrow access to Windows DPAPI for application encryption keys, and the listening TCP table.
+//! Safe, narrow access to Windows DPAPI for application encryption keys, the listening TCP table, and process trees.
 
 pub mod listening_tcp;
+pub mod process_tree;
 
 pub use listening_tcp::{listening_tcp, ListeningTcp};
+pub use process_tree::{is_running, process_tree, TreeProcess};
 
 /// Protects bytes with the current Windows user's DPAPI key.
 #[cfg(windows)]

@@ -28,6 +28,7 @@ pub(super) fn select_first_request(state: &mut HttpState) {
     else {
         state.request_id = None;
         state.editor = text_editor::Content::new();
+        state.script_editor = text_editor::Content::new();
         return;
     };
     let id = collection
@@ -40,6 +41,7 @@ pub(super) fn select_first_request(state: &mut HttpState) {
     } else {
         state.request_id = None;
         state.editor = text_editor::Content::new();
+        state.script_editor = text_editor::Content::new();
     }
 }
 
@@ -61,6 +63,36 @@ pub(super) fn select_request(state: &mut HttpState, id: &str) {
     state.editor = text_editor::Content::with_text(
         &request.map_or_else(|| "{}".to_owned(), |value| value.to_string()),
     );
+    select_script(state);
+}
+
+/// Loads the active script phase into the JavaScript editor.
+pub(super) fn select_script(state: &mut HttpState) {
+    let key = if state.script_phase {
+        "preRequest"
+    } else {
+        "postResponse"
+    };
+    let script = selected_request(state)
+        .and_then(|request| request.get("scripts"))
+        .and_then(|scripts| scripts.get(key))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    state.script_editor = text_editor::Content::with_text(script);
+}
+
+fn selected_request(state: &HttpState) -> Option<&Value> {
+    state
+        .workspace
+        .as_ref()?
+        .get("collections")?
+        .as_array()?
+        .iter()
+        .find(|collection| {
+            collection.get("id").and_then(Value::as_str) == state.collection_id.as_deref()
+        })?
+        .get("requests")?
+        .get(state.request_id.as_deref()?)
 }
 
 /// Parses the edited request and reports invalid JSON with a user-facing message.

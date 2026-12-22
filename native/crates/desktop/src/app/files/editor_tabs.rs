@@ -1,6 +1,6 @@
 //! Editor tabs, pointer input, and find actions for the Files screen.
 
-use super::{editor, editor_ops, navigation};
+use super::{disk, editor, editor_ops, navigation};
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, TabBody};
 use iced::Task;
@@ -86,7 +86,12 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.editor_scroll_offset = offset.max(0.0);
             app.files.editor_viewport_height = height.max(0.0);
         }
-        FilesMsg::EditorSaved(path, result) => return Some(editor_ops::saved(app, &path, result)),
+        FilesMsg::EditorSaved(path, sent, result) => {
+            return Some(editor_ops::saved(app, &path, &sent, result))
+        }
+        FilesMsg::DiskRead(folder, seen) => disk::apply(&mut app.files, &folder, seen),
+        FilesMsg::DiskReview(path) => disk::review(&mut app.files, &path),
+        FilesMsg::DiskChoice(choice) => return Some(disk::choose(app, choice)),
         FilesMsg::CloseChoice(choice) => return Some(editor_ops::close_choice(app, choice)),
         _ => return None,
     }

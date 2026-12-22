@@ -12,6 +12,7 @@ dawsha-supervisor = { path = "../supervisor" }
 dawsha-terminal = { path = "../terminal" }
 dawsha-accounts = { path = "../accounts" }
 dawsha-devops = { path = "../devops" }
+dawsha-cli = { path = "../cli" }
 dawsha-files = { path = "../files" }
 dawsha-debug = { path = "../debug" }
 dawsha-editor = { path = "../editor" }
@@ -38,7 +39,8 @@ dawsha-http = { path = "../http" }
 dawsha-browser = { path = "../browser" }
 dawsha-mcp = { path = "../mcp" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-iced = { version = "0.14", features = ["tokio", "canvas", "svg", "advanced"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 fontdb = "0.23.0"
 ttf-parser = "0.25.1"
 png = "0.18"
@@ -50,6 +52,7 @@ sha2 = "0.10"
 trash = "5"
 ureq = "2"
 url = "2"
+regex = "1"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

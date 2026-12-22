@@ -8,7 +8,7 @@ pub use profiler::ProfilerState;
 pub use testing::TestingState;
 
 use crate::app::files::editor::EditorDocument;
-use crate::files_load::ViewFile;
+use crate::files_load::{DiskSeen, DiskStamp, SaveFailure, Saved, ViewFile};
 use crate::files_tree::{tree_rows, TreeRow};
 use dawsha_files::{EntryKind, ExplorerListing, ProjectWatch, SearchRequest, SearchResult};
 use std::collections::HashSet;
@@ -191,6 +191,23 @@ pub enum Dialog {
     },
 }
 
+/// The question asked when the disk no longer holds what a document was read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskDialog {
+    pub path: String,
+    /// The disk content the question is about, or None when the file was deleted.
+    pub seen: Option<DiskStamp>,
+}
+
+/// The user's answer to [`DiskDialog`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskChoice {
+    Reload,
+    Overwrite,
+    Merge,
+    Cancel,
+}
+
 /// The find-in-files form: the query, its three switches and the file filter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SearchForm {
@@ -241,7 +258,7 @@ pub struct FilesState {
     /// Whether keyboard input belongs to the active editor tab.
     pub editor_focus: bool,
     /// A tab to close after its requested save succeeds.
-    pub close_after_save: Option<usize>,
+    pub close_after_save: Option<String>,
     /// Whether the active editor's find and replace strip is open.
     pub find_open: bool,
     /// Current editor find query.
@@ -270,7 +287,9 @@ pub struct FilesState {
     pub search_run: u64,
     pub dialog: Option<Dialog>,
     /// A dirty tab waiting for Save, Don't save, or Cancel before closing.
-    pub close_confirmation: Option<usize>,
+    pub close_confirmation: Option<String>,
+    /// A file changed or deleted on disk, waiting for the user's choice.
+    pub disk_dialog: Option<DiskDialog>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
     /// The watch of the project folder; dropping it stops the watcher.
@@ -694,6 +713,7 @@ impl FilesState {
         for (old, new) in moved {
             if let Some(mut document) = self.editors.remove(&old) {
                 document.path = new.clone();
+                document.saving = false;
                 self.editors.insert(new, document);
             }
         }
@@ -827,7 +847,13 @@ pub enum FilesMsg {
     /// Updates the editor's scroll offset and visible height.
     EditorScrolled(f32, f32),
     /// The requested editor save finished.
-    EditorSaved(String, Result<String, String>),
+    EditorSaved(String, Vec<u8>, Result<Saved, SaveFailure>),
+    /// The open files were read again, for the project folder named.
+    DiskRead(String, Vec<DiskSeen>),
+    /// Asks what to do about the named file's change on disk.
+    DiskReview(String),
+    /// Answers the change on disk dialog.
+    DiskChoice(DiskChoice),
     /// Chooses an action in the unsaved tab close confirmation.
     CloseChoice(CloseChoice),
     SearchText(String),
@@ -1100,6 +1126,16 @@ pub struct ScmConflict {
     pub merge: dawsha_files::MergeResult,
     /// Resolution choices in conflict order.
     pub resolutions: Vec<Option<dawsha_files::Resolution>>,
+    /// Where the merged text goes.
+    pub target: ConflictTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConflictTarget {
+    /// The working file of a Git conflict, as it was when the merge opened.
+    Working(Option<DiskStamp>),
+    /// The open editor, over these disk bytes; nothing is written.
+    Editor(Vec<u8>),
 }
 
 /// A source control operation.

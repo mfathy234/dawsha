@@ -10,6 +10,7 @@ mod folder_key;
 mod git_run;
 mod history;
 mod line_diff;
+mod preview;
 mod replace;
 mod search;
 mod watch;
@@ -37,6 +38,10 @@ pub use history::{
     FILE_CAPS, MAX_SNAPSHOT_BYTES, PROJECT_MAX_BYTES,
 };
 pub use line_diff::{detect_eol, diff_hunks, split_lines, LineHunk};
+pub use preview::{
+    preview_file, MarkdownBlock, MarkdownSpan, MarkdownStyle, PreviewKind, PreviewState,
+    IMAGE_PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES,
+};
 pub use replace::{line_edits, replace_preview, PreviewFile, ReplacePreview, TextEdit};
 pub use search::{
     include_patterns, is_catastrophic, matcher_for, matches_include, search_files,

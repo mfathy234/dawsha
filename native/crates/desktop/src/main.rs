@@ -11,6 +11,42 @@ use std::time::Duration;
 
 fn boot() -> (App, Task<Msg>) {
     set_reduced(system_reduced_motion());
+    let cli_name = dawsha_cli::pipe_name();
+    let (cli_sender, cli_receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = dawsha_cli::serve(&cli_name, |request| {
+            match dawsha_cli::parse(&request.args, &request.cwd) {
+                Ok(dawsha_cli::CliCommand::Help) => dawsha_cli::Reply {
+                    ok: true,
+                    exit: 0,
+                    out: dawsha_cli::HELP_TEXT.into(),
+                },
+                Ok(dawsha_cli::CliCommand::Version) => dawsha_cli::Reply {
+                    ok: true,
+                    exit: 0,
+                    out: format!("Dawsha {}", env!("CARGO_PKG_VERSION")),
+                },
+                _ => {
+                    let (reply, receiver) = std::sync::mpsc::channel();
+                    if cli_sender.send((request, reply)).is_err() {
+                        return dawsha_cli::Reply {
+                            ok: false,
+                            exit: 1,
+                            out: "dawsha: the window is unavailable.".into(),
+                        };
+                    }
+                    match receiver.recv() {
+                        Ok(reply) => reply,
+                        Err(_) => dawsha_cli::Reply {
+                            ok: false,
+                            exit: 1,
+                            out: "dawsha: the window did not answer.".into(),
+                        },
+                    }
+                }
+            }
+        });
+    });
     let (settings, warnings) = load_settings();
     let (link, mut status) = match Link::open() {
         Ok(link) => (Some(link), String::new()),
@@ -32,6 +68,7 @@ fn boot() -> (App, Task<Msg>) {
     let pending = std::env::var("DAWSHA_NATIVE_AUTOSTART")
         .map(|l| autostart_indexes(&l))
         .unwrap_or_default();
+    let start_hidden = std::env::args().any(|argument| argument == "--hidden");
     let mut starts = Vec::new();
     // DAWSHA_NATIVE_PANEL=accounts|usage|skills|session opens the side panel on that tab at start
     // (for screenshots and demos).
@@ -58,12 +95,16 @@ fn boot() -> (App, Task<Msg>) {
     starts.extend(demo_starts());
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
+        visible: !start_hidden,
         exit_on_close_request: false,
         icon: dawsha_desktop::app_icon::window_icon(),
         ..window::Settings::default()
     });
     let mut app = App::new(link, status, settings);
+    app.window_visible = !start_hidden;
+    app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
+    app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);
     let mut tasks = std::iter::once(opened.discard())

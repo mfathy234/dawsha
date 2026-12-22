@@ -55,6 +55,7 @@ pub(super) fn check(app: &mut App, manual: bool) -> Task<Msg> {
     app.update_check_at = None;
     app.update.status = UpdateStatus::Checking;
     app.update.error = None;
+    app.update.dismissed = false;
     let current = app.update.current_version.clone();
     Task::perform(
         async move { find_offer(&UreqSend, &current) },
@@ -77,16 +78,15 @@ pub(super) fn checked(
             Task::none()
         }
         Ok(Some(offer)) if app.update.mode == UpdateMode::Installed => {
-            app.update.status = UpdateStatus::Downloading;
+            app.update_offer = Some(offer.clone());
+            app.update.status = UpdateStatus::Available;
             app.update.version = Some(offer.version.clone());
-            app.update.percent = 0.0;
-            Task::perform(
-                async move { download_offer(&UreqDownload, &offer, &installer_dir()) },
-                Msg::UpdateDownloaded,
-            )
+            Task::none()
         }
-        Ok(Some(_)) => {
-            app.update.status = UpdateStatus::Idle;
+        Ok(Some(offer)) => {
+            app.update.status = UpdateStatus::Available;
+            app.update.version = Some(offer.version.clone());
+            app.update_offer = Some(offer);
             Task::none()
         }
         Err(error) => {
@@ -120,14 +120,63 @@ pub(super) fn pill_pressed(app: &mut App) -> Task<Msg> {
             ask_restart(app);
             Task::none()
         }
-        UpdateStatus::Error => check(app, true),
+        UpdateStatus::Error => retry(app),
+        UpdateStatus::Available if app.update.mode == UpdateMode::Installed => download(app),
+        UpdateStatus::Available => {
+            let version = app.update.version.as_deref().unwrap_or("");
+            Task::done(Msg::OpenExternal(format!(
+                "https://github.com/mfathy234/dawsha/releases/tag/native-v{version}"
+            )))
+        }
         _ => Task::none(),
     }
+}
+
+/// Retries the failed stage: only the download when the release was already found.
+pub(super) fn retry(app: &mut App) -> Task<Msg> {
+    if let Some(offer) = app.update_offer.clone() {
+        download_offer_task(app, offer)
+    } else {
+        check(app, true)
+    }
+}
+
+pub(super) fn download(app: &mut App) -> Task<Msg> {
+    let Some(offer) = app.update_offer.clone() else {
+        return check(app, true);
+    };
+    download_offer_task(app, offer)
+}
+
+fn download_offer_task(app: &mut App, offer: Offer) -> Task<Msg> {
+    app.update.status = UpdateStatus::Downloading;
+    app.update.percent = 0.0;
+    app.update.error = None;
+    app.update.dismissed = false;
+    let installer_dir = installer_dir();
+    Task::perform(
+        async move { download_offer(&UreqDownload, &offer, &installer_dir) },
+        Msg::UpdateDownloaded,
+    )
+}
+
+/// Hides an available, failed or ready update until the user checks again.
+pub(super) fn dismiss(app: &mut App) {
+    if !matches!(
+        app.update.status,
+        UpdateStatus::Available | UpdateStatus::Error | UpdateStatus::Ready
+    ) {
+        return;
+    }
+    app.update.dismissed = true;
+    app.update_confirm = false;
+    app.update_offer_open = false;
 }
 
 /// Opens the question about restarting into the ready update. Nothing happens unless an installed build has one ready.
 pub(super) fn ask_restart(app: &mut App) {
     if can_restart(app) {
+        app.update_offer_open = false;
         app.update_confirm = true;
     }
 }
@@ -148,7 +197,28 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
     let Some(installer) = app.update_file.clone() else {
         return Task::none();
     };
-    match start_installer(&installer) {
+    let files = dirty_files(app);
+    if !files.is_empty() {
+        app.restart_after_quit = true;
+        app.confirm_quit = Some(files);
+        return super::windows::show_main(app.main_window);
+    }
+    start_ready_update(app, &installer)
+}
+
+/// Starts a ready installer after the unsaved-file question has been resolved.
+pub(super) fn install_ready_update(app: &mut App) -> Task<Msg> {
+    if !can_restart(app) {
+        return Task::none();
+    }
+    let Some(installer) = app.update_file.clone() else {
+        return Task::none();
+    };
+    start_ready_update(app, &installer)
+}
+
+fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
+    match start_installer(installer) {
         Ok(()) => {
             super::missions::close_engine(app);
             iced::exit()
@@ -158,6 +228,18 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
             Task::none()
         }
     }
+}
+
+fn dirty_files(app: &App) -> Vec<String> {
+    let mut files: Vec<String> = app
+        .files
+        .editors
+        .values()
+        .filter(|document| document.is_dirty())
+        .map(|document| document.path.clone())
+        .collect();
+    files.sort();
+    files
 }
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.
