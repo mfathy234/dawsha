@@ -13,6 +13,7 @@ fn reopen_encoding_message_replaces_the_active_document_with_decoded_arabic_text
         dawsha_desktop::files_load::read_editor_with_encoding(&folder, "note.txt", "windows-1256")
             .expect("Windows Arabic text should open");
     let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = dawsha_desktop::app::Layout::Files;
     app.files.folder = Some(folder);
     app.files.open_tab("note.txt", None);
     let prior = dawsha_desktop::app::files::editor::EditorDocument::from_bytes(b"old", "note.txt")
@@ -110,6 +111,7 @@ fn a_large_file_opens_through_a_bounded_read_only_head_in_the_window() {
     let document = dawsha_desktop::files_load::read_editor(&folder, "large.txt")
         .expect("large text file should open using its head");
     let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = dawsha_desktop::app::Layout::Files;
     app.files.folder = Some(folder);
     app.files.open_tab("large.txt", None);
 
@@ -126,4 +128,53 @@ fn a_large_file_opens_through_a_bounded_read_only_head_in_the_window() {
     assert!(active.read_only);
     assert!(active.truncated);
     assert!(active.editor.text().len() <= 2 * 1024 * 1024);
+
+    app.files.editor_focus = true;
+    let before = active.editor.text().to_string();
+    let _ = app::update(
+        &mut app,
+        Msg::Key(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowRight),
+            modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowRight),
+            physical_key: iced::keyboard::key::Physical::Code(
+                iced::keyboard::key::Code::ArrowRight,
+            ),
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        }),
+    );
+    let _ = app::update(
+        &mut app,
+        Msg::Key(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Character("a".into()),
+            modified_key: iced::keyboard::Key::Character("a".into()),
+            physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyA),
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::CTRL,
+            text: None,
+            repeat: false,
+        }),
+    );
+    let _ = app::update(
+        &mut app,
+        Msg::Key(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Character("x".into()),
+            modified_key: iced::keyboard::Key::Character("x".into()),
+            physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyX),
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        }),
+    );
+    let active = app
+        .files
+        .editors
+        .get("large.txt")
+        .expect("tab should remain open");
+    assert_eq!(active.editor.text(), before);
+    assert_eq!(app.files.notice.as_deref(), Some("This file is read-only."));
+    assert!(!active.editor.selections().primary().is_empty());
 }

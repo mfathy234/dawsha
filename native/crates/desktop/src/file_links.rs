@@ -3,6 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+type CachedRows = std::collections::HashMap<String, (Instant, Vec<Segment>, bool)>;
+type ProjectCache = std::collections::HashMap<String, CachedRows>;
+
 /// A project-relative file reference and its optional one-based editor location.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRef {
@@ -23,8 +26,85 @@ pub struct Segment {
     pub link: Option<FileRef>,
 }
 
-/// Cached verified rows, keyed by project root and exact displayed text.
-pub type LinkSegmentCache = std::collections::HashMap<(String, String), (Instant, Vec<Segment>)>;
+/// Cached verified rows, grouped by project root and exact displayed text.
+#[derive(Debug, Default)]
+pub struct LinkSegmentCache {
+    entries: ProjectCache,
+}
+
+impl LinkSegmentCache {
+    /// Creates an empty link cache.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether one displayed row is already cached for this project.
+    pub fn contains(&self, root: &str, text: &str) -> bool {
+        self.entries
+            .get(root)
+            .and_then(|rows| rows.get(text))
+            .is_some_and(|(_, _, stale)| !stale)
+    }
+
+    /// Inserts verified segments without replacing the project map.
+    pub fn insert(&mut self, root: String, text: String, segments: Vec<Segment>, at: Instant) {
+        self.entries
+            .entry(root)
+            .or_default()
+            .insert(text, (at, segments, false));
+    }
+
+    /// Drops cached rows older than the given duration.
+    pub fn expire(&mut self, now: Instant, age: std::time::Duration) {
+        self.entries.retain(|_, rows| {
+            rows.retain(|_, (at, _, _)| now.duration_since(*at) < age);
+            !rows.is_empty()
+        });
+    }
+
+    /// Returns the oldest cache key when the cache exceeds its limit.
+    pub fn oldest(&self) -> Option<(String, String)> {
+        self.entries
+            .iter()
+            .flat_map(|(root, rows)| rows.iter().map(move |(text, (at, _, _))| (at, root, text)))
+            .min_by_key(|(at, _, _)| *at)
+            .map(|(_, root, text)| (root.clone(), text.clone()))
+    }
+
+    /// Removes one cached row by project root and displayed text.
+    pub fn remove(&mut self, root: &str, text: &str) {
+        if let Some(rows) = self.entries.get_mut(root) {
+            rows.remove(text);
+            if rows.is_empty() {
+                self.entries.remove(root);
+            }
+        }
+    }
+
+    /// Marks a project's rows stale so they can refresh while their current links remain visible.
+    pub fn invalidate_root(&mut self, root: &str) {
+        if let Some(rows) = self.entries.get_mut(root) {
+            for (_, _, stale) in rows.values_mut() {
+                *stale = true;
+            }
+        }
+    }
+
+    /// The number of cached displayed rows.
+    pub fn len(&self) -> usize {
+        self.entries
+            .values()
+            .map(std::collections::HashMap::len)
+            .sum()
+    }
+
+    /// Whether no displayed rows are cached.
+    pub fn is_empty(&self) -> bool {
+        self.entries
+            .values()
+            .all(std::collections::HashMap::is_empty)
+    }
+}
 
 /// Returns already verified segments without probing the filesystem.
 pub fn cached_segments<'a>(
@@ -33,8 +113,10 @@ pub fn cached_segments<'a>(
     text: &str,
 ) -> Option<&'a [Segment]> {
     cache
-        .get(&(root.to_string(), text.to_string()))
-        .map(|(_, segments)| segments.as_slice())
+        .entries
+        .get(root)
+        .and_then(|rows| rows.get(text))
+        .map(|(_, segments, _)| segments.as_slice())
 }
 
 /// Whether a terminal link should be underlined in the current input state.
@@ -53,6 +135,48 @@ pub fn has_path_candidate(text: &str) -> bool {
 
 /// Finds bounded references to existing project files in one line of terminal or chat output.
 pub fn existing_file_segments(root: &Path, text: &str) -> Vec<Segment> {
+    existing_file_segments_for_rows(root, &[text.to_string()])
+        .0
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| {
+            vec![Segment {
+                text: text.to_string(),
+                link: None,
+            }]
+        })
+}
+
+/// Checks each distinct path once while preparing the visible rows for one pane.
+pub fn existing_file_segments_for_rows(root: &Path, rows: &[String]) -> (Vec<Vec<Segment>>, usize) {
+    let mut resolved = std::collections::HashMap::new();
+    for text in rows {
+        for (start, end) in tokens(text).into_iter().take(40) {
+            if let Some((candidate, _, _)) = split_location(&text[start..end]) {
+                if looks_like_file_path(candidate) && !resolved.contains_key(candidate) {
+                    let result = existing_project_file(root, candidate);
+                    resolved.insert(candidate.to_string(), result);
+                }
+            }
+        }
+    }
+    let checks = resolved.len();
+    (
+        rows.iter()
+            .map(|text| segments_from_lookup(text, &resolved))
+            .collect(),
+        checks,
+    )
+}
+
+fn looks_like_file_path(candidate: &str) -> bool {
+    has_path_candidate(candidate) || Path::new(candidate).extension().is_some()
+}
+
+fn segments_from_lookup(
+    text: &str,
+    resolved: &std::collections::HashMap<String, Option<String>>,
+) -> Vec<Segment> {
     let mut segments = Vec::new();
     let mut cursor = 0;
     for (start, end) in tokens(text).into_iter().take(40) {
@@ -64,7 +188,7 @@ pub fn existing_file_segments(root: &Path, text: &str) -> Vec<Segment> {
         }
         let token = &text[start..end];
         if let Some((path, line, column)) = split_location(token) {
-            if let Some(relative) = existing_project_file(root, path) {
+            if let Some(relative) = resolved.get(path).and_then(Clone::clone) {
                 segments.push(Segment {
                     text: token.to_string(),
                     link: Some(FileRef {
@@ -193,10 +317,10 @@ fn split_location(token: &str) -> Option<(&str, Option<usize>, Option<usize>)> {
     }
     let mut suffix = token.rsplitn(3, ':');
     let last = suffix.next()?;
-    let middle = suffix.next()?;
-    let prefix = suffix.next()?;
-    if let (Some(line), Some(column)) = (positive(Some(middle)), positive(Some(last))) {
-        return Some((prefix, Some(line), Some(column)));
+    if let (Some(middle), Some(prefix)) = (suffix.next(), suffix.next()) {
+        if let (Some(line), Some(column)) = (positive(Some(middle)), positive(Some(last))) {
+            return Some((prefix, Some(line), Some(column)));
+        }
     }
     if let Some((prefix, value)) = token.rsplit_once(':') {
         if let Some(line) = positive(Some(value)) {

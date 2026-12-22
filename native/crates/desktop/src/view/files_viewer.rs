@@ -15,11 +15,23 @@ pub(super) fn viewer(
 ) -> Element<'_, Msg> {
     let look = Look::new(p);
     let Some(tab) = state.active.and_then(|index| state.tabs.get(index)) else {
-        return ui::empty(
+        return ui::empty_page(
             &look,
+            ui::icons::FOLDER,
             "Open a file",
-            "Choose a file in the explorer to view its contents.",
-            Vec::new(),
+            "",
+            vec![
+                ui::btn(&look, ui::Kind::Default, "Find a file")
+                    .hint("Ctrl+P")
+                    .on_press(Msg::Files(FilesMsg::FocusFileFilter))
+                    .into(),
+                ui::btn(&look, ui::Kind::Ghost, "Search in project")
+                    .icon(ui::icons::SEARCH)
+                    .on_press(Msg::Files(FilesMsg::SetMode(
+                        crate::files_ui::FilesMode::Search,
+                    )))
+                    .into(),
+            ],
         );
     };
     if let Some(document) = state.editors.get(&tab.path) {

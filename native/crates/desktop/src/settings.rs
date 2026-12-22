@@ -182,6 +182,14 @@ pub struct Settings {
     pub merge_confirmed: BTreeSet<String>,
     /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
     pub run_commands: Vec<RunOverride>,
+    /// Height of the Files bottom panel in pixels.
+    pub files_panel_height: f32,
+    /// Whether the Files bottom panel is expanded.
+    pub files_panel_open: bool,
+    /// Width of the Files explorer in pixels.
+    pub files_explorer_width: f32,
+    /// Width of the Files inspector in pixels.
+    pub files_inspector_width: f32,
 }
 
 /// A window's place and size in pixels.
@@ -224,6 +232,10 @@ impl Default for Settings {
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
             run_commands: Vec::new(),
+            files_panel_height: 220.0,
+            files_panel_open: false,
+            files_explorer_width: 280.0,
+            files_inspector_width: 260.0,
         }
     }
 }
@@ -478,6 +490,45 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("filesPanelHeight") {
+        match v.as_f64().filter(|height| height.is_finite()) {
+            Some(height) => settings.files_panel_height = height.clamp(160.0, 2000.0) as f32,
+            None => warnings.push("filesPanelHeight must be a finite number".into()),
+        }
+    }
+    if let Some(v) = obj.get("filesPanelOpen") {
+        match v.as_bool() {
+            Some(open) => settings.files_panel_open = open,
+            None => warnings.push("filesPanelOpen must be a boolean".into()),
+        }
+    }
+    for (key, target, min, max, fallback) in [
+        (
+            "filesExplorerWidth",
+            &mut settings.files_explorer_width,
+            200.0,
+            560.0,
+            280.0,
+        ),
+        (
+            "filesInspectorWidth",
+            &mut settings.files_inspector_width,
+            200.0,
+            520.0,
+            260.0,
+        ),
+    ] {
+        if let Some(value) = obj.get(key) {
+            match value.as_f64().filter(|width| width.is_finite()) {
+                Some(width) => *target = width.round().clamp(min, max) as f32,
+                None => {
+                    *target = fallback;
+                    warnings.push(format!("{key} must be a finite number"));
+                }
+            }
+        }
+    }
+
     (settings, warnings)
 }
 
@@ -572,7 +623,11 @@ pub fn to_json(settings: &Settings) -> String {
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "pullRequests": pull_requests,
-        "runCommands": run_overrides_json(&settings.run_commands)
+        "runCommands": run_overrides_json(&settings.run_commands),
+        "filesPanelHeight": settings.files_panel_height,
+        "filesPanelOpen": settings.files_panel_open,
+        "filesExplorerWidth": settings.files_explorer_width,
+        "filesInspectorWidth": settings.files_inspector_width
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

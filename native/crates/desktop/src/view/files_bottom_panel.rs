@@ -1,0 +1,91 @@
+//! The Files screen's bottom panel tabs and their existing native content.
+
+use crate::app::{App, Msg};
+use crate::files_ui::{diagnostics_counts, FilesBottomPanel, FilesMsg};
+use crate::theme::Palette;
+use crate::ui::{self, Kind, Look};
+use iced::widget::{column, row};
+use iced::{Element, Length};
+
+/// Draws the closed tab strip or the selected panel with its tab strip.
+pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    let counts = diagnostics_counts(&app.files.diagnostics);
+    let tabs = [
+        (FilesBottomPanel::Run, "Run", None),
+        (
+            FilesBottomPanel::Problems,
+            "Problems",
+            Some(app.files.diagnostics.len()),
+        ),
+        (FilesBottomPanel::Config, "Config", None),
+        (FilesBottomPanel::TestResults, "Test results", None),
+    ];
+    let mut tab_items: Vec<Element<'_, Msg>> = Vec::new();
+    for (tab, label, count) in tabs {
+        let text = count.map_or_else(|| label.to_string(), |n| format!("{label} {n}"));
+        let button = ui::btn(
+            &look,
+            if app.files.bottom_panel == tab && app.files.bottom_panel_open {
+                Kind::Default
+            } else {
+                Kind::Ghost
+            },
+            text,
+        )
+        .on_press(Msg::Files(FilesMsg::BottomPanelSelect(tab)));
+        tab_items.push(button.into());
+    }
+    tab_items.push(ui::icon_btn(
+        &look,
+        if app.files.bottom_panel_open {
+            ui::icons::CHEVRON_DOWN
+        } else {
+            ui::icons::CHEVRON_UP
+        },
+        if app.files.bottom_panel_open {
+            "Close bottom panel"
+        } else {
+            "Open bottom panel"
+        },
+        ui::IconSize::Sm,
+        false,
+        Some(Msg::Files(FilesMsg::BottomPanelToggle)),
+    ));
+    let tab_row = row(tab_items).spacing(ui::tokens::SP1).wrap();
+    let mut panel = column![ui::region(p.chrome, tab_row)
+        .height(Length::Fixed(34.0))
+        .width(Length::Fill)];
+    if app.files.bottom_panel_open {
+        let body = match app.files.bottom_panel {
+            FilesBottomPanel::Run => {
+                super::files_debug::panel(&app.files.debug, app.files.active_path(), p)
+            }
+            FilesBottomPanel::Problems => super::files_view::problems(&app.files, &look, counts),
+            FilesBottomPanel::Config => super::files_explorer::config(&app.files, p),
+            FilesBottomPanel::TestResults => {
+                super::files_testing::testing_view(&app.files.testing, p)
+            }
+        };
+        panel = panel.push(
+            iced::widget::mouse_area(
+                ui::region(p.chrome, iced::widget::Space::new())
+                    .height(Length::Fixed(5.0))
+                    .width(Length::Fill),
+            )
+            .on_press(Msg::Files(FilesMsg::BottomPanelResizeStart))
+            .on_release(Msg::Files(FilesMsg::BottomPanelResizeEnd)),
+        );
+        panel = panel.push(
+            ui::region(p.surface, body)
+                .height(Length::Fixed(
+                    app.files
+                        .bottom_panel_height
+                        .max(220.0)
+                        .clamp(160.0, (app.window.height * 0.7).max(160.0)),
+                ))
+                .width(Length::Fill),
+        );
+    }
+    panel.into()
+}

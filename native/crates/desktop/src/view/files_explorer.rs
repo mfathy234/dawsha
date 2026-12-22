@@ -26,7 +26,12 @@ fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
     };
     let head = ui::group_header(
         look,
-        "Explorer",
+        state
+            .folder
+            .as_deref()
+            .and_then(|folder| std::path::Path::new(folder).file_name())
+            .map(|name| format!("{} Project", name.to_string_lossy()))
+            .unwrap_or_else(|| "Project".to_string()),
         vec![
             icon(
                 ui::icons::PLUS,
@@ -48,31 +53,10 @@ fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             ),
             icon(ui::icons::REFRESH, "Refresh", false, act(FilesMsg::Refresh)),
             icon(
-                ui::icons::FOLDER,
-                "Open folder",
+                ui::icons::COLLAPSE,
+                "Collapse all folders",
                 false,
-                act(FilesMsg::FileAction(
-                    crate::file_actions::FileAction::QuickOpen,
-                    None,
-                )),
-            ),
-            icon(
-                ui::icons::CODE,
-                "Open folder in VS Code",
-                false,
-                act(FilesMsg::FileAction(
-                    crate::file_actions::FileAction::QuickOpenVsCode,
-                    None,
-                )),
-            ),
-            icon(
-                ui::icons::CODE,
-                "Open solution in Visual Studio",
-                false,
-                act(FilesMsg::FileAction(
-                    crate::file_actions::FileAction::QuickOpenVisualStudio,
-                    None,
-                )),
+                act(FilesMsg::CollapseFolders),
             ),
         ],
     );
@@ -113,24 +97,65 @@ fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
     column![head, picked].spacing(ui::tokens::SP1).into()
 }
 
-fn tree_row(row_data: &TreeRow, selected: bool, look: &Look) -> Element<'static, Msg> {
+fn tree_row(
+    state: &FilesState,
+    row_data: &TreeRow,
+    selected: bool,
+    look: &Look,
+) -> Element<'static, Msg> {
     let message = if row_data.folder {
         act(FilesMsg::ToggleFolder(row_data.path.clone()))
     } else {
         act(FilesMsg::Open(row_data.path.clone(), None))
     };
     let indent = "  ".repeat(row_data.depth);
+    let twist = if row_data.folder && row_data.open {
+        ui::icons::CHEVRON_DOWN
+    } else {
+        ui::icons::CHEVRON_RIGHT
+    };
     let lead = if row_data.folder {
         ui::icons::FOLDER
     } else {
         ui::icons::FILE
     };
-    ui::list_row(look, format!("{indent}{}", row_data.name))
-        .lead(Lead::Icon(lead))
+    let mut view = ui::list_row(look, format!("{indent}{}", row_data.name))
+        .lead(Lead::Element(
+            row![
+                ui::icon_ink(look, twist, 12.0, ui::Ink::Text3),
+                ui::icon_ink(look, lead, 14.0, ui::Ink::Text2),
+            ]
+            .spacing(ui::tokens::SP1)
+            .into(),
+        ))
+        .compact()
         .light()
         .selected(selected)
-        .on_press(message)
-        .into()
+        .on_press(message);
+    let change = state.scm.status.as_ref().and_then(|status| {
+        status
+            .info
+            .files
+            .iter()
+            .find(|file| file.path == row_data.path)
+            .map(|file| {
+                if file.conflicted {
+                    "!"
+                } else if file.untracked {
+                    "U"
+                } else if file.worktree == 'A' || file.index == 'A' {
+                    "A"
+                } else if file.worktree != '.' || file.index != '.' {
+                    "M"
+                } else {
+                    ""
+                }
+            })
+    });
+    if let Some(change) = change.filter(|change| !change.is_empty()) {
+        view = view.trailing(ui::chip(look, Tone::Needs, change));
+    }
+    view.into()
 }
 
 fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
@@ -149,7 +174,16 @@ fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
     let Some(listing) = &state.listing else {
         return ui::loading(look, "Loading files…");
     };
-    let rows = state.tree_rows();
+    let filter = state.file_filter.trim().to_lowercase();
+    let rows = state
+        .tree_rows()
+        .into_iter()
+        .filter(|row| {
+            filter.is_empty()
+                || row.name.to_lowercase().contains(&filter)
+                || row.path.to_lowercase().contains(&filter)
+        })
+        .collect::<Vec<_>>();
     if rows.is_empty() {
         return ui::empty_line(
             look,
@@ -161,21 +195,59 @@ fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
         );
     }
     let selected = state.selected.as_deref();
-    let items = rows
-        .iter()
-        .map(|row_data| tree_row(row_data, selected == Some(row_data.path.as_str()), look));
-    ui::scroll(
-        look,
-        column(items).spacing(ui::tokens::SP1).width(Length::Fill),
-    )
+    let items = rows.iter().map(|row_data| {
+        tree_row(
+            state,
+            row_data,
+            selected == Some(row_data.path.as_str()),
+            look,
+        )
+    });
+    ui::scroll(look, column(items).width(Length::Fill))
 }
 
 /// The explorer: actions for the selected entry above the project tree.
 pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut content = column![actions(state, &look)]
-        .spacing(ui::tokens::SP3)
-        .height(Length::Fill);
+    let project_name = state
+        .folder
+        .as_deref()
+        .and_then(|folder| std::path::Path::new(folder).file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Project".to_string());
+    let picker = ui::list_row(&look, project_name)
+        .lead(Lead::Icon(ui::icons::FOLDER))
+        .trailing(ui::icon_btn(
+            &look,
+            ui::icons::CHEVRON_DOWN,
+            "Choose project folder",
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::PickFolder),
+        ));
+    let mut content = column![picker];
+    if let Some(branch) = state
+        .listing
+        .as_ref()
+        .filter(|listing| listing.repo)
+        .and(state.scm.status.as_ref())
+        .and_then(|status| status.info.branch.as_deref())
+    {
+        content = content.push(
+            ui::list_row(&look, branch.to_string())
+                .lead(Lead::Icon(ui::icons::BRANCH))
+                .light(),
+        );
+    }
+    content = content
+        .push(
+            ui::btn(&look, Kind::Default, "Go to file…")
+                .icon(ui::icons::SEARCH)
+                .hint("Ctrl+P")
+                .on_press(act(FilesMsg::FocusFileFilter)),
+        )
+        .push(actions(state, &look));
+    content = content.spacing(ui::tokens::SP3).height(Length::Fill);
     if let Some(notice) = &state.notice {
         let severity = if notice.starts_with("Could not") || notice.starts_with("Choose") {
             ui::Severity::Error
@@ -193,7 +265,128 @@ pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             ),
         ));
     }
-    content.push(tree(state, &look)).into()
+    let changes = state.scm.status.as_ref().map_or(0, |status| {
+        status
+            .info
+            .files
+            .iter()
+            .filter(|file| file.index != '.' || file.worktree != '.' || file.untracked)
+            .count()
+    });
+    content = content
+        .push(
+            ui::field(&look, "Filter files", &state.file_filter)
+                .id(crate::files_ui::file_filter_id())
+                .search()
+                .on_input(|filter| act(FilesMsg::FilterFiles(filter))),
+        )
+        .push(tree(state, &look));
+    let changes_toggle = ui::icon_btn(
+        &look,
+        if state.changes_section_open {
+            ui::icons::CHEVRON_DOWN
+        } else {
+            ui::icons::CHEVRON_RIGHT
+        },
+        if state.changes_section_open {
+            "Hide changes"
+        } else {
+            "Show changes"
+        },
+        ui::IconSize::Sm,
+        false,
+        Some(act(FilesMsg::ToggleChangesSection)),
+    );
+    content = content.push(ui::group_header(
+        &look,
+        "Changes",
+        vec![
+            changes_toggle,
+            ui::counter(&look, Tone::Muted, changes.to_string()),
+        ],
+    ));
+    if state.changes_section_open {
+        if let Some(status) = &state.scm.status {
+            for file in &status.info.files {
+                let path = file.path.clone();
+                content = content.push(
+                    ui::list_row(&look, file.path.clone())
+                        .lead(Lead::Icon(ui::icons::FILE))
+                        .compact()
+                        .on_press(act(FilesMsg::ScmSelect(path))),
+                );
+            }
+        }
+    }
+    let sessions_toggle = ui::icon_btn(
+        &look,
+        if state.open_sessions_section_open {
+            ui::icons::CHEVRON_DOWN
+        } else {
+            ui::icons::CHEVRON_RIGHT
+        },
+        if state.open_sessions_section_open {
+            "Hide open session files"
+        } else {
+            "Show open session files"
+        },
+        ui::IconSize::Sm,
+        false,
+        Some(act(FilesMsg::ToggleOpenSessionsSection)),
+    );
+    let refresh_sessions = ui::icon_btn(
+        &look,
+        ui::icons::REFRESH,
+        "Refresh open session files",
+        ui::IconSize::Sm,
+        false,
+        Some(act(FilesMsg::OpenSessionsRefresh)),
+    );
+    content = content.push(ui::group_header(
+        &look,
+        "Open in sessions",
+        vec![
+            sessions_toggle,
+            refresh_sessions,
+            ui::counter(
+                &look,
+                Tone::Muted,
+                state.open_session_files.len().to_string(),
+            ),
+        ],
+    ));
+    if state.open_sessions_section_open {
+        if state.open_sessions_loading {
+            content = content.push(ui::loading(&look, "Looking at your sessions…"));
+        } else if let Some(error) = &state.open_sessions_error {
+            content = content.push(ui::callout(
+                &look,
+                ui::Severity::Error,
+                error.clone(),
+                Some(
+                    ui::btn(&look, Kind::Ghost, "Retry")
+                        .on_press(act(FilesMsg::OpenSessionsRefresh))
+                        .into(),
+                ),
+            ));
+        } else if state.open_session_files.is_empty() {
+            content = content.push(ui::empty_line(
+                &look,
+                "No open session has edited a file yet.",
+            ));
+        } else {
+            for file in &state.open_session_files {
+                content = content.push(
+                    ui::list_row(&look, file.path.clone())
+                        .lead(Lead::Icon(ui::icons::FILE))
+                        .meta(file.sessions.join(", "))
+                        .compact()
+                        .on_press(act(FilesMsg::Open(file.path.clone(), None))),
+                );
+            }
+        }
+    }
+    content.into()
 }
 
 fn search_toggle(

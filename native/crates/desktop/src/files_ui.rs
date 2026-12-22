@@ -23,6 +23,11 @@ pub fn viewer_id() -> iced::widget::Id {
     iced::widget::Id::new("files-viewer")
 }
 
+/// The project tree filter's focus target for Ctrl+P.
+pub fn file_filter_id() -> iced::widget::Id {
+    iced::widget::Id::new("files-project-filter")
+}
+
 /// Which panel the left column shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FilesMode {
@@ -47,6 +52,39 @@ pub enum FilesMode {
     Workspaces,
     /// Search saved session timelines.
     Timelines,
+}
+
+/// The native panel shown below the file editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FilesBottomPanel {
+    /// Run output and debugger controls.
+    #[default]
+    Run,
+    /// Language server and build diagnostics.
+    Problems,
+    /// Project configuration.
+    Config,
+    /// Discovered tests and their latest results.
+    TestResults,
+}
+
+/// The content shown in the Files inspector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FilesInspectorTab {
+    /// Symbols in the active source file when available.
+    #[default]
+    Outline,
+    /// The active file's local and Git history.
+    Activity,
+}
+
+/// Which Files column separator is being dragged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilesSplitter {
+    /// Explorer and editor separator.
+    Explorer,
+    /// Editor and inspector separator.
+    Inspector,
 }
 
 /// What an open tab shows: the file while it loads, the file, or the reason it cannot be shown.
@@ -146,10 +184,61 @@ pub struct FilesState {
     pub open_folders: HashSet<String>,
     /// The row the user last clicked.
     pub selected: Option<String>,
+    /// Text used to filter the visible project tree.
+    pub file_filter: String,
+    /// Whether the Go to file picker is open.
+    pub go_to_open: bool,
+    /// Search text in the Go to file picker.
+    pub go_to_query: String,
+    /// Bounded file results prepared when the picker query changes.
+    pub go_to_results: Vec<String>,
     /// Whether git-ignored files are shown in the tree.
     pub show_ignored: bool,
+    /// Whether the Changes section is expanded.
+    pub changes_section_open: bool,
+    /// Whether the Open in sessions section is expanded.
+    pub open_sessions_section_open: bool,
+    /// Files written by the project's open agent sessions.
+    pub open_session_files: Vec<OpenSessionFile>,
+    /// Whether the open-session records are being read.
+    pub open_sessions_loading: bool,
+    /// Why the open-session records could not be read.
+    pub open_sessions_error: Option<String>,
+    /// The current open-session read number.
+    pub open_sessions_run: u64,
+    /// Outline symbols for the active file.
+    pub outline_symbols: Vec<OutlineSymbol>,
+    /// Whether the active file's outline is loading.
+    pub outline_loading: bool,
+    /// Why the active file's outline could not be loaded.
+    pub outline_error: Option<String>,
+    /// The active path and request number for the latest outline query.
+    pub outline_request: Option<(String, u64)>,
+    /// Increasing number used to ignore late outline answers.
+    pub outline_request_number: u64,
     pub mode: FilesMode,
+    /// Selected panel tab below the editor.
+    pub bottom_panel: FilesBottomPanel,
+    /// Whether the bottom panel body is expanded.
+    pub bottom_panel_open: bool,
+    /// The preferred expanded panel height.
+    pub bottom_panel_height: f32,
+    /// Cursor y and panel height when a drag began.
+    pub bottom_panel_drag_start: Option<(f32, f32)>,
+    /// Saved explorer and inspector widths.
+    pub explorer_width: f32,
+    pub inspector_width: f32,
+    /// Splitter, cursor x and both widths captured when a column drag began.
+    pub column_drag_start: Option<(FilesSplitter, f32, f32, f32)>,
+    /// The selected right inspector tab.
+    pub inspector_tab: FilesInspectorTab,
+    /// Whether the right inspector is hidden.
+    pub inspector_hidden: bool,
+    /// Whether the status bar's encoding chooser is open.
+    pub encoding_menu_open: bool,
     pub tabs: Vec<OpenTab>,
+    /// A file open requested before the project's folder listing arrived.
+    pub pending_open: Option<(String, Option<usize>, Option<usize>)>,
     /// The editable document for each loaded text tab.
     pub editors: std::collections::HashMap<String, EditorDocument>,
     /// Request number for the most recent reopen-with-encoding read.
@@ -241,6 +330,28 @@ pub struct FilesState {
     pub profiler: ProfilerState,
     /// Source control status and controls for this project.
     pub scm: ScmState,
+}
+
+/// One project file written by one or more open sessions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenSessionFile {
+    /// Project relative file path.
+    pub path: String,
+    /// Session names that wrote this file.
+    pub sessions: Vec<String>,
+}
+
+/// One language-service symbol shown in the Files outline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutlineSymbol {
+    /// The symbol name.
+    pub name: String,
+    /// A short kind label from the language server.
+    pub kind: String,
+    /// One-based source line.
+    pub line: usize,
+    /// Nesting level in the symbol tree.
+    pub depth: usize,
 }
 
 /// The local History panel's versions, selected text, compare rows, and restore question.
@@ -621,12 +732,38 @@ impl FilesState {
         }
         let show_ignored = self.show_ignored;
         let search = std::mem::take(&mut self.search);
+        let pending_open = if self.folder.is_none() {
+            self.pending_open.take()
+        } else {
+            None
+        };
+        let bottom_panel = self.bottom_panel;
+        let bottom_panel_open = self.bottom_panel_open;
+        let bottom_panel_height = self.bottom_panel_height;
+        let explorer_width = self.explorer_width;
+        let inspector_width = self.inspector_width;
+        let inspector_tab = self.inspector_tab;
+        let inspector_hidden = self.inspector_hidden;
+        let encoding_menu_open = self.encoding_menu_open;
+        let open_sessions_run = self.open_sessions_run.saturating_add(1);
+        let file_filter = std::mem::take(&mut self.file_filter);
         let run = self.search_run + 1;
         *self = Self {
             folder,
             show_ignored,
             mode: self.mode,
             search,
+            pending_open,
+            bottom_panel,
+            bottom_panel_open,
+            bottom_panel_height,
+            explorer_width,
+            inspector_width,
+            inspector_tab,
+            inspector_hidden,
+            encoding_menu_open,
+            open_sessions_run,
+            file_filter,
             search_run: run,
             changed: Arc::clone(&self.changed),
             watch_error: Arc::clone(&self.watch_error),
@@ -640,6 +777,11 @@ impl FilesState {
         if !self.open_folders.remove(path) {
             self.open_folders.insert(path.to_string());
         }
+    }
+
+    /// Sets the text used to filter project tree paths.
+    pub fn set_file_filter(&mut self, filter: String) {
+        self.file_filter = filter;
     }
 
     /// Makes a row the selection.
@@ -834,6 +976,14 @@ pub type DebugLoad = Result<
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// Opens or closes the Changes section.
+    ToggleChangesSection,
+    /// Opens or closes the Open in sessions section.
+    ToggleOpenSessionsSection,
+    /// Refreshes open-session file records.
+    OpenSessionsRefresh,
+    /// Open-session file records finished loading for a folder and request.
+    OpenSessionsLoaded(u64, String, Result<Vec<OpenSessionFile>, String>),
     /// Performs an OS file action for a project file or folder.
     FileAction(crate::file_actions::FileAction, Option<String>),
     /// A Files action finished resolving and launching its target.
@@ -947,6 +1097,18 @@ pub enum FilesMsg {
     /// Reads the listing again.
     Refresh,
     ToggleFolder(String),
+    /// Closes every expanded folder in the project tree.
+    CollapseFolders,
+    /// Filters the project tree by a path fragment.
+    FilterFiles(String),
+    /// Opens the project tree and focuses its file filter.
+    FocusFileFilter,
+    /// Search the Go to file picker.
+    GoToQuery(String),
+    /// Open a project-relative file selected in the picker.
+    GoToChoose(String),
+    /// Close the Go to file picker.
+    GoToClose,
     Select(String),
     /// Opens a file in a tab (from the tree or a search hit, at a line).
     Open(String, Option<usize>),
@@ -954,6 +1116,30 @@ pub enum FilesMsg {
     OpenAt(String, Option<usize>, Option<usize>),
     ToggleIgnored,
     SetMode(FilesMode),
+    /// Selects and opens a bottom panel tab.
+    BottomPanelSelect(FilesBottomPanel),
+    /// Expands or collapses the bottom panel body.
+    BottomPanelToggle,
+    /// Starts dragging the bottom panel separator.
+    BottomPanelResizeStart,
+    /// Ends dragging the bottom panel separator and saves its height.
+    BottomPanelResizeEnd,
+    /// Starts dragging a column separator.
+    ColumnResizeStart(FilesSplitter),
+    /// Ends dragging a column separator and saves its widths.
+    ColumnResizeEnd,
+    /// Selects an inspector tab.
+    InspectorSelect(FilesInspectorTab),
+    /// Reads symbols for the active file from the existing language service.
+    OutlineRefresh,
+    /// The outline query finished for a specific active path and request number.
+    OutlineLoaded(String, u64, Result<Vec<OutlineSymbol>, String>),
+    /// Opens an outline symbol at its source line.
+    OutlineOpen(String, usize),
+    /// Shows or hides the right inspector.
+    InspectorToggle,
+    /// Opens or closes the active file's encoding choices.
+    EncodingMenuToggle,
     ActivateTab(usize),
     CloseTab(usize),
     /// The file of a tab was read.
@@ -1039,6 +1225,8 @@ pub enum FilesMsg {
     DebugRun,
     /// Starts the selected configuration under the debugger.
     DebugStart,
+    /// Starts the selected configuration in Hot Reload mode when it supports it.
+    DebugHot,
     /// Retry the selected run on the next port.
     DebugNextPort,
     /// Ask before stopping the listener that owns the failed run's port.

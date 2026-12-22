@@ -9,7 +9,7 @@ use dawsha_lsp::servers::{Bundled, DetectDeps, NodeCommand};
 use dawsha_lsp::service::{DiagnosticsEvent, LspService, ServiceSink, StateEvent};
 use dawsha_lsp::types::ContentChange;
 use dawsha_lsp::types::ServerState;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -62,6 +62,109 @@ pub fn project_relative(folder: &str, file: &str) -> Option<String> {
         return None;
     }
     Some(full[root.len()..].join("/"))
+}
+
+/// Reads document symbols from the language service used by the active editor.
+pub fn outline_symbols(
+    folder: &str,
+    path: &str,
+    text: &str,
+) -> Result<Vec<crate::files_ui::OutlineSymbol>, String> {
+    if dawsha_lsp::types::Language::for_path(path).is_none() {
+        return Err("This file type has no language service for an outline.".to_string());
+    }
+    let answer = service(folder).ask(
+        folder,
+        path,
+        "textDocument/documentSymbol",
+        json!({}),
+        Some(text.to_string()),
+        None,
+    );
+    match answer {
+        Ok(answer) => Ok(parse_outline_symbols(&answer.result)),
+        Err(failure) => Err(failure.message),
+    }
+}
+
+/// Converts hierarchical document symbols or flat symbol information into rows for the inspector.
+pub fn parse_outline_symbols(raw: &Value) -> Vec<crate::files_ui::OutlineSymbol> {
+    let mut symbols = Vec::new();
+    let Some(items) = raw.as_array() else {
+        return symbols;
+    };
+    for item in items {
+        collect_outline_symbol(item, 0, &mut symbols);
+    }
+    symbols
+}
+
+fn collect_outline_symbol(
+    raw: &Value,
+    depth: usize,
+    out: &mut Vec<crate::files_ui::OutlineSymbol>,
+) {
+    if out.len() >= 200 || depth >= 16 {
+        return;
+    }
+    let name = raw.get("name").and_then(Value::as_str).unwrap_or_default();
+    let kind = raw.get("kind").and_then(Value::as_u64).map(symbol_kind);
+    let range = raw.get("range").or_else(|| {
+        raw.get("location")
+            .and_then(|location| location.get("range"))
+    });
+    let line = range
+        .and_then(|range| range.get("start"))
+        .and_then(|start| start.get("line"))
+        .and_then(Value::as_u64)
+        .and_then(|line| usize::try_from(line.saturating_add(1)).ok());
+    if !name.trim().is_empty() {
+        if let (Some(kind), Some(line)) = (kind, line) {
+            out.push(crate::files_ui::OutlineSymbol {
+                name: name.to_string(),
+                kind: kind.to_string(),
+                line,
+                depth,
+            });
+        }
+    }
+    if let Some(children) = raw.get("children").and_then(Value::as_array) {
+        for child in children {
+            collect_outline_symbol(child, depth.saturating_add(1), out);
+        }
+    }
+}
+
+fn symbol_kind(kind: u64) -> &'static str {
+    match kind {
+        1 => "file",
+        2 => "module",
+        3 => "namespace",
+        4 => "package",
+        5 => "class",
+        6 => "method",
+        7 => "property",
+        8 => "field",
+        9 => "constructor",
+        10 => "enum",
+        11 => "interface",
+        12 => "function",
+        13 => "variable",
+        14 => "constant",
+        15 => "string",
+        16 => "number",
+        17 => "boolean",
+        18 => "array",
+        19 => "object",
+        20 => "key",
+        21 => "null",
+        22 => "enum member",
+        23 => "struct",
+        24 => "event",
+        25 => "operator",
+        26 => "type parameter",
+        _ => "symbol",
+    }
 }
 
 fn clean_path(path: &str) -> Option<Vec<String>> {

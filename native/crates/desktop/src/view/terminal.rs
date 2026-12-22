@@ -187,11 +187,12 @@ fn cell_span<'a>(
     terminal_font: iced::Font,
 ) -> Span<'a, crate::file_links::FileRef, iced::Font> {
     let look = paint(cell.look, p, dark);
-    let font = if arabic {
-        crate::ui::fonts::with_family(look.font, crate::ui::fonts::arabic())
+    let family = if arabic {
+        crate::ui::fonts::arabic()
     } else {
         terminal_font
     };
+    let font = crate::ui::fonts::with_family(look.font, family);
     let mut s = span(piece)
         .font(font)
         .underline(look.underline)

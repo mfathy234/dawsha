@@ -87,10 +87,7 @@ fn row_view(
     row: &Row,
     look: &Look,
     folder: Option<&str>,
-    cache: &std::collections::HashMap<
-        (String, String),
-        (std::time::Instant, Vec<crate::file_links::Segment>),
-    >,
+    cache: &crate::file_links::LinkSegmentCache,
 ) -> Element<'static, Msg> {
     if row.kind == RowKind::Divider {
         return center(ui::t(look, Role::Caption, row.text.clone())).into();
@@ -102,22 +99,24 @@ fn row_view(
     };
     let speaker = ui::chip(look, tone, row.who.clone());
     let message_text = folder.and_then(|folder| {
-        let segments = crate::file_links::cached_segments(cache, folder, &row.text)?.to_vec();
-        let has_link = segments.iter().any(|segment| segment.link.is_some());
-        has_link.then(|| {
-            ui::linked_text(
-                look,
-                Role::Body,
-                segments
-                    .into_iter()
-                    .map(|segment| (segment.text, segment.link))
-                    .collect(),
-                {
-                    let folder = folder.to_string();
-                    move |file| Msg::FileLinkClick(folder.clone(), file)
-                },
-            )
-        })
+        let segments = crate::file_links::cached_segments(cache, folder, &row.text)?;
+        segments
+            .iter()
+            .any(|segment| segment.link.is_some())
+            .then(|| {
+                ui::linked_text(
+                    look,
+                    Role::Body,
+                    segments
+                        .iter()
+                        .map(|segment| (segment.text.clone(), segment.link.clone()))
+                        .collect(),
+                    {
+                        let folder = folder.to_string();
+                        move |file| Msg::FileLinkClick(folder.clone(), file)
+                    },
+                )
+            })
     });
     let message = ui::tile(
         look,

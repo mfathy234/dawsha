@@ -212,13 +212,25 @@ pub fn visible_line_count(viewport_height: f32, line_height: f32, document_lines
     visible
 }
 
-pub(crate) fn active_document_mut(state: &mut FilesState) -> Option<&mut EditorDocument> {
+pub(crate) fn active_document_for_reading(state: &mut FilesState) -> Option<&mut EditorDocument> {
     let index = state.active?;
     let path = state.tabs.get(index)?.path.clone();
-    state
+    state.editors.get_mut(&path)
+}
+
+/// Returns the active document when editing is allowed, otherwise leaves a visible read-only notice.
+pub(crate) fn active_document_for_editing(state: &mut FilesState) -> Option<&mut EditorDocument> {
+    let index = state.active?;
+    let path = state.tabs.get(index)?.path.clone();
+    if state
         .editors
-        .get_mut(&path)
-        .filter(|document| !document.read_only)
+        .get(&path)
+        .is_some_and(|document| document.read_only)
+    {
+        state.notice = Some("This file is read-only.".to_string());
+        return None;
+    }
+    state.editors.get_mut(&path)
 }
 
 /// Routes a keyboard event to the active editor only when a Files editor tab has focus.
@@ -229,6 +241,14 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if let keyboard::Event::ModifiersChanged(modifiers) = event {
         app.files.editor_modifiers = *modifiers;
         return app.files.editor_focus.then_some(Task::none());
+    }
+    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
+        if modifiers.control()
+            && !modifiers.alt()
+            && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("p"))
+        {
+            return Some(Task::done(Msg::Files(FilesMsg::FocusFileFilter)));
+        }
     }
     if !app.files.editor_focus {
         return None;
@@ -312,7 +332,11 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         .and_then(|tab| app.files.editors.get(&tab.path))
         .map_or(1, |document| document.editor.buffer().line_count());
     let page_lines = visible_line_count(viewport_height, line_height, document_lines);
-    let document = active_document_mut(&mut app.files)?;
+    let document = active_document_for_reading(&mut app.files)?;
+    if document.read_only && read_only_edit_key(key, *modifiers) {
+        app.files.notice = Some("This file is read-only.".to_string());
+        return Some(Task::none());
+    }
     let indent = document.indent_rules.clone();
     let control = modifiers.control();
     let shift = modifiers.shift();
@@ -441,6 +465,20 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         _ => return None,
     }
     Some(Task::none())
+}
+
+fn read_only_edit_key(key: &Key, modifiers: keyboard::Modifiers) -> bool {
+    if modifiers.control() && !modifiers.alt() {
+        return matches!(key, Key::Character(value) if matches!(value.to_lowercase().as_str(), "s" | "z" | "y" | "x" | "v" | "/"));
+    }
+    match key {
+        Key::Named(Named::Backspace | Named::Delete | Named::Enter | Named::Tab) => true,
+        Key::Named(Named::ArrowUp | Named::ArrowDown) if modifiers.alt() && modifiers.shift() => {
+            true
+        }
+        Key::Character(value) => !modifiers.alt() && !value.chars().all(char::is_control),
+        _ => false,
+    }
 }
 
 fn apply_line_command(document: &mut EditorDocument, duplicate: bool, down: bool) {

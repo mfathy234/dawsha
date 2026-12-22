@@ -109,6 +109,10 @@ pub enum Anchor {
     TopStart(f32),
     /// Under the top bar, `inset` from the window's end edge.
     TopEnd(f32),
+    /// Above the status bar, inset from the window's start edge.
+    BottomStart(f32),
+    /// Above the status bar, inset from the window's end edge.
+    BottomEnd(f32),
 }
 
 /// Places `popup` over the window; a click outside it sends `on_close`.
@@ -123,7 +127,7 @@ pub fn popup_layer<'a, M: Clone + 'a>(
             .height(Length::Fill),
     )
     .on_press(on_close);
-    let (padding, align) = match anchor {
+    let (padding, align, vertical) = match anchor {
         Anchor::TopStart(inset) => (
             Padding {
                 top: TOP_BAR - SP1,
@@ -132,6 +136,7 @@ pub fn popup_layer<'a, M: Clone + 'a>(
                 bottom: 0.0,
             },
             Horizontal::Left,
+            Vertical::Top,
         ),
         Anchor::TopEnd(inset) => (
             Padding {
@@ -141,6 +146,27 @@ pub fn popup_layer<'a, M: Clone + 'a>(
                 bottom: 0.0,
             },
             Horizontal::Right,
+            Vertical::Top,
+        ),
+        Anchor::BottomStart(inset) => (
+            Padding {
+                top: 0.0,
+                left: inset,
+                right: 0.0,
+                bottom: 27.0 + SP4,
+            },
+            Horizontal::Left,
+            Vertical::Bottom,
+        ),
+        Anchor::BottomEnd(inset) => (
+            Padding {
+                top: 0.0,
+                left: 0.0,
+                right: inset,
+                bottom: 27.0 + SP4,
+            },
+            Horizontal::Right,
+            Vertical::Bottom,
         ),
     };
     let placed = container(super::enter::enter(
@@ -150,7 +176,9 @@ pub fn popup_layer<'a, M: Clone + 'a>(
     ))
     .padding(padding)
     .width(Length::Fill)
-    .align_x(align);
+    .height(Length::Fill)
+    .align_x(align)
+    .align_y(vertical);
     iced::widget::stack![backdrop, placed].into()
 }
 

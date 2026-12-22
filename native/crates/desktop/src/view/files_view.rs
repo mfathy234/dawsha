@@ -1,11 +1,11 @@
 //! The Files screen: its activity rail, project explorer and open source files.
 
-use super::{files_debug, files_explorer, files_scm, files_viewer};
+use super::{files_explorer, files_scm, files_viewer};
 use crate::app::files::editor::DiskNotice;
 use crate::app::{App, Msg};
 use crate::files_ui::{
-    diagnostics_counts, CloseChoice, ConflictTarget, DiagnosticSeverity, Dialog, DiskChoice,
-    DiskDialog, FilesMode, FilesMsg, FilesState,
+    CloseChoice, ConflictTarget, DiagnosticSeverity, Dialog, DiskChoice, DiskDialog, FilesMode,
+    FilesMsg, FilesSplitter, FilesState,
 };
 use crate::theme::Palette;
 use crate::ui::{self, IconSize, Ink, Kind, Look, Role, Tone};
@@ -26,98 +26,23 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         FilesMode::Workspaces => files_explorer::workspaces(&app.files, p),
         FilesMode::Timelines => super::files_timeline::view(&app.files, p),
     };
-    let rail = column![
-        rail_button(
-            &look,
-            ui::icons::FOLDER,
-            "Explorer",
-            app.files.mode == FilesMode::Explorer,
-            FilesMode::Explorer
-        ),
-        rail_button(
-            &look,
-            ui::icons::SEARCH,
-            "Search",
-            app.files.mode == FilesMode::Search,
-            FilesMode::Search
-        ),
-        rail_button(
-            &look,
-            ui::icons::BRANCH,
-            "Source control",
-            app.files.mode == FilesMode::SourceControl,
-            FilesMode::SourceControl
-        ),
-        rail_button(
-            &look,
-            ui::icons::PLAY,
-            "Run & Debug",
-            app.files.mode == FilesMode::Debug,
-            FilesMode::Debug
-        ),
-        rail_button(
-            &look,
-            ui::icons::CHECK,
-            "Tests",
-            app.files.mode == FilesMode::Tests,
-            FilesMode::Tests
-        ),
-        rail_button(
-            &look,
-            ui::icons::CHART,
-            "Profiler",
-            app.files.mode == FilesMode::Profiler,
-            FilesMode::Profiler
-        ),
-        rail_button(
-            &look,
-            ui::icons::HISTORY,
-            "History",
-            app.files.mode == FilesMode::History,
-            FilesMode::History
-        ),
-        rail_button(
-            &look,
-            ui::icons::FILE,
-            "Config",
-            app.files.mode == FilesMode::Config,
-            FilesMode::Config
-        ),
-        rail_button(
-            &look,
-            ui::icons::FOLDER,
-            "Checkouts",
-            app.files.mode == FilesMode::Workspaces,
-            FilesMode::Workspaces
-        ),
-        rail_button(
-            &look,
-            ui::icons::HISTORY,
-            "Timelines",
-            app.files.mode == FilesMode::Timelines,
-            FilesMode::Timelines
-        ),
-    ]
-    .spacing(ui::tokens::SP1);
-    let left = ui::card(&look, column![rail, explorer].spacing(ui::tokens::SP3))
-        .width(Length::Fixed(330.0))
+    let rail = super::files_rail::view(app, p);
+    let left = ui::region(p.surface, explorer)
+        .width(Length::Fixed(app.files.explorer_width.clamp(
+            200.0,
+            if app.window.width <= 1100.0 {
+                226.0
+            } else {
+                560.0
+            },
+        )))
         .height(Length::Fill);
-    let counts = diagnostics_counts(&app.files.diagnostics);
-    let problems = problems(&app.files, &look, counts);
-    let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Debug {
-        let mut body = column![files_debug::panel(
-            &app.files.debug,
-            app.files.active_path(),
-            p
-        )];
-        if !app.files.diagnostics.is_empty() {
-            body = body.push(problems);
-        }
-        body.into()
-    } else {
-        let mut editor = column![files_viewer::tabs(&app.files, p)];
-        if let Some(encoding) = files_viewer::encoding_picker(&app.files, p) {
-            editor = editor.push(encoding);
+    let right_content: Element<'_, Msg> = {
+        let mut editor = column![];
+        if !app.files.tabs.is_empty() {
+            editor = editor
+                .push(files_viewer::tabs(&app.files, p))
+                .push(files_path_bar(&app.files, &look));
         }
         if app
             .files
@@ -149,18 +74,66 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         } else {
             viewer
         };
-        editor.push(viewer).push(problems).into()
+        editor
+            .push(viewer)
+            .push(super::files_bottom_panel::view(app, p))
+            .push(super::files_status_bar::view(app, p))
+            .into()
     };
-    let screen: Element<'_, Msg> = row![
-        left,
-        ui::card(&look, right_content)
+    let inspector = super::files_side::view(app, p);
+    let explorer_splitter = ui::splitter(
+        &look,
+        ui::SplitAxis::Vertical,
+        "Resize explorer",
+        Msg::Files(FilesMsg::ColumnResizeStart(FilesSplitter::Explorer)),
+        Msg::Files(FilesMsg::ColumnResizeEnd),
+    );
+    let inspector_splitter: Option<Element<'_, Msg>> =
+        (app.window.width >= 900.0 && !app.files.inspector_hidden).then(|| {
+            ui::splitter(
+                &look,
+                ui::SplitAxis::Vertical,
+                "Resize inspector",
+                Msg::Files(FilesMsg::ColumnResizeStart(FilesSplitter::Inspector)),
+                Msg::Files(FilesMsg::ColumnResizeEnd),
+            )
+        });
+    let mut horizontal = row![rail, ui::seam_v(&look), left, explorer_splitter].push(
+        ui::region(p.surface, right_content)
             .width(Length::Fill)
-            .height(Length::Fill)
-    ]
-    .spacing(ui::tokens::SP3)
-    .padding(ui::tokens::SP3)
-    .height(Length::Fill)
-    .into();
+            .height(Length::Fill),
+    );
+    if let Some(splitter) = inspector_splitter {
+        horizontal = horizontal.push(splitter);
+    }
+    horizontal = horizontal.push(inspector);
+    let screen: Element<'_, Msg> = column![super::files_run_bar::view(app, p), horizontal]
+        .height(Length::Fill)
+        .into();
+    let mut screen = if app.files.encoding_menu_open {
+        match files_viewer::encoding_picker(&app.files, p) {
+            Some(encoding) => iced::widget::stack![
+                screen,
+                ui::popup_layer(
+                    encoding,
+                    ui::Anchor::BottomEnd(220.0),
+                    Msg::Files(FilesMsg::EncodingMenuToggle),
+                )
+            ]
+            .into(),
+            None => screen,
+        }
+    } else {
+        screen
+    };
+    if app.files.go_to_open {
+        screen = ui::modal(
+            &look,
+            screen,
+            go_to_picker(&app.files, &look),
+            Msg::Files(FilesMsg::GoToClose),
+        );
+    }
     if let Some(id) = &app.files.history.confirm_restore {
         let label = app
             .files
@@ -190,6 +163,44 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
 }
 
+fn go_to_picker(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+    let input = ui::field(look, "Search project files", &state.go_to_query)
+        .search()
+        .on_input(|query| Msg::Files(FilesMsg::GoToQuery(query)));
+    let mut rows = column![].spacing(ui::tokens::SP1);
+    for path in &state.go_to_results {
+        rows = rows.push(
+            ui::list_row(look, path.clone())
+                .lead(ui::Lead::Icon(ui::icons::FILE))
+                .compact()
+                .on_press(Msg::Files(FilesMsg::GoToChoose(path.clone()))),
+        );
+    }
+    let results: Element<'static, Msg> = if state.go_to_results.is_empty() {
+        ui::empty_line(look, "No matching files.")
+    } else {
+        ui::scroll(look, rows.width(Length::Fill).height(Length::Fixed(320.0)))
+    };
+    ui::dialog_card(
+        look,
+        540.0,
+        column![
+            ui::t(look, Role::DialogTitle, "Go to file"),
+            input,
+            results,
+            ui::btn(look, Kind::Ghost, "Close").on_press(Msg::Files(FilesMsg::GoToClose)),
+        ]
+        .spacing(ui::tokens::SP3),
+    )
+}
+
+fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
+    match state.active_path() {
+        Some(path) => ui::group_header(look, path.replace('/', "  ›  "), Vec::new()),
+        None => Space::new().height(Length::Shrink).into(),
+    }
+}
+
 fn disk_notice<'a>(state: &FilesState, look: &Look) -> Option<Element<'a, Msg>> {
     let path = state.active_path()?;
     let document = state.editors.get(path)?;
@@ -210,24 +221,11 @@ fn disk_notice<'a>(state: &FilesState, look: &Look) -> Option<Element<'a, Msg>> 
     )
 }
 
-fn rail_button(
+pub(super) fn problems(
+    state: &FilesState,
     look: &Look,
-    icon: ui::icons::Icon,
-    label: &'static str,
-    selected: bool,
-    mode: FilesMode,
+    counts: (usize, usize),
 ) -> Element<'static, Msg> {
-    ui::icon_btn(
-        look,
-        icon,
-        label,
-        IconSize::Lg,
-        selected,
-        Some(Msg::Files(FilesMsg::SetMode(mode))),
-    )
-}
-
-fn problems(state: &FilesState, look: &Look, counts: (usize, usize)) -> Element<'static, Msg> {
     let summary = if state.diagnostics.is_empty() {
         "No problems. Errors and warnings from the language servers show here for the files you open.".to_string()
     } else {

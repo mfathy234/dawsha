@@ -348,9 +348,13 @@ pub struct App {
     pub link: Option<Link>,
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
+    /// Whether the selected project is a plain folder, checked off the window thread.
+    pub plain_folder_notice: Option<String>,
     pub panes: Vec<Pane>,
     pub focused: usize,
     pub window: Size,
+    /// Last cursor position, used for window-level drag gestures.
+    pub cursor_position: iced::Point,
     pub settings: Settings,
     pub show_settings: bool,
     /// Installed font families loaded once after Settings first opens.
@@ -499,6 +503,18 @@ pub struct App {
     pub file_link_cache: crate::file_links::LinkSegmentCache,
     /// Rows already being checked by a background task.
     pub file_link_pending: std::collections::HashSet<(String, String)>,
+    /// The last visible pane snapshot scanned for file references.
+    pub file_link_pane_seq: HashMap<SessionId, (String, u64)>,
+    /// When the throttled file-link scan last checked pane revisions.
+    pub file_link_scan_at: Option<std::time::Instant>,
+    /// Generation used to discard file-link answers made before a project watcher event.
+    pub file_link_generation: u64,
+    /// Rows copied for file-link analysis, used to keep idle ticks cheap.
+    pub file_link_rows_copied: usize,
+    /// Distinct candidate paths checked for file links.
+    pub file_link_disk_checks: usize,
+    /// The active chat log revision last included in file-link scans.
+    pub file_link_chat_revision: Option<(SessionId, std::time::Instant)>,
     /// Increasing request number for clicked terminal and chat links.
     pub file_link_click_number: u64,
     /// Local History records waiting for ordered background persistence.
@@ -565,6 +581,8 @@ pub enum Msg {
         std::sync::mpsc::Sender<dawsha_cli::Reply>,
     ),
     Tick,
+    /// The main-window pointer moved.
+    CursorMoved(iced::Point),
     Start(usize),
     Focus(usize),
     Key(keyboard::Event),
@@ -622,7 +640,14 @@ pub enum Msg {
     /// Opens a verified terminal or chat file reference in the Files layout.
     FileLinkClick(String, crate::file_links::FileRef),
     /// A background file-link probe completed for one project row.
-    FileLinksLoaded(String, String, Vec<crate::file_links::Segment>),
+    FileLinksPaneLoaded(
+        String,
+        SessionId,
+        u64,
+        u64,
+        usize,
+        Vec<(String, Vec<crate::file_links::Segment>)>,
+    ),
     /// A clicked file reference was rechecked off the window thread.
     FileLinkResolved(
         u64,
@@ -741,6 +766,13 @@ pub enum Msg {
     Picked(Option<String>),
     /// New sessions start in this folder from now on.
     UseFolder(String),
+    /// Check whether the selected folder is a Git project on a worker.
+    CheckFolderRepository,
+    /// The repository check answer, ignored after the selected folder changes.
+    FolderRepositoryChecked {
+        folder: String,
+        is_repository: bool,
+    },
     /// Show or hide the right side panel.
     TogglePanel,
     /// Show this tab of the side panel.
@@ -995,6 +1027,13 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        let files = crate::files_ui::FilesState {
+            bottom_panel_height: settings.files_panel_height,
+            bottom_panel_open: settings.files_panel_open,
+            explorer_width: settings.files_explorer_width,
+            inspector_width: settings.files_inspector_width,
+            ..crate::files_ui::FilesState::default()
+        };
         let setup_command_editor = text_editor::Content::with_text(
             settings
                 .folder
@@ -1007,9 +1046,11 @@ impl App {
             cli_receiver: None,
             link,
             status,
+            plain_folder_notice: None,
             panes: Vec::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
+            cursor_position: iced::Point::ORIGIN,
             settings,
             show_settings: false,
             font_families: None,
@@ -1060,7 +1101,7 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
-            files: crate::files_ui::FilesState::default(),
+            files,
             file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
             local_history: Arc::new(dawsha_files::HistoryStore::new(
                 dawsha_supervisor::paths::data_dir().join("local-history"),
@@ -1091,8 +1132,14 @@ impl App {
             dropped_hover_paths: Vec::new(),
             drop_gesture_done: false,
             drop_request_number: 0,
-            file_link_cache: std::collections::HashMap::new(),
+            file_link_cache: crate::file_links::LinkSegmentCache::new(),
             file_link_pending: std::collections::HashSet::new(),
+            file_link_pane_seq: HashMap::new(),
+            file_link_scan_at: None,
+            file_link_generation: 0,
+            file_link_rows_copied: 0,
+            file_link_disk_checks: 0,
+            file_link_chat_revision: None,
             file_link_click_number: 0,
             local_history_queue: std::collections::VecDeque::new(),
             local_history_running: false,
@@ -1258,61 +1305,141 @@ fn paste(app: &mut App, text: &str) {
 }
 
 fn file_links_tick(app: &mut App) -> Task<Msg> {
-    let mut rows = std::collections::HashSet::new();
-    for pane in &app.panes {
-        if let Some(launch) = &pane.launch {
-            for raw in &pane.snapshot.lines {
-                rows.insert((launch.cwd.clone(), pane.display_line(raw)));
-            }
-        }
-    }
-    if app.layout == Layout::Chat {
-        if let Some(folder) = app
-            .chat
-            .active_session()
-            .and_then(|session| {
-                app.panes
-                    .iter()
-                    .find(|pane| pane.snapshot.session == session)
-            })
-            .and_then(|pane| pane.launch.as_ref())
-            .map(|launch| launch.cwd.clone())
-        {
-            for row in app.chat.visible_rows() {
-                rows.insert((folder.clone(), row.text));
-            }
-        }
+    if !matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat) {
+        return Task::none();
     }
     let now = std::time::Instant::now();
-    app.file_link_cache
-        .retain(|_, (at, _)| now.duration_since(*at) < std::time::Duration::from_secs(5));
-    let mut tasks = Vec::new();
-    for (folder, text) in rows {
-        if !crate::file_links::has_path_candidate(&text) {
-            continue;
-        }
-        let key = (folder.clone(), text.clone());
-        if app.file_link_cache.contains_key(&key) || !app.file_link_pending.insert(key) {
-            continue;
-        }
-        let worker_folder = folder.clone();
-        let worker_text = text.clone();
-        tasks.push(iced::Task::perform(
-            async move {
-                crate::file_links::existing_file_segments(
-                    std::path::Path::new(&worker_folder),
-                    &worker_text,
-                )
-            },
-            move |segments| Msg::FileLinksLoaded(folder, text, segments),
-        ));
+    if app
+        .file_link_scan_at
+        .is_some_and(|at| now.duration_since(at) < std::time::Duration::from_millis(250))
+    {
+        return Task::none();
     }
+    app.file_link_scan_at = Some(now);
+    app.file_link_cache
+        .expire(now, std::time::Duration::from_secs(60));
+    let chat_session = if app.layout == Layout::Chat {
+        app.chat.active_session()
+    } else {
+        None
+    };
+    let chat_revision = chat_session.zip(app.chat.loaded_at);
+    let mut work: std::collections::HashMap<SessionId, (String, u64, Vec<String>)> =
+        std::collections::HashMap::new();
+    let focused_only = app.layout == Layout::Focus;
+    for (index, pane) in app.panes.iter().enumerate() {
+        if focused_only && index != app.focused {
+            continue;
+        }
+        if app.layout == Layout::Chat && Some(pane.snapshot.session) != chat_session {
+            continue;
+        }
+        let Some(launch) = pane.launch.as_ref() else {
+            continue;
+        };
+        let session = pane.snapshot.session;
+        let folder = launch.cwd.clone();
+        let changed =
+            app.file_link_pane_seq.get(&session) != Some(&(folder.clone(), pane.snapshot.seq));
+        if !changed {
+            continue;
+        }
+        app.file_link_pane_seq
+            .insert(session, (folder.clone(), pane.snapshot.seq));
+        let rows = pane
+            .snapshot
+            .lines
+            .iter()
+            .map(|line| pane.display_line(line))
+            .filter(|text| crate::file_links::has_path_candidate(text))
+            .filter(|text| {
+                !app.file_link_cache.contains(&folder, text)
+                    && app.file_link_pending.insert((folder.clone(), text.clone()))
+            })
+            .collect::<Vec<_>>();
+        app.file_link_rows_copied = app.file_link_rows_copied.saturating_add(rows.len());
+        work.insert(session, (folder, pane.snapshot.seq, rows));
+    }
+    if chat_revision != app.file_link_chat_revision {
+        app.file_link_chat_revision = chat_revision;
+        if let Some(session) = chat_session {
+            if let Some(pane) = app
+                .panes
+                .iter()
+                .find(|pane| pane.snapshot.session == session)
+            {
+                if let Some(launch) = &pane.launch {
+                    let work_item = work
+                        .entry(session)
+                        .or_insert_with(|| (launch.cwd.clone(), pane.snapshot.seq, Vec::new()));
+                    for row in app.chat.visible_rows() {
+                        if crate::file_links::has_path_candidate(&row.text)
+                            && !app.file_link_cache.contains(&work_item.0, &row.text)
+                            && app
+                                .file_link_pending
+                                .insert((work_item.0.clone(), row.text.clone()))
+                        {
+                            work_item.2.push(row.text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let tasks = work
+        .into_iter()
+        .filter(|(_, (_, _, rows))| !rows.is_empty())
+        .map(|(session, (folder, seq, rows))| {
+            let result_folder = folder.clone();
+            let generation = app.file_link_generation;
+            iced::Task::perform(
+                async move {
+                    let (output, checks) = crate::file_links::existing_file_segments_for_rows(
+                        std::path::Path::new(&folder),
+                        &rows,
+                    );
+                    (checks, rows.into_iter().zip(output).collect::<Vec<_>>())
+                },
+                move |(checks, segments)| {
+                    Msg::FileLinksPaneLoaded(
+                        result_folder,
+                        session,
+                        seq,
+                        generation,
+                        checks,
+                        segments,
+                    )
+                },
+            )
+        });
     Task::batch(tasks)
 }
 
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
+        Msg::CursorMoved(position) => {
+            app.cursor_position = position;
+            if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
+                let max = (app.window.height * 0.7).max(160.0);
+                app.files.bottom_panel_height =
+                    (start_height + start_y - position.y).clamp(160.0, max);
+            }
+            if let Some((splitter, start_x, explorer, inspector)) = app.files.column_drag_start {
+                let dx = position.x - start_x;
+                let available = (app.window.width - 46.0 - 300.0 - 8.0).max(200.0);
+                match splitter {
+                    crate::files_ui::FilesSplitter::Explorer => {
+                        let max = (available - inspector).clamp(200.0, 560.0);
+                        app.files.explorer_width = (explorer + dx).clamp(200.0, max);
+                    }
+                    crate::files_ui::FilesSplitter::Inspector => {
+                        let max = (available - explorer).clamp(200.0, 520.0);
+                        app.files.inspector_width = (inspector - dx).clamp(200.0, max);
+                    }
+                }
+            }
+        }
         Msg::FileLinkClick(folder, file) => {
             if app.modifiers.command() {
                 return files::open_file_link(app, folder, file);
@@ -1322,23 +1449,36 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::FileLinkResolved(number, folder, file, result) => {
             return files::file_link_resolved(app, number, folder, file, result);
         }
-        Msg::FileLinksLoaded(folder, text, segments) => {
-            let key = (folder, text);
-            app.file_link_pending.remove(&key);
-            app.file_link_cache
-                .insert(key, (std::time::Instant::now(), segments));
-            app.file_link_cache
-                .retain(|_, (at, _)| at.elapsed() < std::time::Duration::from_secs(5));
-            while app.file_link_cache.len() > 500 {
-                let Some(oldest) = app
-                    .file_link_cache
-                    .iter()
-                    .min_by_key(|(_, (at, _))| *at)
-                    .map(|(key, _)| key.clone())
-                else {
+        Msg::FileLinksPaneLoaded(folder, session, seq, generation, checks, segments) => {
+            let current = app.panes.iter().any(|pane| {
+                pane.snapshot.session == session
+                    && pane.snapshot.seq == seq
+                    && pane
+                        .launch
+                        .as_ref()
+                        .is_some_and(|launch| launch.cwd == folder)
+            });
+            app.file_link_disk_checks = app.file_link_disk_checks.saturating_add(checks);
+            for (text, found) in segments {
+                app.file_link_pending
+                    .remove(&(folder.clone(), text.clone()));
+                if current && generation == app.file_link_generation {
+                    app.file_link_cache.insert(
+                        folder.clone(),
+                        text,
+                        found,
+                        std::time::Instant::now(),
+                    );
+                }
+            }
+            if !current {
+                app.file_link_pane_seq.remove(&session);
+            }
+            while app.file_link_cache.len() > 20_000 {
+                let Some((root, text)) = app.file_link_cache.oldest() else {
                     break;
                 };
-                app.file_link_cache.remove(&oldest);
+                app.file_link_cache.remove(&root, &text);
             }
         }
         Msg::LocalHistoryFlushed(result) => {
@@ -1357,25 +1497,32 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::DropPasted {
             number,
             session,
-            pane,
+            pane: _,
             chat,
             result,
         } => {
             if number != app.drop_request_number {
                 return Task::none();
             }
-            let valid = if chat {
-                app.layout == Layout::Chat && app.chat.active_session() == Some(session)
+            if chat {
+                if app.layout != Layout::Chat || app.chat.active_session() != Some(session) {
+                    app.status = "The chat for this drop is no longer active.".to_string();
+                    return Task::none();
+                }
             } else {
-                app.layout != Layout::Chat
-                    && app.focused == pane
-                    && app
-                        .panes
-                        .get(pane)
-                        .is_some_and(|target| target.snapshot.session == session && !target.ended())
-            };
-            if !valid {
-                return Task::none();
+                let Some(index) = app
+                    .panes
+                    .iter()
+                    .position(|target| target.snapshot.session == session && !target.ended())
+                else {
+                    app.status = "The session for this drop is no longer available.".to_string();
+                    return Task::none();
+                };
+                if app.layout == Layout::Chat {
+                    app.status = "The target session is no longer visible.".to_string();
+                    return Task::none();
+                }
+                app.focused = index;
             }
             match result {
                 Ok(text) if chat => app.chat.draft.push_str(&text),
@@ -1383,7 +1530,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     session,
                     bytes: paste_bytes(&text),
                 }),
-                Err(error) => app.status = error,
+                Err(error) => app.status = format!("Files could not be dropped: {error}"),
             }
         }
         Msg::Tick => {
@@ -1946,7 +2093,17 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             return pick_folder(app.settings.folder.clone());
         }
-        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => use_folder(app, &folder),
+        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => return use_folder(app, &folder),
+        Msg::CheckFolderRepository => return folders::check_repository(app),
+        Msg::FolderRepositoryChecked {
+            folder,
+            is_repository,
+        } => {
+            if app.settings.folder.as_deref() == Some(folder.as_str()) {
+                app.plain_folder_notice =
+                    (!is_repository).then(|| "This project is not a git repository.".to_string());
+            }
+        }
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),

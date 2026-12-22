@@ -1,5 +1,8 @@
+use dawsha_core::ids::SessionId;
+use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::{self, App, Layout, Msg};
 use dawsha_desktop::file_links::{existing_file_segments, FileRef};
+use dawsha_desktop::pane::{Kind, Pane};
 use dawsha_desktop::settings::Settings;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -125,18 +128,17 @@ fn drawing_from_a_cached_row_uses_no_filesystem_probe_and_link_underline_tracks_
     let mut cache = dawsha_desktop::file_links::LinkSegmentCache::new();
     let text = "src/main.rs:3".to_string();
     cache.insert(
-        ("C:\\work".into(), text.clone()),
-        (
-            std::time::Instant::now(),
-            vec![dawsha_desktop::file_links::Segment {
-                text: text.clone(),
-                link: Some(FileRef {
-                    path: "src/main.rs".into(),
-                    line: Some(3),
-                    column: None,
-                }),
-            }],
-        ),
+        "C:\\work".into(),
+        text.clone(),
+        vec![dawsha_desktop::file_links::Segment {
+            text: text.clone(),
+            link: Some(FileRef {
+                path: "src/main.rs".into(),
+                line: Some(3),
+                column: None,
+            }),
+        }],
+        std::time::Instant::now(),
     );
     let probes = AtomicUsize::new(0);
 
@@ -159,4 +161,65 @@ fn drawing_from_a_cached_row_uses_no_filesystem_probe_and_link_underline_tracks_
         None,
         0..5
     ));
+
+    cache.invalidate_root("C:\\work");
+    assert!(
+        !cache.contains("C:\\work", &text),
+        "invalidated rows should be scheduled for a fresh check"
+    );
+    assert!(
+        dawsha_desktop::file_links::cached_segments(&cache, "C:\\work", &text)
+            .is_some_and(|segments| segments.iter().any(|segment| segment.link.is_some())),
+        "the old link should remain visible until its replacement arrives"
+    );
+}
+
+#[test]
+fn repeated_paths_are_checked_once_and_one_hundred_idle_ticks_do_no_row_work() {
+    let root = temp_root();
+    std::fs::write(root.join("src").join("repeat.rs"), "fn repeated() {}\n")
+        .expect("temp file should be writable");
+    let rows = vec![
+        "error at src/repeat.rs:3".to_string(),
+        "again at src/repeat.rs:7".to_string(),
+    ];
+    let (segments, checks) =
+        dawsha_desktop::file_links::existing_file_segments_for_rows(Path::new(&root), &rows);
+    assert_eq!(checks, 1, "the same path must be probed once per pane");
+    assert_eq!(segments.len(), 2);
+    assert!(segments
+        .iter()
+        .all(|row| row.iter().any(|part| part.link.is_some())));
+
+    let mut app = App::new(None, String::new(), Settings::default());
+    let baseline_rows = app.file_link_rows_copied;
+    let baseline_checks = app.file_link_disk_checks;
+    for _ in 0..100 {
+        drop(app::update(&mut app, Msg::Tick));
+    }
+    assert_eq!(app.file_link_rows_copied, baseline_rows);
+    assert_eq!(app.file_link_disk_checks, baseline_checks);
+
+    app.layout = Layout::Files;
+    app.panes.push(Pane::new(
+        Snapshot {
+            session: SessionId(88),
+            generation: 1,
+            seq: 1,
+            cols: 20,
+            rows: 1,
+            lines: vec!["failed at src/repeat.rs:3".into()],
+            styles: Vec::new(),
+            cursor: Cursor { row: 0, col: 0 },
+        },
+        Kind::Shell,
+    ));
+    app.panes[0].launch = Some(dawsha_supervisor::pane_env::Launch {
+        pid: 1,
+        started_at: 1,
+        cwd: root.to_string_lossy().into_owned(),
+    });
+    drop(app::update(&mut app, Msg::Tick));
+    assert_eq!(app.file_link_rows_copied, baseline_rows);
+    assert_eq!(app.file_link_disk_checks, baseline_checks);
 }

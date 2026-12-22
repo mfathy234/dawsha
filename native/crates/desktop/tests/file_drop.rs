@@ -200,26 +200,61 @@ fn native_hover_paths_group_one_gesture_and_reset_the_limit_for_the_next() {
 }
 
 #[test]
-fn delayed_drop_answers_are_ignored_after_a_new_request_or_pane_switch() {
+fn delayed_drop_answers_ignore_newer_requests_and_focus_the_target_session() {
     let root = temp_root();
     let mut app = App::new(None, String::new(), Settings::default());
     app.panes.push(pane(35, Kind::Shell, &root));
     app.panes.push(pane(36, Kind::Shell, &root));
     app.drop_request_number = 2;
 
-    for (number, session, target) in [(1, SessionId(35), 0), (2, SessionId(35), 0)] {
-        app.focused = 1;
-        let _ = app::update(
-            &mut app,
-            Msg::DropPasted {
-                number,
-                session,
-                pane: target,
-                chat: false,
-                result: Ok("late.txt ".into()),
-            },
-        );
-    }
-
+    app.focused = 1;
+    let _ = app::update(
+        &mut app,
+        Msg::DropPasted {
+            number: 1,
+            session: SessionId(35),
+            pane: 0,
+            chat: false,
+            result: Ok("stale.txt ".into()),
+        },
+    );
     assert!(app.unsent.is_empty());
+
+    let _ = app::update(
+        &mut app,
+        Msg::DropPasted {
+            number: 2,
+            session: SessionId(35),
+            pane: 1,
+            chat: false,
+            result: Ok("late.txt ".into()),
+        },
+    );
+    assert_eq!(app.focused, 0);
+    assert_eq!(app.unsent.len(), 1);
+}
+
+#[test]
+fn a_drop_for_a_session_that_closed_reports_why_it_could_not_be_delivered() {
+    let root = temp_root();
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.panes.push(pane(37, Kind::Shell, &root));
+    app.drop_request_number = 1;
+
+    let _task = app::update(
+        &mut app,
+        Msg::DropPasted {
+            number: 1,
+            session: SessionId(999),
+            pane: 0,
+            chat: false,
+            result: Ok("file.txt ".into()),
+        },
+    );
+
+    assert_eq!(app.unsent.len(), 0);
+    assert_eq!(
+        app.status,
+        "The session for this drop is no longer available."
+    );
 }

@@ -27,6 +27,7 @@ pub mod segmented;
 pub mod select;
 pub mod slide;
 pub mod spinner;
+pub mod splitter;
 pub mod states;
 pub mod svg_path;
 pub mod switch;
@@ -37,7 +38,7 @@ pub mod typo;
 
 pub use bar::{bar, BarSize, Level};
 pub use blocks::{span, swatch};
-pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
+pub use button::{btn, icon_btn, icon_btn_badged, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
@@ -56,6 +57,7 @@ pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, 
 pub use pane::{pane_frame, pane_header, pane_title};
 pub use segmented::{segment, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
+pub use splitter::{splitter, SplitAxis};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
 };

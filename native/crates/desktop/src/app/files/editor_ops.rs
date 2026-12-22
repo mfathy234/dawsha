@@ -12,7 +12,7 @@ fn wrap(message: FilesMsg) -> Msg {
 
 pub(super) fn find_next(state: &mut FilesState) {
     let query = state.find_query.clone();
-    let Some(document) = editor::active_document_mut(state) else {
+    let Some(document) = editor::active_document_for_reading(state) else {
         return;
     };
     let options = dawsha_editor::FindOptions::default();
@@ -38,7 +38,7 @@ pub(super) fn find_next(state: &mut FilesState) {
 pub(super) fn replace_current(state: &mut FilesState) {
     let query = state.find_query.clone();
     let replacement = state.find_replacement.clone();
-    let Some(document) = editor::active_document_mut(state) else {
+    let Some(document) = editor::active_document_for_editing(state) else {
         return;
     };
     let selected = document.editor.selections().primary();
@@ -68,7 +68,7 @@ pub(super) fn replace_current(state: &mut FilesState) {
 pub(super) fn replace_all(state: &mut FilesState) {
     let query = state.find_query.clone();
     let replacement = state.find_replacement.clone();
-    let Some(document) = editor::active_document_mut(state) else {
+    let Some(document) = editor::active_document_for_editing(state) else {
         return;
     };
     let Ok(changes) = dawsha_editor::find::replace_all(
@@ -115,7 +115,7 @@ pub(super) fn pointer_pressed(app: &mut App) -> bool {
         2 => editor::PointerClick::Double,
         _ => editor::PointerClick::Triple,
     };
-    let Some(document) = editor::active_document_mut(&mut app.files) else {
+    let Some(document) = editor::active_document_for_reading(&mut app.files) else {
         return false;
     };
     if modifiers.control() && !modifiers.alt() && !modifiers.shift() {
@@ -144,7 +144,7 @@ pub(super) fn pointer_moved(app: &mut App, point: iced::Point) {
     };
     let font_size = app.settings.font_size;
     let scroll_offset = app.files.editor_scroll_offset;
-    let Some(document) = editor::active_document_mut(&mut app.files) else {
+    let Some(document) = editor::active_document_for_reading(&mut app.files) else {
         return;
     };
     let head =

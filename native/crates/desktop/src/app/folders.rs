@@ -15,10 +15,10 @@ pub(super) fn pick_folder(start: Option<String>) -> Task<Msg> {
     })
 }
 
-pub(super) fn use_folder(app: &mut App, folder: &str) {
+pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
     app.show_folders = false;
     let Some(clean) = crate::recent::clean(folder) else {
-        return;
+        return iced::Task::none();
     };
     if !std::path::Path::new(&clean).is_dir() {
         app.status = format!("The folder {clean} does not exist.");
@@ -26,7 +26,7 @@ pub(super) fn use_folder(app: &mut App, folder: &str) {
             recent_folders: crate::recent::remove(&app.settings.recent_folders, &clean),
             ..app.settings.clone()
         };
-        return;
+        return iced::Task::none();
     }
     change_settings(app, |s| {
         s.recent_folders =
@@ -34,6 +34,33 @@ pub(super) fn use_folder(app: &mut App, folder: &str) {
         s.folder = Some(clean.clone());
     });
     refresh_setup(app);
+    let check = check_repository(app);
+    if app.layout == crate::app::Layout::Files || app.files.pending_open.is_some() {
+        app.files.set_folder(Some(clean));
+        let listing = super::files::files_update(app, crate::files_ui::FilesMsg::Refresh);
+        return iced::Task::batch([check, listing]);
+    }
+    check
+}
+
+/// Checks the selected folder through the worktree cleanup reader without blocking the window.
+pub(super) fn check_repository(app: &mut App) -> iced::Task<Msg> {
+    let Some(folder) = app.settings.folder.clone() else {
+        app.plain_folder_notice = None;
+        return iced::Task::none();
+    };
+    app.plain_folder_notice = None;
+    let request_folder = folder.clone();
+    iced::Task::perform(
+        async move {
+            dawsha_workspace::list_cleanup(&folder, &[], &dawsha_workspace::ListOptions::default())
+                .is_ok()
+        },
+        move |is_repository| Msg::FolderRepositoryChecked {
+            folder: request_folder,
+            is_repository,
+        },
+    )
 }
 
 /// Reads the selected folder's local-file rules and setup command suggestions for Settings.

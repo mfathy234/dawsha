@@ -15,6 +15,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 app.files.editor_focus = true;
                 if changed {
                     clear_history(&mut app.files);
+                    return Some(navigation::outline_refresh(app));
                 }
             }
         }
@@ -37,10 +38,16 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                         .editor
                         .set_selections(dawsha_editor::Selections::at(offset));
                 }
+                let is_active = app.files.active_path() == Some(path.as_str());
                 app.files.editors.insert(path, document);
                 app.files.editor_focus = true;
                 if let Some(index) = loaded_index {
-                    return Some(scroll_to_line(&app.files, index));
+                    let outline = if is_active {
+                        navigation::outline_refresh(app)
+                    } else {
+                        Task::none()
+                    };
+                    return Some(Task::batch([scroll_to_line(&app.files, index), outline]));
                 }
             }
             Err(error) => app.files.set_tab_body(&path, TabBody::Failed(error)),
@@ -115,7 +122,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         }
         FilesMsg::SaveActive => return Some(editor_ops::save_active(app)),
         FilesMsg::EditorPaste(text) => {
-            if let Some(document) = editor::active_document_mut(&mut app.files) {
+            if let Some(document) = editor::active_document_for_editing(&mut app.files) {
                 let _ = document.editor.insert_text(&text);
             }
         }

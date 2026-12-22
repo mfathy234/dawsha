@@ -14,12 +14,17 @@ mod companion;
 mod db;
 mod delivery;
 mod dialogs;
+mod files_bottom_panel;
 mod files_debug;
 mod files_explorer;
 mod files_nav;
 mod files_profiler;
 mod files_profiler_chart;
+mod files_rail;
+mod files_run_bar;
 mod files_scm;
+mod files_side;
+mod files_status_bar;
 mod files_testing;
 mod files_timeline;
 mod files_view;
@@ -95,7 +100,17 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.panel.open {
         body = body.push(panel(app, p));
     }
-    let page = crate::ui::region(p.bg, column![top_bar(app, p), body])
+    let mut content = column![top_bar(app, p)];
+    if app.plain_folder_notice.is_some() {
+        let look = crate::ui::Look::new(p);
+        content = content.push(crate::ui::callout(
+            &look,
+            crate::ui::Severity::Error,
+            "This project is not a git repository.",
+            None,
+        ));
+    }
+    let page = crate::ui::region(p.bg, content.push(body))
         .width(Length::Fill)
         .height(Length::Fill);
     let mut layers = stack![page];

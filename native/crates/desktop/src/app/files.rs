@@ -101,12 +101,14 @@ pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<
                 .position(|pane| pane.snapshot.session == session)
         })
     } else {
-        Some(app.hover.map_or(app.focused, |(index, _)| index))
+        Some(app.focused)
     };
     let Some(pane_index) = pane_index else {
+        app.status = "Choose an active session before dropping files.".to_string();
         return Task::none();
     };
     let Some(pane) = app.panes.get(pane_index) else {
+        app.status = "The session for this drop is no longer available.".to_string();
         return Task::none();
     };
     let session = pane.snapshot.session;
@@ -173,7 +175,7 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         .last_editor_input
         .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(500))
     {
-        if let Some(document) = editor::active_document_mut(&mut app.files) {
+        if let Some(document) = editor::active_document_for_editing(&mut app.files) {
             document.editor.break_undo_group();
         }
         app.files.last_editor_input = None;
@@ -273,6 +275,13 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     let unlisted = app.files.listing.is_none() && app.files.error.is_none();
     if !app.files.loading && (changed || unlisted) {
         app.files.changed.store(false, Ordering::SeqCst);
+        if changed {
+            app.file_link_generation = app.file_link_generation.saturating_add(1);
+            app.file_link_cache.invalidate_root(&folder);
+            app.file_link_pending.retain(|(root, _)| root != &folder);
+            app.file_link_pane_seq
+                .retain(|_, (root, _)| root != &folder);
+        }
         let reread = disk::check(&app.files);
         return Task::batch([list(&mut app.files, folder), reread]);
     }
@@ -456,6 +465,56 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         return task;
     }
     match message {
+        FilesMsg::FocusFileFilter => {
+            app.files.mode = crate::files_ui::FilesMode::Explorer;
+            app.files.go_to_open = true;
+            app.files.go_to_query.clear();
+            explorer::update_go_to_results(&mut app.files);
+            return Task::none();
+        }
+        FilesMsg::BottomPanelSelect(tab) => {
+            app.files.bottom_panel = tab;
+            app.files.bottom_panel_open = true;
+            save_panel_settings(app);
+        }
+        FilesMsg::BottomPanelToggle => {
+            app.files.bottom_panel_open = !app.files.bottom_panel_open;
+            save_panel_settings(app);
+        }
+        FilesMsg::BottomPanelResizeStart => {
+            if app.files.bottom_panel_open {
+                app.files.bottom_panel_drag_start =
+                    Some((app.cursor_position.y, app.files.bottom_panel_height));
+            }
+        }
+        FilesMsg::BottomPanelResizeEnd => {
+            if app.files.bottom_panel_drag_start.take().is_some() {
+                save_panel_settings(app);
+            }
+        }
+        FilesMsg::ColumnResizeStart(splitter) => {
+            app.files.column_drag_start = Some((
+                splitter,
+                app.cursor_position.x,
+                app.files.explorer_width,
+                app.files.inspector_width,
+            ));
+        }
+        FilesMsg::ColumnResizeEnd => {
+            if app.files.column_drag_start.take().is_some() {
+                save_panel_settings(app);
+            }
+        }
+        FilesMsg::InspectorSelect(tab) => {
+            app.files.inspector_tab = tab;
+            if tab == crate::files_ui::FilesInspectorTab::Outline {
+                return navigation::outline_refresh(app);
+            }
+        }
+        FilesMsg::InspectorToggle => app.files.inspector_hidden = !app.files.inspector_hidden,
+        FilesMsg::EncodingMenuToggle => {
+            app.files.encoding_menu_open = !app.files.encoding_menu_open;
+        }
         FilesMsg::SetMode(mode) => {
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
             if app.files.mode == crate::files_ui::FilesMode::Timelines
@@ -494,4 +553,17 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         _ => {}
     }
     Task::none()
+}
+
+fn save_panel_settings(app: &mut App) {
+    let height = app.files.bottom_panel_height;
+    let open = app.files.bottom_panel_open;
+    let explorer_width = app.files.explorer_width;
+    let inspector_width = app.files.inspector_width;
+    super::prefs::change_settings(app, |settings| {
+        settings.files_panel_height = height;
+        settings.files_panel_open = open;
+        settings.files_explorer_width = explorer_width;
+        settings.files_inspector_width = inspector_width;
+    });
 }

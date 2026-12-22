@@ -107,6 +107,7 @@ fn boot() -> (App, Task<Msg>) {
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);
+    starts.push(Msg::CheckFolderRepository);
     let mut tasks = std::iter::once(opened.discard())
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();
@@ -141,6 +142,16 @@ fn subscription(app: &App) -> Subscription<Msg> {
             time::every(Duration::from_millis(80))
                 .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
         );
+    }
+    if app.layout == dawsha_desktop::app::Layout::Files {
+        parts.push(iced::event::listen_with(
+            |event, _status, _window| match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                    Some(Msg::CursorMoved(position))
+                }
+                _ => None,
+            },
+        ));
     }
     Subscription::batch(parts)
 }

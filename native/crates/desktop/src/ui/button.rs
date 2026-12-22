@@ -4,7 +4,7 @@ use super::icons::Icon;
 use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
-use iced::alignment::Vertical;
+use iced::alignment::{Horizontal, Vertical};
 use iced::border::Radius;
 use iced::widget::{container, row, tooltip, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
@@ -335,6 +335,38 @@ pub fn icon_btn<'a, M: Clone + 'a>(
             style(paint, R_PILL.into())
         });
     tip_on(&look, button, tip)
+}
+
+/// An icon button with a small count badge in its top right corner.
+pub fn icon_btn_badged<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: Icon,
+    label: &'static str,
+    size: IconSize,
+    selected: bool,
+    message: Option<M>,
+    count: usize,
+) -> Element<'a, M> {
+    let button = icon_btn(look, icon, label, size, selected, message);
+    if count == 0 {
+        return button;
+    }
+    let count = if count > 99 {
+        "99+".to_string()
+    } else {
+        count.to_string()
+    };
+    let badge = container(super::chip::counter::<M>(
+        look,
+        super::chip::Tone::Needs,
+        count,
+    ))
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_x(Horizontal::Right)
+    .align_y(Vertical::Top)
+    .padding(Padding::from([0.0, 2.0]));
+    iced::widget::stack![button, badge].into()
 }
 
 /// Shows `label` as a tooltip under `content`.
