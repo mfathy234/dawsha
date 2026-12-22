@@ -222,7 +222,7 @@ impl ActivityBuilder {
 fn timestamp(record: &Value) -> i64 {
     string_at(record, "/timestamp")
         .and_then(dawsha_timeline::transcript::parse_time)
-        .map_or(0, |value| value)
+        .unwrap_or(0)
 }
 
 fn string_at<'a>(value: &'a Value, pointer: &str) -> Option<&'a str> {

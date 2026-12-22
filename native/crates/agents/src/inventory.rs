@@ -395,7 +395,7 @@ impl InventoryParser {
                 .get("timestamp")
                 .and_then(Value::as_str)
                 .and_then(dawsha_timeline::transcript::parse_time)
-                .map_or(0, |value| value);
+                .unwrap_or(0);
             self.touches.observe(self.agent, &record, at_ms);
             if self.agent == InventoryAgent::Claude {
                 self.artifacts.observe(&record, at_ms);
@@ -443,10 +443,7 @@ impl InventoryParser {
                         Some(value) => *value,
                         None => 0,
                     },
-                    recent: match self.connector_details.get(&name).cloned() {
-                        Some(calls) => calls,
-                        None => Vec::new(),
-                    },
+                    recent: self.connector_details.get(&name).cloned().unwrap_or_default(),
                     name,
                     calls,
                 })
@@ -685,7 +682,7 @@ fn parse_call_arguments(value: Option<&Value>) -> Value {
     match value {
         Some(Value::Object(_)) => value.map_or(Value::Null, Clone::clone),
         Some(Value::String(text)) => {
-            serde_json::from_str(text).map_or(Value::Null, |parsed| parsed)
+            serde_json::from_str(text).unwrap_or(Value::Null)
         }
         _ => Value::Null,
     }
@@ -989,7 +986,7 @@ fn record_failed_servers(agent: InventoryAgent, record: &Value, current: &mut Ve
         .get("timestamp")
         .and_then(Value::as_str)
         .and_then(dawsha_timeline::transcript::parse_time)
-        .map_or(0, |value| value);
+        .unwrap_or(0);
     let servers = record
         .pointer("/attachment/failedMcpServers")
         .and_then(Value::as_array)
@@ -1415,7 +1412,7 @@ fn find_pull_urls(line: &str) -> Vec<String> {
                     ch.is_whitespace() || matches!(ch, '"' | '\'' | '<' | '>' | ')' | ',')
                 })
                 .map(|(index, _)| index)
-                .map_or(tail.len(), |value| value);
+                .unwrap_or(tail.len());
             let url = tail
                 .get(..end)
                 .map_or("", |value| value)

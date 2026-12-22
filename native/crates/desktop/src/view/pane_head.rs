@@ -34,6 +34,12 @@ struct Fit {
     branch: bool,
     pull_request: bool,
     long_note: bool,
+    /// The quiet "new session", the first word to go.
+    fresh: bool,
+    /// The "opened by" tag.
+    origin: bool,
+    /// The project's name.
+    project: bool,
 }
 
 fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
@@ -45,6 +51,9 @@ fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
         branch: maximized && width >= 460.0,
         pull_request: width >= 640.0,
         long_note: width >= 560.0,
+        fresh: width > 720.0,
+        origin: width > 560.0,
+        project: width > 520.0,
     }
 }
 
@@ -97,7 +106,7 @@ pub(super) fn pane_header<'a>(
     let base = Look::new(p);
     let look = if focused { base.on_anchor() } else { base };
     let session = pane.snapshot.session.0;
-    let maximized = app.layout == Layout::Focus;
+    let maximized = crate::app::sessions::single(app.layout);
     let fit = fit(rect.width, pane.kind.agent().is_some(), maximized);
     let mut used = EDGES + ICON_XL + SP2;
     let mut trailing: Vec<Element<'a, Msg>> = Vec::new();
@@ -163,7 +172,8 @@ pub(super) fn pane_header<'a>(
             &mut used,
         );
     }
-    let (icon, tip, message) = if maximized {
+    // The Side panel layout already shows one session, so it has no maximise button.
+    let (icon, tip, message) = if app.layout == Layout::Focus {
         (
             icons::RESTORE,
             "Restore pane to grid",
@@ -176,11 +186,13 @@ pub(super) fn pane_header<'a>(
             send(SidebarMsg::Maximize(session)),
         )
     };
-    add(
-        icon_button(&look, icon, tip, false, message),
-        BUTTON,
-        &mut used,
-    );
+    if app.layout != Layout::Panel {
+        add(
+            icon_button(&look, icon, tip, false, message),
+            BUTTON,
+            &mut used,
+        );
+    }
     // The menu hangs from its button: left of the close button, under the header.
     let right = app.sidebar_width() + GAP + rect.x + rect.width - 7.0 - BUTTON - SP2;
     let top = TOP_BAR + GAP + rect.y + ui::pane::PANE_HEADER;
@@ -196,6 +208,16 @@ pub(super) fn pane_header<'a>(
         BUTTON,
         &mut used,
     );
+
+    let opener = opened_by(app, pane).filter(|_| fit.origin);
+    if let Some(words) = opener {
+        let width = chip_width(&words);
+        add(
+            ui::chip(&look, Tone::Neutral, words).into(),
+            width,
+            &mut used,
+        );
+    }
 
     let title = format!("{} · {}", i + 1, pane.name);
     if let Some((words, ready)) = git_line(app, pane).filter(|_| fit.branch) {
@@ -213,7 +235,7 @@ pub(super) fn pane_header<'a>(
     // The agent's name takes only what the session's name leaves, so it gives way first.
     let left = room - ui::text_width(&shown, Role::CardTitle, None) - SP2;
     let agent = short_name(pane.kind);
-    let named = pane.kind.agent().is_some() && pane.name != agent && left >= AGENT_ROOM;
+    let named = pane.kind.agent().is_some() && pane.name != agent;
     let words = ui::pane_title(&look, focused, shown.clone());
     let words = if shown == title {
         words.into()
@@ -221,12 +243,57 @@ pub(super) fn pane_header<'a>(
         ui::tip_on(&look, words, title)
     };
     let mut lead = vec![mark_box(&look, app, pane.kind), words];
-    if named {
-        let ink = if focused { Ink::Anchor } else { Ink::Text3 };
-        let agent = ui::fit_width(agent, left, Role::Secondary, None);
-        lead.push(ui::line(&look, Role::Secondary, ink, agent).into());
+    let renamed = !generic_name(pane);
+    let project = (renamed && fit.project)
+        .then(|| project_name(app, pane))
+        .flatten();
+    let mut under: Vec<&str> = project.iter().map(String::as_str).collect();
+    if pane.kind.agent().is_some() && pane.name != agent {
+        under.push(agent);
+    }
+    let ink = if focused { Ink::Anchor } else { Ink::Text3 };
+    let mut spare = left;
+    if spare >= AGENT_ROOM && (named || !under.is_empty()) {
+        let words = ui::fit_width(&under.join(" · "), spare, Role::Secondary, None);
+        spare -= ui::text_width(&words, Role::Secondary, None) + SP2;
+        lead.push(ui::line(&look, Role::Secondary, ink, words).into());
+    }
+    let fresh = "new session";
+    if !renamed && fit.fresh && spare >= ui::text_width(fresh, Role::Secondary, None) {
+        lead.push(ui::line(&look, Role::Secondary, ink, fresh).into());
     }
     ui::pane_header(&look, focused, lead, trailing, Msg::Focus(i))
+}
+
+/// Whether the pane still carries the name it was given by its kind and number.
+fn generic_name(pane: &Pane) -> bool {
+    pane.name
+        .strip_prefix(pane.kind.label())
+        .is_some_and(|rest| rest.trim().chars().all(|c| c.is_ascii_digit()))
+}
+
+/// The project the pane's folder belongs to.
+fn project_name(app: &App, pane: &Pane) -> Option<String> {
+    let id = app.panes.iter().position(|p| std::ptr::eq(p, pane))?;
+    let project = crate::app::sidebar::sessions(app).get(id)?.project.clone();
+    crate::app::sidebar::projects(app)
+        .into_iter()
+        .find(|p| p.id == project)
+        .map(|p| p.name)
+}
+
+/// "opened by Claude", for a session an agent started.
+fn opened_by(app: &App, pane: &Pane) -> Option<String> {
+    let launch = pane.launch.as_ref()?;
+    let key = crate::app::files::scm::baseline_key(pane.snapshot.session, launch.started_at);
+    let opened = app.settings.agent_opened.get(&key)?;
+    let agent = match opened.agent.as_str() {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        "agy" => "Antigravity",
+        _ => "an agent",
+    };
+    Some(format!("opened by {agent}"))
 }
 
 /// What pane `i`'s "…" menu lists before the session's own items: whatever its header had no room
@@ -240,7 +307,8 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
     };
     let session = pane.snapshot.session.0;
     let agent = pane.kind.agent().is_some();
-    let fit = fit(rect.1.w, agent, app.layout == Layout::Focus);
+    let maximized = crate::app::sessions::single(app.layout);
+    let fit = fit(rect.1.w, agent, maximized);
     let item = |label: String, press: Option<Msg>| {
         ui::menu_item(look, ui::Lead::None, label, None, false, press)
     };

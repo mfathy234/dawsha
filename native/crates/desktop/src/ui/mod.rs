@@ -58,6 +58,7 @@ pub mod rings;
 pub mod seek;
 pub mod segmented;
 pub mod select;
+pub mod sessions;
 pub mod slide;
 pub mod slider;
 pub mod spinner;
