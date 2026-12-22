@@ -38,7 +38,7 @@ pub(super) fn viewer(
             )
         ) {
             return match dawsha_files::preview_file(root, &tab.path) {
-                Ok(preview) => preview_body(preview, &look),
+                Ok(preview) => preview_body(preview, state, &look),
                 Err(error) => ui::error_block(
                     &look,
                     "This preview could not be opened",
@@ -67,12 +67,35 @@ pub(super) fn viewer(
     }
 }
 
-fn preview_body(preview: dawsha_files::PreviewState, look: &Look) -> Element<'static, Msg> {
+fn preview_body(
+    preview: dawsha_files::PreviewState,
+    state: &FilesState,
+    look: &Look,
+) -> Element<'static, Msg> {
     use dawsha_files::PreviewState;
     match preview {
         PreviewState::Markdown { blocks } => markdown_body(blocks, look),
         PreviewState::Source { text } => source_card(text, look),
         PreviewState::Image { mime, data } => {
+            if let (Some(path), Some((base_path, base))) =
+                (state.active_path(), state.scm.image_base.as_ref())
+            {
+                if path == base_path {
+                    return ui::page(
+                        look,
+                        iced::widget::column![
+                            ui::section(
+                                look,
+                                "Main version",
+                                None,
+                                ui::image_preview(base.clone())
+                            ),
+                            ui::section(look, "Working file", None, ui::image_preview(data)),
+                        ]
+                        .spacing(ui::tokens::SP3),
+                    );
+                }
+            }
             let preview = if mime == "image/svg+xml" {
                 ui::svg_preview(data)
             } else {
