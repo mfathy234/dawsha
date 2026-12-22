@@ -1,0 +1,57 @@
+//! Settings > Updates.
+
+use super::{line, Block, Keys};
+use crate::app::{App, Msg};
+use crate::services::now_millis;
+use crate::ui::{self, Kind, Look, Role};
+use crate::updates::{status_line, UpdateMode, UpdateStatus};
+use iced::widget::row;
+
+pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
+    let state = &app.update;
+    let version = crate::app_info::app_info().version;
+    let busy = matches!(
+        state.status,
+        UpdateStatus::Checking | UpdateStatus::Downloading
+    );
+    let check = (state.mode != UpdateMode::Dev && !busy).then_some(Msg::CheckUpdates);
+    let offer = match state.status {
+        UpdateStatus::Available => Some(("Download and install", Msg::ShowUpdateOffer)),
+        UpdateStatus::Ready => Some(("Install and restart", Msg::UpdatePressed)),
+        UpdateStatus::Error => Some(("Try again", Msg::UpdatePressed)),
+        _ => None,
+    };
+    let mut buttons = row![].spacing(ui::tokens::SP2);
+    if let Some((label, message)) = &offer {
+        buttons = buttons.push(ui::btn(look, Kind::Primary, *label).on_press(message.clone()));
+    }
+    buttons = buttons.push(
+        ui::btn(
+            look,
+            Kind::Default,
+            if state.status == UpdateStatus::Checking {
+                "Checking…"
+            } else {
+                "Check now"
+            },
+        )
+        .on_press_maybe(check.clone()),
+    );
+    let now = u64::try_from(now_millis()).unwrap_or(0);
+    vec![Block::Panel(vec![
+        line(
+            look,
+            "Current version",
+            None,
+            ui::t(look, Role::Mono, version),
+            Keys::default(),
+        ),
+        line(
+            look,
+            "Status",
+            Some(status_line(state, now)),
+            buttons,
+            Keys::press(offer.map(|(_, message)| message).or(check)),
+        ),
+    ])]
+}

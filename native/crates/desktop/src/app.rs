@@ -52,6 +52,7 @@ pub mod live_info;
 mod mcp;
 pub mod merge_back;
 mod missions;
+mod missions_wizard;
 mod notify;
 mod ops;
 pub mod palette;
@@ -72,6 +73,7 @@ mod services_pages_ui;
 mod services_ui;
 pub(crate) mod services_view_ui;
 mod session;
+pub mod settings_screen;
 mod settings_transfer;
 mod shell_history;
 pub use shell_history::{
@@ -113,6 +115,8 @@ pub(crate) use agent_ui::missions_request;
 pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
 pub use launch::is_program;
+pub use missions::DETAILS as MISSION_DETAILS;
+pub use missions_wizard::{WizardMsg, BODY as MISSION_BODY};
 pub use panes::confirm_name;
 pub use prefs::{load_settings, load_settings_from, settings_path};
 pub use recordings::write_recording_title;
@@ -141,10 +145,9 @@ use self::mcp::{
     revealed, save_form, toggle as toggle_mcp_switch,
 };
 use self::missions::{
-    ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
-    edit_plan, edit_wizard, inspect_diff, merge_request, merged, missions_loaded, missions_read,
-    missions_show, missions_tick, open_wizard, save_wizard, select_mission, select_task, set_tab,
-    wizard_saved,
+    ask_action, cancel_ask, command_done, confirm_ask, diff_read, inspect_diff, merge_request,
+    merged, missions_loaded, missions_read, missions_show, missions_tick, select_mission,
+    select_task, set_tab,
 };
 pub use self::notify::done_notices;
 use self::notify::{needs_scan, notify_clicks};
@@ -461,6 +464,8 @@ pub struct App {
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
     pub show_settings: bool,
+    /// The Settings screen's search, keyboard row and last save error.
+    pub settings_screen: settings_screen::SettingsScreen,
     /// Installed font families loaded once after Settings first opens.
     pub font_families: Option<Vec<crate::font_list::FontFamily>>,
     /// Font list loading state, used by an open picker.
@@ -803,39 +808,47 @@ pub struct App {
 /// A section in the native Settings navigator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsSection {
-    /// Window, startup, notifications, recordings and general controls.
+    /// Startup, the palette key, recordings and general controls.
     #[default]
     General,
     /// The user's own keys.
     Shortcuts,
-    /// Theme and fonts.
+    /// Theme, layout, fonts and the background picture.
     Appearance,
-    /// Project and worktree setup.
-    ProjectSetup,
-    /// What agents in panes may do with Dawsha.
+    /// What Dawsha tells the user while sessions run.
+    Notifications,
+    /// The installed agent tools.
+    Agents,
+    /// Detection rules and what agents in panes may do with Dawsha.
     AgentStatus,
-    /// Saved account switching preferences.
+    /// Saved Claude accounts and switching preferences.
     Accounts,
     /// GitHub and Azure DevOps sign-ins and the projects on the Board.
     ConnectedAccounts,
     /// Model Context Protocol servers.
     Mcp,
-    /// Project instruction file controls.
-    Instructions,
     /// Claude Code feature switches.
     ClaudeFeatures,
-    /// Agent rules.
-    AgentRules,
-    /// Installed agent versions.
-    AgentVersions,
+    /// Project and worktree setup.
+    ProjectSetup,
+    /// Project instruction file controls.
+    Instructions,
+    /// Bringing settings in and taking them out.
+    Import,
+    /// The version and updating it.
+    Updates,
+    /// Version, links and where the data lives.
+    About,
 }
 
 impl SettingsSection {
-    /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 12] = [
+    /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
+    pub const ALL: [Self; 15] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
+        Self::Notifications,
+        Self::Agents,
         Self::AgentStatus,
         Self::Accounts,
         Self::ConnectedAccounts,
@@ -843,8 +856,9 @@ impl SettingsSection {
         Self::ClaudeFeatures,
         Self::ProjectSetup,
         Self::Instructions,
-        Self::AgentRules,
-        Self::AgentVersions,
+        Self::Import,
+        Self::Updates,
+        Self::About,
     ];
 }
 
@@ -1021,6 +1035,10 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// The Settings screen's own controls.
+    SettingsScreen(settings_screen::SettingsMsg),
+    /// Show the folder Dawsha keeps its data in.
+    OpenDataFolder,
     /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
     SettingsScroll(f32),
     /// Open or close one searchable font picker.
@@ -1636,6 +1654,10 @@ pub enum Msg {
     SelectMission(String),
     /// Show this task's details on the Missions board.
     SelectMissionTask(usize),
+    /// The worker a task would be handed to.
+    MissionNextWorker(usize),
+    /// Open or close an output or a file's patch.
+    MissionLog(String),
     /// Show this tab under the mission's header.
     SetMissionTab(MissionTab),
     /// Open the New mission form.
@@ -1658,22 +1680,16 @@ pub enum Msg {
     },
     /// The merge finished: what it did and any note about recording it, or why it failed.
     MissionMerged(Result<(TaskMerge, Option<String>), String>),
-    /// The repository folder changed.
+    /// A repository of the New mission form was ticked or unticked.
     MissionFolder(String),
-    /// Analyze the goal against selected repositories without saving it.
+    /// Read the chosen repositories and draft the tasks, without saving.
     AnalyzeMission,
-    /// Load unfinished tasks from a saved mission into the goal editor.
+    /// Add a saved mission's unfinished tasks to the New mission form's text.
     LoadSavedMission(String),
-    /// The Analyze step finished and supplied its preview, or an explanation of why it could not.
-    MissionAnalyzed(u64, Result<dawsha_missions::planning::Analysis, String>),
-    /// Replace the typed goal with the saved mission that was chosen.
-    ConfirmLoadSaved,
-    /// Keep the typed goal.
-    CancelLoadSaved,
-    /// The agent changed.
-    MissionAgent(String),
-    /// The number of workers that run at once changed.
-    MissionCap(i64),
+    /// The repositories were read, or why they could not be.
+    MissionAnalyzed(u64, Result<crate::missions_ui::wizard::Inspected, String>),
+    /// One of the New mission form's own controls was used.
+    Wizard(WizardMsg),
     /// Save the New mission form as a draft.
     SaveNewMission,
     /// The draft was saved (its id), or why it could not be.
@@ -1743,6 +1759,7 @@ impl App {
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
+            settings_screen: settings_screen::SettingsScreen::default(),
             font_families: None,
             font_families_loading: false,
             font_menu: None,
@@ -2617,10 +2634,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SettingsSectionChanged(section) => {
             app.settings_section = section;
-            if section == SettingsSection::AgentStatus {
-                return skills::skills_read(app);
-            }
+            app.settings_screen.focus = None;
+            app.settings_screen.error = None;
+            app.settings_screen.refresh_menu = false;
+            app.font_menu = None;
+            return settings_screen::entered(app);
         }
+        Msg::SettingsScreen(message) => return settings_screen::apply(app, message),
+        Msg::OpenDataFolder => return settings_screen::open_data_folder(),
         Msg::AskAddAccount(replace_id) => {
             app.panel.accounts.account_menu = None;
             app.panel.accounts.add_replace_id = replace_id;
@@ -3384,37 +3405,25 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
-        Msg::SelectMissionTask(index) => select_task(app, index),
+        Msg::SelectMissionTask(index) => return select_task(app, index),
+        Msg::MissionNextWorker(index) => app.missions.next_worker = index,
+        Msg::MissionLog(key) => missions::toggle_log(app, key),
         Msg::SetMissionTab(tab) => set_tab(app, tab),
-        Msg::NewMission => open_wizard(app),
-        Msg::CancelNewMission => cancel_wizard(app),
-        Msg::MissionGoal(action) => edit_goal(app, action),
-        Msg::EditMissionPlan => edit_plan(app),
+        Msg::NewMission => missions_wizard::open(app),
+        Msg::CancelNewMission => missions_wizard::cancel(app),
+        Msg::MissionGoal(action) => missions_wizard::edit_source(app, action),
+        Msg::EditMissionPlan => missions_wizard::edit_plan(app),
+        Msg::Wizard(message) => return missions_wizard::update(app, message),
         Msg::InspectMissionDiff(index) => return inspect_diff(app, index),
         Msg::MergeMissionTask(index) => return merge_request(app, index),
         Msg::MissionDiffed { merge, refs, shown } => diff_read(app, merge, refs, shown),
         Msg::MissionMerged(result) => return merged(app, result),
-        Msg::MissionFolder(folder) => edit_wizard(app, |draft| {
-            if let Some(index) = draft
-                .repositories
-                .iter()
-                .position(|selected| selected == &folder)
-            {
-                draft.repositories.remove(index);
-            } else if draft.repositories.len() < 10 {
-                draft.repositories.push(folder.clone());
-            }
-            draft.folder = draft.repositories.first().cloned();
-        }),
-        Msg::AnalyzeMission => return missions::analyze_wizard(app),
-        Msg::LoadSavedMission(id) => missions::load_saved_mission(app, &id),
-        Msg::MissionAnalyzed(run, result) => missions::wizard_analyzed(app, run, result),
-        Msg::ConfirmLoadSaved => missions::confirm_load(app),
-        Msg::CancelLoadSaved => app.missions.pending_load = None,
-        Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
-        Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),
-        Msg::SaveNewMission => return save_wizard(app),
-        Msg::MissionSaved(result) => return wizard_saved(app, result),
+        Msg::MissionFolder(folder) => missions_wizard::toggle_repository(app, folder),
+        Msg::AnalyzeMission => return missions_wizard::analyze(app),
+        Msg::LoadSavedMission(id) => missions_wizard::load_saved_mission(app, &id),
+        Msg::MissionAnalyzed(run, result) => return missions_wizard::analyzed(app, run, result),
+        Msg::SaveNewMission => return missions_wizard::save(app),
+        Msg::MissionSaved(result) => return missions_wizard::saved(app, result),
         Msg::AskMission(action, index) => ask_action(app, action, index),
         Msg::CancelMissionAsk => cancel_ask(app),
         Msg::ConfirmMissionAsk => return confirm_ask(app),
@@ -3486,6 +3495,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             {
                 app.font_menu = None;
                 return Task::none();
+            }
+            if let Some(task) = settings_screen::key(app, &event) {
+                return task;
             }
             if app.layout == Layout::Http {
                 if let Some(task) = http::key(app, &event) {
@@ -3632,11 +3644,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 let mcp = mcp_show(app);
                 let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
-                let skill = if app.settings_section == SettingsSection::AgentStatus {
-                    skills::skills_read(app)
-                } else {
-                    Task::none()
-                };
+                let skill = settings_screen::entered(app);
                 let agents = update(app, Msg::ReadAgentSettings);
                 let versions = update(app, Msg::CheckAgentVersions);
                 if !app.font_families_loading {
@@ -3708,6 +3716,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            if app.show_settings {
+                background::close_settings(app);
+            }
             care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;

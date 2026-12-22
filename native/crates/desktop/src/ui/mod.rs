@@ -46,6 +46,7 @@ pub mod list;
 pub mod look;
 pub mod markdown;
 pub mod menu;
+pub mod mission;
 pub mod motion;
 pub mod nav;
 pub mod notice;
@@ -88,6 +89,7 @@ pub mod typo;
 pub mod watch;
 pub mod well;
 pub mod wipe;
+pub mod wizard;
 
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
@@ -106,11 +108,12 @@ pub use board_bar::{
 pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
-    btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker, split,
-    split_with_icon, tip_on, IconSize, Kind, Size,
+    block_row, btn, content_button, detail_select, icon_btn, icon_btn_badged, run_button,
+    run_config_picker, split, split_with_icon, tip_on, IconSize, Kind, Size,
 };
 pub use card::{
-    anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
+    anchor, card, card_button, card_headed, card_rows, filled, region, seam, seam_v, speech, tile,
+    Tile,
 };
 pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
@@ -130,12 +133,13 @@ pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, scroll_fit, scroll_sized, scroll_watched, section, side_panel, sidebar, top_bar,
-    view_switch, View,
+    scroll, scroll_fit, scroll_sized, scroll_watched, section, settings_scroll, side_panel,
+    sidebar, top_bar, view_switch, View,
 };
 pub use list::{
-    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, panel, setting_row,
-    setting_row_flush, sticky_table, table_frame, Lead,
+    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab, panel,
+    pref_row, pref_stack, row_mark, setting_row, setting_row_flush, sticky_table, subhead,
+    table_frame, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{

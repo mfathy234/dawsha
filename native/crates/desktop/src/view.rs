@@ -11,7 +11,6 @@ pub(crate) const COMPARE_HEAD: f32 = 40.0;
 pub(crate) const COMPARE_FOOT: f32 = 48.0;
 
 mod account_card;
-mod account_prefs;
 mod accounts;
 mod agent_control;
 mod ask_menu;
@@ -39,6 +38,9 @@ mod files_menus;
 mod files_nav;
 mod files_profiler;
 mod files_profiler_chart;
+mod files_profiler_heap;
+mod files_profiler_results;
+mod files_profiler_stage;
 mod files_rail;
 mod files_run_bar;
 mod files_scm;
@@ -85,7 +87,11 @@ mod merge_back;
 pub mod mini;
 mod missions;
 mod missions_details;
+mod missions_lanes;
+mod missions_tabs;
 mod missions_wizard;
+mod missions_wizard_plan;
+mod missions_wizard_review;
 mod notify_history;
 pub(crate) mod palette;
 mod pane_foot;
@@ -133,7 +139,7 @@ use self::menus::{folder_menu, resume_menu, shell_history_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
-use self::settings::settings_panel;
+use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
@@ -150,14 +156,16 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
     let replaying = app.recording_replay.is_some();
-    let mut body = if replaying {
+    let mut body = if app.show_settings {
+        row![sidebar(app, p), settings_page(app, p)].height(Length::Fill)
+    } else if replaying {
         row![sidebar(app, p), replay::replay_page(app, p)].height(Length::Fill)
     } else if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
     };
-    if app.panel.open && !replaying {
+    if app.panel.open && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
     let content = column![top_bar(app, p)];
@@ -167,11 +175,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let mut layers = stack![page];
     // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && pip_floats(app.layout) {
+    if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
         layers = layers.push(companion_layer(app));
-    }
-    if app.show_settings {
-        layers = layers.push(settings_panel(app, p));
     }
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers = layers.push(dialog);
@@ -248,6 +253,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
+    }
+    if let Some(question) = missions::ask_layer(app, p) {
+        layers = layers.push(question);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));

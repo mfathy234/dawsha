@@ -227,7 +227,9 @@ pub fn panel_tabs<'a, M: Clone + 'a>(look: &Look, items: Vec<PanelTabItem<M>>) -
         height: 2.0,
         inset: SP2,
     };
-    super::slide::slide(strip, chosen, underline).into()
+    container(super::slide::slide(strip, chosen, underline))
+        .padding(iced::Padding::from([0.0, SP_H]))
+        .into()
 }
 
 /// Rounded tabs side by side; the open one carries a 2 px accent line that follows its corners.
