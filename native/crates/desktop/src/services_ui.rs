@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::live_requests::Snapshot as LiveRequestSnapshot;
 use dawsha_services::deps_outdated::{
     display_command, update_commands, BumpKind, DepsProject, OutdatedPackage, UpdateTarget,
 };
@@ -13,12 +14,14 @@ use dawsha_services::dev_port_actions::{can_offer_stop, stop_confirmation};
 use dawsha_services::dev_port_scan::{PortsSnapshot, StopTarget};
 use dawsha_services::dev_ports::DevPort;
 use dawsha_services::live_sampler::LiveSnapshot;
+use dawsha_services::process_activity::ProcessActivity;
 use dawsha_services::run_commands::RunCommand;
 use dawsha_services::run_processes::{RunSnapshot, RunStatus};
 use dawsha_services::service_history::{
     graph_ceiling, spark_points, HistoryRange, PerformanceControls, Reading, ResourceSample,
     ServiceHistory,
 };
+use dawsha_services::service_log_files::{LogChunk, SelectedLog};
 use dawsha_services::service_logs::{service_lines, LogRow, ServiceOutput};
 use dawsha_services::service_resources::Container;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -118,12 +121,24 @@ pub struct ServicesState {
     pub discovered: Option<Discovered>,
     /// Whether the commands are being looked for.
     pub discovering: bool,
+    /// Current asynchronous run configuration chooser id.
+    pub config_request: u64,
     /// Why the folder could not be read.
     pub error: Option<String>,
     /// The command the person selected, by id.
     pub selected: Option<String>,
     /// Every run, oldest first, as it was last read.
     pub runs: Vec<RunSnapshot>,
+    /// The selected external service log and latest appended lines.
+    pub service_log: Option<ServiceLogView>,
+    /// Earliest time to follow the selected service log again.
+    pub service_log_next: Option<Instant>,
+    /// Whether one follow read is running.
+    pub service_log_busy: bool,
+    /// Current pick dialog, and the process and port it belongs to.
+    pub service_log_request: Option<(u64, u32, u16)>,
+    /// Next service log pick request id.
+    pub next_service_log_request: u64,
     /// The dev ports as they were last read.
     pub ports: Option<PortsSnapshot>,
     /// Why the ports could not be read.
@@ -178,8 +193,39 @@ pub struct ServicesState {
     pub draft: LocalDraft,
     /// The Performance item selected, by key.
     pub perf_selected: Option<String>,
+    /// Process activity for the selected performance item, or the last read error.
+    pub process_activity: Option<(String, Result<Vec<ProcessActivity>, String>)>,
+    /// The latest HTTP request rows for the selected Performance item.
+    pub live_requests: Option<(String, LiveRequestSnapshot)>,
+    /// Whether the current HTTP request read is running.
+    pub live_requests_busy: bool,
+    /// When the next HTTP request read may start.
+    pub live_requests_next: Option<Instant>,
+    /// Distinguishes the current request feed from late results of an older selection.
+    pub live_requests_ticket: u64,
     /// The Performance page's history range and sampling state.
     pub performance: PerformanceControls,
+}
+
+/// A service log selected in the Services window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceLogView {
+    /// Window process id that owns the attachment.
+    pub owner: u32,
+    /// Dev port process that the log describes.
+    pub pid: u32,
+    /// Port the user selected.
+    pub port: u16,
+    /// Opaque selection id from the service log reader.
+    pub id: String,
+    /// File name shown in the log heading.
+    pub name: String,
+    /// Byte offset consumed so far.
+    pub offset: Option<u64>,
+    /// Latest bounded output.
+    pub output: String,
+    /// Last read error, if the file changed or became unavailable.
+    pub error: Option<String>,
 }
 
 impl ServicesState {
@@ -191,6 +237,9 @@ impl ServicesState {
     /// Forgets what was read for a folder, keeping the services themselves.
     pub fn reset_for(&mut self, folder: Option<String>) {
         let runtime = Arc::clone(&self.runtime);
+        if let Some(log) = &self.service_log {
+            runtime.release_service_log(log.owner, &log.id);
+        }
         // The page is the person's choice, not something read for the folder.
         let page = self.page;
         *self = Self::with_runtime(runtime, folder);
@@ -203,9 +252,15 @@ impl ServicesState {
             folder,
             discovered: None,
             discovering: false,
+            config_request: 0,
             error: None,
             selected: None,
             runs: Vec::new(),
+            service_log: None,
+            service_log_next: None,
+            service_log_busy: false,
+            service_log_request: None,
+            next_service_log_request: 1,
             ports: None,
             ports_error: None,
             ports_next: None,
@@ -233,6 +288,11 @@ impl ServicesState {
             picked: Vec::new(),
             draft: LocalDraft::default(),
             perf_selected: None,
+            process_activity: None,
+            live_requests: None,
+            live_requests_busy: false,
+            live_requests_next: None,
+            live_requests_ticket: 0,
             performance: PerformanceControls::default(),
         }
     }
@@ -464,10 +524,35 @@ pub enum Msg {
     Select(String),
     /// Start this command.
     Start(String),
+    /// Choose a project run configuration file.
+    ChooseConfig,
+    /// The chosen run configuration was read, or the picker was cancelled.
+    ConfigChosen {
+        request_id: u64,
+        folder: String,
+        result: Result<Option<Discovered>, String>,
+    },
     /// Restart this command.
     Restart(String),
     /// Stop this run.
     Stop(String),
+    /// Opens a picker for this port's service log.
+    ChooseServiceLog { pid: u32, port: u16 },
+    /// The selected file was registered as a service log.
+    ServiceLogSelected {
+        request_id: u64,
+        owner: u32,
+        pid: u32,
+        port: u16,
+        result: Result<Option<SelectedLog>, String>,
+    },
+    /// Appended service log lines arrived.
+    ServiceLogRead {
+        id: String,
+        result: Result<LogChunk, String>,
+    },
+    /// Releases the selected service log.
+    ReleaseServiceLog,
     /// Ask to free this dev port.
     FreePort(DevPort),
     /// Check the project's packages.
@@ -503,6 +588,28 @@ pub enum Msg {
     TogglePackage(String),
     /// Select this Performance item.
     PerfSelect(String),
+    /// Descendant processes for a performance item arrived.
+    PerfActivityLoaded {
+        key: String,
+        result: Result<Vec<ProcessActivity>, String>,
+    },
+    /// Start or refresh the live HTTP feed for this selected local service.
+    LiveRequestsStart {
+        key: String,
+        pid: u32,
+        port: u16,
+        started_at: i64,
+    },
+    /// A live HTTP feed snapshot arrived for a selected service.
+    LiveRequestsLoaded {
+        request_id: u64,
+        key: String,
+        result: LiveRequestSnapshot,
+    },
+    /// A stop request finished, or why the helper could not be stopped.
+    LiveRequestsStopped(Result<(), String>),
+    /// Stop the live HTTP feed.
+    StopLiveRequests,
     /// Select the history window shown by the Performance graph.
     PerformanceRange(HistoryRange),
     /// Pause or resume Performance sampling.

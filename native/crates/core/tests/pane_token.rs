@@ -1,0 +1,62 @@
+//! The pane secret travels in its own message and never shows in debug text; a pane's history tail can be asked for.
+
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::{decode, encode, Message};
+use dawsha_core::pane_token::PaneToken;
+
+fn message() -> Message {
+    Message::PaneToken {
+        session: SessionId(7),
+        token: PaneToken::new([0xAB; 32]),
+    }
+}
+
+#[test]
+fn the_token_message_is_tag_28_and_survives_encoding() {
+    let bytes = encode(&message());
+    assert_eq!(bytes.first(), Some(&28));
+    assert_eq!(decode(&bytes), Ok(message()));
+    for cut in 1..bytes.len() {
+        assert!(decode(&bytes[..cut]).is_err(), "cut at {cut}");
+    }
+}
+
+#[test]
+fn debug_text_never_holds_the_secret() {
+    let printed = format!("{:?} {:#?}", message(), PaneToken::new([0xAB; 32]));
+    assert!(!printed.to_lowercase().contains("abab"), "{printed}");
+    assert!(!printed.contains("171"), "{printed}");
+    assert_eq!(PaneToken::new([0xAB; 32]).hex(), "ab".repeat(32));
+}
+
+#[test]
+fn tail_and_paste_messages_are_tags_29_to_31() {
+    for (tag, message) in [
+        (
+            29,
+            Message::ReadTail {
+                session: SessionId(2),
+                lines: 40,
+                request: 9,
+            },
+        ),
+        (
+            30,
+            Message::Tail {
+                request: 9,
+                text: "مرحبا\nline".into(),
+            },
+        ),
+        (
+            31,
+            Message::PasteText {
+                session: SessionId(2),
+                text: "one\ntwo".into(),
+            },
+        ),
+    ] {
+        let bytes = encode(&message);
+        assert_eq!(bytes.first(), Some(&tag));
+        assert_eq!(decode(&bytes), Ok(message));
+    }
+}

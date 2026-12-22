@@ -1,5 +1,6 @@
 //! The Files status bar with the active caret and project information.
 
+use super::files_view::files_view_ide::typescript_switch;
 use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
 use crate::theme::Palette;
@@ -64,29 +65,36 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         .and_then(|folder| std::path::Path::new(folder).file_name())
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
+    // A narrow window keeps the bar to one line: the explorer's header already names the project.
+    let narrow = app.window.width <= 1100.0;
+    let project = if narrow { String::new() } else { project };
     let project_status = match (branch.is_empty(), project.is_empty()) {
         (false, false) => format!("{branch} · {project}"),
         (false, true) => branch.to_string(),
         (true, false) => project,
         (true, true) => String::new(),
     };
-    let status = row![
-        left,
-        Space::new().width(Length::Fill),
-        ui::btn(&look, Kind::Ghost, encoding)
-            .size(Size::Xs)
-            .on_press_maybe(
-                app.files
-                    .active_path()
-                    .map(|_| Msg::Files(FilesMsg::EncodingMenuToggle))
-            ),
-        ui::tc(&look, Role::Label, ui::Ink::Text2, project_status),
-    ]
-    .spacing(ui::tokens::SP2)
-    .padding(iced::Padding::from([0.0, ui::tokens::SP2]))
-    .align_y(iced::Alignment::Center)
-    .height(Length::Fixed(27.0))
-    .width(Length::Fill);
+    let mut status = row![left, Space::new().width(Length::Fill)];
+    if let Some(switch) = typescript_switch(&app.files, &look, narrow) {
+        status = status.push(switch);
+    }
+    let status = status
+        .extend([
+            ui::btn(&look, Kind::Ghost, encoding)
+                .size(Size::Xs)
+                .on_press_maybe(
+                    app.files
+                        .active_path()
+                        .map(|_| Msg::Files(FilesMsg::EncodingMenuToggle)),
+                )
+                .into(),
+            ui::tc(&look, Role::Label, ui::Ink::Text2, project_status).into(),
+        ])
+        .spacing(ui::tokens::SP2)
+        .padding(iced::Padding::from([0.0, ui::tokens::SP2]))
+        .align_y(iced::Alignment::Center)
+        .height(Length::Fixed(27.0))
+        .width(Length::Fill);
     ui::region(p.chrome, status).into()
 }
 

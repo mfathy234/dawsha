@@ -14,6 +14,35 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
     match message {
         FilesMsg::DebugRun => Some(start(app, RunMode::Run)),
         FilesMsg::DebugStart => Some(start(app, RunMode::Debug)),
+        FilesMsg::DebugFileSaved(folder, path) => {
+            if dawsha_debug::run_service::is_source_file(path) {
+                let state = if app.files.shows_folder(Some(folder)) {
+                    Some(&mut app.files)
+                } else {
+                    app.files.hidden_state_mut(folder)
+                };
+                if let Some(state) = state {
+                    for run_app in &mut state.debug.apps {
+                        if run_app.folder == *folder
+                            && run_app.mode == RunMode::Debug
+                            && matches!(
+                                run_app.status,
+                                dawsha_debug::model::AppStatus::Building
+                                    | dawsha_debug::model::AppStatus::Starting
+                                    | dawsha_debug::model::AppStatus::Running
+                                    | dawsha_debug::model::AppStatus::Stopping
+                            )
+                        {
+                            run_app.restart_needed = true;
+                        }
+                    }
+                }
+                if let Some(runtime) = app.debug_runtime.as_ref() {
+                    runtime.run.file_saved(folder, path);
+                }
+            }
+            Some(Task::none())
+        }
         FilesMsg::DebugHot => Some(start(app, RunMode::Hot)),
         FilesMsg::DebugNextPort => Some(retry_next_port(app)),
         FilesMsg::DebugStopPortOwner => {
@@ -43,6 +72,26 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
             }
         }
         FilesMsg::DebugStop => Some(stop(app)),
+        FilesMsg::DebugAskStopAll => {
+            app.files.debug.confirm_stop_all = app.files.debug.apps.iter().any(app_is_active);
+            Some(Task::none())
+        }
+        FilesMsg::DebugConfirmStopAll(false) => {
+            app.files.debug.confirm_stop_all = false;
+            Some(Task::none())
+        }
+        FilesMsg::DebugConfirmStopAll(true) => {
+            app.files.debug.confirm_stop_all = false;
+            Some(stop_all(app))
+        }
+        FilesMsg::DebugStopAllDone(folder, result) => {
+            if app.files.folder.as_deref() == Some(folder.as_str()) {
+                if let Err(error) = result {
+                    app.files.debug.error = Some(error.clone());
+                }
+            }
+            Some(Task::none())
+        }
         FilesMsg::DebugRestart => Some(restart(app)),
         FilesMsg::DebugPoll => Some(poll(app)),
         FilesMsg::DebugEvent(event) => {
@@ -362,6 +411,31 @@ fn stop(app: &mut App) -> Task<Msg> {
     Task::perform(
         async move { runtime.run.stop(&app_id).map_err(|error| error.to_string()) },
         |result| Msg::Files(FilesMsg::DebugChanged(String::new(), result)),
+    )
+}
+
+fn stop_all(app: &mut App) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let runtime = DebugRuntime::for_app(app);
+    let result_folder = folder.clone();
+    Task::perform(
+        async move {
+            runtime.run.stop_all(&folder);
+            Ok(())
+        },
+        move |result| Msg::Files(FilesMsg::DebugStopAllDone(result_folder, result)),
+    )
+}
+
+fn app_is_active(app: &dawsha_debug::model::RunApp) -> bool {
+    matches!(
+        app.status,
+        dawsha_debug::model::AppStatus::Building
+            | dawsha_debug::model::AppStatus::Starting
+            | dawsha_debug::model::AppStatus::Running
+            | dawsha_debug::model::AppStatus::Stopping
     )
 }
 

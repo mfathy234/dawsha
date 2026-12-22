@@ -70,13 +70,12 @@ pub(super) fn session<'a>(
             let mut line = row![pill(look, tone, words, session.state == State::Working)]
                 .spacing(ui::tokens::SP2)
                 .align_y(Alignment::Center);
-            if let Some(progress) = app.todo_feed.get(&pane.snapshot.session) {
-                line = line.push(ui::line(
-                    look,
-                    Role::Caption,
-                    Ink::Accent,
-                    crate::app::todo_feed::progress_line(progress),
-                ));
+            let progress = app
+                .todo_feed
+                .get(&pane.snapshot.session)
+                .map(crate::app::todo_feed::progress_line);
+            if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
+                line = line.push(ui::line(look, Role::Caption, Ink::Accent, words));
             }
             line.into()
         }
@@ -134,6 +133,26 @@ pub(super) fn session<'a>(
             ..Padding::ZERO
         })
         .into()
+}
+
+/// The plan and the running agents the session's operations snapshot reports, if it has either.
+fn ops_line(app: &App, pane: &crate::pane::Pane) -> Option<String> {
+    let snapshot = app
+        .ops
+        .snapshots
+        .iter()
+        .find(|snapshot| pane.agent_session.as_deref() == Some(snapshot.session_id.as_str()))?;
+    let plan = snapshot
+        .plan
+        .as_ref()
+        .map(|(_, done, total)| format!("Plan {done:.0}/{total:.0}"));
+    let agents = snapshot.running_agents;
+    let plural = if agents == 1 { "" } else { "s" };
+    match (plan, agents) {
+        (plan, 0) => plan,
+        (Some(plan), _) => Some(format!("{plan} · {agents} agent{plural}")),
+        (None, _) => Some(format!("{agents} running agent{plural}")),
+    }
 }
 
 fn pill<'a>(look: &Look, tone: Tone, words: String, dot: bool) -> Element<'a, Msg> {

@@ -16,6 +16,7 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
         return;
     }
     app.settings = next;
+    super::agent_ui::sync_hub(app);
     save_now(app);
 }
 

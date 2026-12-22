@@ -180,13 +180,17 @@ pub fn cut_line<'a, M: 'a>(
     .into()
 }
 
-/// A project's letters on a tint of its colour; `quiet` fades it.
+/// A project's picture, or else its letters on a tint of its colour; `quiet` fades the letters.
 pub fn project_tile<'a, M: 'a>(
     look: &Look,
     letters: String,
+    icon: Option<&str>,
     color: u32,
     quiet: bool,
 ) -> Element<'a, M> {
+    if let Some(path) = icon {
+        return super::project_icon(path, 20.0);
+    }
     let tone = rgb(color);
     let (tint, ink) = if look.light {
         (14.0, mix(tone, look.p.text, 40.0))
@@ -214,6 +218,8 @@ pub fn divider<'a, M: 'a>(look: &Look) -> Element<'a, M> {
 pub struct RailTile {
     /// The project's letters.
     pub letters: String,
+    /// Its picture, shown instead of the letters.
+    pub icon: Option<String>,
     /// Its name and state, as the tooltip.
     pub tip: String,
     /// Its colour, as `0xrrggbb`.
@@ -243,7 +249,11 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
         .font(super::fonts::ui_semi())
         .color(ink);
     let selected = tile.selected;
-    let face = super::press::press(container(letters).center(Length::Fill))
+    let inside: Element<'a, M> = match tile.icon.as_deref() {
+        Some(path) => super::project_icon(path, 24.0),
+        None => letters.into(),
+    };
+    let face = super::press::press(container(inside).center(Length::Fill))
         .width(Length::Fixed(40.0))
         .height(Length::Fixed(40.0))
         .padding(0)

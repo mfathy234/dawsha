@@ -875,9 +875,11 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         .spacing(ui::tokens::SP4)
         .into(),
         SettingsSection::ProjectSetup => setup_rows(app, look),
+        SettingsSection::AgentStatus => super::agent_control::settings_card(app, &look),
         SettingsSection::Accounts => {
             super::accounts::account_preferences(&app.settings.account_settings, look)
         }
+        SettingsSection::ConnectedAccounts => super::connected_accounts::section(app, p),
         SettingsSection::Mcp => mcp_section(app, p, look),
         SettingsSection::Instructions => instructions_panel(app, p),
         SettingsSection::ClaudeFeatures => agent_features_panel(app, p),
@@ -966,9 +968,17 @@ fn section_heading(section: SettingsSection) -> (&'static str, &'static str) {
             "Project setup",
             "Project folders, worktrees and first-run commands.",
         ),
+        SettingsSection::AgentStatus => (
+            "Agent status",
+            "What agents running in Dawsha panes may do with it.",
+        ),
         SettingsSection::Accounts => (
             "Accounts",
             "Claude logins Dawsha can switch between. Stored encrypted on this computer.",
+        ),
+        SettingsSection::ConnectedAccounts => (
+            "Connected accounts",
+            "Connect GitHub and Azure DevOps and choose which projects appear on the Board.",
         ),
         SettingsSection::Mcp => ("MCP", "The MCP servers each agent is set up with."),
         SettingsSection::Instructions => (
@@ -1064,7 +1074,9 @@ mod layout_tests {
                 "General",
                 "Keyboard shortcuts",
                 "Appearance",
+                "Agent status",
                 "Accounts",
+                "Connected accounts",
                 "MCP",
                 "Claude Code features",
                 "Project setup",

@@ -31,6 +31,18 @@ pub(super) fn perf_list(state: &ui::ServicesState) -> Vec<PerfItem> {
 
 /// Shows a page; the pages that list containers read them at once.
 pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
+    let stop_http = page != Page::Performance
+        && (app.services.live_requests.is_some() || app.services.live_requests_busy);
+    if stop_http {
+        let runtime = Arc::clone(&app.services.runtime);
+        let ticket = runtime.cancel_live_requests();
+        app.services.live_requests = None;
+        app.services.live_requests_busy = false;
+        app.services.live_requests_next = None;
+        if let Some(ticket) = ticket {
+            app.services.live_requests_ticket = ticket;
+        }
+    }
     if page != Page::Containers {
         app.services.runtime.stop_container_log();
     }
@@ -40,7 +52,27 @@ pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
         return super::db::load(app);
     }
     if matches!(page, Page::Containers | Page::Performance) {
-        return containers_read(app);
+        let read = containers_read(app);
+        if stop_http {
+            let runtime = Arc::clone(&app.services.runtime);
+            let ticket = app.services.live_requests_ticket;
+            return Task::batch(vec![
+                read,
+                Task::perform(
+                    async move { runtime.stop_live_requests(ticket) },
+                    |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+                ),
+            ]);
+        }
+        return read;
+    }
+    if stop_http {
+        let runtime = Arc::clone(&app.services.runtime);
+        let ticket = app.services.live_requests_ticket;
+        return Task::perform(
+            async move { runtime.stop_live_requests(ticket) },
+            |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+        );
     }
     Task::none()
 }
@@ -139,13 +171,29 @@ pub(super) fn sample_performance(app: &mut App) -> Option<Task<Msg>> {
     app.services.sample_busy = true;
     let runtime = Arc::clone(&app.services.runtime);
     let at = ui::now_millis();
-    Some(Task::perform(
+    let sample = Task::perform(
         async move {
             let live = runtime.sample(&pids, &containers);
             readings_of(&items, &live)
         },
         move |readings| wrap(ServicesMsg::Sampled { at, readings }),
-    ))
+    );
+    let mut tasks = vec![sample];
+    if let Some(item) = perf_list(&app.services)
+        .into_iter()
+        .find(|item| Some(&item.key) == app.services.perf_selected.as_ref())
+    {
+        if let (Some(pid), Some(started_at)) = (item.pid, item.started_at) {
+            let runtime = Arc::clone(&app.services.runtime);
+            let key = item.key;
+            let request_key = key.clone();
+            tasks.push(Task::perform(
+                async move { runtime.process_activity(&request_key, pid, started_at) },
+                move |result| wrap(ServicesMsg::PerfActivityLoaded { key, result }),
+            ));
+        }
+    }
+    Some(Task::batch(tasks))
 }
 
 /// The CPU and memory of each item, matched to its process or to its container by the id's first twelve characters.

@@ -3,7 +3,7 @@
 
 use dawsha_skills::{
     export_skill, export_skills, install_skill, list_skills, remove_installed_skill, skill_status,
-    BulkSkillExport, SkillEntry, SkillHomes, SkillLocations, SkillStatus,
+    BulkSkillExport, InstallState, SkillEntry, SkillHomes, SkillLocations, SkillStatus,
 };
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -29,6 +29,8 @@ pub struct SkillsUpdate {
     pub entries: Vec<SkillEntry>,
     /// The Dawsha skill's state for each agent.
     pub status: SkillStatus,
+    /// Files an install would overwrite because their words differ; when any, nothing was written.
+    pub differs: Vec<PathBuf>,
 }
 
 /// A change to the Dawsha skill for Claude and Codex.
@@ -36,6 +38,8 @@ pub struct SkillsUpdate {
 pub enum SkillOp {
     /// Write the current Dawsha skill for both agents.
     Install,
+    /// Write it over files that differ, after the person agreed.
+    Replace,
     /// Delete the Dawsha skill from both agents.
     Remove,
 }
@@ -69,7 +73,21 @@ pub fn load_skills(
     Ok(SkillsUpdate {
         entries: list_skills(&scan_locations(loc, projects)),
         status: skill_status(&loc.homes),
+        differs: Vec::new(),
     })
+}
+
+/// The installed skill files whose words are not Dawsha's.
+fn differing_files(homes: &SkillHomes) -> Vec<PathBuf> {
+    let status = skill_status(homes);
+    [
+        (&status.claude, &homes.claude),
+        (&status.codex, &homes.codex),
+    ]
+    .into_iter()
+    .filter(|(state, _)| **state == InstallState::Outdated)
+    .map(|(_, home)| home.join("skills").join("dawsha").join("SKILL.md"))
+    .collect()
 }
 
 /// Installs or removes the Dawsha skill for both agents, then scans again.
@@ -79,8 +97,17 @@ pub fn change_dawsha_skill(
     projects: &[PathBuf],
 ) -> Result<SkillsUpdate, String> {
     let loc = required(locations)?;
+    if *op == SkillOp::Install {
+        let differs = differing_files(&loc.homes);
+        if !differs.is_empty() {
+            return Ok(SkillsUpdate {
+                differs,
+                ..load_skills(locations, projects)?
+            });
+        }
+    }
     let change = match op {
-        SkillOp::Install => install_skill(&loc.homes, &[]),
+        SkillOp::Install | SkillOp::Replace => install_skill(&loc.homes, &[]),
         SkillOp::Remove => remove_installed_skill(&loc.homes, &[]),
     };
     if !change.ok {

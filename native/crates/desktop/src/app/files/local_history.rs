@@ -18,6 +18,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 return Some(Task::none());
             }
             app.files.history.list_request = None;
+            app.files.history.commits_error = None;
             app.files.history.error = result.as_ref().err().cloned();
             app.files.history.versions = result.unwrap_or_default();
             if let Some(id) = app.files.history.selected.clone() {
@@ -35,6 +36,17 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.history.text = None;
             app.files.history.text_request = None;
             app.files.history.comparison.clear();
+        }
+        FilesMsg::HistoryCommitsFailed(request, versions, error) => {
+            if app.files.history.list_request.as_ref() != Some(&request)
+                || !is_current_file(app, &request)
+            {
+                return Some(Task::none());
+            }
+            app.files.history.list_request = None;
+            app.files.history.error = None;
+            app.files.history.commits_error = Some(error);
+            app.files.history.versions = versions;
         }
         FilesMsg::HistorySelect(id) => return Some(read(app, id)),
         FilesMsg::HistoryRead(request, result) => {
@@ -211,11 +223,43 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
         String::new(),
     );
     app.files.history.list_request = Some(request.clone());
+    app.files.history.requested = Some((folder.clone(), path.clone()));
     let store = app.local_history.clone();
     Task::perform(
-        async move { Ok(dawsha_files::history_versions(&store, &folder, &path, true)) },
-        move |result| Msg::Files(FilesMsg::HistoryListed(request, result)),
+        async move {
+            let saved = dawsha_files::history_versions(&store, &folder, &path, false);
+            (saved, super::history::commit_versions(&folder, &path))
+        },
+        move |(mut versions, commits)| {
+            Msg::Files(match commits {
+                Ok(commits) => {
+                    versions.extend(commits);
+                    versions.sort_by_key(|version| std::cmp::Reverse(version.at));
+                    FilesMsg::HistoryListed(request, Ok(versions))
+                }
+                Err(error) => FilesMsg::HistoryCommitsFailed(request, versions, error),
+            })
+        },
     )
+}
+
+/// Lists again when the shown history belongs to another file than the one now open.
+pub(super) fn follow_active_file(app: &mut App) -> Option<Task<Msg>> {
+    let shown = app.files.mode == crate::files_ui::FilesMode::History
+        || (!app.files.inspector_hidden
+            && app.files.inspector_tab == crate::files_ui::FilesInspectorTab::Activity);
+    if !shown {
+        return None;
+    }
+    let folder = app.files.folder.as_deref()?;
+    let path = app.files.active_path()?;
+    let listed = app
+        .files
+        .history
+        .requested
+        .as_ref()
+        .is_some_and(|(of_folder, of_path)| of_folder == folder && of_path == path);
+    (!listed).then(|| refresh(app))
 }
 
 fn read(app: &mut App, id: String) -> Task<Msg> {

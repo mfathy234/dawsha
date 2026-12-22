@@ -137,6 +137,7 @@ fn project<'a>(
     let tile = ui::frame::project_tile(
         look,
         monogram(&project.name),
+        super::icon_of(app, &project.folder),
         project_color(&project.name, project.color.as_deref()),
         quiet,
     );

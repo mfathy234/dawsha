@@ -87,6 +87,7 @@ pub const DEFS: &[Def] = &[
     def("files.rename", "Rename Symbol…", "files code refactor name all files preview", &["F2"]),
     def("files.replace", "Replace in Files…", "files code search replace across files preview", &["Ctrl+Shift+H"]),
     def("files.calls", "Call Hierarchy", "files code callers callees incoming outgoing", &["Ctrl+Shift+Alt+H"]),
+    def("files.stale", "Show Callers the Agent Did Not Update", "files unupdated stale callers implementations changed find", &[]),
     def("view.missions", "Open Missions", "mission plan tasks workers review", &[]),
     def("view.skills", "Open Skills", "installed export copy agent", &[]),
     def("tools.jwt", "JWT decoder", "tools token bearer signature", &[]),

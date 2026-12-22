@@ -31,6 +31,19 @@ pub(super) struct Data {
     pub rows: Vec<Row>,
 }
 
+/// The recent folder that is this project's folder, as the settings spell it.
+pub(super) fn recent_of<'a>(app: &'a App, folder: &str) -> Option<&'a String> {
+    app.settings.recent_folders.iter().find(|recent| {
+        crate::recent::clean(recent).is_some_and(|clean| clean.eq_ignore_ascii_case(folder))
+    })
+}
+
+/// The picture the project is known by, when Home found or was given one.
+pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a str> {
+    let recent = recent_of(app, folder)?;
+    app.home.icon_paths.get(recent)?.as_deref()
+}
+
 /// Groups the projects and sessions into rows.
 pub(super) fn data(app: &App) -> Data {
     let sessions = sessions(app);
