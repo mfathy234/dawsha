@@ -112,3 +112,18 @@ fn profiler_fake_results_update_counter_trace_and_heap_state() {
     assert!(state.profiler.hot_paths[0].contains("مرحبا"));
     assert_eq!(state.profiler.traces.len(), 1);
 }
+
+#[test]
+fn discarding_a_recording_waits_for_the_answer_and_no_keeps_it() {
+    use dawsha_desktop::app::{self, App, Msg};
+    use dawsha_desktop::files_ui::{FilesMsg, ProfilerConfirm};
+
+    let mut app = App::new(None, String::new(), Default::default());
+    app.settings_file = None;
+
+    let _ = app::update(&mut app, Msg::Files(FilesMsg::ProfilerRecordCancel));
+    assert_eq!(app.files.profiler.confirm, Some(ProfilerConfirm::Discard));
+
+    let _ = app::update(&mut app, Msg::Files(FilesMsg::ProfilerConfirm(false)));
+    assert_eq!(app.files.profiler.confirm, None);
+}

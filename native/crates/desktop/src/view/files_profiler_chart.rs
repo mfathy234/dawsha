@@ -1,4 +1,4 @@
-//! Canvas drawing and hit testing for the Files profiler flame chart.
+//! Canvas drawing for the Files profiler: the flame chart with hit testing and the counter lines.
 
 use crate::app::Msg;
 use crate::files_ui::{FilesMsg, ProfilerState};
@@ -15,18 +15,15 @@ pub(super) fn chart(state: &ProfilerState, look: &Look) -> Element<'static, Msg>
     let Some(data) = state.flame.clone() else {
         return ui::empty_line(look, "Open a trace to see its flame chart.");
     };
-    let rows = data
-        .rows
+    let rows = FlameLayout::new(&data)
+        .layout(1.0)
         .iter()
-        .map(|row| row.4)
-        .filter_map(|depth| usize::try_from(depth).ok())
+        .map(|item| item.depth)
         .max()
         .map_or(1, |depth| depth + 1);
     let chart = Canvas::new(FlameChart { data, look: *look })
         .width(Length::Fill)
-        .height(Length::Fixed(
-            (rows as f32 * ROW_HEIGHT).clamp(ROW_HEIGHT, 440.0),
-        ));
+        .height(Length::Fixed((rows as f32 * ROW_HEIGHT).max(ROW_HEIGHT)));
     chart.into()
 }
 
@@ -84,7 +81,7 @@ impl Program<Msg> for FlameChart {
                 frame.fill_text(canvas::Text {
                     content: format!("{label}  {total:.1} ms"),
                     position: Point::new(rect.x + 4.0, rect.y + 4.0),
-                    color: self.look.p.text,
+                    color: self.look.p.on_accent,
                     size: 11.0.into(),
                     ..canvas::Text::default()
                 });
@@ -165,5 +162,67 @@ impl FlameChart {
                     && point.x < item.x + item.width
             })
             .map(|item| item.row)
+    }
+}
+
+const PLOT_HEIGHT: f32 = 90.0;
+
+/// Several series under one ceiling, oldest first, with the newest at the right edge.
+pub(super) struct Lines {
+    pub series: Vec<(Vec<f64>, iced::Color)>,
+    pub ceiling: f64,
+    pub slots: usize,
+}
+
+impl Lines {
+    pub(super) fn view<'a>(self) -> Element<'a, Msg> {
+        Canvas::new(self)
+            .width(Length::Fill)
+            .height(Length::Fixed(PLOT_HEIGHT))
+            .into()
+    }
+}
+
+impl Program<Msg> for Lines {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let step = bounds.width / self.slots.saturating_sub(1).max(1) as f32;
+        for (values, color) in &self.series {
+            let first = self.slots.saturating_sub(values.len());
+            let points: Vec<Point> = values
+                .iter()
+                .enumerate()
+                .map(|(at, value)| {
+                    let share = (value / self.ceiling).clamp(0.0, 1.0) as f32;
+                    Point::new(
+                        (first + at) as f32 * step,
+                        bounds.height - 4.0 - (bounds.height - 8.0) * share,
+                    )
+                })
+                .collect();
+            let path = canvas::Path::new(|path| {
+                for (at, point) in points.iter().enumerate() {
+                    if at == 0 {
+                        path.move_to(*point);
+                    } else {
+                        path.line_to(*point);
+                    }
+                }
+            });
+            frame.stroke(
+                &path,
+                canvas::Stroke::default().with_color(*color).with_width(1.8),
+            );
+        }
+        vec![frame.into_geometry()]
     }
 }

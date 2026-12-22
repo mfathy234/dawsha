@@ -26,17 +26,14 @@ fn status_tone(status: PipelineStatus) -> Tone {
     }
 }
 
-fn heading(project: String, look: &Look) -> Element<'static, Msg> {
+fn actions(look: &Look) -> Element<'static, Msg> {
     row![
-        ui::t(look, Role::PageTitle, "Delivery"),
-        ui::t(look, Role::Secondary, project).width(Length::Fill),
         ui::btn(look, Kind::Default, "Pull request").on_press(act(Dm::OpenPrTool)),
         ui::btn(look, Kind::Default, "Clean up worktrees").on_press(act(Dm::OpenCleanup)),
         ui::btn(look, Kind::Default, "Refresh pull requests").on_press(act(Dm::Refresh)),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center)
-    .wrap()
     .into()
 }
 
@@ -162,12 +159,17 @@ pub fn delivery_view<'a>(
     if let Some(pane) = state.detail.as_ref() {
         return delivery_review::page(state, pane, &look, session);
     }
-    let mut content =
-        column![heading(crate::recent::label(folder), &look)].spacing(ui::tokens::SP4);
+    ui::page(&look, delivery_body(state, &look))
+}
+
+/// The pull request lists as they sit under the Work page's Pull requests tab.
+pub(super) fn delivery_body<'a>(state: &'a DeliveryState, look: &Look) -> Element<'a, Msg> {
+    let look = *look;
+    let mut content = column![actions(&look)].spacing(ui::tokens::SP4);
     if let Some(message) = notice(state, &look) {
         content = content.push(message);
     }
-    content = content
+    content
         .push(section(
             "Your pull requests",
             pulls_body(state, look),
@@ -177,8 +179,8 @@ pub fn delivery_view<'a>(
             "Assigned work items",
             items_body(state, look),
             &look,
-        ));
-    ui::page(&look, content)
+        ))
+        .into()
 }
 
 fn merge_dialog(state: &DeliveryState, look: &Look) -> Option<Element<'static, Msg>> {

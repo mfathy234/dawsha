@@ -167,7 +167,7 @@ pub(super) fn session<'a>(
         },
     );
     let card = match care_rows::tip(data, session, pane, listing == Listing::Pinned) {
-        Some(tip) => ui::button::tip_on(look, card, tip),
+        Some(tip) => ui::tip_on(look, card, tip),
         None => card,
     };
     container(card)

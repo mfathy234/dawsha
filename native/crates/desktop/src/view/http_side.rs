@@ -1,0 +1,173 @@
+//! The section tabs and the collections column of the HTTP workspace.
+
+use crate::app::http::{HttpMenu, HttpMsg, HttpPage, HttpState};
+use crate::app::{App, Msg};
+use crate::ui::{self, http_buttons, http_kit, Ink, Kind, Look, Role, Size};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, Space};
+use iced::{Element, Length, Padding};
+use serde_json::Value;
+
+/// The five section tabs; only the open one says its name.
+pub(super) fn section_tabs<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
+    let pages = [
+        (HttpPage::Collections, ui::icons::FOLDER, "Collections"),
+        (HttpPage::Environments, ui::icons::ENV, "Envs"),
+        (HttpPage::History, ui::icons::HISTORY, "History"),
+        (HttpPage::Runner, ui::icons::PLAY, "Runner"),
+        (HttpPage::Mocks, ui::icons::SERVER, "Mocks"),
+    ];
+    let mut tabs = row![].spacing(ui::tokens::SP_H);
+    for (page, icon, name) in pages {
+        let selected = state.page == page;
+        let tab = http_kit::pill_tab(
+            look,
+            Some(icon),
+            selected.then(|| name.to_owned()),
+            None,
+            selected,
+            Msg::Http(HttpMsg::Navigate(page)),
+        );
+        tabs = tabs.push(ui::tip_on(look, tab, name));
+    }
+    container(tabs)
+        .padding(Padding {
+            top: ui::tokens::SP2,
+            right: ui::tokens::SP2,
+            bottom: ui::tokens::SP_H,
+            left: ui::tokens::SP2,
+        })
+        .into()
+}
+
+/// The collections column: tabs, search, tree and the workspace it belongs to.
+pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+    let state = &app.http;
+    let head = row![
+        ui::line(look, Role::Label, Ink::Text, "Collections"),
+        Space::new().width(Length::Fill),
+        ui::icon_btn(
+            look,
+            ui::icons::PLUS,
+            "New collection",
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::Http(HttpMsg::AddCollection)),
+        ),
+        ui::btn(look, Kind::Ghost, "Import")
+            .size(Size::Sm)
+            .on_press(Msg::Http(HttpMsg::ImportCurlFile)),
+    ]
+    .spacing(ui::tokens::SP1)
+    .align_y(Vertical::Center);
+    let search = ui::field(look, "Find requests", state.search.clone())
+        .search()
+        .compact()
+        .on_input(|value| Msg::Http(HttpMsg::Search(value)));
+    let content = column![
+        section_tabs(state, look),
+        container(head).padding(Padding {
+            top: ui::tokens::SP2,
+            right: ui::tokens::SP2,
+            bottom: ui::tokens::SP1,
+            left: ui::tokens::SP3,
+        }),
+        container(search).padding(Padding {
+            top: 0.0,
+            right: ui::tokens::SP2,
+            bottom: ui::tokens::SP2,
+            left: ui::tokens::SP2,
+        }),
+        ui::scroll(
+            look,
+            container(super::http_tree::tree(state, look)).padding(Padding {
+                top: 0.0,
+                right: ui::tokens::SP2,
+                bottom: ui::tokens::SP2,
+                left: ui::tokens::SP2,
+            })
+        ),
+        ui::card::seam(look),
+        workspace_picker(app, look),
+    ];
+    http_kit::fill(look.p.chrome, 0.0, content)
+        .width(Length::Fixed(ui::tokens::SIDEBAR))
+        .height(Length::Fill)
+        .into()
+}
+
+fn folder_name(folder: &str) -> String {
+    std::path::Path::new(folder)
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or(folder)
+        .to_owned()
+}
+
+fn workspace_picker<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+    let current = app.settings.folder.as_deref();
+    let name = current.map_or_else(|| "Personal".to_owned(), folder_name);
+    let open = app.http.menu == Some(HttpMenu::Workspace);
+    let popup = open.then(|| {
+        let mut items = vec![ui::menu_item(
+            look,
+            ui::Lead::None,
+            "Personal workspace",
+            None,
+            current.is_none(),
+            Some(Msg::Http(HttpMsg::SwitchWorkspace(None))),
+        )];
+        for folder in &app.settings.recent_folders {
+            items.push(ui::menu_item(
+                look,
+                ui::Lead::None,
+                folder_name(folder),
+                None,
+                current == Some(folder.as_str()),
+                Some(Msg::Http(HttpMsg::SwitchWorkspace(Some(folder.clone())))),
+            ));
+        }
+        ui::menu(look, 240.0, items)
+    });
+    let anchor = http_buttons::quiet(
+        look,
+        Some(ui::icons::FOLDER),
+        ui::fit_text(&name, 18),
+        None,
+        open,
+        Msg::Http(HttpMsg::ToggleMenu(Some(HttpMenu::Workspace))),
+    );
+    let note = if current.is_some() {
+        ".dawsha/http · in git"
+    } else {
+        "this machine only"
+    };
+    container(
+        row![
+            ui::hung_menu(anchor, popup, Msg::Http(HttpMsg::ToggleMenu(None))),
+            Space::new().width(Length::Fill),
+            ui::line(look, Role::Caption, Ink::Text3, note),
+        ]
+        .align_y(Vertical::Center),
+    )
+    .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP2]))
+    .into()
+}
+
+/// The name of the workspace and how many environments it has, for the status bar.
+pub(super) fn workspace_summary(app: &App) -> String {
+    let kind = if app.settings.folder.is_some() {
+        "Project"
+    } else {
+        "Personal"
+    };
+    let count = app
+        .http
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.get("environments"))
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{kind} workspace · {count} environment{plural}")
+}

@@ -1,158 +1,279 @@
-//! The New mission form's rules: what the form must hold before a draft is made, the workers an agent brings, and the plan the
-//! planner's analysis turns into.
+//! The New mission form's state: the six steps, what was typed on each, the plan being built and the raw text of the fields
+//! whose stored form differs from what the person types. The rules are in `steps`.
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
+use dawsha_missions::planning::{analyze, Inventory};
+use dawsha_missions::view::MissionView;
+use dawsha_missions::{Autonomy, MissionTask, Plan};
+use iced::widget::text_editor;
 
-use dawsha_missions::inventory::{read_inventory, ProjectRef};
-use dawsha_missions::planning::Analysis;
-use dawsha_missions::planning::{analyze, source_text};
-use dawsha_missions::workers::{Role, MISSION_WORKERS};
-use dawsha_missions::{Autonomy, Plan, Worker, AGENTS};
+use super::Editing;
+
+/// The step names, in order.
+pub const STEPS: [&str; 6] = [
+    "Source",
+    "Repositories",
+    "Analysis",
+    "Milestones",
+    "Workers",
+    "Review",
+];
 
 /// The constraints a new plan starts with, as the Electron wizard writes them.
 pub const DEFAULT_CONSTRAINTS: &str =
     "Change only the listed files. Preserve existing behavior outside the goal.";
-/// The quota reserve a new plan keeps, in percent.
-pub const DEFAULT_RESERVE: i64 = 20;
-/// The retries a new plan allows per task.
-pub const DEFAULT_RETRIES: i64 = 1;
 
-/// What the person has typed into the New mission form.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WizardDraft {
-    /// The goal, as plain text.
-    pub goal: String,
-    /// The repository the work happens in: one of the recent folders.
-    pub folder: Option<String>,
-    /// Repositories selected for analysis, in the order the person selected them.
-    pub repositories: Vec<String>,
-    /// The provider whose workers do the work and review it.
-    pub agent: String,
-    /// How many workers run at once.
-    pub cap: i64,
+/// Where the Source step imports from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImportMode {
+    #[default]
+    Document,
+    Issue,
+    Prior,
 }
 
-impl Default for WizardDraft {
-    fn default() -> Self {
-        WizardDraft {
-            goal: String::new(),
-            folder: None,
-            repositories: Vec::new(),
-            agent: AGENTS[0].into(),
-            cap: 1,
-        }
-    }
-}
+impl ImportMode {
+    /// The value and label of every mode, in the order the list shows them.
+    pub const ALL: [(ImportMode, &'static str, &'static str); 3] = [
+        (ImportMode::Document, "document", "Document"),
+        (
+            ImportMode::Issue,
+            "issue",
+            "GitHub issue or Azure work item",
+        ),
+        (ImportMode::Prior, "prior", "Previous mission"),
+    ];
 
-/// Reads and analyzes the selected recent repositories without creating or changing a saved mission.
-pub fn inspect_repositories(draft: &WizardDraft, recent: &[String]) -> Result<Analysis, String> {
-    let selected = if draft.repositories.is_empty() {
-        draft.folder.iter().cloned().collect::<Vec<_>>()
-    } else {
-        draft.repositories.clone()
-    };
-    if selected.is_empty() || selected.len() > 10 {
-        return Err("Choose one to ten repositories.".into());
-    }
-    let mut unique = Vec::new();
-    let mut inventories = Vec::new();
-    for folder in selected {
-        if !recent.iter().any(|candidate| candidate == &folder) || unique.contains(&folder) {
-            return Err("Choose each repository from the recent folders only once.".into());
-        }
-        unique.push(folder.clone());
-        let project = ProjectRef {
-            id: folder.clone(),
-            folder: PathBuf::from(&folder),
-        };
-        inventories.push(read_inventory(&[project], &folder)?);
-    }
-    let source = source_text(&draft.goal)?;
-    analyze(&source, &inventories)
-}
-
-/// The two workers an agent brings: its implementer, then its reviewer, with the models the presets fix.
-pub fn agent_workers(agent: &str) -> Result<Vec<Worker>, String> {
-    if !AGENTS.contains(&agent) {
-        return Err("Choose Claude, Codex or Antigravity.".into());
-    }
-    let mut workers = Vec::new();
-    for role in [Role::Implement, Role::Review] {
-        let preset = MISSION_WORKERS
+    /// The value the list sends for this mode.
+    pub fn value(self) -> &'static str {
+        Self::ALL
             .iter()
-            .find(|p| p.provider == agent && p.role == role)
-            .ok_or_else(|| "Choose Claude, Codex or Antigravity.".to_string())?;
-        workers.push(Worker {
-            id: preset.id.into(),
-            provider: preset.provider.into(),
-            model: Some(preset.model.into()),
-        });
+            .find(|entry| entry.0 == self)
+            .map_or("document", |entry| entry.1)
     }
-    Ok(workers)
+
+    /// The mode of a list value.
+    pub fn of(value: &str) -> Self {
+        Self::ALL
+            .iter()
+            .find(|entry| entry.1 == value)
+            .map_or(Self::Document, |entry| entry.0)
+    }
 }
 
-/// Checks the form before anything is read: a goal, a recent folder, a known agent and a worker count the agent can fill.
-pub fn validate(draft: &WizardDraft, recent: &[String]) -> Result<(), String> {
-    if draft.goal.trim().is_empty() {
-        return Err("Describe the goal first.".into());
-    }
-    let repositories = if draft.repositories.is_empty() {
-        draft.folder.iter().cloned().collect::<Vec<_>>()
-    } else {
-        draft.repositories.clone()
-    };
-    if repositories.is_empty() {
-        return Err("Choose a repository from the recent folders.".into());
-    }
-    if repositories.len() > 10 {
-        return Err("Choose one to ten repositories.".into());
-    }
-    if repositories.iter().any(|folder| !recent.contains(folder)) {
-        return Err(if repositories.len() == 1 {
-            "Choose a repository from the recent folders.".into()
-        } else {
-            "Choose repositories from the recent folders.".into()
-        });
-    }
-    if repositories
-        .iter()
-        .enumerate()
-        .any(|(index, folder)| repositories[..index].contains(folder))
-    {
-        return Err("Choose each repository only once.".into());
-    }
-    let workers = agent_workers(&draft.agent)?;
-    let most = i64::try_from(workers.len()).unwrap_or(i64::MAX);
-    if draft.cap < 1 || draft.cap > most {
-        return Err(format!("Choose between 1 and {most} concurrent jobs."));
-    }
-    Ok(())
+/// What the typed text will turn into.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Summary {
+    Tasks {
+        heading: String,
+        items: Vec<String>,
+        more: usize,
+    },
+    Problem(String),
 }
 
-/// The plan a draft becomes: the analysis' tasks and title, the repository's base commit, the workers and the defaults.
-pub fn plan_for(
-    analysis: Analysis,
-    root: &str,
-    head: &str,
-    workers: Vec<Worker>,
-    cap: i64,
-) -> Plan {
-    let constraints = [DEFAULT_CONSTRAINTS, analysis.constraints.as_str()]
-        .into_iter()
-        .filter(|c| !c.is_empty())
-        .collect::<Vec<&str>>()
-        .join("\n");
+/// What reading the chosen repositories gave back.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inspected {
+    pub repos: Vec<Inventory>,
+    /// The new draft, when the text or a repository changed since the last one.
+    pub draft: Option<dawsha_missions::planning::Analysis>,
+    pub fingerprint: String,
+}
+
+/// The text editors of the form. Each keeps its cursor and selection between frames.
+#[derive(Default)]
+pub struct Editors {
+    pub source: text_editor::Content,
+    pub constraints: text_editor::Content,
+    pub title: text_editor::Content,
+    pub paths: text_editor::Content,
+    pub tests: text_editor::Content,
+}
+
+/// The New mission form: what was typed, the plan so far and why the last step could not be completed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WizardState {
+    pub step: usize,
+    pub editing: Option<Editing>,
+    /// The chosen repositories, as recent folders, in the order they were chosen.
+    pub selected: Vec<String>,
+    pub plan: Plan,
+    pub source: String,
+    pub imported: String,
+    pub imported_limits: String,
+    /// The fingerprint of the text and repository heads the plan's tasks were drafted from.
+    pub analyzed: String,
+    pub filter: String,
+    pub questions: Vec<String>,
+    pub repos: Vec<Inventory>,
+    pub task: usize,
+    /// The "Depends on" field as typed; the plan holds the ids read from it.
+    pub needs_text: String,
+    pub mode: ImportMode,
+    pub issue_project: String,
+    /// The issue number as typed.
+    pub issue_number: String,
+    pub prior_shown: bool,
+    pub summary: Option<Summary>,
+    pub saving: bool,
+    pub analyzing: bool,
+    /// A document or work item is being read.
+    pub importing: bool,
+    pub error: Option<String>,
+}
+
+fn empty_plan() -> Plan {
     Plan {
-        bases: Some(BTreeMap::from([(root.to_string(), head.to_string())])),
-        title: analysis.title,
-        constraints,
-        tasks: analysis.tasks,
-        workers,
-        reserve: DEFAULT_RESERVE,
-        retries: DEFAULT_RETRIES,
-        parallel: cap,
+        bases: None,
+        title: String::new(),
+        constraints: DEFAULT_CONSTRAINTS.into(),
+        tasks: Vec::new(),
+        workers: Vec::new(),
+        reserve: 20,
+        retries: 1,
+        parallel: 1,
         autonomy: Autonomy::Step,
         allow_switch: Some(false),
     }
+}
+
+impl WizardState {
+    /// A blank form for a new mission.
+    pub fn new(recent: &[String]) -> Self {
+        WizardState {
+            step: 0,
+            editing: None,
+            selected: Vec::new(),
+            plan: empty_plan(),
+            source: String::new(),
+            imported: String::new(),
+            imported_limits: String::new(),
+            analyzed: String::new(),
+            filter: String::new(),
+            questions: Vec::new(),
+            repos: Vec::new(),
+            task: 0,
+            needs_text: String::new(),
+            mode: ImportMode::Document,
+            issue_project: recent.first().cloned().unwrap_or_default(),
+            issue_number: "1".into(),
+            prior_shown: false,
+            summary: None,
+            saving: false,
+            analyzing: false,
+            importing: false,
+            error: None,
+        }
+    }
+
+    /// The form that replans `mission`: it starts at Repositories with that mission's plan.
+    pub fn edit(mission: &MissionView, recent: &[String]) -> Self {
+        let selected = recent
+            .iter()
+            .filter(|folder| {
+                mission
+                    .plan
+                    .tasks
+                    .iter()
+                    .any(|task| normalized(&task.repo) == normalized(folder))
+            })
+            .cloned()
+            .collect();
+        WizardState {
+            step: 1,
+            editing: Some(Editing {
+                id: mission.id.clone(),
+                revision: mission.revision,
+            }),
+            selected,
+            plan: mission.plan.clone(),
+            ..Self::new(recent)
+        }
+    }
+
+    /// The first step the form can go back to.
+    pub fn first_step(&self) -> usize {
+        usize::from(self.editing.is_some())
+    }
+
+    /// Whether something runs off the window's thread for this form.
+    pub fn pending(&self) -> bool {
+        self.saving || self.analyzing || self.importing
+    }
+
+    /// Whether leaving the form would lose something the person typed, imported or chose.
+    pub fn has_work(&self) -> bool {
+        match self.editing {
+            Some(_) => self.step > 1,
+            None => !self.source.trim().is_empty() || !self.plan.tasks.is_empty(),
+        }
+    }
+
+    /// The task shown on the Milestones step.
+    pub fn current_task(&self) -> Option<&MissionTask> {
+        self.plan.tasks.get(self.task)
+    }
+
+    /// The task shown on the Milestones step, to change it.
+    pub fn current_task_mut(&mut self) -> Option<&mut MissionTask> {
+        self.plan.tasks.get_mut(self.task)
+    }
+
+    /// Takes new text for the Source step and says what it will turn into.
+    pub fn set_source(&mut self, text: String) {
+        self.summary = summarize(&text, &self.imported);
+        self.source = text;
+    }
+}
+
+/// A path for comparison: forward slashes and no trailing one, in one case as Windows compares them.
+fn normalized(path: &str) -> String {
+    path.replace('\\', "/").trim_end_matches('/').to_lowercase()
+}
+
+/// The first line of a task's text, trimmed.
+pub fn first_line(text: &str) -> &str {
+    text.trim().split('\n').next().unwrap_or_default().trim()
+}
+
+/// "1 task", "2 tasks".
+pub fn plural(count: usize, word: &str) -> String {
+    let end = if count == 1 { "" } else { "s" };
+    format!("{count} {word}{end}")
+}
+
+fn summarize(source: &str, imported: &str) -> Option<Summary> {
+    if source.trim().is_empty() {
+        return None;
+    }
+    let none = [Inventory {
+        root: String::new(),
+        head: String::new(),
+        files: Vec::new(),
+    }];
+    Some(match analyze(source, &none) {
+        Ok(found) => {
+            let checks = found.tasks.iter().map(|t| t.tests.len()).sum();
+            let prefix = if imported.is_empty() {
+                String::new()
+            } else {
+                format!("Imported {imported} · ")
+            };
+            Summary::Tasks {
+                heading: format!(
+                    "{prefix}{} · {}",
+                    plural(found.tasks.len(), "task"),
+                    plural(checks, "acceptance check")
+                ),
+                items: found
+                    .tasks
+                    .iter()
+                    .take(5)
+                    .map(|t| first_line(&t.title).to_string())
+                    .collect(),
+                more: found.tasks.len().saturating_sub(5),
+            }
+        }
+        Err(error) => Summary::Problem(error),
+    })
 }

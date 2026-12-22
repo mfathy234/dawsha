@@ -324,17 +324,24 @@ pub(super) fn start_anyway(app: &mut App, cwd: &str) {
 pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
     let queued = std::mem::take(&mut app.pending_prompts);
     let mut ready = Vec::new();
+    // Two prompts queued for one folder go to two panes, one each.
+    let mut taken = Vec::new();
+    let mut sent = Vec::new();
     for mut item in queued {
         let index = app.panes.iter().position(|pane| {
             pane.kind.agent().is_some()
                 && !pane.ended()
+                && !taken.contains(&pane.snapshot.session)
                 && !item.skip.contains(&pane.snapshot.session)
                 && (item.cwd.is_empty() || pane_in_folder(pane, &item.cwd))
         });
         match index {
             Some(index) => {
+                let session = app.panes[index].snapshot.session;
+                taken.push(session);
                 let seen = *item.seen.get_or_insert(now);
                 if now.duration_since(seen) >= PROMPT_DELAY {
+                    sent.push((item.cwd.clone(), session));
                     ready.push((index, item.text, item.submit));
                 } else {
                     app.pending_prompts.push(item);
@@ -345,6 +352,10 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
             }
             None => {}
         }
+    }
+    for item in &mut app.pending_prompts {
+        let used = sent.iter().filter(|(cwd, _)| *cwd == item.cwd);
+        item.skip.extend(used.map(|(_, session)| *session));
     }
     let tasks: Vec<Task<Msg>> = ready
         .into_iter()

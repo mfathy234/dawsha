@@ -117,7 +117,7 @@ fn directory_events_change_only_shell_pane_folders() {
     );
 }
 
-/// An app with one saved request open, its editor holding exactly what is saved.
+/// An app with one saved request, opened the way a click in the tree opens it.
 fn app_with_an_open_request() -> App {
     let mut app = app_with(&[]);
     let request = serde_json::json!({
@@ -125,20 +125,29 @@ fn app_with_an_open_request() -> App {
         "method": "GET",
         "url": "https://example.test",
     });
-    app.http.editor = iced::widget::text_editor::Content::with_text(&request.to_string());
     app.http.workspace = Some(serde_json::json!({
         "collections": [{"id": "collection-1", "requests": {"request-7": request}}]
     }));
-    app.http.collection_id = Some("collection-1".into());
-    app.http.request_id = Some("request-7".into());
+    let _ = update(
+        &mut app,
+        Msg::Http(
+            dawsha_desktop::app::http::HttpMsg::SelectRequestInCollection(
+                "collection-1".into(),
+                "request-7".into(),
+            ),
+        ),
+    );
     app
 }
 
 #[test]
 fn quit_names_an_unsaved_change_and_lists_running_work_apart() {
     let mut app = app_with_an_open_request();
-    app.http.editor = iced::widget::text_editor::Content::with_text(
-        r#"{"name":"List orders","method":"POST","url":"https://example.test"}"#,
+    let _ = update(
+        &mut app,
+        Msg::Http(dawsha_desktop::app::http::HttpMsg::SetRequestMethod(
+            "POST".into(),
+        )),
     );
     app.http.sending = true;
     app.files.scm.commit_message = "unfinished commit".into();

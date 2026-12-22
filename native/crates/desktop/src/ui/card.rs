@@ -339,3 +339,26 @@ pub fn speech<'a, M: Clone + 'a>(
         })
         .into()
 }
+
+/// A flat fill behind `content`, with the card's round corners at its top, its bottom or both.
+pub fn filled<'a, M: 'a>(
+    color: iced::Color,
+    content: impl Into<iced::Element<'a, M>>,
+    top: bool,
+    bottom: bool,
+) -> iced::Element<'a, M> {
+    let round = |on: bool| if on { super::tokens::R_CARD } else { 0.0 };
+    let radius = iced::border::Radius::default()
+        .top(round(top))
+        .bottom(round(bottom));
+    iced::widget::container(content)
+        .style(move |_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(color)),
+            border: iced::Border {
+                radius,
+                ..iced::Border::default()
+            },
+            ..iced::widget::container::Style::default()
+        })
+        .into()
+}

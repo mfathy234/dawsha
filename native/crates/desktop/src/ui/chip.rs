@@ -97,6 +97,19 @@ pub fn chip<M>(look: &Look, tone: Tone, label: impl Into<String>) -> Chip<M> {
     }
 }
 
+/// A compact HTTP method label using the method colours from the HTTP workspace.
+pub fn method_chip<M>(look: &Look, method: impl Into<String>) -> Chip<M> {
+    let method = method.into();
+    let tone = match method.to_ascii_uppercase().as_str() {
+        "GET" => Tone::Accent,
+        "POST" => Tone::Done,
+        "PUT" | "PATCH" => Tone::Needs,
+        "DELETE" => Tone::Error,
+        _ => Tone::Muted,
+    };
+    chip(look, tone, method)
+}
+
 impl<M: Clone> Chip<M> {
     /// Sets the height.
     pub fn size(mut self, size: ChipSize) -> Self {

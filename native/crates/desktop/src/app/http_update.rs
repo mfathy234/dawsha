@@ -1,0 +1,456 @@
+//! Dispatches HTTP workspace messages and coordinates request actions.
+
+use super::*;
+
+/// Handles an HTTP screen action.
+pub fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg> {
+    let task = dispatch(app, message);
+    crate::app::http_view_data::refresh(&mut app.http);
+    task
+}
+
+fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg> {
+    if matches!(
+        message,
+        HttpMsg::Send | HttpMsg::Save | HttpMsg::ActivateRequest(_)
+    ) {
+        app.http.notice = None;
+    }
+    match message {
+        HttpMsg::Navigate(page) => {
+            app.http.page = page;
+            app.http.env_reveal = false;
+            super::env_page::flush(app)
+        }
+        HttpMsg::Folder(message) => super::folders::update(app, message),
+        HttpMsg::Env(message) => super::env_page::update(app, message),
+        HttpMsg::Search(value) => {
+            app.http.search = value;
+            Task::none()
+        }
+        HttpMsg::HistorySearch(value) => {
+            app.http.history_search = value;
+            app.http.history_selected = None;
+            Task::none()
+        }
+        HttpMsg::HistoryFilter(field, value) => {
+            match field {
+                "status" => app.http.history_status = value,
+                "method" => app.http.history_method = value,
+                _ => app.http.history_who = value,
+            }
+            app.http.history_selected = None;
+            app.http.menu = None;
+            Task::none()
+        }
+        HttpMsg::HistoryTab(tab) => {
+            app.http.history_tab = tab;
+            Task::none()
+        }
+        HttpMsg::AskClearHistory => {
+            app.http.confirm_clear_history = true;
+            Task::none()
+        }
+        HttpMsg::CancelClearHistory => {
+            app.http.confirm_clear_history = false;
+            Task::none()
+        }
+        HttpMsg::ConfirmClearHistory => {
+            app.http.confirm_clear_history = false;
+            app.http.history.clear();
+            app.http.history_selected = None;
+            persist_history(app)
+        }
+        HttpMsg::SelectHistory(index) => {
+            app.http.history_selected = Some(index);
+            app.http.page = HttpPage::History;
+            Task::none()
+        }
+        HttpMsg::ToggleRequestMenu(id) => {
+            app.http.request_menu = id;
+            Task::none()
+        }
+        HttpMsg::DuplicateRequest(id) => duplicate_request(app, &id),
+        HttpMsg::AskDeleteRequestId(id) => {
+            app.http.request_menu = None;
+            app.http.delete_request = app.http.workspace.as_ref().and_then(|workspace| {
+                let collection = collection_of(workspace, &id)?.get("id")?.as_str()?;
+                dawsha_http::delete_request_preview(workspace, collection, &id)
+                    .ok()
+                    .map(|preview| (id.clone(), preview))
+            });
+            Task::none()
+        }
+        HttpMsg::DuplicateCollectionId(id) => {
+            app.http.request_menu = None;
+            let selected = app.http.collection_id.replace(id);
+            let task = duplicate_collection(app);
+            app.http.collection_id = selected;
+            task
+        }
+        HttpMsg::AskDeleteCollectionId(id) => {
+            app.http.request_menu = None;
+            app.http.delete_collection = app.http.workspace.as_ref().and_then(|workspace| {
+                let found = workspace["collections"]
+                    .as_array()?
+                    .iter()
+                    .find(|item| item["id"].as_str() == Some(id.as_str()))?;
+                Some((id.clone(), found["name"].as_str()?.to_owned()))
+            });
+            Task::none()
+        }
+        HttpMsg::ImportCurlFile => import_curl_file(app),
+        HttpMsg::ImportedCurl(result) => import_curl_result(app, result),
+        HttpMsg::HistorySaved(result) => {
+            if let Err(error) = result {
+                app.http.error = Some(error);
+            }
+            Task::none()
+        }
+        HttpMsg::LayoutSaved(result) => {
+            if let Err(error) = result {
+                app.http.error = Some(error);
+            }
+            Task::none()
+        }
+        HttpMsg::CookiesUpdated(result) => {
+            match result {
+                Ok(cookies) => {
+                    app.http.cookies = cookies;
+                    app.http.error = None;
+                }
+                Err(error) => app.http.error = Some(error),
+            }
+            Task::none()
+        }
+        HttpMsg::TabsSaved(result) => {
+            if let Err(error) = result {
+                app.http.error = Some(error);
+            }
+            Task::none()
+        }
+        HttpMsg::ToggleMenu(menu) => {
+            app.http.menu = if app.http.menu == menu { None } else { menu };
+            Task::none()
+        }
+        other
+            if matches!(
+                &other,
+                HttpMsg::SwitchWorkspace(_)
+                    | HttpMsg::ActivateRequest(_)
+                    | HttpMsg::CloseRequest(_)
+                    | HttpMsg::ConfirmDiscard
+                    | HttpMsg::CancelDiscard
+            ) =>
+        {
+            super::http_update_tabs::update_tabs(app, other)
+        }
+        HttpMsg::SetRequestUrl(value) => update_request_field(app, "url", value),
+        HttpMsg::SetRequestName(value) => update_request_field(app, "name", value),
+        HttpMsg::SetRequestMethod(value) => update_request_field(app, "method", value),
+        HttpMsg::HoverKeyValue(row) => {
+            app.http.hovered_key_value = row;
+            Task::none()
+        }
+        HttpMsg::SubmitUrl => {
+            if app.http.request_kind == "websocket" {
+                return connect_websocket(app);
+            }
+            if !crate::app::http_editor::split_url_query(&mut app.http) {
+                return crate::app::http_run::send(app);
+            }
+            app.http.request_tab = RequestSection::Params;
+            crate::app::http_editor::select_section(&mut app.http);
+            Task::batch([crate::app::http_run::send(app), persist_tabs(app)])
+        }
+        HttpMsg::CopyBody => app
+            .http
+            .response
+            .as_ref()
+            .and_then(|response| response["bodyText"].as_str())
+            .map_or_else(Task::none, |body| iced::clipboard::write(body.to_owned())),
+        HttpMsg::CopyCode(code) => iced::clipboard::write(code),
+        HttpMsg::SetLayout(layout) => {
+            if layout == HttpLayout::Code {
+                app.http.code_open = !app.http.code_open;
+            } else {
+                app.http.layout = layout;
+            }
+            persist_layout(app)
+        }
+        HttpMsg::ToggleConsole => {
+            app.http.console_open = !app.http.console_open;
+            Task::none()
+        }
+        HttpMsg::ToggleCode => {
+            app.http.code_open = !app.http.code_open;
+            persist_layout(app)
+        }
+        HttpMsg::SetCodeLanguage(language) => {
+            if ["curl", "fetch", "csharp", "python", "http"].contains(&language.as_str()) {
+                app.http.code_language = language;
+                app.http.menu = None;
+            }
+            Task::none()
+        }
+        HttpMsg::SetRequestSection(section) => {
+            if let Err(error) = crate::app::http_editor::edited_request(&app.http) {
+                app.http.error = Some(error);
+                return Task::none();
+            }
+            crate::app::http_editor::commit_section(&mut app.http);
+            app.http.editing_cell = None;
+            app.http.request_tab = section;
+            app.http.menu = None;
+            crate::app::http_editor::select_section(&mut app.http);
+            if section == RequestSection::Scripts {
+                crate::app::http_editor::select_script(&mut app.http);
+            }
+            persist_tabs(app)
+        }
+        HttpMsg::SectionEdit(action) => {
+            let edited = action.is_edit();
+            app.http.section_editor.perform(action);
+            if !edited {
+                return Task::none();
+            }
+            app.http.request_is_dirty = true;
+            crate::app::http_editor::commit_section(&mut app.http);
+            if app.http.request_tab == RequestSection::Headers {
+                app.http.header_count =
+                    serde_json::from_str::<Value>(&app.http.section_editor.text())
+                        .ok()
+                        .and_then(|value| value.as_array().map(Vec::len))
+                        .unwrap_or_default();
+            }
+            persist_tabs(app)
+        }
+        HttpMsg::SetSectionData(value) => {
+            app.http.section_editor = text_editor::Content::with_text(&value);
+            crate::app::http_editor::sync_body_editors(&mut app.http);
+            crate::app::http_editor::commit_section(&mut app.http);
+            app.http.request_is_dirty = true;
+            app.http.menu = None;
+            if app.http.request_tab == RequestSection::Headers {
+                app.http.header_count = serde_json::from_str::<Value>(&value)
+                    .ok()
+                    .and_then(|section| section.as_array().map(Vec::len))
+                    .unwrap_or_default();
+            }
+            persist_tabs(app)
+        }
+        other if super::http_update_body::handles(&other) => {
+            super::http_update_body::update(app, other)
+        }
+        HttpMsg::SectionScrolled(at) => {
+            app.http.section_scroll = at;
+            Task::none()
+        }
+        HttpMsg::EditCell(id) => {
+            app.http.editing_cell = Some(id.clone());
+            iced::widget::operation::focus(iced::widget::Id::from(id))
+        }
+        HttpMsg::TypeCell(id, section) => {
+            app.http.editing_cell = Some(id);
+            dispatch(app, HttpMsg::SetSectionData(section))
+        }
+        HttpMsg::ToggleParamsBulkEdit => super::http_update_params::update(app),
+        HttpMsg::SetResponseSection(section) => {
+            app.http.response_tab = section;
+            persist_tabs(app)
+        }
+        HttpMsg::ToggleResponseRaw => {
+            app.http.response_raw = !app.http.response_raw;
+            persist_tabs(app)
+        }
+        HttpMsg::Load => load(app),
+        HttpMsg::Loaded(result) => {
+            app.http.loading = false;
+            match result {
+                Ok((workspace, cookies, history, layout, code_open, tabs)) => {
+                    app.http.layout = layout;
+                    app.http.code_open = code_open;
+                    app.http.collection_id = workspace
+                        .get("collections")
+                        .and_then(Value::as_array)
+                        .and_then(|items| items.first())
+                        .and_then(|item| item.get("id"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned);
+                    app.http.expanded_collections =
+                        app.http.collection_id.iter().cloned().collect();
+                    let mut workspace = workspace;
+                    if workspace
+                        .get("collections")
+                        .and_then(Value::as_array)
+                        .is_none_or(Vec::is_empty)
+                    {
+                        let id = fresh_id("collection");
+                        if let Some(collections) = workspace
+                            .get_mut("collections")
+                            .and_then(Value::as_array_mut)
+                        {
+                            collections.push(json!({"id":id,"name":"New collection","auth":{"type":"inherit"},"variables":[],"order":[],"folders":{},"requests":{}}));
+                        }
+                        app.http.collection_id = Some(id);
+                        if let Some(id) = app.http.collection_id.as_ref() {
+                            app.http.expanded_collections.push(id.clone());
+                        }
+                    }
+                    app.http.workspace = Some(workspace);
+                    app.http.cookies = cookies;
+                    app.http.history = history;
+                    app.http.error = None;
+                    restore_tabs(&mut app.http, &tabs);
+                }
+                Err(error) => app.http.error = Some(error),
+            }
+            Task::none()
+        }
+        HttpMsg::SelectCollection(id) => {
+            crate::app::http_editor::store_active_tab(&mut app.http);
+            if !app.http.expanded_collections.iter().any(|open| open == &id) {
+                app.http.expanded_collections.push(id.clone());
+            }
+            app.http.collection_id = Some(id);
+            app.http.request_id = None;
+            crate::app::http_editor::select_first_request(&mut app.http);
+            persist_tabs(app)
+        }
+        HttpMsg::SelectCollectionAndAddRequest(id) => {
+            crate::app::http_editor::store_active_tab(&mut app.http);
+            if !app.http.expanded_collections.iter().any(|open| open == &id) {
+                app.http.expanded_collections.push(id.clone());
+            }
+            app.http.collection_id = Some(id);
+            add_request(app)
+        }
+        HttpMsg::ToggleCollection(id) => {
+            if app.http.expanded_collections.iter().any(|open| open == &id) {
+                app.http.expanded_collections.retain(|open| open != &id);
+            } else {
+                app.http.expanded_collections.push(id);
+            }
+            Task::none()
+        }
+        HttpMsg::SelectRequestInCollection(collection_id, id) => {
+            crate::app::http_editor::store_active_tab(&mut app.http);
+            if !app
+                .http
+                .expanded_collections
+                .iter()
+                .any(|open| open == &collection_id)
+            {
+                app.http.expanded_collections.push(collection_id.clone());
+            }
+            app.http.collection_id = Some(collection_id);
+            if !app.http.open_requests.iter().any(|open| open == &id) {
+                app.http.open_requests.push(id.clone());
+            }
+            crate::app::http_editor::select_request(&mut app.http, &id);
+            persist_tabs(app)
+        }
+        HttpMsg::SelectRequest(id) => {
+            crate::app::http_editor::store_active_tab(&mut app.http);
+            if !app.http.open_requests.iter().any(|open| open == &id) {
+                app.http.open_requests.push(id.clone());
+            }
+            crate::app::http_editor::select_request(&mut app.http, &id);
+            persist_tabs(app)
+        }
+        HttpMsg::Edit(action) => {
+            let edited = action.is_edit();
+            app.http.editor.perform(action);
+            if !edited {
+                return Task::none();
+            }
+            app.http.request_is_dirty = true;
+            persist_tabs(app)
+        }
+        HttpMsg::ScriptEdit(action) => {
+            let edited = action.is_edit();
+            app.http.script_editor.perform(action);
+            if !edited {
+                return Task::none();
+            }
+            app.http.request_is_dirty = true;
+            crate::app::http_editor::commit_section(&mut app.http);
+            persist_tabs(app)
+        }
+        HttpMsg::AppendScript(code) => {
+            let current = app.http.script_editor.text();
+            let current = current.trim_end();
+            let joined = if current.is_empty() {
+                code
+            } else {
+                format!("{current}\n{code}")
+            };
+            app.http.script_editor = text_editor::Content::with_text(&joined);
+            app.http.menu = None;
+            app.http.request_is_dirty = true;
+            crate::app::http_editor::commit_section(&mut app.http);
+            persist_tabs(app)
+        }
+        HttpMsg::ScriptPhase(pre) => {
+            crate::app::http_editor::commit_section(&mut app.http);
+            app.http.script_phase = pre;
+            app.http.menu = None;
+            crate::app::http_editor::select_script(&mut app.http);
+            persist_tabs(app)
+        }
+        HttpMsg::Save => {
+            if crate::app::http_editor::split_url_query(&mut app.http) {
+                crate::app::http_editor::select_section(&mut app.http);
+            }
+            Task::batch([save(app), persist_tabs(app)])
+        }
+        HttpMsg::Saved(result) => {
+            let before = app.http.delete_undo.take();
+            if let Err(error) = result {
+                app.http.error = Some(error);
+                // The delete did not reach the disk, so the window shows what is still there.
+                if let Some(before) = before {
+                    app.http.workspace = Some(*before);
+                }
+            } else {
+                app.http.error = None;
+            }
+            Task::none()
+        }
+        HttpMsg::AddCollection => add_collection(app),
+        HttpMsg::AddRequest => add_request(app),
+        HttpMsg::DuplicateCollection => duplicate_collection(app),
+        HttpMsg::MoveRequest => move_request(app),
+        HttpMsg::MoveParent(value) => {
+            app.http.move_parent = value;
+            Task::none()
+        }
+        HttpMsg::AskDeleteRequest => {
+            let Some((workspace, collection_id, request_id)) =
+                crate::app::http_editor::selected(&app.http)
+            else {
+                return Task::none();
+            };
+            app.http.delete_request =
+                dawsha_http::delete_request_preview(workspace, collection_id, request_id)
+                    .ok()
+                    .map(|preview| (request_id.to_owned(), preview));
+            Task::none()
+        }
+        HttpMsg::CancelDelete => {
+            app.http.delete_request = None;
+            Task::none()
+        }
+        HttpMsg::ConfirmDelete => delete_request(app),
+        HttpMsg::SetEnvironment(id) => {
+            if let Some(workspace) = app.http.workspace.as_mut() {
+                workspace["activeEnvironmentId"] = id.map_or(Value::Null, Value::String);
+                app.http.menu = None;
+                crate::app::http_editor::refresh_variables(&mut app.http);
+                return save_workspace(app);
+            }
+            Task::none()
+        }
+        other => super::http_update_runtime::update_runtime(app, other),
+    }
+}

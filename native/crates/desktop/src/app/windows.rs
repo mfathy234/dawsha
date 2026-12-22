@@ -398,6 +398,8 @@ pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
 
 /// Stops the Missions engine before the app exits.
 pub(super) fn quit(app: &mut App) -> Task<Msg> {
+    // A closing window answers every waiting agent request with Deny.
+    app.http_agents.hub.close_all();
     let store = app.local_history.clone();
     let mut records = app.local_history_queue.clone();
     if let Some(current) = app.local_history_current.clone() {

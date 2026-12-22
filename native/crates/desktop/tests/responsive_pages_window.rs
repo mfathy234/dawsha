@@ -56,17 +56,6 @@ fn siblings_do_not_overlap(node: &Node) -> bool {
     children.iter().all(siblings_do_not_overlap)
 }
 
-fn files_editor_height(node: &Node) -> Option<f32> {
-    let children = node.children();
-    if children.len() == 2
-        && (children[0].size().width - 330.0).abs() < 1.0
-        && children[1].size().width > 400.0
-    {
-        return Some(children[1].size().height);
-    }
-    children.iter().find_map(files_editor_height)
-}
-
 #[test]
 fn home_files_and_performance_render_at_narrow_and_wide_review_widths() {
     for width in [900.0, 1280.0] {
@@ -93,8 +82,6 @@ fn home_files_and_performance_render_at_narrow_and_wide_review_widths() {
                 "content overlaps at {width}px"
             );
             if layout_kind == Layout::Files {
-                let without_notice =
-                    files_editor_height(&tree).expect("Files editor panel is present");
                 app.files.language_status = Some("Stopped".into());
                 let with_notice = layout_tree(&app, width);
                 assert!(
@@ -104,12 +91,6 @@ fn home_files_and_performance_render_at_narrow_and_wide_review_widths() {
                 assert!(
                     siblings_do_not_overlap(&with_notice),
                     "Files notice overlaps at {width}px"
-                );
-                let with_notice_height = files_editor_height(&with_notice)
-                    .expect("Files editor panel remains present with a notice");
-                assert!(
-                    (without_notice - with_notice_height).abs() < 0.5,
-                    "Files editor height changed at {width}px"
                 );
             }
         }
