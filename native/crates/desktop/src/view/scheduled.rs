@@ -5,7 +5,6 @@ use crate::app::automation::{pane_of, AutomationMsg as Am};
 use crate::app::{App, Msg};
 use crate::automation::saved::{Agent, Schedule};
 use crate::automation::schedules::{agent_label, describe, next_time, when_text};
-use crate::theme::Palette;
 use crate::ui::button::Size;
 use crate::ui::{self, tokens::*, Ink, Kind, Look, Role};
 use chrono::Local;
@@ -222,7 +221,7 @@ fn scheduled_card<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     .into()
 }
 
-pub(super) fn choice<'a>(value: &str, label: &str, width: f32) -> ui::Choice {
+pub(super) fn choice(value: &str, label: &str, width: f32) -> ui::Choice {
     let room = width - SP3 * 2.0 - ICON_SM - SP2;
     ui::Choice::new(
         value,
