@@ -70,7 +70,7 @@ fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         lines = lines.push(ui::empty_line(look, empty_line(app)));
     }
     for row in &rows {
-        lines = lines.push(row_view(row, look, folder.as_deref()));
+        lines = lines.push(row_view(row, look, folder.as_deref(), &app.file_link_cache));
     }
     ui::scroll(look, lines)
 }
@@ -83,7 +83,15 @@ fn empty_line(app: &App) -> &'static str {
     }
 }
 
-fn row_view(row: &Row, look: &Look, folder: Option<&str>) -> Element<'static, Msg> {
+fn row_view(
+    row: &Row,
+    look: &Look,
+    folder: Option<&str>,
+    cache: &std::collections::HashMap<
+        (String, String),
+        (std::time::Instant, Vec<crate::file_links::Segment>),
+    >,
+) -> Element<'static, Msg> {
     if row.kind == RowKind::Divider {
         return center(ui::t(look, Role::Caption, row.text.clone())).into();
     }
@@ -94,8 +102,7 @@ fn row_view(row: &Row, look: &Look, folder: Option<&str>) -> Element<'static, Ms
     };
     let speaker = ui::chip(look, tone, row.who.clone());
     let message_text = folder.and_then(|folder| {
-        let segments =
-            crate::file_links::existing_file_segments(std::path::Path::new(folder), &row.text);
+        let segments = crate::file_links::cached_segments(cache, folder, &row.text)?.to_vec();
         let has_link = segments.iter().any(|segment| segment.link.is_some());
         has_link.then(|| {
             ui::linked_text(

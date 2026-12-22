@@ -520,7 +520,7 @@ pub fn reveal_mcp(
         .ok_or_else(|| "That server is no longer listed.".to_string())?;
     let folder = file.parent().unwrap_or(&file).to_path_buf();
     Command::new("explorer")
-        .arg(folder)
+        .arg(crate::plain_path::plain_path(folder))
         .spawn()
         .map(|_| ())
         .map_err(|_| "The folder could not be opened.".to_string())
@@ -557,6 +557,7 @@ pub fn open_mcp_config_with(
     } else {
         "xdg-open"
     };
+    let full = crate::plain_path::plain_path(full);
     launcher.launch(program, &[full.to_string_lossy().into_owned()])
 }
 

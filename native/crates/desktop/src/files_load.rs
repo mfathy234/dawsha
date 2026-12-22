@@ -250,6 +250,27 @@ pub fn save_editor_with_encoding(
     expected: Option<DiskStamp>,
     encoding: Option<&str>,
 ) -> Result<Saved, SaveFailure> {
+    save_editor_with_encoding_and_bom(
+        folder,
+        path,
+        editor_bytes,
+        original,
+        expected,
+        encoding,
+        encoding == Some("utf8bom"),
+    )
+}
+
+/// Saves using the selected encoding and the document's original BOM state.
+pub fn save_editor_with_encoding_and_bom(
+    folder: &str,
+    path: &str,
+    editor_bytes: &[u8],
+    original: &str,
+    expected: Option<DiskStamp>,
+    encoding: Option<&str>,
+    has_bom: bool,
+) -> Result<Saved, SaveFailure> {
     let failed = |message: &str| SaveFailure::Failed(message.to_string());
     let document = dawsha_editor::document::decode(editor_bytes)
         .map_err(|_| failed("Could not encode the file for saving."))?;
@@ -258,8 +279,12 @@ pub fn save_editor_with_encoding(
     let normalized = dawsha_editor::document::decode(output.as_bytes())
         .map_err(|_| failed("Could not encode the file for saving."))?;
     let bytes = match encoding {
-        Some(encoding) => crate::file_encoding::encode(&output, encoding)
-            .map_err(|_| failed("Could not encode the file for saving."))?,
+        Some(encoding) => crate::file_encoding::encode_with_bom(&output, encoding, has_bom)
+            .map_err(|error| {
+                SaveFailure::Failed(format!(
+                    "{path} was not saved: {error} The file on disk is unchanged."
+                ))
+            })?,
         None => dawsha_editor::document::encode_with_endings(
             &normalized.text,
             document.encoding,

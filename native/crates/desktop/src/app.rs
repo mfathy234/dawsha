@@ -430,6 +430,24 @@ pub struct App {
     pub modifiers: keyboard::Modifiers,
     /// Number of files accepted from the current native drop gesture.
     pub dropped_file_count: usize,
+    /// Paths reported by the OS for the current hover gesture.
+    pub dropped_hover_paths: Vec<PathBuf>,
+    /// Whether the current native gesture has already been handled as a group.
+    pub drop_gesture_done: bool,
+    /// Increasing id used to ignore delayed native drop work.
+    pub drop_request_number: u64,
+    /// Verified file-link segments keyed by project and exact row text.
+    pub file_link_cache: crate::file_links::LinkSegmentCache,
+    /// Rows already being checked by a background task.
+    pub file_link_pending: std::collections::HashSet<(String, String)>,
+    /// Increasing request number for clicked terminal and chat links.
+    pub file_link_click_number: u64,
+    /// Local History records waiting for ordered background persistence.
+    pub local_history_queue: std::collections::VecDeque<(String, String, String)>,
+    /// Whether one Local History record is currently being stored and flushed.
+    pub local_history_running: bool,
+    /// The record currently being persisted, retained so quit can flush it too.
+    pub local_history_current: Option<(String, String, String)>,
     /// Which panes were waiting at the last scan, and which of their prompts were announced.
     pub needs: NeedsWatch,
     /// Start with Windows as Windows has it; None until it is first read.
@@ -471,8 +489,36 @@ pub enum Msg {
     Files(crate::files_ui::FilesMsg),
     /// Opens a verified terminal or chat file reference in the Files layout.
     FileLinkClick(String, crate::file_links::FileRef),
+    /// A background file-link probe completed for one project row.
+    FileLinksLoaded(String, String, Vec<crate::file_links::Segment>),
+    /// A clicked file reference was rechecked off the window thread.
+    FileLinkResolved(
+        u64,
+        String,
+        crate::file_links::FileRef,
+        Result<Vec<dawsha_files::ProbeEntry>, String>,
+    ),
+    /// A Local History record and flush completed.
+    LocalHistoryFlushed(Result<(), String>),
+    /// Local History finished its final flush before quit.
+    QuitHistoryFlushed(Result<(), String>),
     /// Inserts one native file drop into the focused terminal or chat composer.
     DropFile(PathBuf),
+    /// Inserts all paths reported for one native drop gesture.
+    DropFiles(Vec<PathBuf>),
+    /// A native drop was resolved off the window thread.
+    DropPasted {
+        /// Request number captured when the gesture started.
+        number: u64,
+        /// Session under the pointer when the gesture started.
+        session: dawsha_core::ids::SessionId,
+        /// Pane index captured when the gesture started.
+        pane: usize,
+        /// Whether the target was the chat composer.
+        chat: bool,
+        /// Quoted paths or the reason they could not be read.
+        result: Result<String, String>,
+    },
     /// A message from the HTTP workspace.
     Http(http::HttpMsg),
     /// A message of a pane header or the merge-when-green confirm.
@@ -756,6 +802,11 @@ pub enum Msg {
 }
 
 impl App {
+    /// Returns the pane and terminal cell currently under the pointer, when known.
+    pub fn hovered_cell(&self) -> Option<(usize, Point)> {
+        self.hover
+    }
+
     /// Whether Run and Debug has been used, so its events need reading.
     pub fn has_debug_runtime(&self) -> bool {
         self.debug_runtime.is_some()
@@ -848,6 +899,15 @@ impl App {
             window_focused: true,
             modifiers: keyboard::Modifiers::default(),
             dropped_file_count: 0,
+            dropped_hover_paths: Vec::new(),
+            drop_gesture_done: false,
+            drop_request_number: 0,
+            file_link_cache: std::collections::HashMap::new(),
+            file_link_pending: std::collections::HashSet::new(),
+            file_link_click_number: 0,
+            local_history_queue: std::collections::VecDeque::new(),
+            local_history_running: false,
+            local_history_current: None,
             needs: NeedsWatch::new(),
             startup: None,
             home: HomeState::default(),
@@ -960,6 +1020,67 @@ impl App {
 }
 
 /// Applies one message.
+fn paste(app: &mut App, text: &str) {
+    if app.layout == Layout::Chat {
+        app.chat.draft.push_str(text);
+    } else {
+        send_input(app, paste_bytes(text));
+    }
+}
+
+fn file_links_tick(app: &mut App) -> Task<Msg> {
+    let mut rows = std::collections::HashSet::new();
+    for pane in &app.panes {
+        if let Some(launch) = &pane.launch {
+            for raw in &pane.snapshot.lines {
+                rows.insert((launch.cwd.clone(), pane.display_line(raw)));
+            }
+        }
+    }
+    if app.layout == Layout::Chat {
+        if let Some(folder) = app
+            .chat
+            .active_session()
+            .and_then(|session| {
+                app.panes
+                    .iter()
+                    .find(|pane| pane.snapshot.session == session)
+            })
+            .and_then(|pane| pane.launch.as_ref())
+            .map(|launch| launch.cwd.clone())
+        {
+            for row in app.chat.visible_rows() {
+                rows.insert((folder.clone(), row.text));
+            }
+        }
+    }
+    let now = std::time::Instant::now();
+    app.file_link_cache
+        .retain(|_, (at, _)| now.duration_since(*at) < std::time::Duration::from_secs(5));
+    let mut tasks = Vec::new();
+    for (folder, text) in rows {
+        if !crate::file_links::has_path_candidate(&text) {
+            continue;
+        }
+        let key = (folder.clone(), text.clone());
+        if app.file_link_cache.contains_key(&key) || !app.file_link_pending.insert(key) {
+            continue;
+        }
+        let worker_folder = folder.clone();
+        let worker_text = text.clone();
+        tasks.push(iced::Task::perform(
+            async move {
+                crate::file_links::existing_file_segments(
+                    std::path::Path::new(&worker_folder),
+                    &worker_text,
+                )
+            },
+            move |segments| Msg::FileLinksLoaded(folder, text, segments),
+        ));
+    }
+    Task::batch(tasks)
+}
+
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
@@ -969,7 +1090,73 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             return Task::none();
         }
-        Msg::DropFile(path) => return files::drop_file(app, path),
+        Msg::FileLinkResolved(number, folder, file, result) => {
+            return files::file_link_resolved(app, number, folder, file, result);
+        }
+        Msg::FileLinksLoaded(folder, text, segments) => {
+            let key = (folder, text);
+            app.file_link_pending.remove(&key);
+            app.file_link_cache
+                .insert(key, (std::time::Instant::now(), segments));
+            app.file_link_cache
+                .retain(|_, (at, _)| at.elapsed() < std::time::Duration::from_secs(5));
+            while app.file_link_cache.len() > 500 {
+                let Some(oldest) = app
+                    .file_link_cache
+                    .iter()
+                    .min_by_key(|(_, (at, _))| *at)
+                    .map(|(key, _)| key.clone())
+                else {
+                    break;
+                };
+                app.file_link_cache.remove(&oldest);
+            }
+        }
+        Msg::LocalHistoryFlushed(result) => {
+            app.local_history_running = false;
+            app.local_history_current = None;
+            if let Err(error) = result {
+                app.files.notice = Some(format!("Local History could not be saved: {error}"));
+            }
+            return files::flush_local_history_next(app);
+        }
+        Msg::QuitHistoryFlushed(result) => {
+            return windows::quit_finished(app, result);
+        }
+        Msg::DropFile(path) => return files::drop_files(app, vec![path]),
+        Msg::DropFiles(paths) => return files::drop_files(app, paths),
+        Msg::DropPasted {
+            number,
+            session,
+            pane,
+            chat,
+            result,
+        } => {
+            if number != app.drop_request_number {
+                return Task::none();
+            }
+            let valid = if chat {
+                app.layout == Layout::Chat && app.chat.active_session() == Some(session)
+            } else {
+                app.layout != Layout::Chat
+                    && app.focused == pane
+                    && app
+                        .panes
+                        .get(pane)
+                        .is_some_and(|target| target.snapshot.session == session && !target.ended())
+            };
+            if !valid {
+                return Task::none();
+            }
+            match result {
+                Ok(text) if chat => app.chat.draft.push_str(&text),
+                Ok(text) => app.send(dawsha_core::message::Message::Input {
+                    session,
+                    bytes: paste_bytes(&text),
+                }),
+                Err(error) => app.status = error,
+            }
+        }
         Msg::Tick => {
             let requests = app
                 .cli_receiver
@@ -989,6 +1176,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let chat = chat::refresh(app, now);
+            let file_links = file_links_tick(app);
             accounts_tick(app, now);
             other_limits_tick(app, now);
             let updates = update::tick(app, now);
@@ -1024,6 +1212,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     clicks,
                     updates,
                     prompts,
+                    file_links,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1031,7 +1220,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             {
                 cli_tasks.extend([
                     refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                    delivery, files, watch, prompts,
+                    delivery, files, watch, prompts, file_links,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1196,7 +1385,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             return key(app, &event);
         }
-        Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
+        Msg::Paste(Some(text)) => paste(app, &text),
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::Quit => return windows::quit(app),

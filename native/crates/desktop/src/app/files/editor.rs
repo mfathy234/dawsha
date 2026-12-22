@@ -34,6 +34,8 @@ pub struct EditorDocument {
     pub editor: Editor,
     /// Encoding used to read and write this tab.
     pub encoding: String,
+    /// Whether the opened file had a byte-order mark.
+    pub bom: bool,
     /// Indentation rules resolved from the project when this document opened.
     pub indent_rules: dawsha_editor::IndentRules,
     /// Whether this tab only shows a bounded head of a large file.
@@ -82,6 +84,9 @@ impl EditorDocument {
             path: path.to_string(),
             editor,
             encoding: encoding.to_string(),
+            bom: bytes.starts_with(&[0xef, 0xbb, 0xbf])
+                || bytes.starts_with(&[0xff, 0xfe])
+                || bytes.starts_with(&[0xfe, 0xff]),
             indent_rules: dawsha_editor::IndentRules::default(),
             read_only: false,
             truncated: false,
@@ -101,6 +106,9 @@ impl EditorDocument {
             path: path.to_string(),
             editor: Editor::from_text(&normalized),
             encoding: encoding.to_string(),
+            bom: bytes.starts_with(&[0xef, 0xbb, 0xbf])
+                || bytes.starts_with(&[0xff, 0xfe])
+                || bytes.starts_with(&[0xfe, 0xff]),
             indent_rules: dawsha_editor::IndentRules::default(),
             read_only: false,
             truncated: false,
@@ -207,7 +215,10 @@ pub fn visible_line_count(viewport_height: f32, line_height: f32, document_lines
 pub(crate) fn active_document_mut(state: &mut FilesState) -> Option<&mut EditorDocument> {
     let index = state.active?;
     let path = state.tabs.get(index)?.path.clone();
-    state.editors.get_mut(&path)
+    state
+        .editors
+        .get_mut(&path)
+        .filter(|document| !document.read_only)
 }
 
 /// Routes a keyboard event to the active editor only when a Files editor tab has focus.
@@ -285,14 +296,6 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         } else if matches!(key, Key::Named(Named::Enter)) {
             return Some(Task::done(Msg::Files(FilesMsg::FindNext)));
         }
-        return Some(Task::none());
-    }
-    if app
-        .files
-        .active_path()
-        .and_then(|path| app.files.editors.get(path))
-        .is_some_and(|document| document.read_only)
-    {
         return Some(Task::none());
     }
     if matches!(key, Key::Character(value) if !modifiers.control() && !modifiers.alt() && !value.chars().all(char::is_control))

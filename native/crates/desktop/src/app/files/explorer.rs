@@ -101,8 +101,12 @@ pub(super) fn open_at(
     line: Option<usize>,
     column: Option<usize>,
 ) -> Task<Msg> {
+    let active_before = app.files.active_path().map(str::to_string);
     app.files.select(path);
     let (index, new) = app.files.open_tab_at(path, line, column);
+    if app.files.active_path() != active_before.as_deref() {
+        super::editor_tabs::clear_history(&mut app.files);
+    }
     if new {
         return read_tab(app, path);
     }

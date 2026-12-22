@@ -1,5 +1,5 @@
 use dawsha_desktop::app::{self, App, Msg};
-use dawsha_desktop::files_ui::FilesMsg;
+use dawsha_desktop::files_ui::{EncodingReadRequest, FilesMsg};
 use dawsha_desktop::settings::Settings;
 
 #[test]
@@ -15,13 +15,26 @@ fn reopen_encoding_message_replaces_the_active_document_with_decoded_arabic_text
     let mut app = App::new(None, String::new(), Settings::default());
     app.files.folder = Some(folder);
     app.files.open_tab("note.txt", None);
+    let prior = dawsha_desktop::app::files::editor::EditorDocument::from_bytes(b"old", "note.txt")
+        .expect("existing document should load");
+    let _ = app::update(
+        &mut app,
+        Msg::Files(FilesMsg::EditorLoaded("note.txt".into(), Ok(prior))),
+    );
+    let _ = app::update(
+        &mut app,
+        Msg::Files(FilesMsg::ReopenEncoding("windows-1256".into())),
+    );
+    let (stamp, number) = app.files.encoding_requests["note.txt"];
+    let request = EncodingReadRequest {
+        path: "note.txt".into(),
+        stamp,
+        number,
+    };
 
     let _task = app::update(
         &mut app,
-        Msg::Files(FilesMsg::EditorEncodingOpened(
-            "note.txt".into(),
-            Ok(document),
-        )),
+        Msg::Files(FilesMsg::EditorEncodingOpened(request, Ok(document))),
     );
 
     let active = app
@@ -34,6 +47,56 @@ fn reopen_encoding_message_replaces_the_active_document_with_decoded_arabic_text
     assert_eq!(
         app.files.notice.as_deref(),
         Some("Reopened note.txt using another encoding.")
+    );
+}
+
+#[test]
+fn late_encoding_open_does_not_replace_text_typed_while_loading() {
+    let root = std::env::temp_dir().join(format!("dawsha-encoding-late-{}", std::process::id()));
+    std::fs::create_dir_all(&root).expect("temp folder should be available");
+    std::fs::write(root.join("note.txt"), b"original").expect("fixture writes");
+    let folder = root.to_string_lossy().into_owned();
+    let document =
+        dawsha_desktop::files_load::read_editor(&folder, "note.txt").expect("file should open");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.files.folder = Some(folder);
+    app.files.open_tab("note.txt", None);
+    let _ = app::update(
+        &mut app,
+        Msg::Files(FilesMsg::EditorLoaded("note.txt".into(), Ok(document))),
+    );
+    let _ = app::update(
+        &mut app,
+        Msg::Files(FilesMsg::ReopenEncoding("windows-1256".into())),
+    );
+    let (stamp, number) = app.files.encoding_requests["note.txt"];
+    let request = EncodingReadRequest {
+        path: "note.txt".into(),
+        stamp,
+        number,
+    };
+    let _ = app::update(&mut app, Msg::Files(FilesMsg::EditorPaste(" typed".into())));
+    let late = dawsha_desktop::files_load::read_editor_with_encoding(
+        &std::env::temp_dir()
+            .join(format!("dawsha-encoding-late-{}", std::process::id()))
+            .to_string_lossy(),
+        "note.txt",
+        "windows-1256",
+    );
+
+    let _ = app::update(
+        &mut app,
+        Msg::Files(FilesMsg::EditorEncodingOpened(request, late)),
+    );
+
+    assert_eq!(
+        app.files
+            .editors
+            .get("note.txt")
+            .expect("tab remains open")
+            .editor
+            .text(),
+        " typedoriginal"
     );
 }
 

@@ -1,5 +1,5 @@
 use dawsha_desktop::app::{self, App, Msg};
-use dawsha_desktop::files_ui::{FilesMode, FilesMsg};
+use dawsha_desktop::files_ui::{FilesMode, FilesMsg, HistoryRequest};
 use dawsha_desktop::settings::Settings;
 use dawsha_files::{HistorySource, RecordOptions};
 use std::sync::Arc;
@@ -54,11 +54,28 @@ fn history_messages_show_versions_and_require_a_named_restore_confirmation() {
     app.files.open_tab("note.txt", None);
     app.files.mode = FilesMode::History;
     app.local_history = store;
-    let _task = app::update(&mut app, Msg::Files(FilesMsg::HistoryListed(Ok(versions))));
-    assert_eq!(app.files.history.versions.len(), 2);
+    let listed = HistoryRequest {
+        folder: root.to_string_lossy().into_owned(),
+        path: "note.txt".into(),
+        id: String::new(),
+        number: 1,
+    };
+    app.files.history.list_request = Some(listed.clone());
     let _task = app::update(
         &mut app,
-        Msg::Files(FilesMsg::HistoryRead(id.clone(), Ok("older\n".into()))),
+        Msg::Files(FilesMsg::HistoryListed(listed, Ok(versions))),
+    );
+    assert_eq!(app.files.history.versions.len(), 2);
+    let read = HistoryRequest {
+        folder: root.to_string_lossy().into_owned(),
+        path: "note.txt".into(),
+        id: id.clone(),
+        number: 2,
+    };
+    app.files.history.read_request = Some(read.clone());
+    let _task = app::update(
+        &mut app,
+        Msg::Files(FilesMsg::HistoryRead(read.clone(), Ok("older\n".into()))),
     );
     let _task = app::update(
         &mut app,
@@ -71,10 +88,17 @@ fn history_messages_show_versions_and_require_a_named_restore_confirmation() {
         app.files.history.confirm_restore.as_deref(),
         Some(id.as_str())
     );
+    let compared = HistoryRequest {
+        folder: root.to_string_lossy().into_owned(),
+        path: "note.txt".into(),
+        id: comparison_id.clone(),
+        number: 3,
+    };
+    app.files.history.compare_request = Some(compared.clone());
     let _task = app::update(
         &mut app,
         Msg::Files(FilesMsg::HistoryCompared(
-            comparison_id.clone(),
+            compared,
             Ok("older\nsecond\n".into()),
         )),
     );
@@ -83,9 +107,16 @@ fn history_messages_show_versions_and_require_a_named_restore_confirmation() {
         Some(comparison_id.as_str())
     );
     assert_eq!(app.files.history.comparison, vec![(true, "second".into())]);
+    let now = HistoryRequest {
+        folder: root.to_string_lossy().into_owned(),
+        path: "note.txt".into(),
+        id: "now".into(),
+        number: 4,
+    };
+    app.files.history.read_request = Some(now.clone());
     let _task = app::update(
         &mut app,
-        Msg::Files(FilesMsg::HistoryRead("now".into(), Ok("current\n".into()))),
+        Msg::Files(FilesMsg::HistoryRead(now, Ok("current\n".into()))),
     );
     assert_eq!(app.files.history.selected.as_deref(), Some("now"));
     assert!(app.files.history.text.is_some());

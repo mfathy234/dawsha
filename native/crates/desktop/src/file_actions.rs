@@ -1,5 +1,7 @@
 //! Confined Files actions and the argument-list interface used to start external programs.
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command};
 
@@ -44,11 +46,38 @@ impl ProgramLauncher for SystemProgramLauncher {
         } else {
             program.to_string()
         };
-        let child: Result<Child, std::io::Error> = Command::new(&executable).args(args).spawn();
+        let mut command = Command::new(&executable);
+        if cfg!(windows)
+            && program.eq_ignore_ascii_case("explorer.exe")
+            && args
+                .first()
+                .is_some_and(|argument| argument.starts_with("/select,"))
+        {
+            if let Some(path) = args
+                .first()
+                .and_then(|argument| argument.strip_prefix("/select,"))
+            {
+                if let Ok(raw) = explorer_select_raw_arg(path) {
+                    command.raw_arg(raw);
+                }
+            }
+            command.args(args.iter().skip(1));
+        } else {
+            command.args(args);
+        }
+        let child: Result<Child, std::io::Error> = command.spawn();
         child
             .map(|_| ())
             .map_err(|error| format!("Could not start {executable}: {error}"))
     }
+}
+
+/// Builds Explorer's raw select argument, quoting only the selected path.
+pub fn explorer_select_raw_arg(path: &str) -> Result<String, String> {
+    if path.contains('"') {
+        return Err("Explorer cannot reveal a path that contains a quote.".to_string());
+    }
+    Ok(format!("/select,\"{path}\""))
 }
 
 fn windows_code_executable() -> Option<String> {
@@ -101,6 +130,8 @@ pub fn run_file_action(
         }
         None => None,
     };
+    let root = crate::plain_path::plain_path(root);
+    let full = full.map(crate::plain_path::plain_path);
     let (program, args) = request(&root, full.as_deref(), action)?;
     match launcher.launch(&program, &args) {
         Ok(()) => Ok(()),
@@ -174,7 +205,7 @@ fn request(
     let path = full.to_string_lossy().into_owned();
     match action {
         FileAction::OpenDefault if safe_to_open(full) => Ok((file_manager(), vec![path])),
-        FileAction::OpenDefault | FileAction::Reveal => Ok((file_manager(), reveal_args(full))),
+        FileAction::OpenDefault | FileAction::Reveal => Ok((file_manager(), reveal_args(full)?)),
         FileAction::OpenVsCode { line, column } => {
             let target = match (
                 line.filter(|value| *value > 0),
@@ -208,15 +239,19 @@ fn file_manager() -> String {
     .to_string()
 }
 
-fn reveal_args(path: &Path) -> Vec<String> {
+fn reveal_args(path: &Path) -> Result<Vec<String>, String> {
     if cfg!(windows) {
-        vec![format!("/select,{}", path.to_string_lossy())]
+        let path = path.to_string_lossy();
+        if path.contains('"') {
+            return Err("Explorer cannot reveal a path that contains a quote.".to_string());
+        }
+        Ok(vec![format!("/select,{path}")])
     } else {
-        vec![path
+        Ok(vec![path
             .parent()
             .map_or_else(|| path.to_path_buf(), Path::to_path_buf)
             .to_string_lossy()
-            .into_owned()]
+            .into_owned()])
     }
 }
 

@@ -111,15 +111,28 @@ pub fn decode(bytes: &[u8], id: &str) -> Result<String, String> {
 
 /// Encodes editor text using a supported explicit encoding.
 pub fn encode(text: &str, id: &str) -> Result<Vec<u8>, String> {
+    encode_with_bom(text, id, id == "utf8bom")
+}
+
+/// Encodes editor text while preserving the document's original byte-order-mark state.
+pub fn encode_with_bom(text: &str, id: &str, has_bom: bool) -> Result<Vec<u8>, String> {
     match id {
-        "utf8" => Ok(text.as_bytes().to_vec()),
-        "utf8bom" => Ok([&[0xef, 0xbb, 0xbf][..], text.as_bytes()].concat()),
-        "utf16le" | "utf16be" => {
-            let mut out = if id == "utf16le" {
-                vec![0xff, 0xfe]
+        "utf8" | "utf8bom" => {
+            if id == "utf8bom" || has_bom {
+                Ok([&[0xef, 0xbb, 0xbf][..], text.as_bytes()].concat())
             } else {
-                vec![0xfe, 0xff]
-            };
+                Ok(text.as_bytes().to_vec())
+            }
+        }
+        "utf16le" | "utf16be" => {
+            let mut out = Vec::new();
+            if has_bom {
+                out.extend_from_slice(if id == "utf16le" {
+                    &[0xff, 0xfe]
+                } else {
+                    &[0xfe, 0xff]
+                });
+            }
             for unit in text.encode_utf16() {
                 let bytes = if id == "utf16le" {
                     unit.to_le_bytes()
@@ -133,7 +146,25 @@ pub fn encode(text: &str, id: &str) -> Result<Vec<u8>, String> {
         _ => {
             let encoding = encoding_rs::Encoding::for_label(id.as_bytes())
                 .ok_or_else(|| "That encoding is not supported.".to_string())?;
-            let (encoded, _, _) = encoding.encode(text);
+            let mut lost = Vec::new();
+            for character in text.chars() {
+                if !lost.contains(&character) && encoding.encode(&character.to_string()).2 {
+                    lost.push(character);
+                }
+            }
+            if !lost.is_empty() {
+                let shown = lost.iter().take(8).collect::<String>();
+                let more = if lost.len() > 8 { " and more" } else { "" };
+                let label = CHOICES
+                    .iter()
+                    .find(|choice| choice.id == id)
+                    .map_or(id, |choice| choice.label);
+                return Err(format!("{shown}{more} cannot be written in {label}."));
+            }
+            let (encoded, _, had_errors) = encoding.encode(text);
+            if had_errors {
+                return Err("That text cannot be written in this encoding.".to_string());
+            }
             Ok(encoded.into_owned())
         }
     }

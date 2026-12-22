@@ -2,7 +2,7 @@
 
 use super::{disk, editor, editor_ops, navigation};
 use crate::app::{App, Msg};
-use crate::files_ui::{FilesMsg, TabBody};
+use crate::files_ui::{EncodingReadRequest, FilesMsg, TabBody};
 use iced::Task;
 
 /// Handles editor tab, editing, find, and pointer messages.
@@ -10,8 +10,12 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
     match message {
         FilesMsg::ActivateTab(index) => {
             if index < app.files.tabs.len() {
+                let changed = app.files.active != Some(index);
                 app.files.active = Some(index);
                 app.files.editor_focus = true;
+                if changed {
+                    clear_history(&mut app.files);
+                }
             }
         }
         FilesMsg::CloseTab(index) => editor_ops::close_tab(app, index),
@@ -59,19 +63,56 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             let Some(folder) = app.files.folder.clone() else {
                 return Some(Task::none());
             };
+            let Some(stamp) = app.files.editors.get(&path).map(|document| document.disk) else {
+                return Some(Task::none());
+            };
+            app.files.encoding_request_number = app.files.encoding_request_number.saturating_add(1);
+            let request = EncodingReadRequest {
+                path: path.clone(),
+                stamp,
+                number: app.files.encoding_request_number,
+            };
+            app.files
+                .encoding_requests
+                .insert(path.clone(), (stamp, request.number));
             let result_path = path.clone();
             return Some(Task::perform(
                 async move { crate::files_load::read_editor_with_encoding(&folder, &path, &encoding) },
-                move |result| super::wrap(FilesMsg::EditorEncodingOpened(result_path, result)),
+                move |result| {
+                    super::wrap(FilesMsg::EditorEncodingOpened(
+                        EncodingReadRequest {
+                            path: result_path,
+                            stamp,
+                            number: request.number,
+                        },
+                        result,
+                    ))
+                },
             ));
         }
-        FilesMsg::EditorEncodingOpened(path, result) => match result {
-            Ok(document) => {
-                app.files.editors.insert(path.clone(), document);
-                app.files.notice = Some(format!("Reopened {path} using another encoding."));
+        FilesMsg::EditorEncodingOpened(request, result) => {
+            let path = request.path.clone();
+            let Some((stamp, number)) = app.files.encoding_requests.get(&path).copied() else {
+                return Some(Task::none());
+            };
+            if stamp != request.stamp
+                || number != request.number
+                || app.files.editors.get(&path).is_none_or(|document| {
+                    document.disk != request.stamp || document.is_dirty() || document.read_only
+                })
+            {
+                app.files.encoding_requests.remove(&path);
+                return Some(Task::none());
             }
-            Err(error) => app.files.notice = Some(error),
-        },
+            app.files.encoding_requests.remove(&path);
+            match result {
+                Ok(document) => {
+                    app.files.editors.insert(path.clone(), document);
+                    app.files.notice = Some(format!("Reopened {path} using another encoding."));
+                }
+                Err(error) => app.files.notice = Some(error),
+            }
+        }
         FilesMsg::SaveActive => return Some(editor_ops::save_active(app)),
         FilesMsg::EditorPaste(text) => {
             if let Some(document) = editor::active_document_mut(&mut app.files) {
@@ -127,6 +168,14 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         _ => return None,
     }
     Some(Task::none())
+}
+
+pub(super) fn clear_history(state: &mut crate::files_ui::FilesState) {
+    let request_number = state.history.request_number;
+    state.history = crate::files_ui::LocalHistoryState {
+        request_number,
+        ..crate::files_ui::LocalHistoryState::default()
+    };
 }
 
 /// Scrolls the viewer to a one-based line once its editor tab is loaded.

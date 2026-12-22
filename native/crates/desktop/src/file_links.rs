@@ -1,6 +1,7 @@
 //! Existing project-file references found in terminal and chat text.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 /// A project-relative file reference and its optional one-based editor location.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +21,34 @@ pub struct Segment {
     pub text: String,
     /// The project file to open, when this segment is a verified file reference.
     pub link: Option<FileRef>,
+}
+
+/// Cached verified rows, keyed by project root and exact displayed text.
+pub type LinkSegmentCache = std::collections::HashMap<(String, String), (Instant, Vec<Segment>)>;
+
+/// Returns already verified segments without probing the filesystem.
+pub fn cached_segments<'a>(
+    cache: &'a LinkSegmentCache,
+    root: &str,
+    text: &str,
+) -> Option<&'a [Segment]> {
+    cache
+        .get(&(root.to_string(), text.to_string()))
+        .map(|(_, segments)| segments.as_slice())
+}
+
+/// Whether a terminal link should be underlined in the current input state.
+pub fn link_should_underline(
+    control: bool,
+    hovered_column: Option<usize>,
+    range: std::ops::Range<usize>,
+) -> bool {
+    control || hovered_column.is_some_and(|column| range.contains(&column))
+}
+
+/// Whether text contains a possible filesystem location worth checking in the background.
+pub fn has_path_candidate(text: &str) -> bool {
+    text.contains('/') || text.contains('\\') || text.contains(':')
 }
 
 /// Finds bounded references to existing project files in one line of terminal or chat output.

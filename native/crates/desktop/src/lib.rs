@@ -50,6 +50,7 @@ pub mod paint;
 pub mod pane;
 pub mod pane_session;
 pub mod panel;
+pub mod plain_path;
 pub mod pr_watch;
 pub mod pr_watch_ui;
 pub mod prompt_guard;

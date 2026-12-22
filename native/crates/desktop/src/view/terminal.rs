@@ -14,6 +14,7 @@ pub(super) fn terminal_text<'a>(
     app: &'a App,
     pane: &'a Pane,
     focused: bool,
+    pane_index: usize,
     p: Palette,
 ) -> Element<'a, Msg> {
     let (_, cell_h) = app.cell();
@@ -22,8 +23,9 @@ pub(super) fn terminal_text<'a>(
     let cursor = (focused && !pane.ended() && pane.offset == 0).then_some(pane.snapshot.cursor);
     let rows = pane.snapshot.lines.iter().enumerate().map(|(r, raw)| {
         let line = pane.display_line(raw);
-        let file_segments = pane.launch.as_ref().map(|launch| {
-            crate::file_links::existing_file_segments(std::path::Path::new(&launch.cwd), &line)
+        let file_segments = pane.launch.as_ref().and_then(|launch| {
+            crate::file_links::cached_segments(&app.file_link_cache, &launch.cwd, &line)
+                .map(<[_]>::to_vec)
         });
         let mut file_refs = Vec::new();
         let mut file_ranges = Vec::new();
@@ -48,33 +50,14 @@ pub(super) fn terminal_text<'a>(
             .map(|c| usize::from(c.col));
         // Plain rows (most of them) skip the per-character work.
         // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
-        if cursor_col.is_none() && selected.is_none() && is_plain(runs) {
-            let linked = file_segments.and_then(|segments| {
-                segments
-                    .iter()
-                    .any(|segment| segment.link.is_some())
-                    .then(|| {
-                        let folder = pane.launch.as_ref().map(|launch| launch.cwd.clone());
-                        crate::ui::linked_text(
-                            &crate::ui::Look::new(p),
-                            crate::ui::Role::MonoSm,
-                            segments
-                                .into_iter()
-                                .map(|segment| (segment.text, segment.link))
-                                .collect(),
-                            move |file| {
-                                Msg::FileLinkClick(folder.clone().unwrap_or_default(), file)
-                            },
-                        )
-                    })
-            });
-            return linked.unwrap_or_else(|| {
+        if cursor_col.is_none() && selected.is_none() && is_plain(runs) && file_ranges.is_empty() {
+            return {
                 text(line)
                     .font(crate::ui::fonts::terminal())
                     .size(size)
                     .line_height(iced::Pixels(cell_h))
                     .into()
-            });
+            };
         }
         // Visual-order rows were turned back into reading order, so their runs no longer line up
         // character by character; they keep only the row's first look.
@@ -92,6 +75,13 @@ pub(super) fn terminal_text<'a>(
                 runs.to_vec()
             };
         let chars: Vec<char> = line.chars().collect();
+        let hovered = app
+            .hovered_cell()
+            .filter(|(index, point)| *index == pane_index && point.row == r)
+            .map(|(_, point)| point.col);
+        let link_active = |start: usize, end: usize| {
+            crate::file_links::link_should_underline(app.modifiers.control(), hovered, start..end)
+        };
         let cell = |c: usize| Cell {
             look: look_at(&runs, c),
             selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
@@ -100,8 +90,23 @@ pub(super) fn terminal_text<'a>(
                 .iter()
                 .find(|(start, end, _)| (*start..*end).contains(&c))
                 .map(|(_, _, index)| *index),
+            link_underlined: file_ranges
+                .iter()
+                .find(|(start, end, _)| (*start..*end).contains(&c))
+                .is_some_and(|(start, end, _)| link_active(*start, *end)),
         };
-        let spans = row_spans(&chars, &runs, cursor_col, &file_refs, cell, &p, dark);
+        let spans = row_spans(
+            &chars,
+            &runs,
+            cursor_col,
+            &file_refs,
+            cell,
+            RowStyle {
+                palette: &p,
+                dark,
+                font: crate::ui::fonts::terminal(),
+            },
+        );
         let folder = pane.launch.as_ref().map(|launch| launch.cwd.clone());
         rich_text(spans)
             .on_link_click(move |file| Msg::FileLinkClick(folder.clone().unwrap_or_default(), file))
@@ -119,6 +124,13 @@ struct Cell {
     selected: bool,
     cursor: bool,
     link: Option<usize>,
+    link_underlined: bool,
+}
+
+struct RowStyle<'a> {
+    palette: &'a Palette,
+    dark: bool,
+    font: iced::Font,
 }
 
 /// Splits a row into spans of characters that are drawn the same way. The row runs as far as its
@@ -129,8 +141,7 @@ fn row_spans<'a>(
     cursor: Option<usize>,
     links: &[crate::file_links::FileRef],
     cell: impl Fn(usize) -> Cell,
-    p: &Palette,
-    dark: bool,
+    style: RowStyle<'_>,
 ) -> Vec<Span<'a, crate::file_links::FileRef, iced::Font>> {
     let styled: usize = runs.iter().map(|r| usize::from(r.len)).sum();
     let len = chars
@@ -156,9 +167,10 @@ fn row_spans<'a>(
             piece,
             kind,
             kind.link.and_then(|index| links.get(index)).cloned(),
-            p,
-            dark,
+            style.palette,
+            style.dark,
             arabic,
+            style.font,
         ));
         start = end;
     }
@@ -172,19 +184,20 @@ fn cell_span<'a>(
     p: &Palette,
     dark: bool,
     arabic: bool,
+    terminal_font: iced::Font,
 ) -> Span<'a, crate::file_links::FileRef, iced::Font> {
     let look = paint(cell.look, p, dark);
     let font = if arabic {
         crate::ui::fonts::with_family(look.font, crate::ui::fonts::arabic())
     } else {
-        look.font
+        terminal_font
     };
     let mut s = span(piece)
         .font(font)
         .underline(look.underline)
         .strikethrough(look.strike);
     if let Some(link) = link {
-        s = s.link(link).underline(true);
+        s = s.link(link).underline(cell.link_underlined);
     }
     if cell.cursor {
         return s.background(p.accent).color(p.on_accent);

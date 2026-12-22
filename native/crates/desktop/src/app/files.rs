@@ -39,13 +39,44 @@ pub(super) fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
 
+pub(super) fn flush_local_history_next(app: &mut App) -> Task<Msg> {
+    history::flush_next(app)
+}
+
 /// Rechecks a clicked path and opens it only when the project probe still finds a regular file.
 pub(super) fn open_file_link(
     app: &mut App,
     folder: String,
     file: crate::file_links::FileRef,
 ) -> Task<Msg> {
-    let result = dawsha_files::probe_paths(&folder, std::slice::from_ref(&file.path));
+    app.file_link_click_number = app.file_link_click_number.saturating_add(1);
+    let number = app.file_link_click_number;
+    let key_folder = folder.clone();
+    let paths = vec![file.path.clone()];
+    Task::perform(
+        async move { dawsha_files::probe_paths(&folder, &paths) },
+        move |result| Msg::FileLinkResolved(number, key_folder, file, result),
+    )
+}
+
+pub(super) fn file_link_resolved(
+    app: &mut App,
+    number: u64,
+    folder: String,
+    file: crate::file_links::FileRef,
+    result: Result<Vec<dawsha_files::ProbeEntry>, String>,
+) -> Task<Msg> {
+    if number != app.file_link_click_number {
+        return Task::none();
+    }
+    if app
+        .files
+        .folder
+        .as_deref()
+        .is_some_and(|current_folder| current_folder != folder)
+    {
+        return Task::none();
+    }
     let found = result.ok().and_then(|entries| {
         entries.into_iter().find(|entry| {
             entry.path == file.path && entry.kind == Some(dawsha_files::EntryKind::File)
@@ -60,55 +91,39 @@ pub(super) fn open_file_link(
     explorer::open_at(app, &file.path, file.line, file.column)
 }
 
-/// Inserts one confined file drop into the active chat draft or focused terminal session.
-pub(super) fn drop_file(app: &mut App, path: std::path::PathBuf) -> Task<Msg> {
-    if app.dropped_file_count >= 20 {
-        return Task::none();
-    }
-    app.dropped_file_count = app.dropped_file_count.saturating_add(1);
+/// Inserts the paths of one native drop gesture through the same route as clipboard text.
+pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<Msg> {
     let chat = app.layout == Layout::Chat;
-    let pane = if chat {
+    let pane_index = if chat {
         app.chat.active_session().and_then(|session| {
             app.panes
                 .iter()
-                .find(|pane| pane.snapshot.session == session)
+                .position(|pane| pane.snapshot.session == session)
         })
     } else {
-        app.panes.get(app.focused)
+        Some(app.hover.map_or(app.focused, |(index, _)| index))
     };
-    let Some((session, folder, shell_pane)) = pane.and_then(|pane| {
-        pane.launch.as_ref().map(|launch| {
-            (
-                pane.snapshot.session,
-                launch.cwd.clone(),
-                !chat && pane.kind == crate::pane::Kind::Shell,
-            )
-        })
-    }) else {
+    let Some(pane_index) = pane_index else {
         return Task::none();
     };
+    let Some(pane) = app.panes.get(pane_index) else {
+        return Task::none();
+    };
+    let session = pane.snapshot.session;
+    let shell_pane = !chat && pane.kind == crate::pane::Kind::Shell;
     let syntax = shell_syntax(app.settings.shell.as_deref());
-    let text = match crate::file_drop::path_for_file(
-        std::path::Path::new(&folder),
-        &path,
-        shell_pane,
-        syntax,
-    ) {
-        Ok(text) => text,
-        Err(error) => {
-            app.status = error;
-            return Task::none();
-        }
-    };
-    if chat {
-        app.chat.draft.push_str(&text);
-        return Task::none();
-    }
-    app.send(dawsha_core::message::Message::Input {
-        session,
-        bytes: text.into_bytes(),
-    });
-    Task::none()
+    app.drop_request_number = app.drop_request_number.saturating_add(1);
+    let number = app.drop_request_number;
+    Task::perform(
+        async move { crate::file_drop::drop_paste_text(&paths, shell_pane, syntax) },
+        move |result| Msg::DropPasted {
+            number,
+            session,
+            pane: pane_index,
+            chat,
+            result,
+        },
+    )
 }
 
 fn shell_syntax(command: Option<&str>) -> crate::file_drop::ShellSyntax {
@@ -352,15 +367,34 @@ fn refresh(app: &mut App) -> Task<Msg> {
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     let message = match message {
         FilesMsg::FileAction(action, path) => {
-            let result = match app.files.folder.as_deref() {
-                Some(folder) => crate::file_actions::run_file_action(
-                    app.file_launcher.as_ref(),
-                    Path::new(folder),
-                    path.as_deref(),
-                    &action,
-                ),
-                None => Err("Choose a project folder first.".to_string()),
+            let Some(folder) = app.files.folder.clone() else {
+                app.files.notice = Some("Choose a project folder first.".to_string());
+                return Task::none();
             };
+            app.files.action_request_number = app.files.action_request_number.saturating_add(1);
+            let number = app.files.action_request_number;
+            let request_folder = folder.clone();
+            let launcher = app.file_launcher.clone();
+            return Task::perform(
+                async move {
+                    crate::file_actions::run_file_action(
+                        launcher.as_ref(),
+                        Path::new(&folder),
+                        path.as_deref(),
+                        &action,
+                    )
+                },
+                move |result| {
+                    Msg::Files(FilesMsg::FileActionFinished(number, request_folder, result))
+                },
+            );
+        }
+        FilesMsg::FileActionFinished(number, folder, result) => {
+            if number != app.files.action_request_number
+                || app.files.folder.as_deref() != Some(folder.as_str())
+            {
+                return Task::none();
+            }
             app.files.notice = Some(
                 result.map_or_else(|error| error, |_| "Opened the selected path.".to_string()),
             );

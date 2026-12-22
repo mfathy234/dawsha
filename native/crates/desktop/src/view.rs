@@ -270,7 +270,7 @@ fn pane_view<'a>(
 ) -> Element<'a, Msg> {
     let focused = i == app.focused;
     let header = pane_header(app, pane, i, p);
-    let body = mouse_area(terminal_text(app, pane, focused, p))
+    let body = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)

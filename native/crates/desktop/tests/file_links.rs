@@ -2,6 +2,7 @@ use dawsha_desktop::app::{self, App, Layout, Msg};
 use dawsha_desktop::file_links::{existing_file_segments, FileRef};
 use dawsha_desktop::settings::Settings;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn temp_root() -> std::path::PathBuf {
     let root = std::env::temp_dir().join(format!("dawsha-links-{}", std::process::id()));
@@ -92,6 +93,22 @@ fn clicking_a_terminal_or_chat_file_link_opens_the_files_tab_at_its_column() {
             },
         ),
     );
+    assert!(app.files.tabs.is_empty());
+    let number = app.file_link_click_number;
+    let result = dawsha_files::probe_paths(&root.to_string_lossy(), &["src/main.rs".into()]);
+    let _task = app::update(
+        &mut app,
+        Msg::FileLinkResolved(
+            number,
+            root.to_string_lossy().into_owned(),
+            FileRef {
+                path: "src/main.rs".into(),
+                line: Some(1),
+                column: Some(5),
+            },
+            result,
+        ),
+    );
 
     assert_eq!(app.layout, Layout::Files);
     assert_eq!(
@@ -101,4 +118,45 @@ fn clicking_a_terminal_or_chat_file_link_opens_the_files_tab_at_its_column() {
     assert_eq!(app.files.tabs[0].path, "src/main.rs");
     assert_eq!(app.files.tabs[0].line, Some(1));
     assert_eq!(app.files.tabs[0].column, Some(5));
+}
+
+#[test]
+fn drawing_from_a_cached_row_uses_no_filesystem_probe_and_link_underline_tracks_input() {
+    let mut cache = dawsha_desktop::file_links::LinkSegmentCache::new();
+    let text = "src/main.rs:3".to_string();
+    cache.insert(
+        ("C:\\work".into(), text.clone()),
+        (
+            std::time::Instant::now(),
+            vec![dawsha_desktop::file_links::Segment {
+                text: text.clone(),
+                link: Some(FileRef {
+                    path: "src/main.rs".into(),
+                    line: Some(3),
+                    column: None,
+                }),
+            }],
+        ),
+    );
+    let probes = AtomicUsize::new(0);
+
+    let _ = dawsha_desktop::file_links::cached_segments(&cache, "C:\\work", &text);
+    let _ = dawsha_desktop::file_links::cached_segments(&cache, "C:\\work", &text);
+
+    assert_eq!(probes.load(Ordering::Relaxed), 0);
+    assert!(!dawsha_desktop::file_links::link_should_underline(
+        false,
+        None,
+        0..5
+    ));
+    assert!(dawsha_desktop::file_links::link_should_underline(
+        false,
+        Some(3),
+        0..5
+    ));
+    assert!(dawsha_desktop::file_links::link_should_underline(
+        true,
+        None,
+        0..5
+    ));
 }

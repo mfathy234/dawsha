@@ -152,6 +152,10 @@ pub struct FilesState {
     pub tabs: Vec<OpenTab>,
     /// The editable document for each loaded text tab.
     pub editors: std::collections::HashMap<String, EditorDocument>,
+    /// Request number for the most recent reopen-with-encoding read.
+    pub encoding_request_number: u64,
+    /// Expected document stamp and request number for each pending encoding read.
+    pub encoding_requests: std::collections::HashMap<String, (crate::files_load::DiskStamp, u64)>,
     /// The index of the tab in front.
     pub active: Option<usize>,
     /// Whether keyboard input belongs to the active editor tab.
@@ -191,6 +195,8 @@ pub struct FilesState {
     pub disk_dialog: Option<DiskDialog>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
+    /// Increasing id for Explorer and editor launch requests.
+    pub action_request_number: u64,
     /// Local and committed versions shown in the History pane.
     pub history: LocalHistoryState,
     /// Config files and values for the current checkout.
@@ -246,6 +252,8 @@ pub struct LocalHistoryState {
     pub selected: Option<String>,
     /// The text of the selected version after it is read.
     pub text: Option<String>,
+    /// File and request that produced the displayed text.
+    pub text_request: Option<HistoryRequest>,
     /// A read or list error to show in the panel.
     pub error: Option<String>,
     /// Diff lines comparing the selected version with the current buffer.
@@ -254,6 +262,40 @@ pub struct LocalHistoryState {
     pub comparison_target: Option<String>,
     /// The version id waiting for restore confirmation.
     pub confirm_restore: Option<String>,
+    /// File, version, and request captured when restore was confirmed.
+    pub restore_request: Option<HistoryRequest>,
+    /// Increasing request number used to reject late worker answers.
+    pub request_number: u64,
+    /// Latest list request, if one is still relevant.
+    pub list_request: Option<HistoryRequest>,
+    /// Latest selected version read request, if one is still relevant.
+    pub read_request: Option<HistoryRequest>,
+    /// Latest comparison read request, if one is still relevant.
+    pub compare_request: Option<HistoryRequest>,
+}
+
+/// Identifies one local history request and the file/version it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryRequest {
+    /// Canonical project root captured when the request started.
+    pub folder: String,
+    /// Relative file path captured when the request started.
+    pub path: String,
+    /// Version id, or an empty string for a list request.
+    pub id: String,
+    /// Monotonic number within the history panel state.
+    pub number: u64,
+}
+
+/// Identifies an encoding read and the document version it may replace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EncodingReadRequest {
+    /// The tab path that started the read.
+    pub path: String,
+    /// Disk version captured before the worker started.
+    pub stamp: crate::files_load::DiskStamp,
+    /// Monotonic encoding-read number.
+    pub number: u64,
 }
 
 /// The Files Config pane's loaded files and revealed values.
@@ -794,24 +836,31 @@ pub type DebugLoad = Result<
 pub enum FilesMsg {
     /// Performs an OS file action for a project file or folder.
     FileAction(crate::file_actions::FileAction, Option<String>),
+    /// A Files action finished resolving and launching its target.
+    FileActionFinished(u64, String, Result<(), String>),
     /// Reads the active file's local and Git history.
     HistoryRefresh,
     /// The history list finished loading.
-    HistoryListed(Result<Vec<dawsha_files::HistoryVersion>, String>),
+    HistoryListed(
+        HistoryRequest,
+        Result<Vec<dawsha_files::HistoryVersion>, String>,
+    ),
     /// Selects and reads a saved version.
     HistorySelect(String),
     /// A saved version's text finished loading.
-    HistoryRead(String, Result<String, String>),
+    HistoryRead(HistoryRequest, Result<String, String>),
     /// Builds a comparison with the current editor buffer.
     HistoryCompare,
     /// Loads another timeline entry as the comparison target.
     HistoryCompareWith(String),
     /// The requested comparison target was read.
-    HistoryCompared(String, Result<String, String>),
+    HistoryCompared(HistoryRequest, Result<String, String>),
     /// Asks to restore a named version.
     HistoryAskRestore(String),
     /// Confirms or cancels the pending restore.
     HistoryConfirmRestore(bool),
+    /// The current buffer was safely stored before a restore attempt.
+    HistoryRestoreSnapshot(HistoryRequest, String, String, Result<(), String>),
     /// Refreshes project config files.
     ConfigRefresh,
     /// Config files finished loading.
@@ -856,7 +905,7 @@ pub enum FilesMsg {
     /// Reopens the active file using a selected encoding.
     ReopenEncoding(String),
     /// Reopening the file with a selected encoding finished.
-    EditorEncodingOpened(String, Result<EditorDocument, String>),
+    EditorEncodingOpened(EncodingReadRequest, Result<EditorDocument, String>),
     /// Refresh source control status.
     ScmRefresh,
     /// A source control worker completed.

@@ -67,9 +67,34 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             resize_all(app);
             Task::none()
         }
-        window::Event::FileDropped(path) => Task::done(Msg::DropFile(path)),
+        window::Event::FileHovered(path) => {
+            if app.drop_gesture_done {
+                app.dropped_file_count = 0;
+                app.drop_gesture_done = false;
+                app.dropped_hover_paths.clear();
+            }
+            if !app.dropped_hover_paths.contains(&path) {
+                app.dropped_hover_paths.push(path);
+            }
+            Task::none()
+        }
+        window::Event::FileDropped(path) => {
+            if app.drop_gesture_done || app.dropped_file_count >= 20 {
+                return Task::none();
+            }
+            let mut paths = std::mem::take(&mut app.dropped_hover_paths);
+            if paths.is_empty() {
+                paths.push(path);
+            }
+            app.dropped_file_count = paths.len().min(20);
+            paths.truncate(20);
+            app.drop_gesture_done = true;
+            Task::done(Msg::DropFiles(paths))
+        }
         window::Event::FilesHoveredLeft => {
             app.dropped_file_count = 0;
+            app.dropped_hover_paths.clear();
+            app.drop_gesture_done = false;
             Task::none()
         }
         _ => Task::none(),
@@ -77,8 +102,41 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
 }
 
 /// Stops the Missions engine before the app exits.
-pub(super) fn quit(app: &App) -> Task<Msg> {
-    let _ = app.local_history.flush();
+pub(super) fn quit(app: &mut App) -> Task<Msg> {
+    let store = app.local_history.clone();
+    let mut records = app.local_history_queue.clone();
+    if let Some(current) = app.local_history_current.clone() {
+        records.push_front(current);
+    }
+    Task::perform(
+        async move {
+            std::thread::spawn(move || {
+                for record in records {
+                    store.record(
+                        &record.0,
+                        &record.1,
+                        &record.2,
+                        dawsha_files::RecordOptions {
+                            source: dawsha_files::HistorySource::You,
+                            by: None,
+                            label: Some("Saved".to_string()),
+                            at: None,
+                        },
+                    );
+                }
+                store.flush()
+            })
+            .join()
+            .map_err(|_| "Local History could not finish saving.".to_string())?
+        },
+        Msg::QuitHistoryFlushed,
+    )
+}
+
+pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<Msg> {
+    if let Err(error) = result {
+        app.status = format!("Local History could not be saved: {error}");
+    }
     app.services.runtime.stop_container_log();
     close_engine(app);
     iced::exit()

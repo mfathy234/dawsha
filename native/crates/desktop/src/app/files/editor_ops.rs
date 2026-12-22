@@ -2,7 +2,7 @@
 
 use super::editor::{self, DiskNotice};
 use crate::app::{App, Msg};
-use crate::files_load::{save_editor_with_encoding, DiskStamp, SaveFailure, Saved};
+use crate::files_load::{save_editor_with_encoding_and_bom, DiskStamp, SaveFailure, Saved};
 use crate::files_ui::{CloseChoice, DiskDialog, FilesMsg, FilesState};
 use iced::Task;
 
@@ -174,12 +174,17 @@ pub(super) fn close_tab(app: &mut App, index: usize) {
 }
 
 fn close_path(app: &mut App, path: &str) {
+    let active_before = app.files.active_path().map(str::to_string);
     let Some(index) = app.files.tabs.iter().position(|tab| tab.path == path) else {
         return;
     };
     app.files.close_tab(index);
     app.files.editors.remove(path);
+    app.files.encoding_requests.remove(path);
     app.files.nav_history.forget(path);
+    if app.files.active_path() != active_before.as_deref() {
+        super::editor_tabs::clear_history(&mut app.files);
+    }
 }
 
 pub(super) fn close_choice(app: &mut App, choice: CloseChoice) -> Task<Msg> {
@@ -235,9 +240,18 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     let sent = bytes.clone();
     let original = document.saved_text.clone();
     let encoding = document.encoding.clone();
+    let bom = document.bom;
     Task::perform(
         async move {
-            save_editor_with_encoding(&folder, &path, &bytes, &original, expected, Some(&encoding))
+            save_editor_with_encoding_and_bom(
+                &folder,
+                &path,
+                &bytes,
+                &original,
+                expected,
+                Some(&encoding),
+                bom,
+            )
         },
         move |result| {
             wrap(FilesMsg::EditorSaved(
@@ -265,24 +279,14 @@ pub(super) fn saved(
     };
     document.saving = false;
     let closing = app.files.close_after_save.as_deref() == Some(path);
+    let mut history_record = None;
     if closing {
         app.files.close_after_save = None;
     }
     match result {
         Ok(saved) => {
             if let Some(folder) = app.files.folder.as_deref() {
-                app.local_history.record(
-                    folder,
-                    path,
-                    &saved.text,
-                    dawsha_files::RecordOptions {
-                        source: dawsha_files::HistorySource::You,
-                        by: None,
-                        label: Some("Saved".to_string()),
-                        at: None,
-                    },
-                );
-                let _ = app.local_history.flush();
+                history_record = Some((folder.to_string(), path.to_string(), saved.text.clone()));
             }
             document.saved_text = saved.text;
             document.disk = saved.stamp;
@@ -308,5 +312,7 @@ pub(super) fn saved(
         }
         Err(SaveFailure::Failed(error)) => app.files.notice = Some(error),
     }
-    Task::none()
+    history_record.map_or_else(Task::none, |(folder, path, text)| {
+        super::history::queue_saved_record(app, folder, path, text)
+    })
 }
