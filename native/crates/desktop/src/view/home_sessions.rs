@@ -58,8 +58,13 @@ pub(super) fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Conta
         ));
         for card in cards {
             let kind = app.panes.get(card.pane).map(|pane| pane.kind);
+            let todo = app
+                .panes
+                .get(card.pane)
+                .and_then(|pane| app.todo_feed.get(&pane.snapshot.session))
+                .map(crate::app::todo_feed::progress_line);
             let peek = peek_lines(app, card, state);
-            list = list.push(session_button(kind, theme, card, &peek, p));
+            list = list.push(session_button(kind, theme, card, todo, &peek, p));
         }
         body = body.push(list);
     }
@@ -94,6 +99,7 @@ fn session_button(
     kind: Option<crate::pane::Kind>,
     theme: crate::settings::Theme,
     card: &SessionCard,
+    todo: Option<String>,
     peek: &[String],
     p: Palette,
 ) -> Element<'static, Msg> {
@@ -104,8 +110,12 @@ fn session_button(
         CardState::Done => ui::Tone::Done,
         CardState::Idle => ui::Tone::Muted,
     };
+    let secondary = todo.map_or_else(
+        || card.agent.to_string(),
+        |line| format!("{} · {line}", card.agent),
+    );
     let mut row = ui::list_row(&look, card.title.clone())
-        .secondary(card.agent.to_string())
+        .secondary(secondary)
         .trailing(ui::chip(&look, tone, card.state.label()).size(ui::ChipSize::Sm))
         .on_press(Msg::HomeOpen(card.pane));
     if let Some(kind) = kind {

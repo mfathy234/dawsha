@@ -60,10 +60,25 @@ fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
     let picked = row![
         ui::btn(look, Kind::Ghost, "Rename").on_press(act(FilesMsg::AskRename(path.clone()))),
         ui::btn(look, Kind::Ghost, "Move").on_press(act(FilesMsg::AskMove(path.clone()))),
-        ui::btn(look, Kind::DangerQuiet, "Delete").on_press(act(FilesMsg::AskDelete(path, kind))),
+        ui::btn(look, Kind::DangerQuiet, "Delete")
+            .on_press(act(FilesMsg::AskDelete(path.clone(), kind))),
     ]
     .spacing(ui::tokens::SP1);
-    column![head, picked].spacing(ui::tokens::SP1).into()
+    let actions: Element<'static, Msg> = if !folder
+        && dawsha_files::PreviewKind::for_path(&path) == Some(dawsha_files::PreviewKind::Image)
+    {
+        row![
+            picked,
+            ui::btn(look, Kind::Default, "Compare with main")
+                .on_press(act(FilesMsg::ImageBaseLoad(path)))
+        ]
+        .spacing(ui::tokens::SP1)
+        .wrap()
+        .into()
+    } else {
+        picked.into()
+    };
+    column![head, actions].spacing(ui::tokens::SP1).into()
 }
 
 fn tree_row(row_data: &TreeRow, selected: bool, look: &Look) -> Element<'static, Msg> {
