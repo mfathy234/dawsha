@@ -11,7 +11,7 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
         return app.cells_for(app.grid_area());
     }
     let rects = grid_fit(
-        app.panes.len() + 1,
+        app.panes.iter().filter(|p| p.mine.snooze.is_none()).count() + 1,
         app.grid_area(),
         GAP,
         app.min_pane_width(),
@@ -67,6 +67,7 @@ pub(super) fn confirm_close(app: &mut App) {
 
 pub(super) fn remove_pane(app: &mut App, i: usize) {
     if i < app.panes.len() {
+        super::care::forget(app, i);
         app.panes.remove(i);
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
         name_panes(&mut app.panes);

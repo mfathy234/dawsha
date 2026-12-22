@@ -15,6 +15,7 @@ mod agent_ui;
 mod apply;
 pub mod background;
 mod bridge;
+pub mod care;
 pub mod chat;
 pub mod clips;
 mod companion;
@@ -52,6 +53,7 @@ mod pr_actions;
 mod pr_tidy;
 mod pr_watch;
 mod prefs;
+pub mod project_care;
 mod recordings;
 mod resume;
 mod review_nav;
@@ -1896,16 +1898,19 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => grid_fit(
-                self.panes.len(),
-                self.grid_area(),
-                GAP,
-                self.min_pane_width(),
-                self.min_pane_height(),
-            )
-            .into_iter()
-            .enumerate()
-            .collect(),
+            Layout::Grid => {
+                let awake: Vec<usize> = (0..self.panes.len())
+                    .filter(|&i| self.panes[i].mine.snooze.is_none())
+                    .collect();
+                let rects = grid_fit(
+                    awake.len(),
+                    self.grid_area(),
+                    GAP,
+                    self.min_pane_width(),
+                    self.min_pane_height(),
+                );
+                awake.into_iter().zip(rects).collect()
+            }
             Layout::Chat
             | Layout::Home
             | Layout::Missions
@@ -1918,7 +1923,14 @@ impl App {
             | Layout::Gallery
             | Layout::Databases => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
-            Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
+            Layout::Focus => {
+                let shown = self.focused.min(self.panes.len() - 1);
+                let asleep = self.panes[shown].mine.snooze.is_some();
+                (!asleep)
+                    .then_some((shown, self.grid_area()))
+                    .into_iter()
+                    .collect()
+            }
         }
     }
 
@@ -3235,7 +3247,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
+            care::finish_rename(app, true);
             app.focused = i;
+            care::wake(app, app.panes[i].snapshot.session.0);
             if app.layout == Layout::Focus {
                 resize_all(app);
             }
@@ -3367,7 +3381,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
-        Msg::Press(i) => press(app, i),
+        Msg::Press(i) => {
+            care::finish_rename(app, true);
+            press(app, i);
+        }
         Msg::Release => app.dragging = false,
         Msg::DoubleClick(i) => select_word(app, i),
         Msg::Wheel(i, delta) => wheel(app, i, delta),
@@ -3475,6 +3492,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;
                 app.files.column_drag_start = None;

@@ -3,6 +3,9 @@
 
 use serde_json::{json, Map, Value};
 
+/// Electron's key for "show initials even when there is a picture".
+pub const INITIALS_KEY: &str = "noIcon";
+
 /// A folder sessions start in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
@@ -16,9 +19,16 @@ pub struct Project {
     pub pinned: bool,
     /// The colour the owner picked, as `#rrggbb`.
     pub color: Option<String>,
+    /// The other saved keys of the project, kept as read; `noIcon` is one of them.
+    pub extra: Map<String, Value>,
 }
 
 impl Project {
+    /// Whether the owner chose initials over any picture.
+    pub fn initials(&self) -> bool {
+        self.extra.get(INITIALS_KEY) == Some(&Value::Bool(true))
+    }
+
     /// A project for `folder`, named after it.
     pub fn new(folder: &str) -> Self {
         let folder = crate::recent::clean(folder).unwrap_or_else(|| folder.to_string());
@@ -33,6 +43,7 @@ impl Project {
             folder,
             pinned: false,
             color: None,
+            extra: Map::new(),
         }
     }
 }
@@ -133,13 +144,13 @@ impl SidebarPrefs {
             .projects
             .iter()
             .map(|p| {
-                json!({
-                    "id": p.id,
-                    "name": p.name,
-                    "folder": p.folder,
-                    "pinned": p.pinned,
-                    "color": p.color
-                })
+                let mut saved = p.extra.clone();
+                saved.insert("id".into(), json!(p.id));
+                saved.insert("name".into(), json!(p.name));
+                saved.insert("folder".into(), json!(p.folder));
+                saved.insert("pinned".into(), json!(p.pinned));
+                saved.insert("color".into(), json!(p.color));
+                Value::Object(saved)
             })
             .collect();
         obj.insert("projects".into(), Value::Array(projects));
@@ -228,5 +239,11 @@ fn parse_project(value: &Value) -> Option<Project> {
     }
     project.pinned = value.get("pinned").and_then(Value::as_bool) == Some(true);
     project.color = text("color").map(str::to_string);
+    if let Some(saved) = value.as_object() {
+        project.extra = saved.clone();
+        for key in ["id", "name", "folder", "pinned", "color"] {
+            project.extra.remove(key);
+        }
+    }
     Some(project)
 }

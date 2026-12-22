@@ -1,5 +1,6 @@
 //! The list's rows. Only those in view are built.
 
+use super::care_rows;
 use super::session::{session, Listing};
 use super::{data, menu_top, open, Data};
 use crate::app::sidebar::{Hover, Menu, SidebarMsg};
@@ -53,7 +54,14 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
             };
             session(app, look, data, at, *s, listing)
         }
-        Row::NoSessions(id) => no_sessions(look, id, data.missing.contains(id)),
+        Row::PinnedHead(count) => head(look, "Pinned", Ink::Text3, Some(count.to_string())),
+        Row::Pinned(s) => session(app, look, data, at, *s, Listing::Pinned),
+        Row::SnoozedHead(count) => care_rows::snoozed_head(app, look, *count),
+        Row::Snoozed(s) => care_rows::snoozed(app, look, &data.snoozed[*s]),
+        Row::NoSessions(id) => match care_rows::pinned_above(app, data, id) {
+            Some(words) => care_rows::note(look, words),
+            None => no_sessions(look, id, data.missing.contains(id)),
+        },
         Row::QuietLabel => column![
             Space::new().height(Length::Fixed(ui::tokens::SP2)),
             ui::seam(look),

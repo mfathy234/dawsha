@@ -87,6 +87,8 @@ pub struct Pane {
     pub baseline: Option<dawsha_git::SessionBaseline>,
     /// Where the pane stands in the numbering of names; a restarted pane keeps the old one's.
     pub rank: dawsha_core::ids::SessionId,
+    /// The given name, tag, pin, note and snooze.
+    pub mine: crate::care::Mine,
 }
 
 impl Pane {
@@ -106,6 +108,7 @@ impl Pane {
             folder: None,
             agent_session: None,
             baseline: None,
+            mine: Default::default(),
         }
     }
 
@@ -149,10 +152,10 @@ pub fn name_panes(panes: &mut [Pane]) {
     for i in order {
         let n = counts.entry(panes[i].kind.label()).or_insert(0u32);
         *n += 1;
-        panes[i].name = if *n == 1 {
-            panes[i].kind.label().to_string()
-        } else {
-            format!("{} {}", panes[i].kind.label(), n)
+        panes[i].name = match &panes[i].mine.name {
+            Some(given) => given.clone(),
+            None if *n == 1 => panes[i].kind.label().to_string(),
+            None => format!("{} {}", panes[i].kind.label(), n),
         };
     }
 }

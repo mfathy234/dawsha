@@ -11,6 +11,8 @@ use dawsha_workspace::{
 
 /// The sentence under the title of the dialog.
 pub const CLEANUP_INTRO: &str = "Worktrees that are merged and clean are ticked. Risky ones are never ticked and ask once more. A worktree a session is using cannot be removed.";
+/// The same sentence where work is never thrown away.
+pub const KEEPING_INTRO: &str = "Worktrees that are merged and clean are ticked. A worktree with unsaved or unpushed work, or one a session is using, is kept.";
 /// The title of the extra confirm for worktrees that may lose work.
 pub const CONFIRM_RISKS_TITLE: &str = "Remove worktrees that may lose work?";
 /// The title of the results dialog shown when a removal kept some worktrees.
@@ -54,6 +56,8 @@ pub struct CleanupState {
     pub status: String,
     pub busy: bool,
     pub ask: Option<CleanupAsk>,
+    /// A worktree with unsaved or unpushed work cannot be ticked, so it is never deleted.
+    pub keep_risky: bool,
 }
 
 /// The last path segment: the folder's own name.
@@ -105,6 +109,7 @@ impl CleanupState {
             status: list.fetch_error.clone().unwrap_or_default(),
             busy: false,
             ask: None,
+            keep_risky: false,
         }
     }
 
@@ -119,7 +124,7 @@ impl CleanupState {
                 badges: badges_of(candidate),
                 detail: candidate_detail(candidate, now),
                 ticked: self.ticks.contains(&candidate.path),
-                removable: is_removable(candidate),
+                removable: self.offered(candidate),
                 risky: is_risky(candidate),
             })
             .collect()
@@ -139,11 +144,16 @@ impl CleanupState {
             .collect()
     }
 
+    /// Whether the row may be ticked at all.
+    fn offered(&self, candidate: &CleanupCandidate) -> bool {
+        is_removable(candidate) && !(self.keep_risky && is_risky(candidate))
+    }
+
     /// Whether every removable row the filter shows is ticked.
     pub fn all_shown_ticked(&self) -> bool {
         let shown: Vec<&CleanupCandidate> = visible_candidates(&self.candidates, self.filter)
             .into_iter()
-            .filter(|candidate| is_removable(candidate))
+            .filter(|candidate| self.offered(candidate))
             .collect();
         !shown.is_empty()
             && shown
@@ -161,7 +171,7 @@ impl CleanupState {
         let candidate_ok = self
             .candidates
             .iter()
-            .any(|candidate| candidate.path == path && is_removable(candidate));
+            .any(|candidate| candidate.path == path && self.offered(candidate));
         if candidate_ok || !on {
             self.ticks = toggled(&self.ticks, path, on);
         }
@@ -171,6 +181,7 @@ impl CleanupState {
     pub fn toggle_shown(&mut self, on: bool) {
         let shown: Vec<CleanupCandidate> = visible_candidates(&self.candidates, self.filter)
             .into_iter()
+            .filter(|candidate| !on || self.offered(candidate))
             .cloned()
             .collect();
         self.ticks = ticked_all(&self.ticks, &shown, on);
@@ -195,7 +206,7 @@ impl CleanupState {
             .filter(|path| {
                 list.candidates
                     .iter()
-                    .any(|candidate| &candidate.path == *path && is_removable(candidate))
+                    .any(|candidate| &candidate.path == *path && self.offered(candidate))
             })
             .cloned()
             .collect();

@@ -536,6 +536,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    } else if app.panes.iter().all(|pane| pane.mine.snooze.is_some()) {
+        layer = layer.push(all_snoozed(app, p));
     }
     if let Some(menu) = pr_watch::menu(app, p) {
         layer = layer.push(menu);
@@ -561,6 +563,30 @@ fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
         "Not connected to the session supervisor."
     };
     center(text(message).size(14).color(p.text2)).into()
+}
+
+fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = crate::ui::Look::new(p);
+    let start = crate::ui::btn(&look, crate::ui::Kind::Default, "New session")
+        .on_press_maybe(app.link.is_some().then_some(Msg::ToggleNew));
+    center(
+        column![
+            crate::ui::t(
+                &look,
+                crate::ui::Role::CardTitle,
+                "Every session is snoozed"
+            ),
+            crate::ui::t(
+                &look,
+                crate::ui::Role::Secondary,
+                "Wake one from Snoozed in the sidebar, or start a new session."
+            ),
+            start,
+        ]
+        .spacing(crate::ui::tokens::SP3)
+        .align_x(iced::Alignment::Center),
+    )
+    .into()
 }
 
 fn pane_view<'a>(

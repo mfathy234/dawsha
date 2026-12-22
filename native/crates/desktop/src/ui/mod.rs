@@ -62,6 +62,7 @@ mod surface;
 pub mod svg_path;
 pub mod switch;
 pub mod tabs;
+pub mod tags;
 pub mod theme_card;
 pub mod tokens;
 pub mod tree;
