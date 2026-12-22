@@ -4,7 +4,7 @@ use super::{fonts, look::Look, tokens, typo::Role};
 use dawsha_files::{MarkdownSpan, MarkdownStyle};
 use iced::font::{Style, Weight};
 use iced::widget::text::{LineHeight, Rich, Span};
-use iced::widget::{column, container, image, row, svg};
+use iced::widget::{column, container, image, rich_text, row, svg};
 use iced::{ContentFit, Element, Length, Pixels};
 
 /// Renders Markdown inline styles with the design system's text roles.
@@ -55,6 +55,46 @@ pub fn markdown_text<M: 'static>(
         }
     }
     Rich::with_spans(rich_spans)
+        .size(size)
+        .line_height(LineHeight::Absolute(Pixels(line)))
+        .width(Length::Fill)
+        .into()
+}
+
+/// Renders text segments with verified file references as clickable links using a text role.
+pub fn linked_text<M: 'static, L: Clone + 'static>(
+    look: &Look,
+    role: Role,
+    segments: Vec<(String, Option<L>)>,
+    on_click: impl Fn(L) -> M + 'static,
+) -> Element<'static, M> {
+    let (size, line, font) = role.metrics();
+    let contains_arabic = segments.iter().any(|(text, _)| text.chars().any(is_arabic));
+    let font = if contains_arabic {
+        fonts::with_family(font, fonts::arabic())
+    } else {
+        font
+    };
+    let mut spans = Vec::with_capacity(segments.len());
+    for (text, link) in segments {
+        let (color, underline) = if link.is_some() {
+            (look.ink(super::Ink::Accent), true)
+        } else {
+            (look.ink(role.default_ink()), false)
+        };
+        let mut piece = Span::<L>::new(text)
+            .size(size)
+            .line_height(LineHeight::Absolute(Pixels(line)))
+            .font(font)
+            .color(color)
+            .underline(underline);
+        if let Some(link) = link {
+            piece = piece.link(link);
+        }
+        spans.push(piece);
+    }
+    rich_text(spans)
+        .on_link_click(on_click)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
         .width(Length::Fill)

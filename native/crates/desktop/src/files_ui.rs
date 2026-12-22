@@ -39,6 +39,14 @@ pub enum FilesMode {
     Profiler,
     /// Source control and changed files.
     SourceControl,
+    /// Saved versions of the active file.
+    History,
+    /// Project configuration values and their source files.
+    Config,
+    /// Checkouts of the current project.
+    Workspaces,
+    /// Search saved session timelines.
+    Timelines,
 }
 
 /// What an open tab shows: the file while it loads, the file, or the reason it cannot be shown.
@@ -55,6 +63,8 @@ pub struct OpenTab {
     pub path: String,
     pub body: TabBody,
     pub line: Option<usize>,
+    /// The one-based column a file link opened the tab at.
+    pub column: Option<usize>,
 }
 
 /// An explorer dialog: a new file or folder, a rename, a move, or a delete. Each names what it acts on.
@@ -181,6 +191,14 @@ pub struct FilesState {
     pub disk_dialog: Option<DiskDialog>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
+    /// Local and committed versions shown in the History pane.
+    pub history: LocalHistoryState,
+    /// Config files and values for the current checkout.
+    pub config: ConfigPaneState,
+    /// Git worktrees available to the current checkout.
+    pub workspaces: WorkspacesState,
+    /// Saved timeline search and export state.
+    pub timeline: TimelineSearchState,
     /// The watch of the project folder; dropping it stops the watcher.
     pub watch: Option<ProjectWatch>,
     /// Set by the watcher's thread when the project changed; the window's tick reads and clears it.
@@ -217,6 +235,111 @@ pub struct FilesState {
     pub profiler: ProfilerState,
     /// Source control status and controls for this project.
     pub scm: ScmState,
+}
+
+/// The local History panel's versions, selected text, compare rows, and restore question.
+#[derive(Default)]
+pub struct LocalHistoryState {
+    /// Versions of the active file, newest first.
+    pub versions: Vec<dawsha_files::HistoryVersion>,
+    /// The selected saved version id.
+    pub selected: Option<String>,
+    /// The text of the selected version after it is read.
+    pub text: Option<String>,
+    /// A read or list error to show in the panel.
+    pub error: Option<String>,
+    /// Diff lines comparing the selected version with the current buffer.
+    pub comparison: Vec<(bool, String)>,
+    /// Id of the selected comparison target, with `now` representing the current buffer.
+    pub comparison_target: Option<String>,
+    /// The version id waiting for restore confirmation.
+    pub confirm_restore: Option<String>,
+}
+
+/// The Files Config pane's loaded files and revealed values.
+#[derive(Default)]
+pub struct ConfigPaneState {
+    /// Discovered config files.
+    pub files: Vec<crate::file_config::ConfigFile>,
+    /// Why config files could not be listed.
+    pub error: Option<String>,
+    /// Values the user explicitly revealed, keyed by source path and line.
+    pub revealed: std::collections::HashMap<(String, usize), String>,
+    /// Selected config environment, or empty for base files only.
+    pub environment: String,
+    /// Case-insensitive key filter.
+    pub filter: String,
+}
+
+/// One Git checkout as exposed by `git worktree list --porcelain`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckoutEntry {
+    /// Canonical checkout folder, or its Git path when unavailable.
+    pub folder: String,
+    /// Branch name, when attached.
+    pub branch: String,
+    /// HEAD commit identifier.
+    pub head: String,
+    /// Whether HEAD is detached.
+    pub detached: bool,
+    /// Whether Git marked the entry prunable or its folder is missing.
+    pub unavailable: bool,
+    /// Whether this is the first checkout Git reported.
+    pub main: bool,
+    /// Whether Git marked the checkout locked.
+    pub locked: bool,
+}
+
+/// Checkouts found for the current project.
+#[derive(Default)]
+pub struct WorkspacesState {
+    /// Listed Git worktrees.
+    pub entries: Vec<CheckoutEntry>,
+    /// Whether the current folder is a Git checkout.
+    pub git: bool,
+    /// Why worktrees could not be listed.
+    pub error: Option<String>,
+}
+
+/// Saved timeline search query, results and export status.
+pub struct TimelineSearchState {
+    /// Search text.
+    pub query: String,
+    /// Event kind filter.
+    pub filter: dawsha_timeline::TimelineFilter,
+    /// Optional session agent filter.
+    pub agent: Option<dawsha_agents::scan::Agent>,
+    /// Limits a search to the current Files folder when available.
+    pub current_project_only: bool,
+    /// Last search result.
+    pub report: Option<crate::timeline_tools::TimelineSearchReport>,
+    /// Whether a search is running.
+    pub loading: bool,
+    /// Why the last search failed.
+    pub error: Option<String>,
+    /// Result of the last export.
+    pub notice: Option<String>,
+    /// Keeps a slower previous search from replacing newer results.
+    pub generation: u64,
+    /// Cancels the current search when a newer search starts.
+    pub search_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl Default for TimelineSearchState {
+    fn default() -> Self {
+        Self {
+            query: String::new(),
+            filter: dawsha_timeline::TimelineFilter::All,
+            agent: None,
+            current_project_only: false,
+            report: None,
+            loading: false,
+            error: None,
+            notice: None,
+            generation: 0,
+            search_cancel: None,
+        }
+    }
 }
 
 impl FilesState {
@@ -505,10 +628,21 @@ impl FilesState {
     /// Opens a file in a tab: the existing tab is brought to the front, or a new one is added while it loads.
     /// Returns the tab's index and whether the tab is new (the caller then reads the file).
     pub fn open_tab(&mut self, path: &str, line: Option<usize>) -> (usize, bool) {
+        self.open_tab_at(path, line, None)
+    }
+
+    /// Opens or activates a file tab at an optional one-based line and column.
+    pub fn open_tab_at(
+        &mut self,
+        path: &str,
+        line: Option<usize>,
+        column: Option<usize>,
+    ) -> (usize, bool) {
         if let Some(index) = self.tabs.iter().position(|tab| tab.path == path) {
             if let Some(tab) = self.tabs.get_mut(index) {
                 if line.is_some() {
                     tab.line = line;
+                    tab.column = column;
                 }
             }
             self.active = Some(index);
@@ -519,6 +653,7 @@ impl FilesState {
             path: path.to_string(),
             body: TabBody::Loading,
             line,
+            column,
         });
         let index = self.tabs.len() - 1;
         self.active = Some(index);
@@ -657,6 +792,71 @@ pub type DebugLoad = Result<
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// Performs an OS file action for a project file or folder.
+    FileAction(crate::file_actions::FileAction, Option<String>),
+    /// Reads the active file's local and Git history.
+    HistoryRefresh,
+    /// The history list finished loading.
+    HistoryListed(Result<Vec<dawsha_files::HistoryVersion>, String>),
+    /// Selects and reads a saved version.
+    HistorySelect(String),
+    /// A saved version's text finished loading.
+    HistoryRead(String, Result<String, String>),
+    /// Builds a comparison with the current editor buffer.
+    HistoryCompare,
+    /// Loads another timeline entry as the comparison target.
+    HistoryCompareWith(String),
+    /// The requested comparison target was read.
+    HistoryCompared(String, Result<String, String>),
+    /// Asks to restore a named version.
+    HistoryAskRestore(String),
+    /// Confirms or cancels the pending restore.
+    HistoryConfirmRestore(bool),
+    /// Refreshes project config files.
+    ConfigRefresh,
+    /// Config files finished loading.
+    ConfigLoaded(Result<Vec<crate::file_config::ConfigFile>, String>),
+    /// Reveals a masked value after re-reading its source.
+    ConfigReveal(String, String, usize),
+    /// A masked value finished revealing.
+    ConfigRevealed(String, usize, Result<String, String>),
+    /// Refreshes project checkouts.
+    WorkspacesRefresh,
+    /// Git worktrees finished loading.
+    WorkspacesLoaded(Result<(bool, Vec<CheckoutEntry>), String>),
+    /// Switches the Files view to a listed checkout.
+    WorkspaceSelect(String),
+    /// A requested checkout was revalidated against Git.
+    WorkspaceSelected(Result<String, String>),
+    /// Selects a Config environment; empty means base files only.
+    ConfigEnvironment(String),
+    /// Updates the Config key filter.
+    ConfigFilter(String),
+    /// Updates the timeline search field.
+    TimelineQuery(String),
+    /// Changes the timeline event filter.
+    TimelineFilter(dawsha_timeline::TimelineFilter),
+    /// Selects which agent's logs to search.
+    TimelineAgent(Option<dawsha_agents::scan::Agent>),
+    /// Chooses whether timeline search includes all projects or only the current folder.
+    TimelineProject(bool),
+    /// Starts a saved timeline search.
+    TimelineSearch,
+    /// A timeline search completed.
+    TimelineSearched(
+        u64,
+        Result<crate::timeline_tools::TimelineSearchReport, String>,
+    ),
+    /// Export timeline search results.
+    TimelineExport,
+    /// Export a matching session transcript.
+    TranscriptExport(String),
+    /// An export completed.
+    TimelineExported(Result<String, String>),
+    /// Reopens the active file using a selected encoding.
+    ReopenEncoding(String),
+    /// Reopening the file with a selected encoding finished.
+    EditorEncodingOpened(String, Result<EditorDocument, String>),
     /// Refresh source control status.
     ScmRefresh,
     /// A source control worker completed.
@@ -701,6 +901,8 @@ pub enum FilesMsg {
     Select(String),
     /// Opens a file in a tab (from the tree or a search hit, at a line).
     Open(String, Option<usize>),
+    /// Opens a verified file link in a tab at its line and column.
+    OpenAt(String, Option<usize>, Option<usize>),
     ToggleIgnored,
     SetMode(FilesMode),
     ActivateTab(usize),

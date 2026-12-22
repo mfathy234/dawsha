@@ -67,12 +67,18 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             resize_all(app);
             Task::none()
         }
+        window::Event::FileDropped(path) => Task::done(Msg::DropFile(path)),
+        window::Event::FilesHoveredLeft => {
+            app.dropped_file_count = 0;
+            Task::none()
+        }
         _ => Task::none(),
     }
 }
 
 /// Stops the Missions engine before the app exits.
 pub(super) fn quit(app: &App) -> Task<Msg> {
+    let _ = app.local_history.flush();
     app.services.runtime.stop_container_log();
     close_engine(app);
     iced::exit()

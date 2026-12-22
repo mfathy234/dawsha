@@ -21,6 +21,7 @@ mod files_profiler;
 mod files_profiler_chart;
 mod files_scm;
 mod files_testing;
+mod files_timeline;
 mod files_view;
 mod files_viewer;
 mod gallery;

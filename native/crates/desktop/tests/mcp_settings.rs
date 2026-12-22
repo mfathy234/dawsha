@@ -4,13 +4,27 @@
 use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::mcp_form::{FormEdit, Pair, PairGroup, PairPart};
 use dawsha_desktop::mcp_service::{
-    add_mcp, edit_mcp, load_mcp, read_for_edit, remove_mcp, toggle_mcp, McpLocations, Projects,
+    add_mcp, edit_mcp, load_mcp, open_mcp_config_with, read_for_edit, remove_mcp, toggle_mcp,
+    McpLocations, Projects,
 };
 use dawsha_desktop::panel::PanelTab;
 use dawsha_desktop::services::Locations;
 use dawsha_desktop::settings::Settings;
 use dawsha_mcp::McpPaths;
 use std::path::{Path, PathBuf};
+
+#[derive(Default)]
+struct FakeLauncher(std::sync::Mutex<Vec<(String, Vec<String>)>>);
+
+impl dawsha_desktop::file_actions::ProgramLauncher for FakeLauncher {
+    fn launch(&self, program: &str, args: &[String]) -> Result<(), String> {
+        self.0
+            .lock()
+            .map_err(|_| "The fake launcher is unavailable.".to_string())?
+            .push((program.to_string(), args.to_vec()));
+        Ok(())
+    }
+}
 
 fn window() -> App {
     let mut app = App::new(None, String::new(), Settings::default());
@@ -73,6 +87,37 @@ fn app_with(locations: &McpLocations, projects: &Projects) -> App {
 fn the_side_panel_has_no_mcp_tab() {
     assert_eq!(PanelTab::from_name("mcp"), None);
     assert_eq!(PanelTab::from_name("skills"), Some(PanelTab::Skills));
+}
+
+#[test]
+fn mcp_open_config_message_uses_the_safe_file_launcher_and_settings_view() {
+    let root = scratch("open-config");
+    write_claude(
+        &root,
+        "{\n  \"mcpServers\": {\"local\": {\"command\": \"npx\"}}\n}\n",
+    );
+    let (locations, projects) = setup(&root);
+    let id = row_id(&locations, &projects, "local");
+    let launcher = FakeLauncher::default();
+    open_mcp_config_with(&launcher, Some(&locations), &projects, &id)
+        .expect("the listed config file should open");
+    let calls = launcher.0.lock().expect("fake calls should be readable");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(
+        Path::new(&calls[0].1[0]),
+        locations
+            .paths
+            .claude_json
+            .canonicalize()
+            .expect("config path should canonicalize")
+    );
+    drop(calls);
+
+    let mut app = app_with(&locations, &projects);
+    app.show_settings = true;
+    app.panel.mcp.snapshot =
+        Some(load_mcp(Some(&locations), &projects).expect("servers should load"));
+    let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
 }
 
 #[test]

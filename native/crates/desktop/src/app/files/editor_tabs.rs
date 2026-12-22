@@ -18,16 +18,16 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::EditorLoaded(path, result) => match result {
             Ok(mut document) => {
                 let loaded_index = app.files.tabs.iter().position(|tab| tab.path == path);
-                if let Some(line) = app
+                if let Some((line, column)) = app
                     .files
                     .tabs
                     .iter()
                     .find(|tab| tab.path == path)
-                    .and_then(|tab| tab.line)
+                    .and_then(|tab| tab.line.map(|line| (line, tab.column)))
                 {
                     let offset = document.editor.buffer().offset_of(dawsha_editor::Position {
                         line: line.saturating_sub(1),
-                        column: 0,
+                        column: column.map_or(0, |column| column.saturating_sub(1)),
                     });
                     document
                         .editor
@@ -40,6 +40,37 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 }
             }
             Err(error) => app.files.set_tab_body(&path, TabBody::Failed(error)),
+        },
+        FilesMsg::ReopenEncoding(encoding) => {
+            let Some(path) = app.files.active_path().map(str::to_string) else {
+                return Some(Task::none());
+            };
+            if app
+                .files
+                .editors
+                .get(&path)
+                .is_some_and(|document| document.is_dirty())
+            {
+                app.files.notice = Some(
+                    "Save or discard changes before reopening with another encoding.".to_string(),
+                );
+                return Some(Task::none());
+            }
+            let Some(folder) = app.files.folder.clone() else {
+                return Some(Task::none());
+            };
+            let result_path = path.clone();
+            return Some(Task::perform(
+                async move { crate::files_load::read_editor_with_encoding(&folder, &path, &encoding) },
+                move |result| super::wrap(FilesMsg::EditorEncodingOpened(result_path, result)),
+            ));
+        }
+        FilesMsg::EditorEncodingOpened(path, result) => match result {
+            Ok(document) => {
+                app.files.editors.insert(path.clone(), document);
+                app.files.notice = Some(format!("Reopened {path} using another encoding."));
+            }
+            Err(error) => app.files.notice = Some(error),
         },
         FilesMsg::SaveActive => return Some(editor_ops::save_active(app)),
         FilesMsg::EditorPaste(text) => {

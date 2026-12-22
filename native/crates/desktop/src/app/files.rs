@@ -1,5 +1,6 @@
 //! The Files layout's glue: project watching and message dispatch for the explorer, editor, navigation, tests, and profiler.
 
+mod config;
 mod debug;
 pub(crate) mod debug_run;
 pub(crate) mod debug_runtime;
@@ -8,6 +9,7 @@ pub mod editor;
 mod editor_ops;
 mod editor_tabs;
 mod explorer;
+mod history;
 pub mod nav;
 pub mod nav_history;
 pub mod nav_rename;
@@ -18,6 +20,7 @@ mod rename_ops;
 pub mod scm;
 mod search;
 mod testing_profiler;
+mod timeline;
 
 use std::path::Path;
 use std::sync::atomic::Ordering;
@@ -34,6 +37,98 @@ const WATCH_FAILED: &str = "The project's changes are not seen live. Use Refresh
 
 pub(super) fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
+}
+
+/// Rechecks a clicked path and opens it only when the project probe still finds a regular file.
+pub(super) fn open_file_link(
+    app: &mut App,
+    folder: String,
+    file: crate::file_links::FileRef,
+) -> Task<Msg> {
+    let result = dawsha_files::probe_paths(&folder, std::slice::from_ref(&file.path));
+    let found = result.ok().and_then(|entries| {
+        entries.into_iter().find(|entry| {
+            entry.path == file.path && entry.kind == Some(dawsha_files::EntryKind::File)
+        })
+    });
+    if found.is_none() {
+        app.status = "That file could not be found in this project.".to_string();
+        return Task::none();
+    }
+    app.layout = Layout::Files;
+    app.files.set_folder(Some(folder));
+    explorer::open_at(app, &file.path, file.line, file.column)
+}
+
+/// Inserts one confined file drop into the active chat draft or focused terminal session.
+pub(super) fn drop_file(app: &mut App, path: std::path::PathBuf) -> Task<Msg> {
+    if app.dropped_file_count >= 20 {
+        return Task::none();
+    }
+    app.dropped_file_count = app.dropped_file_count.saturating_add(1);
+    let chat = app.layout == Layout::Chat;
+    let pane = if chat {
+        app.chat.active_session().and_then(|session| {
+            app.panes
+                .iter()
+                .find(|pane| pane.snapshot.session == session)
+        })
+    } else {
+        app.panes.get(app.focused)
+    };
+    let Some((session, folder, shell_pane)) = pane.and_then(|pane| {
+        pane.launch.as_ref().map(|launch| {
+            (
+                pane.snapshot.session,
+                launch.cwd.clone(),
+                !chat && pane.kind == crate::pane::Kind::Shell,
+            )
+        })
+    }) else {
+        return Task::none();
+    };
+    let syntax = shell_syntax(app.settings.shell.as_deref());
+    let text = match crate::file_drop::path_for_file(
+        std::path::Path::new(&folder),
+        &path,
+        shell_pane,
+        syntax,
+    ) {
+        Ok(text) => text,
+        Err(error) => {
+            app.status = error;
+            return Task::none();
+        }
+    };
+    if chat {
+        app.chat.draft.push_str(&text);
+        return Task::none();
+    }
+    app.send(dawsha_core::message::Message::Input {
+        session,
+        bytes: text.into_bytes(),
+    });
+    Task::none()
+}
+
+fn shell_syntax(command: Option<&str>) -> crate::file_drop::ShellSyntax {
+    let name = command
+        .unwrap_or_default()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if name == "cmd" || name == "cmd.exe" {
+        crate::file_drop::ShellSyntax::Cmd
+    } else if name == "powershell"
+        || name == "powershell.exe"
+        || name == "pwsh"
+        || (name.is_empty() && cfg!(windows))
+    {
+        crate::file_drop::ShellSyntax::PowerShell
+    } else {
+        crate::file_drop::ShellSyntax::Posix
+    }
 }
 
 fn current_folder(app: &App) -> Option<String> {
@@ -255,6 +350,24 @@ fn refresh(app: &mut App) -> Task<Msg> {
 
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
+    let message = match message {
+        FilesMsg::FileAction(action, path) => {
+            let result = match app.files.folder.as_deref() {
+                Some(folder) => crate::file_actions::run_file_action(
+                    app.file_launcher.as_ref(),
+                    Path::new(folder),
+                    path.as_deref(),
+                    &action,
+                ),
+                None => Err("Choose a project folder first.".to_string()),
+            };
+            app.files.notice = Some(
+                result.map_or_else(|error| error, |_| "Opened the selected path.".to_string()),
+            );
+            return Task::none();
+        }
+        other => other,
+    };
     if let Some(task) = debug::update(app, message.clone()) {
         return task;
     }
@@ -290,6 +403,15 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     if let Some(task) = editor_tabs::update(app, message.clone()) {
         return task;
     }
+    if let Some(task) = history::update(app, message.clone()) {
+        return task;
+    }
+    if let Some(task) = config::update(app, message.clone()) {
+        return task;
+    }
+    if let Some(task) = timeline::update(app, message.clone()) {
+        return task;
+    }
     if let Some(task) = search::update(app, message.clone()) {
         return task;
     }
@@ -302,6 +424,14 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     match message {
         FilesMsg::SetMode(mode) => {
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
+            if app.files.mode == crate::files_ui::FilesMode::Timelines
+                && mode != crate::files_ui::FilesMode::Timelines
+            {
+                if let Some(cancel) = app.files.timeline.search_cancel.take() {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                app.files.timeline.loading = false;
+            }
             app.files.mode = mode;
             if was_profiler && mode != crate::files_ui::FilesMode::Profiler {
                 app.files.profiler.counters_running = false;
@@ -315,6 +445,15 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
             if mode == crate::files_ui::FilesMode::SourceControl {
                 return scm::update(app, FilesMsg::ScmRefresh);
+            }
+            if mode == crate::files_ui::FilesMode::History {
+                return history::refresh(app);
+            }
+            if mode == crate::files_ui::FilesMode::Config {
+                return config::refresh_config(app);
+            }
+            if mode == crate::files_ui::FilesMode::Workspaces {
+                return config::refresh_workspaces(app);
             }
         }
         FilesMsg::DismissNotice => app.files.notice = None,

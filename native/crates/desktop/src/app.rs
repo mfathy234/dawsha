@@ -66,8 +66,8 @@ use self::launch::start;
 use self::mcp::{
     ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
     confirm_remove as confirm_remove_mcp, edit_loaded, form_edit, form_saved, mcp_changed,
-    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, request_edit, reveal, revealed,
-    save_form, toggle as toggle_mcp_switch,
+    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, open_config, request_edit, reveal,
+    revealed, save_form, toggle as toggle_mcp_switch,
 };
 use self::missions::{
     ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
@@ -387,6 +387,10 @@ pub struct App {
     pub delivery: crate::delivery_ui::DeliveryState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
+    /// Starts external file actions; tests can replace this with a recording launcher.
+    pub file_launcher: Arc<dyn crate::file_actions::ProgramLauncher>,
+    /// Per-user local history store; tests replace it with a temp-folder store.
+    pub local_history: Arc<dawsha_files::HistoryStore>,
     /// The HTTP workspace, request editor, response, and runner.
     pub http: http::HttpState,
     /// Run and debug services, created the first time the Files panel starts an app.
@@ -422,6 +426,10 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// Keyboard modifiers last reported by the window, used by terminal and chat file links.
+    pub modifiers: keyboard::Modifiers,
+    /// Number of files accepted from the current native drop gesture.
+    pub dropped_file_count: usize,
     /// Which panes were waiting at the last scan, and which of their prompts were announced.
     pub needs: NeedsWatch,
     /// Start with Windows as Windows has it; None until it is first read.
@@ -461,6 +469,10 @@ pub enum Msg {
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
+    /// Opens a verified terminal or chat file reference in the Files layout.
+    FileLinkClick(String, crate::file_links::FileRef),
+    /// Inserts one native file drop into the focused terminal or chat composer.
+    DropFile(PathBuf),
     /// A message from the HTTP workspace.
     Http(http::HttpMsg),
     /// A message of a pane header or the merge-when-green confirm.
@@ -618,6 +630,10 @@ pub enum Msg {
     RevealMcp(String),
     /// The folder was opened, or why it could not be.
     McpRevealed(Result<(), String>),
+    /// Open the server's config file.
+    OpenMcpConfig(String),
+    /// Opening the server's config file finished.
+    McpConfigOpened(Result<(), String>),
     /// Ask the user to confirm removing a server.
     AskRemoveMcp(String),
     CancelRemoveMcp,
@@ -808,6 +824,10 @@ impl App {
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             files: crate::files_ui::FilesState::default(),
+            file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
+            local_history: Arc::new(dawsha_files::HistoryStore::new(
+                dawsha_supervisor::paths::data_dir().join("local-history"),
+            )),
             http: http::HttpState::default(),
             debug_runtime: None,
             worktree_launch: false,
@@ -826,6 +846,8 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            modifiers: keyboard::Modifiers::default(),
+            dropped_file_count: 0,
             needs: NeedsWatch::new(),
             startup: None,
             home: HomeState::default(),
@@ -941,6 +963,13 @@ impl App {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
+        Msg::FileLinkClick(folder, file) => {
+            if app.modifiers.command() {
+                return files::open_file_link(app, folder, file);
+            }
+            return Task::none();
+        }
+        Msg::DropFile(path) => return files::drop_file(app, path),
         Msg::Tick => {
             let requests = app
                 .cli_receiver
@@ -1062,6 +1091,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::McpChanged(result) => return mcp_changed(app, result),
         Msg::RevealMcp(id) => return reveal(app, id),
         Msg::McpRevealed(result) => revealed(app, result),
+        Msg::OpenMcpConfig(id) => return open_config(app, id),
+        Msg::McpConfigOpened(result) => {
+            if let Err(error) = result {
+                app.panel.mcp.error = Some(error);
+            }
+        }
         Msg::AskRemoveMcp(id) => ask_remove_mcp(app, id),
         Msg::CancelRemoveMcp => cancel_remove_mcp(app),
         Msg::ConfirmRemoveMcp => return confirm_remove_mcp(app),
@@ -1139,6 +1174,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Focus(_) => {}
         Msg::Key(event) => {
+            app.modifiers = match &event {
+                keyboard::Event::KeyPressed { modifiers, .. }
+                | keyboard::Event::KeyReleased { modifiers, .. }
+                | keyboard::Event::ModifiersChanged(modifiers) => *modifiers,
+            };
             if let Some(task) = dialog_key(app, &event) {
                 return task;
             }
@@ -1248,6 +1288,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            if app.layout == Layout::Files && layout != Layout::Files {
+                app.files.watch = None;
+                if let Some(cancel) = app.files.timeline.search_cancel.take() {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
             if layout != Layout::Services {
                 app.services.runtime.stop_container_log();
             }

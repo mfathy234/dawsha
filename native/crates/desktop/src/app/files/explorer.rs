@@ -23,6 +23,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         }
         FilesMsg::Select(path) => app.files.select(&path),
         FilesMsg::Open(path, line) => return Some(open(app, &path, line)),
+        FilesMsg::OpenAt(path, line, column) => return Some(open_at(app, &path, line, column)),
         FilesMsg::ToggleIgnored => {
             app.files.toggle_ignored();
             return Some(refresh(app));
@@ -91,8 +92,17 @@ pub(super) fn listed(
 }
 
 pub(super) fn open(app: &mut App, path: &str, line: Option<usize>) -> Task<Msg> {
+    open_at(app, path, line, None)
+}
+
+pub(super) fn open_at(
+    app: &mut App,
+    path: &str,
+    line: Option<usize>,
+    column: Option<usize>,
+) -> Task<Msg> {
     app.files.select(path);
-    let (index, new) = app.files.open_tab(path, line);
+    let (index, new) = app.files.open_tab_at(path, line, column);
     if new {
         return read_tab(app, path);
     }

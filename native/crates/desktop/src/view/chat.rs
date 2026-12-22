@@ -55,12 +55,22 @@ fn agent_bar(app: &App, look: &Look) -> Element<'static, Msg> {
 
 fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let rows = app.chat.visible_rows();
+    let folder = app
+        .chat
+        .active_session()
+        .and_then(|session| {
+            app.panes
+                .iter()
+                .find(|pane| pane.snapshot.session == session)
+        })
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone());
     let mut lines = Column::new().spacing(ui::tokens::SP2).width(Length::Fill);
     if rows.is_empty() {
         lines = lines.push(ui::empty_line(look, empty_line(app)));
     }
     for row in &rows {
-        lines = lines.push(row_view(row, look));
+        lines = lines.push(row_view(row, look, folder.as_deref()));
     }
     ui::scroll(look, lines)
 }
@@ -73,7 +83,7 @@ fn empty_line(app: &App) -> &'static str {
     }
 }
 
-fn row_view(row: &Row, look: &Look) -> Element<'static, Msg> {
+fn row_view(row: &Row, look: &Look, folder: Option<&str>) -> Element<'static, Msg> {
     if row.kind == RowKind::Divider {
         return center(ui::t(look, Role::Caption, row.text.clone())).into();
     }
@@ -83,10 +93,29 @@ fn row_view(row: &Row, look: &Look) -> Element<'static, Msg> {
         _ => (Tone::Neutral, Ink::Text),
     };
     let speaker = ui::chip(look, tone, row.who.clone());
+    let message_text = folder.and_then(|folder| {
+        let segments =
+            crate::file_links::existing_file_segments(std::path::Path::new(folder), &row.text);
+        let has_link = segments.iter().any(|segment| segment.link.is_some());
+        has_link.then(|| {
+            ui::linked_text(
+                look,
+                Role::Body,
+                segments
+                    .into_iter()
+                    .map(|segment| (segment.text, segment.link))
+                    .collect(),
+                {
+                    let folder = folder.to_string();
+                    move |file| Msg::FileLinkClick(folder.clone(), file)
+                },
+            )
+        })
+    });
     let message = ui::tile(
         look,
         Tile::Raised,
-        ui::tc(look, Role::Body, ink, row.text.clone()),
+        message_text.unwrap_or_else(|| ui::tc(look, Role::Body, ink, row.text.clone()).into()),
     );
     column![speaker, message].spacing(ui::tokens::SP1).into()
 }

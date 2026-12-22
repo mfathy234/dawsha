@@ -2,7 +2,7 @@
 
 use super::editor::{self, DiskNotice};
 use crate::app::{App, Msg};
-use crate::files_load::{save_editor, DiskStamp, SaveFailure, Saved};
+use crate::files_load::{save_editor_with_encoding, DiskStamp, SaveFailure, Saved};
 use crate::files_ui::{CloseChoice, DiskDialog, FilesMsg, FilesState};
 use iced::Task;
 
@@ -221,6 +221,10 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     let Some(document) = app.files.editors.get_mut(path) else {
         return Task::none();
     };
+    if document.read_only {
+        app.files.notice = Some("This large file is read-only.".to_string());
+        return Task::none();
+    }
     if document.saving {
         return Task::none();
     }
@@ -230,8 +234,11 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     let bytes = document.editor.to_bytes();
     let sent = bytes.clone();
     let original = document.saved_text.clone();
+    let encoding = document.encoding.clone();
     Task::perform(
-        async move { save_editor(&folder, &path, &bytes, &original, expected) },
+        async move {
+            save_editor_with_encoding(&folder, &path, &bytes, &original, expected, Some(&encoding))
+        },
         move |result| {
             wrap(FilesMsg::EditorSaved(
                 result_path.clone(),
@@ -263,6 +270,20 @@ pub(super) fn saved(
     }
     match result {
         Ok(saved) => {
+            if let Some(folder) = app.files.folder.as_deref() {
+                app.local_history.record(
+                    folder,
+                    path,
+                    &saved.text,
+                    dawsha_files::RecordOptions {
+                        source: dawsha_files::HistorySource::You,
+                        by: None,
+                        label: Some("Saved".to_string()),
+                        at: None,
+                    },
+                );
+                let _ = app.local_history.flush();
+            }
             document.saved_text = saved.text;
             document.disk = saved.stamp;
             document.notice = None;

@@ -238,3 +238,49 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     }
     ui::tabs(&look, true, items)
 }
+
+/// Encoding choices for the active file; dirty documents cannot be reopened until they are saved or discarded.
+pub(super) fn encoding_picker(state: &FilesState, p: Palette) -> Option<Element<'static, Msg>> {
+    let path = state.active_path()?;
+    let document = state.editors.get(path);
+    let needs_encoding = state
+        .tabs
+        .iter()
+        .find(|tab| tab.path == path)
+        .is_some_and(|tab| matches!(&tab.body, crate::files_ui::TabBody::Failed(error) if error == crate::files_load::ENCODING_NOTE));
+    if document.is_none() && !needs_encoding {
+        return None;
+    }
+    let look = Look::new(p);
+    let disabled = document.is_some_and(|document| document.is_dirty());
+    let mut choice_elements = Vec::new();
+    for choice in crate::file_encoding::CHOICES {
+        let current = document.is_some_and(|document| {
+            document.encoding == choice.id
+                || (document.encoding == "utf8bom" && choice.id == "utf8")
+        });
+        let tone = if current {
+            ui::Tone::Accent
+        } else {
+            ui::Tone::Muted
+        };
+        let chip = ui::chip::<Msg>(&look, tone, choice.label);
+        choice_elements.push(if disabled || current {
+            chip.into()
+        } else {
+            chip.on_press(Msg::Files(FilesMsg::ReopenEncoding(choice.id.to_string())))
+                .into()
+        });
+    }
+    let choices = iced::widget::row(choice_elements)
+        .spacing(ui::tokens::SP1)
+        .wrap();
+    Some(
+        iced::widget::column![
+            ui::group_header(&look, "Reopen with encoding", Vec::new()),
+            choices,
+        ]
+        .spacing(ui::tokens::SP1)
+        .into(),
+    )
+}

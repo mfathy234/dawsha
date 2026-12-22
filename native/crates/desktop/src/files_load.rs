@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// The most bytes of a file the viewer reads; a bigger file shows only its first part.
 pub const LARGE_BYTES: u64 = 5 * 1024 * 1024;
+/// The bounded prefix shown for a large read-only editor tab.
+pub const HEAD_BYTES: u64 = 2 * 1024 * 1024;
 /// The most lines the viewer shows; the rest are left out so the window stays responsive.
 pub const VIEW_LINES_MAX: usize = 4000;
 /// The note for a file bigger than [`LARGE_BYTES`], as the Files view words it.
@@ -100,11 +102,64 @@ pub fn read_editor(folder: &str, path: &str) -> Result<EditorDocument, String> {
     if kind == EntryKind::Folder {
         return Err("That is a folder, not a file.".to_string());
     }
-    let bytes = std::fs::read(full).map_err(|_| "Could not read the file.".to_string())?;
-    EditorDocument::from_bytes(&bytes, path).map_err(|error| match error {
+    let large = std::fs::metadata(&full)
+        .map(|metadata| metadata.len() > LARGE_BYTES)
+        .map_err(|_| "Could not read the file.".to_string())?;
+    let mut bytes = if large {
+        read_bytes(&full, HEAD_BYTES)?
+    } else {
+        std::fs::read(&full).map_err(|_| "Could not read the file.".to_string())?
+    };
+    if large && !bytes.starts_with(&[0xff, 0xfe]) && !bytes.starts_with(&[0xfe, 0xff]) {
+        if let Some(last_break) = bytes.iter().rposition(|byte| *byte == b'\n') {
+            bytes.truncate(last_break.saturating_add(1));
+        }
+        bytes = trim_partial_utf8(&bytes).to_vec();
+    }
+    let mut document = EditorDocument::from_bytes(&bytes, path).map_err(|error| match error {
         dawsha_editor::LoadError::Binary => BINARY_NOTE.to_string(),
         dawsha_editor::LoadError::NotText => ENCODING_NOTE.to_string(),
-    })
+    })?;
+    document.indent_rules =
+        dawsha_editor::indent_rules(&dawsha_files::editor_config(folder, path)).unwrap_or_default();
+    document.read_only = large;
+    document.truncated = large;
+    Ok(document)
+}
+
+/// Reads a project file as a user-selected text encoding.
+pub fn read_editor_with_encoding(
+    folder: &str,
+    path: &str,
+    encoding: &str,
+) -> Result<EditorDocument, String> {
+    let (full, kind) =
+        existing_entry(folder, path).map_err(|error| describe(error, "Could not open it."))?;
+    if kind == EntryKind::Folder {
+        return Err("That is a folder, not a file.".to_string());
+    }
+    let large = std::fs::metadata(&full)
+        .map(|metadata| metadata.len() > LARGE_BYTES)
+        .map_err(|_| "Could not read the file.".to_string())?;
+    let mut bytes = if large {
+        read_bytes(&full, HEAD_BYTES)?
+    } else {
+        std::fs::read(&full).map_err(|_| "Could not read the file.".to_string())?
+    };
+    if large && encoding != "utf16le" && encoding != "utf16be" {
+        if let Some(last_break) = bytes.iter().rposition(|byte| *byte == b'\n') {
+            bytes.truncate(last_break.saturating_add(1));
+        }
+        if encoding == "utf8" {
+            bytes = trim_partial_utf8(&bytes).to_vec();
+        }
+    }
+    let mut document = EditorDocument::from_encoded_bytes(&bytes, path, encoding)?;
+    document.indent_rules =
+        dawsha_editor::indent_rules(&dawsha_files::editor_config(folder, path)).unwrap_or_default();
+    document.read_only = large;
+    document.truncated = large;
+    Ok(document)
 }
 
 /// The length and content hash of a file as it was last read or written.
@@ -183,6 +238,18 @@ pub fn save_editor(
     original: &str,
     expected: Option<DiskStamp>,
 ) -> Result<Saved, SaveFailure> {
+    save_editor_with_encoding(folder, path, editor_bytes, original, expected, None)
+}
+
+/// Writes a file in the selected encoding while applying its `.editorconfig` rules.
+pub fn save_editor_with_encoding(
+    folder: &str,
+    path: &str,
+    editor_bytes: &[u8],
+    original: &str,
+    expected: Option<DiskStamp>,
+    encoding: Option<&str>,
+) -> Result<Saved, SaveFailure> {
     let failed = |message: &str| SaveFailure::Failed(message.to_string());
     let document = dawsha_editor::document::decode(editor_bytes)
         .map_err(|_| failed("Could not encode the file for saving."))?;
@@ -190,12 +257,16 @@ pub fn save_editor(
     let output = dawsha_files::save_with_rules(&document.text, original, &rules);
     let normalized = dawsha_editor::document::decode(output.as_bytes())
         .map_err(|_| failed("Could not encode the file for saving."))?;
-    let bytes = dawsha_editor::document::encode_with_endings(
-        &normalized.text,
-        document.encoding,
-        &normalized.line_endings,
-        normalized.line_ending,
-    );
+    let bytes = match encoding {
+        Some(encoding) => crate::file_encoding::encode(&output, encoding)
+            .map_err(|_| failed("Could not encode the file for saving."))?,
+        None => dawsha_editor::document::encode_with_endings(
+            &normalized.text,
+            document.encoding,
+            &normalized.line_endings,
+            normalized.line_ending,
+        ),
+    };
     match dawsha_files::existing_entry(folder, path) {
         Ok((_, EntryKind::Folder)) => return Err(failed("That is a folder, not a file.")),
         Ok((full, EntryKind::File)) => overwrite(&full, &bytes, expected)?,

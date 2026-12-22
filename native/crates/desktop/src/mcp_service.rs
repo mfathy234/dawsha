@@ -526,6 +526,40 @@ pub fn reveal_mcp(
         .map_err(|_| "The folder could not be opened.".to_string())
 }
 
+/// Opens the listed server's config file with its default application after checking its real path.
+pub fn open_mcp_config_with(
+    launcher: &dyn crate::file_actions::ProgramLauncher,
+    locations: Option<&McpLocations>,
+    projects: &Projects,
+    id: &str,
+) -> Result<(), String> {
+    let loc = missing_home(locations)?;
+    let rows = load_rows(loc, projects)?;
+    let row = find(&rows, id)?;
+    let file = target_of(&row.server, &loc.paths, projects)
+        .map(|target| target.path)
+        .ok_or_else(|| "That server is no longer listed.".to_string())?;
+    let parent = file
+        .parent()
+        .ok_or_else(|| "The config file could not be opened.".to_string())?
+        .canonicalize()
+        .map_err(|_| "The config file could not be opened.".to_string())?;
+    let full = file
+        .canonicalize()
+        .map_err(|_| "The config file could not be opened.".to_string())?;
+    if !full.starts_with(&parent) || !full.is_file() {
+        return Err("The config file could not be opened.".to_string());
+    }
+    let program = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    launcher.launch(program, &[full.to_string_lossy().into_owned()])
+}
+
 /// The scope a listed server's id says it is in.
 pub fn scope_of_id(id: &str) -> &'static str {
     if id.starts_with("claude:local:") {

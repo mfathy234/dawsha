@@ -32,6 +32,14 @@ pub struct EditorDocument {
     pub path: String,
     /// The editable text, cursor selections, and undo history.
     pub editor: Editor,
+    /// Encoding used to read and write this tab.
+    pub encoding: String,
+    /// Indentation rules resolved from the project when this document opened.
+    pub indent_rules: dawsha_editor::IndentRules,
+    /// Whether this tab only shows a bounded head of a large file.
+    pub read_only: bool,
+    /// Whether the visible text leaves the rest of the file out.
+    pub truncated: bool,
     /// The text last read from or saved to disk.
     pub saved_text: String,
     /// The syntax language selected from the file name.
@@ -64,10 +72,39 @@ impl EditorDocument {
                 saved_text.push(character);
             }
         }
+        let encoding = match editor.encoding() {
+            dawsha_editor::document::Encoding::Utf8 => "utf8",
+            dawsha_editor::document::Encoding::Utf8Bom => "utf8bom",
+            dawsha_editor::document::Encoding::Utf16Le => "utf16le",
+            dawsha_editor::document::Encoding::Utf16Be => "utf16be",
+        };
         Ok(Self {
             path: path.to_string(),
             editor,
+            encoding: encoding.to_string(),
+            indent_rules: dawsha_editor::IndentRules::default(),
+            read_only: false,
+            truncated: false,
             saved_text,
+            language: dawsha_editor::language_for_path(path),
+            disk: DiskStamp::of(bytes),
+            notice: None,
+            saving: false,
+        })
+    }
+
+    /// Loads bytes using a selected encoding while retaining their original line endings for saving.
+    pub fn from_encoded_bytes(bytes: &[u8], path: &str, encoding: &str) -> Result<Self, String> {
+        let text = crate::file_encoding::decode(bytes, encoding)?;
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        Ok(Self {
+            path: path.to_string(),
+            editor: Editor::from_text(&normalized),
+            encoding: encoding.to_string(),
+            indent_rules: dawsha_editor::IndentRules::default(),
+            read_only: false,
+            truncated: false,
+            saved_text: text,
             language: dawsha_editor::language_for_path(path),
             disk: DiskStamp::of(bytes),
             notice: None,
@@ -250,6 +287,14 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         }
         return Some(Task::none());
     }
+    if app
+        .files
+        .active_path()
+        .and_then(|path| app.files.editors.get(path))
+        .is_some_and(|document| document.read_only)
+    {
+        return Some(Task::none());
+    }
     if matches!(key, Key::Character(value) if !modifiers.control() && !modifiers.alt() && !value.chars().all(char::is_control))
     {
         app.files.last_editor_input = Some(std::time::Instant::now());
@@ -265,6 +310,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         .map_or(1, |document| document.editor.buffer().line_count());
     let page_lines = visible_line_count(viewport_height, line_height, document_lines);
     let document = active_document_mut(&mut app.files)?;
+    let indent = document.indent_rules.clone();
     let control = modifiers.control();
     let shift = modifiers.shift();
     let alt = modifiers.alt();
@@ -327,20 +373,18 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             let _ = document.editor.insert_text("\n");
         }
         Key::Named(Named::Tab) if shift => {
-            let rules = dawsha_editor::IndentRules::default();
             let edit = dawsha_editor::outdent(
                 document.editor.buffer(),
                 document.editor.selections(),
-                &rules,
+                &indent,
             );
             let _ = document.editor.apply(edit);
         }
         Key::Named(Named::Tab) => {
-            let rules = dawsha_editor::IndentRules::default();
             let edit = dawsha_editor::indent(
                 document.editor.buffer(),
                 document.editor.selections(),
-                &rules,
+                &indent,
             );
             let _ = document.editor.apply(edit);
         }

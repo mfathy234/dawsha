@@ -21,6 +21,10 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         FilesMode::Tests => super::files_testing::testing_view(&app.files.testing, p),
         FilesMode::Profiler => super::files_profiler::profiler_view(&app.files.profiler, p),
         FilesMode::SourceControl => files_scm::source_control(app, p),
+        FilesMode::History => files_explorer::history(&app.files, p),
+        FilesMode::Config => files_explorer::config(&app.files, p),
+        FilesMode::Workspaces => files_explorer::workspaces(&app.files, p),
+        FilesMode::Timelines => super::files_timeline::view(&app.files, p),
     };
     let rail = column![
         rail_button(
@@ -65,6 +69,34 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             app.files.mode == FilesMode::Profiler,
             FilesMode::Profiler
         ),
+        rail_button(
+            &look,
+            ui::icons::HISTORY,
+            "History",
+            app.files.mode == FilesMode::History,
+            FilesMode::History
+        ),
+        rail_button(
+            &look,
+            ui::icons::FILE,
+            "Config",
+            app.files.mode == FilesMode::Config,
+            FilesMode::Config
+        ),
+        rail_button(
+            &look,
+            ui::icons::FOLDER,
+            "Checkouts",
+            app.files.mode == FilesMode::Workspaces,
+            FilesMode::Workspaces
+        ),
+        rail_button(
+            &look,
+            ui::icons::HISTORY,
+            "Timelines",
+            app.files.mode == FilesMode::Timelines,
+            FilesMode::Timelines
+        ),
     ]
     .spacing(ui::tokens::SP1);
     let left = ui::card(&look, column![rail, explorer].spacing(ui::tokens::SP3))
@@ -84,6 +116,22 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         body.into()
     } else {
         let mut editor = column![files_viewer::tabs(&app.files, p)];
+        if let Some(encoding) = files_viewer::encoding_picker(&app.files, p) {
+            editor = editor.push(encoding);
+        }
+        if app
+            .files
+            .active_path()
+            .and_then(|path| app.files.editors.get(path))
+            .is_some_and(|document| document.truncated)
+        {
+            editor = editor.push(ui::callout(
+                &look,
+                ui::Severity::Info,
+                "This file is larger than 5 MB. Only its first 2 MB are shown, and the file is read-only.",
+                None,
+            ));
+        }
         if app.files.find_open {
             editor = editor.push(find_bar(&app.files, &look));
         }
@@ -103,7 +151,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         };
         editor.push(viewer).push(problems).into()
     };
-    row![
+    let screen: Element<'_, Msg> = row![
         left,
         ui::card(&look, right_content)
             .width(Length::Fill)
@@ -112,7 +160,34 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     .spacing(ui::tokens::SP3)
     .padding(ui::tokens::SP3)
     .height(Length::Fill)
-    .into()
+    .into();
+    if let Some(id) = &app.files.history.confirm_restore {
+        let label = app
+            .files
+            .history
+            .versions
+            .iter()
+            .find(|version| &version.id == id)
+            .and_then(|version| version.label.as_deref())
+            .unwrap_or("saved version");
+        let item = format!("{} ({label})", app.files.active_path().unwrap_or("file"));
+        ui::modal(
+            &look,
+            screen,
+            ui::confirm(
+                &look,
+                ui::Verb::Restore,
+                "version",
+                &item,
+                "will replace the active file. Its current buffer stays in History.",
+                Msg::Files(FilesMsg::HistoryConfirmRestore(true)),
+                Msg::Files(FilesMsg::HistoryConfirmRestore(false)),
+            ),
+            Msg::Files(FilesMsg::HistoryConfirmRestore(false)),
+        )
+    } else {
+        screen
+    }
 }
 
 fn disk_notice<'a>(state: &FilesState, look: &Look) -> Option<Element<'a, Msg>> {
