@@ -133,3 +133,17 @@ fn an_attachment_on_a_share_is_refused_before_it_is_opened() {
         assert!(error.contains("Network"), "{error}");
     }
 }
+
+#[test]
+fn a_share_printed_by_a_program_is_never_resolved_as_a_file_link() {
+    for remote in REMOTE {
+        for (root, candidate) in [(r"C:\project", remote), (remote, "src/main.rs")] {
+            let found = dawsha_desktop::file_links::existing_project_file_with(
+                Path::new(root),
+                candidate,
+                |path| panic!("resolved {path:?}"),
+            );
+            assert_eq!(found, None, "{root} {candidate}");
+        }
+    }
+}

@@ -26,11 +26,11 @@ pub fn is_sessions(layout: Layout) -> bool {
 
 const VIEWS: [(&str, Layout, icons::Icon); 9] = [
     ("Home", Layout::Home, icons::NAV_HOME),
+    ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
     ("Sessions", Layout::Grid, icons::TERMINAL),
     ("Missions", Layout::Missions, icons::NAV_MISSIONS),
     ("Files", Layout::Files, icons::FOLDER),
     ("Work", Layout::Delivery, icons::NAV_WORK),
-    ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
     ("HTTP", Layout::Http, icons::NAV_HTTP),
     ("Tools", Layout::Tools, icons::NAV_TOOLS),
     ("Services", Layout::Services, icons::LAYOUT),

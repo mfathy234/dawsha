@@ -90,9 +90,13 @@ pub(super) fn insert_into_pane(app: &mut App, index: usize, text: &str) -> Resul
         return Err(refusal);
     }
     let (session, name) = (pane.snapshot.session, pane.name.clone());
-    let bytes =
-        crate::chat::composer_bytes(text).ok_or_else(|| "There is nothing to add.".to_owned())?;
-    app.send(Message::Input { session, bytes });
+    if text.trim().is_empty() {
+        return Err("There is nothing to add.".to_owned());
+    }
+    app.send(Message::PasteText {
+        session,
+        text: text.to_owned(),
+    });
     Ok(name)
 }
 

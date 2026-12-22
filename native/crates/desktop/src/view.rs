@@ -10,6 +10,7 @@ mod account_card;
 mod account_prefs;
 mod accounts;
 mod agent_control;
+mod ask_menu;
 mod background;
 mod branch_picker;
 mod chat;
@@ -56,6 +57,7 @@ mod home_pr;
 mod home_tokens;
 mod home_upnext;
 mod http;
+mod in_chat;
 #[cfg(test)]
 mod layout_check;
 mod mcp;
@@ -75,10 +77,13 @@ mod pr_watch;
 mod recordings;
 mod replay;
 mod services;
-mod services_graph;
-mod services_lists;
-mod services_local;
-mod services_pages;
+mod services_containers;
+mod services_logs;
+mod services_perf;
+mod services_perf_parts;
+mod services_ports;
+mod services_runs;
+mod services_table;
 mod session;
 mod sessions;
 pub(crate) mod settings;
@@ -92,7 +97,7 @@ mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
 mod terminal;
-mod tools;
+pub mod tools;
 mod top_bar;
 mod turn_dialogs;
 mod usage;
@@ -168,6 +173,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_new {
         layers = layers.push(new_session_menu(app, p));
+    }
+    if let Some(ask) = app.ask.picking() {
+        layers = layers.push(ask_menu::ask_menu(app, ask, p));
     }
     if app.show_more {
         layers = layers.push(more_menu(app, p));
@@ -315,7 +323,13 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
-        layers = layers.push(dialogs::quit_dialog(files, app.db.unsaved_words(), p));
+        layers = layers.push(dialogs::quit_dialog(
+            files,
+            app.db.unsaved_words(),
+            &app.quit_stops,
+            app.quit_only_files,
+            p,
+        ));
     }
     if let Some(preview) = &app.settings_import {
         layers = layers.push(dialogs::settings_import_dialog(preview, p));
@@ -571,6 +585,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    } else if app.panes.iter().all(|pane| pane.mine.snooze.is_some()) {
+        layer = layer.push(all_snoozed(app, p));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
         layer = layer.push(container(sessions::strip::strip(app, p, room)).width(room));
@@ -610,6 +626,30 @@ fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
         "Not connected to the session supervisor."
     };
     center(text(message).size(14).color(p.text2)).into()
+}
+
+fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = crate::ui::Look::new(p);
+    let start = crate::ui::btn(&look, crate::ui::Kind::Default, "New session")
+        .on_press_maybe(app.link.is_some().then_some(Msg::ToggleNew));
+    center(
+        column![
+            crate::ui::t(
+                &look,
+                crate::ui::Role::CardTitle,
+                "Every session is snoozed"
+            ),
+            crate::ui::t(
+                &look,
+                crate::ui::Role::Secondary,
+                "Wake one from Snoozed in the sidebar, or start a new session."
+            ),
+            start,
+        ]
+        .spacing(crate::ui::tokens::SP3)
+        .align_x(iced::Alignment::Center),
+    )
+    .into()
 }
 
 /// A pane's live terminal with its mouse input, used by the pane and by the board's peek.

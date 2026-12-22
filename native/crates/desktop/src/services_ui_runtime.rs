@@ -136,6 +136,16 @@ impl Runtime {
         folder: &str,
         config_path: Option<&str>,
     ) -> ServiceResult<Discovered> {
+        self.discover_as(folder, config_path, None)
+    }
+
+    /// [`Runtime::discover_with_config`] with the package manager the person chose.
+    pub fn discover_as(
+        &self,
+        folder: &str,
+        config_path: Option<&str>,
+        manager: Option<&str>,
+    ) -> ServiceResult<Discovered> {
         let target = target_for(folder)?;
         self.store.allow_folder(&target.folder);
         let config = if let Some(path) = config_path {
@@ -168,7 +178,7 @@ impl Runtime {
         };
         let found: RunDiscovery =
             self.commands
-                .discover(&target.folder, &target.folder, config.as_deref(), None)?;
+                .discover(&target.folder, &target.folder, config.as_deref(), manager)?;
         let root = Path::new(&target.folder);
         let (environments, env_error) = environment_files(Some(root));
         Ok(Discovered {

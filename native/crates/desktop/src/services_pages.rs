@@ -29,6 +29,8 @@ pub struct PerfItem {
     pub pid: Option<u32>,
     pub container_id: Option<String>,
     pub started_at: Option<i64>,
+    /// Whether its HTTP requests can be followed: an ASP.NET process started outside Dawsha.
+    pub http: bool,
 }
 
 /// Every variable name the environment files define, once each and sorted.
@@ -82,11 +84,15 @@ pub fn perf_items_of(ports: Option<&PortsSnapshot>, containers: &[Container]) ->
         items.push(PerfItem {
             key: format!("{}-{}", port.pid, port.started_at.unwrap_or(0)),
             name: port.name.clone(),
-            kind: port.command.clone(),
+            kind: service_kind(port),
             port: Some(port.port),
             pid: Some(port.pid),
             container_id: None,
             started_at: port.started_at,
+            http: port.run.is_none()
+                && port.tab_id.is_none()
+                && port.started_at.is_some()
+                && crate::live_requests::is_dotnet_command(&port.command),
         });
     }
     for container in containers.iter().filter(|c| c.state == "running") {
@@ -98,9 +104,43 @@ pub fn perf_items_of(ports: Option<&PortsSnapshot>, containers: &[Container]) ->
             pid: None,
             container_id: Some(container.id.clone()),
             started_at: None,
+            http: false,
         });
     }
     items
+}
+
+/// The ports a database listens on by default.
+pub const DB_PORTS: [u16; 4] = [1433, 5432, 3306, 27017];
+
+/// A short technology label for a local service, from its port and command.
+fn service_kind(port: &DevPort) -> String {
+    let by_port = match port.port {
+        1433 => Some("SQL Server"),
+        5432 => Some("PostgreSQL"),
+        3306 => Some("MySQL"),
+        27017 => Some("MongoDB"),
+        6379 => Some("Redis"),
+        _ => None,
+    };
+    if let Some(kind) = by_port {
+        return kind.to_string();
+    }
+    if crate::live_requests::is_dotnet_command(&port.command) {
+        return "ASP.NET Core".to_string();
+    }
+    let lower = port.command.to_lowercase();
+    let node = lower
+        .split([' ', '"', '\\', '/'])
+        .any(|part| part == "node" || part == "node.exe");
+    if node {
+        return "Node.js".to_string();
+    }
+    match (&port.run, &port.tab_id) {
+        (Some(run), _) => run.name.clone(),
+        (None, Some(_)) => "Terminal".to_string(),
+        (None, None) => "External".to_string(),
+    }
 }
 
 /// The packages whose names are picked, in the order the check listed them.
