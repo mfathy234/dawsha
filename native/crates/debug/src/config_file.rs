@@ -1,7 +1,7 @@
 //! The committed run configurations of a checkout in `.dawsha/run.json` (configFile.ts).
 
 use std::fs;
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -129,6 +129,48 @@ pub fn read_stored(folder: &str) -> (Vec<StoredConfig>, Option<String>) {
     }
 }
 
+/// The saved configurations as the start of a change. The whole file is written back, so an entry that could not be
+/// read would be lost: the change is refused unless every entry was read. A missing or empty file has none to lose.
+pub fn read_for_change(folder: &str) -> DebugResult<Vec<StoredConfig>> {
+    let unreadable =
+        "Dawsha cannot read .dawsha/run.json, so nothing was changed. Fix the file and try again.";
+    let root = Path::new(folder);
+    let Ok(file) = run_path(root, RUN_FILE, false) else {
+        return match fs::symlink_metadata(root.join(RUN_FILE)) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+            _ => fail(unreadable),
+        };
+    };
+    let mut bytes = Vec::new();
+    match fs::File::open(&file) {
+        Ok(handle) => handle.take(MAX_BYTES + 1).read_to_end(&mut bytes)?,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => return fail(unreadable),
+    };
+    if bytes.len() as u64 > MAX_BYTES {
+        return fail(".dawsha/run.json is too large, so nothing was changed.");
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return fail(unreadable);
+    };
+    if text.trim_start_matches('\u{feff}').trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let Ok(Value::Object(json)) = parse_run_json(&text) else {
+        return fail(unreadable);
+    };
+    let total = match json.get("configurations") {
+        None => 0,
+        Some(Value::Array(list)) => list.len(),
+        Some(_) => return fail(unreadable),
+    };
+    let items = parse_stored(&text);
+    if items.len() < total {
+        return fail("Some entries in .dawsha/run.json are not valid and would be lost, so nothing was changed. Fix the file and try again.");
+    }
+    Ok(items)
+}
+
 fn entry_json(item: &StoredConfig) -> Value {
     let env: Map<String, Value> = item
         .env
@@ -150,13 +192,16 @@ fn entry_json(item: &StoredConfig) -> Value {
 
 /// Writes the configurations of a checkout to `.dawsha/run.json` through a temp file.
 pub fn write_stored(folder: &str, items: &[StoredConfig]) -> DebugResult<()> {
+    if items.len() > MAX_ENTRIES {
+        return fail(".dawsha/run.json already holds 100 configurations. Remove one first.");
+    }
     let root = Path::new(folder);
     let dir = root.join(".dawsha");
     fs::create_dir_all(&dir)?;
     run_path(root, ".dawsha", true)?;
     let target = dir.join("run.json");
     let temp = dir.join(format!(".run.{}.tmp", unique()));
-    let entries: Vec<Value> = items.iter().take(MAX_ENTRIES).map(entry_json).collect();
+    let entries: Vec<Value> = items.iter().map(entry_json).collect();
     let body = format!("{}\n", json!({ "configurations": entries }));
     let written = fs::write(&temp, body).and_then(|()| fs::rename(&temp, &target));
     if let Err(error) = written {

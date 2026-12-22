@@ -228,9 +228,16 @@ fn overwrite(full: &Path, bytes: &[u8], expected: Option<DiskStamp>) -> Result<(
     if expected != Some(found) {
         return Err(SaveFailure::Changed(Some(found)));
     }
-    file.set_len(0).map_err(failed)?;
+    // Growing the file first makes a full disk fail here, while the old text is still whole.
+    if bytes.len() > current.len() && file.set_len(bytes.len() as u64).is_err() {
+        let _ = file.set_len(current.len() as u64);
+        return Err(SaveFailure::Failed(
+            "Could not save the file. The disk may be full; the file was not changed.".to_string(),
+        ));
+    }
     file.seek(SeekFrom::Start(0)).map_err(failed)?;
     file.write_all(bytes).map_err(failed)?;
+    file.set_len(bytes.len() as u64).map_err(failed)?;
     file.sync_all().map_err(failed)
 }
 
