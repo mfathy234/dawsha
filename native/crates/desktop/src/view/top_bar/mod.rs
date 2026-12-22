@@ -21,16 +21,16 @@ use plan::{plan, Plan};
 
 /// Whether `layout` is one of the Sessions layouts.
 pub fn is_sessions(layout: Layout) -> bool {
-    matches!(layout, Layout::Grid | Layout::Focus | Layout::Chat)
+    crate::app::sessions::is_sessions(layout)
 }
 
 const VIEWS: [(&str, Layout, icons::Icon); 9] = [
     ("Home", Layout::Home, icons::NAV_HOME),
+    ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
     ("Sessions", Layout::Grid, icons::TERMINAL),
     ("Missions", Layout::Missions, icons::NAV_MISSIONS),
     ("Files", Layout::Files, icons::FOLDER),
     ("Work", Layout::Delivery, icons::NAV_WORK),
-    ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
     ("HTTP", Layout::Http, icons::NAV_HTTP),
     ("Tools", Layout::Tools, icons::NAV_TOOLS),
     ("Services", Layout::Services, icons::LAYOUT),
@@ -45,16 +45,16 @@ const LAYOUTS: [(&str, Layout, icons::Icon, &str); 3] = [
         "Show sessions as a grid",
     ),
     (
-        "Focus",
-        Layout::Focus,
-        icons::MAXIMIZE,
-        "Show one session at full size",
+        "Board",
+        Layout::Board,
+        frame_icons::LAYOUT_BOARD,
+        "Show sessions as a board (Ctrl+Shift+B)",
     ),
     (
-        "Chat",
-        Layout::Chat,
-        frame_icons::LAYOUT_CHAT,
-        "Show one session as a chat",
+        "Side panel",
+        Layout::Panel,
+        icons::PANEL_RIGHT,
+        "Show one session with its changes, plan and checks beside it",
     ),
 ];
 
@@ -83,7 +83,12 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
             let entry = NavEntry {
                 label,
                 icon,
-                current: app.layout == layout,
+                current: match layout {
+                    Layout::Grid => {
+                        matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat)
+                    }
+                    other => app.layout == other,
+                },
                 on_press: Msg::SetLayout(layout),
             };
             (entry, tip)
@@ -121,7 +126,11 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
             label,
             icon,
             current: is_current(app, layout),
-            on_press: Msg::SetLayout(layout),
+            on_press: if layout == Layout::Grid {
+                Msg::Sessions(crate::app::sessions::SessionsMsg::Open)
+            } else {
+                Msg::SetLayout(layout)
+            },
         })
         .collect();
     let views = ui::nav::nav(&look, entries, plan.icons);

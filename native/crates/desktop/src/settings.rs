@@ -237,6 +237,8 @@ pub struct Settings {
     pub palette_recent: Vec<String>,
     /// The picture behind the session panes (Electron's `theme.image`).
     pub background_image: BackgroundImage,
+    /// The Sessions page: its layout, grid style, dimming and Side panel.
+    pub sessions: crate::sessions_prefs::SessionsPrefs,
 }
 
 /// The background picture: the file it comes from, whether it shows, and how much the panes dim it.
@@ -329,6 +331,7 @@ impl Default for Settings {
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
             palette_recent: Vec::new(),
             background_image: BackgroundImage::default(),
+            sessions: Default::default(),
         }
     }
 }
@@ -422,6 +425,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    settings.sessions = crate::sessions_prefs::read(obj);
     settings.ui_font = optional_font(obj.get("uiFont"));
     settings.code_font = optional_font(obj.get("codeFont"));
     settings.arabic_font = optional_font(obj.get("arabicFont"));
@@ -1001,6 +1005,7 @@ pub fn to_json(settings: &Settings) -> String {
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
+        crate::sessions_prefs::write(&settings.sessions, object);
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

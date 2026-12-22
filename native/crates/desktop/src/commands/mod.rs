@@ -67,7 +67,7 @@ impl PaletteItem for Command {
 
 /// Whether `layout` is one of the Sessions layouts.
 pub fn is_sessions(layout: Layout) -> bool {
-    matches!(layout, Layout::Grid | Layout::Focus | Layout::Chat)
+    crate::app::sessions::is_sessions(layout)
 }
 
 /// The keys a command has before the user changes them.

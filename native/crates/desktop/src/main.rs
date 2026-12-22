@@ -108,6 +108,7 @@ fn boot() -> (App, Task<Msg>) {
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);
+    app.sessions.opener = Some(dawsha_desktop::external::open_web_url);
     let mut tasks = std::iter::once(opened.discard())
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();

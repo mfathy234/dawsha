@@ -34,8 +34,16 @@ pub(super) fn press(app: &mut App, i: usize) {
     if i >= app.panes.len() {
         return;
     }
-    app.focused = i;
     let cell = app.hover.filter(|(p, _)| *p == i).map(|(_, c)| c);
+    if app.modifiers.command() {
+        let link = cell.and_then(|c| crate::web_links::at(app.panes.get(i)?, c.row, c.col));
+        if let Some(link) = link {
+            // Opening is immediate, so there is no task to run.
+            let _ = super::sessions::update(app, super::sessions::SessionsMsg::OpenLink(link.url));
+            return;
+        }
+    }
+    app.focused = i;
     if let (Some(cell), Some(pane)) = (cell, app.panes.get_mut(i)) {
         pane.selection = Some(Selection::new(cell));
         app.dragging = true;

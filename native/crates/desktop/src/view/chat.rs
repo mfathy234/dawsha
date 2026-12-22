@@ -214,24 +214,7 @@ fn row_view(
         return center_x(ui::t(look, Role::Caption, row.text.clone())).into();
     }
     let mine = row.kind == RowKind::User;
-    let linked = folder.and_then(|folder| {
-        let segments = crate::file_links::cached_segments(cache, folder, &row.text)?;
-        segments
-            .iter()
-            .any(|segment| segment.link.is_some())
-            .then(|| {
-                let folder = folder.to_string();
-                ui::linked_text(
-                    look,
-                    Role::Body,
-                    segments
-                        .iter()
-                        .map(|segment| (segment.text.clone(), segment.link.clone()))
-                        .collect(),
-                    move |file| Msg::FileLinkClick(folder.clone(), file),
-                )
-            })
-    });
+    let linked = super::chat_links::linked(look, folder, cache, &row.text);
     let text =
         |ink| linked.unwrap_or_else(|| ui::tc(look, Role::Body, ink, row.text.clone()).into());
     let message: Element<'static, Msg> = match row.kind {

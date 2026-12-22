@@ -82,6 +82,7 @@ pub struct Session {
     osc_events: Vec<OscEvent>,
     recording_pending: Vec<u8>,
     _script_folder: Option<crate::shell_integration::ScriptFolder>,
+    last_links: Vec<dawsha_core::snapshot::LinkRun>,
 }
 
 impl Session {
@@ -168,6 +169,7 @@ impl Session {
             osc_events: Vec::new(),
             recording_pending: Vec::new(),
             _script_folder: integrated.and_then(|launch| launch.folder),
+            last_links: Vec::new(),
         })
     }
 
@@ -291,6 +293,15 @@ impl Session {
         })
     }
 
+    /// The screen's hyperlinks when they differ from the ones last taken.
+    pub fn take_links(&mut self) -> Option<Vec<dawsha_core::snapshot::LinkRun>> {
+        let links = self.screen.links();
+        (links != self.last_links).then(|| {
+            self.last_links.clone_from(&links);
+            links
+        })
+    }
+
     pub fn lines(&self) -> Vec<String> {
         self.screen.lines()
     }
@@ -306,6 +317,7 @@ impl Session {
             .screen
             .snapshot(self.id, generation, self.seq.wrapping_add(1));
         self.seq = snapshot.seq;
+        self.last_links.clear();
         self.last_lines = self.screen.lines();
         self.last_styles = self.screen.styles();
         self.last_cursor = Some(snapshot.cursor);
