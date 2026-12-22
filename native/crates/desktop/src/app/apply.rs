@@ -1,24 +1,56 @@
 //! Applies the supervisor's messages to the panes: snapshots, deltas, exits and status notes.
 
 use super::panes::resize_all;
-use super::{position, App};
+use super::{position, App, Msg};
 use crate::pane::{kind_of, name_panes, Kind, Pane};
-use dawsha_core::message::Message;
+use dawsha_core::message::{Message, TerminalEventData};
 use dawsha_supervisor::pane_env::Launch;
+use iced::Task;
 
-pub(super) fn drain(app: &mut App) {
+pub(super) fn drain(app: &mut App) -> Task<Msg> {
     let Some(link) = app.link.as_ref() else {
-        return;
+        return Task::none();
     };
     let messages: Vec<Message> = link.inbox.try_iter().collect();
     let mut changed = false;
+    let mut tasks = Vec::new();
     for message in messages {
+        let finished = match &message {
+            Message::TerminalEvent {
+                session,
+                event:
+                    TerminalEventData::CommandFinished {
+                        exit_code,
+                        duration_ms,
+                        command,
+                        folder,
+                    },
+            } => Some((
+                *session,
+                *exit_code,
+                *duration_ms,
+                command.clone(),
+                folder.clone(),
+            )),
+            _ => None,
+        };
         changed |= apply(app, message);
+        if let Some((session, exit_code, duration_ms, command, folder)) = finished {
+            tasks.push(super::terminal::completed(
+                app,
+                session,
+                exit_code,
+                duration_ms,
+                command,
+                folder,
+            ));
+        }
     }
     if changed {
         name_panes(&mut app.panes);
         resize_all(app);
     }
+    Task::batch(tasks)
 }
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
@@ -123,6 +155,39 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Notice { text } => app.status = text,
         Message::Recordings { entries } => app.panel.recordings.entries = Some(entries),
         Message::Deleted { .. } => app.send(Message::ListRecordings),
+        Message::TerminalEvent { session, event } => match event {
+            TerminalEventData::Progress { state, percent } => {
+                if state == 0 {
+                    app.terminal_progress.remove(&session);
+                } else {
+                    app.terminal_progress.insert(session, (state, percent));
+                }
+            }
+            TerminalEventData::CommandFinished {
+                exit_code,
+                duration_ms,
+                command,
+                folder,
+            } => {
+                app.finished_commands.push(super::FinishedCommand {
+                    session,
+                    command,
+                    folder,
+                    exit_code,
+                    duration_ms,
+                });
+                if app.finished_commands.len() > 32 {
+                    app.finished_commands.remove(0);
+                }
+            }
+            TerminalEventData::Directory(folder) => {
+                if let Some(index) = position(app, session) {
+                    if let Some(launch) = app.panes[index].launch.as_mut() {
+                        launch.cwd = folder;
+                    }
+                }
+            }
+        },
         Message::Bye => {
             app.link = None;
             app.status = "This window was replaced by a newer Dawsha Native window.".into();

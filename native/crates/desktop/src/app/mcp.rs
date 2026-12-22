@@ -1,5 +1,5 @@
-//! The MCP tab's messages: reading the servers and their status, the Add and Edit form, switches, Reveal, and Remove (which
-//! waits for confirmation). The file work runs off the window's thread; one read or change runs at a time.
+//! The MCP section of Settings' messages: reading the servers and their status, the Add and Edit form, switches, Reveal, and
+//! Remove (which waits for confirmation). The file work runs off the window's thread; one read or change runs at a time.
 
 use super::{App, Msg};
 use crate::mcp_form::{edit_form, new_form, FormEdit, McpForm};
@@ -15,7 +15,7 @@ use std::path::PathBuf;
 /// The locations and projects a busy-guarded action needs.
 type Start = (Option<McpLocations>, Projects);
 
-/// The recent folders as the MCP tab reads them: each with the name it is listed under (its last folder name).
+/// The recent folders as the MCP section reads them: each with the name it is listed under (its last folder name).
 pub(crate) fn projects_of(app: &App) -> Projects {
     app.settings
         .recent_folders
@@ -31,7 +31,7 @@ pub(crate) fn projects_of(app: &App) -> Projects {
         .collect()
 }
 
-/// Marks the MCP tab busy and returns what the work needs, or None while another read or change is running.
+/// Marks the MCP section busy and returns what the work needs, or None while another read or change is running.
 fn begin(app: &mut App) -> Option<Start> {
     if app.panel.mcp.busy {
         return None;
@@ -41,7 +41,7 @@ fn begin(app: &mut App) -> Option<Start> {
     Some((app.locations.mcp.clone(), projects_of(app)))
 }
 
-/// Lists the servers the first time the tab opens; later opens keep the list until Refresh.
+/// Lists the servers the first time Settings opens; later opens keep the list until Refresh.
 pub(super) fn mcp_show(app: &mut App) -> Task<Msg> {
     if app.panel.mcp.snapshot.is_some() {
         return Task::none();

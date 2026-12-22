@@ -1,11 +1,12 @@
 //! List rows, group headers and settings panels.
 
+use super::button::tip_on;
 use super::icons::Icon;
 use super::look::{Ink, Look};
 use super::tokens::*;
-use super::typo::{line, tc, Role};
+use super::typo::{fit_width, line, tc, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// What leads a row.
@@ -100,6 +101,31 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     }
 }
 
+/// A row title that ends in "…" when the row is too narrow for it; the full title is in a tooltip then.
+fn title_line<'a, M: 'a>(
+    look: &Look,
+    role: Role,
+    title: String,
+    font: Option<iced::Font>,
+) -> Element<'a, M> {
+    let look = *look;
+    responsive(move |size| {
+        let shown = fit_width(&title, size.width, role, font);
+        let mut text = line(&look, role, Ink::Text, shown.clone());
+        if let Some(font) = font {
+            text = text.font(font);
+        }
+        if shown == title {
+            text.into()
+        } else {
+            tip_on(&look, text, title.clone())
+        }
+    })
+    // The widget fills the height it is given by default, which would push the title off the row's middle.
+    .height(Length::Shrink)
+    .into()
+}
+
 impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
     fn from(r: ListRow<'a, M>) -> Self {
         let look = r.look;
@@ -133,10 +159,7 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         } else {
             Role::Label
         };
-        let mut title = line(&look, role, Ink::Text, r.title);
-        if let Some(font) = r.font {
-            title = title.font(font);
-        }
+        let title = title_line(&look, role, r.title, r.font);
         let mut words = column![title];
         if let Some(secondary) = r.secondary {
             words = words.push(line(&look, Role::Secondary, Ink::Text3, secondary));

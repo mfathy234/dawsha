@@ -1,0 +1,121 @@
+//! Shared Markdown text and media preview components.
+
+use super::{fonts, look::Look, tokens, typo::Role};
+use dawsha_files::{MarkdownSpan, MarkdownStyle};
+use iced::font::{Style, Weight};
+use iced::widget::text::{LineHeight, Rich, Span};
+use iced::widget::{column, container, image, row, svg};
+use iced::{ContentFit, Element, Length, Pixels};
+
+/// Renders Markdown inline styles with the design system's text roles.
+pub fn markdown_text<M: 'static>(
+    look: &Look,
+    role: Role,
+    spans: Vec<MarkdownSpan>,
+) -> Element<'static, M> {
+    let (size, line, default_font) = role.metrics();
+    let contains_arabic = spans.iter().any(|span| span.text.chars().any(is_arabic));
+    let mut rich_spans = Vec::new();
+    for span in spans {
+        let mut font = if contains_arabic && span.style != MarkdownStyle::Code {
+            let mut font = fonts::arabic();
+            font.weight = default_font.weight;
+            font
+        } else {
+            default_font
+        };
+        let ink = match span.style {
+            MarkdownStyle::Plain => role.default_ink(),
+            MarkdownStyle::Emphasis => {
+                font.style = Style::Italic;
+                role.default_ink()
+            }
+            MarkdownStyle::Strong => {
+                font.weight = Weight::Bold;
+                role.default_ink()
+            }
+            MarkdownStyle::Code => {
+                font = fonts::mono();
+                role.default_ink()
+            }
+        };
+        let mut piece = span_piece(span.text.clone(), size, line, font, look.ink(ink));
+        if span.link.is_some() {
+            piece = piece.underline(true);
+        }
+        rich_spans.push(piece);
+        if let Some(target) = &span.link {
+            rich_spans.push(span_piece(
+                format!(" ({target})"),
+                size,
+                line,
+                default_font,
+                look.p.text3,
+            ));
+        }
+    }
+    Rich::with_spans(rich_spans)
+        .size(size)
+        .line_height(LineHeight::Absolute(Pixels(line)))
+        .width(Length::Fill)
+        .into()
+}
+
+/// Renders a Markdown table with a shared column grid and a distinct header row.
+pub fn markdown_table<M: 'static>(
+    look: &Look,
+    rows: Vec<(bool, Vec<Vec<MarkdownSpan>>)>,
+) -> Element<'static, M> {
+    let mut table = column![].spacing(tokens::SP1);
+    for (header, cells) in rows {
+        let mut row_view = row![].spacing(tokens::SP1).width(Length::Fill);
+        for cell in cells {
+            let content = markdown_text(look, if header { Role::Label } else { Role::Body }, cell);
+            row_view = row_view.push(
+                container(content)
+                    .width(Length::FillPortion(1))
+                    .padding(tokens::SP2),
+            );
+        }
+        table = table.push(row_view);
+    }
+    super::table_frame(look, table)
+}
+
+/// Shows bounded raster image bytes inside a fitted preview region.
+pub fn image_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
+    let handle = image::Handle::from_bytes(data);
+    container(image(handle).content_fit(ContentFit::Contain))
+        .width(Length::Fill)
+        .height(Length::Fixed(560.0))
+        .into()
+}
+
+/// Shows SVG bytes inside a fitted preview region.
+pub fn svg_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
+    let handle = svg::Handle::from_memory(data);
+    container(svg(handle))
+        .width(Length::Fill)
+        .height(Length::Fixed(560.0))
+        .into()
+}
+
+fn span_piece<'a>(
+    text: String,
+    size: f32,
+    line: f32,
+    font: iced::Font,
+    color: iced::Color,
+) -> Span<'a> {
+    Span::new(text)
+        .size(size)
+        .line_height(LineHeight::Absolute(Pixels(line)))
+        .font(font)
+        .color(color)
+}
+
+fn is_arabic(character: char) -> bool {
+    ('\u{0600}'..='\u{06ff}').contains(&character)
+        || ('\u{0750}'..='\u{077f}').contains(&character)
+        || ('\u{08a0}'..='\u{08ff}').contains(&character)
+}

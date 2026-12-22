@@ -9,6 +9,7 @@ use iced::{window, Element, Length, Padding};
 mod accounts;
 mod branch_picker;
 mod chat;
+mod clips;
 mod companion;
 mod db;
 mod delivery;
@@ -36,10 +37,11 @@ mod http;
 mod mcp;
 mod mcp_form;
 mod menus;
-mod mini;
+pub mod mini;
 mod missions;
 mod missions_details;
 mod missions_wizard;
+mod notify_history;
 mod panel;
 mod pr_watch;
 mod recordings;
@@ -58,18 +60,20 @@ mod top_bar;
 mod usage;
 mod worktrees;
 
+use self::clips::{clip_dialog, clips_menu};
 use self::companion::{pip, pip_for};
 use self::dialogs::{
     account_dialog, bridge_dialog, confirm_dialog, recording_dialog, update_dialog,
 };
 use self::menus::{folder_menu, resume_menu};
 use self::mini::mini_window;
+use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
 use self::settings::settings_panel;
 use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
-use self::top_bar::{new_session_menu, status_toast, top_bar};
+use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
 use crate::theme::COMPANION_SIZE;
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
@@ -102,6 +106,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_settings {
         layers = layers.push(settings_panel(app, p));
     }
+    if app.show_view_menu {
+        layers = layers.push(top_bar::view_menu(app, p));
+    }
     if app.show_folders {
         layers = layers.push(folder_menu(app, p));
     }
@@ -113,6 +120,21 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.ask_prompt.is_some() && !app.show_new {
         layers = layers.push(ask_agent_menu(app, p));
+    }
+    if app.show_more {
+        layers = layers.push(more_menu(app, p));
+    }
+    if app.clips.open {
+        layers = layers.push(clips_menu(app, p));
+    }
+    if app.notes.open {
+        layers = layers.push(notes_menu(app, p));
+    }
+    if let Some(dialog) = clip_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = notes_clear_dialog(app, p) {
+        layers = layers.push(dialog);
     }
     if let Some(toast) = status_toast(app, p) {
         layers = layers.push(toast);
@@ -151,8 +173,21 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));
     }
-    if let (true, Some(version)) = (app.update_confirm, app.update.version.as_deref()) {
-        layers = layers.push(update_dialog(version, p));
+    if let Some(version) = app.update.version.as_deref() {
+        if app.update_confirm {
+            layers = layers.push(update_dialog(version, p));
+        } else if app.update_offer_open {
+            layers = layers.push(dialogs::update_offer_dialog(version, p));
+        }
+    }
+    if let Some(files) = app.confirm_quit.as_deref() {
+        layers = layers.push(dialogs::quit_dialog(files, p));
+    }
+    if let Some(preview) = &app.settings_import {
+        layers = layers.push(dialogs::settings_import_dialog(preview, p));
+    }
+    if let Some(catch_up) = &app.catch_up {
+        layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
     layers.into()
 }

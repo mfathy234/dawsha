@@ -5,12 +5,14 @@ mod cookies;
 mod deletion;
 mod files;
 mod machine;
+mod mocks;
 mod mutations;
 mod request_body;
 mod response_files;
 mod risk;
 mod run_data;
 mod runner;
+mod scripts;
 mod secrets;
 mod transport;
 mod validation;
@@ -28,6 +30,7 @@ pub use files::{
 pub use machine::{
     load_machine_state, save_machine_state, MachineCipher, MACHINE_HISTORY_LIMIT, MACHINE_RUN_LIMIT,
 };
+pub use mocks::{MockHit, MockServer, MockServers};
 pub use mutations::{
     add_environment, delete_environment, delete_folder, delete_request, duplicate_collection,
     move_item, rename_collection, rename_environment, save_folder, save_request,
@@ -42,6 +45,7 @@ pub use runner::{
     ordered_requests, parse_data, run_collection, run_collection_controlled, RunContext,
     RunProgress, RunStep, RunnerOptions,
 };
+pub use scripts::{run_script, script_request, ScriptInput, ScriptOutput};
 pub use secrets::SecretProvider;
 pub use transport::{send_http, send_http_cancellable};
 pub use validation::validate_http_request;
@@ -89,7 +93,7 @@ pub fn redact(value: &Value, secrets: &[String]) -> Value {
         Value::String(text) => {
             let mut result = text.clone();
             for secret in secrets.iter().filter(|secret| secret.len() >= 6) {
-                result = result.replace(secret, "••••");
+                result = result.replace(secret, "\u{2022}\u{2022}\u{2022}\u{2022}");
             }
             Value::String(result)
         }

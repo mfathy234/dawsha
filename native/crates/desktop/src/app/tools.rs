@@ -233,7 +233,7 @@ pub fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
             match generate_key(256) {
                 Ok(key) => {
                     app.tools.right = text_editor::Content::with_text(&key);
-                    return Task::batch([recompute(app), iced::clipboard::write(key)]);
+                    return Task::batch([recompute(app), super::clips::copied(app, key)]);
                 }
                 Err(error) => app.tools.result = error,
             }
@@ -259,7 +259,8 @@ pub fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
                 app.tools.regex_ranges = ranges;
                 app.tools.diff_rows = diff_rows;
                 if generation == 0 {
-                    return iced::clipboard::write(app.tools.result.clone());
+                    let result = app.tools.result.clone();
+                    return super::clips::copied(app, result);
                 }
             }
         }
