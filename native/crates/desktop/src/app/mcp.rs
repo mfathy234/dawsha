@@ -4,8 +4,8 @@
 use super::{App, Msg};
 use crate::mcp_form::{edit_form, new_form, FormEdit, McpForm};
 use crate::mcp_service::{
-    add_mcp, edit_mcp, load_mcp, load_status, read_for_edit, remove_mcp, reveal_mcp, toggle_mcp,
-    EditTarget, McpLocations, McpSnapshot, Projects,
+    add_mcp, edit_mcp, load_mcp, load_status, open_mcp_config_with, read_for_edit, remove_mcp,
+    reveal_mcp, toggle_mcp, EditTarget, McpLocations, McpSnapshot, Projects,
 };
 use crate::panel::McpRemove;
 use dawsha_mcp::McpStatusReport;
@@ -235,6 +235,17 @@ pub(super) fn revealed(app: &mut App, result: Result<(), String>) {
     if let Err(error) = result {
         app.panel.mcp.error = Some(error);
     }
+}
+
+/// Opens the selected server's config file with its default application.
+pub(super) fn open_config(app: &App, id: String) -> Task<Msg> {
+    let locations = app.locations.mcp.clone();
+    let projects = projects_of(app);
+    let launcher = app.file_launcher.clone();
+    Task::perform(
+        async move { open_mcp_config_with(launcher.as_ref(), locations.as_ref(), &projects, &id) },
+        Msg::McpConfigOpened,
+    )
 }
 
 /// Asks the user to confirm removing a server; nothing changes until they confirm.

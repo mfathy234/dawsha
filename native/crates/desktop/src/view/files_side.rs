@@ -1,0 +1,148 @@
+//! The Files right inspector with Outline and Activity tabs.
+
+use crate::app::{App, Msg};
+use crate::files_ui::{FilesInspectorTab, FilesMsg};
+use crate::theme::Palette;
+use crate::ui::{self, IconSize, Look};
+use iced::widget::row;
+use iced::{Element, Length};
+
+/// Draws the inspector and its hide or show control.
+pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    let mut controls: Vec<Element<'_, Msg>> = Vec::new();
+    let mut tabs = Vec::new();
+    if !app.files.inspector_hidden {
+        for (tab, label) in [
+            (FilesInspectorTab::Outline, "Outline"),
+            (FilesInspectorTab::Activity, "Activity"),
+        ] {
+            tabs.push(ui::tab(
+                label,
+                app.files.inspector_tab == tab,
+                Msg::Files(FilesMsg::InspectorSelect(tab)),
+            ));
+        }
+        if app.files.inspector_tab == FilesInspectorTab::Outline {
+            controls.push(ui::icon_btn(
+                &look,
+                ui::icons::REFRESH,
+                "Refresh outline",
+                IconSize::Sm,
+                false,
+                Some(Msg::Files(FilesMsg::OutlineRefresh)),
+            ));
+        }
+    }
+    controls.push(ui::icon_btn(
+        &look,
+        if app.files.inspector_hidden {
+            ui::icons::PANEL_LEFT
+        } else {
+            ui::icons::PANEL_RIGHT
+        },
+        if app.files.inspector_hidden {
+            "Show inspector"
+        } else {
+            "Hide inspector"
+        },
+        IconSize::Sm,
+        false,
+        Some(Msg::Files(FilesMsg::InspectorToggle)),
+    ));
+    let header = row![ui::tabs_fill(&look, false, tabs)]
+        .push(row(controls).spacing(ui::tokens::SP1))
+        .spacing(ui::tokens::SP1)
+        .align_y(iced::Alignment::Center)
+        .padding(iced::Padding::from([
+            0.0,
+            if app.files.inspector_hidden {
+                0.0
+            } else {
+                ui::tokens::SP2
+            },
+        ]))
+        .height(Length::Fixed(38.0));
+    let narrow_hidden = app.window.width < 900.0;
+    let content = if app.files.inspector_hidden || narrow_hidden {
+        ui::empty_line(&look, "")
+    } else if app.files.inspector_tab == FilesInspectorTab::Activity {
+        super::files_explorer::history(&app.files, p)
+    } else {
+        outline(app, &look)
+    };
+    ui::region(p.chrome, iced::widget::column![header, content])
+        .width(Length::Fixed(width(app)))
+        .height(Length::Fill)
+        .into()
+}
+
+/// How wide the inspector is in this window.
+pub(super) fn width(app: &App) -> f32 {
+    if app.window.width < 900.0 {
+        0.0
+    } else if app.files.inspector_hidden {
+        36.0
+    } else if app.window.width <= 1100.0 {
+        app.files.inspector_width.clamp(200.0, 220.0)
+    } else {
+        app.files.inspector_width.clamp(200.0, 520.0)
+    }
+}
+
+fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
+    if app.files.outline_loading {
+        return ui::loading(look, "Reading the file outline…");
+    }
+    let Some(path) = app.files.active_path().map(str::to_string) else {
+        return ui::empty_line(look, "Open a file to see its outline.");
+    };
+    if app.files.outline_symbols.is_empty() {
+        return ui::empty_line(look, "Nothing to outline in this file.");
+    }
+    let rows = app.files.outline_symbols.iter().map(|symbol| {
+        let (mark, ink) = symbol_mark(&symbol.kind);
+        let lead = row![
+            iced::widget::Space::new().width(Length::Fixed(symbol.depth as f32 * 14.0)),
+            iced::widget::container(ui::tc(look, ui::Role::Label, ink, mark))
+                .center_x(Length::Fixed(14.0)),
+        ]
+        .into();
+        ui::file_row(
+            look,
+            ui::FileRow {
+                lead,
+                name: symbol.name.clone(),
+                folder: String::new(),
+                trailing: Some(
+                    ui::tc(
+                        look,
+                        ui::Role::Caption,
+                        ui::Ink::Text3,
+                        symbol.line.to_string(),
+                    )
+                    .into(),
+                ),
+                selected: false,
+                on_press: Msg::Files(FilesMsg::OutlineOpen(path.clone(), symbol.line)),
+                on_right_press: None,
+            },
+        )
+    });
+    ui::scroll(
+        look,
+        iced::widget::container(iced::widget::column(rows).width(Length::Fill))
+            .padding(iced::Padding::from([0.0, ui::tokens::SP2])),
+    )
+}
+
+fn symbol_mark(kind: &str) -> (&'static str, ui::Ink) {
+    match kind {
+        "class" | "struct" => ("C", ui::Ink::Needs),
+        "function" | "method" | "constructor" => ("ƒ", ui::Ink::Accent),
+        "interface" | "enum" | "type parameter" => ("T", ui::Ink::Needs),
+        "constant" | "variable" => ("=", ui::Ink::Text3),
+        "heading" => ("#", ui::Ink::Text3),
+        _ => ("•", ui::Ink::Text3),
+    }
+}

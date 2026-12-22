@@ -9,6 +9,18 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, mouse_area, row, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
+/// One menu option that the keyboard is on when `current`.
+pub fn menu_row<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: impl Into<String>,
+    hint: Option<String>,
+    current: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    option(look, lead, label.into(), hint, (false, current), on_press)
+}
+
 /// One menu option. `checked` shows a trailing check and the selected fill.
 pub fn menu_item<'a, M: Clone + 'a>(
     look: &Look,
@@ -16,6 +28,17 @@ pub fn menu_item<'a, M: Clone + 'a>(
     label: impl Into<String>,
     hint: Option<String>,
     checked: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    option(look, lead, label.into(), hint, (checked, false), on_press)
+}
+
+fn option<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: String,
+    hint: Option<String>,
+    (checked, current): (bool, bool),
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let look = *look;
@@ -29,7 +52,7 @@ pub fn menu_item<'a, M: Clone + 'a>(
     }
     let ink = if checked { Ink::Accent } else { Ink::Text };
     content = content.push(
-        container(line(&look, Role::Body, ink, label.into()))
+        container(line(&look, Role::Body, ink, label))
             .width(Length::Fill)
             .clip(true),
     );
@@ -56,6 +79,7 @@ pub fn menu_item<'a, M: Clone + 'a>(
     .style(move |_, status| {
         let bg = match status {
             _ if checked => look.accent_soft,
+            _ if current => look.hover,
             iced::widget::button::Status::Hovered => look.hover,
             iced::widget::button::Status::Pressed => look.press,
             _ => Color::TRANSPARENT,
@@ -109,6 +133,12 @@ pub enum Anchor {
     TopStart(f32),
     /// Under the top bar, `inset` from the window's end edge.
     TopEnd(f32),
+    /// Above the status bar, inset from the window's start edge.
+    BottomStart(f32),
+    /// Above the status bar, inset from the window's end edge.
+    BottomEnd(f32),
+    /// With its top start corner at this point of the window.
+    At(f32, f32),
 }
 
 /// Places `popup` over the window; a click outside it sends `on_close`.
@@ -123,7 +153,7 @@ pub fn popup_layer<'a, M: Clone + 'a>(
             .height(Length::Fill),
     )
     .on_press(on_close);
-    let (padding, align) = match anchor {
+    let (padding, align, vertical) = match anchor {
         Anchor::TopStart(inset) => (
             Padding {
                 top: TOP_BAR - SP1,
@@ -132,6 +162,7 @@ pub fn popup_layer<'a, M: Clone + 'a>(
                 bottom: 0.0,
             },
             Horizontal::Left,
+            Vertical::Top,
         ),
         Anchor::TopEnd(inset) => (
             Padding {
@@ -141,6 +172,37 @@ pub fn popup_layer<'a, M: Clone + 'a>(
                 bottom: 0.0,
             },
             Horizontal::Right,
+            Vertical::Top,
+        ),
+        Anchor::BottomStart(inset) => (
+            Padding {
+                top: 0.0,
+                left: inset,
+                right: 0.0,
+                bottom: 27.0 + SP4,
+            },
+            Horizontal::Left,
+            Vertical::Bottom,
+        ),
+        Anchor::At(x, y) => (
+            Padding {
+                top: y.max(0.0),
+                left: x.max(0.0),
+                right: 0.0,
+                bottom: 0.0,
+            },
+            Horizontal::Left,
+            Vertical::Top,
+        ),
+        Anchor::BottomEnd(inset) => (
+            Padding {
+                top: 0.0,
+                left: 0.0,
+                right: inset,
+                bottom: 27.0 + SP4,
+            },
+            Horizontal::Right,
+            Vertical::Bottom,
         ),
     };
     let placed = container(super::enter::enter(
@@ -150,7 +212,9 @@ pub fn popup_layer<'a, M: Clone + 'a>(
     ))
     .padding(padding)
     .width(Length::Fill)
-    .align_x(align);
+    .height(Length::Fill)
+    .align_x(align)
+    .align_y(vertical);
     iced::widget::stack![backdrop, placed].into()
 }
 
@@ -202,7 +266,12 @@ pub fn toast<'a, M: Clone + 'a>(
             style
         });
     container(super::enter::enter(card, 8.0, super::motion::ARRIVE))
-        .padding(SP4)
+        .padding(Padding {
+            top: SP4,
+            right: SP4,
+            bottom: SP4,
+            left: SP4,
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(Horizontal::Right)

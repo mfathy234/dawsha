@@ -16,10 +16,10 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::DebugStart => Some(start(app, RunMode::Debug)),
         FilesMsg::DebugFileSaved(folder, path) => {
             if dawsha_debug::run_service::is_source_file(path) {
-                let state = if app.files.folder.as_deref() == Some(folder.as_str()) {
+                let state = if app.files.shows_folder(Some(folder)) {
                     Some(&mut app.files)
                 } else {
-                    app.files.folder_states.get_mut(folder).map(Box::as_mut)
+                    app.files.hidden_state_mut(folder)
                 };
                 if let Some(state) = state {
                     for run_app in &mut state.debug.apps {
@@ -43,6 +43,7 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
             }
             Some(Task::none())
         }
+        FilesMsg::DebugHot => Some(start(app, RunMode::Hot)),
         FilesMsg::DebugNextPort => Some(retry_next_port(app)),
         FilesMsg::DebugStopPortOwner => {
             app.files.debug.confirm_stop_owner = true;

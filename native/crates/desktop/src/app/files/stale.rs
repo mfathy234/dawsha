@@ -252,6 +252,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 app.files.notice = Some("Code navigation has run out of request ids.".to_string());
                 return Some(Task::none());
             };
+            app.files.path_menu_open = false;
             app.files.stale_callers_request = Some((id, folder.clone()));
             app.files.stale_callers = None;
             app.files.stale_callers_query.clear();

@@ -74,6 +74,7 @@ fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
                 view: UsageView {
                     today: Summary::default(),
                     week: Summary::default(),
+                    month: Summary::default(),
                     notes: Vec::new(),
                 },
                 hourly: Vec::new(),

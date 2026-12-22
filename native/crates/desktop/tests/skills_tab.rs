@@ -2,7 +2,10 @@ use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::panel::PanelTab;
 use dawsha_desktop::services::Locations;
 use dawsha_desktop::settings::Settings;
-use dawsha_desktop::skills_service::{change_dawsha_skill, load_skills, SkillOp, SkillsLocations};
+use dawsha_desktop::skills_service::{
+    change_dawsha_skill, export_one, load_skills, skill_open_path, SkillExport, SkillOp,
+    SkillsLocations,
+};
 use dawsha_desktop::skills_view::{
     empty_line, export_label, install_summary, meta_line, skill_current, skill_installed, visible,
     SkillFilter, SkillKind,
@@ -209,6 +212,66 @@ fn export_labels_name_the_count_and_the_provider() {
         export_label(2, SkillKind::Agent, SkillFilter::Shared),
         "Export 2 shared agents"
     );
+}
+
+#[test]
+fn open_and_export_skill_messages_are_reachable_and_confined_to_the_fake_inventory() {
+    let root = scratch("open-export");
+    let locations = skills_at(&root);
+    let skill_folder = locations.locations.claude.join("skills").join("sample");
+    std::fs::create_dir_all(&skill_folder).expect("create fake skill folder");
+    std::fs::write(skill_folder.join("SKILL.md"), "# Sample skill\n")
+        .expect("write fake skill file");
+    let scanned = load_skills(Some(&locations), &[]).expect("scan isolated skills");
+    let skill = scanned
+        .entries
+        .iter()
+        .find(|entry| entry.name == "sample")
+        .expect("find fake skill");
+    let skill_id = skill.id.clone();
+    let opened = skill_open_path(Some(&locations), &skill_id, &[]).expect("resolve fake skill");
+    assert_eq!(
+        opened,
+        std::fs::canonicalize(skill_folder.join("SKILL.md")).expect("canonical file")
+    );
+    let export_folder = root.join("exports");
+    std::fs::create_dir_all(&export_folder).expect("create fake export folder");
+    let exported = export_one(Some(&locations), &skill_id, &export_folder, &[])
+        .expect("export the fake skill");
+    assert_eq!(
+        std::fs::read_to_string(exported.join("SKILL.md")).expect("read exported skill"),
+        "# Sample skill\n"
+    );
+
+    let mut app = window();
+    app.panel.open = true;
+    app.panel.tab = PanelTab::Skills;
+    app.locations.skills = Some(locations);
+    app.panel.skills.entries = Some(scanned.entries);
+    app.panel.skills.status = Some(scanned.status);
+    let _ = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    let _ = update(&mut app, Msg::OpenSkill(skill_id));
+    assert!(app.panel.skills.busy);
+    let _ = update(&mut app, Msg::SkillOpened(Ok(())));
+    assert_eq!(
+        app.panel.skills.message.as_deref(),
+        Some("Opened skill file.")
+    );
+
+    let exported = root.join("exported-SKILL.md");
+    std::fs::write(&exported, "# Exported\n").expect("write fake export result");
+    let _ = update(
+        &mut app,
+        Msg::SkillsExported(Ok(Some(SkillExport::One(exported.clone())))),
+    );
+    assert!(app
+        .panel
+        .skills
+        .message
+        .as_deref()
+        .is_some_and(|message| message.contains("exported-SKILL.md")));
+    let _window = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

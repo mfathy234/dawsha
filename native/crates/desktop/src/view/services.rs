@@ -3,14 +3,14 @@
 use super::services_lists::{deps_section, note, ports_section, section, service_section};
 use super::services_local::local_section;
 use super::services_pages::{containers_page, environments_page, performance_page};
-use crate::app::Msg;
+use crate::app::{App, Msg};
 use crate::recent;
-use crate::services_ui::{self as service, Ask, Msg as ServicesMsg, Page, ServicesState, PAGES};
+use crate::services_ui::{self as service, Ask, Msg as ServicesMsg, Page, ServicesState};
 use crate::theme::Palette;
-use crate::ui::{self, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
+use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
 use dawsha_services::run_commands::RunCommand;
 use dawsha_services::run_processes::RunSnapshot;
-use iced::widget::{column, row, stack, Column, Space};
+use iced::widget::{column, container, responsive, row, stack, Column, Space};
 use iced::{Element, Length};
 
 fn act(message: ServicesMsg) -> Msg {
@@ -18,37 +18,173 @@ fn act(message: ServicesMsg) -> Msg {
 }
 
 /// The Services layout's page, with the confirmation layered over its content when needed.
-pub(super) fn services_view(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+pub(super) fn services_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let content = column![
-        header(state, &look),
-        notice(state, &look),
-        page_tabs(state, &look),
-        page_body(state, p)
-    ]
-    .spacing(ui::tokens::SP5);
-    let mut layers = stack![ui::page(&look, content)];
+    let state = &app.services;
+    let page: Element<'_, Msg> = if state.page == Page::Databases {
+        databases_page(app, &look, p)
+    } else {
+        let content = column![header(app, &look), notice(state, &look), page_body(app, p)]
+            .spacing(ui::tokens::SP5);
+        ui::page(&look, content)
+    };
+    let mut layers = stack![page];
     if let Some(ask) = &state.ask {
         layers = layers.push(ask_dialog(ask, &look));
+    }
+    if state.more_open {
+        let choices = vec![
+            ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                "Overview",
+                None,
+                state.page == Page::Overview,
+                Some(act(ServicesMsg::Page(Page::Overview))),
+            ),
+            ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                "Containers",
+                None,
+                state.page == Page::Containers,
+                Some(act(ServicesMsg::Page(Page::Containers))),
+            ),
+            ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                "Environments",
+                None,
+                state.page == Page::Environments,
+                Some(act(ServicesMsg::Page(Page::Environments))),
+            ),
+        ];
+        layers = layers.push(ui::popup_layer(
+            ui::menu(&look, 220.0, choices),
+            ui::Anchor::TopEnd(300.0),
+            act(ServicesMsg::ToggleMore),
+        ));
     }
     layers.into()
 }
 
-fn page_tabs(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
+/// Databases has no page title: the page switch and the two actions share one line, and the
+/// workspace fills the rest without page padding.
+fn databases_page<'a>(app: &'a App, look: &Look, p: Palette) -> Element<'a, Msg> {
+    let state = &app.services;
+    let mongo = app.db.engine() == "mongodb";
+    let mut line = row![container(page_tabs(state, look)).width(Length::Fill),]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
+    if !app.db.selected.is_empty() && !mongo {
+        line = line.push(
+            ui::btn(look, Kind::Default, "New query")
+                .icon(icons::PLUS)
+                .on_press(Msg::Databases(crate::app::db::DbMsg::NewQuery)),
+        );
+    }
+    line = line.push(
+        ui::btn(look, Kind::Default, "New connection")
+            .icon(icons::PLUS)
+            .on_press_maybe(
+                app.db
+                    .load_error
+                    .is_none()
+                    .then_some(Msg::Databases(crate::app::db::DbMsg::OpenForm)),
+            ),
+    );
+    if !app.db.selected.is_empty() {
+        line = line.push(ui::tip_on(
+            look,
+            ui::btn(look, Kind::Default, "Ask agent").on_press_maybe(
+                crate::app::db::ask_table(app)
+                    .map(|_| Msg::Databases(crate::app::db::DbMsg::AskAgent)),
+            ),
+            "Add this table and its columns to a session prompt".to_owned(),
+        ));
+    }
+    let mut page = column![
+        container(line).padding([ui::tokens::SP2, ui::tokens::SP3]),
+        ui::seam(look),
+    ];
+    if state.notice.is_some() {
+        page =
+            page.push(container(notice(state, look)).padding([ui::tokens::SP2, ui::tokens::SP3]));
+    }
+    page.push(super::db::databases_view(app, p))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+fn page_tabs<'a>(state: &'a ServicesState, look: &Look) -> Element<'a, Msg> {
+    let look = *look;
+    responsive(move |size| page_tabs_at(state, look, size.width))
+        .height(Length::Shrink)
+        .into()
+}
+
+fn page_tabs_at(state: &ServicesState, look: Look, width: f32) -> Element<'static, Msg> {
+    let more_label = match state.page {
+        Page::Overview => Some("Overview"),
+        Page::Containers => Some("Containers"),
+        Page::Environments => Some("Environments"),
+        Page::Performance | Page::Databases => None,
+    };
+    // A longer page name in the last tab needs more room before the words give way to icons.
+    let words = if more_label.is_some() { 350.0 } else { 300.0 };
+    if width < words {
+        return row![
+            ui::icon_btn(
+                &look,
+                icons::CHART,
+                "Performance",
+                IconSize::Md,
+                state.page == Page::Performance,
+                Some(act(ServicesMsg::Page(Page::Performance))),
+            ),
+            ui::icon_btn(
+                &look,
+                icons::DATABASE,
+                "Databases",
+                IconSize::Md,
+                state.page == Page::Databases,
+                Some(act(ServicesMsg::Page(Page::Databases))),
+            ),
+            ui::icon_btn(
+                &look,
+                icons::MORE,
+                "More Services pages",
+                IconSize::Md,
+                !matches!(state.page, Page::Performance | Page::Databases),
+                Some(act(ServicesMsg::ToggleMore)),
+            ),
+        ]
+        .spacing(ui::tokens::SP1)
+        .into();
+    }
+    let tab = |label, icon, page| {
+        ui::segment(label, state.page == page, act(ServicesMsg::Page(page))).lead(icon)
+    };
     ui::segmented(
-        look,
-        SegStyle::Quiet,
-        false,
-        PAGES
-            .iter()
-            .map(|(page, label)| {
-                ui::segment(*label, state.page == *page, act(ServicesMsg::Page(*page)))
-            })
-            .collect(),
+        &look,
+        SegStyle::Accent,
+        width < words + 60.0,
+        vec![
+            tab("Performance", icons::CHART, Page::Performance),
+            tab("Databases", icons::DATABASE, Page::Databases),
+            ui::segment(
+                more_label.unwrap_or("More"),
+                more_label.is_some(),
+                act(ServicesMsg::ToggleMore),
+            )
+            .trail(icons::CHEVRON_DOWN),
+        ],
     )
 }
 
-fn page_body(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+fn page_body(app: &App, p: Palette) -> Element<'_, Msg> {
+    let state = &app.services;
     match state.page {
         Page::Overview => column![
             section(
@@ -73,22 +209,21 @@ fn page_body(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
         Page::Containers => section("Containers", containers_page(state, p), p),
         Page::Environments => section("Environment keys", environments_page(state, p), p),
         Page::Performance => section("Performance", performance_page(state, p), p),
+        Page::Databases => super::db::databases_view(app, p),
     }
 }
 
-fn header(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
+fn header<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+    let look = *look;
+    let state = &app.services;
     let folder = state
         .folder
         .as_deref()
         .map_or("No folder".to_string(), recent::label);
-    ui::page_header(
-        look,
-        "Services",
-        Some(folder),
-        vec![ui::btn(look, Kind::Default, "Refresh")
-            .on_press(act(ServicesMsg::Refresh))
-            .into()],
-    )
+    let mut actions = row![page_tabs(state, &look)].spacing(ui::tokens::SP2);
+    actions =
+        actions.push(ui::btn(&look, Kind::Default, "Refresh").on_press(act(ServicesMsg::Refresh)));
+    ui::page_header(&look, "Services", Some(folder), vec![actions.wrap().into()])
 }
 
 fn notice(state: &ServicesState, look: &Look) -> Element<'static, Msg> {

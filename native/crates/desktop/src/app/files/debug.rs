@@ -47,6 +47,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         return Some(task);
     }
     match message {
+        FilesMsg::DebugPickerToggle => {
+            app.files.debug.picker_open = !app.files.debug.picker_open;
+            Some(Task::none())
+        }
         FilesMsg::DebugRead => Some(read_for_app(app)),
         FilesMsg::DebugLoaded(folder, result) => {
             if app.files.folder.as_deref() == Some(folder.as_str()) {
@@ -79,6 +83,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 return Some(Task::none());
             };
             app.files.debug.selected = Some(id.clone());
+            app.files.debug.picker_open = false;
             let runtime = super::debug_runtime::DebugRuntime::for_app(app);
             let result_folder = folder.clone();
             Some(Task::perform(

@@ -22,8 +22,7 @@ pub fn project_icon<'a, M: 'a>(path: &str, size: f32) -> Element<'a, M> {
             .into()
     };
     container(widget)
-        .width(Length::Fixed(size))
-        .height(Length::Fixed(size))
-        .center(Length::Fill)
+        .center_x(Length::Fixed(size))
+        .center_y(Length::Fixed(size))
         .into()
 }

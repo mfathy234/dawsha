@@ -1,6 +1,7 @@
 //! Reads the current branch from `.git/HEAD` directly, following a worktree's `.git` file, so no git process is needed.
 
 use crate::paths::{normalize_lexically, resolve_path};
+use dawsha_core::local_path::is_local;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -32,6 +33,10 @@ pub fn parse_gitdir_file(content: &str, holder: &Path) -> Option<PathBuf> {
         .find_map(|line| line.strip_prefix("gitdir:").map(str::trim))
         .filter(|target| !target.is_empty())?;
     let target = Path::new(target);
+    // Reading through a network share would make Windows send the login proof to that host.
+    if !is_local(target) {
+        return None;
+    }
     Some(if target.is_absolute() {
         normalize_lexically(target)
     } else {

@@ -277,6 +277,10 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
         }
         ServicesMsg::Refresh => refresh(app),
         ServicesMsg::Page(page) => pages::page(app, page),
+        ServicesMsg::ToggleMore => {
+            app.services.more_open = !app.services.more_open;
+            Task::none()
+        }
         ServicesMsg::Containers(result) => pages::containers(app, result),
         ServicesMsg::ViewContainer(id) => pages::view_container(app, id),
         ServicesMsg::ContainerLog { id, result } => pages::container_log(app, &id, result),

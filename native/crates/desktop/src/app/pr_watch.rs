@@ -74,6 +74,22 @@ pub(super) fn type_into_pane(app: &mut App, index: usize, text: &str) -> Option<
     Some(chat::submit_later(session, kind))
 }
 
+/// Types `text` into a pane and leaves it unsent; the pane's name, or why it was not typed.
+pub(super) fn insert_into_pane(app: &mut App, index: usize, text: &str) -> Result<String, String> {
+    let pane = app
+        .panes
+        .get(index)
+        .ok_or_else(|| "That session is not open any more.".to_owned())?;
+    if let Some(refusal) = refusal_of(pane) {
+        return Err(refusal);
+    }
+    let (session, name) = (pane.snapshot.session, pane.name.clone());
+    let bytes =
+        crate::chat::composer_bytes(text).ok_or_else(|| "There is nothing to add.".to_owned())?;
+    app.send(Message::Input { session, bytes });
+    Ok(name)
+}
+
 fn ensure_worker(app: &mut App) {
     if app.pr_watch.worker.is_some() || app.pr_watch.failure.is_some() {
         return;
@@ -109,7 +125,9 @@ pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
         .map(|(key, folder)| pw::target(key, folder))
         .collect();
     if app.pr_watch.worker.is_some() && !pw::sync_targets(&mut app.pr_watch, targets) {
-        app.status = WORKER_STOPPED.to_string();
+        // Nobody asked for anything: kept quiet, and said when the user acts on a pull request.
+        app.pr_watch.worker = None;
+        app.pr_watch.failure = Some(WORKER_STOPPED.to_string());
     }
     let events = app
         .pr_watch

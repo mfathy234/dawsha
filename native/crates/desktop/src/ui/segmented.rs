@@ -1,5 +1,6 @@
 //! Segmented control: one choice between two to five modes of the same content.
 
+use super::icons::Icon;
 use super::look::Look;
 use super::tokens::*;
 use super::typo::Role;
@@ -24,14 +25,43 @@ pub struct Segment<M> {
     pub selected: bool,
     /// Chooses this mode; `None` disables it.
     pub on_press: Option<M>,
+    /// An icon before the word.
+    pub lead: Option<Icon>,
+    /// An icon after the word.
+    pub trail: Option<Icon>,
+}
+
+impl<M> Segment<M> {
+    /// Puts an icon before the word.
+    pub fn lead(mut self, icon: Icon) -> Self {
+        self.lead = Some(icon);
+        self
+    }
+
+    /// Puts an icon after the word.
+    pub fn trail(mut self, icon: Icon) -> Self {
+        self.trail = Some(icon);
+        self
+    }
 }
 
 /// A segment saying `label`.
 pub fn segment<M>(label: impl Into<String>, selected: bool, on_press: M) -> Segment<M> {
+    segment_maybe(label, selected, Some(on_press))
+}
+
+/// A segment that can be disabled while a document has an unsaved edit.
+pub fn segment_maybe<M>(
+    label: impl Into<String>,
+    selected: bool,
+    on_press: Option<M>,
+) -> Segment<M> {
     Segment {
         label: label.into(),
         selected,
-        on_press: Some(on_press),
+        on_press,
+        lead: None,
+        trail: None,
     }
 }
 
@@ -48,7 +78,20 @@ pub fn segmented<'a, M: Clone + 'a>(
     let chosen = items.iter().position(|item| item.selected);
     for item in items {
         let selected = item.selected;
-        let face = container(super::typo::plain(Role::Label, item.label))
+        let ink = match (selected, style) {
+            (true, SegStyle::Accent) => look.p.on_accent,
+            (true, SegStyle::Quiet) => look.p.text,
+            _ => look.p.text2,
+        };
+        let mut words = row![].spacing(SP1).align_y(Vertical::Center);
+        if let Some(icon) = item.lead {
+            words = words.push(super::icon_sized(icon, ICON_SM, ink));
+        }
+        words = words.push(super::typo::plain(Role::Label, item.label));
+        if let Some(icon) = item.trail {
+            words = words.push(super::icon_sized(icon, ICON_SM, ink));
+        }
+        let face = container(words)
             .height(Length::Fill)
             .align_y(Vertical::Center);
         track = track.push(

@@ -18,6 +18,7 @@ fn app(folder: &str) -> App {
         path: "src/מפתח.ts".to_string(),
         body: TabBody::Loading,
         line: None,
+        column: None,
     });
     app
 }

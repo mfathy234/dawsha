@@ -36,14 +36,16 @@ pub enum Page {
     Containers,
     Environments,
     Performance,
+    Databases,
 }
 
 /// The pages with their tab labels, as Electron names them.
-pub const PAGES: [(Page, &str); 4] = [
+pub const PAGES: [(Page, &str); 5] = [
     (Page::Overview, "Overview"),
     (Page::Containers, "Containers"),
     (Page::Environments, "Environments"),
     (Page::Performance, "Performance"),
+    (Page::Databases, "Databases"),
 ];
 
 /// How often the Docker containers are read again while a page that shows them is on screen.
@@ -169,6 +171,8 @@ pub struct ServicesState {
     pub notice: Option<(String, bool)>,
     /// The page the layout shows.
     pub page: Page,
+    /// Whether the overflow page menu is open.
+    pub more_open: bool,
     /// The Docker containers as they were last read.
     pub containers: Vec<Container>,
     /// Why Docker could not list the containers.
@@ -236,7 +240,10 @@ impl ServicesState {
         if let Some(log) = &self.service_log {
             runtime.release_service_log(log.owner, &log.id);
         }
+        // The page is the person's choice, not something read for the folder.
+        let page = self.page;
         *self = Self::with_runtime(runtime, folder);
+        self.page = page;
     }
 
     fn with_runtime(runtime: Arc<Runtime>, folder: Option<String>) -> Self {
@@ -270,6 +277,7 @@ impl ServicesState {
             ask: None,
             notice: None,
             page: Page::Overview,
+            more_open: false,
             containers: Vec::new(),
             docker_error: None,
             containers_next: None,
@@ -563,6 +571,8 @@ pub enum Msg {
     Refresh,
     /// Show this page.
     Page(Page),
+    /// Toggle the overflow page menu.
+    ToggleMore,
     /// The Docker containers were read, or why they could not be.
     Containers(Result<Vec<Container>, String>),
     /// Show the log of this container.

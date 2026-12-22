@@ -117,7 +117,7 @@ impl Session {
     }
 
     fn write_meta(&self) -> io::Result<()> {
-        fs::write(&self.meta_path, self.meta.to_json())
+        crate::format::write_meta_atomic(&self.meta_path, &self.meta.to_json())
     }
 }
 

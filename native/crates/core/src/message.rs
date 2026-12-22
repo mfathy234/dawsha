@@ -99,6 +99,27 @@ pub enum Message {
     Deleted {
         removed: u32,
     },
+    /// Window to supervisor: pause or resume one live recording.
+    SetRecordingPaused {
+        session: SessionId,
+        paused: bool,
+    },
+    /// Supervisor to window: whether one session's recording is currently paused.
+    RecordingPaused {
+        session: SessionId,
+        paused: Option<bool>,
+    },
+    /// Window to supervisor: rename one live recording without replacing other sidecar details.
+    SetRecordingTitle {
+        session: SessionId,
+        title: String,
+    },
+    /// Supervisor to window: the result of renaming one live recording.
+    RecordingTitleResult {
+        session: SessionId,
+        title: String,
+        error: Option<String>,
+    },
     /// Supervisor to window: bounded terminal events captured from shell integration output.
     TerminalEvent {
         session: SessionId,
@@ -277,6 +298,37 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u8(19);
             w.u32(*removed);
         }
+        Message::SetRecordingPaused { session, paused } => {
+            w.u8(24);
+            w.u64(session.0);
+            w.bool(*paused);
+        }
+        Message::RecordingPaused { session, paused } => {
+            w.u8(25);
+            w.u64(session.0);
+            w.bool(paused.is_some());
+            if let Some(paused) = paused {
+                w.bool(*paused);
+            }
+        }
+        Message::SetRecordingTitle { session, title } => {
+            w.u8(26);
+            w.u64(session.0);
+            w.str(title);
+        }
+        Message::RecordingTitleResult {
+            session,
+            title,
+            error,
+        } => {
+            w.u8(27);
+            w.u64(session.0);
+            w.str(title);
+            w.bool(error.is_some());
+            if let Some(error) = error {
+                w.str(error);
+            }
+        }
         Message::TerminalEvent { session, event } => {
             w.u8(21);
             w.u64(session.0);
@@ -425,6 +477,33 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             Message::DeleteRecordings { ids }
         }
         19 => Message::Deleted { removed: r.u32()? },
+        24 => Message::SetRecordingPaused {
+            session: SessionId(r.u64()?),
+            paused: r.bool()?,
+        },
+        25 => {
+            let session = SessionId(r.u64()?);
+            let paused = if r.bool()? { Some(r.bool()?) } else { None };
+            Message::RecordingPaused { session, paused }
+        }
+        26 => Message::SetRecordingTitle {
+            session: SessionId(r.u64()?),
+            title: r.str()?.to_string(),
+        },
+        27 => {
+            let session = SessionId(r.u64()?);
+            let title = r.str()?.to_string();
+            let error = if r.bool()? {
+                Some(r.str()?.to_string())
+            } else {
+                None
+            };
+            Message::RecordingTitleResult {
+                session,
+                title,
+                error,
+            }
+        }
         21 => {
             let session = SessionId(r.u64()?);
             let event = match r.u8()? {

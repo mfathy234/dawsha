@@ -1,19 +1,37 @@
 //! Syntax-coloured source lines and the editor surface used inside the Files screen.
 
+use super::code_layout::{
+    boundaries, line_height, selection_runs, BASE_MARK, NUMBER_WIDTH, PAD_TOP, TEXT_LEFT,
+};
 use crate::app::files::editor::EditorDocument;
 use crate::app::Msg;
 use crate::files_ui::{viewer_id, FilesMsg};
 use crate::theme::Palette;
-use crate::ui::Look;
-use dawsha_editor::{Selection, Span};
-use iced::widget::{column, container, row, scrollable, text, text::Span as TextSpan};
-use iced::{Color, Element, Font, Length, Padding};
+use dawsha_editor::{editor_colors, EditorColors, Selection, Span};
+use iced::widget::scrollable::{Direction, Scrollbar};
+use iced::widget::text::Span as TextSpan;
+use iced::widget::{column, container, responsive, row, scrollable, stack, text, Space};
+use iced::{Color, Element, Length, Pixels};
+use std::rc::Rc;
+
+fn rgb([r, g, b]: [u8; 3]) -> Color {
+    Color::from_rgb8(r, g, b)
+}
+
+fn alpha(color: [u8; 3], a: f32) -> Color {
+    Color { a, ..rgb(color) }
+}
+
+/// Whether the palette is a dark one, which picks the editor's colour scheme.
+fn is_dark(palette: Palette) -> bool {
+    let c = palette.surface;
+    c.r + c.g + c.b < 1.5
+}
 
 /// Renders a live editor document without changing its syntax or selection colours.
 pub fn editor(
     document: &EditorDocument,
     focused: bool,
-    palette: Palette,
     dark: bool,
     font_size: f32,
 ) -> Element<'static, Msg> {
@@ -23,44 +41,22 @@ pub fn editor(
         .collect();
     let mut highlighter = dawsha_editor::SyntaxHighlighter::new(document.language, dark);
     highlighter.update(&lines, 0);
-    let caret = buffer.position_of(document.editor.selections().primary().head);
-    let look = Look::new(palette);
-    let mut rows = column![].spacing(0);
-    for (line_index, line) in lines.iter().enumerate() {
-        let start = buffer.line_start(line_index).unwrap_or(0);
-        let styles = highlighter.spans(line_index).to_vec();
-        let active = focused && caret.line == line_index;
-        let number = crate::ui::t(&look, crate::ui::Role::MonoSm, (line_index + 1).to_string())
-            .width(Length::Fixed(48.0));
-        let rendered = editor_line(
-            line,
-            start,
-            &styles,
-            document.editor.selections().items(),
-            active.then_some(caret.column),
-            font_size,
-            palette,
-        );
-        rows = rows.push(
-            container(row![number, rendered].spacing(crate::ui::tokens::SP3))
-                .width(Length::Fill)
-                .style(move |_| iced::widget::container::Style {
-                    background: active.then_some(iced::Background::Color(palette.raised)),
-                    ..iced::widget::container::Style::default()
-                }),
-        );
-    }
-    let scroll = scrollable(container(rows).padding(Padding::from([
-        crate::ui::tokens::SP3,
-        crate::ui::tokens::SP4,
-    ])))
-    .id(viewer_id())
-    .height(Length::Fill)
-    .on_scroll(|viewport| {
-        let offset = viewport.absolute_offset();
-        Msg::Files(FilesMsg::EditorScrolled(offset.y, viewport.bounds().height))
-    });
-    iced::widget::mouse_area(scroll)
+    let caret = focused.then(|| buffer.position_of(document.editor.selections().primary().head));
+    let rows: Vec<Line> = lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let start = buffer.line_start(index).unwrap_or(0);
+            Line {
+                spans: highlighter.spans(index).to_vec(),
+                selected: selected_columns(&line, start, document.editor.selections().items()),
+                caret: caret.filter(|at| at.line == index).map(|at| at.column),
+                text: line,
+            }
+        })
+        .collect();
+    let surface = surface(rows, None, dark, font_size);
+    iced::widget::mouse_area(surface)
         .on_move(|point| Msg::Files(FilesMsg::EditorPointerMoved(point)))
         .on_press(Msg::Files(FilesMsg::EditorPointerPressed))
         .on_release(Msg::Files(FilesMsg::EditorPointerReleased))
@@ -74,106 +70,239 @@ pub fn file_lines(
     note: Option<&str>,
     palette: Palette,
 ) -> Element<'static, Msg> {
-    let look = Look::new(palette);
-    let mut content = column![].spacing(crate::ui::tokens::SP1);
-    for (index, line) in lines.iter().enumerate() {
-        let styles = spans.get(index).map(Vec::as_slice).unwrap_or_default();
-        content = content.push(
-            row![
-                crate::ui::tc(
-                    &look,
-                    crate::ui::Role::MonoSm,
-                    crate::ui::Ink::Text3,
-                    (index + 1).to_string()
-                )
-                .width(Length::Fixed(48.0)),
-                rich_line(line, styles, palette.text),
-            ]
-            .spacing(crate::ui::tokens::SP3),
-        );
-    }
-    if let Some(note) = note {
-        content = content.push(crate::ui::tc(
-            &look,
-            crate::ui::Role::Secondary,
-            crate::ui::Ink::Text3,
-            note.to_owned(),
-        ));
-    }
-    scrollable(container(content).padding(Padding::from([
-        crate::ui::tokens::SP3,
-        crate::ui::tokens::SP4,
-    ])))
-    .id(viewer_id())
-    .height(Length::Fill)
-    .into()
+    let rows = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| Line {
+            text: line.clone(),
+            spans: spans.get(index).cloned().unwrap_or_default(),
+            selected: Vec::new(),
+            caret: None,
+        })
+        .collect();
+    surface(rows, note.map(str::to_owned), is_dark(palette), 13.0)
 }
 
-fn editor_line(
-    line: &str,
-    line_start: usize,
-    styles: &[Span],
-    selections: &[Selection],
+struct Line {
+    text: String,
+    spans: Vec<Span>,
+    /// Selected character ranges within the line.
+    selected: Vec<(usize, usize)>,
+    /// The column of the caret, when it is on this line.
     caret: Option<usize>,
+}
+
+fn selected_columns(line: &str, start: usize, selections: &[Selection]) -> Vec<(usize, usize)> {
+    let length = line.chars().count();
+    selections
+        .iter()
+        .filter(|selection| selection.end() > start && selection.start() < start + length)
+        .map(|selection| {
+            (
+                selection.start().saturating_sub(start),
+                (selection.end() - start).min(length),
+            )
+        })
+        .collect()
+}
+
+/// Thin scrollers in the editor's own ink, with no rail behind them.
+fn scroller_style(
+    ink: Color,
+    theme: &iced::Theme,
+    status: scrollable::Status,
+) -> scrollable::Style {
+    let mut style = scrollable::default(theme, status);
+    let held = matches!(
+        status,
+        scrollable::Status::Hovered { .. } | scrollable::Status::Dragged { .. }
+    );
+    let rail = scrollable::Rail {
+        background: None,
+        border: iced::Border::default(),
+        scroller: scrollable::Scroller {
+            background: iced::Background::Color(Color {
+                a: if held { 0.35 } else { 0.18 },
+                ..ink
+            }),
+            border: iced::Border {
+                radius: 4.0.into(),
+                ..iced::Border::default()
+            },
+        },
+    };
+    style.vertical_rail = rail;
+    style.horizontal_rail = rail;
+    style.container = iced::widget::container::Style::default();
+    style
+}
+
+/// The scrolling editor surface. Nothing in a row takes room from the text, so no line moves when the
+/// caret or a selection comes or goes.
+fn surface(
+    lines: Vec<Line>,
+    note: Option<String>,
+    dark: bool,
     font_size: f32,
-    palette: Palette,
 ) -> Element<'static, Msg> {
-    let chars: Vec<char> = line.chars().collect();
-    let order = dawsha_editor::bidi::visual_order(line);
-    let caret_cell = caret.map(|column| dawsha_editor::bidi::caret_cell(line, column));
-    let mut spans: Vec<TextSpan<'static, ()>> = Vec::new();
-    for cell in 0..=order.len() {
-        if caret_cell == Some(cell) {
-            spans.push(TextSpan::new("│").color(palette.accent));
-        }
-        let Some(char_index) = order.get(cell).copied() else {
-            continue;
-        };
-        let color = styles
+    let lines = Rc::new(lines);
+    let colors = editor_colors(dark);
+    let content = responsive(move |size| {
+        let longest = lines
             .iter()
-            .find(|style| style.start <= char_index && char_index < style.end)
-            .map(|style| Color::from_rgb8(style.color[0], style.color[1], style.color[2]))
-            .unwrap_or(palette.text);
-        let selected = selections.iter().any(|selection| {
-            line_start + char_index >= selection.start()
-                && line_start + char_index < selection.end()
-        });
-        let content = chars.get(char_index).copied().unwrap_or(' ').to_string();
-        let span = TextSpan::new(content).color(color);
-        spans.push(if selected {
-            span.background(palette.accent)
-        } else {
-            span
-        });
-    }
-    text::Rich::with_spans(spans)
-        .size(font_size)
-        .font(Font::MONOSPACE)
+            .map(|line| line.text.chars().count())
+            .max()
+            .unwrap_or(0);
+        let width = (TEXT_LEFT + longest as f32 * font_size * 0.62 + 32.0).max(size.width);
+        let mut rows = column![Space::new().height(Length::Fixed(PAD_TOP))];
+        for (index, line) in lines.iter().enumerate() {
+            rows = rows.push(line_row(index, line, width, colors, font_size));
+        }
+        if let Some(note) = &note {
+            rows = rows.push(
+                container(
+                    text(note.clone())
+                        .size(font_size)
+                        .color(alpha(colors.foreground, 0.6)),
+                )
+                .padding(iced::Padding::ZERO.left(TEXT_LEFT)),
+            );
+        }
+        scrollable(rows)
+            .id(viewer_id())
+            .direction(Direction::Both {
+                vertical: Scrollbar::new().width(8).scroller_width(8),
+                horizontal: Scrollbar::new().width(8).scroller_width(8),
+            })
+            .style(move |theme, status| scroller_style(rgb(colors.foreground), theme, status))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .on_scroll(|viewport| {
+                let offset = viewport.absolute_offset();
+                Msg::Files(FilesMsg::EditorScrolledTo(
+                    offset.x,
+                    offset.y,
+                    viewport.bounds().height,
+                ))
+            })
+            .into()
+    });
+    container(content)
         .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Color(rgb(colors.background))),
+            ..container::Style::default()
+        })
         .into()
 }
 
-fn rich_line(line: &str, styles: &[Span], fallback: Color) -> Element<'static, Msg> {
+fn fill(x: f32, width: f32, height: f32, color: Color) -> Element<'static, Msg> {
+    row![
+        Space::new().width(Length::Fixed(x.max(0.0))),
+        container(Space::new())
+            .width(Length::Fixed(width.max(0.0)))
+            .height(Length::Fixed(height))
+            .style(move |_| container::Style {
+                background: Some(iced::Background::Color(color)),
+                ..container::Style::default()
+            }),
+    ]
+    .into()
+}
+
+fn line_row(
+    index: usize,
+    line: &Line,
+    width: f32,
+    colors: EditorColors,
+    font_size: f32,
+) -> Element<'static, Msg> {
+    let height = line_height(font_size);
+    let active = line.caret.is_some();
+    let number_font = iced::Font {
+        weight: if active {
+            iced::font::Weight::Bold
+        } else {
+            iced::font::Weight::Normal
+        },
+        ..super::fonts::mono()
+    };
+    let ink = if active {
+        rgb(colors.gutter_active)
+    } else {
+        alpha(colors.gutter, 0.55)
+    };
+    let number = text((index + 1).to_string())
+        .size(font_size)
+        .line_height(text::LineHeight::Absolute(Pixels(height)))
+        .font(number_font)
+        .color(ink)
+        .width(Length::Fixed(NUMBER_WIDTH))
+        .align_x(iced::alignment::Horizontal::Right);
+    let highlight = if active {
+        alpha(colors.foreground, 0.04)
+    } else {
+        Color::TRANSPARENT
+    };
+    let mut layers = stack![fill(0.0, width, height, highlight)];
+    for (start, end) in &line.selected {
+        for (x, run) in selection_runs(&line.text, *start, *end, font_size) {
+            layers = layers.push(fill(TEXT_LEFT + x, run, height, rgb(colors.selection)));
+        }
+    }
+    layers = layers.push(row![
+        number,
+        Space::new().width(Length::Fixed(TEXT_LEFT - NUMBER_WIDTH)),
+        rich(&line.text, &line.spans, colors, font_size),
+    ]);
+    if let Some(column) = line.caret {
+        let edges = boundaries(&line.text, font_size);
+        let x = edges
+            .get(column.min(edges.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or(0.0);
+        layers = layers.push(fill(TEXT_LEFT + x - 0.5, 1.5, height, rgb(colors.caret)));
+    }
+    container(layers)
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(height))
+        .into()
+}
+
+/// The line's text in its own order, coloured by its spans; the shaper orders right-to-left runs.
+fn rich(
+    line: &str,
+    styles: &[Span],
+    colors: EditorColors,
+    font_size: f32,
+) -> Element<'static, Msg> {
     let chars: Vec<char> = line.chars().collect();
-    let mut spans: Vec<TextSpan<'static, ()>> = Vec::new();
+    let fallback = rgb(colors.foreground);
+    let piece = |from: usize, to: usize, color: Color| -> TextSpan<'static, ()> {
+        TextSpan::new(chars[from..to].iter().collect::<String>()).color(color)
+    };
+    let mut spans: Vec<TextSpan<'static, ()>> =
+        vec![TextSpan::new(BASE_MARK.to_string()).color(fallback)];
     let mut at = 0;
     for style in styles {
         let start = style.start.min(chars.len()).max(at);
         let end = style.end.min(chars.len()).max(start);
         if start > at {
-            spans.push(TextSpan::new(chars[at..start].iter().collect::<String>()).color(fallback));
+            spans.push(piece(at, start, fallback));
         }
         if end > start {
-            spans.push(
-                TextSpan::new(chars[start..end].iter().collect::<String>()).color(
-                    Color::from_rgb8(style.color[0], style.color[1], style.color[2]),
-                ),
-            );
+            spans.push(piece(start, end, rgb(style.color)));
         }
         at = end;
     }
     if at < chars.len() {
-        spans.push(TextSpan::new(chars[at..].iter().collect::<String>()).color(fallback));
+        spans.push(piece(at, chars.len(), fallback));
     }
-    text::Rich::with_spans(spans).width(Length::Fill).into()
+    text::Rich::with_spans(spans)
+        .size(font_size)
+        .line_height(text::LineHeight::Absolute(Pixels(line_height(font_size))))
+        .font(super::fonts::mono())
+        .wrapping(text::Wrapping::None)
+        .into()
 }

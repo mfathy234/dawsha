@@ -47,6 +47,10 @@ pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
         app.services.runtime.stop_container_log();
     }
     app.services.page = page;
+    app.services.more_open = false;
+    if page == Page::Databases {
+        return super::db::load(app);
+    }
     if matches!(page, Page::Containers | Page::Performance) {
         let read = containers_read(app);
         if stop_http {

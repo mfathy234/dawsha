@@ -8,10 +8,10 @@ use iced::Task;
 
 /// Returns an open TypeScript document for the requested project, if one exists.
 pub fn open_typescript_path(files: &FilesState, folder: &str) -> Option<String> {
-    let state = if files.folder.as_deref() == Some(folder) {
+    let state = if files.shows_folder(Some(folder)) {
         files
     } else {
-        files.folder_states.get(folder)?.as_ref()
+        files.hidden_state(folder)?
     };
     state
         .tabs
@@ -40,6 +40,23 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.language_status = status;
             app.files.language_can_install = can_install;
         }
+        FilesMsg::OutlineRefresh => return Some(outline_refresh(app)),
+        FilesMsg::OutlineLoaded(path, run, result) => {
+            if app.files.outline_request.as_ref() != Some(&(path.clone(), run))
+                || app.files.active_path() != Some(path.as_str())
+            {
+                return Some(Task::none());
+            }
+            app.files.outline_loading = false;
+            // Without a server, or with nothing from it, what was read from the text stays.
+            if let Ok(symbols) = result {
+                if !symbols.is_empty() {
+                    app.files.outline_symbols = symbols;
+                }
+            }
+            app.files.outline_error = None;
+        }
+        FilesMsg::OutlineOpen(path, line) => return Some(open_navigation(app, &path, line)),
         FilesMsg::NavigationRestart(folder, path) => {
             if app.files.folder.as_deref() != Some(&folder)
                 || app.files.active_path() != Some(path.as_str())
@@ -269,6 +286,45 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         _ => return None,
     }
     Some(Task::none())
+}
+
+/// Requests document symbols for the active editor, ignoring answers after the active file changes.
+pub(super) fn outline_refresh(app: &mut App) -> Task<Msg> {
+    app.files.outline_request_number = app.files.outline_request_number.saturating_add(1);
+    let run = app.files.outline_request_number;
+    let Some(folder) = app.files.folder.clone() else {
+        app.files.outline_request = None;
+        app.files.outline_symbols.clear();
+        app.files.outline_loading = false;
+        return Task::none();
+    };
+    let Some(path) = app.files.active_path().map(str::to_string) else {
+        app.files.outline_request = None;
+        app.files.outline_symbols.clear();
+        app.files.outline_loading = false;
+        return Task::none();
+    };
+    let Some(document) = app.files.editors.get(&path) else {
+        app.files.outline_request = None;
+        app.files.outline_symbols.clear();
+        app.files.outline_loading = false;
+        return Task::none();
+    };
+    app.files.outline_symbols = crate::outline::local_outline(&path, &document.editor.text());
+    app.files.outline_request = Some((path.clone(), run));
+    app.files.outline_loading = app.files.outline_symbols.is_empty();
+    app.files.outline_error = None;
+    let result_path = path.clone();
+    Task::perform(
+        async move {
+            tokio::task::spawn_blocking(move || nav::outline_symbols(&folder, &path))
+                .await
+                .map_err(|_| {
+                    "The language service could not finish the outline request.".to_string()
+                })?
+        },
+        move |result| Msg::Files(FilesMsg::OutlineLoaded(result_path, run, result)),
+    )
 }
 
 pub(super) fn navigation_hover(app: &mut App) -> Task<Msg> {

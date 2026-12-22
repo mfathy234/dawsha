@@ -3,10 +3,8 @@
 
 use super::{position, App, Msg};
 use crate::pane_session::{resolve, terms_of, Homes};
-use dawsha_agents::scan::Resumable;
 use dawsha_core::ids::SessionId;
 use iced::Task;
-use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How often the panes' agent sessions are matched.
@@ -47,18 +45,6 @@ pub(super) fn sessions_found(app: &mut App, found: Vec<(SessionId, String)>) -> 
         .filter_map(|pane| pane.agent_session.clone())
         .collect();
     super::ops::track(app, tracked)
-}
-
-/// The saved sessions that no pane is running now, so Resume does not open one twice.
-pub(super) fn without_open(app: &App, list: Vec<Resumable>) -> Vec<Resumable> {
-    let open: HashSet<&str> = app
-        .panes
-        .iter()
-        .filter_map(|pane| pane.agent_session.as_deref())
-        .collect();
-    list.into_iter()
-        .filter(|session| !open.contains(session.id.as_str()))
-        .collect()
 }
 
 fn now_millis() -> i64 {
