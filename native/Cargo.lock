@@ -1670,6 +1670,7 @@ dependencies = [
 name = "dawsha-git"
 version = "0.1.0"
 dependencies = [
+ "dawsha-core",
  "serde_json",
 ]
 

@@ -1,5 +1,8 @@
 //! Incremental, bounded parsing of terminal OSC events that the window can act on.
 
+use dawsha_core::local_path::is_local;
+use std::path::Path;
+
 const OSC_MAX_BYTES: usize = 12_000;
 
 /// A shell or terminal event carried by an OSC sequence.
@@ -98,7 +101,16 @@ fn parse_event(data: &[u8]) -> Option<OscEvent> {
     None
 }
 
+/// The folder in a `file://` address. One on a network share or a device is dropped, judged after
+/// decoding, because only looking at it would make Windows send the login proof to that host.
 fn decode_directory(uri: &str) -> Option<String> {
+    decode_any_directory(uri).filter(|path| {
+        let bare = path.trim_start_matches(['/', '\\']);
+        path.len() - bare.len() < 2 && is_local(Path::new(path))
+    })
+}
+
+fn decode_any_directory(uri: &str) -> Option<String> {
     let path = uri.strip_prefix("localhost").unwrap_or(uri);
     if path.starts_with('/') && path.as_bytes().get(2) == Some(&b':') {
         return decode_uri_path(&path[1..]);
