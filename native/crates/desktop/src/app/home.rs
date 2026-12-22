@@ -11,7 +11,6 @@ use crate::home_layout::HomeLayout;
 use crate::home_pr_load::{load_pull_requests, PrLoad};
 use crate::pane::Kind;
 use crate::services::now_millis;
-use dawsha_core::message::Message;
 use iced::Task;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -312,15 +311,6 @@ pub(super) fn use_detected_project_icon(app: &mut App, folder: &str) {
 pub(super) fn pr_loaded(app: &mut App, load: PrLoad) {
     app.home.pr_loading = false;
     app.home.pr = Some(load);
-}
-
-/// A quick reply was clicked: its bytes go to the session's pane, the same way typed keys do.
-pub(super) fn home_answer(app: &mut App, pane: usize, bytes: Vec<u8>) -> Task<Msg> {
-    if let Some(target) = app.panes.get(pane).filter(|target| !target.ended()) {
-        let session = target.snapshot.session;
-        app.send(Message::Input { session, bytes });
-    }
-    Task::none()
 }
 
 /// A session card was clicked: its pane opens in the grid and takes the focus.

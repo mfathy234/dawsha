@@ -287,6 +287,8 @@ pub struct Settings {
     pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
+    /// The Projects page's tasks (Electron's `tasks`).
+    pub tasks: Vec<crate::project_tasks::Task>,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
     pub keybindings: crate::shortcuts::Overrides,
     /// The key that opens the command palette (Electron's `paletteShortcut`).
@@ -400,6 +402,7 @@ impl Default for Settings {
             compares: Vec::new(),
             cleanup_offered: BTreeMap::new(),
             sidebar: Default::default(),
+            tasks: Vec::new(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
             palette_recent: Vec::new(),
@@ -857,6 +860,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
     settings.care = crate::care::Store::parse(obj, &mut warnings);
+    settings.tasks = crate::project_tasks::parse(obj);
 
     settings.sidebar = crate::frame::project::SidebarPrefs::parse(
         obj,
@@ -1147,6 +1151,7 @@ pub fn to_json(settings: &Settings) -> String {
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
         settings.care.write(object);
+        crate::project_tasks::write(&settings.tasks, object);
         settings.automation.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
         settings.ticket_notes.write(object);

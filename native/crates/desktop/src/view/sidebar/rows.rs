@@ -23,13 +23,24 @@ pub(super) fn list<'a>(app: &'a App, look: &Look, height: f32) -> Element<'a, Ms
     let mut list = column![Space::new().height(Length::Fixed(window.above))];
     for at in window.start..window.end {
         let item = &data.rows[at];
-        list = list.push(
-            column![
-                container(one(app, look, &data, at)).height(Length::Fixed(item.height())),
-                Space::new().height(Length::Fixed(GAP))
-            ]
-            .width(Length::Fill),
-        );
+        let shown = container(one(app, look, &data, at)).height(Length::Fixed(item.height()));
+        let gap = Space::new().height(Length::Fixed(GAP));
+        let waiting = |at: usize| matches!(data.rows.get(at), Some(Row::Waiting(_)));
+        // The waiting sessions and their heading sit on one tinted block.
+        list = list.push(if waiting(at) && !waiting(at + 1) {
+            column![ui::frame::needs_wash(look, shown, false, true), gap].width(Length::Fill)
+        } else if waiting(at) || matches!(item, Row::NeedsHead(_)) {
+            let first = matches!(item, Row::NeedsHead(_));
+            column![ui::frame::needs_wash(
+                look,
+                column![shown, gap],
+                first,
+                false
+            )]
+            .width(Length::Fill)
+        } else {
+            column![shown, gap].width(Length::Fill)
+        });
     }
     list = list.push(Space::new().height(Length::Fixed(window.below)));
     ui::scroll_watched(
@@ -209,6 +220,7 @@ fn project<'a>(
         face,
         actions,
         RowSpec {
+            foot: ui::tokens::R_CONTROL,
             height: data.rows[at].height(),
             indent: if quiet {
                 ui::tokens::SP5

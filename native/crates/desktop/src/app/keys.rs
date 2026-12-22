@@ -75,6 +75,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if let Some(task) = super::team_board_keys::key(app, event) {
         return task;
     }
+    if let Some(task) = super::pages::inbox_key(app, event) {
+        return task;
+    }
     if app.layout == Layout::Chat {
         if is_paste(event) {
             return super::chat::paste_image();

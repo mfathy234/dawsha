@@ -38,7 +38,7 @@ pub fn legend<'a, M: 'a>(look: &Look, keys: Vec<(Color, &'static str)>) -> Eleme
         .into()
 }
 
-fn segment<'a, M: 'a>(color: Color, height: f32, top: bool, bottom: bool) -> Element<'a, M> {
+fn segment<'a, M: 'a>(color: Color, height: f32, top: bool) -> Element<'a, M> {
     let round = |on: bool| if on { R_MICRO } else { 0.0 };
     container(Space::new())
         .width(Length::Fill)
@@ -48,9 +48,7 @@ fn segment<'a, M: 'a>(color: Color, height: f32, top: bool, bottom: bool) -> Ele
             border: Border {
                 radius: iced::border::Radius::default()
                     .top_left(round(top))
-                    .top_right(round(top))
-                    .bottom_left(round(bottom))
-                    .bottom_right(round(bottom)),
+                    .top_right(round(top)),
                 ..Border::default()
             },
             ..container::Style::default()
@@ -68,7 +66,7 @@ fn bar_column<'a, M: 'a>(look: &Look, bar: StackBar, max: f32) -> Element<'a, M>
     let count = shown.len();
     let mut stack = column![].width(Length::Fill);
     for (index, (color, height)) in shown.into_iter().enumerate().rev() {
-        stack = stack.push(segment(color, height, index + 1 == count, index == 0));
+        stack = stack.push(segment(color, height, index + 1 == count));
     }
     let plot = container(container(stack).max_width(WIDEST))
         .width(Length::Fill)
