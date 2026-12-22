@@ -15,6 +15,7 @@ mod background;
 mod branch_picker;
 mod chat;
 mod chat_commit;
+mod chat_links;
 mod chat_turns;
 mod clips;
 mod companion;
@@ -56,6 +57,7 @@ mod home_pr;
 mod home_tokens;
 mod home_upnext;
 mod http;
+mod in_chat;
 #[cfg(test)]
 mod layout_check;
 mod mcp;
@@ -75,11 +77,15 @@ mod pr_watch;
 mod recordings;
 mod replay;
 mod services;
-mod services_graph;
-mod services_lists;
-mod services_local;
-mod services_pages;
+mod services_containers;
+mod services_logs;
+mod services_perf;
+mod services_perf_parts;
+mod services_ports;
+mod services_runs;
+mod services_table;
 mod session;
+mod sessions;
 pub(crate) mod settings;
 mod shortcut_settings;
 pub mod shortcut_sheet;
@@ -153,6 +159,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_view_menu {
         layers = layers.push(top_bar::view_menu(app, p));
     }
+    layers = sessions::overlays(app, p)
+        .into_iter()
+        .fold(layers, iced::widget::Stack::push);
     if app.show_folders {
         layers = layers.push(folder_menu(app, p));
     }
@@ -314,7 +323,13 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
-        layers = layers.push(dialogs::quit_dialog(files, app.db.unsaved_words(), p));
+        layers = layers.push(dialogs::quit_dialog(
+            files,
+            app.db.unsaved_words(),
+            &app.quit_stops,
+            app.quit_only_files,
+            p,
+        ));
     }
     if let Some(preview) = &app.settings_import {
         layers = layers.push(dialogs::settings_import_dialog(preview, p));
@@ -443,7 +458,7 @@ fn project_settings_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg
 
 /// A request whose pane is not on screen is still shown, in the bottom-right corner.
 fn unseen_request(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
-    let shown = matches!(app.layout, Layout::Grid | Layout::Focus);
+    let shown = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel);
     let visible = app.visible();
     let banner = app.panes.iter().enumerate().find_map(|(i, pane)| {
         if shown && visible.iter().any(|(at, _)| *at == i) {
@@ -542,6 +557,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::TeamBoard {
         return team_board::view(app, p);
     }
+    if app.layout == Layout::Board {
+        return sessions::board::board(app, p);
+    }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {
         let Some(pane) = app.panes.get(i) else {
@@ -567,6 +585,22 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    } else if app.panes.iter().all(|pane| pane.mine.snooze.is_some()) {
+        layer = layer.push(all_snoozed(app, p));
+    } else if crate::app::sessions::single(app.layout) {
+        let room = app.grid_area().w;
+        layer = layer.push(container(sessions::strip::strip(app, p, room)).width(room));
+    }
+    if app.layout == Layout::Panel {
+        let area = app.grid_area();
+        let beside = app.beside_width(app.sessions_room());
+        let start = if app.settings.sessions.panel_open {
+            area.w
+        } else {
+            area.w + GAP
+        };
+        let side = sessions::panel::panel(app, p, beside - GAP);
+        layer = layer.push(container(side).padding(Padding::ZERO.left(start)));
     }
     if let Some(menu) = pr_watch::menu(app, p) {
         layer = layer.push(menu);
@@ -594,24 +628,46 @@ fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
     center(text(message).size(14).color(p.text2)).into()
 }
 
-fn pane_view<'a>(
-    app: &'a App,
-    pane: &'a Pane,
-    i: usize,
-    rect: iced::Rectangle,
-    p: Palette,
-) -> Element<'a, Msg> {
+fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = crate::ui::Look::new(p);
+    let start = crate::ui::btn(&look, crate::ui::Kind::Default, "New session")
+        .on_press_maybe(app.link.is_some().then_some(Msg::ToggleNew));
+    center(
+        column![
+            crate::ui::t(
+                &look,
+                crate::ui::Role::CardTitle,
+                "Every session is snoozed"
+            ),
+            crate::ui::t(
+                &look,
+                crate::ui::Role::Secondary,
+                "Wake one from Snoozed in the sidebar, or start a new session."
+            ),
+            start,
+        ]
+        .spacing(crate::ui::tokens::SP3)
+        .align_x(iced::Alignment::Center),
+    )
+    .into()
+}
+
+/// A pane's live terminal with its mouse input, used by the pane and by the board's peek.
+fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
     let focused = i == app.focused;
-    let header = pane_head::pane_header(app, pane, i, rect, p);
-    let body = mouse_area(terminal_text(app, pane, focused, i, p))
+    let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)
         .on_double_click(Msg::DoubleClick(i))
+        .on_exit(Msg::Sessions(crate::app::sessions::SessionsMsg::Unhover))
         .on_scroll(move |delta| Msg::Wheel(i, delta));
-    let look = crate::ui::Look::new(p);
-    let mut body: Element<'a, Msg> = container(body)
+    if terminal::hovered_web(app, pane, i).is_some() {
+        terminal = terminal.interaction(iced::mouse::Interaction::Pointer);
+    }
+    let mut body: Element<'a, Msg> = container(terminal)
         .padding(PANE_PAD)
+        .width(Length::Fill)
         .height(Length::Fill)
         .into();
     if let Some(banner) = agent_control::request_for(app, pane.snapshot.session, p) {
@@ -622,6 +678,20 @@ fn pane_view<'a>(
             .align_y(iced::alignment::Vertical::Bottom);
         body = stack![body, banner].into();
     }
+    sessions::over_terminal(app, i, p, body)
+}
+
+fn pane_view<'a>(
+    app: &'a App,
+    pane: &'a Pane,
+    i: usize,
+    rect: iced::Rectangle,
+    p: Palette,
+) -> Element<'a, Msg> {
+    let focused = i == app.focused;
+    let header = pane_head::pane_header(app, pane, i, rect, p);
+    let look = crate::ui::Look::new(p);
+    let body = pane_body(app, pane, i, p);
     let mut content = column![body];
     if let Some(foot) = pane_foot::pane_foot(app, pane, i, rect.width, &look) {
         content = content.push(foot);

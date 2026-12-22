@@ -13,7 +13,7 @@ use crate::osc::{OscEvent, OscParser};
 use alacritty_terminal::term::cell::Cell;
 use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor};
 use dawsha_core::ids::SessionId;
-use dawsha_core::snapshot::{Cursor, Snapshot};
+use dawsha_core::snapshot::{Cursor, LinkRun, Snapshot};
 use dawsha_core::style::{
     runs_from_looks, Color, Look, Run, BOLD, DIM, INVERSE, ITALIC, STRIKE, UNDERLINE,
 };
@@ -45,6 +45,11 @@ pub struct Screen {
 impl Screen {
     /// Creates a new screen with the given columns and rows.
     pub fn new(cols: u16, rows: u16) -> Self {
+        Self::new_with_secret(cols, rows, None)
+    }
+
+    /// Creates a screen whose command completion events must carry the supplied session secret.
+    pub fn new_with_secret(cols: u16, rows: u16, secret: Option<&str>) -> Self {
         let replies = Replies::default();
         let term = Term::new(
             Config::default(),
@@ -56,7 +61,7 @@ impl Screen {
             term,
             replies,
             parser,
-            osc: OscParser::default(),
+            osc: secret.map_or_else(OscParser::default, OscParser::with_secret),
             osc_events: Vec::new(),
         }
     }
@@ -219,6 +224,53 @@ impl Screen {
         (0..count)
             .map(|y| runs_from_looks(&self.row(y).1))
             .collect()
+    }
+}
+
+/// The longest hyperlink address kept, and the most link runs one screen reports.
+const LINK_BYTES: usize = 2048;
+const LINK_RUNS: usize = 512;
+
+impl Screen {
+    /// The hyperlinks (OSC 8) on screen, as runs of characters of [`Screen::lines`].
+    pub fn links(&self) -> Vec<LinkRun> {
+        let (cols, rows) = self.size();
+        let mut runs: Vec<LinkRun> = Vec::new();
+        for y in 0..rows {
+            let line = Line(i32::from(y) - self.offset());
+            let mut at: u16 = 0;
+            for x in 0..usize::from(cols) {
+                let cell = &self.term.grid()[line][Column(x)];
+                if cell
+                    .flags
+                    .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+                {
+                    continue;
+                }
+                let marks = cell.zerowidth().map_or(0, <[char]>::len);
+                let width = u16::try_from(marks + 1).unwrap_or(1);
+                if let Some(link) = cell.hyperlink() {
+                    let url = link.uri();
+                    let room = runs.len() < LINK_RUNS;
+                    match runs.last_mut() {
+                        Some(run) if run.row == y && run.col + run.len == at && run.url == url => {
+                            run.len = run.len.saturating_add(width);
+                        }
+                        _ if room && url.len() <= LINK_BYTES => {
+                            runs.push(LinkRun {
+                                row: y,
+                                col: at,
+                                len: width,
+                                url: url.to_string(),
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                at = at.saturating_add(width);
+            }
+        }
+        runs
     }
 }
 

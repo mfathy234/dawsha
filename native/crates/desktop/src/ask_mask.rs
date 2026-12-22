@@ -6,9 +6,7 @@ use std::sync::OnceLock;
 type Rules = OnceLock<Option<Vec<(Regex, &'static str)>>>;
 
 static EXTRA_RULES: Rules = OnceLock::new();
-static RELEASED_RULES: Rules = OnceLock::new();
 static CODE_RULES: Rules = OnceLock::new();
-static BASE64_RUN: OnceLock<Option<Regex>> = OnceLock::new();
 
 const FAILED: &str = "[omitted because secret masking failed]";
 
@@ -37,22 +35,6 @@ const EXTRA: &[(&str, &str)] = &[
     ),
     CLOUD_KEY,
     URL_LOGIN,
-];
-
-/// The released app's rules.
-const RELEASED: &[(&str, &str)] = &[
-    (r"(?i)\bBearer\s+\S+", "Bearer [masked]"),
-    (r"\bBasic\s+[A-Za-z0-9+/=._~-]{8,}", "Basic [masked]"),
-    (
-        r#"(?i)\b((?:[A-Za-z0-9]+[_-])*(?:token|key|password|passwd|secret)["']?)(\s*[:=]\s*)(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s"'&,}]+)"#,
-        "${1}${2}[masked]",
-    ),
-    (
-        r#"(?i)(--(?:[A-Za-z0-9]+[_-])*(?:token|key|password|passwd|secret))\s+(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|\S+)"#,
-        "${1} [masked]",
-    ),
-    SK_KEY,
-    (r"\b[0-9a-fA-F]{24,}\b", "[masked]"),
 ];
 
 /// Source code: only literal secrets, so names such as `token = next()` stay readable.
@@ -102,22 +84,14 @@ fn apply(rules: &'static Rules, forms: &[(&str, &'static str)], text: &str) -> O
     Some(out)
 }
 
-/// Masks a query, an error message or a settings file.
+/// Masks connection strings, SQL passwords and logins in URLs of any scheme.
+pub fn mask_logins(text: &str) -> String {
+    apply(&EXTRA_RULES, EXTRA, text).unwrap_or_else(|| FAILED.to_string())
+}
+
+/// Masks a query, an error message or a settings file: the rules above, then the ones for logs.
 pub fn mask_secrets(text: &str) -> String {
-    let base64 = BASE64_RUN.get_or_init(|| Regex::new(r"\b[A-Za-z0-9+/]{24,}={0,2}").ok());
-    let out =
-        apply(&EXTRA_RULES, EXTRA, text).and_then(|out| apply(&RELEASED_RULES, RELEASED, &out));
-    let (Some(out), Some(base64)) = (out, base64.as_ref()) else {
-        return FAILED.to_string();
-    };
-    base64
-        .replace_all(&out, |found: &regex::Captures<'_>| -> String {
-            let value = found.get(0).map_or("", |m| m.as_str());
-            let mixed = value.bytes().any(|b| b.is_ascii_alphabetic())
-                && value.bytes().any(|b| b.is_ascii_digit());
-            if mixed { "[masked]" } else { value }.to_string()
-        })
-        .into_owned()
+    dawsha_services::agent_handoff::mask_secrets(&mask_logins(text))
 }
 
 /// Masks text taken from the file at `path`.

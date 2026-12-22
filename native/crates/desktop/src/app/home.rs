@@ -283,9 +283,12 @@ pub(super) fn project_icon_picked(
         return;
     }
     match result {
-        Ok(Some(path)) => change_settings(app, |settings| {
-            settings.project_icons.insert(folder.to_string(), path);
-        }),
+        Ok(Some(path)) => {
+            super::project_care::icon_chosen(app, folder, &path);
+            change_settings(app, |settings| {
+                settings.project_icons.insert(folder.to_string(), path);
+            });
+        }
         Ok(None) => {}
         Err(error) => app.status = error,
     }
@@ -325,7 +328,10 @@ pub(super) fn home_open(app: &mut App, pane: usize) -> Task<Msg> {
     if pane >= app.panes.len() {
         return Task::none();
     }
-    app.layout = Layout::Grid;
+    app.layout = match app.settings.sessions.layout {
+        Layout::Panel => Layout::Panel,
+        _ => Layout::Grid,
+    };
     resize_all(app);
     update(app, Msg::Focus(pane))
 }

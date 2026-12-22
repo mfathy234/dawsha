@@ -36,6 +36,14 @@ pub enum Row {
     Empty,
     /// "2 projects without sessions hidden. Show".
     Hidden(usize),
+    /// "Pinned" and how many.
+    PinnedHead(usize),
+    /// A pinned session, listed above its project.
+    Pinned(usize),
+    /// "Snoozed (2)", which opens the list.
+    SnoozedHead(usize),
+    /// A snoozed session and Wake.
+    Snoozed(usize),
 }
 
 /// The space under each row.
@@ -45,8 +53,10 @@ impl Row {
     /// The row's height, without the gap.
     pub fn height(&self) -> f32 {
         match self {
-            Row::NeedsHead(_) | Row::Head => 34.0,
-            Row::Waiting(_) | Row::Session { .. } => 52.0,
+            Row::NeedsHead(_) | Row::PinnedHead(_) | Row::Head => 34.0,
+            Row::Waiting(_) | Row::Pinned(_) | Row::Session { .. } => 52.0,
+            Row::SnoozedHead(_) => 28.0,
+            Row::Snoozed(_) => 32.0,
             Row::Project { quiet: false, .. } => 32.0,
             Row::Project { quiet: true, .. } => 30.0,
             Row::Missing(_) => 32.0,

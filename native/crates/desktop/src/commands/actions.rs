@@ -1,6 +1,7 @@
 //! When each command of the table can run, and the messages that run it.
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::{App, Layout, Msg, PaneGitStatus};
@@ -8,6 +9,7 @@ use crate::delivery_ui::DeliveryMsg;
 use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
 use crate::frame::model::State;
 use crate::panel::PanelTab;
+use crate::sessions_prefs::GridStyle;
 use crate::updates::{UpdateMode, UpdateStatus};
 use dawsha_lsp::nav_client::NavQuery;
 use dawsha_lsp::nav_extras::CallDirection;
@@ -69,6 +71,8 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         | "files.calls" => files && app.files.active.is_some(),
         "http.new" => app.http.workspace.is_some(),
         "view.grid-layout" => app.layout != Layout::Grid,
+        "view.board" => app.layout != Layout::Board,
+        "view.panel" => app.layout != Layout::Panel,
         "view.session-panel" => super::is_sessions(app.layout),
         "app.updates" => {
             app.update.mode != UpdateMode::Dev
@@ -153,8 +157,13 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.work" => layout(Layout::Delivery),
         "view.home" => layout(Layout::Home),
         "view.grid-layout" => layout(Layout::Grid),
+        "view.board" => layout(Layout::Board),
+        "view.panel" => layout(Layout::Panel),
+        "view.toggleDim" => vec![Msg::Sessions(SessionsMsg::Dim)],
+        "view.gridFocus" => vec![Msg::Sessions(SessionsMsg::Style(GridStyle::Focus))],
+        "view.gridTiles" => vec![Msg::Sessions(SessionsMsg::Style(GridStyle::Tiles))],
         "view.grid" if super::is_sessions(app.layout) => layout(app.layout),
-        "view.grid" => layout(Layout::Grid),
+        "view.grid" => vec![Msg::Sessions(SessionsMsg::Open)],
         "view.skills" => panel(PanelTab::Skills),
         "view.usage" => panel(PanelTab::Usage),
         "view.session-panel" if app.panel.open => vec![Msg::TogglePanel],

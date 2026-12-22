@@ -1818,6 +1818,7 @@ dependencies = [
  "dawsha-core",
  "dawsha-recordings",
  "dawsha-terminal",
+ "dawsha-winsafe",
  "getrandom 0.3.4",
  "interprocess",
  "portable-pty",

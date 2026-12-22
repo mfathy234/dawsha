@@ -4,7 +4,7 @@ use crate::handshake::Credential;
 use crate::ids::SessionId;
 use crate::pane_token::PaneToken;
 use crate::recording::{read_entry, write_entry, RecordingEntry};
-use crate::snapshot::{Cursor, Delta, Snapshot};
+use crate::snapshot::{Cursor, Delta, LinkRun, Snapshot};
 use crate::style::{Color, Look, Run};
 use crate::wire::{Reader, WireError, Writer};
 use std::error::Error;
@@ -160,6 +160,11 @@ pub enum Message {
     PasteText {
         session: SessionId,
         text: String,
+    },
+    /// Supervisor to window: the hyperlinks now on a session's screen, sent when they change.
+    Links {
+        session: SessionId,
+        links: Vec<LinkRun>,
     },
 }
 
@@ -449,6 +454,17 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u64(session.0);
             w.str(text);
         }
+        Message::Links { session, links } => {
+            w.u8(32);
+            w.u64(session.0);
+            w.u16(u16::try_from(links.len()).unwrap_or(u16::MAX));
+            for link in links.iter().take(usize::from(u16::MAX)) {
+                w.u16(link.row);
+                w.u16(link.col);
+                w.u16(link.len);
+                w.str(&link.url);
+            }
+        }
     }
     w.finish()
 }
@@ -687,6 +703,20 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             session: SessionId(r.u64()?),
             text: r.str()?.to_string(),
         },
+        32 => {
+            let session = SessionId(r.u64()?);
+            let count = r.u16()?;
+            let mut links = Vec::new();
+            for _ in 0..count {
+                links.push(LinkRun {
+                    row: r.u16()?,
+                    col: r.u16()?,
+                    len: r.u16()?,
+                    url: r.str()?.to_string(),
+                });
+            }
+            Message::Links { session, links }
+        }
         _ => return Err(MessageError::UnknownTag(tag)),
     };
 

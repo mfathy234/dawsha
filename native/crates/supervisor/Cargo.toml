@@ -9,6 +9,7 @@ version.workspace = true
 dawsha-core = { path = "../core" }
 dawsha-terminal = { path = "../terminal" }
 dawsha-recordings = { path = "../recordings" }
+dawsha-winsafe = { path = "../winsafe" }
 portable-pty = "0.9"
 interprocess = "2.4"
 getrandom = "0.3"

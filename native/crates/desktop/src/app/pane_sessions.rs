@@ -35,7 +35,10 @@ pub(super) fn sessions_found(app: &mut App, found: Vec<(SessionId, String)>) -> 
     app.session_scan_running = false;
     for (session, agent_session) in found {
         if let Some(i) = position(app, session) {
-            app.panes[i].agent_session = Some(agent_session);
+            if app.panes[i].agent_session.as_ref() != Some(&agent_session) {
+                app.panes[i].agent_session = Some(agent_session);
+                super::care::matched(app, i);
+            }
         }
     }
     let tracked = app

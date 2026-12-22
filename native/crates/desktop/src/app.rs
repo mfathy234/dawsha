@@ -16,7 +16,9 @@ mod apply;
 mod ask;
 pub mod background;
 mod bridge;
+pub mod care;
 pub mod chat;
+pub(crate) mod chat_reader;
 pub mod clips;
 mod companion;
 mod connected_accounts;
@@ -32,11 +34,13 @@ mod delivery_review_read;
 mod dialog_keys;
 pub mod files;
 mod folders;
+mod git_inventory;
 pub mod git_status;
 mod home;
 pub mod http;
 mod http_editor;
 mod http_run;
+pub mod inventory_service;
 mod item_start;
 mod keys;
 mod launch;
@@ -54,18 +58,23 @@ mod pr_actions;
 mod pr_tidy;
 mod pr_watch;
 mod prefs;
+pub mod project_care;
 mod recordings;
 mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
 mod services_pages_ui;
 mod services_ui;
+pub(crate) mod services_view_ui;
 mod session;
 mod settings_transfer;
 mod shell_history;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+mod leaving;
+pub mod sessions;
+mod sessions_geometry;
 pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
@@ -73,6 +82,7 @@ mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
+pub mod taskbar;
 mod team_board;
 mod team_board_keys;
 mod terminal;
@@ -150,7 +160,9 @@ pub use self::resume::checked_folder;
 pub use self::resume::ResumeEntry;
 use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
-use self::session::{session_loaded, session_read};
+use self::session::{
+    inventory_loaded, inventory_read, session_loaded, session_read, workers_loaded, workers_read,
+};
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
@@ -175,7 +187,7 @@ use crate::companion::Companion;
 use crate::home_data::{HomeLoad, HomeState};
 use crate::http::UreqSend;
 use crate::input::paste_bytes;
-use crate::layout::{grid_fit, term_size, Rect};
+use crate::layout::{term_size, Rect};
 use crate::limits_worker::OtherLimitsState;
 use crate::link::Link;
 use crate::mcp_form::FormEdit;
@@ -200,6 +212,7 @@ use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Agent;
+use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
@@ -334,6 +347,10 @@ pub enum Layout {
     Databases,
     /// The design system's component gallery (demo and screenshot builds only).
     Gallery,
+    /// The sessions as a board of cards; the terminals keep running out of sight.
+    Board,
+    /// One session with the Side panel beside it.
+    Panel,
 }
 
 impl Layout {
@@ -348,6 +365,8 @@ impl Layout {
             "services" => Some(Layout::Services),
             "delivery" => Some(Layout::Delivery),
             "board" | "team-board" => Some(Layout::TeamBoard),
+            "sessions-board" => Some(Layout::Board),
+            "panel" => Some(Layout::Panel),
             "files" => Some(Layout::Files),
             "tools" => Some(Layout::Tools),
             "http" => Some(Layout::Http),
@@ -515,6 +534,8 @@ pub struct App {
     pub keyboard: palette::CommandsState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
+    /// The Sessions layouts: the board, the Side panel and the View menu's popups.
+    pub sessions: sessions::SessionsState,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
     pub clips: clips::ClipsState,
@@ -665,6 +686,16 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// The last focus state from the native window event, preserved across idle-away transitions.
+    pub window_is_focused: bool,
+    /// The taskbar button of the main window.
+    pub taskbar: taskbar::TaskbarButton,
+    /// Whether a failed presence sample was already logged.
+    pub presence_failure_logged: bool,
+    /// The running work the leaving question says will stop.
+    pub quit_stops: Vec<String>,
+    /// Whether everything the leaving question lists is a file.
+    pub quit_only_files: bool,
     /// Keyboard modifiers last reported by the window, used by terminal and chat file links.
     pub modifiers: keyboard::Modifiers,
     /// Number of files accepted from the current native drop gesture.
@@ -1110,6 +1141,8 @@ pub enum Msg {
     OpenAccountSwitcher,
     /// A message of the project sidebar.
     Sidebar(sidebar::SidebarMsg),
+    /// A message of the Sessions layouts.
+    Sessions(sessions::SessionsMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
@@ -1353,6 +1386,26 @@ pub enum Msg {
     CopySkillPath(String),
     /// The focused session's log was read: the files it wrote, or why it could not be read.
     SessionLoaded(Result<Vec<SessionOutput>, String>),
+    /// The focused session's linked worker transcripts.
+    WorkersLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<Vec<WorkerRow>, String>,
+    },
+    /// The focused session's incrementally read chat inventory.
+    InventoryLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<dawsha_agents::inventory::ChatInventory, String>,
+    },
+    /// Opens or closes one worker's details.
+    ToggleWorker(String),
+    /// A press in the In this chat tab.
+    InChat(crate::panel::InChatMsg),
     /// The composer's text changed.
     ChatDraft(String),
     /// Text pasted by the focused Chat composer.
@@ -1429,6 +1482,12 @@ pub enum Msg {
     WindowVisible(bool),
     /// Five-second system presence observation used by catch-up.
     AwayPoll(dawsha_system::away::AwayFacts),
+    /// A system presence observation could not be read.
+    AwayPollError(String),
+    /// Tries a failed taskbar update again.
+    TaskbarPoll,
+    /// A taskbar update failed.
+    TaskbarUpdated(Result<(), String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
     /// To-do progress from the open agent logs.
@@ -1627,6 +1686,10 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        let saved_layout = match settings.sessions.layout {
+            saved if sessions::is_sessions(saved) => saved,
+            _ => Layout::Grid,
+        };
         let files = crate::files_ui::FilesState {
             bottom_panel_height: settings.files_panel_height,
             bottom_panel_open: settings.files_panel_open,
@@ -1698,11 +1761,12 @@ impl App {
             launches: HashMap::new(),
             waiting: 0,
             bridge: None,
+            layout: saved_layout,
             live: crate::live_info::LiveInfo::default(),
             turns: crate::turns_state::Turns::default(),
-            layout: Layout::Grid,
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
+            sessions: sessions::SessionsState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
@@ -1804,6 +1868,11 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            window_is_focused: true,
+            taskbar: taskbar::TaskbarButton::default(),
+            presence_failure_logged: false,
+            quit_stops: Vec::new(),
+            quit_only_files: false,
             modifiers: keyboard::Modifiers::default(),
             dropped_file_count: 0,
             dropped_hover_paths: Vec::new(),
@@ -1879,14 +1948,25 @@ impl App {
         )
     }
 
+    /// The width the sessions and the Side panel share.
+    pub fn sessions_room(&self) -> f32 {
+        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
+        self.window.width - self.sidebar_width() - panel - 2.0 * GAP
+    }
+
     /// The area the pane grid fills, inside the window.
     pub fn grid_area(&self) -> Rect {
-        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
+        let room = self.sessions_room();
+        let strip = if sessions::single(self.layout) {
+            sessions::STRIP
+        } else {
+            0.0
+        };
         Rect {
             x: 0.0,
-            y: 0.0,
-            w: (self.window.width - self.sidebar_width() - panel - 2.0 * GAP).max(1.0),
-            h: (self.window.height - TOP_BAR - 2.0 * GAP).max(1.0),
+            y: strip,
+            w: (room - self.beside_width(room)).max(1.0),
+            h: (self.window.height - TOP_BAR - 2.0 * GAP - strip).max(1.0),
         }
     }
 
@@ -1927,16 +2007,16 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => grid_fit(
-                self.panes.len(),
-                self.grid_area(),
-                GAP,
-                self.min_pane_width(),
-                self.min_pane_height(),
-            )
-            .into_iter()
-            .enumerate()
-            .collect(),
+            Layout::Grid => {
+                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
+                let rects = self.grid_rects(awake.len());
+                awake.into_iter().zip(rects).collect()
+            }
+            Layout::Board => self
+                .peeked()
+                .map(|i| (i, self.peek_rect()))
+                .into_iter()
+                .collect(),
             Layout::Chat
             | Layout::Home
             | Layout::Missions
@@ -1948,8 +2028,14 @@ impl App {
             | Layout::Http
             | Layout::Gallery
             | Layout::Databases => Vec::new(),
-            Layout::Focus if self.panes.is_empty() => Vec::new(),
-            Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
+            Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
+            Layout::Focus | Layout::Panel => {
+                let shown = self.focused.min(self.panes.len() - 1);
+                self.awake(shown)
+                    .then_some((shown, self.grid_area()))
+                    .into_iter()
+                    .collect()
+            }
         }
     }
 
@@ -2001,16 +2087,13 @@ impl App {
     }
 }
 
-/// Asks before quitting when an editor or a database grid has unsaved changes.
+/// Asks before quitting when something would be lost or stopped.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
-    let files = app.files.dirty_paths();
-    app.db.hold_cells();
-    if files.is_empty() && app.db.pending_changes() == 0 {
+    app.restart_after_quit = false;
+    if !leaving::must_ask(app) {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
-    app.restart_after_quit = false;
-    app.confirm_quit = Some(files);
     windows::show_main(app.main_window)
 }
 
@@ -2030,7 +2113,7 @@ fn is_escape(event: &keyboard::Event) -> bool {
 }
 
 fn file_links_tick(app: &mut App) -> Task<Msg> {
-    if !matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat) {
+    if !sessions::is_sessions(app.layout) {
         return Task::none();
     }
     let now = std::time::Instant::now();
@@ -2051,7 +2134,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
     let chat_revision = chat_session.zip(app.chat.loaded_at);
     let mut work: std::collections::HashMap<SessionId, (String, u64, Vec<String>)> =
         std::collections::HashMap::new();
-    let focused_only = app.layout == Layout::Focus;
+    let focused_only = sessions::single(app.layout);
     for (index, pane) in app.panes.iter().enumerate() {
         if focused_only && index != app.focused {
             continue;
@@ -2142,6 +2225,11 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    let task = handle_message(app, msg);
+    Task::batch([task, taskbar::sync(app)])
+}
+
+fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
         Msg::AskAgentTo(session) => return ask::to(app, session),
@@ -2153,6 +2241,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             return crate::cli::sessions_read(app, reply, resume, found);
         }
         Msg::CursorMoved(position) => {
+            sessions::resize_to(app, position.x);
             app.cursor_position = position;
             if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
                 let max = (app.window.height * 0.7).max(160.0);
@@ -2358,13 +2447,20 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let prompts = prompt_tick(app, now);
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
-            let refresh = if app.panel.usage_due(now) {
-                usage_read(app)
+            cli_tasks.push(sessions::tick(app, now));
+            let mut refreshes = Vec::new();
+            if app.panel.usage_due(now) {
+                refreshes.push(usage_read(app));
             } else if app.panel.session_due(now) {
-                session_read(app)
-            } else {
-                Task::none()
-            };
+                refreshes.push(session_read(app));
+            }
+            if app.panel.workers_due(now) {
+                refreshes.push(workers_read(app));
+            }
+            if app.panel.inventory_due(now) {
+                refreshes.push(inventory_read(app));
+            }
+            let refresh = Task::batch(refreshes);
             #[cfg(windows)]
             {
                 cli_tasks.extend([
@@ -2433,6 +2529,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::TogglePanel => return toggle_panel(app),
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
+        Msg::Sessions(message) => return sessions::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
@@ -2956,6 +3053,29 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
+        Msg::WorkersLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => workers_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::InventoryLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => inventory_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::ToggleWorker(id) => {
+            let state = &mut app.panel.session;
+            state.open_worker = if state.open_worker.as_deref() == Some(id.as_str()) {
+                None
+            } else {
+                Some(id)
+            };
+        }
+        Msg::InChat(message) => app.panel.session.ui.update(message),
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPaste(text) => app.chat.draft = text,
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
@@ -3034,8 +3154,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 });
             }
         }
-        Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
+        Msg::WindowFocus(focused) => {
+            app.window_is_focused = focused;
+            return windows::focus_changed(app, focused);
+        }
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
+        Msg::AwayPollError(error) => {
+            if !std::mem::replace(&mut app.presence_failure_logged, true) {
+                return taskbar::log(error);
+            }
+        }
+        Msg::TaskbarPoll => app.taskbar.retry(),
+        Msg::TaskbarUpdated(result) => return taskbar::updated(app, result),
         Msg::Notified(Err(error)) => app.notes.problem = Some(error),
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
@@ -3276,10 +3406,25 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
-            app.focused = i;
-            if app.layout == Layout::Focus {
-                resize_all(app);
+            care::finish_rename(app, true);
+            let before = app.focused;
+            if app.focused != i {
+                app.panel.session.workers_generation =
+                    app.panel.session.workers_generation.wrapping_add(1);
+                app.panel.session.workers_loading = false;
+                app.panel.session.workers_loaded_at = None;
+                app.panel.session.workers.clear();
+                app.panel.session.open_worker = None;
+                app.panel.session.ui.leave_session();
+                app.panel.session.inventory_generation =
+                    app.panel.session.inventory_generation.wrapping_add(1);
+                app.panel.session.inventory_loading = false;
+                app.panel.session.inventory_loaded_at = None;
+                app.panel.session.inventory = Default::default();
             }
+            app.focused = i;
+            care::wake(app, app.panes[i].snapshot.session.0);
+            return sessions::focused(app, before);
         }
         Msg::Focus(_) => {}
         Msg::Commands(message) => return palette::update(app, message),
@@ -3321,6 +3466,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
+            if visible && !app.window_visible {
+                app.taskbar.made_anew();
+            }
             app.window_visible = visible;
             return windows::focus_changed(app, visible);
         }
@@ -3409,7 +3557,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
-        Msg::Press(i) => press(app, i),
+        Msg::Press(i) => {
+            care::finish_rename(app, true);
+            press(app, i);
+        }
         Msg::Release => app.dragging = false,
         Msg::DoubleClick(i) => select_word(app, i),
         Msg::Wheel(i, delta) => wheel(app, i, delta),
@@ -3517,6 +3668,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;
                 app.files.column_drag_start = None;
@@ -3534,6 +3686,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.services.runtime.stop_container_log();
             }
             app.layout = layout;
+            sessions::chosen(app, layout);
             if layout == Layout::Databases {
                 app.services.page = crate::services_ui::Page::Databases;
             }

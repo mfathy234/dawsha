@@ -124,6 +124,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 if printed {
                     super::ask::output(app, session);
                 }
+                // A redraw starts without links; the supervisor sends the ones still on screen next.
+                app.panes[i].links.clear();
             }
             None => {
                 let session = snapshot.session;
@@ -146,6 +148,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
+                super::care::restore(app, app.focused);
                 super::ask::appeared(app, app.focused);
                 if printed {
                     super::ask::output(app, session);
@@ -165,7 +168,14 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 }
             }
         }
+        Message::Links { session, links } => {
+            if let Some(i) = position(app, session) {
+                app.panes[i].links = links;
+            }
+        }
         Message::Exit { session, code } => {
+            app.terminal_progress.remove(&session);
+            super::taskbar::progress_changed(app);
             let key = session.0.to_string();
             if app.pr_watch.tidying.contains_key(&key) {
                 app.pr_watch.exited.insert(key);
@@ -201,6 +211,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                         .session_baselines
                         .get(&super::files::scm::baseline_key(session, started_at))
                         .and_then(dawsha_git::sanitize_baseline);
+                    super::care::restore(app, i);
                 }
                 None => {
                     app.launches.insert(session, launch);
@@ -286,6 +297,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 } else {
                     app.terminal_progress.insert(session, (state, percent));
                 }
+                super::taskbar::progress_changed(app);
             }
             TerminalEventData::CommandFinished {
                 exit_code,
@@ -306,8 +318,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
             TerminalEventData::Directory(folder) => {
                 if let Some(index) = position(app, session) {
-                    if let Some(launch) = app.panes[index].launch.as_mut() {
-                        launch.cwd = folder;
+                    if app.panes[index].kind == Kind::Shell {
+                        if let Some(launch) = app.panes[index].launch.as_mut() {
+                            launch.cwd = folder;
+                        }
                     }
                 }
             }
