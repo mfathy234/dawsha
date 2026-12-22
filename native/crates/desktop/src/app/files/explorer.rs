@@ -13,7 +13,10 @@ use iced::Task;
 pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
     match message {
         FilesMsg::Listed(folder, result) => listed(&mut app.files, &folder, result),
-        FilesMsg::Refresh => return Some(refresh(app)),
+        FilesMsg::Refresh => {
+            let reread = super::disk::check(&app.files);
+            return Some(Task::batch([refresh(app), reread]));
+        }
         FilesMsg::ToggleFolder(path) => {
             app.files.select(&path);
             app.files.toggle_folder(&path);

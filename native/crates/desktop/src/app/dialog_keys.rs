@@ -5,7 +5,7 @@
 use super::{update, Msg};
 use crate::app::App;
 use crate::delivery_ui::DeliveryMsg;
-use crate::files_ui::{CloseChoice, FilesMsg};
+use crate::files_ui::{CloseChoice, DiskChoice, FilesMsg};
 use crate::pr_watch_ui::PrWatchMsg;
 use crate::worktree_picker::BranchMsg;
 use iced::keyboard::{self, key::Named, Key};
@@ -36,6 +36,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if files.scm.discard.is_some() {
         return Some(Msg::Files(FilesMsg::ScmDiscardConfirm(false)));
+    }
+    if files.disk_dialog.is_some() {
+        return Some(Msg::Files(FilesMsg::DiskChoice(DiskChoice::Cancel)));
     }
     if files.close_confirmation.is_some() {
         return Some(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Cancel)));

@@ -341,10 +341,10 @@ pub fn icon_btn<'a, M: Clone + 'a>(
 pub fn tip_on<'a, M: 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
-    label: &'a str,
+    label: impl Into<String>,
 ) -> Element<'a, M> {
     let look = *look;
-    let bubble = container(line(&look, Role::Secondary, Ink::Text, label))
+    let bubble = container(line(&look, Role::Secondary, Ink::Text, label.into()))
         .padding(Padding::from([6.0, 8.0]))
         .style(move |_| super::card::overlay_style(&look, 8.0));
     tooltip(content, bubble, tooltip::Position::Bottom)

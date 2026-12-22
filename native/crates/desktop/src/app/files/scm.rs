@@ -7,7 +7,8 @@ use dawsha_git::{repo_status, run_git, RepoStatus, QUICK_TIMEOUT};
 use iced::Task;
 
 use crate::app::{App, Msg};
-use crate::files_ui::{FilesMsg, ScmAction, ScmConflict, ScmDiff, ScmResult};
+use crate::files_load::DiskStamp;
+use crate::files_ui::{ConflictTarget, FilesMsg, ScmAction, ScmConflict, ScmDiff, ScmResult};
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -103,6 +104,14 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             else {
                 return Task::none();
             };
+            if let ConflictTarget::Editor(bytes) = &conflict.target {
+                if dawsha_files::all_resolved(&conflict.merge, &conflict.resolutions) {
+                    let text = dawsha_files::merged_text(&conflict.merge, &conflict.resolutions);
+                    super::disk::take_merge(&mut app.files, &conflict.path, bytes, text);
+                    app.files.scm.conflict = None;
+                }
+                return Task::none();
+            }
             return Task::perform(async move { save_conflict(&folder, conflict) }, |result| {
                 wrap(FilesMsg::ScmConflictSaved(result))
             });
@@ -256,6 +265,7 @@ pub fn load_conflict(folder: &str, path: &str) -> Result<ScmConflict, String> {
         path: path.to_string(),
         merge,
         resolutions,
+        target: ConflictTarget::Working(working_stamp(folder, path)),
     })
 }
 
@@ -263,6 +273,12 @@ pub fn load_conflict(folder: &str, path: &str) -> Result<ScmConflict, String> {
 pub fn save_conflict(folder: &str, conflict: ScmConflict) -> Result<String, String> {
     if !dawsha_files::all_resolved(&conflict.merge, &conflict.resolutions) {
         return Err("Choose a version for every conflict before saving.".to_string());
+    }
+    if conflict.target != ConflictTarget::Working(working_stamp(folder, &conflict.path)) {
+        return Err(format!(
+            "{} changed on disk. Nothing was saved. Open the conflict again.",
+            conflict.path
+        ));
     }
     let path = Path::new(folder).join(&conflict.path);
     let metadata = std::fs::metadata(&path).map_err(|_| {
@@ -289,6 +305,12 @@ pub fn save_conflict(folder: &str, conflict: ScmConflict) -> Result<String, Stri
     dawsha_workspace::write_project_file(folder, &conflict.path, &text, mtime)
         .map_err(|error| error.message)?;
     Ok(conflict.path)
+}
+
+fn working_stamp(folder: &str, path: &str) -> Option<DiskStamp> {
+    std::fs::read(Path::new(folder).join(path))
+        .ok()
+        .map(|bytes| DiskStamp::of(&bytes))
 }
 
 fn file_diff(status: &RepoStatus, path: &str) -> Result<ScmDiff, String> {

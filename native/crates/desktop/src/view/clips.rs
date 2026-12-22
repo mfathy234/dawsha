@@ -4,7 +4,7 @@ use crate::app::clips::{ClipAsk, ClipsMsg, PANEL_ROWS};
 use crate::app::{App, Msg};
 use crate::clipboard_history::{clip_name, ClipItem, ClipPage};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Anchor, IconSize, Kind, Lead, Look, Size, Verb};
+use crate::ui::{self, icons, Anchor, IconSize, Kind, Lead, Look, SegStyle, Size, Verb};
 use crate::updates::format_ago;
 use iced::alignment::Vertical;
 use iced::widget::row;
@@ -12,8 +12,9 @@ use iced::Element;
 
 pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
+    let pinned_only = app.clips.pinned_only;
     let page = match app.clips.history.as_ref() {
-        Some(history) => history.page(&app.clips.query, false, 0, PANEL_ROWS),
+        Some(history) => history.page(&app.clips.query, pinned_only, 0, PANEL_ROWS),
         None => ClipPage::default(),
     };
     let unpinned = page.all - page.pinned;
@@ -24,12 +25,31 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             .compact()
             .on_input(|query| Msg::Clips(ClipsMsg::Search(query)))
             .into(),
+        ui::segmented(
+            &look,
+            SegStyle::Quiet,
+            true,
+            vec![
+                ui::segment(
+                    "Recent",
+                    !pinned_only,
+                    Msg::Clips(ClipsMsg::ShowPinned(false)),
+                ),
+                ui::segment(
+                    "Pinned",
+                    pinned_only,
+                    Msg::Clips(ClipsMsg::ShowPinned(true)),
+                ),
+            ],
+        ),
     ];
     if page.items.is_empty() {
-        let sentence = if app.clips.query.is_empty() {
-            "Text you copy in Dawsha appears here."
+        let sentence = if !app.clips.query.is_empty() {
+            "No matching clips"
+        } else if pinned_only {
+            "Nothing is pinned."
         } else {
-            "No matching clips."
+            "Text you copy in Dawsha appears here."
         };
         items.push(ui::empty_line(&look, sentence));
     }
@@ -68,6 +88,14 @@ fn clip_row(look: &Look, item: &ClipItem, now: i64) -> Element<'static, Msg> {
         .into();
     let actions = row![
         paste,
+        ui::icon_btn(
+            look,
+            icons::PIN,
+            if item.pinned { "Unpin" } else { "Pin" },
+            IconSize::Sm,
+            item.pinned,
+            Some(Msg::Clips(ClipsMsg::TogglePin(id.clone()))),
+        ),
         ui::icon_btn(
             look,
             icons::COPY,

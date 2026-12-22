@@ -204,6 +204,43 @@ fn damaged_run_json_is_ignored_not_fatal() {
 }
 
 #[test]
+fn a_run_json_that_was_not_fully_read_is_never_rewritten() {
+    let root = temp_folder("config-kept");
+    let folder = folder_text(&root);
+    fs::create_dir_all(root.join(".dawsha")).expect("dir");
+    let good = r#"{"id":"a","name":"A","command":"npm start","args":"","cwd":"."}"#;
+    let too_large = format!("{{\"configurations\":[{good}]}}{}", " ".repeat(300 * 1024));
+    let too_many = format!("{{\"configurations\":[{}]}}", vec![good; 101].join(","));
+    let one_bad = format!("{{\"configurations\":[{good},{{\"id\":\"b\"}}]}}");
+    let cases: [&[u8]; 6] = [
+        b"{ not json",
+        b"[]",
+        b"{\"configurations\": 5}\xff",
+        too_large.as_bytes(),
+        too_many.as_bytes(),
+        one_bad.as_bytes(),
+    ];
+    for bytes in cases {
+        fs::write(root.join(RUN_FILE), bytes).expect("write");
+        assert!(save_config(&folder, &input("new", "npm test")).is_err());
+        assert!(remove_config(&folder, "a").is_err());
+        assert_eq!(fs::read(root.join(RUN_FILE)).expect("read"), bytes);
+    }
+}
+
+#[test]
+fn an_empty_or_valid_run_json_can_still_be_changed() {
+    let root = temp_folder("config-changed");
+    let folder = folder_text(&root);
+    fs::create_dir_all(root.join(".dawsha")).expect("dir");
+    for text in ["", "{}", "{ // a comment\n \"configurations\": [] }"] {
+        fs::write(root.join(RUN_FILE), text).expect("write");
+        save_config(&folder, &input("new", "npm test")).expect(text);
+        assert_eq!(read_stored(&folder).0.len(), 1);
+    }
+}
+
+#[test]
 fn missing_folder_is_reported_as_an_error() {
     let root = temp_folder("config-missing-folder");
     let gone = root.join("does-not-exist");
