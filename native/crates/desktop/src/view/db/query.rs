@@ -112,7 +112,16 @@ fn result<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
     if let Some(error) = &doc.error {
         return filled(ui::scroll(
             look,
-            ui::error_block(look, error.title, error.message.clone(), None, Vec::new()),
+            ui::error_block(
+                look,
+                error.title,
+                error.message.clone(),
+                None,
+                vec![ui::btn(look, Kind::Default, "Ask agent about error")
+                    .size(Size::Sm)
+                    .on_press(db(DbMsg::AskError))
+                    .into()],
+            ),
         ));
     }
     if let Some(plan) = &doc.plan {

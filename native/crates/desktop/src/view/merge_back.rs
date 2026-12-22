@@ -133,7 +133,12 @@ fn dialog_view<'a>(look: &Look, dialog: &MergeDialog) -> Element<'a, Msg> {
     let notice = dialog
         .done
         .clone()
-        .or_else(|| overview.and_then(merge_refusal));
+        // The commit box above already says what is uncommitted in the worktree.
+        .or_else(|| {
+            overview
+                .filter(|o| o.worktree_dirty == 0 || o.base.is_none() || o.base_dirty > 0)
+                .and_then(merge_refusal)
+        });
     if let Some(notice) = notice {
         body = body.push(ui::t(look, Role::Secondary, notice));
     }

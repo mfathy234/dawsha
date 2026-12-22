@@ -43,6 +43,11 @@ fn pasted_line_breaks_become_enter() {
 }
 
 #[test]
+fn a_pasted_end_of_paste_marker_is_removed() {
+    assert_eq!(paste_bytes("a\x1b[201~b"), b"ab".to_vec());
+}
+
+#[test]
 fn arabic_text_is_sent_as_utf8() {
     let e = press(Key::Character("م".into()), Modifiers::empty(), Some("م"));
     assert_eq!(bytes_for(&e), Some("م".as_bytes().to_vec()));

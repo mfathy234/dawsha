@@ -283,9 +283,10 @@ pub(super) fn group<'a>(app: &App, pair: &Pair, area: Rect, p: Palette) -> Eleme
             "Diff A vs B",
             pair.sides.is_some().then_some(CompareMsg::Diff(short))
         ),
-        Space::new().width(Length::Fill),
     ];
     if area.w >= 760.0 {
+        // Beside the buttons: the companion usually sits in the far corner.
+        foot = foot.push(Space::new().width(ui::tokens::SP3));
         foot = foot.push(ui::line(
             &look,
             Role::Secondary,

@@ -14,6 +14,7 @@ mod account_card;
 mod account_prefs;
 mod accounts;
 mod agent_control;
+mod ask_menu;
 mod background;
 mod branch_picker;
 mod chat;
@@ -61,6 +62,19 @@ mod home_pr;
 mod home_tokens;
 mod home_upnext;
 mod http;
+mod http_drawers;
+mod http_environments;
+pub mod http_geometry;
+mod http_history;
+mod http_request;
+mod http_request_sections;
+mod http_response;
+mod http_runner_view;
+mod http_side;
+mod http_support;
+mod http_tabsbar;
+mod http_tree;
+mod in_chat;
 #[cfg(test)]
 mod layout_check;
 mod mcp;
@@ -102,7 +116,7 @@ mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
 mod terminal;
-mod tools;
+pub mod tools;
 mod top_bar;
 mod turn_dialogs;
 mod usage;
@@ -178,6 +192,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_new {
         layers = layers.push(new_session_menu(app, p));
+    }
+    if let Some(ask) = app.ask.picking() {
+        layers = layers.push(ask_menu::ask_menu(app, ask, p));
     }
     if app.show_more {
         layers = layers.push(more_menu(app, p));
@@ -337,7 +354,13 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
-        layers = layers.push(dialogs::quit_dialog(files, app.db.unsaved_words(), p));
+        layers = layers.push(dialogs::quit_dialog(
+            files,
+            app.db.unsaved_words(),
+            &app.quit_stops,
+            app.quit_only_files,
+            p,
+        ));
     }
     if let Some(preview) = &app.settings_import {
         layers = layers.push(dialogs::settings_import_dialog(preview, p));

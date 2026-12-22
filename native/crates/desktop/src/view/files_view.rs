@@ -316,6 +316,17 @@ fn path_menu(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             ui::menu_item(
                 look,
                 ui::Lead::None,
+                "Ask an agent about this\u{2026}",
+                None,
+                false,
+                state
+                    .active_path()
+                    .is_some_and(|path| state.editors.contains_key(path))
+                    .then_some(Msg::Files(FilesMsg::AskAgent)),
+            ),
+            ui::menu_item(
+                look,
+                ui::Lead::None,
                 "Open History",
                 None,
                 false,

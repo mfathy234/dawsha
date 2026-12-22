@@ -46,7 +46,7 @@ fn prompt(app: &App) -> Option<String> {
         .into_iter()
         .find(|(path, _)| crate::recent::same(path, folder))
         .map(|(_, name)| name);
-    Some(debug_prompt(
+    Some(crate::ask_mask::mask_logins(&debug_prompt(
         &Target {
             service: name,
             port: port.map(|port| port.port),
@@ -55,7 +55,7 @@ fn prompt(app: &App) -> Option<String> {
         },
         rows,
         row,
-    ))
+    )))
 }
 
 pub(super) fn into_session(app: &mut App, index: usize) -> Task<Msg> {

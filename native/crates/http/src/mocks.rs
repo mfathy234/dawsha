@@ -194,7 +194,7 @@ fn serve(
         let _ = stream.shutdown(Shutdown::Both);
         return;
     };
-    let collection = loader(collection_id).unwrap_or_else(|_| Value::Null);
+    let collection = loader(collection_id).unwrap_or(Value::Null);
     let matched = match_example(&collection, &method, &path, &headers, &body);
     if delay > 0 {
         thread::sleep(Duration::from_millis(delay));

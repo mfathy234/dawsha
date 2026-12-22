@@ -38,16 +38,15 @@ fn siblings_do_not_overlap(node: &Node) -> bool {
         for right in left + 1..children.len() {
             let a = &children[left];
             let b = &children[right];
-            let same_bounds = (a.bounds().x - b.bounds().x).abs() < 0.5
-                && (a.bounds().y - b.bounds().y).abs() < 0.5
-                && (a.size().width - b.size().width).abs() < 0.5
-                && (a.size().height - b.size().height).abs() < 0.5;
+            // Layers of a stack share their corner and are meant to cover each other.
+            let layers = (a.bounds().x - b.bounds().x).abs() < 0.5
+                && (a.bounds().y - b.bounds().y).abs() < 0.5;
             let overlap_x = a.bounds().x.max(b.bounds().x)
                 < (a.bounds().x + a.size().width).min(b.bounds().x + b.size().width) - 0.5;
             let overlap_y = a.bounds().y.max(b.bounds().y)
                 < (a.bounds().y + a.size().height).min(b.bounds().y + b.size().height) - 0.5;
             assert!(
-                same_bounds || !overlap_x || !overlap_y,
+                layers || !overlap_x || !overlap_y,
                 "sibling content overlaps: {:?} and {:?}",
                 a.bounds(),
                 b.bounds()

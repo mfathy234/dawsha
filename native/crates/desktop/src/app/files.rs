@@ -1,5 +1,6 @@
 //! The Files layout's glue: project watching and message dispatch for the explorer, editor, navigation, tests, and profiler.
 
+mod ask_agent;
 mod config;
 mod debug;
 pub(crate) mod debug_run;
@@ -686,6 +687,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.encoding_menu_open = !app.files.encoding_menu_open;
         }
         FilesMsg::PathMenuToggle => app.files.path_menu_open = !app.files.path_menu_open,
+        FilesMsg::ProfilerAsk => return super::ask_profiler(app),
         FilesMsg::SetMode(mode) => {
             app.files.path_menu_open = false;
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
@@ -727,6 +729,25 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
         }
         FilesMsg::DismissNotice => app.files.notice = None,
+        FilesMsg::AskAgent => {
+            app.files.path_menu_open = false;
+            return ask_agent::ask_agent(app);
+        }
+        FilesMsg::AskAgentDone(run, folder, path, result) => {
+            if run != app.files.ask_agent_run
+                || app.files.folder.as_deref() != Some(folder.as_str())
+                || app.files.active_path() != Some(path.as_str())
+            {
+                return Task::none();
+            }
+            match result {
+                Ok(prompt) => {
+                    app.files.notice = None;
+                    return super::ask::ask(app, prompt, Some(folder), true);
+                }
+                Err(error) => app.files.notice = Some(error),
+            }
+        }
         _ => {}
     }
     Task::none()

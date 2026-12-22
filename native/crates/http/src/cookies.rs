@@ -19,6 +19,25 @@ pub struct Cookie {
     pub secure: bool,
 }
 
+/// Removes one cookie by its exact name, domain, and path identity.
+pub fn delete_cookie(jar: &mut Vec<Cookie>, name: &str, domain: &str, path: &str) -> bool {
+    let before = jar.len();
+    jar.retain(|cookie| cookie.name != name || cookie.domain != domain || cookie.path != path);
+    jar.len() != before
+}
+
+/// Returns cookies grouped by normalized domain, with values redacted for display.
+pub fn cookie_domains(jar: &[Cookie]) -> std::collections::BTreeMap<String, Vec<Cookie>> {
+    let mut grouped = std::collections::BTreeMap::new();
+    for cookie in jar {
+        let domain = cookie.domain.trim_start_matches('.').to_ascii_lowercase();
+        let mut display = cookie.clone();
+        display.value = "••••".to_owned();
+        grouped.entry(domain).or_insert_with(Vec::new).push(display);
+    }
+    grouped
+}
+
 /// Selects cookies matching host, path, secure scheme, and expiry timestamp in milliseconds.
 pub fn cookies_for(url: &str, jar: &[Cookie], now_ms: i64) -> String {
     let Ok(parsed) = url::Url::parse(url) else {
