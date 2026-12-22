@@ -1944,9 +1944,7 @@ impl App {
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
             Layout::Grid => {
-                let awake: Vec<usize> = (0..self.panes.len())
-                    .filter(|&i| self.awake(i))
-                    .collect();
+                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
                 let rects = self.grid_rects(awake.len());
                 awake.into_iter().zip(rects).collect()
             }
