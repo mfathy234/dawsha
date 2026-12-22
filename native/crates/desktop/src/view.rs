@@ -314,6 +314,43 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
         home_marks::agent_mark(&look, pane.kind, app.settings.theme),
         ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
     ];
+    if let Some(launch) = pane.launch.as_ref() {
+        if let Some(status) = app
+            .pane_git_roots
+            .get(&launch.cwd)
+            .and_then(|root| app.pane_git_status.get(root))
+            .or_else(|| app.pane_git_status.get(&launch.cwd))
+        {
+            match status {
+                crate::app::PaneGitStatus::Ready(status) => {
+                    if let Some(branch) = status.info.branch.as_deref() {
+                        lead.push(
+                            ui::btn(&look, crate::ui::Kind::Ghost, branch.to_string())
+                                .on_press(Msg::OpenPaneGit(i))
+                                .into(),
+                        );
+                        lead.push(
+                            ui::chip(
+                                &look,
+                                Tone::Muted,
+                                format!(
+                                    "{} changed · ↑{} ↓{}",
+                                    status.info.files.len(),
+                                    status.info.ahead,
+                                    status.info.behind
+                                ),
+                            )
+                            .into(),
+                        );
+                    }
+                }
+                crate::app::PaneGitStatus::Failed(error) => {
+                    lead.push(ui::chip(&look, Tone::Needs, format!("Git: {error}")).into());
+                }
+                crate::app::PaneGitStatus::NotRepository => {}
+            }
+        }
+    }
     lead.extend(pr_watch::header_items(app, pane, &look));
     let ink = if focused { Ink::Anchor } else { Ink::Needs };
     if let Some(code) = pane.exit {
