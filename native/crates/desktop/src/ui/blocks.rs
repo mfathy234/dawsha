@@ -106,3 +106,64 @@ pub fn span<'a, M: Clone + 'a>(
         })
         .into()
 }
+
+/// A row of code with a soft band of `color` behind it, or none.
+pub fn tint_row<'a, M: 'a>(
+    color: Option<Color>,
+    content: impl Into<iced::Element<'a, M>>,
+) -> iced::Element<'a, M> {
+    container(content)
+        .width(Length::Fill)
+        .padding(iced::Padding::from([0.0, 12.0]))
+        .clip(true)
+        .style(move |_| container::Style {
+            background: color.map(|color| Background::Color(super::look::alpha(color, 14.0))),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The fill behind a borderless inset: a diff, a command's output or a check's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsetFill {
+    /// The sunken well.
+    Well,
+    /// The pane surface.
+    Surface,
+}
+
+/// A borderless inset with the control radius.
+pub fn inset<'a, M: 'a>(
+    look: &Look,
+    fill: InsetFill,
+    content: impl Into<iced::Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let color = match fill {
+        InsetFill::Well => look.p.well,
+        InsetFill::Surface => look.p.surface,
+    };
+    filled(color, super::tokens::R_CONTROL, content)
+}
+
+/// The borderless raised card under a reply.
+pub fn reply_card<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<iced::Element<'a, M>>,
+) -> container::Container<'a, M> {
+    filled(look.p.raised, super::tokens::R_CARD, content)
+}
+
+fn filled<'a, M: 'a>(
+    color: Color,
+    radius: f32,
+    content: impl Into<iced::Element<'a, M>>,
+) -> container::Container<'a, M> {
+    container(content).style(move |_| container::Style {
+        background: Some(Background::Color(color)),
+        border: Border {
+            radius: radius.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    })
+}

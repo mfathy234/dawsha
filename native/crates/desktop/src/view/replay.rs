@@ -120,7 +120,7 @@ fn stage<'a>(app: &'a App, replay: &'a Replay, look: &Look) -> Element<'a, Msg> 
         crate::pane::Kind::Shell,
         None,
         false,
-        None,
+        super::terminal::Links::default(),
         look.p,
     );
     ui::card(look, column![head, terminal].spacing(SP3))

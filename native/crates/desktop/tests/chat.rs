@@ -27,6 +27,7 @@ fn turn(role: &str, text: &str) -> Turn {
         image_data: Vec::new(),
         image_paths: Vec::new(),
         image_errors: Vec::new(),
+        ..Turn::default()
     }
 }
 
@@ -407,6 +408,7 @@ fn a_chat_keeps_only_twenty_four_transcript_image_handles() {
             ])],
             image_paths: Vec::new(),
             image_errors: Vec::new(),
+            ..Turn::default()
         })
         .collect::<Vec<_>>();
     let prepared =
@@ -426,6 +428,7 @@ fn chat_retains_encoded_bytes_only_for_the_current_image_window() {
             ])],
             image_paths: Vec::new(),
             image_errors: Vec::new(),
+            ..Turn::default()
         })
         .collect::<Vec<_>>();
     let prepared =
@@ -623,6 +626,7 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
             image_data: vec![std::sync::Arc::clone(&image_bytes)],
             image_paths: Vec::new(),
             image_errors: Vec::new(),
+            ..Turn::default()
         }],
         &std::collections::HashMap::new(),
     );
@@ -638,6 +642,7 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
                     image_data: vec![image_bytes],
                     image_paths: Vec::new(),
                     image_errors: Vec::new(),
+                    ..Turn::default()
                 }],
                 handovers: 0,
                 todo: None,

@@ -26,6 +26,12 @@ pub const LAYOUT_GRID: Icon = Icon {
     body: r#"<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>"#,
     stroke: 1.75,
 };
+/// `layoutBoard` in the Electron icon set: the Board layout.
+pub const LAYOUT_BOARD: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3.5" y="3.5" width="4.5" height="17" rx="1.5"/><rect x="9.75" y="3.5" width="4.5" height="11" rx="1.5"/><rect x="16" y="3.5" width="4.5" height="14" rx="1.5"/>"#,
+    stroke: 1.75,
+};
 /// The Chat layout: a speech bubble.
 pub const LAYOUT_CHAT: Icon = Icon {
     size: 16,

@@ -1,56 +1,120 @@
-//! The Limits card on Home: each saved account's lead limit window as a bar, read from the accounts the window keeps, then Codex's
-//! and Antigravity's the same way once they have a reading.
+//! The limit cards on Home: one for each saved account, then Codex's and Antigravity's once they have a reading,
+//! each with the window closest to its cap.
 
 use crate::app::{App, Msg};
-use crate::home_limits::{agent_cards, limit_cards, LeadBar, LimitCard};
-use crate::services::now_millis;
+use crate::home_layout::Cell;
+use crate::home_limits::{installed, LeadBar, LimitCard};
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Look, Role, Tile, Tone};
-use iced::widget::{column, row, Column, Container, Space};
+use crate::ui::{self, dash, BarSize, Ink, Level, Look, Role, Tone};
+use iced::widget::{column, row, Column, Row};
 use iced::{Element, Length};
 
-use super::home::card;
+use super::home_board::all_limits;
+use super::home_marks::agent_mark;
 
-pub(super) fn limits_card(app: &App, p: Palette) -> Container<'static, Msg> {
-    card("Limits", limits_body(app, p), p)
-}
+/// From this many columns the cards sit side by side.
+const SIDE_BY_SIDE: u16 = 5;
 
-fn limits_body(app: &App, p: Palette) -> Column<'static, Msg> {
-    let agents = agent_cards(app.other_limits.known.as_ref(), now_millis());
-    agents.iter().fold(
-        Column::new().spacing(8).push(accounts_body(app, p)),
-        |list, item| list.push(account_card(item, p)),
-    )
-}
-
-fn accounts_body(app: &App, p: Palette) -> Column<'static, Msg> {
+pub(super) fn limits_column(app: &App, cell: Cell, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let accounts = &app.panel.accounts;
-    if let Some(error) = &accounts.error {
-        return column![ui::tc(&look, Role::Secondary, Ink::Danger, error.clone())];
-    }
-    let say = |words: String| column![ui::empty_line(&look, words)];
-    match &accounts.view {
-        None => say("Reading limits…".to_string()),
-        Some(view) if !view.available => say(view
-            .reason
-            .clone()
-            .unwrap_or_else(|| "Accounts are not available here.".to_string())),
-        Some(view) if view.rows.is_empty() => say("No accounts are saved yet.".to_string()),
-        Some(view) => {
-            let cards = limit_cards(view, now_millis());
-            cards.iter().fold(Column::new().spacing(8), |list, item| {
-                list.push(account_card(item, p))
-            })
+    let cards = all_limits(app);
+    let message = if let Some(error) = &accounts.error {
+        Some((error.clone(), Ink::Danger))
+    } else {
+        match &accounts.view {
+            None if cards.is_empty() => Some(("Reading limits…".to_string(), Ink::Text3)),
+            Some(view) if !view.available && cards.is_empty() => Some((
+                view.reason
+                    .clone()
+                    .unwrap_or_else(|| "Accounts are not available here.".to_string()),
+                Ink::Text3,
+            )),
+            _ => None,
         }
+    };
+    let mut items: Vec<Element<'static, Msg>> = Vec::new();
+    if let Some((words, ink)) = message {
+        items.push(dash::plain_card(
+            &look,
+            ui::tc(&look, Role::Secondary, ink, words),
+        ));
+    }
+    let theme = app.settings.theme;
+    // "In use" only says something when there is more than one account to tell apart.
+    let several = accounts
+        .view
+        .as_ref()
+        .is_some_and(|view| view.rows.len() > 1);
+    items.extend(cards.iter().map(|item| {
+        let mut item = item.clone();
+        item.active &= several;
+        account_card(&item, theme, p)
+    }));
+    if items.is_empty() && installed().is_some() {
+        items.push(dash::plain_card(
+            &look,
+            ui::tc(
+                &look,
+                Role::Secondary,
+                Ink::Text3,
+                "No agents are installed.",
+            ),
+        ));
+    } else if items.is_empty() {
+        items.push(account_card(
+            &LimitCard {
+                name: "Claude Code".to_string(),
+                active: false,
+                needs_login: false,
+                stale: false,
+                lead: None,
+            },
+            theme,
+            p,
+        ));
+    }
+    if cell.span >= SIDE_BY_SIDE {
+        items
+            .into_iter()
+            .fold(Row::new().spacing(ui::tokens::SP4), |list, item| {
+                list.push(item)
+            })
+            .height(Length::Fill)
+            .into()
+    } else {
+        items
+            .into_iter()
+            .fold(Column::new().spacing(ui::tokens::SP4), |list, item| {
+                list.push(item)
+            })
+            .into()
     }
 }
 
-fn account_card(item: &LimitCard, p: Palette) -> Element<'static, Msg> {
+fn kind_of(name: &str) -> crate::pane::Kind {
+    match name {
+        "Codex" => crate::pane::Kind::Codex,
+        "Antigravity" => crate::pane::Kind::Antigravity,
+        _ => crate::pane::Kind::Claude,
+    }
+}
+
+fn account_card(
+    item: &LimitCard,
+    theme: crate::settings::Theme,
+    p: Palette,
+) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let mut head = row![ui::t(&look, Role::CardTitle, item.name.clone())]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center);
+    let mut head = row![
+        agent_mark(&look, kind_of(&item.name), theme),
+        ui::fill_line(&look, Role::CardTitle, Ink::Text, item.name.clone())
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    if let Some(lead) = &item.lead {
+        head = head.push(ui::chip(&look, Tone::Accent, lead.label.clone()).size(ui::ChipSize::Sm));
+    }
     if item.active {
         head = head.push(ui::chip(&look, Tone::Accent, "In use").size(ui::ChipSize::Sm));
     }
@@ -62,15 +126,18 @@ fn account_card(item: &LimitCard, p: Palette) -> Element<'static, Msg> {
     }
     let body = match &item.lead {
         Some(lead) => lead_view(lead, p),
-        None => ui::empty_line(&look, "No reading yet"),
+        None => column![
+            row![
+                ui::tc(&look, Role::Display, Ink::Text3, "No reading"),
+                ui::tc(&look, Role::Secondary, Ink::Text3, " yet")
+            ]
+            .align_y(iced::Alignment::Center),
+            dash::edged_bar(&look, Some(0.0), BarSize::Lg, Level::Normal, false),
+        ]
+        .spacing(ui::tokens::SP2)
+        .into(),
     };
-    ui::tile(
-        &look,
-        Tile::Raised,
-        column![head, body].spacing(ui::tokens::SP2),
-    )
-    .width(Length::Fill)
-    .into()
+    dash::plain_card(&look, column![head, body].spacing(6))
 }
 
 fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {
@@ -78,30 +145,22 @@ fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {
     let reset = if lead.reset.is_empty() {
         String::new()
     } else {
-        format!(" · {}", lead.reset)
+        format!(" · {}", lead.reset.to_lowercase())
     };
+    let value = f32::from(lead.percent.min(100)) / 100.0;
     column![
         row![
-            ui::t(&look, Role::SectionTitle, format!("{}%", lead.percent)),
-            ui::tc(&look, Role::Caption, Ink::Text3, format!(" used{reset}")),
-            Space::new().width(Length::Fill),
-            ui::chip(&look, Tone::Neutral, lead.label.clone()).size(ui::ChipSize::Sm),
+            ui::tc(
+                &look,
+                Role::Display,
+                Ink::Text,
+                format!("{}%", lead.percent)
+            ),
+            ui::fill_line(&look, Role::Secondary, Ink::Text3, format!(" used{reset}")),
         ]
         .align_y(iced::Alignment::Center),
-        stripe(lead.percent, p),
+        dash::edged_bar(&look, Some(value), BarSize::Lg, Level::of(value), false),
     ]
     .spacing(ui::tokens::SP2)
     .into()
-}
-
-/// A thin bar filled to the used share; the rest of the track stays in the well colour.
-pub(super) fn stripe(percent: u8, p: Palette) -> Element<'static, Msg> {
-    let value = f32::from(percent.min(100)) / 100.0;
-    crate::ui::bar(
-        &crate::ui::Look::new(p),
-        Some(value),
-        crate::ui::BarSize::Sm,
-        crate::ui::Level::of(value),
-        false,
-    )
 }

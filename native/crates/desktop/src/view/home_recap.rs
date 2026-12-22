@@ -9,15 +9,14 @@ use crate::home::{bar_heights, changes_text, span_text};
 use crate::home_data::HomeUsage;
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Look, Role, Tile};
-use crate::view::home::card;
 use chrono::{Local, Timelike};
 use dawsha_agents::scan::Agent;
 use dawsha_recap::work_dashboard::{active_ms, WorkReport};
 use dawsha_recap::work_recap::{RecapRow, TodayRecap};
-use iced::widget::{column, Column, Container, Row, Space};
+use iced::widget::{column, Column, Row, Space};
 use iced::{Element, Length};
 
-pub(super) fn recap_card(app: &App, p: Palette) -> Container<'static, Msg> {
+pub(super) fn recap_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if let Some(error) = &app.home.recap_error {
@@ -46,11 +45,11 @@ pub(super) fn recap_card(app: &App, p: Palette) -> Container<'static, Msg> {
             ),
         ));
     }
-    card("What I worked on", body, p)
+    body.into()
 }
 
 /// The weekly work card: active time this week compared with last week at the same point.
-pub(super) fn week_card(app: &App, p: Palette) -> Container<'static, Msg> {
+pub(super) fn week_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let body = match &app.home.reports {
         Some(reports) => {
@@ -78,7 +77,7 @@ pub(super) fn week_card(app: &App, p: Palette) -> Container<'static, Msg> {
         }
         None => Column::new().push(ui::empty_line(&look, "Reading this week…")),
     };
-    card("This week", body, p)
+    body.into()
 }
 
 fn period_total(report: &WorkReport, start: i64, end: i64) -> i64 {
@@ -148,7 +147,7 @@ fn agent_name(agent: Agent) -> &'static str {
     }
 }
 
-pub(super) fn usage_card(app: &App, p: Palette) -> Container<'static, Msg> {
+pub(super) fn usage_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if let Some(error) = &app.home.usage_error {
@@ -159,12 +158,12 @@ pub(super) fn usage_card(app: &App, p: Palette) -> Container<'static, Msg> {
             body = body.push(ui::empty_line(&look, "Reading usage…"))
         }
         None => {}
-        Some(usage) => body = usage_body(body, usage, p),
+        Some(usage) => body = usage_rows(body, usage, p),
     }
-    card("Usage", body, p)
+    body.into()
 }
 
-fn usage_body(body: Column<'static, Msg>, usage: &HomeUsage, p: Palette) -> Column<'static, Msg> {
+fn usage_rows(body: Column<'static, Msg>, usage: &HomeUsage, p: Palette) -> Column<'static, Msg> {
     let look = Look::new(p);
     let mut tiles = Row::new().spacing(ui::tokens::SP2);
     for tile in usage.view.today.tiles.iter().take(TILE_COUNT) {

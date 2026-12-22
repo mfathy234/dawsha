@@ -1,108 +1,153 @@
-//! The Home board: the greeting and the counts of sessions by state, the session cards, Pip, today's work recap and the
-//! usage. The numbers come from `home` and `home_data`; this file lays them out with the design system.
+//! The Home board: the header with the greeting and the counts, then the cards the person arranged on a grid.
+//! The numbers come from `home`, `home_data` and `home_layout`; these files lay them out with the design system.
 
 use crate::app::{App, Msg};
 use crate::home::CardGroups;
+use crate::home_layout::{columns_for, place, widget_info, Cell};
 use crate::theme::Palette;
-use iced::widget::{column, container, responsive, row, Column, Container};
-use iced::{Element, Length};
+use crate::ui::{self, dash, placed, Look};
+use iced::widget::{column, container, mouse_area, responsive};
+use iced::{Element, Length, Padding};
 
-use super::home_day::day_card;
-use super::home_limits::limits_card;
-use super::home_needs::needs_card;
-use super::home_ports::ports_card;
-use super::home_pr::pr_card;
-use super::home_upnext::upnext_card;
+use super::home_board::{board_header, welcome_card};
+use super::home_day::{day_body, day_tools};
+use super::home_edit::{edit_bar, handle, remove_tool};
+use super::home_limits::limits_column;
+use super::home_needs::{needs_body, needs_tools};
+use super::home_pip::pip_card;
+use super::home_ports::ports_body;
+use super::home_pr::{pr_body, pr_tools};
+use super::home_tokens::tokens_body;
+use super::home_upnext::{upnext_body, upnext_tools};
 
 #[path = "home_recap.rs"]
 mod recap;
 #[path = "home_sessions.rs"]
 mod sessions;
 
-use self::recap::{recap_card, usage_card, week_card};
-pub(super) use self::sessions::tone_of;
-use self::sessions::{session_groups, sessions_card};
-use super::home_board::{board_header, pip_anchor, welcome_card};
+use self::recap::{recap_body, usage_body, week_body};
+use self::sessions::{session_groups, sessions_body};
 
-/// How many columns the board has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Columns {
-    One,
-    Two,
-    Three,
-}
-
-/// Width below which three columns would leave a card only a few words per line.
-const THREE_COLUMNS: f32 = 928.0;
-/// Width below which two columns would do the same.
-const TWO_COLUMNS: f32 = 608.0;
-
-/// The columns that fit a board this wide, page padding included.
-pub(super) fn columns_for(width: f32) -> Columns {
-    if width >= THREE_COLUMNS {
-        Columns::Three
-    } else if width >= TWO_COLUMNS {
-        Columns::Two
-    } else {
-        Columns::One
-    }
-}
+/// The height of a grid row and the gap between cells, comfortable then compact.
+const ROWS: [(f32, f32); 2] = [(64.0, 16.0), (52.0, 10.0)];
 
 pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
-    let look = crate::ui::Look::new(p);
+    let look = Look::new(p);
     responsive(move |size| {
         let groups = session_groups(app);
-        let columns = columns_for(size.width);
-        column![
-            board_header(&groups, columns, p),
-            crate::ui::page(&look, board(app, &groups, columns, p))
-        ]
-        .into()
+        let width = size.width - 2.0 * ui::tokens::SP6;
+        let mut page = column![board_header(app, &groups, width, p)];
+        if app.home.board.editing {
+            page = page.push(container(edit_bar(app, p)).padding(Padding {
+                top: ui::tokens::SP4,
+                right: ui::tokens::SP6,
+                left: ui::tokens::SP6,
+                bottom: 0.0,
+            }));
+        }
+        let page = page.push(ui::page(&look, board(app, &groups, columns_for(width), p)));
+        if app.home.board.editing {
+            // A card let go between cards, or dragged off the page, still ends the drag and is saved.
+            let drop = || Msg::HomeBoard(crate::app::HomeBoardMsg::Drop);
+            mouse_area(page).on_release(drop()).on_exit(drop()).into()
+        } else {
+            page.into()
+        }
     })
     .into()
 }
 
-/// The cards, placed for the number of columns.
-fn board(app: &App, groups: &CardGroups, columns: Columns, p: Palette) -> Column<'static, Msg> {
-    let gap = crate::ui::tokens::SP4;
-    let welcome = welcome_card(app, groups, columns, p);
-    let pip = pip_anchor(app, groups, columns, p);
-    let left = column![limits_card(app, p), sessions_card(app, groups, p)].spacing(gap);
-    let attention = column![needs_card(app, p), pr_card(app, p), upnext_card(app, p)].spacing(gap);
-    // Usage sits under the recap: the ports list alone is as tall as both.
-    let work = column![recap_card(app, p), week_card(app, p), usage_card(app, p)].spacing(gap);
-    let ports = container(ports_card(app, p));
-    let half = Length::FillPortion(6);
-    match columns {
-        Columns::Three => column![
-            row![welcome, pip].spacing(gap),
-            row![
-                left.width(Length::FillPortion(3)),
-                container(day_card(app, p)).width(half),
-                attention.width(Length::FillPortion(3)),
-            ]
-            .spacing(gap),
-            row![work.width(half), ports.width(half)].spacing(gap),
-        ],
-        Columns::Two => column![
-            welcome,
-            pip,
-            row![left.width(half), attention.width(half)].spacing(gap),
-            day_card(app, p),
-            row![work.width(half), ports.width(half)].spacing(gap),
-        ],
-        // What needs the person comes first when everything is one long list.
-        Columns::One => column![welcome, pip, attention, left, day_card(app, p), work, ports],
+/// The cards, each on its cells.
+fn board(app: &App, groups: &CardGroups, columns: u16, p: Palette) -> Element<'static, Msg> {
+    let layout = &app.settings.home_layout;
+    let (row, gap) = ROWS[usize::from(layout.compact)];
+    let cards = place(layout, columns)
+        .into_iter()
+        .map(|(id, cell)| (spot(cell), widget(app, groups, id, cell, p)))
+        .collect::<Vec<_>>();
+    if cards.is_empty() {
+        let look = Look::new(p);
+        return ui::empty_line(&look, "Home is empty. Choose Customize to add cards back.");
     }
-    .spacing(gap)
+    placed::grid(columns, row, gap, cards)
 }
 
-pub(super) fn card(
-    title: &'static str,
-    body: Column<'static, Msg>,
+fn spot(cell: Cell) -> placed::GridSpot {
+    placed::GridSpot {
+        col: cell.col,
+        row: cell.row,
+        span: cell.span,
+        rows: cell.rows,
+    }
+}
+
+/// One card, with its handle and remove button while Home is customized.
+fn widget(
+    app: &App,
+    groups: &CardGroups,
+    id: &'static str,
+    cell: Cell,
     p: Palette,
-) -> Container<'static, Msg> {
-    crate::ui::card_headed(&crate::ui::Look::new(p), title, vec![], body).width(Length::Fill)
+) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let editing = app.home.board.editing;
+    let title = widget_info(id).map_or(id, |info| info.title);
+    let bare = |content: Element<'static, Msg>| {
+        if editing {
+            dash::panel_card(
+                &look,
+                Some(handle(id, p)),
+                title,
+                vec![remove_tool(id, title, p)],
+                content,
+                true,
+            )
+        } else {
+            content
+        }
+    };
+    let card = |mut tools: Vec<Element<'static, Msg>>, body: Element<'static, Msg>| {
+        let lead = editing.then(|| handle(id, p));
+        if editing {
+            tools = vec![remove_tool(id, title, p)];
+        }
+        dash::panel_card(&look, lead, title, tools, body, editing)
+    };
+    let list = |body: Element<'static, Msg>| {
+        ui::scroll(
+            &look,
+            container(body).width(Length::Fill).padding(Padding {
+                top: 0.0,
+                right: ui::tokens::SP4,
+                bottom: ui::tokens::SP3,
+                left: ui::tokens::SP4,
+            }),
+        )
+    };
+    let content = match id {
+        "welcome" => bare(welcome_card(app, groups, cell, p)),
+        "pip" => bare(pip_card(app, groups, p)),
+        "limits" => bare(limits_column(app, cell, p)),
+        "day" => card(day_tools(app, p), day_body(app, p)),
+        "needs" => card(needs_tools(app, p), list(needs_body(app, p))),
+        "pr" => card(pr_tools(app, p), list(pr_body(app, p))),
+        "upnext" => card(upnext_tools(app, p), list(upnext_body(app, p))),
+        "tokens" => card(Vec::new(), list(tokens_body(app, p))),
+        "sessions" => card(Vec::new(), list(sessions_body(app, groups, p))),
+        "recap" => card(Vec::new(), list(recap_body(app, p))),
+        "week" => card(Vec::new(), list(week_body(app, p))),
+        "usage" => card(Vec::new(), list(usage_body(app, p))),
+        _ => card(Vec::new(), list(ports_body(app, p))),
+    };
+    if editing {
+        dash::drop_zone(
+            content,
+            Msg::HomeBoard(crate::app::HomeBoardMsg::Over(id)),
+            Msg::HomeBoard(crate::app::HomeBoardMsg::Drop),
+        )
+    } else {
+        content
+    }
 }
 
 #[cfg(test)]

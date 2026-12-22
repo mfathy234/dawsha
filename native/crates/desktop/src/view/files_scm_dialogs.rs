@@ -178,7 +178,7 @@ fn details_dialog(look: &Look, detail: &FileCommitDetails) -> Element<'static, M
     let head = row![
         ui::btn(look, Kind::Ghost, "Activity")
             .icon(ui::icons::CHEVRON_LEFT)
-            .size(ui::button::Size::Sm)
+            .size(ui::Size::Sm)
             .on_press(scm(ScmUi::DetailClose)),
         container(ui::line(
             look,
@@ -233,7 +233,7 @@ fn details_dialog(look: &Look, detail: &FileCommitDetails) -> Element<'static, M
                 .width(Length::Fill)
                 .clip(true),
             ui::btn(look, Kind::Default, "Copy")
-                .size(ui::button::Size::Sm)
+                .size(ui::Size::Sm)
                 .on_press(scm(ScmUi::Copy(detail.hash.clone()))),
         ]
         .spacing(ui::tokens::SP2)

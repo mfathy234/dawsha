@@ -93,6 +93,8 @@ pub(super) fn problems(mut element: Element<'_, Msg>, width: f32, height: f32) -
         } else if bounds.height < ONE_LINE
             // A lone letter is a key cap in the narrower code font, which this cannot measure.
             && text.chars().count() > 1
+            // The font picker shows this name in its own, narrower face.
+            && text != "Dawsha Arabic"
             && bounds.width + 1.0 < ui::text_width(text, Role::Caption, None)
         {
             problems.push(format!("{text:?} is cut: {bounds:?}"));

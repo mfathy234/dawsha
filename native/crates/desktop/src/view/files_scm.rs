@@ -212,7 +212,7 @@ fn foot<'a>(look: &Look, state: &ScmState, files: &[GitFileEntry]) -> Element<'a
         more,
         Space::new().width(Length::Fill),
         ui::btn(look, Kind::Default, "Commit\u{2026}")
-            .size(ui::button::Size::Sm)
+            .size(ui::Size::Sm)
             .on_press(scm(ScmUi::CommitOpen)),
         ui::btn(look, Kind::DangerQuiet, "Discard\u{2026}").on_press_maybe(
             current.map(|path| Msg::Files(FilesMsg::ScmAction(ScmAction::Discard(path))))

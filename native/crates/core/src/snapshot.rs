@@ -12,6 +12,19 @@ pub struct Cursor {
     pub col: u16,
 }
 
+/// A hyperlink the program printed (OSC 8): `len` characters from character `col` of screen row `row`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkRun {
+    /// The screen row.
+    pub row: u16,
+    /// The first character of the row's text the link covers.
+    pub col: u16,
+    /// How many characters it covers.
+    pub len: u16,
+    /// The address the program gave. Untrusted: it comes from terminal output.
+    pub url: String,
+}
+
 /// A full screen snapshot at a specific point in time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot {

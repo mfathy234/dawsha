@@ -16,6 +16,9 @@ pub mod chip;
 pub mod code_layout;
 pub mod code_view;
 pub mod context_area;
+pub mod dash;
+mod dash_anchor;
+mod dash_data;
 pub mod dialog;
 pub mod diff;
 pub mod doc_tabs;
@@ -44,6 +47,7 @@ pub mod palette;
 pub mod pane;
 pub mod picker;
 pub mod pip;
+pub mod placed;
 pub mod popover;
 pub mod press;
 pub mod project_icon;
@@ -54,6 +58,7 @@ pub mod rings;
 pub mod seek;
 pub mod segmented;
 pub mod select;
+pub mod sessions;
 pub mod slide;
 pub mod slider;
 pub mod spinner;
@@ -73,8 +78,11 @@ pub mod watch;
 pub mod wipe;
 
 pub use backdrop::{backdrop, preview as picture_preview};
-pub use bar::{bar, BarSize, Level};
-pub use blocks::{account_drag_handle, account_drop_target, account_tint, span, swatch};
+pub use bar::{bar, charge, BarSize, Level};
+pub use blocks::{
+    account_drag_handle, account_drop_target, account_tint, inset, reply_card, span, swatch,
+    tint_row, InsetFill,
+};
 pub use board::{
     board_detail, board_face, board_item, board_row, board_skeleton, focus_ring, BoardItem,
     BoardRow, SideTone, BOARD_ROW,
@@ -131,7 +139,8 @@ pub use select::{menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use states::{
-    callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
+    callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
+    Severity,
 };
 pub use tabs::{panel_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{

@@ -177,7 +177,7 @@ fn picture<'a>(look: &Look, image: &ImageView, tracked: bool) -> Element<'a, Msg
                     "Compare with main"
                 },
             )
-            .size(ui::button::Size::Sm)
+            .size(ui::Size::Sm)
             .on_press(scm(ScmUi::ImageToggle)),
         );
     }
