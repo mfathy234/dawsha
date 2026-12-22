@@ -566,8 +566,12 @@ fn disk_dialog<'a>(look: &Look, dialog: &DiskDialog) -> Element<'a, Msg> {
         actions = actions
             .push(ui::btn(look, Kind::Default, "Merge…").on_press(choice(DiskChoice::Merge)))
             .push(
-                ui::btn(look, Kind::DangerQuiet, "Reload theirs")
-                    .on_press(choice(DiskChoice::Reload)),
+                ui::btn(
+                    look,
+                    Kind::DangerQuiet,
+                    format!("Reload {name} (discard my edits)"),
+                )
+                .on_press(choice(DiskChoice::Reload)),
             )
             .push(
                 ui::btn(look, Kind::Danger, format!("Keep mine (overwrite {name})"))

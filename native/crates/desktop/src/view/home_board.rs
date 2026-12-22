@@ -9,6 +9,7 @@ use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::ui::{self, BarSize, ChipSize, Ink, Kind, Level, Look, Role, Tile, Tone};
 use crate::view::companion::{pip, pip_for};
+use crate::view::home::Columns;
 use chrono::Local;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, stack, Space};
@@ -17,6 +18,17 @@ use std::time::Instant;
 
 /// Height of the first row: four 64 px units and three 16 px gaps.
 pub const ANCHOR_HEIGHT: f32 = 304.0;
+/// Heights of Welcome and Pip when they are stacked, so the cards below stay in reach.
+const WELCOME_STACKED: f32 = 264.0;
+const PIP_STACKED: f32 = 176.0;
+
+fn anchor_height(columns: Columns, stacked: f32) -> Length {
+    Length::Fixed(if columns == Columns::Three {
+        ANCHOR_HEIGHT
+    } else {
+        stacked
+    })
+}
 
 fn greeting(hour: u32) -> &'static str {
     match hour {
@@ -28,7 +40,11 @@ fn greeting(hour: u32) -> &'static str {
 }
 
 /// The header row: the date, the counts by state and the clock. The greeting lives in Welcome.
-pub(super) fn board_header(groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
+pub(super) fn board_header(
+    groups: &CardGroups,
+    columns: Columns,
+    p: Palette,
+) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = Local::now();
     let count = |n: usize, word: &str, tone: Tone| -> Element<'static, Msg> {
@@ -44,7 +60,12 @@ pub(super) fn board_header(groups: &CardGroups, p: Palette) -> Element<'static, 
     ui::hero_header(
         &look,
         None,
-        now.format("%A, %B %-d").to_string(),
+        now.format(if columns == Columns::One {
+            "%a, %b %-d"
+        } else {
+            "%A, %B %-d"
+        })
+        .to_string(),
         vec![
             count(groups.needs.len(), "need you", Tone::Needs),
             count(groups.working.len(), "working", Tone::Accent),
@@ -59,7 +80,12 @@ pub(super) fn board_header(groups: &CardGroups, p: Palette) -> Element<'static, 
 }
 
 /// Welcome: the greeting, today's progress and the next thing to do.
-pub(super) fn welcome_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
+pub(super) fn welcome_card(
+    app: &App,
+    groups: &CardGroups,
+    columns: Columns,
+    p: Palette,
+) -> Element<'static, Msg> {
     let look = Look::new(p);
     use chrono::Timelike;
     let total = groups.needs.len() + groups.working.len() + groups.idle.len() + groups.done.len();
@@ -181,7 +207,7 @@ pub(super) fn welcome_card(app: &App, groups: &CardGroups, p: Palette) -> Elemen
         .spacing(ui::tokens::SP4),
     )
     .width(Length::FillPortion(7))
-    .height(Length::Fixed(ANCHOR_HEIGHT))
+    .height(anchor_height(columns, WELCOME_STACKED))
     .into()
 }
 
@@ -195,7 +221,12 @@ fn mood_words(mood: Mood, groups: &CardGroups) -> String {
 }
 
 /// Pip: its state in words, the art at the end side and the one white speech bubble on the page.
-pub(super) fn pip_anchor(app: &App, groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
+pub(super) fn pip_anchor(
+    app: &App,
+    groups: &CardGroups,
+    columns: Columns,
+    p: Palette,
+) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = Instant::now();
     let mood = app.companion.mood(now);
@@ -226,6 +257,8 @@ pub(super) fn pip_anchor(app: &App, groups: &CardGroups, p: Palette) -> Element<
     let bubble = ui::speech(&look, words, target.map(Msg::HomeOpen));
     let left = column![head, Space::new().height(Length::Fill), bubble]
         .spacing(ui::tokens::SP3)
+        // The stack is as wide as this layer, and Pip sits at its end.
+        .width(Length::Fill)
         .padding(iced::Padding {
             right: 150.0,
             ..iced::Padding::ZERO
@@ -237,6 +270,6 @@ pub(super) fn pip_anchor(app: &App, groups: &CardGroups, p: Palette) -> Element<
         .align_y(Vertical::Center);
     ui::anchor(&look, stack![left, art])
         .width(Length::FillPortion(5))
-        .height(Length::Fixed(ANCHOR_HEIGHT))
+        .height(anchor_height(columns, PIP_STACKED))
         .into()
 }

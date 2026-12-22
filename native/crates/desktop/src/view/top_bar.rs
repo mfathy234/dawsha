@@ -352,7 +352,7 @@ mod tests {
 
     fn lay_out(mut element: Element<'_, Msg>, width: f32) -> Node {
         let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
-            crate::ui::fonts::terminal(),
+            Default::default(),
             Pixels(13.0),
             Some("tiny-skia"),
         ))
