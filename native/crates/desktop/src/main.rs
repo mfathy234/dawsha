@@ -110,6 +110,7 @@ fn boot() -> (App, Task<Msg>) {
     let mut tasks = std::iter::once(opened.discard())
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();
+    tasks.push(dawsha_desktop::app::background::restore(&mut app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
     // when Settings opens.
     // DAWSHA_NATIVE_SETTINGS=fonts also scrolls Settings to the font rows once it has drawn.

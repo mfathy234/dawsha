@@ -1,5 +1,6 @@
 //! Settings page rows for appearance, startup, notifications, recordings, worktree setup and the MCP servers.
 
+use super::background::background_card;
 use super::mcp::mcp_body;
 use crate::app::{App, Msg};
 use crate::recordings::{link_records, unavailable_note};
@@ -258,7 +259,7 @@ fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
             ],
         ),
         Some(_) => ui::t(&look, Role::Secondary, "Installed build only").into(),
-        None => ui::loading(&look, "Checkingâ€¦"),
+        None => ui::loading(&look, "Checking…"),
     };
     let mut rows = column![ui::setting_row(&look, "Start with Windows", None, control)];
     if app.startup.is_some_and(|state| state.supported) {
@@ -460,6 +461,7 @@ fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
         vec![],
         column![
             ui::t(&look, Role::Secondary, "New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts."),
+            ui::t(&look, Role::Secondary, app.setup_note.as_str()),
             ui::code_editor(&look, &app.setup_patterns_editor, Msg::SetupPatternsEdit, 112.0),
             ui::t(&look, Role::Secondary, "Saved in .worktreeinclude in the main checkout. Use .gitignore patterns, # comments and ! exclusions. Only ignored files inside the repository are copied, up to 50 MB."),
             ui::btn(&look, Kind::Default, "Save local files")
@@ -529,7 +531,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         "Font size",
         Some(format!("{}", s.font_size)),
         row![
-            ui::btn(&look, Kind::Ghost, "âˆ’").on_press(Msg::FontSize(s.font_size - 1.0)),
+            ui::btn(&look, Kind::Ghost, "−").on_press(Msg::FontSize(s.font_size - 1.0)),
             ui::btn(&look, Kind::Ghost, "+").on_press(Msg::FontSize(s.font_size + 1.0)),
         ]
         .spacing(ui::tokens::SP1),
@@ -584,6 +586,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     ];
     let body = column![
         theme_rows(app, look),
+        background_card(app, look),
         font_rows(app, &look),
         ui::panel(&look, rows),
         transfer_card(&look),

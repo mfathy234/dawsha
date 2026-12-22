@@ -7,6 +7,7 @@ use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
 mod accounts;
+mod background;
 mod branch_picker;
 mod chat;
 mod clips;
@@ -42,6 +43,7 @@ mod missions;
 mod missions_details;
 mod missions_wizard;
 mod notify_history;
+mod pane_head;
 mod panel;
 mod pr_watch;
 mod recordings;
@@ -70,7 +72,6 @@ use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
 use self::settings::settings_panel;
-use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
@@ -127,6 +128,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.notes.open {
         layers = layers.push(notes_menu(app, p));
     }
+    layers = sidebar::layers(app, p)
+        .into_iter()
+        .fold(layers, iced::widget::Stack::push);
     if let Some(dialog) = clip_dialog(app, p) {
         layers = layers.push(dialog);
     }
@@ -248,7 +252,17 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let Some(pane) = app.panes.get(i) else {
             continue;
         };
-        let placed = container(pane_view(app, pane, i, rect.w, rect.h, p)).padding(Padding {
+        let placed = container(pane_view(
+            app,
+            pane,
+            i,
+            iced::Rectangle::new(
+                iced::Point::new(rect.x, rect.y),
+                iced::Size::new(rect.w, rect.h),
+            ),
+            p,
+        ))
+        .padding(Padding {
             top: rect.y,
             left: rect.x,
             right: 0.0,
@@ -259,11 +273,18 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
     }
-    container(layer)
+    let panes: Element<'_, Msg> = container(layer)
         .padding(GAP)
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
+        .into();
+    match background::layer(app) {
+        Some(picture) => stack![picture, panes]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        None => panes,
+    }
 }
 
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -279,12 +300,11 @@ fn pane_view<'a>(
     app: &'a App,
     pane: &'a Pane,
     i: usize,
-    w: f32,
-    h: f32,
+    rect: iced::Rectangle,
     p: Palette,
 ) -> Element<'a, Msg> {
     let focused = i == app.focused;
-    let header = pane_header(app, pane, i, p);
+    let header = pane_head::pane_header(app, pane, i, rect, p);
     let body = mouse_area(terminal_text(app, pane, focused, p))
         .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
@@ -293,87 +313,13 @@ fn pane_view<'a>(
         .on_scroll(move |delta| Msg::Wheel(i, delta));
     let look = crate::ui::Look::new(p);
     let body = container(body).padding(PANE_PAD).height(Length::Fill);
-    crate::ui::pane_frame(&look, focused, pane.ended(), header, body.into(), w, h)
-}
-
-fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
-    use crate::ui::{self, Ink, Role, Tone};
-    let focused = i == app.focused;
-    let base = ui::Look::new(p);
-    let look = if focused { base.on_anchor() } else { base };
-    let mut lead: Vec<Element<'a, Msg>> = vec![
-        home_marks::agent_mark(&look, pane.kind, app.settings.theme),
-        ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
-    ];
-    if let Some(launch) = pane.launch.as_ref() {
-        if let Some(status) = app
-            .pane_git_roots
-            .get(&launch.cwd)
-            .and_then(|root| app.pane_git_status.get(root))
-            .or_else(|| app.pane_git_status.get(&launch.cwd))
-        {
-            match status {
-                crate::app::PaneGitStatus::Ready(status) => {
-                    if let Some(branch) = status.info.branch.as_deref() {
-                        lead.push(
-                            ui::btn(&look, crate::ui::Kind::Ghost, branch.to_string())
-                                .on_press(Msg::OpenPaneGit(i))
-                                .into(),
-                        );
-                        lead.push(
-                            ui::chip(
-                                &look,
-                                Tone::Muted,
-                                format!(
-                                    "{} changed · ↑{} ↓{}",
-                                    status.info.files.len(),
-                                    status.info.ahead,
-                                    status.info.behind
-                                ),
-                            )
-                            .into(),
-                        );
-                    }
-                }
-                crate::app::PaneGitStatus::Failed(error) => {
-                    lead.push(ui::chip(&look, Tone::Needs, format!("Git: {error}")).into());
-                }
-                crate::app::PaneGitStatus::NotRepository => {}
-            }
-        }
-    }
-    lead.extend(pr_watch::header_items(app, pane, &look));
-    let ink = if focused { Ink::Anchor } else { Ink::Needs };
-    if let Some(code) = pane.exit {
-        let note = match code {
-            Some(c) => format!("Ended with code {c}. Press Enter to close."),
-            None => "Ended. Press Enter to close.".to_string(),
-        };
-        let tone = if focused {
-            Tone::NeedsOnDark
-        } else {
-            Tone::Needs
-        };
-        lead.push(ui::chip(&look, tone, note).into());
-    } else if pane.offset > 0 {
-        lead.push(
-            ui::line(
-                &look,
-                Role::Secondary,
-                ink,
-                format!(
-                    "{} lines back. Type or Shift+PageDown to return.",
-                    pane.offset
-                ),
-            )
-            .into(),
-        );
-    }
-    ui::pane_header(
+    crate::ui::pane_frame(
         &look,
         focused,
-        lead,
-        vec![close_button(i, look)],
-        Msg::Focus(i),
+        pane.ended(),
+        header,
+        body.into(),
+        (rect.width, rect.height),
+        crate::app::background::shown_dim(app),
     )
 }

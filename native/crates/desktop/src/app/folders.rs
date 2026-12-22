@@ -32,6 +32,7 @@ pub(super) fn use_folder(app: &mut App, folder: &str) {
         s.recent_folders =
             crate::recent::push(&s.recent_folders, &clean, crate::settings::RECENT_CAP);
         s.folder = Some(clean.clone());
+        s.sidebar.add_folder(&clean);
     });
     refresh_setup(app);
 }
@@ -42,6 +43,7 @@ pub(super) fn refresh_setup(app: &mut App) {
         app.setup_patterns_editor = iced::widget::text_editor::Content::new();
         app.setup_commands.clear();
         app.setup_command_editor = iced::widget::text_editor::Content::new();
+        app.setup_note.clear();
         return;
     };
     app.setup_command_editor = iced::widget::text_editor::Content::with_text(
@@ -63,11 +65,12 @@ pub(super) fn refresh_setup(app: &mut App) {
             };
             app.setup_patterns_editor = iced::widget::text_editor::Content::with_text(&patterns);
             app.setup_commands = found.commands;
+            app.setup_note.clear();
         }
         Err(error) => {
             app.setup_patterns_editor = iced::widget::text_editor::Content::new();
             app.setup_commands.clear();
-            app.status = error;
+            app.setup_note = error;
         }
     }
 }
