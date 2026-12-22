@@ -24,6 +24,8 @@ pub struct Field<'a, M> {
     error: Option<String>,
     id: Option<Id>,
     width: Length,
+    height: Option<f32>,
+    on_pane: bool,
 }
 
 /// A field showing `value`, with `placeholder` when empty. Labels are never placeholders: add one with [`Field::label`].
@@ -47,6 +49,8 @@ pub fn field<'a, M>(
         error: None,
         id: None,
         width: Length::Fill,
+        height: None,
+        on_pane: false,
     }
 }
 
@@ -101,6 +105,16 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
         self.id = Some(id);
         self
     }
+    /// A height of its own, in pixels.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+    /// The pane colour behind the text, for a field standing inside a well-coloured card.
+    pub fn on_pane(mut self) -> Self {
+        self.on_pane = true;
+        self
+    }
     /// Sets the width (fields fill their row by default).
     pub fn width(mut self, width: Length) -> Self {
         self.width = width;
@@ -113,7 +127,8 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         let look = f.look;
         let invalid = f.error.is_some();
         let search = f.search;
-        let height = if f.compact { H_MD } else { H_XL };
+        let height = f.height.unwrap_or(if f.compact { H_MD } else { H_XL });
+        let on_pane = f.on_pane;
         let (size, line_px, font) = if f.mono {
             Role::Mono.metrics()
         } else {
@@ -133,7 +148,13 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
                 right: if search { 14.0 } else { SP3 },
             })
             .width(Length::Fill)
-            .style(move |_, status| input_style(&look, status, search, invalid));
+            .style(move |_, status| {
+                let mut style = input_style(&look, status, search, invalid);
+                if on_pane {
+                    style.background = Background::Color(look.p.surface);
+                }
+                style
+            });
         if let Some(on_input) = f.on_input {
             input = input.on_input(on_input);
         }
@@ -278,10 +299,26 @@ pub fn code_editor<'a, M: Clone + 'a>(
     on_action: impl Fn(text_editor::Action) -> M + 'a,
     height: f32,
 ) -> Element<'a, M> {
+    code_editor_with_placeholder(look, content, None, on_action, height)
+}
+
+/// A multi-line code editor with a placeholder shown only while its content is empty.
+pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    placeholder: Option<&'a str>,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
     let look = *look;
     let (size, line_px, font) = Role::Mono.metrics();
-    text_editor(content)
-        .on_action(on_action)
+    let editor = text_editor(content).on_action(on_action);
+    let editor = if let Some(placeholder) = placeholder {
+        editor.placeholder(placeholder)
+    } else {
+        editor
+    };
+    editor
         .font(font)
         .size(size)
         .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))

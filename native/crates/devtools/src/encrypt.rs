@@ -9,6 +9,7 @@ use cbc::cipher::{
     block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit, StreamCipher,
 };
 use chacha20poly1305::ChaCha20Poly1305;
+use des::TdesEde3;
 use hmac::{Hmac, Mac};
 use pbkdf2::pbkdf2_hmac;
 use rand::RngCore;
@@ -124,10 +125,44 @@ pub fn encrypt(request: &CryptoRequest) -> Result<CryptoResult, String> {
             block_cipher::<cbc::Encryptor<Aes256>, cbc::Decryptor<Aes256>>(request, 16, true)
         }
         "aes-256-ctr" => ctr_cipher(request),
+        "3des" => triple_des(request),
         "fernet" => fernet(request),
         "rsa-oaep" => rsa(request),
         other => Err(format!("{other} is not supported by this native build.")),
     }
+}
+
+fn triple_des(request: &CryptoRequest) -> Result<CryptoResult, String> {
+    if !request.decrypt {
+        return Err(
+            "3DES is legacy and works for decrypt only. Switch to Decrypt to read old data.".into(),
+        );
+    }
+    let key = decode_key(request)?;
+    if key.len() != 24 {
+        return Err("A 3DES key must be 24 bytes.".into());
+    }
+    let data = decode_output(request)?;
+    if data.len() < 16 || !data.len().is_multiple_of(8) {
+        return Err(format!(
+            "3DES data comes in 8-byte blocks. This data is {} bytes.",
+            data.len()
+        ));
+    }
+    let iv = data
+        .get(..8)
+        .ok_or_else(|| "The 3DES IV is missing.".to_string())?;
+    let ciphertext = data
+        .get(8..)
+        .ok_or_else(|| "The 3DES ciphertext is missing.".to_string())?;
+    let mut clear = ciphertext.to_vec();
+    let plain = cbc::Decryptor::<TdesEde3>::new_from_slices(&key, iv)
+        .map_err(|_| "The 3DES key or IV has the wrong size.".to_string())?
+        .decrypt_padded_mut::<Pkcs7>(&mut clear)
+        .map_err(|_| "The 3DES data could not be decrypted with this key.".to_string())?;
+    let output = String::from_utf8(plain.to_vec())
+        .map_err(|_| "The decrypted text is not valid UTF-8.".to_string())?;
+    Ok(CryptoResult { output, iv: None })
 }
 
 fn aead(request: &CryptoRequest) -> Result<CryptoResult, String> {
@@ -174,8 +209,11 @@ fn aead(request: &CryptoRequest) -> Result<CryptoResult, String> {
                 Aes128Gcm::new_from_slice(&key).map_err(|_| "AES-128 needs a 16-byte key.")?;
             if request.decrypt {
                 cipher
-                    .decrypt(Nonce::from_slice(&nonce), body.as_ref())
-                    .map_err(|_| "Couldn't decrypt. Check the key or data.")?
+                    .decrypt(
+                        Nonce::from_slice(&nonce),
+                        aes_gcm::aead::Payload { msg: &body, aad },
+                    )
+                    .map_err(|_| "Couldn't decrypt. Check the key, data or AAD.")?
             } else {
                 cipher
                     .encrypt(

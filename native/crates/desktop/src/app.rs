@@ -38,7 +38,7 @@ mod startup;
 mod status;
 mod terminal;
 pub mod todo_feed;
-pub(super) mod tools;
+pub mod tools;
 #[cfg(windows)]
 mod tray;
 mod update;

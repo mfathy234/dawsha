@@ -55,7 +55,7 @@ pub(crate) mod settings;
 mod sidebar;
 mod skills;
 mod terminal;
-mod tools;
+pub mod tools;
 mod top_bar;
 mod usage;
 mod worktrees;

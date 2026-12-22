@@ -204,6 +204,36 @@ pub const SEARCH: Icon = Icon {
     body: r#"<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>"#,
     stroke: 1.75,
 };
+/// `key` icon used by the Electron JWT tool tab.
+pub const KEY: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="8.4" cy="15.6" r="3.6"/><path d="M11.4 13.2L19.2 5.4M16.2 8.4l2.4 2.4M18 6.6l2.4 2.4"/>"#,
+    stroke: 1.8,
+};
+/// `braces` icon used by the Electron JSON tool tab.
+pub const BRACES: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M8.4 4.8c-2.4 0-2.4 1.2-2.4 3.6v1.2c0 1.2-1.2 2.4-3.6 2.4 2.4 0 3.6 1.2 3.6 2.4v1.2c0 2.4 0 3.6 2.4 3.6M15.6 4.8c2.4 0 2.4 1.2 2.4 3.6v1.2c0 1.2 1.2 2.4 3.6 2.4-2.4 0-3.6 1.2-3.6 2.4v1.2c0 2.4 0 3.6-2.4 3.6"/>"#,
+    stroke: 1.8,
+};
+/// `lock` icon used by the Electron encryption tool tab.
+pub const LOCK: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="5.4" y="10.8" width="13.2" height="9.6" rx="2.4"/><path d="M8.4 10.8V8.4a3.6 3.6 0 0 1 7.2 0v2.4"/>"#,
+    stroke: 1.8,
+};
+/// `swap` icon used by the Electron Text diff tool tab.
+pub const SWAP: Icon = Icon {
+    size: 14,
+    body: r#"<path d="M3.6 6.6h12M12.6 3.6l3 3-3 3M15.6 12.6h-12M6.6 9.6l-3 3 3 3"/>"#,
+    stroke: 1.8,
+};
+/// `term` icon used by the Electron converter tool tab.
+pub const TERM: Icon = Icon {
+    size: 14,
+    body: r#"<path d="M3.6 4.8l4.8 4.8-4.8 4.8M9.6 14.4h6"/>"#,
+    stroke: 1.8,
+};
 /// `prOpen` in the Electron icon set.
 pub const PR_OPEN: Icon = Icon {
     size: 14,
@@ -578,6 +608,11 @@ pub const ALL: &[(&str, Icon)] = &[
     ("collapse", COLLAPSE),
     ("expand", EXPAND),
     ("search", SEARCH),
+    ("key", KEY),
+    ("braces", BRACES),
+    ("lock", LOCK),
+    ("swap", SWAP),
+    ("term", TERM),
     ("prOpen", PR_OPEN),
     ("prMerged", PR_MERGED),
     ("prClosed", PR_CLOSED),

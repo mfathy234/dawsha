@@ -179,6 +179,7 @@ pub struct Btn<'a, M> {
     hint: Option<String>,
     on_press: Option<M>,
     fill: bool,
+    pressed: bool,
     font: Option<iced::Font>,
     _life: std::marker::PhantomData<&'a ()>,
 }
@@ -194,6 +195,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         hint: None,
         on_press: None,
         fill: false,
+        pressed: false,
         font: None,
         _life: std::marker::PhantomData,
     }
@@ -230,6 +232,11 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.fill = true;
         self
     }
+    /// Shows a switched-on state (soft accent fill), for a button that toggles an option.
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
+        self
+    }
     /// Uses a chosen typeface for the button label.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
@@ -242,7 +249,12 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         let look = b.look;
         let kind = b.kind;
         let (height, pad) = b.size.metrics();
-        let ink_at_rest = paint(&look, kind, iced::widget::button::Status::Active).ink;
+        let pressed = b.pressed;
+        let ink_at_rest = if pressed {
+            look.accent_ink
+        } else {
+            paint(&look, kind, iced::widget::button::Status::Active).ink
+        };
         let icon_size = if b.size == Size::Sm { ICON_SM } else { ICON_MD };
         let mut content = row![].spacing(SP2).align_y(Vertical::Center);
         if let Some(icon) = b.icon {
@@ -269,7 +281,17 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             .width(width)
             .padding(Padding::from([0.0, pad]))
             .on_press_maybe(b.on_press)
-            .style(move |_, status| style(paint(&look, kind, status), R_PILL.into()))
+            .style(move |_, status| {
+                let mut painted = paint(&look, kind, status);
+                if pressed {
+                    painted = Paint {
+                        bg: look.accent_soft,
+                        ink: look.accent_ink,
+                        border: Color::TRANSPARENT,
+                    };
+                }
+                style(painted, R_PILL.into())
+            })
             .into()
     }
 }
