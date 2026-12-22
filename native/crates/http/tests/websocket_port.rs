@@ -104,3 +104,40 @@ fn websocket_sends_headers_and_masks_known_secrets_in_logs() {
         server.await.expect("local server task");
     });
 }
+
+#[test]
+fn a_silent_server_blocks_neither_send_nor_close() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let address = listener.local_addr().expect("address");
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.expect("accept");
+            let socket = tokio_tungstenite::accept_async(stream)
+                .await
+                .expect("handshake");
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            drop(socket);
+        });
+        let (session, _) = ws_connect(&format!("ws://{address}/"), "silent")
+            .await
+            .expect("connect");
+        let session = std::sync::Arc::new(session);
+        let reader = session.clone();
+        let waiting = tokio::spawn(async move { ws_next_event(&reader).await });
+        tokio::task::yield_now().await;
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            ws_send(&session, "ping").await.expect("send");
+            ws_close(&session).await.expect("close");
+            waiting.await.expect("reader").expect("event")
+        })
+        .await
+        .expect("send and close finish while the reader waits");
+        server.abort();
+    });
+}

@@ -32,6 +32,25 @@ pub fn surface_card<'a, M: 'a>(
         })
 }
 
+/// A surface block with card corners and no edge.
+pub fn flat_card<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let fill = look.p.surface;
+    container(content)
+        .width(Length::Fill)
+        .padding(Padding::from([SP3, SP4]))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: R_CARD.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+}
+
 /// A well-coloured block with `radius` corners, no edge and no padding of its own.
 pub fn well_card<'a, M: 'a>(
     look: &Look,

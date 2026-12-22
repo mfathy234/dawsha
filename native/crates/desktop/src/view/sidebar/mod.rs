@@ -118,10 +118,29 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
         return rail::rail(app, &look);
     }
     let body = responsive(move |size| rows::list(app, &look, size.height));
-    let foot = row![ui::btn(&look, ui::Kind::Ghost, "Add project")
-        .icon(icons::PLUS)
+    let manage = app.layout == crate::app::Layout::Projects;
+    let foot = row![
+        ui::btn(&look, ui::Kind::Ghost, "Add project")
+            .icon(icons::PLUS)
+            .size(ui::Size::Sm)
+            .on_press(Msg::PickFolder),
+        ui::btn(
+            &look,
+            if manage {
+                ui::Kind::Default
+            } else {
+                ui::Kind::Ghost
+            },
+            "Manage"
+        )
         .size(ui::Size::Sm)
-        .on_press(Msg::PickFolder)];
+        .on_press(Msg::SetLayout(if manage {
+            crate::app::Layout::Grid
+        } else {
+            crate::app::Layout::Projects
+        })),
+    ]
+    .spacing(crate::ui::tokens::SP2);
     let content = column![
         container(head(app, &look))
             .height(Length::Fixed(HEAD))

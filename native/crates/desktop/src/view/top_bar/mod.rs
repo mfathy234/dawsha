@@ -5,6 +5,7 @@ mod limits;
 mod menus;
 mod plan;
 
+pub(super) use limits::popover as limits_menu;
 pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
@@ -24,13 +25,14 @@ pub fn is_sessions(layout: Layout) -> bool {
     crate::app::sessions::is_sessions(layout)
 }
 
-const VIEWS: [(&str, Layout, icons::Icon); 9] = [
+const VIEWS: [(&str, Layout, icons::Icon); 10] = [
     ("Home", Layout::Home, icons::NAV_HOME),
     ("Board", Layout::TeamBoard, icons::NAV_BRIEF),
     ("Sessions", Layout::Grid, icons::TERMINAL),
     ("Missions", Layout::Missions, icons::NAV_MISSIONS),
     ("Files", Layout::Files, icons::FOLDER),
     ("Work", Layout::Delivery, icons::NAV_WORK),
+    ("Skills", Layout::Skills, icons::NAV_SKILLS),
     ("HTTP", Layout::Http, icons::NAV_HTTP),
     ("Tools", Layout::Tools, icons::NAV_TOOLS),
     ("Services", Layout::Services, icons::LAYOUT),
@@ -125,9 +127,11 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         .map(|&(label, layout, icon)| NavEntry {
             label,
             icon,
-            current: is_current(app, layout),
+            current: !app.show_settings && is_current(app, layout),
             on_press: if layout == Layout::Grid {
                 Msg::Sessions(crate::app::sessions::SessionsMsg::Open)
+            } else if layout == Layout::Skills && app.layout == Layout::Skills {
+                Msg::SetLayout(Layout::Grid)
             } else {
                 Msg::SetLayout(layout)
             },
@@ -136,7 +140,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let views = ui::nav::nav(&look, entries, plan.icons);
     let mut middle = row![].spacing(SP2).align_y(Vertical::Center);
     let mut any = false;
-    if is_sessions(app.layout) {
+    if is_sessions(app.layout) && !app.show_settings {
         middle = middle.push(context(app, &look, &plan));
         any = true;
     }

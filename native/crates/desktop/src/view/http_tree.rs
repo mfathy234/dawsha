@@ -1,5 +1,6 @@
 //! Renders the collections, folders and requests of the HTTP side column.
 
+use crate::app::http::folders::FolderMsg;
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, Ink, Kind, Look, Role, Size};
@@ -134,6 +135,14 @@ impl<'a> Tree<'a, '_> {
                 HttpMsg::SelectCollectionAndAddRequest(id.to_owned()),
             ),
             (
+                "New folder",
+                HttpMsg::Folder(FolderMsg::New(id.to_owned(), None)),
+            ),
+            (
+                "Rename collection…",
+                HttpMsg::Folder(FolderMsg::Rename(id.to_owned(), None)),
+            ),
+            (
                 "Duplicate collection",
                 HttpMsg::DuplicateCollectionId(id.to_owned()),
             ),
@@ -169,16 +178,16 @@ impl<'a> Tree<'a, '_> {
         } else {
             ui::icons::CHEVRON_RIGHT
         };
-        let mut label = ui::line(self.look, Role::Body, Ink::Text, name.to_owned());
-        if strong {
-            label = label.font(ui::fonts::ui_medium());
-        }
-        let content = row![
-            ui::icon_sized(chevron, 12.0, self.look.p.text3),
-            container(label).width(Length::Fill).clip(true),
-        ]
-        .spacing(6)
-        .align_y(Vertical::Center);
+        let label = http_kit::elided(
+            self.look,
+            Role::Body,
+            Ink::Text,
+            strong.then(ui::fonts::ui_medium),
+            name,
+        );
+        let content = row![ui::icon_sized(chevron, 12.0, self.look.p.text3), label,]
+            .spacing(6)
+            .align_y(Vertical::Center);
         let base = http_kit::tree_row(
             self.look,
             content,
@@ -210,7 +219,29 @@ impl<'a> Tree<'a, '_> {
                     open,
                     depth,
                     false,
-                    Vec::new(),
+                    vec![
+                        (
+                            "New folder",
+                            HttpMsg::Folder(FolderMsg::New(
+                                collection_id.to_owned(),
+                                Some((*id).to_owned()),
+                            )),
+                        ),
+                        (
+                            "Rename folder…",
+                            HttpMsg::Folder(FolderMsg::Rename(
+                                collection_id.to_owned(),
+                                Some((*id).to_owned()),
+                            )),
+                        ),
+                        (
+                            "Delete folder…",
+                            HttpMsg::Folder(FolderMsg::AskDelete(
+                                collection_id.to_owned(),
+                                (*id).to_owned(),
+                            )),
+                        ),
+                    ],
                 );
                 if open {
                     self.children(collection, collection_id, &order, depth + 1);
@@ -239,9 +270,7 @@ impl<'a> Tree<'a, '_> {
             container(http_kit::method_word(self.look, method))
                 .width(Length::Fixed(36.0))
                 .align_x(Horizontal::Right),
-            container(ui::line(self.look, Role::Body, Ink::Text, name.to_owned()))
-                .width(Length::Fill)
-                .clip(true),
+            http_kit::elided(self.look, Role::Body, Ink::Text, None, name),
         ]
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center);

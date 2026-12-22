@@ -210,9 +210,7 @@ fn binary_body<'a>(look: &Look, body: &Value) -> Element<'a, Msg> {
     container(
         row![
             pick,
-            container(ui::line(look, Role::MonoSm, Ink::Text2, note))
-                .width(Length::Fill)
-                .clip(true)
+            http_kit::elided(look, Role::MonoSm, Ink::Text2, None, note)
         ]
         .spacing(ui::tokens::SP3)
         .align_y(Vertical::Center),

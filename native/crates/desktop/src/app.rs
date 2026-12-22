@@ -14,6 +14,7 @@ mod agent_state;
 mod agent_ui;
 mod apply;
 mod ask;
+pub mod automation;
 pub mod background;
 mod bridge;
 pub mod care;
@@ -55,6 +56,7 @@ mod missions;
 mod missions_wizard;
 mod notify;
 mod ops;
+pub mod pages;
 pub mod palette;
 mod pane_sessions;
 mod panel;
@@ -73,6 +75,7 @@ mod services_pages_ui;
 mod services_ui;
 pub(crate) mod services_view_ui;
 mod session;
+pub mod settings_screen;
 mod settings_transfer;
 mod shell_history;
 pub use shell_history::{
@@ -99,6 +102,7 @@ mod tray;
 pub mod turns;
 mod update;
 mod windows;
+mod work;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -129,11 +133,11 @@ pub(crate) use self::ask::{sessions as ask_sessions, short_name};
 pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
 use self::companion::{companion_tick, pet_counted};
-use self::delivery::{delivery_show, delivery_tick, delivery_update};
+use self::delivery::{delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
 use self::folders::{add_project, pick_folder, use_folder};
-use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
+use self::home::{home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
@@ -173,7 +177,7 @@ use self::session::{
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
-    skills_read,
+    skills_read, skills_show,
 };
 use self::startup::{startup_hidden_set, startup_loaded, startup_read, startup_set};
 use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
@@ -358,6 +362,14 @@ pub enum Layout {
     Board,
     /// One session with the Side panel beside it.
     Panel,
+    /// The installed skills and agent definitions.
+    Skills,
+    /// Token use, cost and limits over time.
+    Usage,
+    /// The folders sessions run in, their tasks and their instruction files.
+    Projects,
+    /// The sessions that wait for the user or finished unseen.
+    Inbox,
 }
 
 impl Layout {
@@ -379,6 +391,10 @@ impl Layout {
             "http" => Some(Layout::Http),
             "gallery" => Some(Layout::Gallery),
             "databases" => Some(Layout::Databases),
+            "skills" => Some(Layout::Skills),
+            "usage" => Some(Layout::Usage),
+            "projects" => Some(Layout::Projects),
+            "inbox" => Some(Layout::Inbox),
             _ => None,
         }
     }
@@ -442,6 +458,8 @@ pub struct App {
         )>,
     >,
     pub link: Option<Link>,
+    /// The Scheduled view and the scheduled and queued starts.
+    pub automation: automation::State,
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
     pub panes: Vec<Pane>,
@@ -463,6 +481,8 @@ pub struct App {
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
     pub show_settings: bool,
+    /// The Settings screen's search, keyboard row and last save error.
+    pub settings_screen: settings_screen::SettingsScreen,
     /// Installed font families loaded once after Settings first opens.
     pub font_families: Option<Vec<crate::font_list::FontFamily>>,
     /// Font list loading state, used by an open picker.
@@ -646,6 +666,8 @@ pub struct App {
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
     pub delivery: crate::delivery_ui::DeliveryState,
+    /// The Work page: the report of what got done, its tabs and the ticket being edited.
+    pub work: crate::work_ui::WorkState,
     /// The Team Board's provider snapshot, work item detail and stale request guards.
     pub team_board: crate::team_board_ui::TeamBoardState,
     /// Connected DevOps accounts shown in Settings.
@@ -658,6 +680,8 @@ pub struct App {
     pub local_history: Arc<dawsha_files::HistoryStore>,
     /// The HTTP workspace, request editor, response, and runner.
     pub http: http::HttpState,
+    /// Agent requests to the HTTP workspace and their approvals.
+    pub http_agents: http::agents::HttpAgents,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -688,6 +712,8 @@ pub struct App {
     pub mini_hidden: std::collections::HashSet<u64>,
     /// Whether the View menu is open.
     pub show_view_menu: bool,
+    /// What the Usage, Projects and Inbox pages have loaded and have open.
+    pub pages: pages::Pages,
     /// Whether the Mini window options menu is open.
     pub show_mini_menu: bool,
     /// Pip, the companion: its mood and motion.
@@ -803,39 +829,47 @@ pub struct App {
 /// A section in the native Settings navigator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsSection {
-    /// Window, startup, notifications, recordings and general controls.
+    /// Startup, the palette key, recordings and general controls.
     #[default]
     General,
     /// The user's own keys.
     Shortcuts,
-    /// Theme and fonts.
+    /// Theme, layout, fonts and the background picture.
     Appearance,
-    /// Project and worktree setup.
-    ProjectSetup,
-    /// What agents in panes may do with Dawsha.
+    /// What Dawsha tells the user while sessions run.
+    Notifications,
+    /// The installed agent tools.
+    Agents,
+    /// Detection rules and what agents in panes may do with Dawsha.
     AgentStatus,
-    /// Saved account switching preferences.
+    /// Saved Claude accounts and switching preferences.
     Accounts,
     /// GitHub and Azure DevOps sign-ins and the projects on the Board.
     ConnectedAccounts,
     /// Model Context Protocol servers.
     Mcp,
-    /// Project instruction file controls.
-    Instructions,
     /// Claude Code feature switches.
     ClaudeFeatures,
-    /// Agent rules.
-    AgentRules,
-    /// Installed agent versions.
-    AgentVersions,
+    /// Project and worktree setup.
+    ProjectSetup,
+    /// Project instruction file controls.
+    Instructions,
+    /// Bringing settings in and taking them out.
+    Import,
+    /// The version and updating it.
+    Updates,
+    /// Version, links and where the data lives.
+    About,
 }
 
 impl SettingsSection {
-    /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 12] = [
+    /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
+    pub const ALL: [Self; 15] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
+        Self::Notifications,
+        Self::Agents,
         Self::AgentStatus,
         Self::Accounts,
         Self::ConnectedAccounts,
@@ -843,8 +877,9 @@ impl SettingsSection {
         Self::ClaudeFeatures,
         Self::ProjectSetup,
         Self::Instructions,
-        Self::AgentRules,
-        Self::AgentVersions,
+        Self::Import,
+        Self::Updates,
+        Self::About,
     ];
 }
 
@@ -865,6 +900,8 @@ pub enum Msg {
         Vec<ResumeEntry>,
     ),
     Tick,
+    /// The Scheduled view.
+    Automation(automation::AutomationMsg),
     /// Send a question to the only live agent session, or offer the sessions.
     AskAgent(String, Option<String>),
     /// Send the pending question to this session.
@@ -948,6 +985,8 @@ pub enum Msg {
     Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
+    /// A message of the Work page.
+    Work(crate::work_ui::WorkMsg),
     /// A Team Board interaction or provider response.
     TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
@@ -993,6 +1032,8 @@ pub enum Msg {
     },
     /// A message from the HTTP workspace.
     Http(http::HttpMsg),
+    /// The approval prompt of agent HTTP requests.
+    HttpAgents(http::agents::HttpAgentMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -1019,6 +1060,10 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// The Settings screen's own controls.
+    SettingsScreen(settings_screen::SettingsMsg),
+    /// Show the folder Dawsha keeps its data in.
+    OpenDataFolder,
     /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
     SettingsScroll(f32),
     /// Open or close one searchable font picker.
@@ -1162,6 +1207,8 @@ pub enum Msg {
     Sidebar(sidebar::SidebarMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
+    /// A message of the Usage, Projects or Inbox page.
+    Page(pages::PageMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
@@ -1682,8 +1729,6 @@ pub enum Msg {
     ConfirmMissionAsk,
     /// The command finished, or why it did not run.
     MissionCommanded(Result<(), String>),
-    /// A quick reply on Home was clicked: these bytes go to this pane.
-    HomeAnswer(usize, Vec<u8>),
     /// The pull requests Home lists were read (or failed to read).
     HomePrLoaded(crate::home_pr_load::PrLoad),
     /// Customize, the day's filter and Pip's card on Home.
@@ -1739,6 +1784,7 @@ impl App {
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
+            settings_screen: settings_screen::SettingsScreen::default(),
             font_families: None,
             font_families_loading: false,
             font_menu: None,
@@ -1845,6 +1891,7 @@ impl App {
             restart_after_quit: false,
             commands: HashMap::new(),
             unsent: Vec::new(),
+            automation: Default::default(),
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
             settings_file: None,
             background: None,
@@ -1859,6 +1906,7 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
+            work: crate::work_ui::WorkState::default(),
             team_board: crate::team_board_ui::TeamBoardState::default(),
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
@@ -1867,6 +1915,7 @@ impl App {
                 dawsha_supervisor::paths::data_dir().join("local-history"),
             )),
             http: http::HttpState::default(),
+            http_agents: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -1882,6 +1931,7 @@ impl App {
             mini_window: None,
             mini_hidden: std::collections::HashSet::new(),
             show_view_menu: false,
+            pages: pages::Pages::default(),
             show_mini_menu: false,
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
@@ -2049,7 +2099,11 @@ impl App {
             | Layout::Tools
             | Layout::Http
             | Layout::Gallery
-            | Layout::Databases => Vec::new(),
+            | Layout::Databases
+            | Layout::Skills
+            | Layout::Usage
+            | Layout::Projects
+            | Layout::Inbox => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus | Layout::Panel => {
                 let shown = self.focused.min(self.panes.len() - 1);
@@ -2093,6 +2147,7 @@ impl App {
         };
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
+            self.automation.note_input(session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
@@ -2248,7 +2303,17 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
-    Task::batch([task, taskbar::sync(app)])
+    // The HTTP page reads its workspace whichever way it was opened.
+    let load = if app.layout == Layout::Http
+        && app.http.workspace.is_none()
+        && !app.http.loading
+        && app.http.error.is_none()
+    {
+        http::update(app, http::HttpMsg::Load)
+    } else {
+        Task::none()
+    };
+    Task::batch([task, load, taskbar::sync(app)])
 }
 
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
@@ -2259,6 +2324,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelAskAgent => ask::cancel(app),
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
+        Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
             return crate::cli::sessions_read(app, reply, resume, found);
         }
@@ -2403,6 +2469,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
             return files_tick(app);
         }
+        Msg::Automation(message) => return automation::update(app, message),
         Msg::Tick => {
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
@@ -2422,6 +2489,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 } else {
                     Task::none()
                 };
+            cli_tasks.push(http::agents::tick(app));
             let supervisor = drain(app);
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
@@ -2460,6 +2528,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
+            cli_tasks.push(work::tick(app, now));
             let team_board = team_board::tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
@@ -2470,9 +2539,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             turns::name_tried(app);
             cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
+            let clock = chrono::Utc::now().timestamp_millis();
+            cli_tasks.push(automation::tick(app, clock, now));
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
+            cli_tasks.push(pages::tick(app));
             let mut refreshes = Vec::new();
             if app.panel.usage_due(now) {
                 refreshes.push(usage_read(app));
@@ -2544,6 +2616,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::Work(message) => return work::work_update(app, message),
         Msg::Merge(message) => return merge_back::update(app, message),
         Msg::Compare(message) => return compare::update(app, message),
         Msg::Nudge(message) => return cleanup_nudge::update(app, message),
@@ -2558,6 +2631,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
+        Msg::Page(message) => return pages::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
@@ -2583,7 +2657,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::HomeOpen(pane) => return home_open(app, pane),
-        Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::AccountsUpdated(request_id, result) => {
@@ -2610,10 +2683,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SettingsSectionChanged(section) => {
             app.settings_section = section;
-            if section == SettingsSection::AgentStatus {
-                return skills::skills_read(app);
-            }
+            app.settings_screen.focus = None;
+            app.settings_screen.error = None;
+            app.settings_screen.refresh_menu = false;
+            app.font_menu = None;
+            return settings_screen::entered(app);
         }
+        Msg::SettingsScreen(message) => return settings_screen::apply(app, message),
+        Msg::OpenDataFolder => return settings_screen::open_data_folder(),
         Msg::AskAddAccount(replace_id) => {
             app.panel.accounts.account_menu = None;
             app.panel.accounts.add_replace_id = replace_id;
@@ -2917,7 +2994,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.agent_versions.rows = rows;
         }
         Msg::InstructionsLoadedFor { folder, entries } => {
-            if app.settings.folder.as_deref() == Some(folder.as_str()) {
+            if crate::instruction_files::project_folder(app).as_deref() == Some(folder.as_str()) {
                 app.instructions.loading = false;
                 app.instructions.entries = entries
                     .into_iter()
@@ -2953,7 +3030,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             result,
         } => {
             if app.instructions.opening.as_ref() != Some(&(folder.clone(), name))
-                || app.settings.folder.as_deref() != Some(folder.as_str())
+                || crate::instruction_files::project_folder(app).as_deref() != Some(folder.as_str())
             {
                 return Task::none();
             }
@@ -3046,6 +3123,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::CancelDiscardInstruction => {
             app.instructions.confirm_discard = false;
+            app.pages.instructions.pending = None;
             app.instructions.pending_open = None;
             app.instructions.pending_folder = None;
         }
@@ -3056,6 +3134,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.instructions.opening = None;
             app.instructions.conflict = None;
             app.instructions.pending_reload = false;
+            if let Some(folder) = app.pages.instructions.pending.take() {
+                return pages::switch_instructions(app, folder);
+            }
             if let Some(folder) = app.instructions.pending_folder.take() {
                 let opened = use_folder(app, &folder);
                 return Task::batch([opened, crate::instruction_files::load(app)]);
@@ -3468,6 +3549,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.font_menu = None;
                 return Task::none();
             }
+            if let Some(task) = settings_screen::key(app, &event) {
+                return task;
+            }
             if app.layout == Layout::Http {
                 if let Some(task) = http::key(app, &event) {
                     return task;
@@ -3613,11 +3697,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 let mcp = mcp_show(app);
                 let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
-                let skill = if app.settings_section == SettingsSection::AgentStatus {
-                    skills::skills_read(app)
-                } else {
-                    Task::none()
-                };
+                let skill = settings_screen::entered(app);
                 let agents = update(app, Msg::ReadAgentSettings);
                 let versions = update(app, Msg::CheckAgentVersions);
                 if !app.font_families_loading {
@@ -3689,6 +3769,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            if app.show_settings {
+                background::close_settings(app);
+            }
             care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;
@@ -3708,6 +3791,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             app.layout = layout;
             sessions::chosen(app, layout);
+            if let Some(task) = pages::show(app, layout) {
+                app.show_more = false;
+                resize_all(app);
+                return task;
+            }
             if layout == Layout::Databases {
                 app.services.page = crate::services_ui::Page::Databases;
             }
@@ -3715,6 +3803,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
             if layout == Layout::Chat {
                 return chat::open(app);
+            }
+            if layout == Layout::Skills {
+                return skills_show(app);
             }
             if layout == Layout::Home {
                 return home_show(app);
@@ -3733,7 +3824,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return services_show(app);
             }
             if layout == Layout::Delivery {
-                return delivery_show(app);
+                return work::show(app);
             }
             if layout == Layout::TeamBoard {
                 return team_board::open(app);

@@ -15,6 +15,53 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::Send => crate::app::http_run::send(app),
+        HttpMsg::Exchanged(done) => {
+            if done.seq != app.http.send_seq || !app.http.sending {
+                return Task::none();
+            }
+            let SendDone {
+                response,
+                request,
+                secrets,
+                effects,
+                cookies,
+                ..
+            } = *done;
+            let saved = apply_effects(app, &effects);
+            let jar = if cookies == app.http.cookies {
+                Task::none()
+            } else {
+                app.http.cookies = cookies;
+                persist_cookies(app)
+            };
+            app.http.sent_request = Some(request);
+            app.http.sent_secrets = secrets;
+            let shown = update_runtime(app, HttpMsg::Sent(response));
+            Task::batch([saved, jar, shown])
+        }
+        HttpMsg::OAuthDone(effects, result) => {
+            let saved = apply_effects(app, &effects);
+            match result {
+                Ok(seconds) => {
+                    app.http.error = None;
+                    app.http.notice = Some(seconds.map_or_else(
+                        || "Access token stored securely.".to_owned(),
+                        |seconds| {
+                            format!(
+                                "Access token stored. Expires in {} min.",
+                                seconds.saturating_add(59) / 60
+                            )
+                        },
+                    ));
+                }
+                Err(error) => app.http.error = Some(error),
+            }
+            saved
+        }
+        HttpMsg::ToggleIncludeSecrets => {
+            app.http.include_secrets = !app.http.include_secrets;
+            Task::none()
+        }
         HttpMsg::Sent(result) => {
             app.http.sending = false;
             app.http.send_cancel = None;
@@ -52,11 +99,11 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                     .cloned()
                     .unwrap_or(Value::Null);
                 let body_bytes = response.get("bodyBytes").cloned().unwrap_or(Value::Null);
-                let entry = json!({
+                let mut entry = json!({
                     "id": fresh_id("history"),
                     "at": now_millis(),
                     "method": request.get("method").and_then(Value::as_str).unwrap_or("GET"),
-                    "url": mask_history_url(url, &secrets),
+                    "url": dawsha_http::mask_text(url, &secrets),
                     "status": status,
                     "totalMs": total_ms,
                     "bodyBytes": body_bytes,
@@ -67,7 +114,14 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                         .or_else(|| request.get("id").and_then(Value::as_str).map(str::to_owned)),
                     "collectionId": collection_id
                 });
+                entry["response"] = kept_response(&response);
                 app.http.history.insert(0, entry);
+                // Only the newest calls keep their response, so the machine file stays small.
+                if let Some(old) = app.http.history.get_mut(KEPT_RESPONSES) {
+                    if let Some(old) = old.as_object_mut() {
+                        old.remove("response");
+                    }
+                }
                 app.http
                     .history
                     .truncate(dawsha_http::MACHINE_HISTORY_LIMIT);
@@ -78,6 +132,11 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         HttpMsg::CancelSend => {
             if let Some(cancel) = &app.http.send_cancel {
                 cancel.store(true, Ordering::Relaxed);
+            }
+            if app.http.sending {
+                // The answer of the dropped send is ignored when it arrives.
+                app.http.send_seq = app.http.send_seq.wrapping_add(1);
+                return update_runtime(app, HttpMsg::Sent(Err("Request cancelled.".to_owned())));
             }
             Task::none()
         }
@@ -177,8 +236,17 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             update_cookies(app, None)
         }
         HttpMsg::DeleteCookie(name, domain, path) => {
-            update_cookies(app, Some((name, domain, path)))
+            app.http.delete_cookie = Some((name, domain, path));
+            Task::none()
         }
+        HttpMsg::CancelDeleteCookie => {
+            app.http.delete_cookie = None;
+            Task::none()
+        }
+        HttpMsg::ConfirmDeleteCookie => match app.http.delete_cookie.take() {
+            Some(cookie) => update_cookies(app, Some(cookie)),
+            None => Task::none(),
+        },
         HttpMsg::AskDeleteCollection => {
             app.http.delete_collection = app
                 .http
@@ -206,6 +274,7 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         HttpMsg::ConfirmDeleteCollection => {
             if let Some((id, _)) = app.http.delete_collection.take() {
                 if let Some(workspace) = app.http.workspace.as_mut() {
+                    let before = Box::new(workspace.clone());
                     if let Err(error) = dawsha_http::delete_collection(workspace, &id) {
                         app.http.error = Some(error);
                     } else {
@@ -215,9 +284,10 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                             .and_then(|item| item["id"].as_str())
                             .map(str::to_owned);
                         app.http.request_id = None;
+                        app.http.delete_undo = Some(before);
+                        return save_workspace(app);
                     }
                 }
-                return save_workspace(app);
             }
             Task::none()
         }
@@ -239,24 +309,34 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         HttpMsg::ConfirmDeleteEnvironment => {
             if let Some((id, _)) = app.http.delete_environment.take() {
                 if let Some(workspace) = app.http.workspace.as_mut() {
+                    let before = Box::new(workspace.clone());
                     if let Err(error) = dawsha_http::delete_environment(workspace, &id) {
                         app.http.error = Some(error);
+                    } else {
+                        if app.http.env_edit.as_deref() == Some(id.as_str()) {
+                            app.http.env_edit = None;
+                        }
+                        app.http.delete_undo = Some(before);
+                        return save_workspace(app);
                     }
                 }
-                return save_workspace(app);
             }
             Task::none()
         }
         HttpMsg::ConnectWebSocket => connect_websocket(app),
-        HttpMsg::WebSocketConnected(result) => {
+        HttpMsg::WebSocketConnected(attempt, result) => {
+            // The answer of a replaced or abandoned attempt is closed unheard.
+            if app.http.ws_connection_id.as_deref() != Some(attempt.as_str()) {
+                return super::http_websocket::close_session(result.ok());
+            }
+            app.http.ws_connecting = false;
             match result {
                 Ok(session) => {
-                    app.http.ws_connection_id = Some(session.id.clone());
                     app.http.ws_log.clear();
                     app.http.ws_log.push(json!({
                         "connectionId": session.id,
                         "kind":"open",
-                        "at":std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|value| value.as_millis()).unwrap_or_default(),
+                        "at":crate::services_ui::now_millis(),
                         "text":"Connected"
                     }));
                     let events = dawsha_http::ws_events(session.clone());
@@ -266,7 +346,12 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                         crate::app::Msg::Http(HttpMsg::WebSocketEvent(event))
                     });
                 }
-                Err(error) => app.http.error = Some(error),
+                Err(error) => app.http.ws_log.push(json!({
+                    "connectionId": attempt,
+                    "kind":"error",
+                    "at":crate::services_ui::now_millis(),
+                    "text":error
+                })),
             }
             Task::none()
         }
@@ -288,6 +373,7 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::DisconnectWebSocket => {
+            app.http.ws_connecting = false;
             if let Some(session) = app.http.ws_session.take() {
                 let id = session.id.clone();
                 return Task::perform(
@@ -325,4 +411,40 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         }
         _ => Task::none(),
     }
+}
+
+const KEPT_RESPONSES: usize = 100;
+const KEPT_BODY_CHARS: usize = 200_000;
+
+/// The response as the history keeps it; it arrives masked, and a long body is cut.
+fn kept_response(response: &Value) -> Value {
+    let mut kept = response.clone();
+    let long = kept["bodyText"].as_str().and_then(|body| {
+        body.char_indices()
+            .nth(KEPT_BODY_CHARS)
+            .map(|(end, _)| body[..end].to_owned())
+    });
+    if let Some(cut) = long {
+        kept["bodyText"] = Value::String(cut);
+        kept["truncated"] = Value::Bool(true);
+    }
+    kept
+}
+
+/// Writes what a send changed into the open workspace, keeping edits made meanwhile.
+fn apply_effects(app: &mut crate::app::App, effects: &Effects) -> Task<crate::app::Msg> {
+    let Some(workspace) = app.http.workspace.as_mut() else {
+        return Task::none();
+    };
+    if dawsha_http::merge_script_scopes(
+        workspace,
+        &effects.before,
+        &effects.after,
+        effects.collection_id.as_deref(),
+        effects.environment_id.as_deref(),
+    ) {
+        crate::app::http_editor::refresh_variables(&mut app.http);
+        return save_workspace(app);
+    }
+    Task::none()
 }

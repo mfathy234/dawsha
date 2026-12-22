@@ -195,6 +195,33 @@ pub fn page_header<'a, M: 'a>(
     .into()
 }
 
+/// The header of a full page: the title, one line about it and end-aligned actions, over a seam.
+pub fn page_head<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    subtitle: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let words = column![
+        tc(look, Role::PageTitle, Ink::Text, title.into()),
+        tc(look, Role::Body, Ink::Text2, subtitle.into()),
+    ]
+    .spacing(SP1);
+    let mut head = row![container(words).width(Length::Fill)]
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    column![
+        container(head)
+            .padding(Padding::from([SP5, SP7]))
+            .width(Length::Fill),
+        super::card::seam(look)
+    ]
+    .into()
+}
+
 /// The tall Home header: the greeting in display type over a soft accent wash.
 pub fn hero_header<'a, M: 'a>(
     look: &Look,
@@ -282,6 +309,30 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .height(Length::Fill)
         .style(move |theme, status| scroll_style(&look, theme, status))
         .into()
+}
+
+/// The Settings page's scroll area: the column starts under the header and keeps one gutter.
+pub fn settings_scroll<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(
+        container(content)
+            .padding(Padding {
+                top: SP4,
+                right: SP7,
+                bottom: SP7,
+                left: SP7,
+            })
+            .width(Length::Fill),
+    )
+    .id(id)
+    .direction(thin())
+    .height(Length::Fill)
+    .style(move |theme, status| scroll_style(&look, theme, status))
+    .into()
 }
 
 /// A plain vertical scroll area sized as one pane in a split view.

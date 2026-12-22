@@ -1,9 +1,7 @@
 //! The top bar's popup menus and the status toast.
 
-use crate::app::sidebar::SidebarMsg;
 use crate::app::{App, Msg, LAUNCHERS};
 use crate::pane::Kind as Agent;
-use crate::panel::PanelTab;
 use crate::theme::{mark, Palette};
 use crate::ui::tokens::{SP1, SP4, TOP_BAR};
 use crate::ui::{self, icons, Anchor, Kind, Lead, Look, Severity, Size};
@@ -36,7 +34,7 @@ pub(in crate::view) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         "Usage",
         None,
         false,
-        Some(Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Usage))),
+        Some(Msg::SetLayout(crate::app::Layout::Usage)),
     )];
     items.push(ui::menu_item(
         &look,

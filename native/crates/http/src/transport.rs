@@ -1,6 +1,9 @@
 //! Direct HTTP request execution with timeouts and bounded response reads.
 
-use crate::{apply_auth_for_request, digest_header, request_body::encode_body, validate_request};
+use crate::{
+    apply_auth_for_request, cookies_for, digest_header, merge_cookies, request_body::encode_body,
+    validate_request, Cookie,
+};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -23,6 +26,40 @@ pub fn send_http_cancellable(
     project_dir: Option<&str>,
     cancelled: Option<&AtomicBool>,
 ) -> Result<Value, String> {
+    let options = SendOptions {
+        body_cap_bytes,
+        project_dir,
+        cancelled,
+        user_files: false,
+    };
+    send_with(request, &options, &mut Vec::new())
+}
+
+/// What a send may use besides the request itself.
+#[derive(Clone, Copy)]
+pub struct SendOptions<'a> {
+    /// Longest response body kept as text.
+    pub body_cap_bytes: usize,
+    /// Folder that relative body files start from.
+    pub project_dir: Option<&'a str>,
+    /// Set to stop before the next redirect hop.
+    pub cancelled: Option<&'a AtomicBool>,
+    /// A person's own send may read any file on this PC; other callers stay in the project.
+    pub user_files: bool,
+}
+
+/// Sends one request with the cookie jar, which is updated from every response on the way.
+pub fn send_with(
+    request: &Value,
+    options: &SendOptions<'_>,
+    jar: &mut Vec<Cookie>,
+) -> Result<Value, String> {
+    let SendOptions {
+        body_cap_bytes,
+        project_dir,
+        cancelled,
+        user_files,
+    } = *options;
     let method = request
         .get("method")
         .and_then(Value::as_str)
@@ -76,8 +113,11 @@ pub fn send_http_cancellable(
             }
         }
     }
-    let (body, content_type) =
-        encode_body(request.get("body").unwrap_or(&Value::Null), project_dir)?;
+    let (body, content_type) = encode_body(
+        request.get("body").unwrap_or(&Value::Null),
+        project_dir,
+        user_files,
+    )?;
     if let Some(content_type) = content_type {
         headers.entry("content-type".into()).or_insert(content_type);
     }
@@ -107,11 +147,19 @@ pub fn send_http_cancellable(
     let mut method = actual_method.to_owned();
     let mut bytes = body;
     let mut redirects = 0_u64;
+    let mut auth_allowed = true;
+    let use_jar = settings.get("useCookieJar").and_then(Value::as_bool) != Some(false);
     loop {
         if cancelled.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             return Err("Request cancelled.".into());
         }
-        let outgoing = headers.clone();
+        let mut outgoing = headers.clone();
+        if use_jar && !outgoing.contains_key("cookie") {
+            let cookies = cookies_for(destination.as_str(), jar, now_ms());
+            if !cookies.is_empty() {
+                outgoing.insert("cookie".into(), cookies);
+            }
+        }
         let verify_setting = settings
             .get("verifySsl")
             .and_then(Value::as_str)
@@ -148,17 +196,18 @@ pub fn send_http_cancellable(
         let mut sent_headers = sent_headers;
         let response = match result {
             Err(ureq::Error::Status(401, response))
-                if auth.get("type").and_then(Value::as_str) == Some("digest") =>
+                if auth_allowed && auth.get("type").and_then(Value::as_str) == Some("digest") =>
             {
                 let challenge = response
                     .header("WWW-Authenticate")
                     .ok_or("The server did not provide a Digest challenge.")?;
                 let authorization =
                     digest_header(auth, challenge, &method, destination.as_str(), &bytes)?;
-                headers.insert("authorization".into(), authorization);
+                headers.insert("authorization".into(), authorization.clone());
+                outgoing.insert("authorization".into(), authorization);
                 sent_headers.push(json!({"key":"authorization","value":headers.get("authorization"),"enabled":true}));
                 let mut retry = agent.request(&method, destination.as_str());
-                for (key, value) in &headers {
+                for (key, value) in &outgoing {
                     retry = retry.set(key, value);
                 }
                 match if bytes.is_empty() {
@@ -174,6 +223,14 @@ pub fn send_http_cancellable(
             Err(ureq::Error::Transport(error)) => return Err(error.to_string()),
         };
         let status = response.status();
+        if use_jar {
+            let set = response
+                .all("set-cookie")
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            *jar = merge_cookies(destination.as_str(), &set, jar, now_ms());
+        }
         if follow
             && response.header("Location").is_some()
             && [301, 302, 303, 307, 308].contains(&status)
@@ -195,6 +252,8 @@ pub fn send_http_cancellable(
             let drop_body = status == 303 && method != "HEAD"
                 || [301, 302].contains(&status) && method == "POST";
             if cross_host {
+                auth_allowed = false;
+                headers.retain(|key, _| !crate::resolve::secret_name(key));
                 for key in [
                     "authorization",
                     "proxy-authorization",
@@ -307,4 +366,12 @@ fn return_response(
     Ok(
         json!({"status":status,"statusText":status_text,"httpVersion":"1.1","headers":headers,"bodyText":body_text,"bodyFile":body_file,"bodyBytes":bytes.len(),"contentType":content_type,"timing":{"socketMs":0,"dnsMs":0,"tcpMs":0,"tlsMs":0,"ttfbMs":ttfb_ms,"downloadMs":download_ms,"totalMs":start.elapsed().as_secs_f64()*1000.0},"cookies":[],"tests":[],"logs":[],"sent":{"method":method,"url":url,"headers":sent_headers,"bodyPreview":sent_preview}}),
     )
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| {
+            i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+        })
 }

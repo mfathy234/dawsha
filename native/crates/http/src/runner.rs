@@ -54,9 +54,35 @@ pub use crate::run_data::parse_data;
 
 pub fn run_collection_controlled<F>(
     context: RunContext<'_>,
+    progress: F,
+) -> Result<Vec<RunStep>, String>
+where
+    F: FnMut(RunProgress),
+{
+    let (cap, project, cancelled) = (
+        context.body_cap_bytes,
+        context.project_dir,
+        context.cancelled,
+    );
+    run_collection_with(
+        context,
+        |request, row| {
+            let mut resolved = request.clone();
+            replace_json_strings(&mut resolved, row);
+            crate::send_http_cancellable(&resolved, cap, project, Some(cancelled))
+        },
+        progress,
+    )
+}
+
+/// Runs a collection, leaving each send to the caller, who gets the saved request and its data row.
+pub fn run_collection_with<S, F>(
+    context: RunContext<'_>,
+    mut send: S,
     mut progress: F,
 ) -> Result<Vec<RunStep>, String>
 where
+    S: FnMut(&Value, &std::collections::BTreeMap<String, String>) -> Result<Value, String>,
     F: FnMut(RunProgress),
 {
     let RunContext {
@@ -64,9 +90,8 @@ where
         folder_id,
         request_ids,
         options,
-        body_cap_bytes,
-        project_dir,
         cancelled,
+        ..
     } = context;
     if options.iterations == 0 || options.iterations > 10_000 {
         return Err("Collection iterations must be between 1 and 10000.".into());
@@ -80,6 +105,9 @@ where
         return Err("A runner request is outside the selected folder.".into());
     }
     let rows = if let Some(path) = &options.data_file {
+        if !dawsha_core::local_path::is_local(path) {
+            return Err("The runner data file must be a file on this PC.".into());
+        }
         let data = std::fs::read_to_string(path)
             .map_err(|_| "The runner data file could not be read.".to_owned())?;
         parse_data(
@@ -117,17 +145,11 @@ where
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_owned();
-            let mut resolved = request.clone();
-            let values = rows.get(iteration % rows.len().max(1));
-            if let Some(values) = values {
-                replace_json_strings(&mut resolved, values);
-            }
-            let result = crate::send_http_cancellable(
-                &resolved,
-                body_cap_bytes,
-                project_dir,
-                Some(cancelled),
-            );
+            let row = rows
+                .get(iteration % rows.len().max(1))
+                .cloned()
+                .unwrap_or_default();
+            let result = send(request, &row);
             let step = match result {
                 Ok(response) => RunStep {
                     iteration: iteration + 1,

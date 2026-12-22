@@ -10,7 +10,7 @@ use iced::{Element, Length, Padding};
 use serde_json::Value;
 
 #[path = "http_response_detail.rs"]
-mod detail;
+pub(super) mod detail;
 use detail::{body, pairs, test_rows, timing};
 
 /// The colour of an HTTP status.
@@ -31,7 +31,7 @@ pub(super) fn format_ms(ms: f64) -> String {
     }
 }
 
-fn format_bytes(bytes: u64) -> String {
+pub(super) fn format_bytes(bytes: u64) -> String {
     if bytes < 1024 {
         format!("{bytes} B")
     } else if bytes < 1_048_576 {

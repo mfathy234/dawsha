@@ -1717,6 +1717,7 @@ dependencies = [
 name = "dawsha-http"
 version = "0.1.0"
 dependencies = [
+ "dawsha-core",
  "flate2",
  "futures-util",
  "hmac 0.12.1",

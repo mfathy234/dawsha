@@ -77,6 +77,7 @@ pub struct Chip<M> {
     label: String,
     icon: Option<Icon>,
     dot: bool,
+    dot_color: Option<Color>,
     mono: bool,
     on_press: Option<M>,
 }
@@ -90,6 +91,7 @@ pub fn chip<M>(look: &Look, tone: Tone, label: impl Into<String>) -> Chip<M> {
         label: label.into(),
         icon: None,
         dot: false,
+        dot_color: None,
         mono: false,
         on_press: None,
     }
@@ -124,6 +126,12 @@ impl<M: Clone> Chip<M> {
         self.dot = true;
         self
     }
+    /// Adds a leading dot in a colour of its own, as a chart's legend needs.
+    pub fn dot_of(mut self, color: Color) -> Self {
+        self.dot = true;
+        self.dot_color = Some(color);
+        self
+    }
     /// Uses the mono font (branches, paths).
     pub fn mono(mut self) -> Self {
         self.mono = true;
@@ -154,6 +162,7 @@ impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
         let role = if c.mono { Role::MonoSm } else { role };
         let mut content = row![].spacing(5).align_y(Vertical::Center);
         if c.dot {
+            let dot_ink = c.dot_color.unwrap_or(ink);
             content = content.push(
                 container(
                     Space::new()
@@ -161,7 +170,7 @@ impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
                         .height(Length::Fixed(dot)),
                 )
                 .style(move |_| container::Style {
-                    background: Some(Background::Color(ink)),
+                    background: Some(Background::Color(dot_ink)),
                     border: Border {
                         radius: R_PILL.into(),
                         ..Border::default()

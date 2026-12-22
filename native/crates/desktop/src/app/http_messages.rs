@@ -133,6 +133,36 @@ pub enum HttpMsg {
     Send,
     /// HTTP request completed.
     Sent(Result<Value, String>),
+    /// A send finished, with what it changed.
+    Exchanged(Box<SendDone>),
+    /// An OAuth token request finished, with what it changed.
+    OAuthDone(Box<Effects>, Result<Option<u64>, String>),
+    /// Shows or hides the real secrets in the code drawer.
+    ToggleIncludeSecrets,
+    /// Sets one of the History filters: status, method or who.
+    HistoryFilter(&'static str, String),
+    /// Opens a tab of the open past call.
+    HistoryTab(usize),
+    /// Asks before removing every past call.
+    AskClearHistory,
+    /// Keeps the history.
+    CancelClearHistory,
+    /// Removes every past call.
+    ConfirmClearHistory,
+    /// An action on a folder or collection name.
+    Folder(crate::app::http::folders::FolderMsg),
+    /// An action of the Environments page.
+    Env(crate::app::http::env_page::EnvMsg),
+    /// Asks before removing one cookie.
+    CancelDeleteCookie,
+    /// Removes the cookie that was asked about.
+    ConfirmDeleteCookie,
+    /// The request section tabs were scrolled, from 0 to 1.
+    SectionScrolled(f32),
+    /// Turns a cut table cell into its input.
+    EditCell(String),
+    /// Text typed into a table cell, with the section it makes.
+    TypeCell(String, String),
     /// Cancels the active HTTP request.
     CancelSend,
     /// Starts a collection run.
@@ -184,7 +214,7 @@ pub enum HttpMsg {
     /// Opens the WebSocket connection.
     ConnectWebSocket,
     /// WebSocket connection attempt completed.
-    WebSocketConnected(Result<Arc<dawsha_http::WebSocketSession>, String>),
+    WebSocketConnected(String, Result<Arc<dawsha_http::WebSocketSession>, String>),
     /// Appends one WebSocket event to the visible log.
     WebSocketEvent(Value),
     /// Closes the WebSocket connection.

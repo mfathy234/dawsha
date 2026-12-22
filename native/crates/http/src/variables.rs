@@ -38,7 +38,7 @@ pub fn replace_variables(input: &str, values: &[(&str, &str)]) -> String {
     output
 }
 
-fn dynamic_value(name: &str) -> Option<String> {
+pub(crate) fn dynamic_value(name: &str) -> Option<String> {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?

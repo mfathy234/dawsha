@@ -78,7 +78,10 @@ pub fn confirm_title(verb: Verb, kind: &str) -> String {
 
 /// The confirm button's label: the verb and the item's name.
 pub fn confirm_label(verb: Verb, item: &str) -> String {
-    format!("{} “{}”", verb.word(), shorten(item, 28))
+    // The mark keeps the closing quote after an Arabic name.
+    let name = shorten(item, 28);
+    let mark = if name.is_ascii() { "" } else { "\u{200E}" };
+    format!("{} “{name}{mark}”", verb.word())
 }
 
 /// A confirmation dialog for one item. `consequence` follows the quoted name ("is still running. Closing it stops the agent.").
@@ -91,7 +94,8 @@ pub fn confirm<'a, M: Clone + 'a>(
     on_confirm: M,
     on_cancel: M,
 ) -> Element<'a, M> {
-    let name = format!("“{item}”");
+    // The mark keeps the sentence in its own order when the name is Arabic.
+    let name = format!("\u{200E}“{item}”\u{200E}");
     let message: iced::widget::text::Rich<'a, (), M> = rich_text![
         span(name)
             .font(super::fonts::ui_medium())

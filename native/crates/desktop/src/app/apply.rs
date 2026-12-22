@@ -220,6 +220,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         }
         Message::SpawnAskResult { request, session } => {
             super::ask::spawned(app, request, session);
+            super::automation::spawned(app, request, session);
         }
         Message::Scrolled { session, offset } => {
             if let Some(i) = position(app, session) {
