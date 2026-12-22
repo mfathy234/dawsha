@@ -1,6 +1,8 @@
 //! The project sidebar: the find field, the projects with their sessions and the foot, or the rail
 //! when folded. Built only from the design system.
 
+mod care_dialogs;
+mod care_rows;
 mod menus;
 mod rail;
 mod rows;
@@ -29,6 +31,8 @@ pub(super) struct Data {
     pub zones: Zones,
     pub missing: HashSet<String>,
     pub rows: Vec<Row>,
+    /// Snoozed sessions, which are left out of `sessions`.
+    pub snoozed: Vec<Session>,
 }
 
 /// The recent folder that is this project's folder, as the settings spell it.
@@ -40,24 +44,44 @@ pub(super) fn recent_of<'a>(app: &'a App, folder: &str) -> Option<&'a String> {
 
 /// The picture the project is known by, when Home found or was given one.
 pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a str> {
+    let initials = |p: &&Project| p.initials() && p.folder.eq_ignore_ascii_case(folder);
+    if app.settings.sidebar.projects.iter().any(|p| initials(&p)) {
+        return None;
+    }
     let recent = recent_of(app, folder)?;
     app.home.icon_paths.get(recent)?.as_deref()
 }
 
 /// Groups the projects and sessions into rows.
 pub(super) fn data(app: &App) -> Data {
-    let sessions = sessions(app);
+    let (snoozed, sessions): (Vec<Session>, Vec<Session>) =
+        sessions(app).into_iter().partition(|s| {
+            app.panes
+                .get(s.pane)
+                .is_some_and(|pane| pane.mine.snooze.is_some())
+        });
     let prefs = &app.settings.sidebar;
     let projects = projects(app);
     let sorted = sort_projects(&projects, prefs.sort, &sessions);
     let filter = &app.sidebar.filter;
-    let zones = zones(&sorted, &sessions, filter, prefs.hide_empty);
+    let mut zones = zones(&sorted, &sessions, filter, prefs.hide_empty);
+    // A pinned session is listed once, above the projects.
+    let starred = |at: usize| {
+        app.panes
+            .get(sessions[at].pane)
+            .is_some_and(|pane| pane.mine.starred)
+    };
+    let mut pinned = Vec::new();
+    for entry in zones.active.iter_mut() {
+        pinned.extend(entry.sessions.iter().copied().filter(|&at| starred(at)));
+        entry.sessions.retain(|&at| !starred(at));
+    }
     let missing: HashSet<String> = projects
         .iter()
         .filter(|p| app.sidebar.missing.contains(&p.folder))
         .map(|p| p.id.clone())
         .collect();
-    let rows = list::rows(&Input {
+    let mut rows = list::rows(&Input {
         zones: &zones,
         sessions: &sessions,
         folded: &prefs.folded,
@@ -66,12 +90,25 @@ pub(super) fn data(app: &App) -> Data {
         filtering: !filter.trim().is_empty(),
         any_project: !projects.is_empty(),
     });
+    if !pinned.is_empty() {
+        let at = rows.iter().position(|row| *row == Row::Head).unwrap_or(0);
+        let above = std::iter::once(Row::PinnedHead(pinned.len()))
+            .chain(pinned.into_iter().map(Row::Pinned));
+        rows.splice(at..at, above);
+    }
+    if !snoozed.is_empty() {
+        rows.push(Row::SnoozedHead(snoozed.len()));
+        if app.sidebar.care.snoozed_open {
+            rows.extend((0..snoozed.len()).map(Row::Snoozed));
+        }
+    }
     Data {
         projects,
         sessions,
         zones,
         missing,
         rows,
+        snoozed,
     }
 }
 

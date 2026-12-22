@@ -108,7 +108,7 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                             .resume_agent
                             .is_none_or(|agent| agent == entry.session.agent)
                         && (query.is_empty()
-                            || entry.session.title.to_lowercase().contains(&query)
+                            || shown_title(app, entry).to_lowercase().contains(&query)
                             || entry.folder.to_lowercase().contains(&query))
                 })
                 .collect();
@@ -126,6 +126,20 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     let content = ui::menu(&look, 520.0, vec![body.width(Length::Fill).into()]);
     ui::popup_layer(content, ANCHOR, Msg::ToggleResume)
+}
+
+/// The name the owner gave the saved session, else the one the agent recorded.
+fn shown_title(app: &App, entry: &ResumeEntry) -> String {
+    let agent = match entry.session.agent {
+        dawsha_agents::scan::Agent::Claude => Kind::Claude,
+        dawsha_agents::scan::Agent::Codex => Kind::Codex,
+        dawsha_agents::scan::Agent::Agy => Kind::Antigravity,
+    };
+    let kept = agent
+        .agent()
+        .and_then(|agent| app.settings.care.kept(agent, &entry.session.id));
+    kept.and_then(|(name, _)| name)
+        .unwrap_or_else(|| entry.session.title.clone())
 }
 
 fn session_rows<'a>(app: &'a App, look: &Look, visible: &[&'a ResumeEntry]) -> Column<'a, Msg> {
@@ -154,7 +168,7 @@ fn session_rows<'a>(app: &'a App, look: &Look, visible: &[&'a ResumeEntry]) -> C
             None => meta,
         };
         rows = rows.push(
-            ui::list_row(look, entry.session.title.clone())
+            ui::list_row(look, shown_title(app, entry))
                 .lead(Lead::Element(agent_mark(look, kind, app.settings.theme)))
                 .secondary(meta)
                 .on_press(Msg::Resume((*entry).clone())),

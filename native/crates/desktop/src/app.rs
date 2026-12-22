@@ -13,12 +13,16 @@ mod agent_send;
 mod agent_state;
 mod agent_ui;
 mod apply;
+mod ask;
 pub mod background;
 mod bridge;
+pub mod care;
 pub mod chat;
 pub(crate) mod chat_reader;
+pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
+pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
 pub use db::{
@@ -37,13 +41,16 @@ pub mod git_status;
 mod home;
 pub mod http;
 mod http_editor;
+pub mod http_json;
 mod http_run;
+pub mod http_view_data;
 pub mod inventory_service;
 mod item_start;
 mod keys;
 mod launch;
 pub mod live_info;
 mod mcp;
+pub mod merge_back;
 mod missions;
 mod missions_wizard;
 mod notify;
@@ -57,6 +64,7 @@ mod pr_actions;
 mod pr_tidy;
 mod pr_watch;
 mod prefs;
+pub mod project_care;
 mod recordings;
 mod resume;
 mod review_nav;
@@ -70,6 +78,7 @@ mod shell_history;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+mod leaving;
 pub mod sessions;
 mod sessions_geometry;
 pub mod shortcut_settings;
@@ -79,11 +88,12 @@ mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
+pub mod taskbar;
 mod team_board;
 mod team_board_keys;
 mod terminal;
 pub mod todo_feed;
-pub(super) mod tools;
+pub mod tools;
 #[cfg(windows)]
 mod tray;
 pub mod turns;
@@ -114,6 +124,9 @@ pub use terminal::should_notify_terminal_command;
 pub use windows::show_main;
 
 use self::apply::drain;
+use self::ask::{db_error, profiler as ask_profiler};
+pub(crate) use self::ask::{sessions as ask_sessions, short_name};
+pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
 use self::companion::{companion_tick, pet_counted};
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
@@ -464,6 +477,8 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    /// The "Ask agent" question on its way to a session.
+    pub ask: AskState,
     /// Whether the top bar's More menu of folded views is open.
     pub show_more: bool,
     /// The saved sessions for the current folder, once listed; None while loading.
@@ -519,6 +534,12 @@ pub struct App {
     pub bridge: Option<dawsha_status::BridgeStatus>,
     /// The status line's readings, and which panes show a footer.
     pub live: crate::live_info::LiveInfo,
+    /// The open "Merge back" dialog.
+    pub merge: Option<merge_back::MergeDialog>,
+    /// "Ask two agents": its dialog, the pairs and their confirmations.
+    pub compare: compare::CompareState,
+    /// The notice about leftover worktrees.
+    pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
     pub turns: crate::turns_state::Turns,
     pub layout: Layout,
@@ -678,6 +699,16 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// The last focus state from the native window event, preserved across idle-away transitions.
+    pub window_is_focused: bool,
+    /// The taskbar button of the main window.
+    pub taskbar: taskbar::TaskbarButton,
+    /// Whether a failed presence sample was already logged.
+    pub presence_failure_logged: bool,
+    /// The running work the leaving question says will stop.
+    pub quit_stops: Vec<String>,
+    /// Whether everything the leaving question lists is a file.
+    pub quit_only_files: bool,
     /// Keyboard modifiers last reported by the window, used by terminal and chat file links.
     pub modifiers: keyboard::Modifiers,
     /// Number of files accepted from the current native drop gesture.
@@ -834,6 +865,14 @@ pub enum Msg {
         Vec<ResumeEntry>,
     ),
     Tick,
+    /// Send a question to the only live agent session, or offer the sessions.
+    AskAgent(String, Option<String>),
+    /// Send the pending question to this session.
+    AskAgentTo(SessionId),
+    /// Start a session with this launcher for the pending question.
+    StartAskAgent(usize),
+    /// Close the session menu and drop the question.
+    CancelAskAgent,
     /// The main-window pointer moved.
     CursorMoved(iced::Point),
     /// Open the selected pane's folder in Files/SCM from its branch chip.
@@ -901,6 +940,12 @@ pub enum Msg {
     SetCompanion(bool),
     /// A message of the Services layout.
     Services(crate::services_ui::Msg),
+    /// The "Merge back" dialog of a session in a worktree.
+    Merge(merge_back::MergeMsg),
+    /// "Ask two agents" and its pairs.
+    Compare(compare::CompareMsg),
+    /// The leftover-worktree notice.
+    Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A Team Board interaction or provider response.
@@ -1456,6 +1501,12 @@ pub enum Msg {
     WindowVisible(bool),
     /// Five-second system presence observation used by catch-up.
     AwayPoll(dawsha_system::away::AwayFacts),
+    /// A system presence observation could not be read.
+    AwayPollError(String),
+    /// Tries a failed taskbar update again.
+    TaskbarPoll,
+    /// A taskbar update failed.
+    TaskbarUpdated(Result<(), String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
     /// To-do progress from the open agent logs.
@@ -1696,6 +1747,7 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            ask: AskState::default(),
             show_more: false,
             resumable: None,
             resume_missing: Vec::new(),
@@ -1728,6 +1780,9 @@ impl App {
             bridge: None,
             layout: saved_layout,
             live: crate::live_info::LiveInfo::default(),
+            merge: None,
+            compare: compare::CompareState::default(),
+            nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
@@ -1833,6 +1888,11 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            window_is_focused: true,
+            taskbar: taskbar::TaskbarButton::default(),
+            presence_failure_logged: false,
+            quit_stops: Vec::new(),
+            quit_only_files: false,
             modifiers: keyboard::Modifiers::default(),
             dropped_file_count: 0,
             dropped_hover_paths: Vec::new(),
@@ -1967,11 +2027,13 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => self
-                .grid_rects(self.panes.len())
-                .into_iter()
-                .enumerate()
-                .collect(),
+            Layout::Grid => {
+                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
+                let rects = self.grid_rects(awake.len());
+                let mut shown: Vec<(usize, Rect)> = awake.into_iter().zip(rects).collect();
+                compare::arrange(self, &mut shown);
+                shown
+            }
             Layout::Board => self
                 .peeked()
                 .map(|i| (i, self.peek_rect()))
@@ -1990,7 +2052,11 @@ impl App {
             | Layout::Databases => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus | Layout::Panel => {
-                vec![(self.focused.min(self.panes.len() - 1), self.grid_area())]
+                let shown = self.focused.min(self.panes.len() - 1);
+                self.awake(shown)
+                    .then_some((shown, self.grid_area()))
+                    .into_iter()
+                    .collect()
             }
         }
     }
@@ -2043,16 +2109,13 @@ impl App {
     }
 }
 
-/// Asks before quitting when an editor or a database grid has unsaved changes.
+/// Asks before quitting when something would be lost or stopped.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
-    let files = app.files.dirty_paths();
-    app.db.hold_cells();
-    if files.is_empty() && app.db.pending_changes() == 0 {
+    app.restart_after_quit = false;
+    if !leaving::must_ask(app) {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
-    app.restart_after_quit = false;
-    app.confirm_quit = Some(files);
     windows::show_main(app.main_window)
 }
 
@@ -2184,7 +2247,16 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    let task = handle_message(app, msg);
+    Task::batch([task, taskbar::sync(app)])
+}
+
+fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
+        Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
+        Msg::AskAgentTo(session) => return ask::to(app, session),
+        Msg::StartAskAgent(launcher) => ask::start(app, launcher),
+        Msg::CancelAskAgent => ask::cancel(app),
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
         Msg::CliSessions(reply, resume, found) => {
@@ -2394,7 +2466,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(sidebar::tick(app, now));
             cli_tasks.push(background::tick(app, now));
             setup_tick(app);
+            compare::tick(app);
+            turns::name_tried(app);
+            cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
+            cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
             let mut refreshes = Vec::new();
@@ -2468,6 +2544,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::Merge(message) => return merge_back::update(app, message),
+        Msg::Compare(message) => return compare::update(app, message),
+        Msg::Nudge(message) => return cleanup_nudge::update(app, message),
         Msg::TeamBoard(message) => return team_board::update(app, message),
         Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
         Msg::Files(message) => return files_update(app, message),
@@ -3103,8 +3182,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 });
             }
         }
-        Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
+        Msg::WindowFocus(focused) => {
+            app.window_is_focused = focused;
+            return windows::focus_changed(app, focused);
+        }
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
+        Msg::AwayPollError(error) => {
+            if !std::mem::replace(&mut app.presence_failure_logged, true) {
+                return taskbar::log(error);
+            }
+        }
+        Msg::TaskbarPoll => app.taskbar.retry(),
+        Msg::TaskbarUpdated(result) => return taskbar::updated(app, result),
         Msg::Notified(Err(error)) => app.notes.problem = Some(error),
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
@@ -3333,6 +3422,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
+            care::finish_rename(app, true);
             let before = app.focused;
             if app.focused != i {
                 app.panel.session.workers_generation =
@@ -3349,6 +3439,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.panel.session.inventory = Default::default();
             }
             app.focused = i;
+            care::wake(app, app.panes[i].snapshot.session.0);
             return sessions::focused(app, before);
         }
         Msg::Focus(_) => {}
@@ -3377,6 +3468,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.font_menu = None;
                 return Task::none();
             }
+            if app.layout == Layout::Http {
+                if let Some(task) = http::key(app, &event) {
+                    return task;
+                }
+            }
             if app.panel.accounts.editing_id.is_some() && is_escape(&event) {
                 app.panel.accounts.editing_id = None;
                 return Task::none();
@@ -3391,6 +3487,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
+            if visible && !app.window_visible {
+                app.taskbar.made_anew();
+            }
             app.window_visible = visible;
             return windows::focus_changed(app, visible);
         }
@@ -3479,7 +3578,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
-        Msg::Press(i) => press(app, i),
+        Msg::Press(i) => {
+            care::finish_rename(app, true);
+            press(app, i);
+        }
         Msg::Release => app.dragging = false,
         Msg::DoubleClick(i) => select_word(app, i),
         Msg::Wheel(i, delta) => wheel(app, i, delta),
@@ -3587,6 +3689,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;
                 app.files.column_drag_start = None;

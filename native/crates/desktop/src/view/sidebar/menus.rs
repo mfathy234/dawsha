@@ -1,14 +1,20 @@
 //! The sidebar's popup menus and its rename and remove dialogs.
 
-use super::{data, Data};
+use super::{care_dialogs, data, Data};
+use crate::app::care::CareMsg;
+use crate::app::project_care::ProjectMsg;
 use crate::app::sidebar::{Menu, SidebarMsg};
 use crate::app::{App, Msg, LAUNCHERS};
+use crate::care::Tag;
 use crate::frame::model::{status_line, State};
 use crate::frame::project::{Project, Sort};
 use crate::theme::Palette;
 use crate::ui::{self, Anchor, Lead, Look};
 use iced::widget::row;
 use iced::Element;
+
+/// Wide enough for the longest entry, "Remove … from Dawsha…".
+const PROJECT_MENU: f32 = 290.0;
 
 fn send(msg: SidebarMsg) -> Option<Msg> {
     Some(Msg::Sidebar(msg))
@@ -32,6 +38,7 @@ pub(in crate::view) fn layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     {
         layers.push(remove);
     }
+    layers.extend(care_dialogs::layers(app, &look));
     layers
 }
 
@@ -42,14 +49,14 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
         Menu::Project(id, top) => (
             ui::tokens::SP6,
             *top,
-            250.0,
+            PROJECT_MENU,
             project_items(app, look, &data, id),
         ),
         Menu::Session(id, top) => (
             ui::tokens::SP6,
             *top,
-            220.0,
-            session_items(look, &data, *id),
+            240.0,
+            session_items(app, look, &data, *id),
         ),
         Menu::Pane(id, right, top) => {
             let mut items = Vec::new();
@@ -59,7 +66,7 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
             if !items.is_empty() {
                 items.push(ui::menu_separator(look));
             }
-            items.extend(session_items(look, &data, *id));
+            items.extend(session_items(app, look, &data, *id));
             (right - 240.0, *top, 240.0, items)
         }
         Menu::Flyout(id, top) => (
@@ -134,7 +141,10 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
         .collect();
     items.push(item(
         look,
-        format!("Resume in {}…", ui::fit_text(&project.name, 18)),
+        format!(
+            "Resume in {}…",
+            ui::fit_text(&project.name, 18).trim_end_matches('…')
+        ),
         ready(SidebarMsg::Resume(id.to_string())),
     ));
     items.push(item(
@@ -143,15 +153,34 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
         ready(SidebarMsg::Files(id.to_string())),
     ));
     items.push(item(look, "Open terminal here", start(0)));
+    let project_act = |msg: ProjectMsg| send(SidebarMsg::Project(msg));
+    let limit = if app.settings.care.limit(id).is_some() {
+        "Change spending limit…"
+    } else {
+        "Set spending limit…"
+    };
+    items.push(item(
+        look,
+        limit,
+        project_act(ProjectMsg::Spend(id.to_string())),
+    ));
+    items.push(item(
+        look,
+        "Clean up worktrees…",
+        there.then(|| Msg::Sidebar(SidebarMsg::Project(ProjectMsg::Cleanup(id.to_string())))),
+    ));
+    items.push(item(
+        look,
+        "Checks after each reply…",
+        there.then(|| Msg::Sidebar(SidebarMsg::Project(ProjectMsg::Checks(id.to_string())))),
+    ));
     items.push(ui::menu_separator(look));
     items.extend(arrange_items(app, look, data, project));
-    if let Some(folder) = super::recent_of(app, &project.folder) {
-        items.push(item(
-            look,
-            "Project icon…",
-            Some(Msg::OpenProjectSettings(folder.clone())),
-        ));
-    }
+    items.push(item(
+        look,
+        "Project settings…",
+        project_act(ProjectMsg::Settings(id.to_string())),
+    ));
     items.push(ui::menu_separator(look));
     items.push(item(
         look,
@@ -204,19 +233,39 @@ fn arrange_items<'a>(
     items
 }
 
-fn session_items<'a>(look: &Look, data: &Data, id: u64) -> Vec<Element<'a, Msg>> {
+/// Electron's session menu in its order.
+fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Element<'a, Msg>> {
     let Some(session) = data.sessions.iter().find(|s| s.id == id) else {
         return Vec::new();
     };
-    vec![
+    let Some(pane) = app.panes.get(session.pane) else {
+        return Vec::new();
+    };
+    let mine = &pane.mine;
+    let act = |msg: CareMsg| send(SidebarMsg::Care(msg));
+    let pin = if mine.starred { "Unpin" } else { "Pin to top" };
+    let mut items = vec![
+        item(look, "Rename", act(CareMsg::Rename(id))),
         item(
             look,
             "Copy session name",
             send(SidebarMsg::Copy(session.title.clone())),
         ),
+        item(look, pin, act(CareMsg::Pin(id, !mine.starred))),
+        item(look, "Add note…", act(CareMsg::Note(id))),
+        item(look, "Snooze…", act(CareMsg::Snooze(id))),
         ui::menu_separator(look),
-        item(look, "Close", send(SidebarMsg::Close(id))),
-    ]
+    ];
+    items.extend(Tag::ALL.into_iter().map(|tag| {
+        let set = Msg::Sidebar(SidebarMsg::Care(CareMsg::Tag(id, Some(tag))));
+        ui::tags::menu_tag(look, tag, mine.tag == Some(tag), set)
+    }));
+    if mine.tag.is_some() {
+        items.push(item(look, "Remove tag", act(CareMsg::Tag(id, None))));
+    }
+    items.push(ui::menu_separator(look));
+    items.push(item(look, "Close", send(SidebarMsg::Close(id))));
+    items
 }
 
 fn flyout_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Element<'a, Msg>> {
@@ -236,7 +285,7 @@ fn flyout_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Elemen
         let state = if session.state == State::Needs {
             "Needs you".into()
         } else {
-            status_line(session.state, 0)
+            status_line(session.state, super::session::running_agents(app, pane))
         };
         items.push(ui::menu_item(
             look,
@@ -258,11 +307,27 @@ fn flyout_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Elemen
             send(SidebarMsg::Locate(id.to_string())),
         ));
     }
+    items.push(ui::menu_separator(look));
+    let project_act = |msg: ProjectMsg| send(SidebarMsg::Project(msg));
+    if super::recent_of(app, &project.folder).is_some() {
+        items.push(item(
+            look,
+            "Change icon…",
+            project_act(ProjectMsg::ChooseIcon(id.to_string())),
+        ));
+    }
     items.push(item(
         look,
-        "Rename…",
-        send(SidebarMsg::Rename(id.to_string())),
+        "Project settings…",
+        project_act(ProjectMsg::Settings(id.to_string())),
     ));
+    if super::icon_of(app, &project.folder).is_some() {
+        items.push(item(
+            look,
+            "Use initials",
+            project_act(ProjectMsg::Initials(id.to_string())),
+        ));
+    }
     items
 }
 

@@ -283,9 +283,12 @@ pub(super) fn project_icon_picked(
         return;
     }
     match result {
-        Ok(Some(path)) => change_settings(app, |settings| {
-            settings.project_icons.insert(folder.to_string(), path);
-        }),
+        Ok(Some(path)) => {
+            super::project_care::icon_chosen(app, folder, &path);
+            change_settings(app, |settings| {
+                settings.project_icons.insert(folder.to_string(), path);
+            });
+        }
         Ok(None) => {}
         Err(error) => app.status = error,
     }

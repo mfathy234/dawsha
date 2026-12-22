@@ -168,11 +168,11 @@ pub(super) fn cycle(app: &mut App, forward: bool) {
     if n < 2 {
         return;
     }
-    app.focused = if forward {
-        (app.focused + 1) % n
-    } else {
-        (app.focused + n - 1) % n
-    };
+    let step = if forward { 1 } else { n - 1 };
+    let next = (1..=n)
+        .map(|turn| (app.focused + turn * step) % n)
+        .find(|&i| app.panes[i].mine.snooze.is_none());
+    app.focused = next.unwrap_or(app.focused);
     if super::sessions::single(app.layout) {
         resize_all(app);
     }

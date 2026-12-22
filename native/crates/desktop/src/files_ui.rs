@@ -309,6 +309,8 @@ pub struct FilesState {
     pub disk_dialog: Option<DiskDialog>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
+    /// The latest "Ask agent" collection request; late results are ignored.
+    pub ask_agent_run: u64,
     /// Increasing id for Explorer and editor launch requests.
     pub action_request_number: u64,
     /// Local and committed versions shown in the History pane.
@@ -1748,6 +1750,12 @@ pub enum FilesMsg {
     ),
     /// Run code navigation at the active editor caret.
     NavigationGo(dawsha_lsp::nav_client::NavQuery),
+    /// Add the active selection or symbol and its references to an agent prompt.
+    AskAgent,
+    /// The code context was collected for this request and folder.
+    AskAgentDone(u64, String, String, Result<String, String>),
+    /// Ask an agent about the open profiler trace or heap comparison.
+    ProfilerAsk,
     /// A code navigation query completed for its originating file.
     NavigationGoLoaded(
         u64,

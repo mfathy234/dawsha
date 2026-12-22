@@ -23,6 +23,7 @@ mod dash_data;
 pub mod dialog;
 pub mod diff;
 pub mod doc_tabs;
+pub mod dropdown;
 pub mod enter;
 pub mod field;
 pub mod file_mark;
@@ -34,6 +35,11 @@ pub mod frame_icons;
 pub mod grid;
 mod grid_scroll;
 mod height_grip;
+pub mod hover;
+pub mod http_buttons;
+pub mod http_field;
+pub mod http_kit;
+mod hung_menu;
 pub mod icons;
 pub mod layout;
 pub mod list;
@@ -47,7 +53,9 @@ pub mod notice;
 pub mod overlay;
 pub mod palette;
 pub mod pane;
+pub mod pane_split;
 pub mod picker;
+pub mod pieces;
 pub mod pip;
 pub mod placed;
 pub mod popover;
@@ -73,11 +81,13 @@ pub mod svg_path;
 pub mod switch;
 pub mod table;
 pub mod tabs;
+pub mod tags;
 pub mod theme_card;
 pub mod tokens;
 pub mod tree;
 pub mod typo;
 pub mod watch;
+pub mod well;
 pub mod wipe;
 pub mod wizard;
 
@@ -105,18 +115,25 @@ pub use card::{
     anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
 };
 pub use chart::{chart, Chart};
-pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
+pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
-pub use field::{check, check_maybe, code_editor, field, toggle, toggle_maybe};
+pub use dropdown::{dropdown, dropdown_panel};
+pub use field::{
+    check, check_maybe, code_editor, code_editor_with_placeholder, field, text_box, toggle,
+    toggle_maybe,
+};
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
+pub use hover::{hover_actions, hover_area};
+pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, scroll_fit, scroll_watched, section, side_panel, sidebar, top_bar, view_switch, View,
+    scroll, scroll_fit, scroll_sized, scroll_watched, section, side_panel, sidebar, top_bar,
+    view_switch, View,
 };
 pub use list::{
     data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, panel, setting_row,
@@ -130,7 +147,12 @@ pub use markdown::{
 pub use menu::{menu, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor};
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
+pub use pane_split::split_grid;
 pub use picker::{picker, select_field, Choice};
+pub use pieces::{
+    band, choice, flag, framed, list_button, marked, mono_block, pill, surface_card, well_card,
+    ChoiceStyle, Tint,
+};
 pub use popover::{anchored, anchored_start};
 pub use project_icon::project_icon;
 pub use review::{
@@ -148,11 +170,12 @@ pub use states::{
     Severity,
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
-pub use tabs::{panel_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
+pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{
     clamp_lines, fill_line, fit_text, fit_width, line, sample, t, tc, text_width, Role,
 };
 pub use watch::{on_escape, on_release_anywhere};
+pub use well::{area, json_area, Ground};
 
 use iced::widget::svg;
 use iced::{Color, Element, Length};

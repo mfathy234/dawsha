@@ -237,6 +237,8 @@ pub enum DbMsg {
     QueryNamed(String),
     /// "Ask agent" on the shown table.
     AskAgent,
+    /// Ask an agent about the failed query shown.
+    AskError,
     /// Add the question to the session in this pane.
     AskSession(usize),
     /// Start this launcher and add the question to it.

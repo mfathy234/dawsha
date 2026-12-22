@@ -17,7 +17,12 @@ pub fn is_paste(event: &Event) -> bool {
 
 /// Clipboard text as terminal input: line breaks become Enter (CR), as a terminal types them.
 pub fn paste_bytes(text: &str) -> Vec<u8> {
-    text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+    // Copied text must not be able to close a paste of its own and type what follows.
+    text.replace("\x1b[201~", "")
+        .replace("\u{9b}201~", "")
+        .replace("\r\n", "\r")
+        .replace('\n', "\r")
+        .into_bytes()
 }
 
 /// Bytes to send to the focused session for one keyboard event, if any.

@@ -82,6 +82,19 @@ pub fn is_running(_process: &TreeProcess) -> bool {
     false
 }
 
+/// Whether any process has this pid now. Only Windows saying there is none counts as gone, so a
+/// process that may not be opened still counts as running.
+#[cfg(windows)]
+pub fn process_exists(pid: u32) -> bool {
+    windows_tree::exists(pid)
+}
+
+/// Outside Windows every process is taken to be running.
+#[cfg(not(windows))]
+pub fn process_exists(_pid: u32) -> bool {
+    true
+}
+
 #[cfg(windows)]
 mod windows_tree {
     use std::mem::size_of;
@@ -115,6 +128,16 @@ mod windows_tree {
         unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
             .ok()
             .map(Handle)
+    }
+
+    #[allow(unsafe_code)]
+    pub(super) fn exists(pid: u32) -> bool {
+        use windows::Win32::Foundation::ERROR_INVALID_PARAMETER;
+        // SAFETY: OpenProcess takes plain values and returns a new handle that the Handle wrapper owns.
+        match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+            Ok(handle) => still_active(&Handle(handle)),
+            Err(error) => error.code() != ERROR_INVALID_PARAMETER.to_hresult(),
+        }
     }
 
     /// The creation time of an open process, in FILETIME ticks.

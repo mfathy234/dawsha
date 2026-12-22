@@ -32,9 +32,9 @@ pub struct ListRow<'a, M> {
     trailing: Vec<Element<'a, M>>,
     selected: bool,
     raised_selection: bool,
+    compact: bool,
     on_press: Option<M>,
     font: Option<iced::Font>,
-    compact: bool,
 }
 
 /// A row titled `title`.
@@ -49,9 +49,9 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         trailing: Vec::new(),
         selected: false,
         raised_selection: false,
+        compact: false,
         on_press: None,
         font: None,
-        compact: false,
     }
 }
 
@@ -91,6 +91,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
         self.raised_selection = true;
         self
     }
+    /// Uses the 28 px row height for dense trees and menus.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
     /// What pressing the row does.
     pub fn on_press(mut self, message: M) -> Self {
         self.on_press = Some(message);
@@ -105,11 +110,6 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// Uses a chosen typeface for the row title.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
-        self
-    }
-    /// Sets a compact 28 px row height for dense trees and lists.
-    pub fn compact(mut self) -> Self {
-        self.compact = true;
         self
     }
 }

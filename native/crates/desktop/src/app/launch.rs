@@ -31,8 +31,19 @@ pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
 pub(super) fn spawn_launcher(
     app: &mut App,
     index: usize,
+    extra: Vec<String>,
+    cwd: String,
+) -> Option<String> {
+    spawn_request(app, index, extra, cwd, None)
+}
+
+/// As [`spawn_launcher`]; with a request id the supervisor also says which session answered it.
+pub(super) fn spawn_request(
+    app: &mut App,
+    index: usize,
     mut extra: Vec<String>,
     cwd: String,
+    request: Option<u64>,
 ) -> Option<String> {
     let (kind, var, default) = LAUNCHERS.get(index).copied()?;
     if app.settings.mission_agent_access {
@@ -63,12 +74,22 @@ pub(super) fn spawn_launcher(
         .chain(args.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(" ");
-    app.send(Message::Spawn {
-        program,
-        args,
-        cols,
-        rows,
-        cwd,
+    app.send(match request {
+        Some(request) => Message::SpawnAsk {
+            request,
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+        },
+        None => Message::Spawn {
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+        },
     });
     Some(command)
 }

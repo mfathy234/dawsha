@@ -52,6 +52,12 @@ const fn focus(id: &'static str, title: &'static str, keys: &'static [&'static s
 pub const DEFS: &[Def] = &[
     def("session.new", "New session", "", &["Ctrl+N"]),
     def("session.resume", "Resume a session", "", &["Ctrl+Shift+R"]),
+    def(
+        "compare.open",
+        "Ask two agents",
+        "compare worktree prompt claude codex",
+        &["Ctrl+Shift+A"],
+    ),
     grid(def("pane.maximize", "Maximize or restore the pane", "", &["Ctrl+Enter"])),
     grid(def("pane.next", "Focus the next pane", "", &["Ctrl+Tab", "Ctrl+Alt+ArrowRight"])),
     grid(def("pane.previous", "Focus the previous pane", "", &["Ctrl+Shift+Tab", "Ctrl+Alt+ArrowLeft"])),
@@ -100,8 +106,8 @@ pub const DEFS: &[Def] = &[
     def("http.new", "New HTTP request", "http request api send tab", &[]),
     def("view.usage", "Open Usage", "tokens cost limits history", &[]),
     def("view.settings", "Open Settings", "preferences options shortcut notifications updates changelog about", &["Ctrl+,"]),
-    def("view.grid-layout", "Switch to grid view", "panes layout", &["Ctrl+Shift+B"]),
     def("view.board", "Switch to board view", "kanban columns layout", &["Ctrl+Shift+B"]),
+    def("view.grid-layout", "Switch to grid view", "panes layout", &["Ctrl+Shift+B"]),
     def(
         "view.panel",
         "Switch to side panel view",

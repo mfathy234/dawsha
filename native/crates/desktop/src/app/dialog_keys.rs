@@ -37,6 +37,31 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }
     let files = &app.files;
+    if let Some(merge) = &app.merge {
+        let close = match merge.removing {
+            Some(_) => super::merge_back::MergeMsg::RemoveCancel,
+            None => super::merge_back::MergeMsg::Close,
+        };
+        return Some(Msg::Merge(close));
+    }
+    if app.compare.ask.is_some() {
+        return Some(Msg::Compare(super::compare::CompareMsg::CancelAsk));
+    }
+    if app.compare.dialog.is_some() {
+        return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
+    }
+    let rewind = &app.turns.rewind;
+    let rewind_close = if rewind.ask.is_some() {
+        Some(super::turns::RewindMsg::Cancel)
+    } else if rewind.try_again.is_some() {
+        Some(super::turns::RewindMsg::TryCancel)
+    } else {
+        (rewind.edit.is_some() && app.layout == super::Layout::Chat)
+            .then_some(super::turns::RewindMsg::EditCancel)
+    };
+    if let Some(close) = rewind_close {
+        return Some(Msg::Turn(super::turns::TurnMsg::Rewind(close)));
+    }
     if app.panel.open
         && app.panel.tab == crate::panel::PanelTab::Accounts
         && app.panel.accounts.account_menu.is_some()
@@ -58,7 +83,13 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if files.dialog.is_some() {
         return Some(Msg::Files(FilesMsg::DialogCancel));
     }
-    if app.sidebar.menu.is_some() || app.sidebar.rename.is_some() || app.sidebar.remove.is_some() {
+    if app.sidebar.menu.is_some()
+        || app.sidebar.rename.is_some()
+        || app.sidebar.remove.is_some()
+        || app.sidebar.care.renaming.is_some()
+        || app.sidebar.care.dialog.is_some()
+        || app.sidebar.project_care.dialog.is_some()
+    {
         return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
     }
     if app.confirm_close.is_some() {

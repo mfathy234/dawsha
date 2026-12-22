@@ -48,11 +48,17 @@ pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
     )
 }
 
-/// Names every unsaved file before the window discards changes and quits.
-pub(super) fn quit_dialog<'a>(files: &[String], rows: String, p: Palette) -> Element<'a, Msg> {
+/// The question before quitting: what is not saved, and what will stop.
+pub(super) fn quit_dialog<'a>(
+    files: &[String],
+    rows: String,
+    stops: &[String],
+    only_files: bool,
+    p: Palette,
+) -> Element<'a, Msg> {
     let look = Look::new(p);
-    if !rows.is_empty() {
-        return ui::dialog_layer(&look, unsaved_rows(&look, files, &rows));
+    if !rows.is_empty() || !stops.is_empty() || !only_files {
+        return ui::dialog_layer(&look, unsaved_rows(&look, files, &rows, stops, only_files));
     }
     ui::dialog_layer(
         &look,
@@ -67,35 +73,65 @@ pub(super) fn quit_dialog<'a>(files: &[String], rows: String, p: Palette) -> Ele
     )
 }
 
-/// The quit question when database rows are unsaved: each table and file that would be lost.
-fn unsaved_rows<'a>(look: &Look, files: &[String], rows: &str) -> Element<'a, Msg> {
+/// The quit question when more than files is at stake: each thing that would be lost or stopped.
+fn unsaved_rows<'a>(
+    look: &Look,
+    files: &[String],
+    rows: &str,
+    stops: &[String],
+    only_files: bool,
+) -> Element<'a, Msg> {
     let count = files.len();
-    let noun = if count == 1 { "file" } else { "files" };
-    let also = if count == 0 {
-        String::new()
-    } else {
-        format!(" and {count} unsaved {noun}")
+    let noun = match (only_files, count) {
+        (true, 1) => "file",
+        (true, _) => "files",
+        (false, 1) => "item",
+        (false, _) => "items",
     };
-    let mut body = iced::widget::column![ui::tc(
-        look,
-        Role::Body,
-        Ink::Text2,
-        format!("Not saved: {rows}.")
-    )]
-    .spacing(ui::tokens::SP2);
+    // What the title and the button name as lost.
+    let lost = match (rows.is_empty(), files) {
+        (false, []) => rows.to_string(),
+        (false, _) => format!("{rows} and {count} unsaved {noun}"),
+        (true, []) => String::new(),
+        (true, [only]) => only.clone(),
+        (true, _) => format!("{count} unsaved {noun}"),
+    };
+    let line = |text: String| ui::tc(look, Role::Body, Ink::Text2, text);
+    let mut body = iced::widget::column![].spacing(ui::tokens::SP2);
+    if !rows.is_empty() {
+        body = body.push(line(format!("Not saved: {rows}.")));
+    } else if !files.is_empty() {
+        body = body.push(line("Not saved:".into()));
+    }
     for file in files.iter().take(5) {
         body = body.push(ui::tc(look, Role::Mono, Ink::Text, ui::fit_text(file, 60)));
     }
-    let discard = ui::fit_text(&format!("Discard {rows}{also} and quit"), 60);
+    if count > 5 {
+        body = body.push(line(format!("and {} more", count - 5)));
+    }
+    if !stops.is_empty() {
+        body = body.push(line(format!("Will stop: {}.", stops.join(", "))));
+    }
+    let (title, confirm) = if lost.is_empty() {
+        (
+            "Quit and stop what is running?".to_string(),
+            "Stop and quit".to_string(),
+        )
+    } else {
+        (
+            format!("Quit and discard {}?", ui::fit_text(&lost, 80)),
+            ui::fit_text(&format!("Discard {lost} and quit"), 60),
+        )
+    };
     ui::dialog_frame(
         look,
-        format!("Quit and discard {rows}{also}?"),
+        title,
         body.into(),
         vec![
             ui::btn(look, Kind::Default, "Cancel")
                 .on_press(Msg::CancelQuit)
                 .into(),
-            ui::btn(look, Kind::Danger, discard)
+            ui::btn(look, Kind::Danger, confirm)
                 .on_press(Msg::ConfirmQuit)
                 .into(),
         ],

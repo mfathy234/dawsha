@@ -183,6 +183,7 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
+        "compare.open" => vec![Msg::Compare(crate::app::compare::CompareMsg::Open)],
         "files.branch" => vec![
             Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
             Msg::Files(FilesMsg::ScmBranches),

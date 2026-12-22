@@ -1,5 +1,6 @@
 use dawsha_turns::checkpoint_store::{list_checkpoints, restore_checkpoint, CheckpointStore};
 use dawsha_turns::checkpoints::{checkpoint_key, checkpoint_ref, undo_ref};
+use dawsha_turns::rewind::apply_checkpoint_to_worktree;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -248,4 +249,22 @@ fn rejects_invalid_references_paths_and_folders() {
         restore_checkpoint(&text(&plain), SESSION, &reference, &paths(&["a.ts"])),
         Err("This folder is not a git repository.".to_string())
     );
+}
+
+#[test]
+fn applying_a_checkpoint_refuses_a_folder_that_is_not_another_worktree() {
+    let repo = repo("apply-refused");
+    let root = repo.root.to_string_lossy().into_owned();
+    let mut store = CheckpointStore::default();
+    store.prepare_checkpoint(&root, SESSION).expect("prepare");
+    let reference = store
+        .store_checkpoint(&root, SESSION, MESSAGE, 0)
+        .expect("store")
+        .expect("a snapshot");
+    fs::write(repo.root.join("src").join("a.ts"), "later\n").expect("write");
+
+    apply_checkpoint_to_worktree(&root, SESSION, &reference, &root)
+        .expect_err("the project itself is never overwritten");
+
+    assert_eq!(text(&repo.root.join("src").join("a.ts")), "later\n");
 }

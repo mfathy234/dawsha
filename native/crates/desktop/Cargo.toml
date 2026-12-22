@@ -55,6 +55,7 @@ sha2 = "0.10"
 trash = "5"
 ureq = "2"
 regex = "1"
+url = "2"
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 bytes = "1.12"
 encoding_rs = "0.8"

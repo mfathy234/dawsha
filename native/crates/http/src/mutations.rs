@@ -2,6 +2,132 @@
 
 use serde_json::Value;
 
+/// Saves or replaces a collection while preserving its existing request and folder maps.
+pub fn save_collection(workspace: &mut Value, input: Value) -> Result<(), String> {
+    let id = input
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "The collection is missing its id.".to_owned())?
+        .to_owned();
+    let items = workspace
+        .get_mut("collections")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| "The collection list is invalid.".to_owned())?;
+    if let Some(previous) = items
+        .iter()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(&id))
+    {
+        let mut next = input.clone();
+        next["requests"] = previous
+            .get("requests")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        next["folders"] = input
+            .get("folders")
+            .cloned()
+            .or_else(|| previous.get("folders").cloned())
+            .unwrap_or_else(|| serde_json::json!({}));
+        if let Some(item) = items
+            .iter_mut()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(&id))
+        {
+            *item = next;
+        }
+    } else {
+        let mut next = input;
+        next["requests"] = next
+            .get("requests")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        next["folders"] = next
+            .get("folders")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!({}));
+        items.push(next);
+    }
+    Ok(())
+}
+
+/// Deletes a named collection from the workspace.
+pub fn delete_collection(workspace: &mut Value, id: &str) -> Result<(), String> {
+    let items = workspace
+        .get_mut("collections")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| "The collection list is invalid.".to_owned())?;
+    let before = items.len();
+    items.retain(|item| item.get("id").and_then(Value::as_str) != Some(id));
+    if items.len() == before {
+        return Err("The collection was not found.".into());
+    }
+    Ok(())
+}
+
+/// Saves environment values and preserves secret values omitted by the editor.
+pub fn save_environment(workspace: &mut Value, mut environment: Value) -> Result<(), String> {
+    let id = environment
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "The environment is missing its id.".to_owned())?
+        .to_owned();
+    let items = workspace
+        .get_mut("environments")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| "The environment list is invalid.".to_owned())?;
+    let previous = items
+        .iter()
+        .find(|item| item.get("id").and_then(Value::as_str) == Some(&id));
+    preserve_secret_values(
+        environment.get_mut("variables"),
+        previous.and_then(|item| item.get("variables")),
+    );
+    if let Some(index) = items
+        .iter()
+        .position(|item| item.get("id").and_then(Value::as_str) == Some(&id))
+    {
+        items[index] = environment;
+    } else {
+        items.push(environment);
+    }
+    Ok(())
+}
+
+/// Saves global values and preserves secret values omitted by the editor.
+pub fn save_globals(workspace: &mut Value, mut globals: Value) -> Result<(), String> {
+    if !globals.is_array() {
+        return Err("The global variable list is invalid.".into());
+    }
+    preserve_secret_values(Some(&mut globals), workspace.get("globals"));
+    workspace["globals"] = globals;
+    Ok(())
+}
+
+fn preserve_secret_values(incoming: Option<&mut Value>, previous: Option<&Value>) {
+    let old = previous
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(rows) = incoming.and_then(Value::as_array_mut) {
+        for row in rows {
+            if row.get("type").and_then(Value::as_str) != Some("secret")
+                || row
+                    .get("currentValue")
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| !value.is_empty())
+            {
+                continue;
+            }
+            let key = row.get("key").and_then(Value::as_str);
+            let value = old
+                .iter()
+                .find(|item| item.get("key").and_then(Value::as_str) == key)
+                .and_then(|item| item.get("currentValue"))
+                .cloned()
+                .unwrap_or_else(|| Value::String(String::new()));
+            row["currentValue"] = value;
+        }
+    }
+}
+
 /// Adds an environment, rejecting an id that already exists.
 pub fn add_environment(workspace: &mut Value, environment: Value) -> Result<(), String> {
     let id = environment

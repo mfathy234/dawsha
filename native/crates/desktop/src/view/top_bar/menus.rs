@@ -110,6 +110,14 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         false,
         linked.then_some(Msg::ToggleResume),
     ));
+    items.push(ui::menu_item(
+        &look,
+        Lead::Icon(icons::COMPARE),
+        "Ask two agents…",
+        Some("Ctrl+Shift+A".into()),
+        false,
+        linked.then_some(Msg::Compare(crate::app::compare::CompareMsg::Open)),
+    ));
     if app
         .panes
         .get(app.focused)

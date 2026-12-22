@@ -509,7 +509,7 @@ pub enum DeliveryMsg {
     DisarmMerge,
     Merged(Result<String, String>),
     OpenCleanup,
-    CleanupListed(Result<dawsha_workspace::CleanupList, String>),
+    CleanupListed(String, Result<dawsha_workspace::CleanupList, String>),
     CleanupRefresh,
     CleanupRefreshed(Result<dawsha_workspace::CleanupList, String>),
     CleanupTick {
