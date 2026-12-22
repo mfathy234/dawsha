@@ -1,316 +1,298 @@
-//! The Files screen's process picker, live counters, traces and heap comparisons.
+//! The Files screen's profiler column: the process, what can be captured and what was saved.
 
 use crate::app::Msg;
-use crate::files_ui::{FilesMsg, ProfilerState};
+use crate::files_ui::{FilesMsg, FilesState, ProfilerState, ProfilerTab, ProfilerWork};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
-use iced::widget::{column, row, Space};
+use dawsha_profiler::model::{ProfilerProcess, ProfilerToolName};
+use iced::widget::{column, container, row};
 use iced::{Element, Length};
 
-/// Draws profiler status and the available process and result controls.
-pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'_, Msg> {
+/// The height of the open process list before it scrolls.
+const TARGETS_HEIGHT: f32 = 260.0;
+
+fn act(message: FilesMsg) -> Msg {
+    Msg::Files(message)
+}
+
+/// Draws the column under the project and branch pickers.
+pub(super) fn profiler_view(files: &FilesState, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
+    let state = &files.profiler;
+    let head = super::files_explorer::loc_head(files, &look);
     let mut body = column![
-        ui::page_header(
-            &look,
-            "Profiler",
-            None,
-            vec![
-                ui::btn(&look, Kind::Primary, "Refresh status and processes")
-                    .size(Size::Sm)
-                    .on_press(Msg::Files(FilesMsg::ProfilerRefresh))
-                    .into()
-            ]
-        ),
-        install_tools(&look),
-    ]
-    .spacing(ui::tokens::SP4);
-    if let Some(status) = &state.status {
-        let label = if status.dotnet {
-            ".NET is available"
-        } else {
-            ".NET was not found"
-        };
-        body = body.push(ui::chip(
-            &look,
-            if status.dotnet {
-                ui::Tone::Done
-            } else {
-                ui::Tone::Error
-            },
-            label,
-        ));
-        for (tool, installed) in &status.tools {
-            body = body.push(
-                ui::list_row(
-                    &look,
-                    format!(
-                        "{}: {}",
-                        tool.as_str(),
-                        if *installed {
-                            "Installed"
-                        } else {
-                            "Not installed"
-                        }
-                    ),
-                )
-                .light(),
-            );
-        }
-        if let Some(recording) = &status.recording {
-            body = body.push(ui::chip(
-                &look,
-                ui::Tone::Needs,
-                format!("Recording {} (pid {})", recording.name, recording.pid),
-            ));
-        }
-    } else {
-        body = body.push(ui::empty_line(
-            &look,
-            "Profiler status has not been checked.",
-        ));
-    }
-    if let Some(message) = &state.message {
-        body = body.push(ui::callout(
-            &look,
-            ui::Severity::Error,
-            message.clone(),
-            None,
-        ));
-    }
-    body = body.push(processes(state, &look));
-    body = body.push(ask_agent(state, &look));
-    body = body.push(
-        row![
-            ui::btn(&look, Kind::Primary, "Start counters")
-                .size(Size::Sm)
-                .on_press(Msg::Files(FilesMsg::ProfilerCountersStart)),
-            ui::btn(&look, Kind::Danger, "Stop counters")
-                .size(Size::Sm)
-                .on_press(Msg::Files(FilesMsg::ProfilerCountersStop)),
-            ui::btn(&look, Kind::Default, "Record trace")
-                .size(Size::Sm)
-                .on_press(Msg::Files(FilesMsg::ProfilerRecordStart)),
-            ui::btn(&look, Kind::Danger, "Stop recording")
-                .size(Size::Sm)
-                .on_press(Msg::Files(FilesMsg::ProfilerRecordStop)),
-            ui::btn(&look, Kind::Default, "Cancel recording")
-                .size(Size::Sm)
-                .on_press(Msg::Files(FilesMsg::ProfilerRecordCancel)),
-        ]
-        .spacing(ui::tokens::SP2)
-        .wrap(),
-    );
-    body = body.push(counters(state, &look));
-    body = body.push(traces(state, &look));
-    body = body.push(heaps(state, &look));
-    ui::page(&look, body)
-}
-
-/// Disabled until a trace with hot spots or a heap comparison with growth is on screen.
-fn ask_agent<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
-    let has_data = state.flame.as_ref().is_some_and(|f| !f.hot.is_empty())
-        || state.heap_diff.as_ref().is_some_and(|diff| {
-            diff.rows
-                .iter()
-                .any(|row| row.bytes_delta > 0 || row.count_delta > 0)
-        });
-    let ask = ui::btn(look, Kind::Default, "Ask agent")
-        .size(Size::Sm)
-        .on_press_maybe(has_data.then_some(Msg::Files(FilesMsg::ProfilerAsk)));
-    row![ui::tip_on(
-        look,
-        ask,
-        "Add what is on screen to a session prompt".to_owned()
-    )]
-    .into()
-}
-
-fn install_tools(look: &Look) -> Element<'static, Msg> {
-    let tools = [
-        (
-            "Install dotnet-trace",
-            dawsha_profiler::model::ProfilerToolName::DotnetTrace,
-        ),
-        (
-            "Install dotnet-counters",
-            dawsha_profiler::model::ProfilerToolName::DotnetCounters,
-        ),
-        (
-            "Install dotnet-gcdump",
-            dawsha_profiler::model::ProfilerToolName::DotnetGcdump,
-        ),
-    ];
-    let mut items = row![].spacing(ui::tokens::SP2);
-    for (label, tool) in tools {
-        items = items.push(
-            ui::btn(look, Kind::Default, label)
-                .size(Size::Sm)
-                .on_press(Msg::Files(FilesMsg::ProfilerInstall(tool))),
-        );
-    }
-    items.wrap().into()
-}
-
-fn processes<'a>(state: &'a ProfilerState, look: &Look) -> Element<'a, Msg> {
-    let mut rows = column![].spacing(ui::tokens::SP1);
-    if state.processes.is_empty() {
-        rows = rows.push(ui::empty_line(
-            look,
-            "No running .NET processes were found.",
-        ));
-    }
-    for process in &state.processes {
-        rows = rows.push(
-            ui::list_row(look, process.name.clone())
-                .meta(format!("pid {}", process.pid))
-                .selected(state.selected_pid == Some(process.pid))
-                .on_press(Msg::Files(FilesMsg::ProfilerSelect(process.pid))),
-        );
-    }
-    ui::section(look, "Processes", None, rows)
-}
-
-fn counters(state: &ProfilerState, look: &Look) -> Element<'static, Msg> {
-    let mut rows = column![ui::tc(
-        look,
-        Role::Secondary,
-        Ink::Text2,
-        "Live counters · refreshed every second while this panel is shown"
-    )]
-    .spacing(ui::tokens::SP1);
-    if state.counter_samples.is_empty() {
-        rows = rows.push(ui::empty_line(look, "No counter samples yet."));
-    }
-    for sample in state.counter_samples.iter().rev().take(10).rev() {
-        rows = rows.push(
-            ui::list_row(
-                look,
-                format!(
-                    "#{}  CPU {}% · Memory {} MB · Alloc {} MB/s · GC {}/{}/{}",
-                    sample.seq,
-                    value(sample.cpu),
-                    value(sample.memory),
-                    value(sample.alloc),
-                    value(sample.gc0),
-                    value(sample.gc1),
-                    value(sample.gc2)
-                ),
-            )
-            .light(),
-        );
-    }
-    ui::section(look, "Live counters", None, rows)
-}
-
-fn traces<'a>(state: &'a ProfilerState, look: &Look) -> Element<'a, Msg> {
-    let mut rows = column![].spacing(ui::tokens::SP1);
-    if state.traces.is_empty() {
-        rows = rows.push(ui::empty_line(look, "Recorded traces will appear here."));
-    }
-    for trace in &state.traces {
-        rows = rows.push(
-            row![
-                ui::list_row(look, format!("{} · {} bytes", trace.label, trace.bytes))
-                    .on_press(Msg::Files(FilesMsg::ProfilerOpenTrace(trace.id.clone()))),
-                ui::btn(look, Kind::Default, "Export trace")
-                    .size(Size::Sm)
-                    .on_press(Msg::Files(FilesMsg::ProfilerExport(
-                        trace.id.clone(),
-                        false
-                    ))),
-                ui::btn(look, Kind::Default, "Export hot paths")
-                    .size(Size::Sm)
-                    .on_press(Msg::Files(FilesMsg::ProfilerExport(trace.id.clone(), true))),
-            ]
-            .spacing(ui::tokens::SP2)
-            .wrap(),
-        );
-    }
-    if let Some(id) = &state.opened_trace {
-        rows = rows.push(ui::section(
-            look,
-            format!("Flame chart · trace {id}"),
-            None,
-            super::files_profiler_chart::chart(state, look),
-        ));
-        if let Some((frame, milliseconds)) = &state.hovered_frame {
-            rows = rows.push(ui::tc(
-                look,
-                Role::Secondary,
-                Ink::Text2,
-                format!("{frame} · {milliseconds:.2} ms total"),
-            ));
-        }
-        for path in state.hot_paths.iter().take(40) {
-            rows = rows.push(ui::list_row(look, path.clone()).light());
-        }
-    }
-    ui::section(look, "Traces", None, rows)
-}
-
-fn heaps<'a>(state: &'a ProfilerState, look: &Look) -> Element<'a, Msg> {
-    let mut rows = column![].spacing(ui::tokens::SP1);
-    for (index, heap) in state.heaps.iter().enumerate() {
-        rows = rows.push(
-            ui::list_row(look, format!("{} · {:.1} MB", heap.label, heap.megabytes))
-                .meta(format!("pid {}", heap.pid))
-                .light(),
-        );
-        if let Some(before) = index
-            .checked_sub(1)
-            .and_then(|previous| state.heaps.get(previous))
-        {
-            rows = rows.push(
-                ui::btn(
-                    look,
-                    Kind::Default,
-                    format!("Diff with previous: {} → {}", before.label, heap.label),
-                )
-                .size(Size::Sm)
-                .on_press(Msg::Files(FilesMsg::ProfilerHeapDiff(
-                    before.id.clone(),
-                    heap.id.clone(),
-                ))),
-            );
-        }
-    }
-    if let Some(diff) = &state.heap_diff {
-        rows = rows.push(ui::chip(
-            look,
-            ui::Tone::Neutral,
-            format!(
-                "Heap change: {} bytes · {} objects added",
-                diff.bytes_delta, diff.objects_added
-            ),
-        ));
-        for item in diff.rows.iter().take(30) {
-            rows = rows.push(
-                ui::list_row(
-                    look,
-                    format!(
-                        "{} · {:+} bytes · {:+} objects",
-                        item.name, item.bytes_delta, item.count_delta
-                    ),
-                )
-                .light(),
-            );
-        }
-    }
-    let head = row![
-        ui::tc(look, Role::SectionTitle, Ink::Text, "Heap snapshots"),
-        Space::new().width(Length::Fill),
-        ui::btn(look, Kind::Primary, "Take snapshot")
+        ui::t(&look, Role::SectionTitle, "Profiler"),
+        target(state, &look),
+        ui::btn(&look, Kind::Default, "Refresh")
             .size(Size::Sm)
-            .on_press(Msg::Files(FilesMsg::ProfilerHeapTake))
+            .on_press(act(FilesMsg::ProfilerRefresh)),
+        actions(state, &look),
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap();
-    column![head, ui::section(look, "", None, rows)]
-        .spacing(ui::tokens::SP2)
+    .spacing(ui::tokens::SP2);
+    if state.status.is_none() && state.busy {
+        body = body.push(ui::loading(&look, "Looking for .NET tools and processes…"));
+    }
+    if state.stage.is_none() {
+        if let Some(message) = &state.message {
+            body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, message.clone()));
+        }
+    }
+    if let Some(notes) = notices(state, &look) {
+        body = body.push(notes);
+    }
+    body = body.push(traces(state, &look)).push(heaps(state, &look));
+    let body = container(body)
+        .padding(iced::Padding {
+            top: ui::tokens::SP3,
+            right: ui::tokens::SP1,
+            bottom: ui::tokens::SP3,
+            left: ui::tokens::SP1,
+        })
+        .width(Length::Fill);
+    column![head, ui::seam(&look), ui::scroll(&look, body)]
+        .padding(ui::tokens::SP3)
+        .height(Length::Fill)
         .into()
 }
 
-fn value(value: Option<f64>) -> String {
-    value.map_or_else(|| "—".to_owned(), |number| format!("{number:.1}"))
+fn process_label(process: &ProfilerProcess) -> String {
+    let mut label = format!("{} · PID {}", process.name, process.pid);
+    if let Some(run) = &process.run {
+        label.push_str(&format!(" · {run}"));
+    }
+    if let Some(port) = process.port {
+        label.push_str(&format!(" · :{port}"));
+    }
+    label
+}
+
+fn target<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let none = if state.processes.is_empty() {
+        "No .NET process is running"
+    } else {
+        "Pick a .NET process"
+    };
+    let trigger = ui::wrap_select(
+        look,
+        state
+            .selected()
+            .map_or_else(|| none.to_owned(), process_label),
+        state.target_open,
+        act(FilesMsg::ProfilerTargetToggle),
+    );
+    let list = (state.target_open && !state.processes.is_empty()).then(|| {
+        let mut rows = column![];
+        for process in &state.processes {
+            rows = rows.push(ui::block_row(
+                look,
+                process.name.clone(),
+                process_label(process)
+                    .trim_start_matches(&process.name)
+                    .trim_start_matches(" · ")
+                    .to_owned(),
+                state.selected_pid == Some(process.pid),
+                act(FilesMsg::ProfilerSelect(process.pid)),
+            ));
+        }
+        ui::menu(
+            look,
+            280.0,
+            vec![ui::scroll_fit(look, rows, TARGETS_HEIGHT)],
+        )
+    });
+    ui::anchored_start(trigger, list, act(FilesMsg::ProfilerTargetToggle))
+}
+
+fn actions<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let button = |kind, label: String, message: Option<FilesMsg>| {
+        ui::btn(look, kind, label)
+            .size(Size::Sm)
+            .on_press_maybe(message.map(act))
+    };
+    if let Some(recording) = state.status.as_ref().and_then(|s| s.recording.as_ref()) {
+        return button(
+            Kind::Primary,
+            format!("Recording {}", ui::dialog::shorten(&recording.name, 20)),
+            Some(FilesMsg::ProfilerStage(Some(ProfilerTab::Flame))),
+        )
+        .into();
+    }
+    let ready = |tool| state.selected().is_some() && state.has_tool(tool) && state.work.is_none();
+    let record = ready(ProfilerToolName::DotnetTrace);
+    let heap = ready(ProfilerToolName::DotnetGcdump);
+    row![
+        ui::tip_on(
+            look,
+            button(
+                Kind::Primary,
+                "Record CPU".to_owned(),
+                record.then_some(FilesMsg::ProfilerRecordStart),
+            ),
+            if record {
+                "Sample the CPU of the picked process"
+            } else {
+                "Pick a process and install dotnet-trace first"
+            },
+        ),
+        button(
+            Kind::Default,
+            "Counters".to_owned(),
+            Some(FilesMsg::ProfilerStage(Some(ProfilerTab::Counters))),
+        ),
+        ui::tip_on(
+            look,
+            button(
+                Kind::Default,
+                "Heap snapshot".to_owned(),
+                heap.then_some(FilesMsg::ProfilerHeapTake),
+            ),
+            if heap {
+                "Take a heap snapshot"
+            } else {
+                "Pick a process and install dotnet-gcdump first"
+            },
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .wrap()
+    .vertical_spacing(ui::tokens::SP2)
+    .into()
+}
+
+fn notices<'a>(state: &ProfilerState, look: &Look) -> Option<Element<'a, Msg>> {
+    let status = state.status.as_ref()?;
+    let note = |text: String| ui::tc(look, Role::Secondary, Ink::Text3, text);
+    if !status.dotnet {
+        return Some(
+            note("The .NET SDK was not found, so there is nothing to profile. Install the SDK from dotnet.microsoft.com and press Refresh.".to_owned())
+                .into(),
+        );
+    }
+    let mut list = column![].spacing(ui::tokens::SP3);
+    let mut any = false;
+    for (tool, installed) in &status.tools {
+        if *installed {
+            continue;
+        }
+        any = true;
+        let what = match tool {
+            ProfilerToolName::DotnetTrace => "It records CPU traces.",
+            ProfilerToolName::DotnetCounters => "It feeds the live counters.",
+            ProfilerToolName::DotnetGcdump => "It takes heap snapshots.",
+        };
+        let installing = state.work == Some(ProfilerWork::Install(*tool));
+        list = list.push(
+            column![
+                note(format!("{} is not installed. {what}", tool.as_str())),
+                ui::btn(
+                    look,
+                    Kind::Default,
+                    if installing {
+                        "Installing…".to_owned()
+                    } else {
+                        format!("Install {}", tool.as_str())
+                    },
+                )
+                .size(Size::Sm)
+                .on_press_maybe(
+                    state
+                        .work
+                        .is_none()
+                        .then(|| act(FilesMsg::ProfilerInstall(*tool)))
+                ),
+            ]
+            .spacing(ui::tokens::SP1),
+        );
+    }
+    any.then(|| list.into())
+}
+
+fn group<'a>(look: &Look, title: &'static str, rows: Vec<Element<'a, Msg>>) -> Element<'a, Msg> {
+    let mut list = column![container(ui::tc(look, Role::Secondary, Ink::Text3, title))
+        .padding([ui::tokens::SP1, ui::tokens::SP2])]
+    .spacing(2);
+    if rows.is_empty() {
+        list = list.push(
+            container(ui::tc(look, Role::Secondary, Ink::Text3, "None yet"))
+                .padding([ui::tokens::SP1, ui::tokens::SP2]),
+        );
+    }
+    for item in rows {
+        list = list.push(item);
+    }
+    list.into()
+}
+
+fn traces<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let rows = state
+        .traces
+        .iter()
+        .map(|trace| {
+            let mut title = clock(trace.at);
+            if let Some(ms) = trace.duration_ms {
+                title.push_str(&format!(", {:.1} s", ms / 1000.0));
+            }
+            let mut detail = format!(
+                "{} · {:.1} MB",
+                trace.label,
+                trace.bytes as f64 / 1_048_576.0
+            );
+            if let Some(samples) = trace.samples {
+                detail.push_str(&format!(" · {} samples", grouped(samples)));
+            }
+            ui::block_row(
+                look,
+                title,
+                detail,
+                state.opened_trace.as_ref() == Some(&trace.id),
+                act(FilesMsg::ProfilerPickTrace(trace.id.clone())),
+            )
+        })
+        .collect();
+    group(look, "Recent traces", rows)
+}
+
+fn heaps<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let rows = state
+        .heaps
+        .iter()
+        .enumerate()
+        .map(|(index, heap)| {
+            ui::block_row(
+                look,
+                format!("Snapshot {}", index + 1),
+                format!(
+                    "{} · {} · {} MB",
+                    heap.label,
+                    clock(heap.at),
+                    heap.megabytes
+                ),
+                false,
+                act(FilesMsg::ProfilerPickHeap(heap.id.clone())),
+            )
+        })
+        .collect();
+    group(look, "Heap snapshots", rows)
+}
+
+/// The local hour and minute of a time in epoch milliseconds.
+pub(super) fn clock(at: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(at).map_or_else(String::new, |time| {
+        time.with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string()
+    })
+}
+
+/// A count with thousands separators.
+pub(super) fn grouped(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }

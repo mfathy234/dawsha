@@ -97,8 +97,8 @@ pub use board_bar::{
 pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
-    btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker, split,
-    split_with_icon, tip_on, IconSize, Kind, Size,
+    block_row, btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker,
+    split, split_with_icon, tip_on, wrap_select, IconSize, Kind, Size,
 };
 pub use card::{
     anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
