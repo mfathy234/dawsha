@@ -34,6 +34,7 @@ dawsha-system = { path = "../system" }
 dawsha-testing = { path = "../testing" }
 dawsha-profiler = { path = "../profiler" }
 dawsha-devtools = { path = "../devtools" }
+dawsha-remote = { path = "../remote" }
 dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
 dawsha-mcp = { path = "../mcp" }
@@ -51,6 +52,7 @@ sha2 = "0.10"
 trash = "5"
 ureq = "2"
 regex = "1"
+qrcode = { version = "0.14", default-features = false }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

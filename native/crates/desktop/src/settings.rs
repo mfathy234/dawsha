@@ -158,6 +158,8 @@ pub struct Settings {
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
+    /// Whether the remote tunnel retries after an unexpected disconnect.
+    pub remote_auto_reconnect: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
@@ -198,6 +200,7 @@ impl Default for Settings {
             notify_needs: true,
             clipboard_history: true,
             record_sessions: false,
+            remote_auto_reconnect: true,
             companion: true,
             mini_bounds: None,
             worktree_setup: BTreeMap::new(),
@@ -362,6 +365,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("remoteAccessAutoReconnect") {
+        match v.as_bool() {
+            Some(enabled) => settings.remote_auto_reconnect = enabled,
+            None => warnings.push("remoteAccessAutoReconnect must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("recentFolders") {
         match v.as_array() {
             Some(items) => {
@@ -495,6 +505,7 @@ pub fn to_json(settings: &Settings) -> String {
         "notifyNeeds": settings.notify_needs,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
+        "remoteAccessAutoReconnect": settings.remote_auto_reconnect,
         "companionEnabled": settings.companion,
         "miniBounds": settings.mini_bounds.map(|b| json!({
             "x": b.x,

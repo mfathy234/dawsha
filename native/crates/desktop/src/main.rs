@@ -99,6 +99,28 @@ fn boot() -> (App, Task<Msg>) {
         ..window::Settings::default()
     });
     let mut app = App::new(link, status, settings);
+    let (remote_bridge, remote_receiver) = dawsha_desktop::remote::RemoteBridge::new();
+    let (remote_command_sender, remote_status_receiver, remote_cancel_generation) =
+        dawsha_desktop::remote_service::spawn_worker_controlled(
+            dawsha_supervisor::paths::data_dir(),
+            remote_bridge.clone(),
+            Box::<dawsha_desktop::tunnel::CloudflaredTunnel>::default(),
+        );
+    if remote_command_sender
+        .send(
+            dawsha_desktop::remote_service::RemoteCommand::SetAutoReconnect(
+                app.settings.remote_auto_reconnect,
+            ),
+        )
+        .is_err()
+    {
+        app.remote_status = "The remote access service is unavailable.".to_owned();
+    }
+    app.remote_bridge = Some(remote_bridge);
+    app.remote_receiver = Some(remote_receiver);
+    app.remote_command_sender = Some(remote_command_sender);
+    app.remote_status_receiver = Some(remote_status_receiver);
+    app.remote_cancel_generation = Some(remote_cancel_generation);
     app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
     app.pending_autostart = pending;

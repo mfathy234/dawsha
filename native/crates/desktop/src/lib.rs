@@ -50,6 +50,9 @@ pub mod pr_watch_ui;
 pub mod prompt_guard;
 pub mod recent;
 pub mod recordings;
+pub mod remote;
+mod remote_health;
+pub mod remote_service;
 pub mod run_output;
 pub mod secrets;
 pub mod selection;
@@ -67,6 +70,7 @@ pub mod startup;
 pub mod theme;
 #[cfg(windows)]
 pub mod tray;
+pub mod tunnel;
 pub mod ui;
 pub mod update_check;
 pub mod updates;

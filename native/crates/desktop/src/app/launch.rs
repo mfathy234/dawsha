@@ -18,6 +18,17 @@ pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
 
 /// Starts launcher `index` in `cwd`, with `extra` arguments after the program.
 pub(super) fn spawn_launcher(app: &mut App, index: usize, extra: Vec<String>, cwd: String) {
+    spawn_launcher_sized(app, index, extra, cwd, None);
+}
+
+/// Starts a launcher with an optional requested terminal size.
+pub(super) fn spawn_launcher_sized(
+    app: &mut App,
+    index: usize,
+    extra: Vec<String>,
+    cwd: String,
+    size: Option<(u16, u16)>,
+) {
     let Some((kind, var, default)) = LAUNCHERS.get(index).copied() else {
         return;
     };
@@ -28,7 +39,7 @@ pub(super) fn spawn_launcher(app: &mut App, index: usize, extra: Vec<String>, cw
             .unwrap_or_else(default_shell),
         _ => configured.unwrap_or_else(|| default.to_string()),
     };
-    let (cols, rows) = next_size(app);
+    let (cols, rows) = size.unwrap_or_else(|| next_size(app));
     let (program, args) = match kind {
         Kind::Shell => (program, extra),
         // Agents are npm scripts or .cmd files on Windows; cmd.exe finds and runs either.

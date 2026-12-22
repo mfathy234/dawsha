@@ -9,9 +9,22 @@ fn defaults() {
     assert!(d.confirm_close);
     assert!(d.notify_needs);
     assert!(!d.record_sessions);
+    assert!(d.remote_auto_reconnect);
     assert_eq!(d.ui_font, None);
     assert_eq!(d.code_font, None);
     assert_eq!(d.arabic_font, None);
+}
+
+#[test]
+fn remote_auto_reconnect_persists_and_defaults_to_enabled() {
+    let (settings, warnings) = parse(r#"{"remoteAccessAutoReconnect":false}"#);
+    assert!(warnings.is_empty());
+    assert!(!settings.remote_auto_reconnect);
+    assert_eq!(parse(&to_json(&settings)), (settings, vec![]));
+    assert!(parse(r#"{"remoteAccessAutoReconnect":"yes"}"#)
+        .1
+        .iter()
+        .any(|warning| warning.contains("remoteAccessAutoReconnect")));
 }
 
 #[test]

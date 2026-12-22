@@ -23,6 +23,7 @@ pub mod motion;
 pub mod pane;
 pub mod pip;
 pub mod press;
+pub mod qr_code;
 pub mod segmented;
 pub mod select;
 pub mod slide;

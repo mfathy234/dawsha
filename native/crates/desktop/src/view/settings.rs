@@ -407,6 +407,171 @@ fn mcp_section(app: &App, p: Palette, look: Look) -> Element<'_, Msg> {
     .into()
 }
 
+fn remote_access_section(app: &App, look: &Look) -> Element<'static, Msg> {
+    let enabled = app.remote_access_enabled;
+    let cap_row =
+        |label: &'static str, permission: crate::remote_service::RemotePermission, value: bool| {
+            ui::setting_row(
+                look,
+                label,
+                None,
+                ui::segmented(
+                    look,
+                    SegStyle::Accent,
+                    true,
+                    vec![
+                        ui::segment("On", value, Msg::SetRemotePermission(permission, true)),
+                        ui::segment("Off", !value, Msg::SetRemotePermission(permission, false)),
+                    ],
+                ),
+            )
+        };
+    let mut body = column![
+        ui::setting_row(
+            look,
+            "Remote access",
+            Some(app.remote_status.clone()),
+            ui::segmented(
+                look,
+                SegStyle::Accent,
+                true,
+                vec![
+                    ui::segment("On", enabled, Msg::SetRemoteAccess(true)),
+                    ui::segment("Off", !enabled, Msg::SetRemoteAccess(false)),
+                ],
+            ),
+        ),
+        ui::t(
+            look,
+            Role::Secondary,
+            "Remote access is off by default. Pairing codes expire after five minutes and can be used once.",
+        ),
+    ]
+    .spacing(ui::tokens::SP3);
+    if enabled {
+        body = body.push(cap_row(
+            "Allow or deny commands",
+            crate::remote_service::RemotePermission::Commands,
+            app.remote_capabilities.commands,
+        ));
+        body = body.push(cap_row(
+            "Answer questions and plan prompts",
+            crate::remote_service::RemotePermission::Answers,
+            app.remote_capabilities.answers,
+        ));
+        body = body.push(cap_row(
+            "Send messages and terminal input",
+            crate::remote_service::RemotePermission::Messages,
+            app.remote_capabilities.messages,
+        ));
+        body = body.push(cap_row(
+            "Start and stop sessions",
+            crate::remote_service::RemotePermission::Sessions,
+            app.remote_capabilities.sessions,
+        ));
+        body = body.push(cap_row(
+            "Read full terminal output",
+            crate::remote_service::RemotePermission::FullOutput,
+            app.remote_capabilities.full_output,
+        ));
+        body = body.push(ui::setting_row(
+            look,
+            "Reconnect on its own when the tunnel drops",
+            None,
+            ui::segmented(
+                look,
+                SegStyle::Accent,
+                true,
+                vec![
+                    ui::segment(
+                        "On",
+                        app.settings.remote_auto_reconnect,
+                        Msg::SetRemoteAutoReconnect(true),
+                    ),
+                    ui::segment(
+                        "Off",
+                        !app.settings.remote_auto_reconnect,
+                        Msg::SetRemoteAutoReconnect(false),
+                    ),
+                ],
+            ),
+        ));
+        body = body.push(
+            ui::btn(look, Kind::Primary, "Pair a phone")
+                .on_press_maybe(enabled.then_some(Msg::CreateRemotePairingCode)),
+        );
+        if let Some(pairing) = &app.remote_pairing {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_millis())
+                .ok()
+                .and_then(|millis| u64::try_from(millis).ok())
+                .unwrap_or(0);
+            let remaining = pairing.expires_at.saturating_sub(now).saturating_add(999) / 1000;
+            let mut pairing_content = column![
+                ui::t(look, Role::Label, "One-time pairing code"),
+                ui::t(look, Role::Mono, pairing.code.clone()),
+                ui::t(
+                    look,
+                    Role::Secondary,
+                    format!("Expires in {remaining} seconds.")
+                ),
+            ]
+            .spacing(ui::tokens::SP1);
+            if let Some(url) = &app.remote_public_url {
+                let target = format!("{url}/#pair={}", pairing.code);
+                if let Some(qr) = ui::qr_code::qr_code(&target, look) {
+                    pairing_content = pairing_content.push(qr);
+                }
+                pairing_content = pairing_content.push(ui::t(look, Role::Secondary, url.clone()));
+            }
+            body = body.push(ui::card(look, pairing_content));
+        }
+        for device in app.remote_devices.iter().take(64) {
+            let name = device.name.clone();
+            let detail = format!(
+                "Paired {} · last seen {}",
+                remote_time(device.paired_at),
+                remote_time(device.last_seen_at)
+            );
+            body = body.push(ui::setting_row(
+                look,
+                name,
+                Some(detail),
+                ui::btn(look, Kind::Default, "Remove")
+                    .on_press(Msg::AskRemoveRemoteDevice(device.id.clone())),
+            ));
+        }
+    }
+    ui::card_headed(look, "Remote access", vec![], body).into()
+}
+
+fn remote_time(millis: u64) -> String {
+    i64::try_from(millis)
+        .ok()
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
+        .map(|value| value.format("%Y-%m-%d %H:%M UTC").to_string())
+        .unwrap_or_else(|| "unknown time".to_owned())
+}
+
+fn remote_remove_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    use crate::ui::Verb;
+    let device = app.remote_remove_device.as_ref()?;
+    let look = Look::new(p);
+    Some(ui::dialog_layer(
+        &look,
+        ui::confirm(
+            &look,
+            Verb::Remove,
+            "paired device",
+            &device.name,
+            "will be signed out and lose remote access.",
+            Msg::ConfirmRemoveRemoteDevice,
+            Msg::CancelRemoveRemoteDevice,
+        ),
+    ))
+}
+
 pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let s = &app.settings;
@@ -491,6 +656,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         theme_rows(app, look),
         font_rows(app, &look),
         ui::panel(&look, rows),
+        remote_access_section(app, &look),
         setup_rows(app, look),
         mcp_section(app, p, look),
         ui::tc(
@@ -518,7 +684,9 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         )
     ];
     // A full page under the top bar, on the app background, so nothing behind shows through.
-    let content: Element<'_, Msg> = if let Some(slot) = app.font_menu {
+    let content: Element<'_, Msg> = if let Some(dialog) = remote_remove_dialog(app, p) {
+        iced::widget::stack![page, dialog].into()
+    } else if let Some(slot) = app.font_menu {
         iced::widget::stack![page, font_popup(app, &look, slot)].into()
     } else {
         page.into()

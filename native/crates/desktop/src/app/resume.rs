@@ -18,6 +18,7 @@ pub(super) fn resume(app: &mut App, session: &Resumable) {
 
 /// Lists the sessions saved for the current folder, off the window's thread.
 pub(super) fn load_resumable(folder: Option<String>) -> Task<Msg> {
+    let request_folder = folder.clone();
     Task::perform(
         async move {
             let Some(folder) = folder else {
@@ -42,6 +43,6 @@ pub(super) fn load_resumable(folder: Option<String>) -> Task<Msg> {
             all.truncate(RESUME_LIMIT);
             all
         },
-        Msg::ResumeList,
+        move |sessions| Msg::ResumeList(request_folder, sessions),
     )
 }

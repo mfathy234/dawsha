@@ -262,6 +262,11 @@ impl RemoteAuth {
         Ok(())
     }
 
+    /// Returns the current permissions for paired devices.
+    pub fn capabilities(&self) -> Result<Capabilities, String> {
+        Ok(self.lock_state()?.capabilities)
+    }
+
     /// Lists paired devices without returning token material.
     pub fn list_devices(&self) -> Result<Vec<Device>, String> {
         Ok(public_devices(&self.lock_state()?.devices))

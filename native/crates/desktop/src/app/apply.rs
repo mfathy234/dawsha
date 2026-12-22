@@ -32,6 +32,9 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     .get(&snapshot.session)
                     .map_or(Kind::Shell, |c| kind_of(c));
                 let launch = app.launches.remove(&snapshot.session);
+                if let Some(launch) = launch.as_ref() {
+                    crate::remote::session_started(app, snapshot.session, kind, &launch.cwd);
+                }
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
                 app.panes.push(pane);
@@ -48,6 +51,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Exit { session, code } => {
+            app.remote_managed_sessions.remove(&session);
             if let Some(i) = position(app, session) {
                 app.panes[i].exit = Some(code);
             }

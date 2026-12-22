@@ -34,9 +34,37 @@ pub trait RemoteState: Send + Sync + 'static {
     fn terminal_output(&self, id: &str) -> Option<String>;
     /// Stops an active remote-managed session.
     fn stop_session(&self, id: &str) -> bool;
-    /// Returns an optional JSON value for a client feature not backed by this host.
-    fn feature(&self, _name: &str, _request: Value) -> Option<Value> {
-        None
+    /// Lists the sessions and configured projects visible to a paired phone.
+    fn list_sessions(&self) -> Result<Value, String> {
+        Err("Remote sessions are unavailable.".to_owned())
+    }
+    /// Starts or resumes a session after the server checks session permission.
+    fn start_session(&self, _request: Value) -> Result<Value, String> {
+        Err("Remote session start is unavailable.".to_owned())
+    }
+    /// Applies a bounded terminal size request.
+    fn resize_terminal(&self, _id: &str, _cols: u16, _rows: u16) -> Result<(), String> {
+        Err("Terminal resize is unavailable.".to_owned())
+    }
+    /// Reads the chat view for a session.
+    fn read_chat(&self, _id: &str, _version: Option<&str>) -> Result<Value, String> {
+        Err("Remote chat is unavailable.".to_owned())
+    }
+    /// Sends a bounded chat message after permission checks.
+    fn send_chat(&self, _id: &str, _text: &str) -> Result<Value, String> {
+        Err("Remote chat is unavailable.".to_owned())
+    }
+    /// Lists pending phone approvals.
+    fn list_approvals(&self) -> Result<Value, String> {
+        Err("Remote approvals are unavailable.".to_owned())
+    }
+    /// Identifies the specific permission needed to answer one approval.
+    fn approval_permission(&self, _id: &str) -> Result<String, String> {
+        Err("That approval is no longer available.".to_owned())
+    }
+    /// Answers a pending phone approval.
+    fn answer_approval(&self, _request: Value) -> Result<Value, String> {
+        Err("Remote approvals are unavailable.".to_owned())
     }
 }
 
@@ -44,7 +72,7 @@ pub trait RemoteState: Send + Sync + 'static {
 struct Context {
     auth: RemoteAuth,
     state: Arc<dyn RemoteState>,
-    expected_origin: Arc<str>,
+    expected_origin: Arc<Mutex<String>>,
     rates: Arc<Mutex<HashMap<String, (u64, u16)>>>,
 }
 
@@ -52,6 +80,7 @@ struct Context {
 pub struct RemoteServer {
     /// The address clients can connect to on this machine.
     pub address: SocketAddr,
+    expected_origin: Arc<Mutex<String>>,
     stop: Option<oneshot::Sender<()>>,
 }
 
@@ -67,16 +96,22 @@ impl RemoteServer {
         if !address.ip().is_loopback() {
             return Err("Remote access can only bind to a loopback address.".to_owned());
         }
-        let listener = TcpListener::bind(address)
-            .await
-            .map_err(|_| "The remote access server could not start.".to_owned())?;
+        let listener = TcpListener::bind(address).await.map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AddrInUse {
+                "The remote access port is already in use. Close the other server or choose another port."
+                    .to_owned()
+            } else {
+                "The remote access server could not start.".to_owned()
+            }
+        })?;
         let bound = listener
             .local_addr()
             .map_err(|_| "The remote access address is unavailable.".to_owned())?;
+        let expected_origin = Arc::new(Mutex::new(expected_origin.into().to_string()));
         let context = Context {
             auth,
             state,
-            expected_origin: expected_origin.into(),
+            expected_origin: expected_origin.clone(),
             rates: Arc::new(Mutex::new(HashMap::new())),
         };
         let app = Router::new()
@@ -96,13 +131,13 @@ impl RemoteServer {
             .route("/dawsha/api/terminal/input", post(terminal_input))
             .route("/dawsha/api/terminal/output", get(terminal_output))
             .route("/dawsha/api/session/stop", post(stop_session))
-            .route("/dawsha/api/terminal/resize", post(feature_route))
-            .route("/dawsha/api/session", post(feature_route))
+            .route("/dawsha/api/terminal/resize", post(resize_terminal))
+            .route("/dawsha/api/session", get(session_list).post(start_session))
             .route("/dawsha/api/logout", post(logout))
-            .route("/dawsha/api/approvals", get(feature_route))
-            .route("/dawsha/api/approvals/answer", post(feature_route))
-            .route("/dawsha/api/chat", get(feature_route))
-            .route("/dawsha/api/chat/send", post(feature_route))
+            .route("/dawsha/api/approvals", get(list_approvals))
+            .route("/dawsha/api/approvals/answer", post(answer_approval))
+            .route("/dawsha/api/chat", get(read_chat))
+            .route("/dawsha/api/chat/send", post(send_chat))
             .fallback(not_found)
             .layer(DefaultBodyLimit::max(MAX_BODY))
             .with_state(context);
@@ -116,8 +151,18 @@ impl RemoteServer {
         });
         Ok(Self {
             address: bound,
+            expected_origin,
             stop: Some(stop),
         })
+    }
+
+    /// Changes the only browser origin accepted by the server after a tunnel address is ready.
+    pub fn set_expected_origin(&self, origin: impl Into<String>) -> Result<(), String> {
+        *self
+            .expected_origin
+            .lock()
+            .map_err(|_| "Remote origin settings are unavailable.".to_owned())? = origin.into();
+        Ok(())
     }
 
     /// Stops accepting requests and waits for the server task to close.
@@ -148,10 +193,13 @@ fn asset(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
-    let host = context
-        .expected_origin
-        .strip_prefix("https://")
-        .unwrap_or(context.expected_origin.as_ref());
+    let Ok(origin) = context.expected_origin.lock() else {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Remote origin settings are unavailable.",
+        );
+    };
+    let host = origin.strip_prefix("https://").unwrap_or(origin.as_str());
     if let Ok(policy) = HeaderValue::from_str(&format!("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://{host}; img-src 'self' data:; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")) {
         headers.insert(header::CONTENT_SECURITY_POLICY, policy);
     }
@@ -315,12 +363,24 @@ async fn terminal_output(
     if !origin_allowed(&context, &headers, false) {
         return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
     }
-    let Some((token, _)) = authorized(&context, &headers) else {
+    let Some((token, device)) = authorized(&context, &headers) else {
         return error(
             StatusCode::UNAUTHORIZED,
             "Pair this browser with Dawsha to continue.",
         );
     };
+    if !context.auth.can(&token, "fullOutput") {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Full terminal output is turned off for phones in Dawsha settings.",
+        );
+    }
+    if !rate_allowed(&context, &device.id, 30) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many terminal streams were opened recently.",
+        );
+    }
     ws.max_message_size(1024)
         .on_upgrade(move |socket| output_socket(socket, context, token))
 }
@@ -330,7 +390,20 @@ async fn output_socket(mut socket: WebSocket, context: Context, token: String) {
         let _ = socket.send(Message::Close(None)).await;
         return;
     }
-    while let Some(Ok(message)) = socket.recv().await {
+    loop {
+        let received = tokio::select! {
+            message = socket.recv() => message,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(250)) => {
+                if context.auth.authorize(&token).is_none() || !context.auth.can(&token, "fullOutput") {
+                    let _ = socket.send(Message::Close(None)).await;
+                    break;
+                }
+                continue;
+            }
+        };
+        let Some(Ok(message)) = received else {
+            break;
+        };
         if context.auth.authorize(&token).is_none() {
             let _ = socket.send(Message::Close(None)).await;
             break;
@@ -350,7 +423,10 @@ async fn output_socket(mut socket: WebSocket, context: Context, token: String) {
             let _ = socket.send(Message::Close(None)).await;
             break;
         };
-        let output = context.state.terminal_output(id).unwrap_or_default();
+        let Some(output) = context.state.terminal_output(id) else {
+            let _ = socket.send(Message::Close(None)).await;
+            break;
+        };
         if socket
             .send(Message::Text(
                 json!({"id":id,"output":output}).to_string().into(),
@@ -371,7 +447,7 @@ async fn stop_session(
     if !origin_allowed(&context, &headers, false) {
         return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
     }
-    let Some((token, _)) = authorized(&context, &headers) else {
+    let Some((token, device)) = authorized(&context, &headers) else {
         return error(
             StatusCode::UNAUTHORIZED,
             "Pair this browser with Dawsha to continue.",
@@ -381,6 +457,12 @@ async fn stop_session(
         return error(
             StatusCode::FORBIDDEN,
             "Remote session control is disabled in Dawsha settings.",
+        );
+    }
+    if !rate_allowed(&context, &device.id, 5) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many session controls. Try again shortly.",
         );
     }
     let Some(id) = body
@@ -404,52 +486,323 @@ async fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "Not found.")
 }
 
-async fn feature_route(
-    State(context): State<Context>,
-    headers: HeaderMap,
-    uri: axum::http::Uri,
-    body: Option<Json<Value>>,
-) -> Response {
+async fn session_list(State(context): State<Context>, headers: HeaderMap) -> Response {
     if !origin_allowed(&context, &headers, true) {
         return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
     }
-    let Some((token, _)) = authorized(&context, &headers) else {
-        return error(
-            StatusCode::UNAUTHORIZED,
-            "Pair this browser with Dawsha to continue.",
-        );
-    };
-    if !context.auth.can(&token, "read") {
-        return error(
-            StatusCode::UNAUTHORIZED,
-            "Pair this browser with Dawsha to continue.",
-        );
-    }
-    let name = uri.path().rsplit('/').next().unwrap_or_default();
-    let mut request = body.map(|Json(value)| value).unwrap_or_else(|| json!({}));
-    if let Some(query) = uri.query() {
-        for pair in query.split('&') {
-            if let Some((key, value)) = pair.split_once('=') {
-                if key == "id" || key == "version" {
-                    request[key] = Value::String(value.replace('+', " "));
-                }
-            }
-        }
-    }
-    match context.state.feature(name, request) {
-        Some(value) => Json(value).into_response(),
-        None => error(StatusCode::NOT_FOUND, "Not found."),
-    }
-}
-
-async fn logout(State(context): State<Context>, headers: HeaderMap) -> Response {
     let Some((_, device)) = authorized(&context, &headers) else {
         return error(
             StatusCode::UNAUTHORIZED,
             "Pair this browser with Dawsha to continue.",
         );
     };
-    context.auth.revoke(&device.id);
+    if !rate_allowed(&context, &device.id, 40) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many requests. Try again shortly.",
+        );
+    }
+    match context.state.list_sessions() {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => error(StatusCode::SERVICE_UNAVAILABLE, &message),
+    }
+}
+
+async fn start_session(
+    State(context): State<Context>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !origin_allowed(&context, &headers, false) {
+        return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
+    }
+    let Some((token, device)) = authorized(&context, &headers) else {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Pair this browser with Dawsha to continue.",
+        );
+    };
+    if !context.auth.can(&token, "sessions") {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Remote session control is disabled in Dawsha settings.",
+        );
+    }
+    if !rate_allowed(&context, &device.id, 5) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many session starts. Try again shortly.",
+        );
+    }
+    match context.state.start_session(body) {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => error(StatusCode::BAD_REQUEST, &message),
+    }
+}
+
+async fn resize_terminal(
+    State(context): State<Context>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !origin_allowed(&context, &headers, false) {
+        return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
+    }
+    let Some((token, device)) = authorized(&context, &headers) else {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Pair this browser with Dawsha to continue.",
+        );
+    };
+    if !context.auth.can(&token, "messages") {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Sending messages is turned off for phones in Dawsha settings.",
+        );
+    }
+    if !rate_allowed(&context, &device.id, 600) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many terminal controls. Try again shortly.",
+        );
+    }
+    let (Some(id), Some(cols), Some(rows)) = (
+        body.get("id").and_then(Value::as_str),
+        body.get("cols").and_then(Value::as_u64),
+        body.get("rows").and_then(Value::as_u64),
+    ) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid terminal size.");
+    };
+    if !valid_id(id) || !(2..=400).contains(&cols) || !(1..=200).contains(&rows) {
+        return error(StatusCode::BAD_REQUEST, "Invalid terminal size.");
+    }
+    let (Ok(cols), Ok(rows)) = (u16::try_from(cols), u16::try_from(rows)) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid terminal size.");
+    };
+    match context.state.resize_terminal(id, cols, rows) {
+        Ok(()) => Json(json!({"ok":true})).into_response(),
+        Err(message) => error(StatusCode::NOT_FOUND, &message),
+    }
+}
+
+async fn read_chat(
+    State(context): State<Context>,
+    headers: HeaderMap,
+    uri: axum::http::Uri,
+) -> Response {
+    if !origin_allowed(&context, &headers, true) {
+        return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
+    }
+    let Some((_, device)) = authorized(&context, &headers) else {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Pair this browser with Dawsha to continue.",
+        );
+    };
+    if !rate_allowed(&context, &device.id, 150) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many chat reads. Try again shortly.",
+        );
+    }
+    let query = uri.query().unwrap_or_default();
+    let value = |key: &str| {
+        query.split('&').find_map(|part| {
+            let (name, value) = part.split_once('=')?;
+            (name == key).then(|| value.replace('+', " "))
+        })
+    };
+    let Some(id) = value("id") else {
+        return error(StatusCode::BAD_REQUEST, "Invalid session.");
+    };
+    if !valid_id(&id) {
+        return error(StatusCode::BAD_REQUEST, "Invalid session.");
+    }
+    let version = value("version").filter(|item| item.chars().count() <= 256);
+    match context.state.read_chat(&id, version.as_deref()) {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => error(StatusCode::NOT_FOUND, &message),
+    }
+}
+
+async fn send_chat(
+    State(context): State<Context>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !origin_allowed(&context, &headers, false) {
+        return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
+    }
+    let Some((token, device)) = authorized(&context, &headers) else {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Pair this browser with Dawsha to continue.",
+        );
+    };
+    if !context.auth.can(&token, "messages") {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Sending messages is turned off for phones in Dawsha settings.",
+        );
+    }
+    if !rate_allowed(&context, &device.id, 30) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many messages. Try again shortly.",
+        );
+    }
+    let (Some(id), Some(text)) = (
+        body.get("id").and_then(Value::as_str),
+        body.get("text").and_then(Value::as_str),
+    ) else {
+        return error(StatusCode::BAD_REQUEST, "Invalid chat message.");
+    };
+    if body
+        .as_object()
+        .is_some_and(|object| object.keys().any(|key| key != "id" && key != "text"))
+    {
+        return error(StatusCode::BAD_REQUEST, "Invalid chat message.");
+    }
+    if !valid_id(id) || text.trim().is_empty() || text.chars().count() > 4000 {
+        return error(StatusCode::BAD_REQUEST, "Invalid chat message.");
+    }
+    match context.state.send_chat(id, text) {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => error(StatusCode::BAD_REQUEST, &message),
+    }
+}
+
+async fn list_approvals(State(context): State<Context>, headers: HeaderMap) -> Response {
+    if !origin_allowed(&context, &headers, true) {
+        return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
+    }
+    let Some((token, device)) = authorized(&context, &headers) else {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Pair this browser with Dawsha to continue.",
+        );
+    };
+    if !context.auth.can(&token, "approvals") {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Phone approvals are turned off in Dawsha settings.",
+        );
+    }
+    if !rate_allowed(&context, &device.id, 120) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many approval requests. Try again shortly.",
+        );
+    }
+    let commands = context.auth.can(&token, "commands");
+    let answers = context.auth.can(&token, "answers");
+    match context.state.list_approvals() {
+        Ok(mut value) => {
+            if let Some(items) = value.get_mut("items").and_then(Value::as_array_mut) {
+                items.retain(|item| match item.get("kind").and_then(Value::as_str) {
+                    Some("other") => answers,
+                    Some("command" | "edit") => commands,
+                    _ => false,
+                });
+            }
+            Json(value).into_response()
+        }
+        Err(message) => error(StatusCode::SERVICE_UNAVAILABLE, &message),
+    }
+}
+
+async fn answer_approval(
+    State(context): State<Context>,
+    headers: HeaderMap,
+    Json(mut body): Json<Value>,
+) -> Response {
+    if !origin_allowed(&context, &headers, false) {
+        return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
+    }
+    let Some((token, device)) = authorized(&context, &headers) else {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Pair this browser with Dawsha to continue.",
+        );
+    };
+    if !context.auth.can(&token, "approvals") {
+        return error(
+            StatusCode::FORBIDDEN,
+            "Phone approvals are turned off in Dawsha settings.",
+        );
+    }
+    if !rate_allowed(&context, &device.id, 60) {
+        return error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many approval answers. Try again shortly.",
+        );
+    }
+    let Some(id) = body
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|id| valid_id(id))
+    else {
+        return error(StatusCode::BAD_REQUEST, "Invalid approval request.");
+    };
+    let valid_keys = body.as_object().is_some_and(|object| {
+        object
+            .keys()
+            .all(|key| matches!(key.as_str(), "id" | "fingerprint" | "allow" | "reason"))
+            && object
+                .get("fingerprint")
+                .and_then(Value::as_str)
+                .is_some_and(|value| {
+                    value.len() == 16
+                        && value
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                })
+            && object.get("allow").and_then(Value::as_bool).is_some()
+            && object.get("reason").is_none_or(|value| {
+                value
+                    .as_str()
+                    .is_some_and(|reason| reason.chars().count() <= 600)
+            })
+    });
+    if !valid_keys {
+        return error(StatusCode::BAD_REQUEST, "Invalid approval request.");
+    }
+    let permission = match context.state.approval_permission(id) {
+        Ok(permission) if permission == "commands" || permission == "answers" => permission,
+        Ok(_) => return error(StatusCode::BAD_REQUEST, "Invalid approval request."),
+        Err(message) => return error(StatusCode::CONFLICT, &message),
+    };
+    if !context.auth.can(&token, &permission) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "This type of phone approval is turned off in Dawsha settings.",
+        );
+    }
+    if let Some(object) = body.as_object_mut() {
+        object.insert("device".to_owned(), Value::String(device.name));
+    }
+    match context.state.answer_approval(body) {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => error(StatusCode::CONFLICT, &message),
+    }
+}
+
+async fn logout(State(context): State<Context>, headers: HeaderMap) -> Response {
+    if !origin_allowed(&context, &headers, false) {
+        return error(StatusCode::FORBIDDEN, "This origin is not allowed.");
+    }
+    let Some((_, device)) = authorized(&context, &headers) else {
+        return error(
+            StatusCode::UNAUTHORIZED,
+            "Pair this browser with Dawsha to continue.",
+        );
+    };
+    if !context.auth.revoke(&device.id) {
+        return error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "This device could not be signed out. Try again.",
+        );
+    }
     let mut response = Json(json!({"ok":true})).into_response();
     response
         .headers_mut()
@@ -468,7 +821,14 @@ fn origin_allowed(context: &Context, headers: &HeaderMap, get_request: bool) -> 
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok());
     match origin {
-        Some(value) if value == context.expected_origin.as_ref() => true,
+        Some(value)
+            if context
+                .expected_origin
+                .lock()
+                .is_ok_and(|expected| value == expected.as_str()) =>
+        {
+            true
+        }
         Some(_) => false,
         None => get_request,
     }

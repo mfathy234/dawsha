@@ -55,6 +55,16 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
             app.window_focused = true;
+            if app.remote_access_enabled {
+                if let Some(sender) = &app.remote_command_sender {
+                    if sender
+                        .send(crate::remote_service::RemoteCommand::CheckHealth)
+                        .is_err()
+                    {
+                        app.remote_status = "The remote access service is unavailable.".to_owned();
+                    }
+                }
+            }
             set_reduced(system_reduced_motion());
             Task::none()
         }
@@ -75,6 +85,9 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
 pub(super) fn quit(app: &App) -> Task<Msg> {
     app.services.runtime.stop_container_log();
     close_engine(app);
+    if let Some(sender) = &app.remote_command_sender {
+        let _ = sender.send(crate::remote_service::RemoteCommand::Shutdown);
+    }
     iced::exit()
 }
 

@@ -302,6 +302,40 @@ pub struct App {
             std::sync::mpsc::Sender<dawsha_cli::Reply>,
         )>,
     >,
+    /// Requests from the remote server, answered only on the window thread.
+    pub remote_receiver: Option<std::sync::mpsc::Receiver<crate::remote::RemoteEnvelope>>,
+    /// Server-side handle for the request bridge, with no shared access to `App`.
+    pub remote_bridge: Option<crate::remote::RemoteBridge>,
+    /// Commands for the off-thread remote server lifecycle worker.
+    pub remote_command_sender:
+        Option<std::sync::mpsc::Sender<crate::remote_service::RemoteCommand>>,
+    /// Bounded lifecycle updates from the remote service worker.
+    pub remote_status_receiver:
+        Option<std::sync::mpsc::Receiver<crate::remote_service::RemoteStatus>>,
+    /// Generation token that cancels DNS readiness checks when remote access is stopped.
+    pub remote_cancel_generation: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// Whether the person has enabled remote access in Settings.
+    pub remote_access_enabled: bool,
+    /// Last lifecycle message shown in Settings.
+    pub remote_status: String,
+    /// Public tunnel origin for the current remote server session.
+    pub remote_public_url: Option<String>,
+    /// One-time phone pairing code held only in window memory.
+    pub remote_pairing: Option<dawsha_remote::PairingCode>,
+    /// Paired devices with no token material.
+    pub remote_devices: Vec<dawsha_remote::Device>,
+    /// Current phone permissions.
+    pub remote_capabilities: dawsha_remote::Capabilities,
+    /// Device awaiting confirmation before revocation.
+    pub remote_remove_device: Option<dawsha_remote::Device>,
+    /// Remote starts waiting for a matching supervisor snapshot.
+    pub remote_pending_starts: Vec<crate::remote::PendingStart>,
+    /// Phone denials waiting for the prompt to clear before sending an optional reason.
+    pub remote_pending_approval_answers: Vec<crate::remote::PendingApprovalAnswer>,
+    /// Bounded history of approvals answered from a phone during this window session.
+    pub remote_approval_history: Vec<serde_json::Value>,
+    /// Sessions started through the remote server and therefore eligible for phone stop.
+    pub remote_managed_sessions: std::collections::HashSet<dawsha_core::ids::SessionId>,
     pub link: Option<Link>,
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
@@ -328,6 +362,8 @@ pub struct App {
     pub show_more: bool,
     /// The saved sessions for the current folder, once listed; None while loading.
     pub resumable: Option<Vec<Resumable>>,
+    /// Folder whose saved sessions are held in `resumable`.
+    pub resumable_folder: Option<String>,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
     /// The bridge change waiting for the user's confirmation.
@@ -487,6 +523,20 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// Starts or stops the remote access server from Settings.
+    SetRemoteAccess(bool),
+    /// Changes the persisted automatic tunnel-reconnect preference.
+    SetRemoteAutoReconnect(bool),
+    /// Creates a one-time phone pairing code.
+    CreateRemotePairingCode,
+    /// Changes one phone permission.
+    SetRemotePermission(crate::remote_service::RemotePermission, bool),
+    /// Asks before removing one paired phone.
+    AskRemoveRemoteDevice(String),
+    /// Removes the named paired phone after confirmation.
+    ConfirmRemoveRemoteDevice,
+    /// Closes the paired-phone removal question.
+    CancelRemoveRemoteDevice,
     /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
     SettingsScroll(f32),
     /// Open or close one searchable font picker.
@@ -541,7 +591,7 @@ pub enum Msg {
     CancelBridge,
     ConfirmBridge,
     /// The saved sessions for the current folder, newest first.
-    ResumeList(Vec<Resumable>),
+    ResumeList(Option<String>, Vec<Resumable>),
     /// The agent session of each pane that matched in the last scan.
     PaneSessions(Vec<(SessionId, String)>),
     Resume(Resumable),
@@ -757,6 +807,22 @@ impl App {
         let setup_patterns_editor = text_editor::Content::new();
         let mut app = Self {
             cli_receiver: None,
+            remote_receiver: None,
+            remote_bridge: None,
+            remote_command_sender: None,
+            remote_status_receiver: None,
+            remote_cancel_generation: None,
+            remote_access_enabled: false,
+            remote_status: "Remote access is off.".to_owned(),
+            remote_public_url: None,
+            remote_pairing: None,
+            remote_devices: Vec::new(),
+            remote_capabilities: dawsha_remote::Capabilities::default(),
+            remote_remove_device: None,
+            remote_pending_starts: Vec::new(),
+            remote_pending_approval_answers: Vec::new(),
+            remote_approval_history: Vec::new(),
+            remote_managed_sessions: std::collections::HashSet::new(),
             link,
             status,
             panes: Vec::new(),
@@ -774,6 +840,7 @@ impl App {
             show_new: false,
             show_more: false,
             resumable: None,
+            resumable_folder: None,
             confirm_close: None,
             confirm_bridge: None,
             last_status_scan: None,
@@ -951,6 +1018,74 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 .into_iter()
                 .map(|(request, reply)| crate::cli::handle(app, request, reply))
                 .collect::<Vec<_>>();
+            let remote_requests = app
+                .remote_receiver
+                .as_ref()
+                .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
+                .unwrap_or_default();
+            for request in remote_requests {
+                crate::remote::answer(app, request);
+            }
+            crate::remote::expire_starts(app, std::time::Instant::now());
+            crate::remote::advance_approval_answers(app, std::time::Instant::now());
+            let remote_statuses = app
+                .remote_status_receiver
+                .as_ref()
+                .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
+                .unwrap_or_default();
+            for status in remote_statuses {
+                match status {
+                    crate::remote_service::RemoteStatus::Off => {
+                        app.remote_access_enabled = false;
+                        app.remote_status = "Remote access is off.".to_owned();
+                        app.remote_pairing = None;
+                        app.remote_public_url = None;
+                    }
+                    crate::remote_service::RemoteStatus::Running(port) => {
+                        app.remote_access_enabled = true;
+                        app.remote_status =
+                            format!("Remote server is listening on 127.0.0.1:{port}.");
+                    }
+                    crate::remote_service::RemoteStatus::TunnelReady(url) => {
+                        app.remote_public_url = Some(url.clone());
+                        app.remote_status = format!("Remote access is ready at {url}.");
+                    }
+                    crate::remote_service::RemoteStatus::Reconnecting { attempt, delay } => {
+                        app.remote_access_enabled = true;
+                        app.remote_pairing = None;
+                        app.remote_public_url = None;
+                        app.remote_status = format!(
+                            "Remote tunnel reconnecting (attempt {attempt}) in {} seconds.",
+                            delay.as_secs()
+                        );
+                    }
+                    crate::remote_service::RemoteStatus::TunnelDropped(message) => {
+                        app.remote_access_enabled = true;
+                        app.remote_pairing = None;
+                        app.remote_public_url = None;
+                        app.remote_status = message;
+                    }
+                    crate::remote_service::RemoteStatus::Error(message) => {
+                        app.remote_access_enabled = false;
+                        app.remote_public_url = None;
+                        app.remote_status = message;
+                    }
+                    crate::remote_service::RemoteStatus::Notice(message) => {
+                        app.remote_status = message;
+                    }
+                    crate::remote_service::RemoteStatus::State {
+                        pairing,
+                        devices,
+                        capabilities,
+                    } => {
+                        if pairing.is_some() {
+                            app.remote_pairing = pairing;
+                        }
+                        app.remote_devices = devices;
+                        app.remote_capabilities = capabilities;
+                    }
+                }
+            }
             drain(app);
             run_autostart(app);
             scan_status(app);
@@ -1089,6 +1224,109 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Notified(Err(error)) => app.status = error,
         Msg::Notified(Ok(())) => {}
         Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),
+        Msg::SetRemoteAccess(enabled) => {
+            if app.remote_access_enabled != enabled {
+                if let Some(generation) = &app.remote_cancel_generation {
+                    generation.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                }
+            }
+            app.remote_access_enabled = enabled;
+            app.remote_status = if enabled {
+                "Starting the remote server…".to_owned()
+            } else {
+                "Stopping remote access…".to_owned()
+            };
+            let command = if enabled {
+                crate::remote_service::RemoteCommand::Start
+            } else {
+                crate::remote_service::RemoteCommand::Stop
+            };
+            if app
+                .remote_command_sender
+                .as_ref()
+                .is_none_or(|sender| sender.send(command).is_err())
+            {
+                app.remote_access_enabled = false;
+                app.remote_status = "The remote access service is unavailable.".to_owned();
+            } else if enabled {
+                app.resumable = None;
+                return load_resumable(app.settings.folder.clone());
+            }
+        }
+        Msg::SetRemoteAutoReconnect(enabled) => {
+            change_settings(app, |settings| settings.remote_auto_reconnect = enabled);
+            if let Some(sender) = &app.remote_command_sender {
+                if sender
+                    .send(crate::remote_service::RemoteCommand::SetAutoReconnect(
+                        enabled,
+                    ))
+                    .is_err()
+                {
+                    app.remote_status = "The remote access service is unavailable.".to_owned();
+                }
+            }
+        }
+        Msg::CreateRemotePairingCode => {
+            if let Some(sender) = &app.remote_command_sender {
+                if sender
+                    .send(crate::remote_service::RemoteCommand::CreatePairingCode)
+                    .is_err()
+                {
+                    app.remote_status = "The remote access service is unavailable.".to_owned();
+                }
+            } else {
+                app.remote_status = "Turn on Remote access before creating a pairing code.".into();
+            }
+        }
+        Msg::SetRemotePermission(permission, enabled) => {
+            let mut capabilities = app.remote_capabilities;
+            match permission {
+                crate::remote_service::RemotePermission::Commands => {
+                    capabilities.commands = enabled
+                }
+                crate::remote_service::RemotePermission::Answers => capabilities.answers = enabled,
+                crate::remote_service::RemotePermission::Messages => {
+                    capabilities.messages = enabled
+                }
+                crate::remote_service::RemotePermission::Sessions => {
+                    capabilities.sessions = enabled
+                }
+                crate::remote_service::RemotePermission::FullOutput => {
+                    capabilities.full_output = enabled
+                }
+            }
+            app.remote_capabilities = capabilities;
+            if app.remote_command_sender.as_ref().is_none_or(|sender| {
+                sender
+                    .send(crate::remote_service::RemoteCommand::SetCapabilities(
+                        capabilities,
+                    ))
+                    .is_err()
+            }) {
+                app.remote_status = "The remote access service is unavailable.".to_owned();
+            }
+        }
+        Msg::AskRemoveRemoteDevice(id) => {
+            app.remote_remove_device = app
+                .remote_devices
+                .iter()
+                .find(|device| device.id == id)
+                .cloned();
+        }
+        Msg::ConfirmRemoveRemoteDevice => {
+            if let Some(device) = app.remote_remove_device.take() {
+                if app.remote_command_sender.as_ref().is_none_or(|sender| {
+                    sender
+                        .send(crate::remote_service::RemoteCommand::RemoveDevice(
+                            device.id,
+                        ))
+                        .is_err()
+                }) {
+                    app.remote_status = "The remote access service is unavailable.".to_owned();
+                }
+            }
+        }
+        Msg::CancelRemoveRemoteDevice => app.remote_remove_device = None,
         Msg::StartupLoaded(result) => startup_loaded(app, result),
         Msg::SetStartWithWindows(on) => return startup_set(on),
         Msg::SetRecordSessions(on) => set_record_sessions(app, on),
@@ -1297,7 +1535,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return load_resumable(app.settings.folder.clone());
             }
         }
-        Msg::ResumeList(list) => app.resumable = Some(without_open(app, list)),
+        Msg::ResumeList(folder, list) if folder == app.settings.folder => {
+            app.resumable = Some(without_open(app, list));
+            app.resumable_folder = folder;
+        }
+        Msg::ResumeList(_, _) => {}
         Msg::Resume(session) => resume(app, &session),
         Msg::ToggleFolders => {
             app.show_folders = !app.show_folders;
@@ -1367,6 +1609,142 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::StartAnywayWorktreeSetup(cwd) => self::worktree_flow::start_anyway(app, &cwd),
     }
     Task::none()
+}
+
+/// Starts one remote session in a project already configured in this window.
+pub(crate) fn remote_start(
+    app: &mut App,
+    request: &serde_json::Value,
+) -> Result<(Kind, String), String> {
+    remote_start_checked(app, request, None)
+}
+
+/// Starts a saved session after its transcript was rechecked off the window thread.
+pub(crate) fn remote_start_verified(
+    app: &mut App,
+    request: &serde_json::Value,
+    checked_folder: &str,
+    available: bool,
+) -> Result<(Kind, String), String> {
+    remote_start_checked(app, request, Some((checked_folder, available)))
+}
+
+fn remote_start_checked(
+    app: &mut App,
+    request: &serde_json::Value,
+    verified_session: Option<(&str, bool)>,
+) -> Result<(Kind, String), String> {
+    let object = request
+        .as_object()
+        .ok_or_else(|| "Invalid session request.".to_owned())?;
+    if object
+        .keys()
+        .any(|key| !["projectId", "agent", "sessionId", "cols", "rows"].contains(&key.as_str()))
+    {
+        return Err(
+            "Remote session requests can only choose a configured project, agent, and session."
+                .to_owned(),
+        );
+    }
+    let project_id = request
+        .get("projectId")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| "Invalid session request.".to_owned())?;
+    let agent = request
+        .get("agent")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("codex");
+    let cols = request
+        .get("cols")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|value| (2..=400).contains(value))
+        .ok_or_else(|| "Invalid session size.".to_owned())?;
+    let rows = request
+        .get("rows")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|value| (1..=200).contains(value))
+        .ok_or_else(|| "Invalid session size.".to_owned())?;
+    let launcher = match agent {
+        "claude" => 1,
+        "codex" => 2,
+        "gemini" => 3,
+        _ => return Err("That agent is not supported for remote sessions.".to_owned()),
+    };
+    let kind = LAUNCHERS
+        .get(launcher)
+        .map(|item| item.0)
+        .ok_or_else(|| "That agent is not supported for remote sessions.".to_owned())?;
+    let folder = crate::remote::configured_folder(app, project_id)
+        .ok_or_else(|| "That project is not configured for remote sessions.".to_owned())?;
+    let session_id = request
+        .get("sessionId")
+        .map(|value| {
+            value
+                .as_str()
+                .ok_or_else(|| "Invalid session ID.".to_owned())
+        })
+        .transpose()?;
+    let resume = if let Some(session_id) = session_id {
+        if session_id.is_empty()
+            || session_id.len() > 128
+            || !session_id.chars().all(|character| {
+                character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
+            })
+        {
+            return Err("Invalid session ID.".to_owned());
+        }
+        let (checked_folder, available) = verified_session.ok_or_else(|| {
+            "That session is not available for this project and agent.".to_owned()
+        })?;
+        if checked_folder != folder || !available {
+            return Err("That session is not available for this project and agent.".to_owned());
+        }
+        let session_agent = match agent {
+            "claude" => dawsha_agents::scan::Agent::Claude,
+            "codex" => dawsha_agents::scan::Agent::Codex,
+            "gemini" => dawsha_agents::scan::Agent::Agy,
+            _ => return Err("That agent is not supported for remote sessions.".to_owned()),
+        };
+        Some(dawsha_agents::scan::resume_args(session_agent, session_id))
+    } else {
+        None
+    };
+    let cols = u16::try_from(cols).map_err(|_| "Invalid session size.".to_owned())?;
+    let rows = u16::try_from(rows).map_err(|_| "Invalid session size.".to_owned())?;
+    if app.link.is_none() {
+        return Err("The session supervisor is unavailable.".to_owned());
+    }
+    self::launch::spawn_launcher_sized(
+        app,
+        launcher,
+        resume.unwrap_or_default(),
+        folder.clone(),
+        Some((cols, rows)),
+    );
+    Ok((kind, folder))
+}
+
+/// Resolves a live desktop session to its saved transcript request without touching disk.
+pub(crate) fn remote_chat_request(
+    app: &App,
+    id: &str,
+    version: Option<String>,
+) -> Result<dawsha_timeline::log_tail::LogRequest, String> {
+    let session = id
+        .parse::<dawsha_core::ids::SessionId>()
+        .map_err(|_| "Invalid session.".to_owned())?;
+    let pane = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session && !pane.ended())
+        .ok_or_else(|| "That session is no longer running.".to_owned())?;
+    if !matches!(pane.kind, Kind::Claude | Kind::Codex) {
+        return Err("Chat is available for Claude and Codex sessions.".to_owned());
+    }
+    let mut request = self::session::request_for(pane)
+        .ok_or_else(|| "The agent session is not ready for chat.".to_owned())?;
+    request.version = version;
+    Ok(request)
 }
 
 fn effective_fonts(
