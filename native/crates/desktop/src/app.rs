@@ -100,6 +100,7 @@ mod tray;
 pub mod turns;
 mod update;
 mod windows;
+mod work;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -130,7 +131,7 @@ pub(crate) use self::ask::{sessions as ask_sessions, short_name};
 pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
 use self::companion::{companion_tick, pet_counted};
-use self::delivery::{delivery_show, delivery_tick, delivery_update};
+use self::delivery::{delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
 use self::folders::{add_project, pick_folder, use_folder};
@@ -649,6 +650,8 @@ pub struct App {
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
     pub delivery: crate::delivery_ui::DeliveryState,
+    /// The Work page: the report of what got done, its tabs and the ticket being edited.
+    pub work: crate::work_ui::WorkState,
     /// The Team Board's provider snapshot, work item detail and stale request guards.
     pub team_board: crate::team_board_ui::TeamBoardState,
     /// Connected DevOps accounts shown in Settings.
@@ -962,6 +965,8 @@ pub enum Msg {
     Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
+    /// A message of the Work page.
+    Work(crate::work_ui::WorkMsg),
     /// A Team Board interaction or provider response.
     TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
@@ -1880,6 +1885,7 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
+            work: crate::work_ui::WorkState::default(),
             team_board: crate::team_board_ui::TeamBoardState::default(),
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
@@ -2484,6 +2490,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
+            cli_tasks.push(work::tick(app, now));
             let team_board = team_board::tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
@@ -2568,6 +2575,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::Work(message) => return work::work_update(app, message),
         Msg::Merge(message) => return merge_back::update(app, message),
         Msg::Compare(message) => return compare::update(app, message),
         Msg::Nudge(message) => return cleanup_nudge::update(app, message),
@@ -3763,7 +3771,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return services_show(app);
             }
             if layout == Layout::Delivery {
-                return delivery_show(app);
+                return work::show(app);
             }
             if layout == Layout::TeamBoard {
                 return team_board::open(app);

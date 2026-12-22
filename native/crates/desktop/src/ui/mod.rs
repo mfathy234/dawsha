@@ -75,6 +75,7 @@ pub mod spinner;
 pub mod splitter;
 pub mod sql;
 pub mod sql_highlight;
+pub mod stacked;
 pub mod states;
 mod surface;
 pub mod svg_path;
@@ -167,6 +168,7 @@ pub use segmented::{segment, segment_maybe, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
+pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
     Severity,

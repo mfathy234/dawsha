@@ -242,6 +242,8 @@ pub struct Settings {
     pub devops_hidden_project_ids: Vec<String>,
     /// Minutes between private provider refreshes.
     pub devops_refresh_minutes: u64,
+    /// The person's names and links for tickets on the Work page.
+    pub ticket_notes: crate::work_notes::TicketNotes,
     /// Height of the Files bottom panel in pixels.
     pub files_panel_height: f32,
     /// Whether the Files bottom panel is expanded.
@@ -358,6 +360,7 @@ impl Default for Settings {
             run_commands: Vec::new(),
             devops_hidden_project_ids: Vec::new(),
             devops_refresh_minutes: 5,
+            ticket_notes: Default::default(),
             files_panel_height: 220.0,
             files_panel_open: false,
             files_explorer_width: 280.0,
@@ -795,6 +798,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
         }
     }
+    settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
     settings.care = crate::care::Store::parse(obj, &mut warnings);
 
@@ -1073,6 +1077,7 @@ pub fn to_json(settings: &Settings) -> String {
         settings.sidebar.write(object);
         settings.care.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
+        settings.ticket_notes.write(object);
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
