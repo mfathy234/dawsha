@@ -135,7 +135,7 @@ pub(super) fn update(app: &mut App, message: ClipsMsg) -> Task<Msg> {
         }
         ClipsMsg::Search(query) => app.clips.query = query,
         ClipsMsg::Copy(id) => return copy_clip(app, &id),
-        ClipsMsg::Paste(id) => paste_clip(app, &id),
+        ClipsMsg::Paste(id) => return paste_clip(app, &id),
         ClipsMsg::TogglePin(id) => {
             if let Err(error) = history(app).toggle_pin(&id) {
                 app.status = error;
@@ -179,17 +179,17 @@ fn copy_clip(app: &mut App, id: &str) -> Task<Msg> {
     }
 }
 
-fn paste_clip(app: &mut App, id: &str) {
+fn paste_clip(app: &mut App, id: &str) -> Task<Msg> {
     let Some(text) = history(app).text(id).map(str::to_string) else {
         app.status = "That clip is gone.".into();
-        return;
+        return Task::none();
     };
     if app.panes.get(app.focused).is_none() {
         app.status = "Focus a session first, then paste.".into();
-        return;
+        return Task::none();
     }
     app.clips.open = false;
-    send_input(app, paste_bytes(&text));
+    send_input(app, paste_bytes(&text))
 }
 
 fn confirm_ask(app: &mut App) {

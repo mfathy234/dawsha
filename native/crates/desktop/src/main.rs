@@ -133,7 +133,7 @@ fn boot() -> (App, Task<Msg>) {
 fn subscription(app: &App) -> Subscription<Msg> {
     let mut parts = vec![
         time::every(Duration::from_millis(16)).map(|_| Msg::Tick),
-        keyboard::listen().map(Msg::Key),
+        keys(app),
         window::events().map(|(id, event)| Msg::Window(id, event)),
     ];
     // Run and debug events are read only once the runtime exists (after the first Run or Debug).
@@ -143,7 +143,32 @@ fn subscription(app: &App) -> Subscription<Msg> {
                 .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
         );
     }
+    if app.layout == dawsha_desktop::app::Layout::Files {
+        parts.push(iced::event::listen_with(
+            |event, _status, _window| match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                    Some(Msg::CursorMoved(position))
+                }
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Left,
+                )) => Some(Msg::Files(dawsha_desktop::files_ui::FilesMsg::DragEnd)),
+                _ => None,
+            },
+        ));
+    }
     Subscription::batch(parts)
+}
+
+/// Key presses no widget used; while the palette is open or a shortcut is recorded, every one.
+fn keys(app: &App) -> Subscription<Msg> {
+    if app.keyboard.wants_all_keys() {
+        iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Keyboard(event) => Some(Msg::Key(event)),
+            _ => None,
+        })
+    } else {
+        keyboard::listen().map(Msg::Key)
+    }
 }
 
 fn title(app: &App, window: window::Id) -> String {

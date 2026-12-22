@@ -44,6 +44,36 @@ fn no_request_or_no_log_is_an_empty_chat() {
 }
 
 #[test]
+fn network_and_device_images_are_rejected_before_any_file_operation() {
+    use std::cell::Cell;
+    let canonicalize_calls = Cell::new(0);
+    let read_calls = Cell::new(0);
+    for path in [
+        r"\\host\share\image.png",
+        r"\\.\PhysicalDrive0",
+        r"\??\C:\image.png",
+    ] {
+        let result = dawsha_desktop::chat_log::read_transcript_image_with(
+            std::path::Path::new(path),
+            std::path::Path::new(r"C:\project"),
+            |_| {
+                canonicalize_calls.set(canonicalize_calls.get() + 1);
+                Err(std::io::Error::other(
+                    "filesystem access is forbidden in this test",
+                ))
+            },
+            |_| {
+                read_calls.set(read_calls.get() + 1);
+                Err("reader should not be called".into())
+            },
+        );
+        assert!(result.is_err());
+    }
+    assert_eq!(canonicalize_calls.get(), 0);
+    assert_eq!(read_calls.get(), 0);
+}
+
+#[test]
 fn a_request_without_homes_says_the_home_folder_is_missing() {
     let error = read_log(None, Some(request(Some("abc"))), None).err();
     assert_eq!(error.as_deref(), Some("Could not find your home folder."));

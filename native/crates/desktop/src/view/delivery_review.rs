@@ -179,7 +179,7 @@ fn files(view: &DetailView, selected: &str, look: &Look) -> Element<'static, Msg
     ]
     .spacing(ui::tokens::SP_H);
     for file in &view.files {
-        list = list.push(ui::file_row(
+        list = list.push(ui::review_file_row(
             look,
             &file.path,
             comments_on(view, &file.path),

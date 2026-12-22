@@ -20,7 +20,7 @@ fn fit_end(text: &str, width: f32, role: Role) -> String {
 }
 
 /// A changed file: its name with the comment and line counts, and its folder under it.
-pub fn file_row<'a, M: Clone + 'a>(
+pub fn review_file_row<'a, M: Clone + 'a>(
     look: &Look,
     path: &str,
     comments: usize,

@@ -135,6 +135,60 @@ fn turning_recording_off_mid_session_closes_the_file() {
 }
 
 #[test]
+fn a_live_recording_can_be_paused_and_renamed_by_session_id() {
+    let root = temp_folder("controls");
+    let sup = Supervisor::start();
+    let mut client = sup.connect();
+    set_recording(&mut client, true, &root);
+    spawn(&mut client, &["cmd.exe", "/q", "/k"]);
+    let started = wait_for(&mut client, 10, |message| {
+        matches!(message, Message::Started { .. })
+    });
+    let Some(Message::Started { session, .. }) = started else {
+        panic!("the supervisor did not start the session");
+    };
+    client
+        .writer
+        .send(&Message::SetRecordingPaused {
+            session,
+            paused: true,
+        })
+        .expect("send pause request");
+    assert_eq!(
+        wait_for(&mut client, 10, |message| matches!(
+            message,
+            Message::RecordingPaused { .. }
+        )),
+        Some(Message::RecordingPaused {
+            session,
+            paused: Some(true)
+        })
+    );
+    client
+        .writer
+        .send(&Message::SetRecordingTitle {
+            session,
+            title: "Renamed while live".into(),
+        })
+        .expect("send title request");
+    assert_eq!(
+        wait_for(&mut client, 10, |message| matches!(
+            message,
+            Message::RecordingTitleResult { .. }
+        )),
+        Some(Message::RecordingTitleResult {
+            session,
+            title: "Renamed while live".into(),
+            error: None
+        })
+    );
+    let listed = list(&mut client);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].title, "Renamed while live");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn delete_only_removes_recordings_inside_the_folder() {
     let root = temp_folder("del");
     let sentinel = root

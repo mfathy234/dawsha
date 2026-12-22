@@ -30,6 +30,8 @@ const KEYS: &[&str] = &[
     "worktreeSetup",
     "pullRequests",
     "runCommands",
+    "keybindings",
+    "paletteShortcut",
 ];
 
 /// A validated import ready to preview in Settings.
@@ -291,6 +293,8 @@ fn setting_label(key: &str) -> &str {
         "miniCompact" => "Compact Mini rows",
         "miniIdleOpen" => "Show idle sessions in Mini",
         "pullRequests" => "Pull request settings",
+        "keybindings" => "Keyboard shortcuts",
+        "paletteShortcut" => "Command palette shortcut",
         _ => "Setting",
     }
 }
