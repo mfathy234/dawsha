@@ -119,6 +119,8 @@ fn removing_a_task_asks_first() {
     let _ = update(&mut app, Msg::NewMission);
     if let Some(wizard) = app.missions.wizard.as_mut() {
         wizard.plan.tasks = saved_mission().plan.tasks;
+        // The first task is needed by the second, so only the second can go.
+        wizard.task = 1;
     }
     let _ = update(&mut app, Msg::Wizard(WizardMsg::RemoveTask));
     assert_eq!(
