@@ -1,6 +1,6 @@
 //! Agent version check messages update the isolated Settings window.
 
-use dawsha_desktop::agent_versions::{parse_version, VersionRow};
+use dawsha_desktop::agent_versions::{check_with_runner, parse_version, VersionRow};
 use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::settings::Settings;
 use std::fs;
@@ -47,4 +47,23 @@ fn version_check_results_are_rendered_in_settings_and_parser_handles_text() {
     assert!(app.agent_versions.rows[0].update_available);
     let _window = dawsha_desktop::view::view(&app, iced::window::Id::unique());
     let _ = fs::remove_dir_all(fake_folder);
+}
+
+#[test]
+fn version_lookup_uses_injected_runner_and_never_needs_network() {
+    let rows = check_with_runner(
+        |name| Some(std::path::PathBuf::from(name)),
+        |path, args| match (path.to_str()?, args) {
+            ("claude", ["--version"]) => Some("claude 1.2.3".into()),
+            ("codex", ["--version"]) => Some("codex 0.9.0".into()),
+            ("agy", ["--version"]) => Some("agy 2.0.0".into()),
+            ("npm", ["view", "@anthropic-ai/claude-code", "version"]) => Some("1.3.0".into()),
+            ("npm", ["view", "@openai/codex", "version"]) => Some("0.9.0".into()),
+            _ => None,
+        },
+    );
+    assert_eq!(rows[0].installed.as_deref(), Some("1.2.3"));
+    assert!(rows[0].update_available);
+    assert_eq!(rows[1].latest.as_deref(), Some("0.9.0"));
+    assert_eq!(rows[2].installed.as_deref(), Some("2.0.0"));
 }

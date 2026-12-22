@@ -221,20 +221,28 @@ pub fn export_usage(
     if !saved.starts_with(&root) {
         return Err("The CSV file points outside the selected folder.".into());
     }
-    Ok(saved)
+    Ok(crate::path_utils::plain_path(&saved))
 }
 
 /// Opens the folder containing a CSV file that was just exported by this window.
 pub fn reveal_usage_export(path: &Path) -> Result<(), String> {
     let file =
         std::fs::canonicalize(path).map_err(|_| "The CSV file could not be found.".to_string())?;
+    let file = crate::path_utils::plain_path(&file);
+    #[cfg(windows)]
+    let result = std::process::Command::new("explorer")
+        .arg("/select,")
+        .arg(&file)
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open")
+        .arg("-R")
+        .arg(&file)
+        .spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
     let folder = file
         .parent()
         .ok_or_else(|| "The CSV folder could not be found.".to_string())?;
-    #[cfg(windows)]
-    let result = std::process::Command::new("explorer").arg(folder).spawn();
-    #[cfg(target_os = "macos")]
-    let result = std::process::Command::new("open").arg(folder).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]
     let result = std::process::Command::new("xdg-open").arg(folder).spawn();
     result
@@ -361,6 +369,21 @@ pub fn refresh_accounts<C: Cipher, H: HttpSend>(
     Ok(AccountsUpdate {
         report: Some(report.clone()),
         view: AccountsView::build(&report, now),
+        message: None,
+        claude_limits: service.current_limits(),
+    })
+}
+
+/// Reads saved accounts without requesting any usage limits.
+pub fn read_accounts<C: Cipher, H: HttpSend>(
+    service: &mut AccountsService<C, H>,
+    now: i64,
+) -> Result<AccountsUpdate, String> {
+    service.init()?;
+    let report = service.report()?;
+    Ok(AccountsUpdate {
+        view: AccountsView::build(&report, now),
+        report: Some(report),
         message: None,
         claude_limits: service.current_limits(),
     })

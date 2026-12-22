@@ -8,6 +8,7 @@ use crate::services::AccountOp;
 use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
+use dawsha_core::ids::SessionId;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
@@ -127,11 +128,32 @@ pub struct AccountsState {
     /// The saved account being renewed, when this is a login update.
     pub add_replace_id: Option<String>,
     /// True when a successful Begin Add reply should open a new Claude session.
-    pub open_login_after_add: bool,
+    pub open_login_after_add: Option<u64>,
     /// The id of the account whose display name is being edited.
     pub editing_id: Option<String>,
     /// The in-progress display name, kept separate until Save is pressed.
     pub editing_label: String,
+    /// Account whose rare actions menu is open.
+    pub account_menu: Option<String>,
+    /// Account being dragged to another position.
+    pub drag_source: Option<String>,
+    /// Account currently under the dragged account.
+    pub drag_target: Option<String>,
+    /// Matched Claude conversations waiting for the Ask choice in an account switch.
+    pub tabs_choice: Option<Vec<ClaudeResumeTab>>,
+    /// Claude conversations to resume after one successful account switch request.
+    pub restart_after_switch: Option<(u64, Vec<ClaudeResumeTab>)>,
+}
+
+/// A running Claude pane and the information needed to resume it after an account switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeResumeTab {
+    /// The current native terminal session.
+    pub session: SessionId,
+    /// Claude's conversation id matched to the terminal.
+    pub conversation: Option<String>,
+    /// The folder in which the terminal was started.
+    pub cwd: String,
 }
 
 /// A switch or removal waiting for the user to confirm it, with the account's name for the dialog.

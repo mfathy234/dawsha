@@ -36,13 +36,13 @@ pub mod tokens;
 pub mod typo;
 
 pub use bar::{bar, BarSize, Level};
-pub use blocks::{span, swatch};
+pub use blocks::{account_color, account_drag_handle, account_drop_target, span, swatch};
 pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
-pub use field::{check, check_maybe, code_editor, field, toggle};
+pub use field::{check, check_maybe, code_editor, field, toggle, toggle_maybe};
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
     scroll, section, side_panel, sidebar, top_bar, view_switch, View,

@@ -97,7 +97,10 @@ fn settings_messages_render_rules_and_features_and_reload_updates_window_state()
     )
     .expect("write fake settings");
 
-    let _ = update(&mut app, Msg::ReadAgentSettings);
+    let _load_task = update(&mut app, Msg::ReadAgentSettings);
+    assert!(app.agent_settings.loading);
+    let loaded = agent_settings::load(&root, app.agent_settings.claude_config.as_deref(), &[]);
+    let _ = update(&mut app, Msg::AgentSettingsLoaded(loaded));
     assert!(app.agent_settings.rules_info.is_some());
     assert_eq!(app.agent_settings.features.len(), 2);
     let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
@@ -109,7 +112,12 @@ fn settings_messages_render_rules_and_features_and_reload_updates_window_state()
         r#"{"rules":[{"agent":"claude","id":"arabic","state":"blocked","priority":10,"region":"recent","matchers":[{"contains":"انتظر"}]}]}"#,
     )
     .expect("write Arabic test rule");
-    let _ = update(&mut app, Msg::ReloadAgentRules);
+    let _reload_task = update(&mut app, Msg::ReloadAgentRules);
+    let previous = app.agent_settings.rules.clone();
+    let _ = update(
+        &mut app,
+        Msg::AgentRulesReloaded(agent_settings::reload_rules(&root, &previous)),
+    );
     assert!(app
         .agent_settings
         .rules_info
@@ -117,7 +125,12 @@ fn settings_messages_render_rules_and_features_and_reload_updates_window_state()
         .is_some_and(|info| info.exists));
     assert_eq!(app.agent_settings.rules.len(), 1);
     fs::write(&rules_path, "broken").expect("write invalid rule file");
-    let _ = update(&mut app, Msg::ReloadAgentRules);
+    let _reload_task = update(&mut app, Msg::ReloadAgentRules);
+    let previous = app.agent_settings.rules.clone();
+    let _ = update(
+        &mut app,
+        Msg::AgentRulesReloaded(agent_settings::reload_rules(&root, &previous)),
+    );
     assert_eq!(app.agent_settings.rules.len(), 1);
     assert!(!app
         .agent_settings
@@ -142,5 +155,42 @@ fn settings_messages_render_rules_and_features_and_reload_updates_window_state()
     assert!(app.agent_settings.features[0].on);
     let _rules_view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
     drop(_rules_view);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn startup_tick_loads_agent_rules_before_settings_opens() {
+    let root = scratch("startup-rules");
+    fs::write(
+        root.join("agent-rules.json"),
+        r#"{"rules":[{"agent":"claude","id":"startup","state":"blocked","priority":10,"region":"recent","matchers":[{"contains":"hold"}]}]}"#,
+    )
+    .expect("write fake user rules");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.agent_settings.user_data = Some(root.clone());
+    app.agent_settings.claude_config = Some(root.clone());
+
+    let _startup_task = update(&mut app, Msg::Tick);
+
+    assert!(!app.show_settings);
+    assert!(app.agent_settings.loading);
+    let loaded = agent_settings::load(&root, Some(&root), &[]);
+    let _ = update(&mut app, Msg::AgentSettingsLoaded(loaded));
+    assert_eq!(app.agent_settings.rules.len(), 1);
+    assert_eq!(app.agent_settings.rules[0].id, "startup");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn both_feature_switches_stay_disabled_while_one_save_is_running() {
+    let root = scratch("feature-busy");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.agent_settings.claude_config = Some(root.clone());
+
+    let _save_task = update(&mut app, Msg::SetAgentFeature(FeatureId::TodoTools, true));
+    assert_eq!(app.agent_settings.busy, Some(FeatureId::TodoTools));
+    let _ignored_task = update(&mut app, Msg::SetAgentFeature(FeatureId::Tasks, true));
+    assert_eq!(app.agent_settings.busy, Some(FeatureId::TodoTools));
+
     let _ = fs::remove_dir_all(root);
 }

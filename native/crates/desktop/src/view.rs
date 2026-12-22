@@ -154,7 +154,11 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(bridge_dialog(action, p));
     }
     if let Some(confirm) = &app.panel.accounts.confirm {
-        layers = layers.push(account_dialog(confirm, p));
+        layers = layers.push(account_dialog(
+            confirm,
+            app.panel.accounts.tabs_choice.as_ref().map(Vec::len),
+            p,
+        ));
     }
     if app.panel.accounts.confirm_add {
         let replacing = app.panel.accounts.add_replace_id.as_ref().and_then(|id| {

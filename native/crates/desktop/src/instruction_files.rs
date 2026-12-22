@@ -41,6 +41,16 @@ pub struct State {
     pub pending_open: Option<FileName>,
     /// Project folder to select after the person confirms discarding current edits.
     pub pending_folder: Option<String>,
+    /// Exact normalized contents sent by the in-flight save.
+    pub saving_content: Option<String>,
+    /// Project folder that owns the open document.
+    pub editing_folder: Option<String>,
+    /// File currently being read into the editor, including its requested folder.
+    pub opening: Option<(String, FileName)>,
+    /// Editor text when the current read started, used to reject a late replacement.
+    pub opening_text: Option<String>,
+    /// Whether the discard question should reload the current document.
+    pub pending_reload: bool,
 }
 
 /// One instruction file's status in Settings.
@@ -65,14 +75,15 @@ pub fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
         return Task::none();
     };
     app.instructions.loading = true;
+    let read_folder = folder.clone();
     Task::perform(
         async move {
             [FileName::Claude, FileName::Agents]
                 .into_iter()
-                .map(|name| (name, read(Path::new(&folder), name)))
+                .map(|name| (name, read(Path::new(&read_folder), name)))
                 .collect()
         },
-        crate::app::Msg::InstructionsLoaded,
+        move |entries| crate::app::Msg::InstructionsLoadedFor { folder, entries },
     )
 }
 
@@ -83,27 +94,48 @@ pub fn edit(app: &mut crate::app::App, name: FileName) -> Task<crate::app::Msg> 
             Some("Choose a project folder to manage its instruction files.".into());
         return Task::none();
     };
+    app.instructions.opening = Some((folder.clone(), name));
+    app.instructions.opening_text = Some(app.instructions.editor.text());
+    let read_folder = folder.clone();
     Task::perform(
-        async move { read(Path::new(&folder), name) },
-        crate::app::Msg::InstructionOpened,
+        async move { read(Path::new(&read_folder), name) },
+        move |result| crate::app::Msg::InstructionOpenedFor {
+            folder,
+            name,
+            result,
+        },
     )
 }
 
 /// Saves the editor after checking the file stamp.
 pub fn save_task(app: &mut crate::app::App, overwrite: bool) -> Task<crate::app::Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
-        return Task::none();
-    };
     let Some(name) = app.instructions.editing else {
         return Task::none();
     };
+    let Some(folder) = app.instructions.editing_folder.clone() else {
+        return Task::none();
+    };
     let content = with_eol(&app.instructions.editor.text(), app.instructions.crlf);
+    let sent = to_lf(&content);
+    app.instructions.saving_content = Some(sent.clone());
     let expected = app.instructions.stamp;
+    let save_folder = folder.clone();
     Task::perform(
         async move {
-            crate::instruction_files::save(Path::new(&folder), name, &content, expected, overwrite)
+            crate::instruction_files::save(
+                Path::new(&save_folder),
+                name,
+                &content,
+                expected,
+                overwrite,
+            )
         },
-        crate::app::Msg::InstructionSaved,
+        move |result| crate::app::Msg::InstructionSavedFor {
+            folder,
+            name,
+            sent,
+            result,
+        },
     )
 }
 
@@ -129,6 +161,9 @@ pub fn set_editor(state: &mut State, read: ReadResult) {
     state.stamp = read.stamp;
     state.conflict = None;
     state.error = None;
+    state.saving_content = None;
+    state.opening = None;
+    state.opening_text = None;
 }
 
 /// Whether the editor has unsaved changes.
@@ -390,7 +425,7 @@ fn bounded_u64(value: impl TryInto<u64>) -> u64 {
 #[cfg(windows)]
 fn open_with_default_app(path: &Path) -> Result<(), String> {
     Command::new("explorer")
-        .arg(path)
+        .arg(crate::path_utils::plain_path(path))
         .spawn()
         .map(|_| ())
         .map_err(|_| "The instruction file could not be opened.".into())

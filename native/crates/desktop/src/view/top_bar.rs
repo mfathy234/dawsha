@@ -55,6 +55,11 @@ fn view_width(label: &str) -> f32 {
 /// The width left for the view switch once the rest of the top bar has its share.
 fn views_available(app: &App, width: f32) -> f32 {
     let utilities = 4.0 * UTILITY_WIDTH
+        + if app.settings.account_settings.show_in_topbar && width >= 900.0 {
+            2.0 * UTILITY_WIDTH
+        } else {
+            0.0
+        }
         + if show_pill(&app.update) {
             PILL_WIDTH
         } else {
@@ -182,6 +187,22 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         app.show_settings,
         Some(Msg::ToggleSettings),
     ));
+    if app.settings.account_settings.show_in_topbar && width >= 900.0 {
+        let label = app
+            .panel
+            .accounts
+            .view
+            .as_ref()
+            .and_then(|view| view.rows.iter().find(|account| account.active))
+            .map(|account| ui::fit_text(&account.name, 18))
+            .unwrap_or_else(|| "Accounts".to_string());
+        utilities.push(
+            ui::btn(&look, Kind::Default, label)
+                .size(Size::Sm)
+                .on_press(Msg::OpenAccountSwitcher)
+                .into(),
+        );
+    }
     let main = if app.link.is_some() {
         Msg::Start(1)
     } else {
@@ -218,21 +239,34 @@ pub(super) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                 .iter()
                 .map(|&at| view_width(VIEWS[at].0))
                 .sum::<f32>();
-        let items: Vec<Element<'_, Msg>> = VIEWS
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| !inline.contains(at))
-            .map(|(_, (label, layout))| {
-                ui::menu_item(
-                    &look,
-                    Lead::None,
-                    *label,
-                    None,
-                    is_current(app, *layout),
-                    Some(Msg::SetLayout(*layout)),
-                )
-            })
-            .collect();
+        let mut items: Vec<Element<'_, Msg>> = Vec::new();
+        if app.settings.account_settings.show_in_topbar {
+            items.push(ui::menu_item(
+                &look,
+                Lead::None,
+                "Accounts",
+                None,
+                false,
+                Some(Msg::OpenAccountSwitcher),
+            ));
+            items.push(ui::menu_separator(&look));
+        }
+        items.extend(
+            VIEWS
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| !inline.contains(at))
+                .map(|(_, (label, layout))| {
+                    ui::menu_item(
+                        &look,
+                        Lead::None,
+                        *label,
+                        None,
+                        is_current(app, *layout),
+                        Some(Msg::SetLayout(*layout)),
+                    )
+                }),
+        );
         ui::popup_layer(
             ui::menu(&look, 200.0, items),
             Anchor::TopStart(offset),

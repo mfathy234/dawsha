@@ -1,7 +1,7 @@
 //! Settings page rows for appearance, startup, notifications, recordings, worktree setup and the MCP servers.
 
 use super::mcp::mcp_body;
-use crate::app::{App, Msg};
+use crate::app::{App, Msg, SettingsSection};
 use crate::recordings::{link_records, unavailable_note};
 use crate::services::now_millis;
 use crate::settings::{Accent, Theme};
@@ -162,11 +162,13 @@ fn connected_accounts(app: &App, p: Palette) -> Element<'static, Msg> {
         if state.editing.as_ref() == Some(&target) {
             rows = rows.push(
                 column![
-                    ui::field(&look, "Personal access token", state.token.clone())
+                    ui::field(&look, "Personal access token", state.token.clone_value())
                         .label(format!("Token for {scope}"))
                         .help("The token stays encrypted on this computer and is checked before it is saved.")
                         .secure()
-                        .on_input(Msg::DevopsTokenDraft),
+                        .on_input(|value| {
+                            Msg::DevopsTokenDraft(crate::devops_accounts::SecretToken::new(value))
+                        }),
                     row![
                         ui::btn(&look, Kind::Primary, "Check and save token")
                             .on_press_maybe((!state.busy).then_some(Msg::SaveDevopsToken)),
@@ -384,7 +386,14 @@ fn agent_features_panel(app: &App, p: Palette) -> Element<'static, Msg> {
             .features
             .iter()
             .any(|feature| feature.id == id && feature.on);
-        let toggle = ui::toggle(&look, on, move |enabled| Msg::SetAgentFeature(id, enabled));
+        let toggle = ui::toggle_maybe(
+            &look,
+            on,
+            state.busy.is_none().then(|| {
+                Box::new(move |enabled| Msg::SetAgentFeature(id, enabled))
+                    as Box<dyn Fn(bool) -> Msg>
+            }),
+        );
         rows = rows.push(ui::setting_row(
             &look,
             id.label(),
@@ -434,15 +443,7 @@ fn agent_versions_panel(app: &App, p: Palette) -> Element<'static, Msg> {
             Some(format!(
                 "{status} · Installed: {installed} · Latest: {latest}"
             )),
-            ui::chip(
-                &look,
-                if tool.update_available {
-                    crate::ui::Tone::Needs
-                } else {
-                    crate::ui::Tone::Muted
-                },
-                status,
-            ),
+            iced::widget::Space::new(),
         ));
     }
     ui::card_headed(
@@ -457,7 +458,7 @@ fn agent_versions_panel(app: &App, p: Palette) -> Element<'static, Msg> {
                 "Check again"
             },
         )
-        .on_press_maybe((!state.checking).then_some(Msg::CheckAgentVersions))
+        .on_press_maybe((!state.checking).then_some(Msg::CheckAgentVersionsAgain))
         .into()],
         rows,
     )
@@ -629,7 +630,7 @@ fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
             ],
         ),
         Some(_) => ui::t(&look, Role::Secondary, "Installed build only").into(),
-        None => ui::loading(&look, "Checkingâ€¦"),
+        None => ui::loading(&look, "Checking…"),
     };
     ui::setting_row(&look, "Start with Windows", None, control)
 }
@@ -822,7 +823,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         "Font size",
         Some(format!("{}", s.font_size)),
         row![
-            ui::btn(&look, Kind::Ghost, "âˆ’").on_press(Msg::FontSize(s.font_size - 1.0)),
+            ui::btn(&look, Kind::Ghost, "−").on_press(Msg::FontSize(s.font_size - 1.0)),
             ui::btn(&look, Kind::Ghost, "+").on_press(Msg::FontSize(s.font_size + 1.0)),
         ]
         .spacing(ui::tokens::SP1),
@@ -873,17 +874,25 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::setting_row(&look, "Shell", None, ui::t(&look, Role::Secondary, shell)),
         bridge_row(app, look),
     ];
-    let body = column![
-        theme_rows(app, look),
-        font_rows(app, &look),
-        ui::panel(&look, rows),
-        setup_rows(app, look),
-        mcp_section(app, p, look),
-        connected_accounts(app, p),
-        instructions_panel(app, p),
-        agent_rules_panel(app, p),
-        agent_features_panel(app, p),
-        agent_versions_panel(app, p),
+    let (title, description) = section_heading(app.settings_section);
+    let selected = match app.settings_section {
+        SettingsSection::General => ui::panel(&look, rows),
+        SettingsSection::Appearance => column![theme_rows(app, look), font_rows(app, &look)]
+            .spacing(ui::tokens::SP4)
+            .into(),
+        SettingsSection::ProjectSetup => setup_rows(app, look),
+        SettingsSection::Accounts => {
+            super::accounts::account_preferences(&app.settings.account_settings, look)
+        }
+        SettingsSection::ConnectedAccounts => connected_accounts(app, p),
+        SettingsSection::Mcp => mcp_section(app, p, look),
+        SettingsSection::Instructions => instructions_panel(app, p),
+        SettingsSection::ClaudeFeatures => agent_features_panel(app, p),
+        SettingsSection::AgentRules => agent_rules_panel(app, p),
+        SettingsSection::AgentVersions => agent_versions_panel(app, p),
+    };
+    let section_content = column![
+        ui::section(&look, title, Some(description.to_string()), selected),
         ui::tc(
             &look,
             Role::Caption,
@@ -891,8 +900,25 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
             "Saved to settings.json in the Dawsha Native data folder."
         )
     ]
-    .spacing(ui::tokens::SP6)
+    .spacing(ui::tokens::SP4)
     .max_width(ui::tokens::MEASURE + 160.0);
+    let mut navigation = column![].spacing(ui::tokens::SP1);
+    for section in SettingsSection::ALL {
+        let (label, _) = section_heading(section);
+        let kind = if section == app.settings_section {
+            Kind::Primary
+        } else {
+            Kind::Ghost
+        };
+        navigation = navigation
+            .push(ui::btn(&look, kind, label).on_press(Msg::SettingsSectionChanged(section)));
+    }
+    let sidebar = ui::sidebar(
+        &look,
+        ui::group_header(&look, "Settings", vec![]),
+        navigation.into(),
+        ui::tc(&look, Role::Caption, Ink::Text3, "Dawsha preferences").into(),
+    );
     let page = column![
         ui::page_header(
             &look,
@@ -902,12 +928,17 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
                 .on_press(Msg::ToggleSettings)
                 .into()]
         ),
-        ui::page_scroll(
-            &look,
-            Some(scroll_id()),
-            iced::widget::container(body).center_x(Length::Fill),
-        )
-    ];
+        row![
+            sidebar,
+            ui::page_scroll(
+                &look,
+                Some(scroll_id()),
+                iced::widget::container(section_content).center_x(Length::Fill),
+            ),
+        ]
+        .height(Length::Fill)
+    ]
+    .height(Length::Fill);
     // A full page under the top bar, on the app background, so nothing behind shows through.
     let content: Element<'_, Msg> = if let Some(slot) = app.font_menu {
         iced::widget::stack![page, font_popup(app, &look, slot)].into()
@@ -927,7 +958,88 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     )
 }
 
+fn section_heading(section: SettingsSection) -> (&'static str, &'static str) {
+    match section {
+        SettingsSection::General => (
+            "General",
+            "Window, startup, notifications, recordings and the shell.",
+        ),
+        SettingsSection::Appearance => ("Appearance", "Theme, accent and fonts."),
+        SettingsSection::ProjectSetup => (
+            "Project setup",
+            "Project folders, worktrees and first-run commands.",
+        ),
+        SettingsSection::Accounts => ("Accounts", "Claude logins Dawsha can switch between."),
+        SettingsSection::ConnectedAccounts => {
+            ("Connected accounts", "GitHub and Azure DevOps connections.")
+        }
+        SettingsSection::Mcp => ("MCP", "Model Context Protocol servers."),
+        SettingsSection::Instructions => (
+            "Instructions",
+            "Project instruction files and their editor.",
+        ),
+        SettingsSection::ClaudeFeatures => {
+            ("Claude Code features", "Feature switches for Claude Code.")
+        }
+        SettingsSection::AgentRules => ("Agent rules", "Rules used to recognise agent activity."),
+        SettingsSection::AgentVersions => (
+            "Agent versions",
+            "Installed and latest versions for agent tools.",
+        ),
+    }
+}
+
 /// The Settings page's scroll area.
 pub fn scroll_id() -> iced::widget::Id {
     iced::widget::Id::new("settings-page")
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    use crate::settings::Settings;
+    use crate::theme::palette;
+    use iced::advanced::layout::{Limits, Node};
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::widget::Tree;
+    use iced::{Pixels, Size};
+
+    fn layout(width: f32, section: SettingsSection) -> Node {
+        let mut app = App::new(None, String::new(), Settings::default());
+        app.settings_section = section;
+        let mut element = settings_panel(&app, palette(app.settings.theme, app.settings.accent));
+        let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            Default::default(),
+            Pixels(13.0),
+            Some("tiny-skia"),
+        ))
+        .expect("headless software renderer");
+        let mut tree = Tree::new(&element);
+        element.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &Limits::new(Size::ZERO, Size::new(width, 780.0)),
+        )
+    }
+
+    fn assert_widths_fit(node: &Node, width: f32) {
+        assert!(node.size().width <= width + 0.5);
+        for child in node.children() {
+            assert_widths_fit(child, node.size().width);
+        }
+    }
+
+    #[test]
+    fn settings_fit_the_window_at_common_desktop_widths() {
+        for width in [900.0, 1280.0] {
+            for section in SettingsSection::ALL {
+                let root = layout(width, section);
+                assert!(
+                    root.size().width <= width + 0.5,
+                    "{section:?} exceeded the {width}px window"
+                );
+                assert_widths_fit(&root, root.size().width);
+            }
+        }
+    }
 }

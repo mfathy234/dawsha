@@ -91,12 +91,16 @@ fn instruction_messages_drive_settings_rows_editor_and_named_conflict_dialog() {
     let mut app = App::new(None, String::new(), settings);
     app.show_settings = true;
 
+    let _open_task = update(&mut app, Msg::EditInstruction(FileName::Claude));
     let _ = update(
         &mut app,
-        Msg::InstructionsLoaded(vec![
-            (FileName::Claude, Ok(claude.clone())),
-            (FileName::Agents, Ok(agents)),
-        ]),
+        Msg::InstructionsLoadedFor {
+            folder: root.display().to_string(),
+            entries: vec![
+                (FileName::Claude, Ok(claude.clone())),
+                (FileName::Agents, Ok(agents)),
+            ],
+        },
     );
     assert!(app
         .instructions
@@ -106,15 +110,28 @@ fn instruction_messages_drive_settings_rows_editor_and_named_conflict_dialog() {
     let _settings_view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
     drop(_settings_view);
 
-    let _ = update(&mut app, Msg::InstructionOpened(Ok(claude)));
+    let _open_task = update(&mut app, Msg::EditInstruction(FileName::Claude));
+    let _ = update(
+        &mut app,
+        Msg::InstructionOpenedFor {
+            folder: root.display().to_string(),
+            name: FileName::Claude,
+            result: Ok(claude),
+        },
+    );
     assert_eq!(app.instructions.editing, Some(FileName::Claude));
     assert_eq!(app.instructions.original, "# تعليمات\nKeep this file\n");
 
     let _ = update(
         &mut app,
-        Msg::InstructionSaved(Err(SaveError::Changed(
-            "CLAUDE.md changed on disk since you opened it.".into(),
-        ))),
+        Msg::InstructionSavedFor {
+            folder: root.display().to_string(),
+            name: FileName::Claude,
+            sent: "# تعليمات\nKeep this file\n".into(),
+            result: Err(SaveError::Changed(
+                "CLAUDE.md changed on disk since you opened it.".into(),
+            )),
+        },
     );
     assert!(app.instructions.conflict.is_some());
     let _ = update(&mut app, Msg::AskOverwriteInstruction);
@@ -128,5 +145,166 @@ fn instruction_messages_drive_settings_rows_editor_and_named_conflict_dialog() {
     assert!(app.instructions.confirm_discard);
     let _discard_dialog = dawsha_desktop::view::view(&app, iced::window::Id::unique());
     drop(_discard_dialog);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_save_reply_keeps_text_typed_after_the_save_started_unsaved() {
+    let root = scratch("late-save");
+    fs::write(root.join("CLAUDE.md"), "before\n").expect("source file");
+    let mut app = App::new(
+        None,
+        String::new(),
+        Settings {
+            folder: Some(root.display().to_string()),
+            ..Settings::default()
+        },
+    );
+    let read = instruction_files::read(&root, FileName::Claude).expect("read file");
+    let _open_task = update(&mut app, Msg::EditInstruction(FileName::Claude));
+    let _ = update(
+        &mut app,
+        Msg::InstructionOpenedFor {
+            folder: root.display().to_string(),
+            name: FileName::Claude,
+            result: Ok(read),
+        },
+    );
+    app.instructions.editor = iced::widget::text_editor::Content::with_text("sent\n");
+    let _save_task = update(&mut app, Msg::SaveInstruction);
+    app.instructions.editor = iced::widget::text_editor::Content::with_text("typed later\n");
+
+    let _ = update(
+        &mut app,
+        Msg::InstructionSavedFor {
+            folder: root.display().to_string(),
+            name: FileName::Claude,
+            sent: "sent\n".into(),
+            result: Ok(instruction_files::Stamp {
+                modified_ms: 22,
+                size: 5,
+            }),
+        },
+    );
+
+    assert_eq!(app.instructions.original, "sent\n");
+    assert_eq!(app.instructions.editor.text(), "typed later\n");
+    assert!(instruction_files::is_dirty(&app.instructions));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_file_read_reply_is_ignored_after_the_person_types() {
+    let root = scratch("typed-while-reading");
+    fs::write(root.join("CLAUDE.md"), "from disk\n").expect("source file");
+    let mut app = App::new(
+        None,
+        String::new(),
+        Settings {
+            folder: Some(root.display().to_string()),
+            ..Settings::default()
+        },
+    );
+    let _open_task = update(&mut app, Msg::EditInstruction(FileName::Claude));
+    app.instructions.editor =
+        iced::widget::text_editor::Content::with_text("typed while waiting\n");
+
+    let _ = update(
+        &mut app,
+        Msg::InstructionOpenedFor {
+            folder: root.display().to_string(),
+            name: FileName::Claude,
+            result: instruction_files::read(&root, FileName::Claude),
+        },
+    );
+
+    assert_eq!(app.instructions.editor.text(), "typed while waiting\n");
+    assert_eq!(app.instructions.editing, None);
+    assert!(app.instructions.opening.is_none());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn project_changes_discard_or_confirm_the_document_and_ignore_late_reads() {
+    let first = scratch("project-a");
+    let second = scratch("project-b");
+    fs::write(first.join("CLAUDE.md"), "project A\n").expect("project A file");
+    let mut app = App::new(
+        None,
+        String::new(),
+        Settings {
+            folder: Some(first.display().to_string()),
+            ..Settings::default()
+        },
+    );
+    let _open_task = update(&mut app, Msg::EditInstruction(FileName::Claude));
+    let read = instruction_files::read(&first, FileName::Claude).expect("read A");
+    let _ = update(
+        &mut app,
+        Msg::InstructionOpenedFor {
+            folder: first.display().to_string(),
+            name: FileName::Claude,
+            result: Ok(read),
+        },
+    );
+    app.instructions.editor = iced::widget::text_editor::Content::with_text("edited A\n");
+
+    let _ = update(&mut app, Msg::UseFolder(second.display().to_string()));
+
+    assert!(app.instructions.confirm_discard);
+    assert_eq!(
+        app.settings.folder.as_deref(),
+        Some(first.to_str().expect("A path"))
+    );
+    let _ = update(&mut app, Msg::ConfirmDiscardInstruction);
+    assert_eq!(
+        app.settings.folder.as_deref(),
+        Some(second.to_str().expect("B path"))
+    );
+    assert!(app.instructions.editing.is_none());
+    let late = instruction_files::read(&first, FileName::Claude).expect("late A result");
+    let _ = update(
+        &mut app,
+        Msg::InstructionOpenedFor {
+            folder: first.display().to_string(),
+            name: FileName::Claude,
+            result: Ok(late),
+        },
+    );
+    assert!(app.instructions.editing.is_none());
+
+    let _ = fs::remove_dir_all(first);
+    let _ = fs::remove_dir_all(second);
+}
+
+#[test]
+fn reload_with_unsaved_instruction_edits_requires_discard_confirmation() {
+    let root = scratch("reload-confirm");
+    fs::write(root.join("AGENTS.md"), "old\n").expect("source file");
+    let mut app = App::new(
+        None,
+        String::new(),
+        Settings {
+            folder: Some(root.display().to_string()),
+            ..Settings::default()
+        },
+    );
+    let _open_task = update(&mut app, Msg::EditInstruction(FileName::Agents));
+    let read = instruction_files::read(&root, FileName::Agents).expect("read file");
+    let _ = update(
+        &mut app,
+        Msg::InstructionOpenedFor {
+            folder: root.display().to_string(),
+            name: FileName::Agents,
+            result: Ok(read),
+        },
+    );
+    app.instructions.editor = iced::widget::text_editor::Content::with_text("mine\n");
+
+    let _ = update(&mut app, Msg::ReloadInstruction);
+
+    assert!(app.instructions.confirm_discard);
+    assert!(app.instructions.pending_reload);
+    assert_eq!(app.instructions.editor.text(), "mine\n");
     let _ = fs::remove_dir_all(root);
 }

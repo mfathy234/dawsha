@@ -116,11 +116,13 @@ pub struct State {
     pub busy: Option<FeatureId>,
     /// Whether rules are being reloaded.
     pub rules_busy: bool,
+    /// Whether startup or Settings is reading the rules and feature switches.
+    pub loading: bool,
 }
 
 /// Reads rule status and feature switches from the two supplied folders.
-pub fn load(user_data: &Path, claude_config: Option<&Path>) -> Loaded {
-    let reloaded = reload_rules(user_data, &[]);
+pub fn load(user_data: &Path, claude_config: Option<&Path>, previous: &[AgentRule]) -> Loaded {
+    let reloaded = reload_rules(user_data, previous);
     match claude_config {
         Some(config) => match read_features(config) {
             Ok(features) => Loaded {
@@ -411,7 +413,9 @@ fn atomic_write(root: &Path, path: &Path, text: &str) -> Result<(), String> {
 pub fn open_rules(user_data: &Path) -> Result<(), String> {
     let path = ensure_rules_file(user_data)?;
     #[cfg(windows)]
-    let result = Command::new("explorer").arg(path).spawn();
+    let result = Command::new("explorer")
+        .arg(crate::path_utils::plain_path(&path))
+        .spawn();
     #[cfg(target_os = "macos")]
     let result = Command::new("open").arg(path).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]

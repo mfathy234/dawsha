@@ -150,7 +150,9 @@ pub fn open_skill(
 ) -> Result<(), String> {
     let path = skill_open_path(locations, id, projects)?;
     #[cfg(windows)]
-    let result = Command::new("explorer").arg(path).spawn();
+    let result = Command::new("explorer")
+        .arg(crate::path_utils::plain_path(&path))
+        .spawn();
     #[cfg(target_os = "macos")]
     let result = Command::new("open").arg(path).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]

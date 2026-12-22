@@ -10,6 +10,38 @@ use dawsha_devops::tokens::DevopsTokens;
 use iced::Task;
 use std::path::Path;
 
+/// A short-lived token draft whose debug output never contains its contents.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct SecretToken(String);
+
+impl SecretToken {
+    /// Stores a token draft.
+    pub fn new(value: String) -> Self {
+        Self(value)
+    }
+
+    /// Removes and returns the token contents for a save task.
+    pub fn take(&mut self) -> String {
+        std::mem::take(&mut self.0)
+    }
+
+    /// Clears the token draft.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Clones the token draft for a masked input field.
+    pub fn clone_value(&self) -> String {
+        self.0.clone()
+    }
+}
+
+impl std::fmt::Debug for SecretToken {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecretToken([REDACTED])")
+    }
+}
+
 /// The Settings card's provider statuses, masked token field, and named removal question.
 #[derive(Debug, Default)]
 pub struct State {
@@ -22,7 +54,7 @@ pub struct State {
     /// Account targeted by the masked token field.
     pub editing: Option<Target>,
     /// Masked token text, held only until a save request starts.
-    pub token: String,
+    pub token: SecretToken,
     /// Account waiting for named removal confirmation.
     pub confirm_remove: Option<Target>,
 }
@@ -50,7 +82,7 @@ pub fn save(app: &mut App) -> Task<Msg> {
     let Some(target) = app.devops_accounts.editing.take() else {
         return Task::none();
     };
-    let token = std::mem::take(&mut app.devops_accounts.token);
+    let token = app.devops_accounts.token.take();
     if token.trim().is_empty() || token.chars().any(char::is_whitespace) {
         app.devops_accounts.error =
             Some("Enter a personal access token without spaces.".to_string());

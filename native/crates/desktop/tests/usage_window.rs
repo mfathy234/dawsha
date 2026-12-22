@@ -51,7 +51,10 @@ fn usage_window_shows_thirty_days_and_keeps_export_choices_and_reveal_target() {
         &[],
     )
     .expect("export isolated CSV");
-    assert!(path.starts_with(fs::canonicalize(&root).expect("canonical temp folder")));
+    let root = dawsha_desktop::path_utils::plain_path(
+        &fs::canonicalize(&root).expect("canonical temp folder"),
+    );
+    assert!(path.starts_with(&root));
     assert!(fs::read_to_string(&path)
         .expect("read CSV")
         .starts_with('\u{feff}'));

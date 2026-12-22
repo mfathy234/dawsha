@@ -1,10 +1,15 @@
 //! Installed agent versions and their latest npm releases for the Settings screen.
 
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 const REGISTRY_TIMEOUT: Duration = Duration::from_secs(8);
+const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+type VersionCache = Mutex<Option<(Instant, Vec<VersionRow>)>>;
+static VERSION_CACHE: OnceLock<VersionCache> = OnceLock::new();
 const TOOLS: [(&str, &str, &str, Option<&str>); 3] = [
     (
         "Claude Code",
@@ -44,7 +49,44 @@ pub struct State {
 }
 
 /// Checks installed agent commands and latest npm releases without displaying command output.
-pub fn check() -> Vec<VersionRow> {
+pub fn check(force: bool) -> Vec<VersionRow> {
+    let cache = VERSION_CACHE.get_or_init(|| Mutex::new(None));
+    if !force {
+        if let Some((_, rows)) = cache
+            .lock()
+            .ok()
+            .and_then(|cached| {
+                cached
+                    .as_ref()
+                    .map(|(at, rows)| (at.elapsed(), rows.clone()))
+            })
+            .filter(|(age, _)| *age < CACHE_TTL)
+        {
+            return rows;
+        }
+    }
+    let mut rows = check_with_runner(resolve_executable, run_path);
+    for (row, (_, _, _, package)) in rows.iter_mut().zip(TOOLS) {
+        if row.latest.is_none() {
+            row.latest = package.and_then(latest_version);
+            row.update_available = row
+                .installed
+                .as_deref()
+                .zip(row.latest.as_deref())
+                .is_some_and(|(current, newest)| is_newer(newest, current));
+        }
+    }
+    if let Ok(mut cached) = cache.lock() {
+        *cached = Some((Instant::now(), rows.clone()));
+    }
+    rows
+}
+
+/// Checks tool versions through injected executable lookup and command runner, without network access.
+pub fn check_with_runner(
+    mut locate: impl FnMut(&str) -> Option<PathBuf>,
+    mut run: impl FnMut(&Path, &[&str]) -> Option<String>,
+) -> Vec<VersionRow> {
     TOOLS
         .iter()
         .map(|(name, override_name, default, package)| {
@@ -52,8 +94,14 @@ pub fn check() -> Vec<VersionRow> {
                 .ok()
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| (*default).to_string());
-            let installed = run(&command, &["--version"]).and_then(|output| parse_version(&output));
-            let latest = package.and_then(latest_version);
+            let installed = locate(&command)
+                .and_then(|path| run(&path, &["--version"]))
+                .and_then(|output| parse_version(&output));
+            let latest = package
+                .and_then(|package| {
+                    locate("npm").and_then(|path| run(&path, &["view", package, "version"]))
+                })
+                .and_then(|output| parse_version(&output));
             let update_available = installed
                 .as_deref()
                 .zip(latest.as_deref())
@@ -107,8 +155,32 @@ fn latest_version(package: &str) -> Option<String> {
 }
 
 fn run(program: &str, args: &[&str]) -> Option<String> {
-    let mut child = Command::new(program)
-        .args(args)
+    let path = resolve_executable(program)?;
+    run_path(&path, args)
+}
+
+fn run_path(path: &Path, args: &[&str]) -> Option<String> {
+    let via_shell = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "cmd" | "bat"));
+    let mut command = if via_shell {
+        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+        let command_line = format!("\"\"{}\" {}\"", path.display(), args.join(" "));
+        let mut command = Command::new(shell);
+        command.args(["/d", "/s", "/c", &command_line]);
+        command
+    } else {
+        let mut command = Command::new(path);
+        command.args(args);
+        command
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -141,6 +213,43 @@ fn run(program: &str, args: &[&str]) -> Option<String> {
         .status
         .success()
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn resolve_executable(command: &str) -> Option<PathBuf> {
+    let direct = PathBuf::from(command);
+    if direct.components().count() > 1 || direct.is_absolute() {
+        return executable_candidate(&direct);
+    }
+    let mut directories: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    if cfg!(windows) {
+        for key in ["APPDATA", "LOCALAPPDATA"] {
+            if let Some(folder) = std::env::var_os(key) {
+                let root = PathBuf::from(folder);
+                directories.push(root.join("npm"));
+                directories.push(root.join("Programs").join("Claude Code"));
+            }
+        }
+    }
+    directories
+        .into_iter()
+        .find_map(|directory| executable_candidate(&directory.join(command)))
+}
+
+fn executable_candidate(path: &Path) -> Option<PathBuf> {
+    if path.is_file() {
+        return Some(path.to_path_buf());
+    }
+    if cfg!(windows) && path.extension().is_none() {
+        for extension in ["exe", "cmd", "bat"] {
+            let candidate = path.with_extension(extension);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 /// Extracts the first semantic version from a version command's output.

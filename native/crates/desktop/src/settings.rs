@@ -156,6 +156,8 @@ pub struct Settings {
     pub notify_needs: bool,
     /// Whether Claude and Codex limit warnings are shown.
     pub warn_usage_limits: bool,
+    /// Electron-compatible saved-account rotation and switch behavior.
+    pub account_settings: dawsha_accounts::AccountSettings,
     /// Limit windows already warned about, kept across launches.
     pub warned_usage_windows: Map<String, Value>,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
@@ -201,6 +203,7 @@ impl Default for Settings {
             recent_folders: Vec::new(),
             notify_needs: true,
             warn_usage_limits: true,
+            account_settings: dawsha_accounts::default_account_settings(),
             warned_usage_windows: Map::new(),
             clipboard_history: true,
             record_sessions: false,
@@ -371,6 +374,8 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         )
     })
     .collect();
+    settings.account_settings =
+        dawsha_accounts::sanitize_account_settings(obj.get("accounts").unwrap_or(&Value::Null));
 
     if let Some(v) = obj.get("clipboardHistory") {
         match v.as_bool() {
@@ -518,6 +523,7 @@ pub fn to_json(settings: &Settings) -> String {
         "recentFolders": settings.recent_folders,
         "notifyNeeds": settings.notify_needs,
         "warnUsageLimits": settings.warn_usage_limits,
+        "accounts": account_settings_json(&settings.account_settings),
         "warnedUsageWindows": settings.warned_usage_windows,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
@@ -534,6 +540,34 @@ pub fn to_json(settings: &Settings) -> String {
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
+}
+
+fn account_settings_json(settings: &dawsha_accounts::AccountSettings) -> Value {
+    use dawsha_accounts::{NearLimit, OpenTabs, PickBy, WindowChoice};
+    json!({
+        "nearLimit": match settings.near_limit {
+            NearLimit::Off => "off",
+            NearLimit::Suggest => "suggest",
+            NearLimit::Auto => "auto",
+        },
+        "threshold": settings.threshold,
+        "window": match settings.window {
+            WindowChoice::FiveHour => "five_hour",
+            WindowChoice::SevenDay => "seven_day",
+            WindowChoice::Either => "either",
+        },
+        "pickBy": match settings.pick_by {
+            PickBy::Headroom => "headroom",
+            PickBy::Order => "order",
+        },
+        "openTabs": match settings.open_tabs {
+            OpenTabs::Ask => "ask",
+            OpenTabs::Restart => "restart",
+            OpenTabs::Leave => "leave",
+        },
+        "showInTopbar": settings.show_in_topbar,
+        "fetchLimits": settings.fetch_limits,
+    })
 }
 
 /// The saved local commands in the shape the settings file keeps them.

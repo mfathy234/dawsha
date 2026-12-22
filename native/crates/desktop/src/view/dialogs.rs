@@ -105,7 +105,40 @@ pub(super) fn recording_dialog<'a>(delete: &RecordingDelete, p: Palette) -> Elem
 }
 
 /// Confirms a switch or a removal of a saved account, naming it in the message and on the button.
-pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, Msg> {
+pub(super) fn account_dialog<'a>(
+    confirm: &Confirm,
+    open_claude_tabs: Option<usize>,
+    p: Palette,
+) -> Element<'a, Msg> {
+    if let (AccountOp::Switch(_), Some(count)) = (&confirm.op, open_claude_tabs) {
+        let look = Look::new(p);
+        let tabs = if count == 1 {
+            "1 Claude tab is open.".to_string()
+        } else {
+            format!("{count} Claude tabs are open.")
+        };
+        let body = format!(
+            "{tabs} Resuming restarts them on {}'s account and continues each conversation. Left running, they use the new account with their next message.",
+            confirm.label
+        );
+        let dialog = ui::dialog_frame(
+            &look,
+            format!("Switch to {}?", confirm.label),
+            ui::tc(&look, Role::Body, Ink::Text2, body).into(),
+            vec![
+                ui::btn(&look, Kind::Ghost, "Cancel")
+                    .on_press(Msg::CancelAccount)
+                    .into(),
+                ui::btn(&look, Kind::Default, "Switch only")
+                    .on_press(Msg::ConfirmAccountTabs(false))
+                    .into(),
+                ui::btn(&look, Kind::Primary, "Switch and resume tabs")
+                    .on_press(Msg::ConfirmAccountTabs(true))
+                    .into(),
+            ],
+        );
+        return ui::dialog_layer(&look, dialog);
+    }
     let label = confirm.label.clone();
     let (title, body, action, kind) = match confirm.op {
         AccountOp::Switch(_) => (

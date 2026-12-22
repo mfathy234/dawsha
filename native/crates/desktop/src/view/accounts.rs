@@ -1,4 +1,4 @@
-//! Saved Claude accounts, their usage limits, and switch, remove and save actions.
+﻿//! Saved Claude accounts, their usage limits, and switch, remove and save actions.
 
 use crate::accounts_view::{AccountRow, AccountsView, LimitBar};
 use crate::agent_accounts::{AccountKind, AgentAccount};
@@ -6,7 +6,7 @@ use crate::app::{App, Msg};
 use crate::panel::Confirm;
 use crate::services::AccountOp;
 use crate::theme::Palette;
-use crate::ui::{self, BarSize, Ink, Kind, Level, Look, Role, Tone};
+use crate::ui::{self, BarSize, Ink, Kind, Level, Look, Role, SegStyle, Tone};
 use iced::widget::{column, container, row, Row, Space};
 use iced::{Element, Length};
 
@@ -20,6 +20,7 @@ struct AccountCardState {
     busy: bool,
     editing: bool,
     editing_label: String,
+    menu_open: bool,
 }
 
 pub(super) fn accounts_body(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -47,6 +48,7 @@ pub(super) fn accounts_body(app: &App, p: Palette) -> Element<'_, Msg> {
                 busy,
                 accounts.editing_id.as_deref(),
                 &accounts.editing_label,
+                accounts.account_menu.as_deref(),
                 look,
             ))
         }
@@ -59,6 +61,7 @@ fn account_list(
     busy: bool,
     editing_id: Option<&str>,
     editing_label: &str,
+    menu_id: Option<&str>,
     look: Look,
 ) -> Element<'static, Msg> {
     let mut list = column![].spacing(ui::tokens::SP3);
@@ -103,6 +106,7 @@ fn account_list(
                 busy,
                 editing: editing_id == Some(account.id.as_str()),
                 editing_label: editing_label.to_string(),
+                menu_open: menu_id == Some(account.id.as_str()),
             },
             look,
         ));
@@ -136,6 +140,155 @@ fn account_list(
     list.into()
 }
 
+pub(super) fn account_preferences(
+    preferences: &dawsha_accounts::AccountSettings,
+    look: Look,
+) -> Element<'static, Msg> {
+    use dawsha_accounts::{NearLimit, OpenTabs, PickBy, WindowChoice};
+    let near = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        vec![
+            ui::segment(
+                "Off",
+                preferences.near_limit == NearLimit::Off,
+                preference_message(preferences, |s| s.near_limit = NearLimit::Off),
+            ),
+            ui::segment(
+                "Suggest",
+                preferences.near_limit == NearLimit::Suggest,
+                preference_message(preferences, |s| s.near_limit = NearLimit::Suggest),
+            ),
+            ui::segment(
+                "Auto",
+                preferences.near_limit == NearLimit::Auto,
+                preference_message(preferences, |s| s.near_limit = NearLimit::Auto),
+            ),
+        ],
+    );
+    let window = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        vec![
+            ui::segment(
+                "5-hour",
+                preferences.window == WindowChoice::FiveHour,
+                preference_message(preferences, |s| s.window = WindowChoice::FiveHour),
+            ),
+            ui::segment(
+                "Weekly",
+                preferences.window == WindowChoice::SevenDay,
+                preference_message(preferences, |s| s.window = WindowChoice::SevenDay),
+            ),
+            ui::segment(
+                "Either",
+                preferences.window == WindowChoice::Either,
+                preference_message(preferences, |s| s.window = WindowChoice::Either),
+            ),
+        ],
+    );
+    let pick = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        vec![
+            ui::segment(
+                "Most room",
+                preferences.pick_by == PickBy::Headroom,
+                preference_message(preferences, |s| s.pick_by = PickBy::Headroom),
+            ),
+            ui::segment(
+                "List order",
+                preferences.pick_by == PickBy::Order,
+                preference_message(preferences, |s| s.pick_by = PickBy::Order),
+            ),
+        ],
+    );
+    let open_tabs = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        vec![
+            ui::segment(
+                "Ask",
+                preferences.open_tabs == OpenTabs::Ask,
+                preference_message(preferences, |s| s.open_tabs = OpenTabs::Ask),
+            ),
+            ui::segment(
+                "Resume them",
+                preferences.open_tabs == OpenTabs::Restart,
+                preference_message(preferences, |s| s.open_tabs = OpenTabs::Restart),
+            ),
+            ui::segment(
+                "Leave running",
+                preferences.open_tabs == OpenTabs::Leave,
+                preference_message(preferences, |s| s.open_tabs = OpenTabs::Leave),
+            ),
+        ],
+    );
+    let threshold = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        [70.0, 80.0, 90.0, 95.0]
+            .into_iter()
+            .map(|value| {
+                ui::segment(
+                    format!("{value:.0}%"),
+                    preferences.threshold == value,
+                    preference_message(preferences, |s| s.threshold = value),
+                )
+            })
+            .collect(),
+    );
+    let content = column![
+        ui::setting_row(&look, "Near limit", None, near),
+        ui::setting_row(&look, "Threshold", None, threshold),
+        ui::setting_row(&look, "Watch window", None, window),
+        ui::setting_row(&look, "Choose account by", None, pick),
+        ui::setting_row(&look, "Open Claude tabs on a switch", None, open_tabs),
+        ui::check(
+            &look,
+            "Show the account switcher on the main screen",
+            preferences.show_in_topbar,
+            {
+                let next = preferences.clone();
+                move |on| {
+                    let mut next = next.clone();
+                    next.show_in_topbar = on;
+                    Msg::AccountSettingsChanged(next)
+                }
+            }
+        ),
+        ui::check(
+            &look,
+            "Fetch saved account limits",
+            preferences.fetch_limits,
+            {
+                let next = preferences.clone();
+                move |on| {
+                    let mut next = next.clone();
+                    next.fetch_limits = on;
+                    Msg::AccountSettingsChanged(next)
+                }
+            }
+        ),
+    ]
+    .spacing(ui::tokens::SP2);
+    ui::card_headed(&look, "Account switching", vec![], content).into()
+}
+
+fn preference_message(
+    preferences: &dawsha_accounts::AccountSettings,
+    change: impl FnOnce(&mut dawsha_accounts::AccountSettings),
+) -> Msg {
+    let mut next = preferences.clone();
+    change(&mut next);
+    Msg::AccountSettingsChanged(next)
+}
+
 fn agent_identity(
     name: &'static str,
     identity: &AgentAccount,
@@ -147,7 +300,7 @@ fn agent_identity(
             identity
                 .plan
                 .as_ref()
-                .map_or(email.clone(), |plan| format!("{email} · {plan}"))
+                .map_or(email.clone(), |plan| format!("{email} Â· {plan}"))
         }
         AccountKind::ApiKey => "API key".to_string(),
         AccountKind::None => "Not signed in".to_string(),
@@ -167,6 +320,7 @@ fn account_card(
         busy,
         editing,
         editing_label,
+        menu_open,
     } = state;
     let mut title = row![ui::tc(
         &look,
@@ -176,6 +330,11 @@ fn account_card(
     )]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
+    title = title.push(ui::account_drag_handle(
+        &look,
+        Msg::AccountDragStart(account.id.clone()),
+        Msg::AccountDragFinish,
+    ));
     if account.active {
         title = title.push(ui::chip(&look, Tone::Accent, "Current"));
     } else if !account.enabled {
@@ -212,10 +371,12 @@ fn account_card(
     for limit in &account.limits {
         content = content.push(limit_row(limit, look));
     }
-    if !account.active {
-        content = content.push(actions(account, busy, look));
-    }
-    ui::card(&look, content).into()
+    content = content.push(actions(account, busy, menu_open, look));
+    ui::account_drop_target(
+        ui::card(&look, content),
+        Msg::AccountDragOver(account.id.clone()),
+        Msg::AccountDragFinish,
+    )
 }
 
 fn account_controls(
@@ -237,28 +398,29 @@ fn account_controls(
     let colors = ["blue", "violet", "green", "amber", "rose", "teal", "slate"];
     let mut color_buttons: Vec<Element<'static, Msg>> = Vec::new();
     for color in colors {
-        let label = if account.color == color {
+        let _label = if account.color == color {
             format!("{} ✓", color.to_ascii_uppercase())
         } else {
             color.to_ascii_uppercase()
         };
-        color_buttons.push(
-            ui::btn(&look, Kind::Ghost, label)
-                .on_press_maybe((!busy).then(|| {
-                    Msg::AccountAction(AccountOp::Update {
-                        id: account.id.clone(),
-                        label: None,
-                        color: Some(color.to_string()),
-                        enabled: None,
-                    })
-                }))
-                .into(),
-        );
+        color_buttons.push(ui::account_color(
+            &look,
+            color,
+            account.color == color,
+            (!busy).then(|| {
+                Msg::AccountAction(AccountOp::Update {
+                    id: account.id.clone(),
+                    label: None,
+                    color: Some(color.to_string()),
+                    enabled: None,
+                })
+            }),
+        ));
     }
     let color_row = Row::with_children(color_buttons)
         .spacing(ui::tokens::SP1)
         .wrap();
-    let mut controls = column![
+    let controls = column![
         row![
             ui::btn(&look, Kind::Default, "Rename")
                 .on_press(Msg::EditAccountLabel(Some(account.id.clone()))),
@@ -266,58 +428,86 @@ fn account_controls(
                 .on_press_maybe((!busy && index > 0).then(|| move_action(-1))),
             ui::btn(&look, Kind::Default, "Move down")
                 .on_press_maybe((!busy && index + 1 < total).then(|| move_action(1))),
-            ui::btn(
+            ui::toggle_maybe(
                 &look,
-                Kind::Default,
-                if account.enabled {
-                    "Pause for automatic switching"
-                } else {
-                    "Include in automatic switching"
-                },
-            )
-            .on_press_maybe((!busy).then(|| {
-                Msg::AccountAction(AccountOp::Update {
-                    id: account.id.clone(),
-                    label: None,
-                    color: None,
-                    enabled: Some(!account.enabled),
-                })
-            })),
+                account.enabled,
+                (!busy).then(|| {
+                    let id = account.id.clone();
+                    Box::new(move |enabled| {
+                        Msg::AccountAction(AccountOp::Update {
+                            id: id.clone(),
+                            label: None,
+                            color: None,
+                            enabled: Some(enabled),
+                        })
+                    }) as Box<dyn Fn(bool) -> Msg>
+                }),
+            ),
         ]
         .spacing(ui::tokens::SP2)
         .wrap(),
         color_row,
     ]
     .spacing(ui::tokens::SP2);
-    if account.needs_login {
-        controls = controls.push(
-            ui::btn(&look, Kind::Default, "Update login…")
-                .on_press(Msg::AskAddAccount(Some(account.id.clone()))),
-        );
-    }
     controls.into()
 }
 
-fn actions(account: &AccountRow, busy: bool, look: Look) -> Element<'static, Msg> {
-    let switch = account.enabled.then(|| {
+fn actions(account: &AccountRow, busy: bool, menu_open: bool, look: Look) -> Element<'static, Msg> {
+    let switch = (account.enabled && !account.active).then(|| {
         Msg::AskAccount(Confirm {
             op: AccountOp::Switch(account.id.clone()),
             label: account.name.clone(),
         })
     });
+    let update = account
+        .needs_login
+        .then(|| Msg::AskAddAccount(Some(account.id.clone())));
     let remove = Msg::AskAccount(Confirm {
         op: AccountOp::Remove(account.id.clone()),
         label: account.name.clone(),
     });
+    if menu_open {
+        let mut items = Vec::new();
+        if let Some(switch) = switch.filter(|_| !busy) {
+            items.push(ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                format!("Switch to {}", account.name),
+                None,
+                false,
+                Some(switch),
+            ));
+        }
+        if let Some(update) = update.filter(|_| !busy) {
+            items.push(ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                format!("Update login for {}…", account.name),
+                None,
+                false,
+                Some(update),
+            ));
+        }
+        items.push(ui::menu_item(
+            &look,
+            crate::ui::Lead::None,
+            format!("Remove {}…", account.name),
+            None,
+            false,
+            (!busy).then_some(remove.clone()),
+        ));
+        return row![
+            ui::btn(&look, Kind::Ghost, "More actions").on_press(Msg::AccountMenu(None)),
+            ui::menu(&look, 240.0, items),
+        ]
+        .spacing(ui::tokens::SP2)
+        .wrap()
+        .into();
+    }
     row![
         Space::new().width(Length::Fill),
-        ui::btn(&look, Kind::Default, "Switch").on_press_maybe(switch.filter(|_| !busy)),
-        ui::btn(
-            &look,
-            Kind::DangerQuiet,
-            format!("Remove {}…", account.name)
-        )
-        .on_press_maybe((!busy).then_some(remove)),
+        ui::btn(&look, Kind::Ghost, "More actions")
+            .on_press(Msg::AccountMenu(Some(account.id.clone()))),
     ]
     .spacing(ui::tokens::SP2)
     .wrap()

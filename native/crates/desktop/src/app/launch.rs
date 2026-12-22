@@ -10,6 +10,16 @@ pub(super) fn start(app: &mut App, index: usize) {
     start_with(app, index, Vec::new());
 }
 
+/// Starts the named agent launcher without depending on its position in the top-bar list.
+pub(super) fn start_kind(app: &mut App, kind: Kind) {
+    if let Some(index) = super::LAUNCHERS
+        .iter()
+        .position(|(candidate, _, _)| *candidate == kind)
+    {
+        start(app, index);
+    }
+}
+
 /// Starts launcher `index` with `extra` arguments after the program (such as a resume flag).
 pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
     let cwd = app.settings.folder.clone().unwrap_or_default();
