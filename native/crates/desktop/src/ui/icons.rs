@@ -372,6 +372,13 @@ pub const COMPARE: Icon = Icon {
     body: r#"<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>"#,
     stroke: 1.75,
 };
+/// A hollow ring: a step not started.
+pub const CIRCLE: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="8.5"/>"#,
+    stroke: 1.75,
+};
+
 /// `dim` in the Electron icon set.
 pub const DIM: Icon = Icon {
     size: 16,
@@ -591,6 +598,7 @@ pub const TOOL_QUESTION: Icon = Icon {
 
 /// Every icon with its Electron name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
+    ("circle", CIRCLE),
     ("code", CODE),
     ("solution", SOLUTION),
     ("terminal", TERMINAL),
