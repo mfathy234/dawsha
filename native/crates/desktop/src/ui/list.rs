@@ -32,6 +32,7 @@ pub struct ListRow<'a, M> {
     trailing: Vec<Element<'a, M>>,
     selected: bool,
     raised_selection: bool,
+    compact: bool,
     on_press: Option<M>,
     font: Option<iced::Font>,
 }
@@ -48,6 +49,7 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         trailing: Vec::new(),
         selected: false,
         raised_selection: false,
+        compact: false,
         on_press: None,
         font: None,
     }
@@ -87,6 +89,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// Shows selection as a raised surface (the sidebar, which has accent elsewhere).
     pub fn raised_selection(mut self) -> Self {
         self.raised_selection = true;
+        self
+    }
+    /// Uses the 28 px row height for dense trees and menus.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
     /// What pressing the row does.
@@ -171,7 +178,13 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         for item in r.trailing {
             content = content.push(item);
         }
-        let height = if tall { ROW_TALL } else { ROW };
+        let height = if tall {
+            ROW_TALL
+        } else if r.compact {
+            H_MD
+        } else {
+            ROW
+        };
         let selected = r.selected;
         let raised = r.raised_selection;
         super::press::press(

@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 /// Sends the currently edited request on a worker thread.
 pub(super) fn send(app: &mut App) -> Task<Msg> {
-    let request = match serde_json::from_str::<Value>(&app.http.editor.text()) {
+    let request = match super::http_editor::edited_request(&app.http) {
         Ok(request) => request,
-        Err(_) => {
-            app.http.error = Some("The request editor must contain valid JSON.".to_owned());
+        Err(error) => {
+            app.http.error = Some(error);
             return Task::none();
         }
     };
@@ -189,23 +189,43 @@ pub(super) fn run_collection(app: &mut App) -> Task<Msg> {
     else {
         return Task::none();
     };
+    let available = match dawsha_http::ordered_requests(&collection, None) {
+        Ok(ids) => ids,
+        Err(error) => {
+            app.http.error = Some(error);
+            return Task::none();
+        }
+    };
+    let order = if app.http.runner_order.is_empty() {
+        available.clone()
+    } else {
+        app.http.runner_order.clone()
+    };
+    let request_ids = order
+        .into_iter()
+        .filter(|request_id| {
+            available.iter().any(|candidate| candidate == request_id)
+                && !app.http.runner_skipped.contains(request_id)
+        })
+        .collect::<Vec<_>>();
+    if request_ids.is_empty() {
+        app.http.error = Some("Select at least one request to run.".to_owned());
+        return Task::none();
+    }
     let project_dir = app.settings.folder.clone();
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = Arc::clone(&cancel);
     app.http.running = true;
     app.http.run_cancel = Some(cancel);
     let options = dawsha_http::RunnerOptions {
-        iterations: 1,
-        delay_ms: 0,
-        stop_on_failure: false,
-        data_file: None,
+        iterations: app.http.runner_iterations.unwrap_or(1),
+        delay_ms: app.http.runner_delay_ms,
+        stop_on_failure: app.http.runner_stop_on_failure,
+        data_file: app.http.runner_data_file.clone().map(Into::into),
     };
     app.http.progress = Some(dawsha_http::RunProgress {
         completed: 0,
-        total: collection
-            .get("requests")
-            .and_then(Value::as_object)
-            .map_or(0, serde_json::Map::len),
+        total: request_ids.len().saturating_mul(options.iterations),
         steps: Vec::new(),
         done: false,
     });
@@ -216,7 +236,7 @@ pub(super) fn run_collection(app: &mut App) -> Task<Msg> {
                     dawsha_http::RunContext {
                         collection: &collection,
                         folder_id: None,
-                        request_ids: None,
+                        request_ids: Some(&request_ids),
                         options: &options,
                         body_cap_bytes: 1_000_000,
                         project_dir: project_dir.as_deref(),
@@ -230,4 +250,42 @@ pub(super) fn run_collection(app: &mut App) -> Task<Msg> {
         },
         |result| Msg::Http(HttpMsg::RunFinished(result)),
     )
+}
+
+/// Moves one request in the runner's explicit order.
+pub(super) fn move_runner_request(
+    state: &mut super::http::HttpState,
+    id: &str,
+    up: bool,
+) -> Result<(), String> {
+    let Some(collection) = state
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.get("collections"))
+        .and_then(Value::as_array)
+        .and_then(|collections| {
+            collections.iter().find(|collection| {
+                collection.get("id").and_then(Value::as_str) == state.collection_id.as_deref()
+            })
+        })
+    else {
+        return Err("Select a collection before changing the run order.".to_owned());
+    };
+    if state.runner_order.is_empty() {
+        state.runner_order = dawsha_http::ordered_requests(collection, None)?;
+    }
+    let Some(index) = state.runner_order.iter().position(|item| item == id) else {
+        return Err("The request is not in the runner order.".to_owned());
+    };
+    let destination = if up {
+        index.checked_sub(1)
+    } else if index + 1 < state.runner_order.len() {
+        Some(index + 1)
+    } else {
+        None
+    };
+    if let Some(destination) = destination {
+        state.runner_order.swap(index, destination);
+    }
+    Ok(())
 }

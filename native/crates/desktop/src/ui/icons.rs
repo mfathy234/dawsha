@@ -336,6 +336,12 @@ pub const DIM: Icon = Icon {
     body: r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="white"/>"#,
     stroke: 1.75,
 };
+/// `eye` icon for quick environment previews.
+pub const EYE: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>"#,
+    stroke: 1.75,
+};
 /// `bolt` in the Electron icon set.
 pub const BOLT: Icon = Icon {
     size: 14,
@@ -600,6 +606,7 @@ pub const ALL: &[(&str, Icon)] = &[
     ("relay", RELAY),
     ("compare", COMPARE),
     ("dim", DIM),
+    ("eye", EYE),
     ("bolt", BOLT),
     ("layout", LAYOUT),
     ("palette", PALETTE),

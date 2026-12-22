@@ -1476,6 +1476,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.font_menu = None;
                 return Task::none();
             }
+            if app.layout == Layout::Http {
+                if let Some(task) = http::key(app, &event) {
+                    return task;
+                }
+            }
             return key(app, &event);
         }
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
