@@ -4,6 +4,7 @@ use dawsha_desktop::app::files::scm::{
     apply_hunk, apply_preview, file_diff, image_base, list_branches, load_conflict, run_action,
     run_quick_action, save_conflict, session_diff,
 };
+use dawsha_desktop::app::files::scm_panel::commit_paths;
 use dawsha_desktop::app::{self, App, Layout, Msg};
 use dawsha_desktop::files_ui::{FilesMsg, OpenTab, ScmAction, ScmBranch, ScmQuickAction, TabBody};
 use dawsha_desktop::settings::Settings;
@@ -354,6 +355,7 @@ fn source_control_window_accepts_branch_actions_and_renders_the_git_bar() {
             name: "master".into(),
             remote: false,
             current: true,
+            date: 0,
         }]))),
     );
     assert_eq!(window.files.scm.branches[0].name, "master");
@@ -379,6 +381,7 @@ fn source_control_window_accepts_branch_actions_and_renders_the_git_bar() {
             name: "master".into(),
             remote: false,
             current: false,
+            date: 0,
         }))),
     );
     let _task = app::update(
@@ -388,6 +391,7 @@ fn source_control_window_accepts_branch_actions_and_renders_the_git_bar() {
                 name: "master".into(),
                 remote: false,
                 current: false,
+                date: 0,
             },
             Ok(dirty_report(folder.to_str().expect("temp path is text"))
                 .expect("fresh dirty report loads")),
@@ -418,6 +422,7 @@ fn source_control_window_accepts_branch_actions_and_renders_the_git_bar() {
             name: "master".into(),
             remote: false,
             current: false,
+            date: 0,
         }),
     )
     .expect_err("dirty switch must be refused");
@@ -461,6 +466,7 @@ fn branch_picker_lists_local_and_remote_refs_and_keeps_new_files_out_by_default(
                 name: "local-choice".into(),
                 remote: false,
                 current: false,
+                date: 0,
             },
             false,
         ),
@@ -489,6 +495,7 @@ fn switching_rejects_invalid_and_missing_refs_with_plain_messages() {
             name: "missing".into(),
             remote: false,
             current: false,
+            date: 0,
         }),
     )
     .expect_err("a missing branch ref is refused");
@@ -894,4 +901,53 @@ fn loads_and_saves_a_three_way_git_conflict() {
     let saved = fs::read_to_string(folder.join(path)).expect("saved conflict should be readable");
     assert!(saved.contains("current"));
     assert!(saved.contains("incoming"));
+}
+
+#[test]
+fn a_file_in_conflict_is_never_committed_with_its_markers() {
+    let folder = repo("commit-conflict");
+    let file = folder.join("both.txt");
+    let write = |text: &str| fs::write(&file, text).expect("file should be written");
+    write("base\n");
+    git(&folder, &["add", "both.txt"]);
+    git(&folder, &["commit", "-m", "base"]);
+    let main = git(&folder, &["branch", "--show-current"]);
+    git(&folder, &["switch", "-c", "other"]);
+    write("other\n");
+    git(&folder, &["commit", "-am", "other"]);
+    git(&folder, &["switch", main.as_str()]);
+    write("mine\n");
+    git(&folder, &["commit", "-am", "mine"]);
+    let merge = std::process::Command::new("git")
+        .args(["merge", "other"])
+        .current_dir(&folder)
+        .output()
+        .expect("git runs");
+    assert!(!merge.status.success(), "the merge must stop on a conflict");
+    let folder_text = folder.to_str().expect("temp path is text");
+    commit_paths(folder_text, &["both.txt".to_string()], "no").expect_err("refused");
+    let status = repo_status(folder_text).expect("status should load");
+    let both = status.info.files.iter().find(|f| f.path == "both.txt");
+    assert!(both.is_some_and(|f| f.conflicted), "still in conflict");
+}
+
+#[test]
+fn commit_paths_commits_only_the_ticked_files() {
+    let folder = repo("commit-paths");
+    fs::write(folder.join("ticked.txt"), "one\n").expect("ticked file should be written");
+    fs::write(folder.join("left.txt"), "two\n").expect("unticked file should be written");
+    git(&folder, &["add", "left.txt"]);
+    let folder_text = folder.to_str().expect("temp path is text");
+    commit_paths(
+        folder_text,
+        &["ticked.txt".to_string()],
+        "only the ticked file",
+    )
+    .expect("commit should work");
+    assert_eq!(
+        git(&folder, &["show", "--name-only", "--format=", "HEAD"]),
+        "ticked.txt"
+    );
+    let status = repo_status(folder_text).expect("status should load");
+    assert!(status.info.files.iter().any(|file| file.path == "left.txt"));
 }

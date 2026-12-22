@@ -200,3 +200,37 @@ pub fn sample<'a>(
         .font(font)
         .color(look.ink(role.default_ink()))
 }
+
+/// `content` cut with an ellipsis so it takes at most `lines` lines of `role` text in `width` pixels.
+pub fn clamp_lines(content: &str, role: Role, width: f32, lines: u8) -> String {
+    let (size, line, role_font) = role.metrics();
+    let fits = |shown: &str| {
+        <iced::Renderer as TextRenderer>::Paragraph::with_text(iced::advanced::Text {
+            content: shown,
+            bounds: Size::new(width, f32::INFINITY),
+            size: Pixels(size),
+            line_height: LineHeight::Absolute(Pixels(line)),
+            font: font_for(shown, role_font),
+            align_x: Alignment::Default,
+            align_y: Vertical::Top,
+            shaping: Shaping::default(),
+            wrapping: Wrapping::Word,
+        })
+        .min_bounds()
+        .height
+            <= line * f32::from(lines) + 0.5
+    };
+    if fits(content) {
+        return content.to_string();
+    }
+    let (mut kept, mut over) = (1, content.chars().count());
+    while over - kept > 1 {
+        let middle = (kept + over) / 2;
+        if fits(&fit_text(content, middle)) {
+            kept = middle;
+        } else {
+            over = middle;
+        }
+    }
+    fit_text(content, kept)
+}

@@ -141,6 +141,17 @@ fn port_row<'a>(
             Some(act(ServicesMsg::FreePort(port.clone()))),
         ));
     }
+    line = line.trailing(ui::icon_btn(
+        &look,
+        ui::icons::FOLDER,
+        "Choose a service log file",
+        IconSize::Sm,
+        false,
+        Some(act(ServicesMsg::ChooseServiceLog {
+            pid: port.pid,
+            port: port.port,
+        })),
+    ));
     line.into()
 }
 

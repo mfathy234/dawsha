@@ -20,6 +20,7 @@ fn saved_records_queue_in_order_while_one_background_flush_is_running() {
     let _ = app::update(
         &mut app,
         Msg::Files(FilesMsg::EditorSaved(
+            root.to_string_lossy().into_owned(),
             "note.txt".into(),
             first,
             Ok(Saved {
@@ -38,6 +39,7 @@ fn saved_records_queue_in_order_while_one_background_flush_is_running() {
     let _ = app::update(
         &mut app,
         Msg::Files(FilesMsg::EditorSaved(
+            root.to_string_lossy().into_owned(),
             "note.txt".into(),
             second,
             Ok(Saved {

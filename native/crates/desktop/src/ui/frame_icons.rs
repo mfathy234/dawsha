@@ -20,3 +20,15 @@ pub const DATABASE: Icon = Icon {
     body: r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>"#,
     stroke: 1.75,
 };
+/// `layoutGrid` in the Electron icon set: the Grid layout.
+pub const LAYOUT_GRID: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>"#,
+    stroke: 1.75,
+};
+/// The Chat layout: a speech bubble.
+pub const LAYOUT_CHAT: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>"#,
+    stroke: 1.75,
+};

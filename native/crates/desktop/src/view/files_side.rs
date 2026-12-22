@@ -67,22 +67,81 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     let content = if app.files.inspector_hidden || narrow_hidden {
         ui::empty_line(&look, "")
     } else if app.files.inspector_tab == FilesInspectorTab::Activity {
-        super::files_explorer::history(&app.files, p)
+        activity(app, p)
     } else {
         outline(app, &look)
     };
     ui::region(p.chrome, iced::widget::column![header, content])
-        .width(Length::Fixed(if narrow_hidden {
-            0.0
-        } else if app.files.inspector_hidden {
-            36.0
-        } else if app.window.width <= 1100.0 {
-            app.files.inspector_width.clamp(200.0, 220.0)
-        } else {
-            app.files.inspector_width.clamp(200.0, 520.0)
-        }))
+        .width(Length::Fixed(width(app)))
         .height(Length::Fill)
         .into()
+}
+
+/// The file's saved versions, and under them the commits that touched it.
+fn activity(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    let history = super::files_explorer::history(&app.files, p);
+    let scm = &app.files.scm;
+    if app.files.active_path().is_none() || scm.selected.as_deref() != app.files.active_path() {
+        return history;
+    }
+    let Some(path) = scm.selected.clone() else {
+        return history;
+    };
+    let mut commits = iced::widget::column![ui::menu_group(&look, "Commits")];
+    if scm.history_busy {
+        commits = commits.push(ui::loading(&look, "Loading commits\u{2026}"));
+    } else if scm.history.is_empty() {
+        commits = commits.push(ui::menu_group(&look, "No commits touch this file."));
+    }
+    for commit in &scm.history {
+        commits = commits.push(ui::file_row(
+            &look,
+            ui::FileRow {
+                lead: ui::tc(
+                    &look,
+                    ui::Role::MonoSm,
+                    ui::Ink::Text3,
+                    commit.short.clone(),
+                )
+                .into(),
+                name: commit.subject.clone(),
+                folder: String::new(),
+                trailing: None,
+                selected: scm.selected_commit.as_deref() == Some(commit.hash.as_str()),
+                on_press: Msg::Files(FilesMsg::ScmCommitLoad(commit.hash.clone(), path.clone())),
+                on_right_press: None,
+            },
+        ));
+    }
+    let commits =
+        iced::widget::container(commits).padding(iced::Padding::from([0.0, ui::tokens::SP2]));
+    let commits: Element<'_, Msg> = if scm.history.len() > 6 {
+        iced::widget::container(ui::scroll(&look, commits))
+            .height(Length::Fixed(220.0))
+            .into()
+    } else {
+        commits.into()
+    };
+    iced::widget::column![
+        iced::widget::container(history).height(Length::Fill),
+        ui::seam(&look),
+        commits
+    ]
+    .into()
+}
+
+/// How wide the inspector is in this window.
+pub(super) fn width(app: &App) -> f32 {
+    if app.window.width < 900.0 {
+        0.0
+    } else if app.files.inspector_hidden {
+        36.0
+    } else if app.window.width <= 1100.0 {
+        app.files.inspector_width.clamp(200.0, 220.0)
+    } else {
+        app.files.inspector_width.clamp(200.0, 520.0)
+    }
 }
 
 fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -90,10 +149,10 @@ fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
         return ui::loading(look, "Reading the file outline…");
     }
     let Some(path) = app.files.active_path().map(str::to_string) else {
-        return ui::empty_line(look, "Open a file to see its outline.");
+        return said(look, "Open a file to see its outline.");
     };
     if app.files.outline_symbols.is_empty() {
-        return ui::empty_line(look, "Nothing to outline in this file.");
+        return said(look, "Nothing to outline in this file.");
     }
     let rows = app.files.outline_symbols.iter().map(|symbol| {
         let (mark, ink) = symbol_mark(&symbol.kind);
@@ -140,4 +199,11 @@ fn symbol_mark(kind: &str) -> (&'static str, ui::Ink) {
         "heading" => ("#", ui::Ink::Text3),
         _ => ("•", ui::Ink::Text3),
     }
+}
+
+/// One quiet sentence in place of the outline, in line with the rows it stands for.
+fn said(look: &Look, sentence: &'static str) -> Element<'static, Msg> {
+    iced::widget::container(ui::empty_line(look, sentence))
+        .padding(ui::tokens::SP3)
+        .into()
 }

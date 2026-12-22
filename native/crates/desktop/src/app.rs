@@ -3,6 +3,15 @@
 
 mod account_resume;
 mod account_switch;
+mod agent;
+mod agent_hub;
+mod agent_jobs;
+mod agent_notes;
+mod agent_open;
+mod agent_panes;
+mod agent_send;
+mod agent_state;
+mod agent_ui;
 mod apply;
 pub mod background;
 mod bridge;
@@ -33,6 +42,7 @@ mod launch;
 mod mcp;
 mod missions;
 mod notify;
+mod ops;
 pub mod palette;
 mod pane_sessions;
 mod panel;
@@ -75,6 +85,13 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
+pub(crate) use agent::handle as agent_request;
+pub use agent_hub::AgentHub;
+pub use agent_jobs::step as agent_step;
+pub use agent_open::Opened;
+pub use agent_state::Control;
+pub(crate) use agent_ui::missions_request;
+pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
 pub use launch::is_program;
 pub use panes::confirm_name;
@@ -90,7 +107,7 @@ use self::companion::companion_tick;
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
-use self::folders::{pick_folder, use_folder};
+use self::folders::{add_project, pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
@@ -128,8 +145,9 @@ use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
 use self::session::{session_loaded, session_read};
 use self::skills::{
-    ask_remove, cancel_remove, change_skill, confirm_remove, copy_path, export_skill,
-    export_skills, skill_changed, skills_exported, skills_loaded, skills_read,
+    ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
+    copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
+    skills_read,
 };
 use self::startup::{startup_hidden_set, startup_loaded, startup_read, startup_set};
 use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
@@ -569,6 +587,12 @@ pub struct App {
     pub background_unsaved: Option<background::Unsaved>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
+    /// The panes' secrets and the mission tools' bridge.
+    pub agents: AgentHub,
+    /// The commands agents in panes are running, and what the person is asked about them.
+    pub control: Control,
+    /// The MCP server new agent panes are started with, once Mission access prepared it.
+    pub mcp_entry: Option<crate::mcp_attach::McpEntry>,
     /// The Missions layout: the engine, the mission list and the New mission form.
     pub missions: MissionsState,
     /// The Services layout: the folder's run commands, dev ports, resource history and packages.
@@ -715,6 +739,8 @@ pub struct App {
     pub startup: Option<StartupState>,
     /// Home's recap and usage, and when they were last loaded.
     pub home: HomeState,
+    /// Snapshots attached to the currently tracked Claude sessions.
+    pub ops: crate::ops_feed::OpsState,
 }
 
 /// A section in the native Settings navigator.
@@ -729,6 +755,8 @@ pub enum SettingsSection {
     Appearance,
     /// Project and worktree setup.
     ProjectSetup,
+    /// What agents in panes may do with Dawsha.
+    AgentStatus,
     /// Saved account switching preferences.
     Accounts,
     /// GitHub and Azure DevOps sign-ins and the projects on the Board.
@@ -747,10 +775,11 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
+        Self::AgentStatus,
         Self::Accounts,
         Self::ConnectedAccounts,
         Self::Mcp,
@@ -769,6 +798,14 @@ pub enum Msg {
     CliRequest(
         dawsha_cli::Request,
         std::sync::mpsc::Sender<dawsha_cli::Reply>,
+    ),
+    /// Agent control and Mission access.
+    Agent(AgentMsg),
+    /// The transcripts read for `sessions`, or for `resume --last` with its agent filter.
+    CliSessions(
+        std::sync::mpsc::Sender<dawsha_cli::Reply>,
+        Option<Option<String>>,
+        Vec<ResumeEntry>,
     ),
     Tick,
     /// The main-window pointer moved.
@@ -1001,6 +1038,11 @@ pub enum Msg {
     },
     /// The agent session of each pane that matched in the last scan.
     PaneSessions(Vec<(SessionId, String)>),
+    /// A tracked session's latest operations snapshots arrived.
+    OpsRead {
+        generation: u64,
+        result: Result<Vec<crate::ops_feed::OpsSnapshot>, String>,
+    },
     Resume(ResumeEntry),
     /// The selected Resume project's folder check completed.
     ResumeChecked {
@@ -1036,6 +1078,11 @@ pub enum Msg {
     Picked(Option<String>),
     /// New sessions start in this folder from now on.
     UseFolder(String),
+    /// Add a project to the CLI project list without changing the active session folder.
+    RegisterProject {
+        folder: String,
+        name: Option<String>,
+    },
     /// Show or hide the right side panel.
     TogglePanel,
     /// Open the Accounts panel from the optional top-bar switcher entry.
@@ -1130,7 +1177,7 @@ pub enum Msg {
     /// Choose and validate a settings import file.
     ImportSettings,
     /// The settings import preview is ready, cancelled or invalid.
-    SettingsImported(Result<Option<crate::settings_transfer::ImportPreview>, String>),
+    SettingsImported(Result<Option<Box<crate::settings_transfer::ImportPreview>>, String>),
     /// Apply the settings shown in the import preview.
     ApplySettingsImport,
     /// Cancel the settings import preview.
@@ -1271,6 +1318,10 @@ pub enum Msg {
     AskRemoveSkill,
     CancelRemoveSkill,
     ConfirmRemoveSkill,
+    /// Replace the Dawsha skill files that differ.
+    ConfirmReplaceSkill,
+    /// Keep the files that differ.
+    CancelReplaceSkill,
     /// Export one skill or agent into a folder the user picks.
     ExportSkill(String),
     /// Export the listed skills or agents into a folder the user picks.
@@ -1456,7 +1507,20 @@ pub enum Msg {
     CancelDeleteAllRecordings,
     ConfirmDeleteAllRecordings,
     /// Home's data was read (or failed to read).
-    HomeLoaded(HomeLoad),
+    HomeLoaded(Box<HomeLoad>),
+    /// Opens the picker for one recent project's icon.
+    PickProjectIcon(String),
+    /// Opens the project's Home settings.
+    OpenProjectSettings(String),
+    /// Closes the project settings popover.
+    CloseProjectSettings,
+    /// Removes a picked icon so the folder's detected icon can be used again.
+    UseDetectedProjectIcon(String),
+    /// The chosen project icon passed validation, or the picker was cancelled.
+    ProjectIconPicked {
+        folder: String,
+        result: Result<Option<String>, String>,
+    },
     /// A session card on Home was clicked: show this pane.
     HomeOpen(usize),
     /// Read the missions again now, unless a read runs or the New mission form is open.
@@ -1491,6 +1555,16 @@ pub enum Msg {
     MissionMerged(Result<(TaskMerge, Option<String>), String>),
     /// The repository folder changed.
     MissionFolder(String),
+    /// Analyze the goal against selected repositories without saving it.
+    AnalyzeMission,
+    /// Load unfinished tasks from a saved mission into the goal editor.
+    LoadSavedMission(String),
+    /// The Analyze step finished and supplied its preview, or an explanation of why it could not.
+    MissionAnalyzed(u64, Result<dawsha_missions::planning::Analysis, String>),
+    /// Replace the typed goal with the saved mission that was chosen.
+    ConfirmLoadSaved,
+    /// Keep the typed goal.
+    CancelLoadSaved,
     /// The agent changed.
     MissionAgent(String),
     /// The number of workers that run at once changed.
@@ -1665,6 +1739,9 @@ impl App {
             background_load: None,
             background_unsaved: None,
             chat: ChatState::default(),
+            agents: AgentHub::default(),
+            control: Control::default(),
+            mcp_entry: None,
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
@@ -1741,6 +1818,7 @@ impl App {
             notification_folder: None,
             startup: None,
             home: HomeState::default(),
+            ops: crate::ops_feed::OpsState::default(),
         };
         crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
             ui: app.settings.ui_font.clone(),
@@ -1869,14 +1947,21 @@ impl App {
     }
 
     fn send(&mut self, message: Message) {
-        if let Message::Input { session, bytes } = &message {
-            crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, *session, bytes);
+        // Text an agent types counts too, so a tidy-up never ends a session under a half-typed message.
+        let typed = match &message {
+            Message::Input { session, bytes } => Some((*session, bytes.as_slice())),
+            Message::PasteText { session, text } => Some((*session, text.as_bytes())),
+            _ => None,
+        };
+        if let Some((session, bytes)) = typed {
+            crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
                 return;
             }
             self.link = None;
+            self.agents.host.lock().panes.clear();
             self.status = "Lost the connection to the session supervisor. Reopen the window to reconnect; sessions keep running.".into();
         }
         if self.unsent.len() >= UNSENT_CAP {
@@ -2029,6 +2114,10 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
+        Msg::Agent(message) => return agent_ui::agent_update(app, message),
+        Msg::CliSessions(reply, resume, found) => {
+            return crate::cli::sessions_read(app, reply, resume, found);
+        }
         Msg::CursorMoved(position) => {
             app.cursor_position = position;
             if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
@@ -2198,6 +2287,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             companion_tick(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
+            let ops = ops::tick(app, now);
             if app.panel.recordings.delete_all_pending
                 && app
                     .panel
@@ -2230,6 +2320,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(background::tick(app, now));
             setup_tick(app);
             let prompts = prompt_tick(app, now);
+            cli_tasks.push(agent_jobs::tick(app, now));
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -2246,6 +2337,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     pane_git,
                     refresh,
                     sessions,
+                    ops,
                     chat,
                     home,
                     missions,
@@ -2286,6 +2378,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     resume,
                     file_links,
                     rules_startup,
+                    ops,
                     team_board,
                 ]);
                 return Task::batch(cli_tasks);
@@ -2298,12 +2391,25 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Files(message) => return files_update(app, message),
         Msg::Http(message) => return http::update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
-        Msg::PaneSessions(found) => sessions_found(app, found),
+        Msg::PaneSessions(found) => return sessions_found(app, found),
+        Msg::OpsRead { generation, result } => return ops::loaded(app, generation, result),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
+        Msg::HomeLoaded(load) => home_loaded(app, *load),
+        Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
+        Msg::OpenProjectSettings(folder) => {
+            if app.settings.recent_folders.contains(&folder) {
+                app.home.project_settings = Some(folder);
+            }
+        }
+        Msg::CloseProjectSettings => app.home.project_settings = None,
+        Msg::UseDetectedProjectIcon(folder) => home::use_detected_project_icon(app, &folder),
+        Msg::ProjectIconPicked { folder, result } => {
+            home::project_icon_picked(app, &folder, result)
+        }
         Msg::UsageExportRange(range) => app.panel.usage.export_range = range,
         Msg::UsageExportGrouping(grouping) => app.panel.usage.export_grouping = grouping,
         Msg::ExportUsage => return self::panel::usage_export(app),
@@ -2314,7 +2420,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.panel.usage.error = Some(error);
             }
         }
-        Msg::HomeLoaded(load) => home_loaded(app, load),
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
@@ -2340,7 +2445,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AccountSettingsChanged(settings) => {
             change_settings(app, |saved| saved.account_settings = settings);
         }
-        Msg::SettingsSectionChanged(section) => app.settings_section = section,
+        Msg::SettingsSectionChanged(section) => {
+            app.settings_section = section;
+            if section == SettingsSection::AgentStatus {
+                return skills::skills_read(app);
+            }
+        }
         Msg::AskAddAccount(replace_id) => {
             app.panel.accounts.account_menu = None;
             app.panel.accounts.add_replace_id = replace_id;
@@ -2457,12 +2567,20 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             Err(error) => app.status = error,
         },
         Msg::ImportSettings => return settings_transfer::import(app),
-        Msg::SettingsImported(Ok(preview)) => app.settings_import = preview,
+        Msg::SettingsImported(Ok(preview)) => {
+            app.settings_import = preview.map(|preview| *preview);
+        }
         Msg::SettingsImported(Err(error)) => app.status = error,
         Msg::ApplySettingsImport => {
             if let Some(preview) = app.settings_import.take() {
                 match crate::settings_transfer::apply_import(&app.settings, &preview) {
-                    Ok(settings) => change_settings(app, |current| *current = settings),
+                    Ok(settings) => {
+                        change_settings(app, |current| *current = settings);
+                        let kept = crate::settings_transfer::AGENT_CONTROL_KEPT_OFF;
+                        if preview.lines.iter().any(|line| line == kept) {
+                            app.status = kept.into();
+                        }
+                    }
                     Err(error) => {
                         app.settings_import = Some(preview);
                         app.status = error;
@@ -2791,6 +2909,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskRemoveSkill => ask_remove(app),
         Msg::CancelRemoveSkill => cancel_remove(app),
         Msg::ConfirmRemoveSkill => return confirm_remove(app),
+        Msg::ConfirmReplaceSkill => return confirm_replace(app),
+        Msg::CancelReplaceSkill => cancel_replace(app),
         Msg::ExportSkill(id) => return export_skill(app, id),
         Msg::ExportSkills(ids) => return export_skills(app, ids),
         Msg::OpenSkill(id) => return self::skills::open_skill(app, id),
@@ -3069,7 +3189,23 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MergeMissionTask(index) => return merge_request(app, index),
         Msg::MissionDiffed { merge, refs, shown } => diff_read(app, merge, refs, shown),
         Msg::MissionMerged(result) => return merged(app, result),
-        Msg::MissionFolder(folder) => edit_wizard(app, |d| d.folder = Some(folder)),
+        Msg::MissionFolder(folder) => edit_wizard(app, |draft| {
+            if let Some(index) = draft
+                .repositories
+                .iter()
+                .position(|selected| selected == &folder)
+            {
+                draft.repositories.remove(index);
+            } else if draft.repositories.len() < 10 {
+                draft.repositories.push(folder.clone());
+            }
+            draft.folder = draft.repositories.first().cloned();
+        }),
+        Msg::AnalyzeMission => return missions::analyze_wizard(app),
+        Msg::LoadSavedMission(id) => missions::load_saved_mission(app, &id),
+        Msg::MissionAnalyzed(run, result) => missions::wizard_analyzed(app, run, result),
+        Msg::ConfirmLoadSaved => missions::confirm_load(app),
+        Msg::CancelLoadSaved => app.missions.pending_load = None,
         Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
         Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),
         Msg::SaveNewMission => return save_wizard(app),
@@ -3264,6 +3400,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 let mcp = mcp_show(app);
                 let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
+                let skill = if app.settings_section == SettingsSection::AgentStatus {
+                    skills::skills_read(app)
+                } else {
+                    Task::none()
+                };
                 let agents = update(app, Msg::ReadAgentSettings);
                 let versions = update(app, Msg::CheckAgentVersions);
                 if !app.font_families_loading {
@@ -3278,6 +3419,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                         fonts,
                         mcp,
                         instructions,
+                        skill,
                         agents,
                         versions,
                         connected,
@@ -3287,6 +3429,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     startup_read(),
                     mcp,
                     instructions,
+                    skill,
                     agents,
                     versions,
                     connected,
@@ -3576,6 +3719,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             return opened;
         }
+        Msg::RegisterProject { folder, name } => add_project(app, &folder, name.as_deref()),
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),

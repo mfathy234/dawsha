@@ -242,6 +242,7 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     document.saving = true;
     let path = path.to_string();
     let result_path = path.clone();
+    let result_folder = folder.clone();
     let bytes = document.editor.to_bytes();
     let sent = bytes.clone();
     let original = document.saved_text.clone();
@@ -261,6 +262,7 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
         },
         move |result| {
             wrap(FilesMsg::EditorSaved(
+                result_folder,
                 result_path.clone(),
                 sent.clone(),
                 result,
@@ -271,10 +273,14 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
 
 pub(super) fn saved(
     app: &mut App,
+    folder: &str,
     path: &str,
     sent: &[u8],
     result: Result<Saved, SaveFailure>,
 ) -> Task<Msg> {
+    if !app.files.shows_folder(Some(folder)) {
+        return Task::none();
+    }
     let Some(document) = app
         .files
         .editors
@@ -319,6 +325,9 @@ pub(super) fn saved(
         Err(SaveFailure::Failed(error)) => app.files.notice = Some(error),
     }
     history_record.map_or_else(Task::none, |(folder, path, text)| {
-        super::local_history::queue_saved_record(app, folder, path, text)
+        Task::batch([
+            super::local_history::queue_saved_record(app, folder.clone(), path.clone(), text),
+            Task::done(wrap(FilesMsg::DebugFileSaved(folder, path))),
+        ])
     })
 }

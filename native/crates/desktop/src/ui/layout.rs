@@ -465,9 +465,9 @@ pub fn side_panel<'a, M: 'a>(
         .width(Length::Fixed(SIDE_PANEL))
         .height(Length::Fill)
         .padding(Padding {
-            top: SP3,
-            right: SP3,
-            bottom: SP3,
+            top: SP2,
+            right: SP2,
+            bottom: SP2,
             left: 0.0,
         })
         .into()

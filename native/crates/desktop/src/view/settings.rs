@@ -875,6 +875,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         .spacing(ui::tokens::SP4)
         .into(),
         SettingsSection::ProjectSetup => setup_rows(app, look),
+        SettingsSection::AgentStatus => super::agent_control::settings_card(app, &look),
         SettingsSection::Accounts => {
             super::accounts::account_preferences(&app.settings.account_settings, look)
         }
@@ -966,6 +967,10 @@ fn section_heading(section: SettingsSection) -> (&'static str, &'static str) {
         SettingsSection::ProjectSetup => (
             "Project setup",
             "Project folders, worktrees and first-run commands.",
+        ),
+        SettingsSection::AgentStatus => (
+            "Agent status",
+            "What agents running in Dawsha panes may do with it.",
         ),
         SettingsSection::Accounts => (
             "Accounts",
@@ -1069,6 +1074,7 @@ mod layout_tests {
                 "General",
                 "Keyboard shortcuts",
                 "Appearance",
+                "Agent status",
                 "Accounts",
                 "Connected accounts",
                 "MCP",

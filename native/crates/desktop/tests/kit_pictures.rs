@@ -23,7 +23,21 @@ impl Picture {
     }
 }
 
+/// Loads the shipped typefaces, so a PC without them measures the same words.
+fn load_fonts() {
+    static LOADED: std::sync::Once = std::sync::Once::new();
+    LOADED.call_once(|| {
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("font system locks");
+        for file in ui::fonts::FILES {
+            system.load_font(std::borrow::Cow::Borrowed(file));
+        }
+    });
+}
+
 fn draw(mut element: Element<'_, ()>, size: Size, ground: Color) -> Picture {
+    load_fonts();
     let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
         Default::default(),
         Pixels(13.0),

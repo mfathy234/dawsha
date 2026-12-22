@@ -19,7 +19,7 @@ mod recap;
 #[path = "home_sessions.rs"]
 mod sessions;
 
-use self::recap::{recap_card, usage_card};
+use self::recap::{recap_card, usage_card, week_card};
 pub(super) use self::sessions::tone_of;
 use self::sessions::{session_groups, sessions_card};
 use super::home_board::{board_header, pip_anchor, welcome_card};
@@ -70,7 +70,7 @@ fn board(app: &App, groups: &CardGroups, columns: Columns, p: Palette) -> Column
     let left = column![limits_card(app, p), sessions_card(app, groups, p)].spacing(gap);
     let attention = column![needs_card(app, p), pr_card(app, p), upnext_card(app, p)].spacing(gap);
     // Usage sits under the recap: the ports list alone is as tall as both.
-    let work = column![recap_card(app, p), usage_card(app, p)].spacing(gap);
+    let work = column![recap_card(app, p), week_card(app, p), usage_card(app, p)].spacing(gap);
     let ports = container(ports_card(app, p));
     let half = Length::FillPortion(6);
     match columns {
