@@ -7,6 +7,8 @@ use super::{prefs::change_settings, App, Msg};
 use crate::mini;
 use crate::settings::MiniBounds;
 use crate::ui::motion::{set_reduced, system_reduced_motion};
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::Message;
 use iced::window;
 use iced::{Point, Task};
 
@@ -19,6 +21,84 @@ pub(super) fn toggle_mini(app: &mut App) -> Task<Msg> {
         }
         None => open_mini(app),
     }
+}
+
+/// Sends the Mini composer text to its selected live agent, then presses Enter after the agent's paste delay.
+pub(super) fn mini_send(app: &mut App) -> Task<Msg> {
+    let Some(session) = app.mini_composer else {
+        return Task::none();
+    };
+    let Some(pane) = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+    else {
+        app.mini_composer = None;
+        app.mini_draft.clear();
+        app.status = "That session is no longer open.".into();
+        return Task::none();
+    };
+    if pane.kind.agent().is_none()
+        || pane.ended()
+        || pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
+        || crate::mini::permission_prompt(pane).is_some()
+    {
+        app.status = "This session can't receive a message right now.".into();
+        return Task::none();
+    }
+    let Some(bytes) = crate::chat::composer_bytes(&app.mini_draft) else {
+        return Task::none();
+    };
+    let kind = pane.kind;
+    app.mini_draft.clear();
+    app.mini_composer = None;
+    app.status.clear();
+    app.send(Message::Input { session, bytes });
+    super::chat::submit_later(session, kind)
+}
+
+/// Opens the selected session's project in Source Control so the user can review its changed files.
+pub(super) fn mini_review(app: &mut App, session: SessionId) -> Task<Msg> {
+    let Some(index) = app
+        .panes
+        .iter()
+        .position(|pane| pane.snapshot.session == session)
+    else {
+        app.status = "That session is no longer open.".into();
+        return Task::none();
+    };
+    let folder = app.panes[index]
+        .launch
+        .as_ref()
+        .map(|launch| launch.cwd.clone())
+        .filter(|folder| !folder.is_empty())
+        .or_else(|| app.settings.folder.clone());
+    app.focused = index;
+    app.layout = super::Layout::Files;
+    app.files.set_folder(folder);
+    let refresh = super::files::files_update(
+        app,
+        crate::files_ui::FilesMsg::SetMode(crate::files_ui::FilesMode::SourceControl),
+    );
+    Task::batch([refresh, show_main(app.main_window)])
+}
+
+/// Opens Chat on the selected agent or hands an existing chat over to it.
+pub(super) fn mini_switch_agent(app: &mut App, session: SessionId) -> Task<Msg> {
+    let Some(index) = app.panes.iter().position(|pane| {
+        pane.snapshot.session == session && pane.kind.agent().is_some() && !pane.ended()
+    }) else {
+        app.status = "That agent is no longer available.".into();
+        return Task::none();
+    };
+    app.focused = index;
+    app.layout = super::Layout::Chat;
+    let chat = if app.chat.active_session().is_some() {
+        super::chat::begin_switch(app, session)
+    } else {
+        super::chat::open(app)
+    };
+    Task::batch([chat, show_main(app.main_window)])
 }
 
 fn open_mini(app: &mut App) -> Task<Msg> {
@@ -35,6 +115,7 @@ pub fn show_main(main: Option<window::Id>) -> Task<Msg> {
             window::set_mode(id, window::Mode::Windowed),
             window::minimize(id, false),
             window::gain_focus(id),
+            Task::done(Msg::WindowVisible(true)),
         ]),
         None => Task::none(),
     }
@@ -51,17 +132,14 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         return Task::none();
     }
     match event {
-        window::Event::CloseRequested => quit(app),
+        window::Event::CloseRequested => super::request_quit(app),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
-            app.window_focused = true;
+            let task = focus_changed(app, true);
             set_reduced(system_reduced_motion());
-            Task::none()
+            task
         }
-        window::Event::Unfocused => {
-            app.window_focused = false;
-            Task::none()
-        }
+        window::Event::Unfocused => focus_changed(app, false),
         window::Event::Resized(size) => {
             app.window = size;
             resize_all(app);
@@ -69,6 +147,205 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         }
         _ => Task::none(),
     }
+}
+
+pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
+    app.window_focused = focused;
+    if !focused {
+        if app.settings.catch_up {
+            app.away_since = Some(std::time::Instant::now());
+            app.away_worked.clear();
+            app.away_unread.clear();
+            app.away_limit_before = five_hour_limit(app);
+            let blocked = app
+                .panes
+                .iter()
+                .filter(|pane| pane.activity == Some(dawsha_status::rules::RuleState::Blocked))
+                .map(|pane| (pane.snapshot.session, 0))
+                .collect();
+            app.away_needs_since = blocked;
+            app.away_snapshot_seq = app
+                .panes
+                .iter()
+                .map(|pane| (pane.snapshot.session, pane.snapshot.seq))
+                .collect();
+            app.away_watch_at = Some(std::time::Instant::now());
+        }
+        return Task::none();
+    }
+    let Some(since) = app.away_since.take() else {
+        return Task::none();
+    };
+    let away = std::time::Instant::now().saturating_duration_since(since);
+    app.away_watch_at = None;
+    let away_ms = u64::try_from(away.as_millis()).unwrap_or(u64::MAX);
+    if !app.settings.catch_up || away_ms < dawsha_system::away::AWAY_MIN_MS {
+        app.away_worked.clear();
+        app.away_unread.clear();
+        app.away_limit_before = None;
+        app.away_needs_since.clear();
+        app.away_snapshot_seq.clear();
+        return Task::none();
+    }
+    let now = away_ms;
+    let sessions = app
+        .panes
+        .iter()
+        .filter(|pane| pane.kind.agent().is_some())
+        .map(|pane| dawsha_system::away::CatchUpSession {
+            pane_id: pane.snapshot.session.0.to_string(),
+            name: pane.name.clone(),
+            state: if pane.activity == Some(dawsha_status::rules::RuleState::Blocked) {
+                dawsha_system::away::CatchUpState::Needs
+            } else if pane.activity == Some(dawsha_status::rules::RuleState::Working) {
+                dawsha_system::away::CatchUpState::Working
+            } else if pane.ended() {
+                dawsha_system::away::CatchUpState::Done
+            } else {
+                dawsha_system::away::CatchUpState::Idle
+            },
+            unread: app.away_unread.contains(&pane.snapshot.session)
+                || app
+                    .away_snapshot_seq
+                    .get(&pane.snapshot.session)
+                    .is_some_and(|seq| *seq != pane.snapshot.seq),
+            since: app
+                .away_needs_since
+                .get(&pane.snapshot.session)
+                .copied()
+                .unwrap_or(away_ms),
+            line: pane
+                .snapshot
+                .lines
+                .last()
+                .map_or_else(|| "No recent output.".to_string(), Clone::clone),
+            worked: app.away_worked.contains(&pane.snapshot.session),
+            ci_failed: app
+                .pr_watch
+                .states
+                .get(&pane.snapshot.session.0.to_string())
+                .filter(|state| state.phase == "failed")
+                .map_or_else(String::new, dawsha_devops::watch_text::pr_line),
+            changed: None,
+        })
+        .collect::<Vec<_>>();
+    let rows = dawsha_system::away::catch_up_rows(&sessions, now);
+    if dawsha_system::away::catch_up_wanted(away_ms, app.settings.catch_up, &rows) {
+        let count = app.away_worked.len();
+        let rows = rows
+            .into_iter()
+            .filter_map(|row| {
+                row.pane_id
+                    .parse::<u64>()
+                    .ok()
+                    .map(|session| super::CatchUpRow {
+                        session: dawsha_core::ids::SessionId(session),
+                        name: row.name,
+                        label: row.label,
+                        what: row.what,
+                    })
+            })
+            .collect();
+        let limit =
+            dawsha_system::away::limit_sentence(app.away_limit_before, five_hour_limit(app));
+        app.catch_up = Some(super::CatchUp {
+            headline: dawsha_system::away::catch_up_headline(away_ms, count, &limit),
+            rows,
+        });
+    }
+    app.away_worked.clear();
+    app.away_unread.clear();
+    app.away_limit_before = None;
+    app.away_needs_since.clear();
+    app.away_snapshot_seq.clear();
+    Task::none()
+}
+
+/// Applies Electron's five-second focus, lock, suspend and idle presence sample.
+pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) -> Task<Msg> {
+    let away = dawsha_system::away::is_away(facts) || !app.window_visible;
+    if away {
+        if app.away_since.is_none() && app.settings.catch_up {
+            let task = focus_changed(app, false);
+            if facts.window_focused && !facts.locked && !facts.suspended {
+                app.away_since = Some(
+                    std::time::Instant::now() - std::time::Duration::from_secs(facts.idle_seconds),
+                );
+            }
+            return task;
+        }
+        return Task::none();
+    }
+    if app.away_since.is_some() {
+        app.window_focused = true;
+        return focus_changed(app, true);
+    }
+    app.window_focused = facts.window_focused;
+    Task::none()
+}
+
+fn five_hour_limit(app: &App) -> Option<f64> {
+    let claude = app
+        .panel
+        .accounts
+        .view
+        .as_ref()
+        .into_iter()
+        .flat_map(|view| &view.rows)
+        .flat_map(|row| &row.limits)
+        .filter(|bar| bar.label == "5-hour")
+        .map(|bar| bar.percent);
+    let other = app
+        .other_limits
+        .known
+        .as_ref()
+        .into_iter()
+        .flat_map(|known| [&known.codex, &known.agy])
+        .flatten()
+        .flat_map(|entry| &entry.windows)
+        .filter(|window| window.key == "five_hour")
+        .map(|window| window.percent);
+    claude.chain(other).reduce(f64::max)
+}
+
+/// Records working agent sessions no more than once every four seconds during an absence.
+pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
+    if app.away_since.is_none() || app.away_watch_at.is_some_and(|at| now < at) {
+        return;
+    }
+    app.away_watch_at = Some(now + std::time::Duration::from_secs(4));
+    app.away_unread.extend(app.panes.iter().filter_map(|pane| {
+        app.away_snapshot_seq
+            .get(&pane.snapshot.session)
+            .is_some_and(|seq| *seq != pane.snapshot.seq)
+            .then_some(pane.snapshot.session)
+    }));
+    let elapsed = app
+        .away_since
+        .map(|since| {
+            u64::try_from(now.saturating_duration_since(since).as_millis()).unwrap_or(u64::MAX)
+        })
+        .unwrap_or(0);
+    let blocked = app
+        .panes
+        .iter()
+        .filter(|pane| pane.activity == Some(dawsha_status::rules::RuleState::Blocked))
+        .map(|pane| pane.snapshot.session)
+        .collect::<std::collections::HashSet<_>>();
+    app.away_needs_since
+        .retain(|session, _| blocked.contains(session));
+    for session in blocked {
+        app.away_needs_since.entry(session).or_insert(elapsed);
+    }
+    app.away_worked.extend(
+        app.panes
+            .iter()
+            .filter(|pane| {
+                pane.kind.agent().is_some()
+                    && pane.activity == Some(dawsha_status::rules::RuleState::Working)
+            })
+            .map(|pane| pane.snapshot.session),
+    );
 }
 
 /// Stops the Missions engine before the app exits.

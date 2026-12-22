@@ -13,6 +13,7 @@ use dawsha_core::{
     ids::SessionId,
     snapshot::{Delta, Snapshot},
 };
+use dawsha_terminal::osc::OscEvent;
 use dawsha_terminal::screen::Screen;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
@@ -61,6 +62,7 @@ pub struct Session {
     last_cursor: Option<dawsha_core::snapshot::Cursor>,
     seq: u64,
     exit: Option<Option<i32>>,
+    osc_events: Vec<OscEvent>,
 }
 
 impl Session {
@@ -77,7 +79,9 @@ impl Session {
             .openpty(size)
             .map_err(|e| SessionError::Pty(e.to_string()))?;
         let mut builder = CommandBuilder::new(spec.program.clone());
-        for arg in &spec.args {
+        let integrated = crate::shell_integration::integrated_args(&spec.program, &spec.args);
+        let args = integrated.as_deref().unwrap_or(&spec.args);
+        for arg in args {
             builder.arg(arg.clone());
         }
         for name in INHERITED_SESSION_VARS {
@@ -132,6 +136,7 @@ impl Session {
             last_cursor: None,
             seq: 0,
             exit: None,
+            osc_events: Vec::new(),
         })
     }
 
@@ -186,6 +191,7 @@ impl Session {
         let mut out = Vec::new();
         while let Ok(chunk) = self.output.try_recv() {
             self.screen.feed(&chunk);
+            self.osc_events.extend(self.screen.take_osc_events());
             out.extend_from_slice(&chunk);
         }
         let replies = self.screen.take_replies();
@@ -223,6 +229,11 @@ impl Session {
 
     pub fn lines(&self) -> Vec<String> {
         self.screen.lines()
+    }
+
+    /// Takes shell and terminal events found in PTY output.
+    pub fn take_osc_events(&mut self) -> Vec<OscEvent> {
+        std::mem::take(&mut self.osc_events)
     }
 
     /// The whole screen; later deltas are relative to it.
