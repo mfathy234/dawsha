@@ -181,6 +181,10 @@ pub struct Settings {
     pub record_sessions: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
+    /// Home's cards: which show, their order and sizes.
+    pub home_layout: crate::home_layout::HomeLayout,
+    /// Pip's counters for today and its streak.
+    pub pip_stats: crate::pip_stats::PipStats,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
     /// Whether the Mini list is folded under its header.
@@ -215,6 +219,8 @@ pub struct Settings {
     pub files_inspector_width: f32,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The checks that run after a reply, by project id (Electron's `turnChecks`).
+    pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
     /// The "Agents controlling Dawsha" switches.
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
@@ -297,6 +303,8 @@ impl Default for Settings {
             clipboard_history: true,
             record_sessions: false,
             companion: true,
+            home_layout: Default::default(),
+            pip_stats: Default::default(),
             mini_bounds: None,
             mini_folded: false,
             mini_compact: false,
@@ -314,6 +322,7 @@ impl Default for Settings {
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            turn_checks: BTreeMap::new(),
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             agent_opened: BTreeMap::new(),
@@ -579,6 +588,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("homeLayout") {
+        settings.home_layout = crate::home_layout::HomeLayout::from_value(v);
+    }
+    if let Some(v) = obj.get("pipStats") {
+        settings.pip_stats = crate::pip_stats::PipStats::from_value(v);
+    }
+
     if let Some(v) = obj.get("companionEnabled") {
         match v.as_bool() {
             Some(b) => settings.companion = b,
@@ -632,6 +648,27 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
             None => warnings.push("sessionBaselines must be an object".into()),
         }
+    }
+
+    if let Some(entries) = obj.get("turnChecks").and_then(|v| v.as_object()) {
+        settings.turn_checks = entries
+            .iter()
+            .filter_map(|(folder, value)| {
+                let command_ids: Vec<String> = value
+                    .get("commandIds")?
+                    .as_array()?
+                    .iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .take(dawsha_turns::checks::MAX_CHECKS)
+                    .collect();
+                let auto_send = value.get("autoSend").and_then(|v| v.as_bool()) == Some(true);
+                let config = dawsha_turns::checks::TurnChecksConfig {
+                    command_ids,
+                    auto_send,
+                };
+                Some((folder.clone(), config))
+            })
+            .collect();
     }
 
     if let Some(notes) = obj.get("tidyNotes").and_then(Value::as_object) {
@@ -929,6 +966,8 @@ pub fn to_json(settings: &Settings) -> String {
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
+        "homeLayout": settings.home_layout.to_value(),
+        "pipStats": settings.pip_stats.to_value(),
         "miniBounds": settings.mini_bounds.map(|b| json!({
             "x": b.x,
             "y": b.y,
@@ -963,6 +1002,7 @@ pub fn to_json(settings: &Settings) -> String {
             "blur": settings.background_image.blur
         }
     });
+    val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
@@ -997,6 +1037,19 @@ fn account_settings_json(settings: &dawsha_accounts::AccountSettings) -> Value {
         "showInTopbar": settings.show_in_topbar,
         "fetchLimits": settings.fetch_limits,
     })
+}
+
+fn turn_checks_json(
+    checks: &BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+) -> serde_json::Value {
+    let entries = checks.iter().map(|(folder, config)| {
+        let value = serde_json::json!({
+            "commandIds": config.command_ids,
+            "autoSend": config.auto_send,
+        });
+        (folder.clone(), value)
+    });
+    serde_json::Value::Object(entries.collect())
 }
 
 /// The saved local commands in the shape the settings file keeps them.

@@ -172,18 +172,26 @@ pub(in crate::view) fn overlays<'a>(app: &'a App, p: Palette) -> Vec<Element<'a,
                     .map(|p| p.name.clone())
             })
             .collect();
-        let dialog = ui::confirm_many(
-            &look,
-            ui::Verb::Close,
-            if names.len() == 1 {
-                "reviewed session"
-            } else {
-                "reviewed sessions"
-            },
-            &names,
-            send(SessionsMsg::ConfirmClose),
-            send(SessionsMsg::KeepOpen),
-        );
+        // One session is named on the button too.
+        let dialog = match names.as_slice() {
+            [name] => ui::confirm(
+                &look,
+                ui::Verb::Close,
+                "reviewed session",
+                name,
+                "will be closed, and anything still running in it stops.",
+                send(SessionsMsg::ConfirmClose),
+                send(SessionsMsg::KeepOpen),
+            ),
+            _ => ui::confirm_many(
+                &look,
+                ui::Verb::Close,
+                "reviewed sessions",
+                &names,
+                send(SessionsMsg::ConfirmClose),
+                send(SessionsMsg::KeepOpen),
+            ),
+        };
         layers.push(ui::dialog_layer(&look, dialog));
     }
     layers

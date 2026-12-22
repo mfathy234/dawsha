@@ -4,10 +4,7 @@ use super::*;
 use crate::home::{card_state, group_cards, CardState, SessionCard};
 use crate::home_peek::preview_lines;
 use crate::ui::{self, Ink, Look, Role};
-use iced::widget::column;
-
-/// A state colour, for chips, timeline spans and legend swatches.
-type Paint = iced::Color;
+use iced::widget::{column, Column};
 
 use super::super::home_marks::agent_mark;
 
@@ -27,7 +24,7 @@ pub(super) fn session_groups(app: &App) -> CardGroups {
     group_cards(cards)
 }
 
-pub(super) fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Container<'static, Msg> {
+pub(super) fn sessions_body(app: &App, groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
     let theme = app.settings.theme;
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP3);
@@ -68,16 +65,7 @@ pub(super) fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Conta
         }
         body = body.push(list);
     }
-    card("Sessions", body, p)
-}
-
-fn state_color(state: CardState, p: Palette) -> Paint {
-    match state {
-        CardState::Needs => p.needs,
-        CardState::Working => p.working,
-        CardState::Idle => p.text3,
-        CardState::Done => p.done,
-    }
+    body.into()
 }
 
 /// The last lines a working session printed, shown under its card; other cards show none.
@@ -88,11 +76,6 @@ fn peek_lines(app: &App, card: &SessionCard, state: CardState) -> Vec<String> {
     app.panes
         .get(card.pane)
         .map_or_else(Vec::new, |pane| preview_lines(&pane.reading_lines()))
-}
-
-/// The colour of a card's state, for the chips and the day timeline alike.
-pub fn tone_of(state: CardState, p: Palette) -> Paint {
-    state_color(state, p)
 }
 
 fn session_button(

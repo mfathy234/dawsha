@@ -33,6 +33,8 @@ pub struct Companion {
     /// Sessions that need the user, and sessions that are working, at the last observation.
     pub needs: usize,
     pub working: usize,
+    /// Whether Pip was asleep at the last tick, so one nap is counted once.
+    pub asleep: bool,
     last_active: Instant,
     last_frame: Option<Instant>,
     clock: f32,
@@ -46,6 +48,7 @@ impl Companion {
         Self {
             needs: 0,
             working: 0,
+            asleep: false,
             last_active: now,
             last_frame: None,
             clock: 0.0,

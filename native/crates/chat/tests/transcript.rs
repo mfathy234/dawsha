@@ -11,6 +11,7 @@ fn removes_harness_markup_and_keeps_arabic_text() {
             image_data: Vec::new(),
             image_paths: Vec::new(),
             image_errors: Vec::new(),
+            ..Turn::default()
         }]
     );
 }

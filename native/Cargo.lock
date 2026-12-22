@@ -1497,6 +1497,7 @@ name = "dawsha-chat"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "dawsha-timeline",
  "serde_json",
 ]
 
@@ -1581,6 +1582,7 @@ dependencies = [
  "dawsha-terminal",
  "dawsha-testing",
  "dawsha-timeline",
+ "dawsha-turns",
  "dawsha-usage",
  "dawsha-winsafe",
  "dawsha-workspace",

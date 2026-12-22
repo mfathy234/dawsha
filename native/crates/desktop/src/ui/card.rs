@@ -119,6 +119,26 @@ pub fn card_headed<'a, M: 'a>(
     trailing: Vec<Element<'a, M>>,
     body: impl Into<Element<'a, M>>,
 ) -> container::Container<'a, M> {
+    headed(look, title, trailing, body, SP4)
+}
+
+/// [`card_headed`] for rows that bring their own side padding, so they line up with the title.
+pub fn card_rows<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+    body: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    headed(look, title, trailing, body, 0.0)
+}
+
+fn headed<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+    body: impl Into<Element<'a, M>>,
+    side: f32,
+) -> container::Container<'a, M> {
     let look = *look;
     let mut head = row![
         line(&look, Role::CardTitle, Ink::Text, title.into()),
@@ -140,9 +160,9 @@ pub fn card_headed<'a, M: 'a>(
         .align_y(Vertical::Center);
     let body = container(body).padding(Padding {
         top: 0.0,
-        right: SP4,
+        right: side,
         bottom: SP4,
-        left: SP4,
+        left: side,
     });
     container(super::surface::card_body(column![head, body])).style(move |_| own_card_style(&look))
 }

@@ -1,34 +1,19 @@
-//! The top of the Home board: the utility header and the two anchor cards, Welcome and Pip.
-//! Built only from the design system (`crate::ui`).
+//! The top of the Home board: the header with the greeting, and the Welcome card.
 
-use crate::app::{App, Msg};
-use crate::companion::Mood;
+use crate::app::{App, HomeBoardMsg, Msg};
 use crate::home::CardGroups;
-use crate::home_limits::limit_cards;
+use crate::home_layout::Cell;
+use crate::home_limits::{agent_cards, installed, limit_cards, with_installed, LimitCard};
 use crate::services::now_millis;
 use crate::theme::Palette;
-use crate::ui::{self, BarSize, ChipSize, Ink, Kind, Level, Look, Role, Tile, Tone};
-use crate::view::companion::{pip, pip_for};
-use crate::view::home::Columns;
-use chrono::Local;
-use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, row, stack, Space};
+use crate::ui::{self, dash, icons, BarSize, Ink, Kind, Level, Look, Role, Tile};
+use chrono::{Local, Timelike};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, Column, Space};
 use iced::{Element, Length};
-use std::time::Instant;
 
-/// Height of the first row: four 64 px units and three 16 px gaps.
-pub const ANCHOR_HEIGHT: f32 = 304.0;
-/// Heights of Welcome and Pip when they are stacked, so the cards below stay in reach.
-const WELCOME_STACKED: f32 = 264.0;
-const PIP_STACKED: f32 = 176.0;
-
-fn anchor_height(columns: Columns, stacked: f32) -> Length {
-    Length::Fixed(if columns == Columns::Three {
-        ANCHOR_HEIGHT
-    } else {
-        stacked
-    })
-}
+/// The search field's width; it takes a line of its own when the greeting leaves less.
+const SEARCH: f32 = 300.0;
 
 fn greeting(hour: u32) -> &'static str {
     match hour {
@@ -39,237 +24,257 @@ fn greeting(hour: u32) -> &'static str {
     }
 }
 
-/// The header row: the date, the counts by state and the clock. The greeting lives in Welcome.
+/// The header: the greeting and date, the counts by state, the clock and Customize.
 pub(super) fn board_header(
+    app: &App,
     groups: &CardGroups,
-    columns: Columns,
+    width: f32,
     p: Palette,
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = Local::now();
-    let count = |n: usize, word: &str, tone: Tone| -> Element<'static, Msg> {
-        ui::chip(
-            &look,
-            if n > 0 { tone } else { Tone::Muted },
-            format!("{n} {word}"),
-        )
-        .dot()
-        .size(ChipSize::Lg)
-        .into()
-    };
-    ui::hero_header(
-        &look,
-        None,
-        now.format(if columns == Columns::One {
-            "%a, %b %-d"
-        } else {
-            "%A, %B %-d"
-        })
-        .to_string(),
-        vec![
-            count(groups.needs.len(), "need you", Tone::Needs),
-            count(groups.working.len(), "working", Tone::Accent),
-            count(groups.done.len(), "done", Tone::Done),
-            container(
-                ui::t(&look, Role::Label, now.format("%H:%M").to_string()).color(look.p.text2),
-            )
+    let mut trailing: Vec<Element<'static, Msg>> = vec![
+        dash::pulse_pill(&look, p.needs, groups.needs.len(), "need you", true),
+        dash::pulse_pill(&look, p.working, groups.working.len(), "working", false),
+        dash::pulse_pill(&look, p.done, groups.done.len(), "done", false),
+    ];
+    if width >= 640.0 {
+        trailing.push(
+            container(ui::t(
+                &look,
+                Role::Body,
+                now.format(crate::home_clock::pattern()).to_string(),
+            ))
             .padding([0.0, ui::tokens::SP2])
             .into(),
-        ],
+        );
+    }
+    let editing = app.home.board.editing;
+    trailing.push(
+        ui::btn(&look, Kind::Ghost, "Customize")
+            .icon(icons::LAYOUT)
+            .on_press(Msg::HomeBoard(HomeBoardMsg::Customize(!editing)))
+            .into(),
+    );
+    dash::page_header(
+        &look,
+        greeting(now.hour()),
+        now.format("%A, %B %-d").to_string(),
+        trailing,
     )
 }
 
-/// Welcome: the greeting, today's progress and the next thing to do.
+/// The accounts' and the other agents' limit cards, in the order Home lists them.
+pub(super) fn all_limits(app: &App) -> Vec<LimitCard> {
+    let now = now_millis();
+    let mut cards = app
+        .panel
+        .accounts
+        .view
+        .as_ref()
+        .map_or_else(Vec::new, |view| limit_cards(view, now));
+    cards.extend(agent_cards(app.other_limits.known.as_ref(), now));
+    with_installed(cards, installed().unwrap_or_default())
+}
+
+/// Welcome: the greeting, today's progress and what needs the person.
 pub(super) fn welcome_card(
     app: &App,
     groups: &CardGroups,
-    columns: Columns,
+    cell: Cell,
     p: Palette,
 ) -> Element<'static, Msg> {
+    let total = groups.len();
+    let done = groups.done.len();
+    let summary = (done, total, all_limits(app));
     let look = Look::new(p);
-    use chrono::Timelike;
-    let total = groups.needs.len() + groups.working.len() + groups.idle.len() + groups.done.len();
-    let state = if !groups.working.is_empty() {
-        ui::chip(
-            &look,
-            Tone::OnDark,
-            format!("{} working", groups.working.len()),
+    let live = if !groups.needs.is_empty() {
+        format!(
+            "{} working · {} needs you",
+            groups.working.len(),
+            groups.needs.len()
         )
-        .dot()
+    } else if !groups.working.is_empty() {
+        format!("{} working", groups.working.len())
+    } else if total > 0 {
+        format!("{total} open")
     } else {
-        ui::chip(&look, Tone::OnDark, "All quiet")
+        "All quiet".to_string()
     };
-    let title = row![
-        ui::tc(
-            &look,
-            Role::Display,
-            Ink::Anchor,
-            greeting(Local::now().hour())
-        ),
-        state
-    ]
-    .spacing(ui::tokens::SP3)
-    .align_y(Vertical::Center);
-    let lead = app.panel.accounts.view.as_ref().and_then(|view| {
-        limit_cards(view, now_millis())
-            .into_iter()
-            .find_map(|card| card.lead.map(|lead| (card.name, lead)))
-    });
-    let meter: Element<'static, Msg> = match lead {
-        Some((name, lead)) => {
-            let reset = if lead.reset.is_empty() {
-                String::new()
-            } else {
-                format!(" · {}", lead.reset)
-            };
-            column![
-                ui::bar(
-                    &look,
-                    Some(f32::from(lead.percent) / 100.0),
-                    BarSize::Hero,
-                    Level::of(f32::from(lead.percent) / 100.0),
-                    true
-                ),
-                ui::tc(
-                    &look,
-                    Role::Secondary,
-                    Ink::AnchorMuted,
-                    format!("{name} {} · {}%{reset}", lead.label, lead.percent)
-                ),
-            ]
-            .spacing(ui::tokens::SP2)
-            .width(Length::Fill)
-            .into()
-        }
-        None => column![
-            ui::bar(&look, None, BarSize::Hero, Level::Normal, true),
+    let dot = if !groups.needs.is_empty() {
+        p.needs
+    } else if !groups.working.is_empty() {
+        p.working
+    } else {
+        look.anchor_muted
+    };
+    let needs = groups
+        .needs
+        .first()
+        .map(|card| (card.pane, card.title.clone()));
+    let attention = !groups.needs.is_empty();
+    let rows = cell.rows;
+    let body = iced::widget::responsive(move |size| {
+        // Greeting, gap, the state pill with its dot and padding, gap, the field.
+        let needed = ui::text_width(greeting(Local::now().hour()), Role::Display, None)
+            + ui::text_width(&live, Role::Caption, None)
+            + 2.0 * ui::tokens::SP3
+            + 33.0
+            + SEARCH;
+        let hello = row![
             ui::tc(
                 &look,
-                Role::Secondary,
+                Role::Display,
+                Ink::Anchor,
+                greeting(Local::now().hour())
+            ),
+            dash::glow_pill(&look, live.clone(), Some(dot), attention),
+        ]
+        .spacing(ui::tokens::SP3)
+        .align_y(Vertical::Center);
+        let search = dash::glow_search(
+            &look,
+            "Search sessions, files, commands",
+            "Ctrl K",
+            Msg::Commands(crate::app::palette::CommandMsg::Open),
+        );
+        let head: Element<'static, Msg> = if size.width - 2.0 * ui::tokens::SP5 >= needed {
+            row![
+                hello,
+                Space::new().width(Length::Fill),
+                container(search).width(Length::Fixed(SEARCH))
+            ]
+            .align_y(Vertical::Center)
+            .into()
+        } else {
+            column![
+                hello,
+                container(container(search).width(Length::Fixed(SEARCH))).align_right(Length::Fill)
+            ]
+            .spacing(ui::tokens::SP2)
+            .into()
+        };
+        let bottom: Element<'static, Msg> = match &needs {
+            Some((pane, title)) => row![
+                dash::glow_pill(
+                    &look,
+                    format!("Needs you: {}", ui::fit_text(title, 48)),
+                    Some(p.needs),
+                    true
+                ),
+                ui::btn(&look, Kind::Inverse, "Go there")
+                    .size(ui::Size::Sm)
+                    .on_press(Msg::HomeOpen(*pane)),
+            ]
+            .spacing(ui::tokens::SP3)
+            .align_y(Vertical::Center)
+            .into(),
+            None => dash::glow_pill(&look, "Nothing needs you right now", None, false),
+        };
+        let gap = if rows >= 4 && size.height > 250.0 {
+            ui::tokens::SP3
+        } else {
+            ui::tokens::SP2
+        };
+        column![
+            head,
+            Space::new().height(Length::Fill),
+            stat_box(&look, &summary),
+            Space::new().height(Length::Fill),
+            bottom
+        ]
+        .spacing(gap)
+        .padding([ui::tokens::SP4, ui::tokens::SP5])
+        .into()
+    });
+    dash::glow_card(&look, body)
+}
+
+/// Today's sessions beside the limits' leading window.
+fn stat_box(
+    look: &Look,
+    (done, total, limits): &(usize, usize, Vec<LimitCard>),
+) -> Element<'static, Msg> {
+    let count = column![
+        row![
+            ui::tc(look, Role::MetricXl, Ink::Anchor, done.to_string()),
+            ui::tc(
+                look,
+                Role::Body,
                 Ink::AnchorMuted,
-                "No limit reading yet"
+                format!("/ {total} done today")
             )
         ]
-        .spacing(ui::tokens::SP2)
-        .width(Length::Fill)
-        .into(),
-    };
-    let stat = ui::tile(
-        &look,
-        Tile::Anchor,
-        row![
-            column![
-                row![
-                    ui::tc(
-                        &look,
-                        Role::MetricXl,
-                        Ink::Anchor,
-                        groups.done.len().to_string()
-                    ),
-                    ui::tc(
-                        &look,
-                        Role::Body,
-                        Ink::AnchorMuted,
-                        format!("/ {total} done today")
-                    )
-                ]
-                .spacing(6)
-                .align_y(Vertical::Bottom),
-                ui::tc(
-                    &look,
-                    Role::Secondary,
-                    Ink::AnchorMuted,
-                    format!("{total} sessions")
-                ),
-            ]
-            .spacing(ui::tokens::SP1),
-            meter,
-        ]
-        .spacing(ui::tokens::SP5)
-        .align_y(Vertical::Center),
-    )
-    .width(Length::Fill);
-    let next: Element<'static, Msg> = match groups.needs.first() {
-        Some(card) => ui::btn(&look, Kind::Inverse, "Go to what needs you")
-            .on_press(Msg::HomeOpen(card.pane))
-            .into(),
-        None => ui::chip(&look, Tone::OnDark, "Nothing needs you right now").into(),
-    };
-    ui::anchor(
-        &look,
-        column![
-            title,
-            Space::new().height(Length::Fill),
-            stat,
-            Space::new().height(Length::Fill),
-            next
-        ]
-        .spacing(ui::tokens::SP4),
-    )
-    .width(Length::FillPortion(7))
-    .height(anchor_height(columns, WELCOME_STACKED))
-    .into()
-}
-
-fn mood_words(mood: Mood, groups: &CardGroups) -> String {
-    match mood {
-        Mood::Working => format!("Watching · {} working", groups.working.len()),
-        Mood::Waiting => "Calling you".to_string(),
-        Mood::Sleeping => "Napping".to_string(),
-        Mood::Idle => "Resting".to_string(),
-    }
-}
-
-/// Pip: its state in words, the art at the end side and the one white speech bubble on the page.
-pub(super) fn pip_anchor(
-    app: &App,
-    groups: &CardGroups,
-    columns: Columns,
-    p: Palette,
-) -> Element<'static, Msg> {
-    let look = Look::new(p);
-    let now = Instant::now();
-    let mood = app.companion.mood(now);
-    let head = row![
-        ui::tc(&look, Role::SectionTitle, Ink::Anchor, "Pip"),
-        ui::chip(
-            &look,
-            if mood == Mood::Waiting {
-                Tone::NeedsOnDark
-            } else {
-                Tone::OnDark
-            },
-            mood_words(mood, groups)
+        .spacing(6)
+        .align_y(Vertical::Bottom),
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::AnchorMuted,
+            format!("{total} session{}", if *total == 1 { "" } else { "s" })
+        ),
+    ]
+    .spacing(ui::tokens::SP1);
+    let leads = limits
+        .iter()
+        .filter_map(|card| card.lead.as_ref().map(|lead| (card.name.as_str(), lead)));
+    let top = leads.clone().map(|(_, lead)| lead.percent).max();
+    let value = top.map(|percent| f32::from(percent) / 100.0);
+    let facts: Element<'static, Msg> = if top.is_none() {
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::AnchorMuted,
+            "No limits reported yet",
         )
+        .into()
+    } else {
+        leads
+            .take(3)
+            .fold(Column::new(), |list, (name, lead)| {
+                let reset = if lead.reset.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", lead.reset.to_lowercase())
+                };
+                list.push(
+                    row![
+                        container(ui::fill_line(
+                            look,
+                            Role::Secondary,
+                            Ink::AnchorMuted,
+                            format!("{name} {}", lead.label),
+                        ))
+                        .width(Length::Fill),
+                        ui::line(
+                            look,
+                            Role::Secondary,
+                            Ink::Anchor,
+                            format!("{}%{reset}", lead.percent),
+                        ),
+                    ]
+                    .spacing(ui::tokens::SP2),
+                )
+            })
+            .into()
+    };
+    let meter = column![
+        dash::edged_bar(
+            look,
+            value,
+            BarSize::Hero,
+            Level::of(value.unwrap_or(0.0)),
+            true
+        ),
+        facts
     ]
     .spacing(ui::tokens::SP2)
-    .align_y(Vertical::Center);
-    let (words, target) = if let Some(card) = groups.needs.first() {
-        (format!("“{}” needs you.", card.title), Some(card.pane))
-    } else if let Some(card) = groups.working.first() {
-        (format!("{} is moving along.", card.title), None)
-    } else {
-        (
-            "All quiet. Start a session when you're ready.".to_string(),
-            None,
-        )
-    };
-    let bubble = ui::speech(&look, words, target.map(Msg::HomeOpen));
-    let left = column![head, Space::new().height(Length::Fill), bubble]
-        .spacing(ui::tokens::SP3)
-        // The stack is as wide as this layer, and Pip sits at its end.
-        .width(Length::Fill)
-        .padding(iced::Padding {
-            right: 150.0,
-            ..iced::Padding::ZERO
-        });
-    let art = container(pip(pip_for(app, now), 130.0))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(Horizontal::Right)
-        .align_y(Vertical::Center);
-    ui::anchor(&look, stack![left, art])
-        .width(Length::FillPortion(5))
-        .height(anchor_height(columns, PIP_STACKED))
-        .into()
+    .width(Length::Fill);
+    ui::tile(
+        look,
+        Tile::Anchor,
+        row![count, meter].spacing(18).align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .into()
 }

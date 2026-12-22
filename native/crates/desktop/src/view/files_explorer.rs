@@ -26,34 +26,8 @@ fn act(message: FilesMsg) -> Msg {
 pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let project_open = state.project_section_open.unwrap_or(true);
-    let project_name = state
-        .folder
-        .as_deref()
-        .and_then(|folder| std::path::Path::new(folder).file_name())
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "Project".to_string());
-    let mut content = column![picker(
-        &look,
-        ui::icons::FOLDER,
-        project_name.clone(),
-        LocationMenu::Project
-    )]
-    .spacing(ui::tokens::SP1)
-    .height(Length::Fill);
-    if let Some(branch) = state
-        .listing
-        .as_ref()
-        .filter(|listing| listing.repo)
-        .and(state.scm.status.as_ref())
-        .and_then(|status| status.info.branch.clone())
-    {
-        content = content.push(picker(
-            &look,
-            ui::icons::BRANCH,
-            branch,
-            LocationMenu::Branch,
-        ));
-    }
+    let project_name = project_name(state);
+    let mut content = loc_head(state, &look).height(Length::Fill);
     content = content.push(ui::seam(&look)).push(
         ui::btn(&look, Kind::Default, "Go to file…")
             .icon(ui::icons::SEARCH)
@@ -87,6 +61,41 @@ pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     ui::region(p.chrome, content)
         .padding(ui::tokens::SP3)
         .into()
+}
+
+fn project_name(state: &FilesState) -> String {
+    state
+        .folder
+        .as_deref()
+        .and_then(|folder| std::path::Path::new(folder).file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Project".to_string())
+}
+
+/// The project and branch pickers above the column, shared with Source control.
+pub(super) fn loc_head<'a>(state: &FilesState, look: &Look) -> iced::widget::Column<'a, Msg> {
+    let mut content = column![picker(
+        look,
+        ui::icons::FOLDER,
+        project_name(state),
+        LocationMenu::Project
+    )]
+    .spacing(ui::tokens::SP1);
+    if let Some(branch) = state
+        .listing
+        .as_ref()
+        .filter(|listing| listing.repo)
+        .and(state.scm.status.as_ref())
+        .and_then(|status| status.info.branch.clone())
+    {
+        content = content.push(picker(
+            look,
+            ui::icons::BRANCH,
+            branch,
+            LocationMenu::Branch,
+        ));
+    }
+    content
 }
 
 fn picker<'a>(

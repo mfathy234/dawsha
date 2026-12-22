@@ -48,7 +48,9 @@ fn siblings_do_not_overlap(node: &Node) -> bool {
                 < (a.bounds().y + a.size().height).min(b.bounds().y + b.size().height) - 0.5;
             assert!(
                 same_bounds || !overlap_x || !overlap_y,
-                "sibling content overlaps"
+                "sibling content overlaps: {:?} and {:?}",
+                a.bounds(),
+                b.bounds()
             );
         }
     }
@@ -77,6 +79,8 @@ fn home_files_and_performance_render_at_narrow_and_wide_review_widths() {
             if layout_kind == Layout::Services {
                 app.services.page = Page::Performance;
             }
+            // Printed only when the test fails, to say which page it was.
+            println!("{layout_kind:?} at {width}px");
             let tree = layout_tree(&app, width);
             assert!((tree.size().width - width).abs() < 0.5);
             assert!((tree.size().height - 900.0).abs() < 0.5);

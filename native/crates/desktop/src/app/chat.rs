@@ -135,7 +135,11 @@ pub(super) fn commands_for_active(app: &App) -> Task<Msg> {
 }
 
 /// The read of the active agent's log finished: the chat shows what it holds, or why it could not be read.
-pub(super) fn read_done(app: &mut App, session: SessionId, result: Result<LogRead, String>) {
+pub(super) fn read_done(
+    app: &mut App,
+    session: SessionId,
+    result: Result<LogRead, String>,
+) -> Task<Msg> {
     match result {
         Ok(read) => {
             app.chat.apply_prepared_read(
@@ -145,6 +149,9 @@ pub(super) fn read_done(app: &mut App, session: SessionId, result: Result<LogRea
                 read.images,
                 read.image_start,
             );
+            if app.chat.active_session() == Some(session) {
+                return super::turns::read(app);
+            }
         }
         Err(error) => {
             app.chat.loading = false;
@@ -153,6 +160,7 @@ pub(super) fn read_done(app: &mut App, session: SessionId, result: Result<LogRea
             }
         }
     }
+    Task::none()
 }
 
 /// The composer's text changed.
@@ -479,7 +487,7 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     app.chat.attachments.clear();
     app.chat.error = None;
     app.send(Message::Input { session, bytes });
-    submit_later(session, kind)
+    super::turns::snapshot_then_submit(app, session, kind)
 }
 
 /// Presses Enter in the agent's terminal after its delay; the delay lets the agent take the text as one message.

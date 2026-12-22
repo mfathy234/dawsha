@@ -3,6 +3,7 @@
 
 use super::Command;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::turns::TurnMsg;
 use crate::app::{App, Layout, Msg};
 use crate::pane::Kind;
 use crate::panel::{Confirm, PanelTab};
@@ -142,10 +143,26 @@ fn chat_switches(app: &App) -> Vec<Command> {
 }
 
 /// Every command of this kind, in the Electron app's order.
+fn turn_checks(app: &App) -> Vec<Command> {
+    sidebar::projects(app)
+        .into_iter()
+        .filter(|project| !project.id.is_empty())
+        .map(|project| {
+            entry(
+                format!("turnChecks:{}", project.id),
+                format!("Checks after each reply in {}", project.name),
+                "Projects",
+                Msg::Turn(TurnMsg::ChecksPick(project.id)),
+            )
+        })
+        .collect()
+}
+
 pub(super) fn commands(app: &App) -> Vec<Command> {
     let mut commands = sessions(app);
     commands.extend(projects(app));
     commands.extend(accounts(app));
     commands.extend(chat_switches(app));
+    commands.extend(turn_checks(app));
     commands
 }
