@@ -84,7 +84,7 @@ pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         content = content.push(iced::widget::Space::new().height(Length::Fill));
     }
     content = content.push(lower(state, &look));
-    ui::region(p.surface, content)
+    ui::region(p.chrome, content)
         .padding(ui::tokens::SP3)
         .into()
 }

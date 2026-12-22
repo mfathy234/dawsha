@@ -1,7 +1,8 @@
 //! Settings page rows for appearance, startup, notifications, recordings, worktree setup and the MCP servers.
 
+use super::background::background_card;
 use super::mcp::mcp_body;
-use crate::app::{App, Msg};
+use crate::app::{App, Msg, SettingsSection};
 use crate::recordings::{link_records, unavailable_note};
 use crate::services::now_millis;
 use crate::settings::{Accent, Theme};
@@ -89,6 +90,278 @@ fn font_rows(app: &App, look: &Look) -> Element<'static, Msg> {
         vec![],
         column![font_rows_panel(look, rows), font_preview(app, look), reset,]
             .spacing(ui::tokens::SP4),
+    )
+    .into()
+}
+
+fn instructions_panel<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
+    let look = ui::Look::new(p);
+    let state = &app.instructions;
+    let mut rows = column![ui::t(
+        &look,
+        Role::Secondary,
+        "Project instruction files read by Claude Code and Codex CLI."
+    )]
+    .spacing(ui::tokens::SP2);
+    if app.settings.folder.is_none() {
+        rows = rows.push(ui::empty_line(
+            &look,
+            "Choose a project folder to manage its instruction files.",
+        ));
+    }
+    for name in [
+        crate::instruction_files::FileName::Claude,
+        crate::instruction_files::FileName::Agents,
+    ] {
+        let label = name.as_str();
+        let entry = state.entries.iter().find(|entry| entry.name == name);
+        let status = entry.map_or_else(
+            || {
+                if state.loading {
+                    "Checking…".into()
+                } else {
+                    "Not read yet".into()
+                }
+            },
+            |entry| {
+                entry.error.clone().unwrap_or_else(|| {
+                    if entry.exists {
+                        format!("{} bytes", entry.stamp.map_or(0, |stamp| stamp.size))
+                    } else {
+                        "Missing".into()
+                    }
+                })
+            },
+        );
+        let can_edit = entry.is_none_or(|item| item.error.is_none());
+        let mut actions: Vec<Element<'static, Msg>> = Vec::new();
+        if can_edit {
+            actions.push(
+                ui::btn(
+                    &look,
+                    Kind::Default,
+                    if entry.is_some_and(|item| item.exists) {
+                        "Edit"
+                    } else {
+                        "Create"
+                    },
+                )
+                .on_press(Msg::EditInstruction(name))
+                .into(),
+            );
+        }
+        if entry.is_some_and(|item| item.exists && item.error.is_none()) {
+            actions.push(
+                ui::btn(&look, Kind::Default, "Open file")
+                    .on_press(Msg::OpenInstruction(name))
+                    .into(),
+            );
+        }
+        rows = rows.push(ui::setting_row(
+            &look,
+            label,
+            Some(status),
+            iced::widget::Row::with_children(actions)
+                .spacing(ui::tokens::SP2)
+                .wrap(),
+        ));
+    }
+    if let Some(name) = state.editing {
+        rows = rows.push(ui::t(
+            &look,
+            Role::Label,
+            format!("Editing {}", name.as_str()),
+        ));
+        rows = rows.push(ui::code_editor(
+            &look,
+            &state.editor,
+            Msg::InstructionEdit,
+            190.0,
+        ));
+        let mut actions: Vec<Element<'static, Msg>> = vec![
+            ui::btn(&look, Kind::Primary, "Save")
+                .on_press_maybe(
+                    crate::instruction_files::is_dirty(state).then_some(Msg::SaveInstruction),
+                )
+                .into(),
+            ui::btn(&look, Kind::Default, "Close")
+                .on_press(Msg::AskDiscardInstruction)
+                .into(),
+        ];
+        if let Some(message) = &state.conflict {
+            rows = rows.push(ui::callout(
+                &look,
+                ui::Severity::Warning,
+                message.clone(),
+                None,
+            ));
+            actions.push(
+                ui::btn(&look, Kind::Default, "Reload")
+                    .on_press(Msg::ReloadInstruction)
+                    .into(),
+            );
+            actions.push(
+                ui::btn(&look, Kind::DangerQuiet, "Overwrite…")
+                    .on_press(Msg::AskOverwriteInstruction)
+                    .into(),
+            );
+        }
+        rows = rows.push(
+            iced::widget::Row::with_children(actions)
+                .spacing(ui::tokens::SP2)
+                .wrap(),
+        );
+    }
+    if let Some(error) = &state.error {
+        rows = rows.push(ui::error_block(
+            &look,
+            "Instruction file",
+            error.clone(),
+            None,
+            vec![],
+        ));
+    }
+    ui::card_headed(&look, "Project instructions", vec![], rows).into()
+}
+
+fn agent_rules_panel(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let state = &app.agent_settings;
+    let mut rows = column![ui::t(
+        &look,
+        Role::Secondary,
+        "Rules that recognize when an agent is waiting, working or idle."
+    )]
+    .spacing(ui::tokens::SP2);
+    if let Some(info) = &state.rules_info {
+        rows = rows.push(ui::setting_row(
+            &look,
+            "Rules file",
+            Some(info.path.display().to_string()),
+            row![
+                ui::btn(&look, Kind::Default, "Open file").on_press(Msg::OpenAgentRules),
+                ui::btn(&look, Kind::Default, "Reload")
+                    .on_press_maybe((!state.rules_busy).then_some(Msg::ReloadAgentRules)),
+            ]
+            .spacing(ui::tokens::SP2)
+            .wrap(),
+        ));
+        rows = rows.push(ui::t(
+            &look,
+            Role::Caption,
+            if info.exists {
+                format!(
+                    "{} built-in rules and {} loaded.",
+                    info.built_in, info.loaded
+                )
+            } else {
+                format!(
+                    "{} built-in rules loaded. Your file is created when you press Open file.",
+                    info.built_in
+                )
+            },
+        ));
+        for error in &info.errors {
+            rows = rows.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+        }
+    } else {
+        rows = rows.push(ui::loading(&look, "Checking agent rules…"));
+    }
+    ui::card_headed(&look, "Agent rules", vec![], rows).into()
+}
+
+fn agent_features_panel(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let state = &app.agent_settings;
+    let mut rows = column![ui::t(
+        &look,
+        Role::Secondary,
+        "Claude Code feature switches saved in settings.json."
+    )]
+    .spacing(ui::tokens::SP2);
+    for id in [
+        crate::agent_settings::FeatureId::TodoTools,
+        crate::agent_settings::FeatureId::Tasks,
+    ] {
+        let on = state
+            .features
+            .iter()
+            .any(|feature| feature.id == id && feature.on);
+        let toggle = ui::toggle_maybe(
+            &look,
+            on,
+            state.busy.is_none().then(|| {
+                Box::new(move |enabled| Msg::SetAgentFeature(id, enabled))
+                    as Box<dyn Fn(bool) -> Msg>
+            }),
+        );
+        rows = rows.push(ui::setting_row(
+            &look,
+            id.label(),
+            Some(id.description().into()),
+            toggle,
+        ));
+    }
+    if let Some(path) = &state.features_file {
+        rows = rows.push(ui::t(&look, Role::Caption, path.display().to_string()));
+    }
+    if let Some(error) = &state.features_error {
+        rows = rows.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+    }
+    ui::card_headed(&look, "Claude Code features", vec![], rows).into()
+}
+
+fn agent_versions_panel(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let state = &app.agent_versions;
+    let mut rows = column![].spacing(ui::tokens::SP2);
+    if state.rows.is_empty() && state.checking {
+        rows = rows.push(ui::loading(&look, "Checking installed agent versions…"));
+    } else if state.rows.is_empty() {
+        rows = rows.push(ui::empty_line(&look, "No version check has completed yet."));
+    }
+    for tool in &state.rows {
+        let installed = tool.installed.as_deref().unwrap_or("Not installed");
+        let latest = if tool.name == "Antigravity CLI" {
+            "Not checked for this agent"
+        } else {
+            tool.latest.as_deref().unwrap_or("Could not check")
+        };
+        let status = if tool.update_available {
+            "Update available"
+        } else if tool.installed.is_none() {
+            "Not installed"
+        } else if tool.name == "Antigravity CLI" {
+            "Version checked"
+        } else if tool.latest.is_some() {
+            "Up to date"
+        } else {
+            "Could not check latest version"
+        };
+        rows = rows.push(ui::setting_row(
+            &look,
+            tool.name,
+            Some(format!(
+                "{status} · Installed: {installed} · Latest: {latest}"
+            )),
+            iced::widget::Space::new(),
+        ));
+    }
+    ui::card_headed(
+        &look,
+        "Agent versions",
+        vec![ui::btn(
+            &look,
+            Kind::Default,
+            if state.checking {
+                "Checking…"
+            } else {
+                "Check again"
+            },
+        )
+        .on_press_maybe((!state.checking).then_some(Msg::CheckAgentVersionsAgain))
+        .into()],
+        rows,
     )
     .into()
 }
@@ -258,7 +531,7 @@ fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
             ],
         ),
         Some(_) => ui::t(&look, Role::Secondary, "Installed build only").into(),
-        None => ui::loading(&look, "Checkingâ€¦"),
+        None => ui::loading(&look, "Checking…"),
     };
     let mut rows = column![ui::setting_row(&look, "Start with Windows", None, control)];
     if app.startup.is_some_and(|state| state.supported) {
@@ -326,6 +599,20 @@ fn notify_row(app: &App, look: Look) -> Element<'static, Msg> {
         ],
     );
     ui::setting_row(&look, "Notify when a session needs you", None, control)
+}
+
+fn limit_warning_row(app: &App, look: Look) -> Element<'static, Msg> {
+    let enabled = app.settings.warn_usage_limits;
+    let control = ui::segmented(
+        &look,
+        SegStyle::Accent,
+        true,
+        vec![
+            ui::segment("On", enabled, Msg::SetWarnUsageLimits(true)),
+            ui::segment("Off", !enabled, Msg::SetWarnUsageLimits(false)),
+        ],
+    );
+    ui::setting_row(&look, "Warn me before a usage limit", None, control)
 }
 
 fn notification_sound_row(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -460,6 +747,7 @@ fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
         vec![],
         column![
             ui::t(&look, Role::Secondary, "New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts."),
+            ui::t(&look, Role::Secondary, app.setup_note.as_str()),
             ui::code_editor(&look, &app.setup_patterns_editor, Msg::SetupPatternsEdit, 112.0),
             ui::t(&look, Role::Secondary, "Saved in .worktreeinclude in the main checkout. Use .gitignore patterns, # comments and ! exclusions. Only ignored files inside the repository are copied, up to 50 MB."),
             ui::btn(&look, Kind::Default, "Save local files")
@@ -482,21 +770,7 @@ fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
 }
 
 fn mcp_section(app: &App, p: Palette, look: Look) -> Element<'_, Msg> {
-    ui::card_headed(
-        &look,
-        "MCP",
-        vec![],
-        column![
-            ui::t(
-                &look,
-                Role::Secondary,
-                "The MCP servers each agent is set up with."
-            ),
-            mcp_body(app, p),
-        ]
-        .spacing(ui::tokens::SP3),
-    )
-    .into()
+    ui::card_headed(&look, "MCP", vec![], mcp_body(app, p)).into()
 }
 
 pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -529,7 +803,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         "Font size",
         Some(format!("{}", s.font_size)),
         row![
-            ui::btn(&look, Kind::Ghost, "âˆ’").on_press(Msg::FontSize(s.font_size - 1.0)),
+            ui::btn(&look, Kind::Ghost, "−").on_press(Msg::FontSize(s.font_size - 1.0)),
             ui::btn(&look, Kind::Ghost, "+").on_press(Msg::FontSize(s.font_size + 1.0)),
         ]
         .spacing(ui::tokens::SP1),
@@ -571,6 +845,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         font,
         confirm,
         notify_row(app, look),
+        limit_warning_row(app, look),
         notification_sound_row(app, &look),
         long_command_notifications_row(app, &look),
         catch_up_row(app, &look),
@@ -582,14 +857,34 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::setting_row(&look, "Shell", None, ui::t(&look, Role::Secondary, shell)),
         bridge_row(app, look),
     ];
-    let body = column![
-        theme_rows(app, look),
-        font_rows(app, &look),
-        ui::panel(&look, rows),
-        transfer_card(&look),
-        about_card(&look),
-        setup_rows(app, look),
-        mcp_section(app, p, look),
+    let (title, description) = section_heading(app.settings_section);
+    let selected = match app.settings_section {
+        SettingsSection::General => column![
+            ui::panel(&look, rows),
+            transfer_card(&look),
+            about_card(&look),
+        ]
+        .spacing(ui::tokens::SP4)
+        .into(),
+        SettingsSection::Appearance => column![
+            theme_rows(app, look),
+            background_card(app, look),
+            font_rows(app, &look)
+        ]
+        .spacing(ui::tokens::SP4)
+        .into(),
+        SettingsSection::ProjectSetup => setup_rows(app, look),
+        SettingsSection::Accounts => {
+            super::accounts::account_preferences(&app.settings.account_settings, look)
+        }
+        SettingsSection::Mcp => mcp_section(app, p, look),
+        SettingsSection::Instructions => instructions_panel(app, p),
+        SettingsSection::ClaudeFeatures => agent_features_panel(app, p),
+        SettingsSection::AgentRules => agent_rules_panel(app, p),
+        SettingsSection::AgentVersions => agent_versions_panel(app, p),
+    };
+    let section_content = column![
+        ui::section(&look, title, Some(description.to_string()), selected),
         ui::tc(
             &look,
             Role::Caption,
@@ -597,8 +892,25 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
             "Saved to settings.json in the Dawsha Native data folder."
         )
     ]
-    .spacing(ui::tokens::SP6)
+    .spacing(ui::tokens::SP4)
     .max_width(ui::tokens::MEASURE + 160.0);
+    let mut navigation = column![].spacing(ui::tokens::SP1);
+    for section in SettingsSection::ALL {
+        let (label, _) = section_heading(section);
+        let kind = if section == app.settings_section {
+            Kind::Primary
+        } else {
+            Kind::Ghost
+        };
+        navigation = navigation
+            .push(ui::btn(&look, kind, label).on_press(Msg::SettingsSectionChanged(section)));
+    }
+    let sidebar = ui::sidebar(
+        &look,
+        ui::group_header(&look, "Settings", vec![]),
+        navigation.into(),
+        ui::tc(&look, Role::Caption, Ink::Text3, "Dawsha preferences").into(),
+    );
     let page = column![
         ui::page_header(
             &look,
@@ -608,12 +920,17 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
                 .on_press(Msg::ToggleSettings)
                 .into()]
         ),
-        ui::page_scroll(
-            &look,
-            Some(scroll_id()),
-            iced::widget::container(body).center_x(Length::Fill),
-        )
-    ];
+        row![
+            sidebar,
+            ui::page_scroll(
+                &look,
+                Some(scroll_id()),
+                iced::widget::container(section_content).center_x(Length::Fill),
+            ),
+        ]
+        .height(Length::Fill)
+    ]
+    .height(Length::Fill);
     // A full page under the top bar, on the app background, so nothing behind shows through.
     let content: Element<'_, Msg> = if let Some(slot) = app.font_menu {
         iced::widget::stack![page, font_popup(app, &look, slot)].into()
@@ -631,6 +948,40 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
             ..iced::Padding::ZERO
         }),
     )
+}
+
+fn section_heading(section: SettingsSection) -> (&'static str, &'static str) {
+    match section {
+        SettingsSection::General => (
+            "General",
+            "Keyboard shortcut, sidebar, recordings and setup.",
+        ),
+        SettingsSection::Appearance => ("Appearance", "How Dawsha looks. Changes apply at once."),
+        SettingsSection::ProjectSetup => (
+            "Project setup",
+            "Project folders, worktrees and first-run commands.",
+        ),
+        SettingsSection::Accounts => (
+            "Accounts",
+            "Claude logins Dawsha can switch between. Stored encrypted on this computer.",
+        ),
+        SettingsSection::Mcp => ("MCP", "The MCP servers each agent is set up with."),
+        SettingsSection::Instructions => (
+            "Instructions",
+            "Project instruction files and their editor.",
+        ),
+        SettingsSection::ClaudeFeatures => {
+            (
+                "Claude Code features",
+                "Switches for Claude Code that its settings file does not document. Changes apply to new Claude sessions, not ones already open.",
+            )
+        }
+        SettingsSection::AgentRules => ("Agent rules", "Rules used to recognise agent activity."),
+        SettingsSection::AgentVersions => (
+            "Agent versions",
+            "Installed and latest versions for agent tools.",
+        ),
+    }
 }
 
 fn transfer_card(look: &Look) -> Element<'static, Msg> {
@@ -688,4 +1039,58 @@ fn about_card(look: &Look) -> Element<'static, Msg> {
 /// The Settings page's scroll area.
 pub fn scroll_id() -> iced::widget::Id {
     iced::widget::Id::new("settings-page")
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    use crate::settings::Settings;
+    use crate::theme::palette;
+
+    #[test]
+    fn sections_follow_electron_names_order_and_introductions() {
+        let names: Vec<&str> = SettingsSection::ALL
+            .into_iter()
+            .map(|section| section_heading(section).0)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "General",
+                "Appearance",
+                "Accounts",
+                "MCP",
+                "Claude Code features",
+                "Project setup",
+                "Instructions",
+                "Agent rules",
+                "Agent versions",
+            ]
+        );
+        assert_eq!(
+            section_heading(SettingsSection::Accounts).1,
+            "Claude logins Dawsha can switch between. Stored encrypted on this computer."
+        );
+        assert_eq!(
+            section_heading(SettingsSection::Appearance).1,
+            "How Dawsha looks. Changes apply at once."
+        );
+    }
+
+    #[test]
+    fn settings_rows_neither_overlap_nor_cut_their_words() {
+        let mut found = Vec::new();
+        for width in [900.0, 1000.0, 1280.0, 1600.0] {
+            for section in SettingsSection::ALL {
+                let mut app = App::new(None, String::new(), Settings::default());
+                app.settings_section = section;
+                let element =
+                    settings_panel(&app, palette(app.settings.theme, app.settings.accent));
+                for problem in crate::view::layout_check::problems(element, width, 780.0) {
+                    found.push(format!("{section:?} at {width}: {problem}"));
+                }
+            }
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
 }

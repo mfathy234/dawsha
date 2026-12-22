@@ -8,6 +8,7 @@ use crate::services::AccountOp;
 use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
+use dawsha_core::ids::SessionId;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
@@ -72,7 +73,7 @@ pub struct Panel {
 }
 
 /// What the Usage tab has loaded.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UsageState {
     /// The last usage that loaded.
     pub view: Option<UsageView>,
@@ -82,6 +83,29 @@ pub struct UsageState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+    /// Selected CSV export range.
+    pub export_range: dawsha_usage::csv::ExportRange,
+    /// Selected CSV row grouping.
+    pub export_grouping: dawsha_usage::csv::ExportGrouping,
+    /// Last CSV file written by this window.
+    pub export_file: Option<std::path::PathBuf>,
+    /// CSV export is running.
+    pub exporting: bool,
+}
+
+impl Default for UsageState {
+    fn default() -> Self {
+        Self {
+            view: None,
+            error: None,
+            loading: false,
+            loaded_at: None,
+            export_range: dawsha_usage::csv::ExportRange::Month,
+            export_grouping: dawsha_usage::csv::ExportGrouping::DayProjectAgent,
+            export_file: None,
+            exporting: false,
+        }
+    }
 }
 
 /// What the Accounts tab has loaded.
@@ -99,6 +123,109 @@ pub struct AccountsState {
     pub confirm: Option<Confirm>,
     /// When the accounts were last asked for, with the limits that are due fetched.
     pub refreshed_at: Option<Instant>,
+    /// True while the person confirms opening Claude to add an account.
+    pub confirm_add: bool,
+    /// The saved account being renewed, when this is a login update.
+    pub add_replace_id: Option<String>,
+    /// True when a successful Begin Add reply should open a new Claude session.
+    pub open_login_after_add: Option<u64>,
+    /// The id of the account whose display name is being edited.
+    pub editing_id: Option<String>,
+    /// The in-progress display name, kept separate until Save is pressed.
+    pub editing_label: String,
+    /// Account whose rare actions menu is open.
+    pub account_menu: Option<String>,
+    /// Account being dragged to another position.
+    pub drag_source: Option<String>,
+    /// Account currently under the dragged account.
+    pub drag_target: Option<String>,
+    /// Matched Claude conversations waiting for the Ask choice in an account switch.
+    pub tabs_choice: Option<Vec<ClaudeResumeTab>>,
+    /// Claude conversations to resume after one successful account switch request.
+    pub restart_after_switch: Option<(u64, Vec<ClaudeResumeTab>)>,
+    /// When the near-limit check last asked for the accounts.
+    pub watched_at: Option<Instant>,
+    /// The near-limit check's read that is still out.
+    pub watch_id: Option<u64>,
+    /// Why the last near-limit read failed, until one works.
+    pub watch_error: Option<String>,
+    /// The switch that is waiting for its answer.
+    pub switching: Option<PendingSwitch>,
+    /// The sentence about the last switch, with its Undo.
+    pub notice: Option<AccountNotice>,
+    /// Restarted Claude tabs whose new session has not shown up yet.
+    pub resuming: Vec<PendingResume>,
+    /// Restarted Claude tabs that did not start, kept so they can be tried again.
+    pub resume_failed: Vec<FailedResume>,
+}
+
+/// What to say when a switch answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingSwitch {
+    /// The accounts job that switches.
+    pub request_id: u64,
+    /// The id of the account in use before, when it is a saved one.
+    pub from: Option<String>,
+    /// The name of the account switched to.
+    pub name: String,
+    /// Whether open Claude tabs restart.
+    pub restart: bool,
+    /// How many tabs restart.
+    pub tabs: usize,
+    /// The near-limit decision, when Dawsha switched by itself.
+    pub auto: Option<dawsha_accounts::RotationDecision>,
+}
+
+/// A sentence shown after a switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountNotice {
+    /// The sentence.
+    pub text: String,
+    /// The account to go back to, and whether the tabs restart again.
+    pub undo: Option<(String, bool)>,
+}
+
+/// A restarted Claude tab waiting for its new session, which takes the old pane's place.
+#[derive(Debug, Clone)]
+pub struct PendingResume {
+    /// The pane being replaced.
+    pub old: SessionId,
+    /// The folder the new session starts in.
+    pub cwd: String,
+    /// The conversation it continues by id.
+    pub conversation: Option<String>,
+    /// The arguments after the program.
+    pub args: Vec<String>,
+    /// The command line the supervisor will report for the new session.
+    pub command: String,
+    /// When it was asked for.
+    pub since: Instant,
+}
+
+/// A restarted Claude tab that did not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedResume {
+    /// The pane it was to replace.
+    pub old: SessionId,
+    /// The folder it was to start in.
+    pub cwd: String,
+    /// The conversation it was to continue.
+    pub conversation: Option<String>,
+    /// The arguments to try again with.
+    pub args: Vec<String>,
+    /// What went wrong.
+    pub reason: String,
+}
+
+/// A running Claude pane and the information needed to resume it after an account switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeResumeTab {
+    /// The current native terminal session.
+    pub session: SessionId,
+    /// Claude's conversation id matched to the terminal.
+    pub conversation: Option<String>,
+    /// The folder in which the terminal was started.
+    pub cwd: String,
 }
 
 /// A switch or removal waiting for the user to confirm it, with the account's name for the dialog.
@@ -219,6 +346,15 @@ impl Panel {
                 .accounts
                 .refreshed_at
                 .is_none_or(|at| now.duration_since(at) >= LIMITS_REFRESH)
+    }
+
+    /// True when the near-limit check should read the accounts again: every `every`, one read at a time.
+    pub fn watch_due(&self, now: Instant, every: Duration) -> bool {
+        self.accounts.watch_id.is_none()
+            && self
+                .accounts
+                .watched_at
+                .is_none_or(|at| now.duration_since(at) >= every)
     }
 
     /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).

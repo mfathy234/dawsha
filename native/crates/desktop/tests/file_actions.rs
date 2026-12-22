@@ -63,11 +63,11 @@ fn temp_root() -> std::path::PathBuf {
 #[test]
 fn windows_verbatim_drive_and_unc_paths_become_plain_path_text() {
     assert_eq!(
-        dawsha_desktop::plain_path::plain_path(std::path::PathBuf::from(r"\\?\C:\a b\c.txt")),
+        dawsha_desktop::path_utils::plain_path(&std::path::PathBuf::from(r"\\?\C:\a b\c.txt")),
         std::path::PathBuf::from(r"C:\a b\c.txt")
     );
     assert_eq!(
-        dawsha_desktop::plain_path::plain_path(std::path::PathBuf::from(
+        dawsha_desktop::path_utils::plain_path(&std::path::PathBuf::from(
             r"\\?\UNC\server\share\c.txt"
         )),
         std::path::PathBuf::from(r"\\server\share\c.txt")
@@ -132,7 +132,7 @@ fn files_message_launches_a_confined_project_file_and_updates_the_window_notice(
             "-g".to_string(),
             format!(
                 "{}:9:4",
-                dawsha_desktop::plain_path::plain_path(file.canonicalize().expect("file exists"))
+                dawsha_desktop::path_utils::plain_path(&file.canonicalize().expect("file exists"))
                     .display()
             )
         ]
@@ -160,7 +160,7 @@ fn explorer_receives_an_unquoted_argument_value_for_a_path_with_spaces() {
 
     let calls = fake.0.lock().expect("calls should be readable");
     let expected_path =
-        dawsha_desktop::plain_path::plain_path(file.canonicalize().expect("file exists"));
+        dawsha_desktop::path_utils::plain_path(&file.canonicalize().expect("file exists"));
     assert_eq!(
         calls[0].1,
         vec![format!("/select,{}", expected_path.display())]
@@ -276,8 +276,8 @@ fn executable_open_is_revealed_and_quick_open_actions_use_the_project_root() {
         calls[0].1,
         vec![format!(
             "/select,{}",
-            dawsha_desktop::plain_path::plain_path(
-                root.join("tool.exe").canonicalize().expect("file exists"),
+            dawsha_desktop::path_utils::plain_path(
+                &root.join("tool.exe").canonicalize().expect("file exists"),
             )
             .display()
         )]
@@ -285,7 +285,7 @@ fn executable_open_is_revealed_and_quick_open_actions_use_the_project_root() {
     assert_eq!(
         calls[1].1,
         vec![
-            dawsha_desktop::plain_path::plain_path(root.canonicalize().expect("project exists"),)
+            dawsha_desktop::path_utils::plain_path(&root.canonicalize().expect("project exists"),)
                 .to_string_lossy()
                 .into_owned()
         ]

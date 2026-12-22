@@ -54,9 +54,13 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         )
     ]
     .align_y(iced::Alignment::Center);
-    let mut panel = column![ui::region(p.chrome, tab_row)
-        .height(Length::Fixed(38.0))
-        .width(Length::Fill)];
+    let mut panel = column![
+        ui::seam(&look),
+        ui::region(p.chrome, tab_row)
+            .align_y(iced::Alignment::Center)
+            .height(Length::Fixed(38.0))
+            .width(Length::Fill)
+    ];
     if app.files.bottom_panel_open {
         let body = match app.files.bottom_panel {
             FilesBottomPanel::Run => {
@@ -78,7 +82,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             .on_release(Msg::Files(FilesMsg::BottomPanelResizeEnd)),
         );
         panel = panel.push(
-            ui::region(p.surface, body)
+            ui::region(p.chrome, body)
                 .height(Length::Fixed(
                     app.files
                         .bottom_panel_height

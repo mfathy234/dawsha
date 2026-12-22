@@ -130,8 +130,8 @@ pub fn run_file_action(
         }
         None => None,
     };
-    let root = crate::plain_path::plain_path(root);
-    let full = full.map(crate::plain_path::plain_path);
+    let root = crate::path_utils::plain_path(&root);
+    let full = full.map(|path| crate::path_utils::plain_path(&path));
     let (program, args) = request(&root, full.as_deref(), action)?;
     match launcher.launch(&program, &args) {
         Ok(()) => Ok(()),

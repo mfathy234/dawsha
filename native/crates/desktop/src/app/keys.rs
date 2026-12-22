@@ -25,7 +25,10 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         app.files.mode = crate::files_ui::FilesMode::Search;
         return Task::none();
     }
-    if app.layout == Layout::Chat {
+    if find_shortcut(event) {
+        return super::update(app, Msg::Sidebar(super::sidebar::SidebarMsg::Find));
+    }
+    if !terminal_shown(app) {
         return Task::none();
     }
     if is_copy(app, event) {
@@ -51,9 +54,21 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     Task::none()
 }
 
+/// Whether a terminal is on the screen; only then may a key no field used go to it. Anywhere else
+/// Enter could answer an agent's question the user does not see.
+fn terminal_shown(app: &App) -> bool {
+    matches!(app.layout, Layout::Grid | Layout::Focus) && !app.show_settings
+}
+
 fn mini_shortcut(event: &keyboard::Event) -> bool {
     matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
         if modifiers.control() && modifiers.alt() && value.eq_ignore_ascii_case("m"))
+}
+
+/// Ctrl+K types in the sidebar's "Find a session".
+fn find_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
+        if modifiers.control() && !modifiers.shift() && !modifiers.alt() && value.eq_ignore_ascii_case("k"))
 }
 
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {

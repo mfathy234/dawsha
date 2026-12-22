@@ -29,7 +29,7 @@ pub fn path_for_file(
     if !full.starts_with(&root) || !full.is_file() {
         return Err("Choose a file inside this project.".to_string());
     }
-    let plain = crate::plain_path::plain_path(full);
+    let plain = crate::path_utils::plain_path(&full);
     let path = plain.to_string_lossy();
     let quoted = if shell_pane {
         quote_shell(&path, syntax)
@@ -61,7 +61,7 @@ pub fn drop_paste_text(
             return Err("Choose a file or folder to drop.".to_string());
         }
         resolved.push(
-            crate::plain_path::plain_path(full)
+            crate::path_utils::plain_path(&full)
                 .to_string_lossy()
                 .into_owned(),
         );

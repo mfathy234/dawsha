@@ -30,7 +30,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         FilesMode::Timelines => super::files_timeline::view(&app.files, p),
     };
     let rail = super::files_rail::view(app, p);
-    let left = ui::region(p.surface, explorer)
+    let left = ui::region(p.chrome, explorer)
         .width(Length::Fixed(app.files.explorer_width.clamp(
             200.0,
             if app.window.width <= 1100.0 {
@@ -45,7 +45,9 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         if !app.files.tabs.is_empty() {
             editor = editor
                 .push(files_viewer::tabs(&app.files, p))
-                .push(files_path_bar(&app.files, &look));
+                .push(ui::seam(&look))
+                .push(files_path_bar(&app.files, &look))
+                .push(ui::seam(&look));
         }
         if app
             .files
@@ -77,9 +79,11 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         } else {
             viewer
         };
+        // The page keeps its height while a file loads, so the panel under it never jumps.
         editor
-            .push(viewer)
+            .push(iced::widget::container(viewer).height(Length::Fill))
             .push(super::files_bottom_panel::view(app, p))
+            .push(ui::seam(&look))
             .push(super::files_status_bar::view(app, p))
             .into()
     };
@@ -87,6 +91,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let explorer_splitter = ui::splitter(
         &look,
         ui::SplitAxis::Vertical,
+        ui::SeamEdge::End,
         "Resize explorer",
         Msg::Files(FilesMsg::ColumnResizeStart(FilesSplitter::Explorer)),
         Msg::Files(FilesMsg::ColumnResizeEnd),
@@ -96,25 +101,30 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             ui::splitter(
                 &look,
                 ui::SplitAxis::Vertical,
+                ui::SeamEdge::Start,
                 "Resize inspector",
                 Msg::Files(FilesMsg::ColumnResizeStart(FilesSplitter::Inspector)),
                 Msg::Files(FilesMsg::ColumnResizeEnd),
             )
         });
-    // The drag strip takes the columns' colour, so only its one pixel seam shows.
-    let explorer_splitter = ui::region(p.surface, explorer_splitter).height(Length::Fill);
+    // Each drag strip takes the colour of the panel it resizes, so only its one pixel seam shows.
+    let explorer_splitter = ui::region(p.chrome, explorer_splitter).height(Length::Fill);
     let mut horizontal = row![rail, ui::seam_v(&look), left, explorer_splitter].push(
         ui::region(p.surface, right_content)
             .width(Length::Fill)
             .height(Length::Fill),
     );
     if let Some(splitter) = inspector_splitter {
-        horizontal = horizontal.push(ui::region(p.surface, splitter).height(Length::Fill));
+        horizontal = horizontal.push(ui::region(p.chrome, splitter).height(Length::Fill));
     }
     horizontal = horizontal.push(inspector);
-    let screen: Element<'_, Msg> = column![super::files_run_bar::view(app, p), horizontal]
-        .height(Length::Fill)
-        .into();
+    let screen: Element<'_, Msg> = column![
+        super::files_run_bar::view(app, p),
+        ui::seam(&look),
+        horizontal
+    ]
+    .height(Length::Fill)
+    .into();
     let mut screen = if app.files.debug.picker_open {
         iced::widget::stack![
             screen,
@@ -263,6 +273,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
     .align_y(iced::Alignment::Center)
     .padding([0.0, ui::tokens::SP2]);
     let bar = ui::region(look.p.chrome, bar)
+        .align_y(iced::Alignment::Center)
         .height(Length::Fixed(40.0))
         .width(Length::Fill);
     if state.path_menu_open {

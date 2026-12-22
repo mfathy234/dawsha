@@ -87,7 +87,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     .align_y(iced::Alignment::Center)
     .height(Length::Fixed(27.0))
     .width(Length::Fill);
-    status.into()
+    ui::region(p.chrome, status).into()
 }
 
 /// The name a person reads for an encoding id.
