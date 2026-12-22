@@ -1,6 +1,6 @@
 //! Runs git as a child process the way the Electron main process does: literal pathspecs, no prompts, hidden window.
 
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -35,6 +35,65 @@ pub fn run_git(folder: &Path, args: &[&str], timeout: Duration) -> Result<Output
     let stdout = read_in_background(child.stdout.take());
     let stderr = read_in_background(child.stderr.take());
     let status = wait_for_exit(&mut child, timeout)?;
+    let output = Output {
+        status,
+        stdout: join_pipe(stdout)?,
+        stderr: join_pipe(stderr)?,
+    };
+    if output.stdout.len() > MAX_OUTPUT_BYTES {
+        return Err("Git's output is too large.".to_string());
+    }
+    if output.status.success() {
+        Ok(output)
+    } else {
+        Err(error_text(&output))
+    }
+}
+
+/// Runs Git with bounded patch input sent to stdin.
+pub fn run_git_input(
+    folder: &Path,
+    args: &[&str],
+    input: &[u8],
+    timeout: Duration,
+) -> Result<Output, String> {
+    let mut command = Command::new("git");
+    command
+        .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+        .args(args)
+        .current_dir(folder)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
+        .spawn()
+        .map_err(|_| "Could not start Git.".to_string())?;
+    let stdout = read_in_background(child.stdout.take());
+    let stderr = read_in_background(child.stderr.take());
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "Could not send the patch to Git.".to_string())?;
+    let patch = input.to_vec();
+    let writer = thread::spawn(move || stdin.write_all(&patch));
+    let status = match wait_for_exit(&mut child, timeout) {
+        Ok(status) => status,
+        Err(error) => {
+            match writer.join() {
+                Ok(Ok(())) | Ok(Err(_)) => {}
+                Err(_) => return Err("Could not send the patch to Git.".to_string()),
+            }
+            return Err(error);
+        }
+    };
+    writer
+        .join()
+        .map_err(|_| "Could not send the patch to Git.".to_string())?
+        .map_err(|_| "Could not send the patch to Git.".to_string())?;
     let output = Output {
         status,
         stdout: join_pipe(stdout)?,
