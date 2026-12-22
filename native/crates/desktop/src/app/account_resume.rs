@@ -98,8 +98,11 @@ fn start(
 }
 
 /// Puts the pane just added for a restarted tab where the old one was. `focused` was in focus before it.
-pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) {
-    let Some(new) = app.panes.last() else { return };
+/// Returns whether the pane was one of those.
+pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
+    let Some(new) = app.panes.last() else {
+        return false;
+    };
     let session = new.snapshot.session;
     let cwd = new.launch.as_ref().map(|launch| launch.cwd.as_str());
     let command = app.commands.get(&session);
@@ -108,14 +111,14 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) {
             Some(&pending.command) == command && cwd == Some(pending.cwd.as_str())
         })
     else {
-        return;
+        return false;
     };
     let pending = app.panel.accounts.resuming.remove(found);
     let Some(old) = position(app, pending.old) else {
-        return;
+        return true;
     };
     let Some(mut pane) = app.panes.pop() else {
-        return;
+        return true;
     };
     pane.rank = app.panes[old].rank;
     pane.agent_session = pending.conversation;
@@ -124,6 +127,7 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) {
     app.focused = focus.and_then(|focus| position(app, focus)).unwrap_or(old);
     name_panes(&mut app.panes);
     resize_all(app);
+    true
 }
 
 /// A supervisor notice that says a session did not start moves the tab it was for to the failed list.

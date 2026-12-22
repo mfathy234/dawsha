@@ -3,7 +3,8 @@
 use crate::app::Msg;
 use crate::files_ui::{FilesMsg, FilesState};
 use crate::ui::{self, Kind, Look, Role, Size};
-use iced::widget::column;
+use dawsha_lsp::stale_callers::{StaleCaller, StaleReason, StaleReport};
+use iced::widget::{column, container};
 use iced::Element;
 
 const HITS_HEIGHT: f32 = 420.0;
@@ -25,12 +26,14 @@ pub(super) fn server_notice(state: &FilesState, look: &Look) -> Option<Element<'
             path.to_string(),
         )))
     };
-    Some(ui::callout(
+    let notice = ui::callout(
         look,
         ui::Severity::Warning,
         format!("The language server needs attention: {status}"),
         Some(action.into()),
-    ))
+    );
+    // Clear of the editor's edges, so its round corners do not touch them.
+    Some(container(notice).padding(ui::tokens::SP2).into())
 }
 
 /// The status bar's switch between the project's TypeScript and the bundled one. A narrow window
@@ -145,29 +148,60 @@ fn stale_callers_dialog(state: &FilesState, look: &Look) -> Element<'static, Msg
     )
 }
 
+/// The changed function a group of callers belongs to, short and on one line.
+fn group_name(entry: &StaleCaller) -> String {
+    let words: Vec<&str> = entry.symbol.preview.split_whitespace().collect();
+    let name: String = words.join(" ").chars().take(60).collect();
+    let name = if name.is_empty() {
+        "changed symbol".to_string()
+    } else {
+        name
+    };
+    if entry.engine == "name" {
+        format!("{name} (best guesses by name)")
+    } else {
+        name
+    }
+}
+
+/// Why the list may be short, or None when the scan finished.
+fn early_note(report: &StaleReport) -> Option<String> {
+    if !report.stopped_early {
+        return None;
+    }
+    let scanned = report.scanned;
+    Some(if report.reason == Some(StaleReason::Timeout) {
+        format!(
+            "Stopped after {scanned} changed symbols because it took too long. There may be more."
+        )
+    } else {
+        format!("Looked at the first {scanned} changed symbols. There may be more.")
+    })
+}
+
 fn hits(state: &FilesState, look: &Look) -> Element<'static, Msg> {
     let query = state.stale_callers_query.to_lowercase();
-    let mut rows = Vec::new();
-    for symbol in state
-        .stale_callers
-        .iter()
-        .flat_map(|report| &report.symbols)
-    {
-        for hit in symbol
+    let Some(report) = state.stale_callers.as_ref() else {
+        return column![].into();
+    };
+    let mut rows: Vec<Element<'static, Msg>> = Vec::new();
+    for entry in &report.symbols {
+        let group = group_name(entry);
+        let has = |text: &str| text.to_lowercase().contains(&query);
+        let mut found = entry
             .references
             .iter()
-            .chain(symbol.implementations.iter())
-        {
-            if !query.is_empty()
-                && !symbol.symbol.preview.to_lowercase().contains(&query)
-                && !hit.path.to_lowercase().contains(&query)
-                && !hit.preview.to_lowercase().contains(&query)
-            {
-                continue;
-            }
+            .chain(entry.implementations.iter())
+            .filter(|hit| has(&group) || has(&hit.path) || has(&hit.preview))
+            .peekable();
+        if found.peek().is_some() {
+            rows.push(ui::group_header(look, group.clone(), Vec::new()));
+        }
+        for hit in found {
             rows.push(
-                ui::list_row(look, format!("{} · {}", symbol.symbol.preview, hit.path))
-                    .secondary(format!("Line {} · {}", hit.line, hit.preview))
+                ui::list_row(look, hit.preview.trim().to_string())
+                    .light()
+                    .secondary(format!("{}:{}", hit.path, hit.line))
                     .on_press(Msg::Files(FilesMsg::StaleCallersOpen(
                         hit.path.clone(),
                         hit.line,
@@ -176,15 +210,21 @@ fn hits(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             );
         }
     }
-    if rows.is_empty() {
-        return ui::empty_line(
+    let list = if rows.is_empty() {
+        ui::empty_line(
             look,
             if query.is_empty() {
                 "No stale callers found."
             } else {
                 "No stale callers match this search."
             },
-        );
+        )
+    } else {
+        ui::scroll_fit(look, column(rows), HITS_HEIGHT)
+    };
+    let mut body = column![list].spacing(ui::tokens::SP2);
+    if let Some(note) = early_note(report) {
+        body = body.push(ui::empty_line(look, note));
     }
-    ui::scroll_fit(look, column(rows).spacing(ui::tokens::SP2), HITS_HEIGHT)
+    body.into()
 }

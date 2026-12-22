@@ -1,6 +1,8 @@
 //! This module provides functionality for parsing and serializing application settings.
 
 use crate::background_image::{clamp_dim, BLUR_DEFAULT, BLUR_MAX, DIM_DEFAULT, DIM_MAX};
+use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
+pub use crate::settings_agent::{AgentOpened, AgentStatus};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -155,6 +157,8 @@ pub struct Settings {
     pub recent_folders: Vec<String>,
     /// User-picked project icon files keyed by the project folder.
     pub project_icons: BTreeMap<String, String>,
+    /// Optional CLI project names keyed by their canonical folder path.
+    pub project_names: BTreeMap<String, String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
     /// Whether Claude and Codex limit warnings are shown.
@@ -211,6 +215,12 @@ pub struct Settings {
     pub files_inspector_width: f32,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The "Agents controlling Dawsha" switches.
+    pub agent_status: AgentStatus,
+    /// Whether regular agent chats may see their project's missions and create unapproved drafts.
+    pub mission_agent_access: bool,
+    /// Panes opened by an agent, keyed like `session_baselines`.
+    pub agent_opened: BTreeMap<String, AgentOpened>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
@@ -273,6 +283,7 @@ impl Default for Settings {
             folder: None,
             recent_folders: Vec::new(),
             project_icons: BTreeMap::new(),
+            project_names: BTreeMap::new(),
             notify_needs: true,
             warn_usage_limits: true,
             account_settings: dawsha_accounts::default_account_settings(),
@@ -301,6 +312,9 @@ impl Default for Settings {
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            agent_status: AgentStatus::default(),
+            mission_agent_access: false,
+            agent_opened: BTreeMap::new(),
             sidebar: Default::default(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
@@ -542,6 +556,24 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("projectIcons must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("projectNames") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.project_names = entries
+                    .iter()
+                    .filter_map(|(folder, name)| {
+                        let folder = crate::recent::clean(folder)?;
+                        let name = name.as_str()?.trim();
+                        (!name.is_empty()).then(|| (folder, name.to_string()))
+                    })
+                    .collect();
+                if settings.project_names.len() != entries.len() {
+                    warnings.push("projectNames must map folders to non-empty names".into());
+                }
+            }
+            None => warnings.push("projectNames must be an object".into()),
+        }
+    }
 
     if let Some(v) = obj.get("companionEnabled") {
         match v.as_bool() {
@@ -685,6 +717,29 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         settings.folder.as_deref(),
         &mut warnings,
     );
+    if let Some(v) = obj.get("agentStatus") {
+        match v.as_object() {
+            Some(entries) => {
+                if entries.values().any(|value| !value.is_boolean()) {
+                    warnings.push("agentStatus switches must be booleans".into());
+                }
+                settings.agent_status = parse_status(v);
+            }
+            None => warnings.push("agentStatus must be an object".into()),
+        }
+    }
+    if let Some(v) = obj.get("missionAgentAccess") {
+        match v.as_bool() {
+            Some(b) => settings.mission_agent_access = b,
+            None => warnings.push("missionAgentAccess must be a boolean".into()),
+        }
+    }
+    if let Some(v) = obj.get("agentOpened") {
+        match v.as_object() {
+            Some(entries) => settings.agent_opened = parse_opened(entries),
+            None => warnings.push("agentOpened must be an object".into()),
+        }
+    }
 
     (settings, warnings)
 }
@@ -858,6 +913,7 @@ pub fn to_json(settings: &Settings) -> String {
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
         "projectIcons": settings.project_icons,
+        "projectNames": settings.project_names,
         "notifyNeeds": settings.notify_needs,
         "warnUsageLimits": settings.warn_usage_limits,
         "accounts": account_settings_json(&settings.account_settings),
@@ -885,6 +941,9 @@ pub fn to_json(settings: &Settings) -> String {
         "paletteRecent": settings.palette_recent,
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
+        "agentStatus": status_json(&settings.agent_status),
+        "missionAgentAccess": settings.mission_agent_access,
+        "agentOpened": opened_json(&settings.agent_opened),
         "devops": {
             "refreshMinutes": settings.devops_refresh_minutes,
             "hiddenProjectIds": settings.devops_hidden_project_ids

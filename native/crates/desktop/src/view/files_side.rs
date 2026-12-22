@@ -95,10 +95,10 @@ fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
         return ui::loading(look, "Reading the file outline…");
     }
     let Some(path) = app.files.active_path().map(str::to_string) else {
-        return ui::empty_line(look, "Open a file to see its outline.");
+        return said(look, "Open a file to see its outline.");
     };
     if app.files.outline_symbols.is_empty() {
-        return ui::empty_line(look, "Nothing to outline in this file.");
+        return said(look, "Nothing to outline in this file.");
     }
     let rows = app.files.outline_symbols.iter().map(|symbol| {
         let (mark, ink) = symbol_mark(&symbol.kind);
@@ -145,4 +145,11 @@ fn symbol_mark(kind: &str) -> (&'static str, ui::Ink) {
         "heading" => ("#", ui::Ink::Text3),
         _ => ("•", ui::Ink::Text3),
     }
+}
+
+/// One quiet sentence in place of the outline, in line with the rows it stands for.
+fn said(look: &Look, sentence: &'static str) -> Element<'static, Msg> {
+    iced::widget::container(ui::empty_line(look, sentence))
+        .padding(ui::tokens::SP3)
+        .into()
 }

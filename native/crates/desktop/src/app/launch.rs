@@ -26,15 +26,20 @@ pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
     spawn_launcher(app, index, extra, cwd);
 }
 
-/// Starts launcher `index` in `cwd`, with `extra` arguments after the program. Returns the command
-/// line the supervisor will report for the new session.
+/// Starts launcher `index` in `cwd`, with `extra` arguments after the program.
+/// Returns the command as the supervisor names it, or None when there is no such launcher.
 pub(super) fn spawn_launcher(
     app: &mut App,
     index: usize,
-    extra: Vec<String>,
+    mut extra: Vec<String>,
     cwd: String,
 ) -> Option<String> {
     let (kind, var, default) = LAUNCHERS.get(index).copied()?;
+    if app.settings.mission_agent_access {
+        if let Some(entry) = &app.mcp_entry {
+            extra.extend(crate::mcp_attach::args(entry, kind));
+        }
+    }
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
     let program = match kind {
         Kind::Shell => configured
