@@ -1,11 +1,12 @@
 //! The parts of a data grid: header cells that sort and resize, 30 px cells with their pending
 //! tints, the row-number gutter and the scrollbars of the synced panes.
 
+pub use super::grid_scroll::{body_scroll, edge_scroll, follower};
 use super::look::{alpha, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{container, mouse_area, rich_text, row, scrollable, span, Space};
+use iced::widget::{container, mouse_area, rich_text, row, span, Space};
 use iced::{mouse, Background, Border, Color, Element, Length, Padding};
 
 /// Height of the grid's header row.
@@ -100,10 +101,43 @@ pub fn head_cell<'a, M: Clone + 'a>(
 }
 
 /// An empty stretch of the header's surface.
-pub fn head_gap<'a, M: 'a>(look: &Look, width: f32) -> Element<'a, M> {
+pub fn head_gap<'a, M: 'a>(look: &Look, width: f32, corner: Corner) -> Element<'a, M> {
     let bg = head_color(look);
+    let round = R_TILE - 1.0;
+    let radius = match corner {
+        Corner::Square => iced::border::Radius::default(),
+        Corner::TopLeft => iced::border::Radius::default().top_left(round),
+        Corner::TopRight => iced::border::Radius::default().top_right(round),
+    };
     container(Space::new())
         .width(Length::Fixed(width))
+        .height(Length::Fixed(GRID_HEAD))
+        .style(move |_| container::Style {
+            border: Border {
+                radius,
+                ..Border::default()
+            },
+            ..fill(bg)
+        })
+        .into()
+}
+
+/// Which corner of the grid's frame a piece of the header fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Corner {
+    /// Not at an edge.
+    Square,
+    /// The frame's top left.
+    TopLeft,
+    /// The frame's top right.
+    TopRight,
+}
+
+/// The header's surface behind the scrolling header cells, as wide as the grid.
+pub fn head_band<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let bg = head_color(look);
+    container(content)
+        .width(Length::Fill)
         .height(Length::Fixed(GRID_HEAD))
         .style(move |_| fill(bg))
         .into()
@@ -153,6 +187,16 @@ pub enum CellText {
     Placeholder,
 }
 
+/// What a cell's presses send.
+pub struct CellPresses<M> {
+    /// A click.
+    pub pick: M,
+    /// A double click.
+    pub open: M,
+    /// A right click.
+    pub menu: M,
+}
+
 /// One 30 px cell. A click picks it, a double click opens it.
 pub fn cell<'a, M: Clone + 'a>(
     look: &Look,
@@ -160,8 +204,7 @@ pub fn cell<'a, M: Clone + 'a>(
     kind: CellText,
     state: CellState,
     width: f32,
-    on_pick: M,
-    on_open: M,
+    presses: CellPresses<M>,
 ) -> Element<'a, M> {
     let ink = if state.gone || matches!(kind, CellText::Null | CellText::Placeholder) {
         Ink::Text3
@@ -221,8 +264,9 @@ pub fn cell<'a, M: Clone + 'a>(
                 ..fill(bg)
             }),
     )
-    .on_press(on_pick)
-    .on_double_click(on_open)
+    .on_press(presses.pick)
+    .on_double_click(presses.open)
+    .on_right_press(presses.menu)
     .into()
 }
 
@@ -247,8 +291,14 @@ pub fn side_cell<'a, M: 'a>(
 /// The frame around a grid.
 pub fn frame<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let look = *look;
+    // The room below keeps square rows clear of the round bottom corners.
     container(content)
-        .padding(1)
+        .padding(Padding {
+            top: 1.0,
+            right: 1.0,
+            bottom: 7.0,
+            left: 1.0,
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .clip(true)
@@ -258,48 +308,8 @@ pub fn frame<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Elem
                 width: 1.0,
                 radius: R_TILE.into(),
             },
-            ..fill(look.p.surface)
+            ..fill(look.p.well)
         })
-        .into()
-}
-
-/// A scrollable that follows another one, with no bar of its own.
-pub fn follower<'a, M: 'a>(
-    content: impl Into<Element<'a, M>>,
-    id: iced::widget::Id,
-    horizontal: bool,
-) -> scrollable::Scrollable<'a, M> {
-    let bar = scrollable::Scrollbar::hidden();
-    let direction = if horizontal {
-        scrollable::Direction::Horizontal(bar)
-    } else {
-        scrollable::Direction::Vertical(bar)
-    };
-    scrollable(content).id(id).direction(direction)
-}
-
-/// The scrollable holding the cells, with both bars.
-pub fn body_scroll<'a, M: 'a>(
-    look: &Look,
-    content: impl Into<Element<'a, M>>,
-    id: iced::widget::Id,
-    on_scroll: impl Fn(f32, f32) -> M + 'a,
-) -> Element<'a, M> {
-    let look = *look;
-    let bar = || scrollable::Scrollbar::new().width(8).scroller_width(8);
-    scrollable(content)
-        .id(id)
-        .direction(scrollable::Direction::Both {
-            vertical: bar(),
-            horizontal: bar(),
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .on_scroll(move |viewport| {
-            let at = viewport.absolute_offset();
-            on_scroll(at.x, at.y)
-        })
-        .style(move |theme, status| super::layout::scroll_style(&look, theme, status))
         .into()
 }
 

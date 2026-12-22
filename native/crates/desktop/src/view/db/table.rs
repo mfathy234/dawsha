@@ -5,7 +5,7 @@ use crate::app::db::{DbMenu, DbMsg, Doc, GridMsg, Mode};
 use crate::app::{App, Msg};
 use crate::ui::grid::{failed, pending, well};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Size};
-use iced::widget::{column, container, responsive, row};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length};
 
 fn act(message: GridMsg) -> Msg {
@@ -118,6 +118,12 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<'a,
         .max_width(240.0),
     )
     .width(Length::Fill);
+    // The filter narrows the rows, so the column list goes without it.
+    let filter: Element<'a, Msg> = if doc.mode == Mode::Columns {
+        Space::new().width(Length::Fill).into()
+    } else {
+        filter.into()
+    };
     let mut line = row![
         modes,
         filter,
@@ -181,7 +187,7 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc, narrow: bool) -> Element<'a,
         .into()
 }
 
-fn changes<'a>(
+pub(super) fn changes<'a>(
     look: &Look,
     app: &'a App,
     doc: &'a Doc,
@@ -214,41 +220,26 @@ fn changes<'a>(
         return body;
     }
     let summary = doc.edits.as_ref().map_or_else(String::new, |e| e.summary());
-    let noun = if count == 1 { "change" } else { "changes" };
-    let save = if doc.saving { "Saving…" } else { "Save" };
+    let (look_at, saving, show_sql) = (*look, doc.saving, app.db.show_sql);
     body = body.push(pending(
         look,
-        row![
-            ui::t(look, Role::CardTitle, format!("{count} pending {noun}")),
-            container(ui::tip_on(
-                look,
-                ui::t(look, Role::Secondary, summary.clone()),
-                summary
-            ))
-            .width(Length::Fill)
-            .height(Length::Fixed(16.0))
-            .clip(true),
-            ui::check(look, "Show SQL", app.db.show_sql, |on| act(
-                GridMsg::ShowSql(on)
-            )),
-            ui::btn(look, Kind::Ghost, "Discard")
-                .size(Size::Sm)
-                .on_press_maybe((!doc.saving).then_some(act(GridMsg::Discard))),
-            ui::btn(look, Kind::Primary, save)
-                .size(Size::Sm)
-                .hint("Ctrl+S")
-                .on_press_maybe((!doc.saving).then_some(act(GridMsg::Save))),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center),
+        responsive(move |size| {
+            pending_bar(
+                &look_at,
+                count,
+                summary.clone(),
+                (saving, show_sql),
+                size.width < NARROW_PENDING,
+            )
+        })
+        .height(Length::Shrink),
     ));
     if app.db.show_sql {
         let lines = doc
             .previews
             .iter()
             .fold(column![].spacing(2), |lines, (sql, ok)| {
-                let ink = if *ok { Ink::Text } else { Ink::Danger };
-                lines.push(ui::tc(look, Role::MonoSm, ink, sql.clone()))
+                lines.push(ui::sql_highlight::preview(look, sql, !*ok))
             });
         body = body.push(well(
             look,
@@ -258,6 +249,49 @@ fn changes<'a>(
         ));
     }
     body
+}
+
+/// Below this width Save takes a line of its own, as in the released app.
+const NARROW_PENDING: f32 = 520.0;
+
+/// What is pending, in words, and what can be done about it.
+fn pending_bar<'a>(
+    look: &Look,
+    count: usize,
+    summary: String,
+    (saving, show_sql): (bool, bool),
+    narrow: bool,
+) -> Element<'a, Msg> {
+    let noun = if count == 1 { "change" } else { "changes" };
+    let save: Element<'a, Msg> =
+        ui::btn(look, Kind::Primary, if saving { "Saving…" } else { "Save" })
+            .size(Size::Sm)
+            .hint("Ctrl+S")
+            .on_press_maybe((!saving).then_some(act(GridMsg::Save)))
+            .into();
+    let mut line = row![
+        ui::t(look, Role::CardTitle, format!("{count} pending {noun}")),
+        container(ui::tip_on(
+            look,
+            ui::t(look, Role::Secondary, summary.clone()),
+            summary
+        ))
+        .width(Length::Fill)
+        .height(Length::Fixed(16.0))
+        .clip(true),
+        ui::check(look, "Show SQL", show_sql, |on| act(GridMsg::ShowSql(on))),
+        ui::btn(look, Kind::Ghost, "Discard")
+            .size(Size::Sm)
+            .on_press_maybe((!saving).then_some(act(GridMsg::Discard))),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    if narrow {
+        column![line, save].spacing(ui::tokens::SP2).into()
+    } else {
+        line = line.push(save);
+        line.into()
+    }
 }
 
 /// "8 rows · 1 ms · … · FullName: Omar Haddad".

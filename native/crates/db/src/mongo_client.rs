@@ -226,6 +226,7 @@ pub fn documents_to_result(docs: Vec<Document>, limit: usize, ms: u64) -> QueryR
         })
         .collect::<Vec<Vec<_>>>();
     QueryResult {
+        origin: None,
         columns,
         row_count: rows.len(),
         rows,

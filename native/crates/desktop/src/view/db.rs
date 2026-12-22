@@ -2,6 +2,7 @@
 //! or query on the right. Built only from the design system (`crate::ui`).
 
 mod connection_form;
+mod context;
 mod dialogs;
 mod document;
 mod explorer;
@@ -51,7 +52,7 @@ pub(super) fn databases_view(app: &App, p: Palette) -> Element<'_, Msg> {
     } else if !state.loaded && state.connections.is_empty() {
         centered(ui::loading(&look, "Loading…"))
     } else if state.connections.is_empty() {
-        centered(ui::empty(
+        at_top(ui::empty(
             &look,
             "No database connections yet",
             "Add a SQL Server, PostgreSQL, MySQL, SQLite or MongoDB connection to browse its tables and run queries.",
@@ -65,7 +66,7 @@ pub(super) fn databases_view(app: &App, p: Palette) -> Element<'_, Msg> {
             ],
         ))
     } else {
-        responsive(move |size| workspace(app, look, side_width(size.width))).into()
+        responsive(move |size| workspace(app, look, size)).into()
     };
     dialogs::layer(&look, app, body)
 }
@@ -74,7 +75,17 @@ fn centered<'a>(content: Element<'a, Msg>) -> Element<'a, Msg> {
     container(content).center(Length::Fill).into()
 }
 
-fn workspace(app: &App, look: Look, side: f32) -> Element<'_, Msg> {
+/// The first-run words sit at the top of the page, as in the released app.
+fn at_top<'a>(content: Element<'a, Msg>) -> Element<'a, Msg> {
+    container(content)
+        .padding([ui::tokens::SP5, 0.0])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+fn workspace(app: &App, look: Look, area: iced::Size) -> Element<'_, Msg> {
+    let side = side_width(area.width);
     let main = column![
         document::tabs(&look, app),
         ui::seam(&look),
@@ -85,5 +96,12 @@ fn workspace(app: &App, look: Look, side: f32) -> Element<'_, Msg> {
     let body = row![explorer::column(&look, app, side), ui::seam_v(&look), main]
         .width(Length::Fill)
         .height(Length::Fill);
-    menus::layer(&look, app, body.into(), side)
+    let layered = context::layer(
+        &look,
+        app,
+        menus::layer(&look, app, body.into(), side),
+        side,
+        area,
+    );
+    ui::context_area(layered, |point, _| db(DbMsg::ContextAt(point.x, point.y))).into()
 }

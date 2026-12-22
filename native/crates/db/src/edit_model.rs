@@ -2,11 +2,15 @@
 //!
 //! Rows are named by a stable id: a loaded row by its index in the result, a new row by a
 //! number past the last loaded one, so sorting and filtering never confuse two rows.
-use crate::edit_apply::{build_statements, Change, EditColumn, EditInfo, Engine};
-use crate::edit_parse::{parse_cell, preview_statement};
-use crate::grid::cell_text;
+use crate::edit_apply::{EditColumn, EditInfo, Engine};
+use crate::edit_parse::parse_cell;
 use crate::types::{DbCell, MAX_CELL_CHARS};
 use std::collections::{BTreeMap, BTreeSet};
+
+mod report;
+mod same;
+
+use same::same;
 
 /// The rows a model was built over.
 pub type Rows = [Vec<DbCell>];
@@ -33,26 +37,6 @@ pub fn is_cut(cell: &DbCell) -> bool {
     })
 }
 
-fn same(kind: &str, a: &DbCell, b: &DbCell) -> bool {
-    if a == b {
-        return true;
-    }
-    if a.is_null() || b.is_null() {
-        return false;
-    }
-    match kind {
-        "bool" => {
-            let truthy = |v: &DbCell| matches!(cell_text(v).as_str(), "true" | "1");
-            truthy(a) == truthy(b)
-        }
-        "int" | "decimal" | "float" => {
-            let n = |v: &DbCell| cell_text(v).parse::<f64>().ok();
-            n(a).is_some() && n(a) == n(b)
-        }
-        _ => cell_text(a) == cell_text(b),
-    }
-}
-
 impl EditModel {
     /// A model over a result of `columns` and `rows` loaded rows, or why it cannot be edited.
     pub fn new(
@@ -67,9 +51,26 @@ impl EditModel {
                 .clone()
                 .unwrap_or_else(|| format!("{} has no primary key or unique key.", info.table)));
         }
-        if let Some(missing) = info.key.iter().find(|name| !columns.contains(name)) {
+        let twice = columns.iter().enumerate().any(|(at, name)| {
+            info.columns.iter().any(|c| &c.name == name)
+                && columns
+                    .get(..at)
+                    .is_some_and(|before| before.contains(name))
+        });
+        if twice {
+            return Err("A column of the table appears twice in this result, so Dawsha cannot tell which copy you mean. Select each column once.".into());
+        }
+        let missing: Vec<&str> = info
+            .key
+            .iter()
+            .filter(|name| !columns.contains(name))
+            .map(String::as_str)
+            .collect();
+        if !missing.is_empty() {
+            let them = if missing.len() == 1 { "it" } else { "them" };
             return Err(format!(
-                "The result leaves out {missing}, the key that tells rows apart."
+                "The result leaves out {}, the key that tells rows apart. Add {them} to the SELECT, or open the table itself.",
+                missing.join(", ")
             ));
         }
         Ok(Self {
@@ -161,7 +162,10 @@ impl EditModel {
     /// Why a cell cannot be edited, or `None` when it can.
     pub fn blocked(&self, rows: &Rows, row: usize, column: usize) -> Option<String> {
         let Some(info) = self.column(column) else {
-            return Some("This column has no cell of its own to change.".into());
+            return Some(
+                "This column is computed by the query, so it has no cell of its own to change."
+                    .into(),
+            );
         };
         if info.kind == "other" {
             return Some(format!(
@@ -313,123 +317,5 @@ impl EditModel {
         self.fresh.clear();
         self.gone.clear();
         self.failed.clear();
-    }
-
-    /// How many rows have something pending.
-    pub fn count(&self) -> usize {
-        self.edits.len() + self.fresh.len() + self.gone.len()
-    }
-
-    /// "2 edits, 1 new row, 1 delete".
-    pub fn summary(&self) -> String {
-        let plural = |n: usize, one: &str, many: &str| {
-            (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }))
-        };
-        let cells = self.edits.values().map(BTreeMap::len).sum();
-        [
-            plural(cells, "edit", "edits"),
-            plural(self.fresh.len(), "new row", "new rows"),
-            plural(self.gone.len(), "delete", "deletes"),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(", ")
-    }
-
-    fn named(&self, values: &BTreeMap<usize, DbCell>) -> BTreeMap<String, DbCell> {
-        values
-            .iter()
-            .filter_map(|(at, v)| Some((self.columns.get(*at)?.clone(), v.clone())))
-            .collect()
-    }
-
-    /// Updates, then inserts, then deletes, each with the row it came from.
-    pub fn changes(&self, rows: &Rows) -> Vec<(usize, Change)> {
-        let updates = self.edits.iter().filter_map(|(row, values)| {
-            let key = self.key_of(rows, *row)?;
-            let set = self.named(values);
-            Some((*row, Change::Update { key, set }))
-        });
-        let inserts = self.fresh.iter().map(|(row, values)| {
-            let values = self.named(values);
-            (*row, Change::Insert { values })
-        });
-        let deletes = self.gone.iter().filter_map(|row| {
-            let key = self.key_of(rows, *row)?;
-            Some((*row, Change::Delete { key }))
-        });
-        updates.chain(inserts).chain(deletes).collect()
-    }
-
-    /// What will run, written out; a change that cannot be built shows why and `false`.
-    pub fn previews(&self, rows: &Rows) -> Vec<(String, bool)> {
-        self.changes(rows)
-            .iter()
-            .map(
-                |(_, change)| match preview_statement(self.engine, &self.info, change) {
-                    Ok(sql) => (sql, true),
-                    Err(error) => (format!("-- {error}"), false),
-                },
-            )
-            .collect()
-    }
-
-    /// Checks every change the way the server will; marks and describes the first bad one.
-    pub fn problem(&mut self, rows: &Rows) -> Option<String> {
-        for (row, change) in self.changes(rows) {
-            if let Err(error) =
-                build_statements(self.engine, &self.info, std::slice::from_ref(&change))
-            {
-                self.failed.insert(row);
-                return Some(error);
-            }
-        }
-        None
-    }
-
-    /// Marks the row of the change the server refused.
-    pub fn fail_change(&mut self, rows: &Rows, index: usize) {
-        if let Some((row, _)) = self.changes(rows).get(index) {
-            self.failed.insert(*row);
-        }
-    }
-
-    /// A short name for a row in messages: its first piece of text, else its key.
-    pub fn label(&self, rows: &Rows, row: usize) -> String {
-        let text = (0..self.columns.len())
-            .filter(|column| !self.is_key(*column))
-            .filter(|column| self.column(*column).is_some_and(|c| c.kind == "text"))
-            .filter_map(|column| {
-                let value = self.value(rows, row, column);
-                value
-                    .as_str()
-                    .map(str::to_owned)
-                    .filter(|_| !is_cut(&value))
-            })
-            .find(|text| !text.trim().is_empty());
-        match text {
-            Some(text) => text
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(40)
-                .collect(),
-            None if self.is_new(row) => "the new row".into(),
-            None => format!("row {}", self.key_text(rows, row)),
-        }
-    }
-
-    /// "CustomerId 4".
-    pub fn key_text(&self, rows: &Rows, row: usize) -> String {
-        self.key_of(rows, row).map_or_else(String::new, |key| {
-            self.info
-                .key
-                .iter()
-                .filter_map(|name| Some(format!("{name} {}", cell_text(key.get(name)?))))
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
     }
 }

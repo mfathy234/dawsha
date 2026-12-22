@@ -93,6 +93,16 @@ fn databases_page<'a>(app: &'a App, look: &Look, p: Palette) -> Element<'a, Msg>
                     .then_some(Msg::Databases(crate::app::db::DbMsg::OpenForm)),
             ),
     );
+    if !app.db.selected.is_empty() {
+        line = line.push(ui::tip_on(
+            look,
+            ui::btn(look, Kind::Default, "Ask agent").on_press_maybe(
+                crate::app::db::ask_table(app)
+                    .map(|_| Msg::Databases(crate::app::db::DbMsg::AskAgent)),
+            ),
+            "Add this table and its columns to a session prompt".to_owned(),
+        ));
+    }
     let mut page = column![
         container(line).padding([ui::tokens::SP2, ui::tokens::SP3]),
         ui::seam(look),
@@ -115,7 +125,15 @@ fn page_tabs<'a>(state: &'a ServicesState, look: &Look) -> Element<'a, Msg> {
 }
 
 fn page_tabs_at(state: &ServicesState, look: Look, width: f32) -> Element<'static, Msg> {
-    if width < 400.0 {
+    let more_label = match state.page {
+        Page::Overview => Some("Overview"),
+        Page::Containers => Some("Containers"),
+        Page::Environments => Some("Environments"),
+        Page::Performance | Page::Databases => None,
+    };
+    // A longer page name in the last tab needs more room before the words give way to icons.
+    let words = if more_label.is_some() { 350.0 } else { 300.0 };
+    if width < words {
         return row![
             ui::icon_btn(
                 &look,
@@ -127,7 +145,7 @@ fn page_tabs_at(state: &ServicesState, look: Look, width: f32) -> Element<'stati
             ),
             ui::icon_btn(
                 &look,
-                icons::INVENTORY,
+                icons::DATABASE,
                 "Databases",
                 IconSize::Md,
                 state.page == Page::Databases,
@@ -145,43 +163,24 @@ fn page_tabs_at(state: &ServicesState, look: Look, width: f32) -> Element<'stati
         .spacing(ui::tokens::SP1)
         .into();
     }
-    let main = ui::segmented(
-        &look,
-        SegStyle::Quiet,
-        true,
-        [Page::Performance, Page::Databases]
-            .iter()
-            .map(|page| {
-                let label = if *page == Page::Performance {
-                    "Performance"
-                } else {
-                    "Databases"
-                };
-                ui::segment(label, state.page == *page, act(ServicesMsg::Page(*page)))
-            })
-            .collect(),
-    );
-    let label = match state.page {
-        Page::Overview => "Overview",
-        Page::Containers => "Containers",
-        Page::Environments => "Environments",
-        Page::Performance | Page::Databases => "More",
+    let tab = |label, icon, page| {
+        ui::segment(label, state.page == page, act(ServicesMsg::Page(page))).lead(icon)
     };
-    let more: Element<'static, Msg> = ui::btn(
+    ui::segmented(
         &look,
-        if matches!(state.page, Page::Performance | Page::Databases) {
-            Kind::Default
-        } else {
-            Kind::Primary
-        },
-        label,
+        SegStyle::Accent,
+        width < words + 60.0,
+        vec![
+            tab("Performance", icons::CHART, Page::Performance),
+            tab("Databases", icons::DATABASE, Page::Databases),
+            ui::segment(
+                more_label.unwrap_or("More"),
+                more_label.is_some(),
+                act(ServicesMsg::ToggleMore),
+            )
+            .trail(icons::CHEVRON_DOWN),
+        ],
     )
-    .on_press(act(ServicesMsg::ToggleMore))
-    .into();
-    row![main, more]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center)
-        .into()
 }
 
 fn page_body(app: &App, p: Palette) -> Element<'_, Msg> {

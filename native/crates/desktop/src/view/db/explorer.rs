@@ -1,7 +1,7 @@
 //! The left column: the connection picker, database and schema pickers and the table tree.
 
 use super::db;
-use crate::app::db::{DbMenu, DbMsg, DocKind};
+use crate::app::db::{Context, DbMenu, DbMsg, DocKind};
 use crate::app::{App, Msg};
 use crate::ui::tree::{picker, tree_row, TreeRow};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
@@ -14,11 +14,13 @@ const TABLE_LIMIT: usize = 500;
 /// The left column, `width` wide.
 pub(super) fn column<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, Msg> {
     let state = &app.db;
-    let name = state.connection_text("name");
+    // Names are cut with "…" by length, since a clipped line can lose either end of its text.
+    let room = if width < 240.0 { 21 } else { 26 };
+    let name = ui::fit_text(state.connection_text("name"), room);
     let mut head = stacked![picker(
         look,
         icons::DATABASE,
-        name,
+        &name,
         db(DbMsg::Menu(Some(DbMenu::Connections)))
     )]
     .spacing(ui::tokens::SP2);
@@ -72,7 +74,7 @@ pub(super) fn column<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, M
     container(
         stacked![
             head,
-            container(ui::scroll(look, tables(look, app, noun))).height(Length::Fill)
+            container(ui::scroll(look, tables(look, app, noun, room))).height(Length::Fill)
         ]
         .spacing(ui::tokens::SP2),
     )
@@ -82,7 +84,7 @@ pub(super) fn column<'a>(look: &Look, app: &'a App, width: f32) -> Element<'a, M
     .into()
 }
 
-fn tables<'a>(look: &Look, app: &'a App, noun: &str) -> Element<'a, Msg> {
+fn tables<'a>(look: &Look, app: &'a App, noun: &str, room: usize) -> Element<'a, Msg> {
     let state = &app.db;
     let noun = noun.to_lowercase();
     if let Some(error) = state.explorer_error.as_ref() {
@@ -123,11 +125,12 @@ fn tables<'a>(look: &Look, app: &'a App, noun: &str) -> Element<'a, Msg> {
                 } else {
                     icons::TABLE
                 },
-                label: table.name.clone(),
+                label: ui::fit_text(&table.name, room),
                 detail: String::new(),
                 selected: shown == Some(table.name.as_str()),
                 on_press: Some(db(DbMsg::OpenTable(table.name.clone(), false))),
                 on_double: Some(db(DbMsg::OpenTable(table.name.clone(), true))),
+                on_right: Some(db(DbMsg::Context(Context::Table(table.name.clone())))),
             },
         ));
         if open {
@@ -168,6 +171,7 @@ fn columns<'a>(
                         selected: false,
                         on_press: None,
                         on_double: None,
+                        on_right: None,
                     },
                 ));
             }

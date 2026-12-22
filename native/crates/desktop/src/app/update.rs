@@ -198,7 +198,8 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let files = dirty_files(app);
-    if !files.is_empty() {
+    app.db.hold_cells();
+    if !files.is_empty() || app.db.pending_changes() > 0 {
         app.restart_after_quit = true;
         app.confirm_quit = Some(files);
         return super::windows::show_main(app.main_window);

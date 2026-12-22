@@ -2,7 +2,7 @@
 use crate::{
     edit_apply::{build_statements, Change, EditInfo, Engine},
     edit_meta::{build_info, RawColumn, RawKey},
-    types::{DbCell, Driver, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS},
+    types::{DbCell, Driver, Origin, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS},
 };
 use rusqlite::{types::ValueRef, Connection, InterruptHandle, OpenFlags};
 use serde_json::Value;
@@ -218,6 +218,7 @@ impl Driver for SqliteClient {
                 truncated: false,
                 ms: elapsed(started),
                 affected: Some(u64::try_from(affected).unwrap_or(u64::MAX)),
+                origin: None,
             });
         }
         let cap = options.max_rows.clamp(1, MAX_RESULT_ROWS);
@@ -267,6 +268,11 @@ impl Driver for SqliteClient {
         let _ = timer.join();
         let truncated = rows.len() > cap;
         rows.truncate(cap);
+        let origin = crate::select::sqlite_source(sql).map(|table| Origin {
+            schema: "main".into(),
+            table,
+            columns: columns.iter().cloned().map(Some).collect(),
+        });
         Ok(QueryResult {
             row_count: rows.len(),
             columns,
@@ -274,6 +280,7 @@ impl Driver for SqliteClient {
             truncated,
             ms: elapsed(started),
             affected: None,
+            origin,
         })
     }
     fn explain(&self, sql: &str) -> Result<QueryResult, String> {

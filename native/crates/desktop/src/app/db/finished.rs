@@ -126,6 +126,7 @@ fn form(app: &mut App, request: u64, outcome: Result<DbPayload, String>) -> Task
             app.db.load_error = None;
             app.db.connection_dialog_open = false;
             app.db.status.clear();
+            app.db.hold_cells();
             if app.db.pending_changes() == 0 {
                 app.db.reset_workspace();
                 app.db.selected = saved;

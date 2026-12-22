@@ -203,3 +203,42 @@ fn grid_rules_match_the_released_grid() {
     assert_eq!(visible_range(3000.0, 300.0, 1000), (94, 117));
     assert_eq!(visible_range(9_000.0, 300.0, 5), (5, 5));
 }
+
+#[test]
+fn whole_numbers_and_decimals_are_compared_exactly() {
+    let loaded = vec![vec![
+        json!(9_007_199_254_740_992_i64),
+        json!("Hannah"),
+        Value::Null,
+        json!("0.1"),
+    ]];
+    let mut info = info();
+    info.columns[0].auto = false;
+    info.columns[3].type_name = "decimal(38,20)".into();
+    let mut model = EditModel::new(Engine::Sqlite, info, &names(), 1).expect("editable");
+    model.commit(&loaded, 0, 0, "009007199254740992").unwrap();
+    model.commit(&loaded, 0, 3, "0.100").unwrap();
+    assert_eq!(model.count(), 0, "the same numbers written another way");
+
+    model.commit(&loaded, 0, 0, "9007199254740993").unwrap();
+    model
+        .commit(&loaded, 0, 3, "0.10000000000000000001")
+        .unwrap();
+    assert_eq!(model.summary(), "2 edits");
+    let changes = model.changes(&loaded);
+    let Change::Update { set, .. } = &changes[0].1 else {
+        panic!("an update")
+    };
+    assert_eq!(set["CustomerId"], json!(9_007_199_254_740_993_i64));
+    assert_eq!(set["CreditLimit"], json!("0.10000000000000000001"));
+    assert!(model.previews(&loaded)[0].0.contains("9007199254740993"));
+    let changes: Vec<Change> = model.changes(&loaded).into_iter().map(|c| c.1).collect();
+    let statements =
+        dawsha_db::edit_apply::build_statements(Engine::Sqlite, model.info(), &changes).unwrap();
+    assert!(statements[0]
+        .params
+        .contains(&json!(9_007_199_254_740_993_i64)));
+    assert!(statements[0]
+        .params
+        .contains(&json!("0.10000000000000000001")));
+}

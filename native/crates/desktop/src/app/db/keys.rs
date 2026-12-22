@@ -20,6 +20,20 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if !visible(app) {
         return None;
     }
+    if app.db.context.is_some() {
+        let message = match key {
+            Key::Named(Named::ArrowDown) => DbMsg::ContextStep(true),
+            Key::Named(Named::ArrowUp) => DbMsg::ContextStep(false),
+            Key::Named(Named::Enter) => DbMsg::ContextEnter,
+            _ => DbMsg::ContextClose,
+        };
+        return Some(super::update(app, message));
+    }
+    let menu_key = matches!(key, Key::Named(Named::ContextMenu))
+        || (modifiers.shift() && matches!(key, Key::Named(Named::F10)));
+    if menu_key {
+        return Some(super::update(app, DbMsg::ContextKey));
+    }
     if matches!(key, Key::Named(Named::Escape)) {
         let message = if app.db.menu.is_some() {
             DbMsg::Menu(None)
@@ -86,6 +100,9 @@ fn grid_key(app: &App, key: &Key, modifiers: Modifiers) -> Option<DbMsg> {
         Key::Named(Named::ArrowUp) => pick(at.saturating_sub(1), column),
         Key::Named(Named::ArrowRight) => pick(at, (column + 1).min(columns.saturating_sub(1))),
         Key::Named(Named::ArrowLeft) => pick(at, column.saturating_sub(1)),
+        Key::Named(Named::Enter) if modifiers.shift() => {
+            Some(DbMsg::Grid(GridMsg::Inspect(row, column)))
+        }
         Key::Named(Named::Enter | Named::F2) => Some(DbMsg::Grid(if doc.edits.is_some() {
             GridMsg::Edit(row, column)
         } else {

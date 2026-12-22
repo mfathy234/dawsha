@@ -1,10 +1,10 @@
 //! The result grid: row numbers, sortable headers, only the visible rows, and the cell editor.
 
 use super::db;
-use crate::app::db::{follow_ids, DbMsg, Doc, GridMsg, CELL_ID};
+use crate::app::db::{follow_ids, Context, DbMsg, Doc, GridMsg, CELL_ID};
 use crate::app::Msg;
 use crate::ui::grid::{
-    self, CellState, CellText, HeadCell, GRID_ACTIONS, GRID_GUTTER, GRID_HEAD, GRID_ROW,
+    self, CellState, CellText, Corner, HeadCell, GRID_ACTIONS, GRID_GUTTER, GRID_HEAD, GRID_ROW,
 };
 use crate::ui::overlay::{floating, Place};
 use crate::ui::sql::{cell_editor, CellKeys};
@@ -32,7 +32,7 @@ fn sized(look: Look, doc: &Doc, height: f32) -> Element<'_, Msg> {
     let shown = &doc.grid.order[first..last];
     let above = pixels(first);
     let below = pixels(total - last) + BAR_ROOM;
-    let [head_id, gutter_id, actions_id] = follow_ids(doc.id);
+    let [head_id, gutter_id, actions_id, bar_id] = follow_ids(doc.id);
     let spacer = |height: f32| Space::new().height(Length::Fixed(height));
     let numbers = shown
         .iter()
@@ -42,7 +42,7 @@ fn sized(look: Look, doc: &Doc, height: f32) -> Element<'_, Msg> {
         })
         .push(spacer(below));
     let gutter = column![
-        grid::head_gap(&look, GRID_GUTTER),
+        grid::head_gap(&look, GRID_GUTTER, Corner::TopLeft),
         grid::follower(numbers, gutter_id, false).height(Length::Fill)
     ]
     .width(Length::Fixed(GRID_GUTTER));
@@ -53,7 +53,10 @@ fn sized(look: Look, doc: &Doc, height: f32) -> Element<'_, Msg> {
         })
         .push(spacer(below));
     let mut body = column![
-        grid::follower(header(&look, doc), head_id, true).width(Length::Fill),
+        grid::head_band(
+            &look,
+            grid::follower(header(&look, doc), head_id, true).width(Length::Fill)
+        ),
         grid::body_scroll(
             &look,
             cells,
@@ -76,12 +79,22 @@ fn sized(look: Look, doc: &Doc, height: f32) -> Element<'_, Msg> {
             .push(spacer(below));
         whole = whole.push(
             column![
-                grid::head_gap(&look, GRID_ACTIONS),
+                grid::head_gap(&look, GRID_ACTIONS, Corner::Square),
                 grid::follower(actions, actions_id, false).height(Length::Fill)
             ]
             .width(Length::Fixed(GRID_ACTIONS)),
         );
     }
+    // The rows' scrollbar is at the grid's right edge, past the pinned column.
+    let x = doc.grid.scroll.0;
+    let rows = pixels(total) + BAR_ROOM;
+    whole = whole.push(
+        column![
+            grid::head_gap(&look, BAR_ROOM, Corner::TopRight),
+            grid::edge_scroll(&look, rows, bar_id, move |y| act(GridMsg::Scrolled(x, y))),
+        ]
+        .width(Length::Fixed(BAR_ROOM)),
+    );
     let mut pointer = mouse_area(whole);
     if doc.grid.resizing.is_some() {
         pointer = pointer
@@ -101,18 +114,17 @@ fn header<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
     let Some(result) = doc.result.as_ref() else {
         return Space::new().into();
     };
-    let info = doc.info.as_ref();
     let cells = result
         .columns
         .iter()
         .zip(&doc.grid.widths)
         .enumerate()
         .fold(Row::new(), |line, (index, (name, width))| {
-            let known = info.and_then(|i| i.columns.iter().find(|c| &c.name == name));
+            let known = doc.column_meta(index);
             let head = HeadCell {
                 name: name.clone(),
-                kind: known.map_or_else(String::new, |c| c.type_name.clone()),
-                key: info.is_some_and(|i| i.key.contains(name)),
+                kind: known.map_or_else(String::new, |(c, _)| c.type_name.clone()),
+                key: known.is_some_and(|(_, key)| key),
                 sort: doc.grid.sort.filter(|s| s.0 == index).map(|s| s.1),
                 width: *width,
             };
@@ -123,7 +135,9 @@ fn header<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
                 act(GridMsg::ResizeStart(index)),
             ))
         });
-    cells.push(grid::head_gap(look, BAR_ROOM)).into()
+    cells
+        .push(grid::head_gap(look, BAR_ROOM, Corner::Square))
+        .into()
 }
 
 fn state(doc: &Doc, row: usize, column: Option<usize>) -> CellState {
@@ -145,7 +159,7 @@ fn number<'a>(look: &Look, doc: &Doc, row: usize, shown: usize) -> Element<'a, M
     } else {
         shown.to_string()
     };
-    let ink = if state.bad { Ink::Danger } else { Ink::Accent };
+    let ink = if state.bad { Ink::Danger } else { Ink::Text2 };
     grid::side_cell(
         look,
         ui::tc(look, Role::Secondary, ink, label),
@@ -161,7 +175,7 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
             .size(ui::Size::Sm)
             .on_press(act(GridMsg::Undo(row)))
             .into()
-    } else {
+    } else if state.hover || doc.grid.picked.is_some_and(|(at, _)| at == row) {
         ui::icon_btn(
             look,
             icons::TRASH,
@@ -170,8 +184,12 @@ fn action<'a>(look: &Look, doc: &Doc, row: usize) -> Element<'a, Msg> {
             false,
             Some(act(GridMsg::AskDelete(row))),
         )
+    } else {
+        Space::new().into()
     };
-    grid::side_cell(look, content, state, GRID_ACTIONS)
+    mouse_area(grid::side_cell(look, content, state, GRID_ACTIONS))
+        .on_enter(act(GridMsg::Hover(row)))
+        .into()
 }
 
 fn line<'a>(look: &Look, doc: &'a Doc, row: usize) -> Element<'a, Msg> {
@@ -220,8 +238,11 @@ fn line<'a>(look: &Look, doc: &'a Doc, row: usize) -> Element<'a, Msg> {
                 kind,
                 state(doc, row, Some(column)),
                 *width,
-                act(GridMsg::Pick(row, column)),
-                act(open),
+                grid::CellPresses {
+                    pick: act(GridMsg::Pick(row, column)),
+                    open: act(open),
+                    menu: db(DbMsg::Context(Context::Cell(row, column))),
+                },
             ))
         });
     mouse_area(cells.height(Length::Fixed(GRID_ROW)))
@@ -269,15 +290,16 @@ pub(super) fn columns<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
             .height(Length::Fill)
             .into();
     };
-    let widths = [260.0, 200.0, 70.0, 90.0];
+    // Shares of the width, so no column is pushed out of a narrow window.
+    let shares = [26, 20, 7, 9];
     let cells = |values: [String; 4]| {
         values
             .into_iter()
-            .zip(widths)
-            .fold(Row::new(), |line, (value, width)| {
+            .zip(shares)
+            .fold(Row::new(), |line, (value, share)| {
                 line.push(
                     container(ui::t(look, Role::Secondary, value))
-                        .width(Length::Fixed(width))
+                        .width(Length::FillPortion(share))
                         .height(Length::Fixed(GRID_ROW))
                         .padding([0.0, 10.0])
                         .align_y(iced::Alignment::Center)

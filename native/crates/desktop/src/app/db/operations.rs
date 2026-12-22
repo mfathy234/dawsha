@@ -116,21 +116,25 @@ fn work(job: &Job, failed: &Arc<AtomicUsize>) -> Result<DbPayload, String> {
                 plan
             }))
         }
-        DbOp::Query { sql, write } => match worker::run_query(&open()?, sql, *write, request) {
-            Ok(result) => {
-                record_history(
-                    &data,
-                    HistoryEntry::new(id, sql.as_str(), now_ms(), result.ms, result.row_count),
-                )?;
-                Ok(DbPayload::Query(result))
+        DbOp::Query { sql, write } => {
+            let connection = open()?;
+            match worker::run_query(&connection, sql, *write, request) {
+                Ok(result) => {
+                    record_history(
+                        &data,
+                        HistoryEntry::new(id, sql.as_str(), now_ms(), result.ms, result.row_count),
+                    )?;
+                    let info = worker::source_info(&connection, sql, &result);
+                    Ok(DbPayload::Query(result, info))
+                }
+                Err(error) => {
+                    let mut entry = HistoryEntry::new(id, sql.as_str(), now_ms(), 0, 0);
+                    entry.error = Some(error.chars().take(300).collect());
+                    record_history(&data, entry)?;
+                    Err(error)
+                }
             }
-            Err(error) => {
-                let mut entry = HistoryEntry::new(id, sql.as_str(), now_ms(), 0, 0);
-                entry.error = Some(error.chars().take(300).collect());
-                record_history(&data, entry)?;
-                Err(error)
-            }
-        },
+        }
         DbOp::Apply {
             schema: _,
             table: _,

@@ -18,6 +18,7 @@ mod postgres_values;
 pub mod protocol;
 pub mod query_history;
 pub mod query_store;
+pub mod select;
 pub mod sql_policy;
 pub mod sql_text;
 pub mod sqlite_client;

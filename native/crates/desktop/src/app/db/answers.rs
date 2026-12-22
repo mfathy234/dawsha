@@ -1,7 +1,8 @@
 //! Carries out what the person confirmed.
 
-use super::grid_update::{changed, reload};
+use super::grid_update::changed;
 use super::run::send;
+use super::save::reload;
 use super::{Confirm, DbOp};
 use crate::app::{App, Msg};
 use iced::Task;
@@ -31,6 +32,7 @@ pub(super) fn answer(app: &mut App, yes: bool) -> Task<Msg> {
                 return send(app, DbOp::Query { sql, write: true }, Some(doc));
             }
         }
+        Confirm::Rerun { doc, sql } => return super::messages::start(app, doc, sql),
         Confirm::DeleteSaved { id, .. } => return send(app, DbOp::DeleteSaved(id), None),
         Confirm::ReplaceSaved { id, name, sql } => {
             let op = DbOp::SaveQuery {

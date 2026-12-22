@@ -8,8 +8,9 @@ pub mod clips;
 mod companion;
 pub(crate) mod db;
 pub use db::{
-    explorer_objects, CellEdit, Confirm as DbConfirm, DbMenu, DbMsg, DbOp, DbPayload, DbResult,
-    Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, COPY_FORMATS,
+    explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
+    DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
+    COPY_FORMATS,
 };
 mod delivery;
 mod dialog_keys;
@@ -1151,7 +1152,7 @@ impl App {
     }
 }
 
-/// Asks before quitting when any open editor has unsaved changes.
+/// Asks before quitting when an editor or a database grid has unsaved changes.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
     let mut files = app
         .files
@@ -1161,7 +1162,8 @@ pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
         .map(|document| document.path.clone())
         .collect::<Vec<_>>();
     files.sort();
-    if files.is_empty() {
+    app.db.hold_cells();
+    if files.is_empty() && app.db.pending_changes() == 0 {
         app.restart_after_quit = false;
         return windows::quit(app);
     }

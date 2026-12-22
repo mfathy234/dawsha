@@ -29,6 +29,8 @@ pub struct TreeRow<M> {
     pub on_press: Option<M>,
     /// Sent on double press.
     pub on_double: Option<M>,
+    /// Sent on right press.
+    pub on_right: Option<M>,
 }
 
 /// Draws one tree row.
@@ -73,6 +75,9 @@ pub fn tree_row<'a, M: Clone + 'a>(look: &Look, item: TreeRow<M>) -> Element<'a,
     .interaction(mouse::Interaction::Pointer);
     if let Some(message) = item.on_press {
         area = area.on_press(message);
+    }
+    if let Some(message) = item.on_right {
+        area = area.on_right_press(message);
     }
     if let Some(message) = item.on_double {
         area = area.on_double_click(message);

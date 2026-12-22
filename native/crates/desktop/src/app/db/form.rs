@@ -5,6 +5,63 @@ use super::{DbMsg, DbOp};
 use crate::app::{App, Msg};
 use iced::Task;
 
+/// The values typed in the connection dialog.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ConnectionForm {
+    /// Id of the connection being edited, empty for a new one.
+    pub id: String,
+    /// Name.
+    pub name: String,
+    /// Engine selection.
+    pub engine: String,
+    /// Host.
+    pub host: String,
+    /// Port.
+    pub port: String,
+    /// Whether the person has changed the engine's default port.
+    pub port_user_changed: bool,
+    /// Database.
+    pub database: String,
+    /// SQLite file.
+    pub file: String,
+    /// Username.
+    pub user: String,
+    /// Password; only sealed by the connection store.
+    pub password: String,
+    /// Connection string.
+    pub connection_string: String,
+    /// Whether the connection string is edited instead of the details.
+    pub connection_string_mode: bool,
+    /// Use TLS.
+    pub ssl: bool,
+    /// Refuse all writes.
+    pub read_only: bool,
+    /// Use the Windows account on SQL Server.
+    pub auth_windows: bool,
+}
+
+impl Default for ConnectionForm {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            engine: "postgres".into(),
+            host: "localhost".into(),
+            port: "5432".into(),
+            port_user_changed: false,
+            database: String::new(),
+            file: String::new(),
+            user: String::new(),
+            password: String::new(),
+            connection_string: String::new(),
+            connection_string_mode: false,
+            ssl: false,
+            read_only: true,
+            auth_windows: false,
+        }
+    }
+}
+
 fn default_port(engine: &str) -> &'static str {
     match engine {
         "postgres" => "5432",

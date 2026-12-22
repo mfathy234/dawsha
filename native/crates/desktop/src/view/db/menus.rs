@@ -36,6 +36,14 @@ pub(super) fn layer<'a>(
         }
         DbMenu::Saved => (saved(look, app), WIDTH, left(below_bar, side + 176.0)),
         DbMenu::History => (history(look, app), 380.0, left(below_bar, side + 256.0)),
+        DbMenu::Agent => (
+            agents(look, app),
+            WIDTH,
+            Place::Right {
+                top: ui::tokens::SP1,
+                right: ui::tokens::SP3,
+            },
+        ),
         DbMenu::Export => (
             export(look),
             240.0,
@@ -56,6 +64,31 @@ pub(super) fn layer<'a>(
         place,
         db(DbMsg::Menu(None)),
     )
+}
+
+/// The open sessions, then a new one of each agent.
+fn agents<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
+    let open = crate::app::db::ask_sessions(app);
+    let title = if open.is_empty() {
+        "No session is open"
+    } else {
+        "Send to session"
+    };
+    let mut items = vec![ui::menu_group(look, title)];
+    for index in &open {
+        let name = app.panes[*index].name.as_str();
+        items.push(item(look, name, false, DbMsg::AskSession(*index)));
+    }
+    if !open.is_empty() {
+        items.push(ui::menu_separator(look));
+    }
+    for (index, (kind, _, _)) in crate::app::LAUNCHERS.iter().enumerate() {
+        if kind.agent().is_some() {
+            let label = format!("New {} session", kind.label());
+            items.push(item(look, &label, false, DbMsg::AskNew(index)));
+        }
+    }
+    items
 }
 
 fn engine_name(engine: &str) -> &'static str {
@@ -106,16 +139,8 @@ fn connections<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
                 } else {
                     icons::DATABASE
                 }))
-                .secondary(connection_detail(value))
+                .secondary(ui::fit_text(&connection_detail(value), 34))
                 .selected(current)
-                .trailing(ui::icon_btn(
-                    look,
-                    icons::TOOL_EDIT,
-                    "Edit connection",
-                    IconSize::Sm,
-                    false,
-                    Some(db(DbMsg::EditConnection(id.clone()))),
-                ))
                 .trailing(ui::icon_btn(
                     look,
                     icons::TRASH,

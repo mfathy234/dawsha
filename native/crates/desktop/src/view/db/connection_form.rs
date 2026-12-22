@@ -92,7 +92,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             Role::Secondary,
             "Passwords and connection strings are encrypted on this computer."
         ),
-        ui::btn(look, Kind::Ghost, "Discover local databases")
+        ui::btn(look, Kind::Default, "Discover local databases")
             .on_press(db(DbMsg::Discover)),
         row![
             field("Name", &s.form.name, "name"),

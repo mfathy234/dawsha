@@ -328,7 +328,7 @@ impl Driver for SqlServerClient {
                 if columns.is_empty() { columns = row.columns().iter().map(|c| c.name().to_owned()).collect(); }
                 if rows.len() == cap { truncated = true; } else { rows.push(row_values(&row)); }
             }
-            Ok(QueryResult { row_count: rows.len(), columns, rows, truncated, ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX), affected: None })
+            Ok(QueryResult { row_count: rows.len(), columns, rows, truncated, ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX), affected: None, origin: None })
         }));
         if result.as_ref().is_err_and(|error| {
             error == "The query took too long and was stopped."
@@ -395,6 +395,7 @@ impl Driver for SqlServerClient {
                     truncated,
                     ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
                     affected: None,
+                    origin: None,
                 })
             })
         })

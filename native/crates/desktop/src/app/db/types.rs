@@ -20,6 +20,26 @@ pub const COPY_FORMATS: [(ExportFormat, &str); 4] = [
     (ExportFormat::Sql, "SQL INSERT statements"),
 ];
 
+/// What a right-click menu was opened on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Context {
+    /// A table of the list.
+    Table(String),
+    /// A grid cell: row id and column.
+    Cell(usize, usize),
+}
+
+/// The open right-click menu.
+#[derive(Debug, Clone)]
+pub struct ContextMenu {
+    /// What it acts on.
+    pub on: Context,
+    /// Whether the keyboard opened it.
+    pub keyboard: bool,
+    /// The choice the keyboard is on.
+    pub current: usize,
+}
+
 /// A menu of the workspace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DbMenu {
@@ -35,6 +55,8 @@ pub enum DbMenu {
     History,
     /// Export of the shown rows.
     Export,
+    /// The sessions "Ask agent" can add to.
+    Agent,
 }
 
 /// The dialog that names a saved query.
@@ -65,6 +87,8 @@ pub enum Confirm {
     ClearHistory,
     /// Delete a row when the changes are saved.
     DeleteRow { doc: u64, row: usize },
+    /// Run a query again over pending changes.
+    Rerun { doc: u64, sql: String },
     /// Drop the pending changes.
     Discard { doc: u64 },
     /// Close a tab that holds pending changes.
@@ -195,8 +219,32 @@ pub enum DbMsg {
     Stop,
     /// Plan the statement without running it.
     Explain,
+    /// A right press on a table or a cell.
+    Context(Context),
+    /// Where the last right press landed in the workspace.
+    ContextAt(f32, f32),
+    /// Shift+F10 or the Menu key.
+    ContextKey,
+    /// The arrow keys in the menu: true moves down.
+    ContextStep(bool),
+    /// A choice of the menu.
+    ContextRun(Box<DbMsg>),
+    /// Enter in the menu.
+    ContextEnter,
+    /// The menu is dismissed.
+    ContextClose,
+    /// A new query on the named table.
+    QueryNamed(String),
+    /// "Ask agent" on the shown table.
+    AskAgent,
+    /// Add the question to the session in this pane.
+    AskSession(usize),
+    /// Start this launcher and add the question to it.
+    AskNew(usize),
     /// Resize the editor.
     ResizeEditor(f32),
+    /// The SQL editor was scrolled to this offset.
+    EditorScrolled(f32),
     /// Ask for a name to save the query under.
     AskSave,
     /// The name typed.
@@ -314,7 +362,7 @@ pub enum DbPayload {
     /// A table's rows and columns.
     Preview(QueryResult, Option<EditInfo>),
     /// The rows of a statement.
-    Query(QueryResult),
+    Query(QueryResult, Option<EditInfo>),
     /// A readable plan and the time it took.
     Plan(String),
     /// Changes saved.

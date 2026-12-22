@@ -1,23 +1,34 @@
 //! Grid actions (sort, filter, pick, edit, save) and the answers to confirmations.
 
-use super::run::send;
-use super::{CellEdit, Confirm, DbOp, Doc, DocKind, GridMsg, Resize};
+use super::save::{reload, save};
+use super::{CellEdit, Confirm, Doc, GridMsg, Resize};
 use crate::app::{App, Msg};
 use dawsha_db::grid::cell_text;
 use iced::widget::{text_editor, Id};
 use iced::Task;
 
 const SAVING: &str = "Saving. Edits can start again when the save finishes.";
+const RUNNING: &str = "Still running. Edits can start again when it finishes.";
+
+/// Why nothing can be changed just now.
+fn busy(doc: &Doc) -> Option<&'static str> {
+    if doc.saving {
+        Some(SAVING)
+    } else {
+        doc.running.map(|_| RUNNING)
+    }
+}
 
 /// The id of the edited cell's input.
-pub(crate) const CELL_ID: &str = "db-cell";
+pub const CELL_ID: &str = "db-cell";
 
 /// The id of a document's header row and row numbers, which follow the rows' scroll.
-pub(crate) fn follow_ids(doc: u64) -> [Id; 3] {
+pub(crate) fn follow_ids(doc: u64) -> [Id; 4] {
     [
         Id::from(format!("db-head-{doc}")),
         Id::from(format!("db-gutter-{doc}")),
         Id::from(format!("db-actions-{doc}")),
+        Id::from(format!("db-bar-{doc}")),
     ]
 }
 
@@ -27,14 +38,17 @@ pub(super) fn restore_scroll(doc: Option<&Doc>) -> Task<Msg> {
         return Task::none();
     };
     let (x, y) = doc.grid.scroll;
-    let [head, gutter, actions] = follow_ids(doc.id);
+    let [head, gutter, actions, bar] = follow_ids(doc.id);
     let at = |x, y| iced::widget::operation::AbsoluteOffset { x, y };
     let body = Id::from(format!("db-body-{}", doc.id));
+    let editor = Id::from(format!("db-sql-scroll-{}", doc.id));
     Task::batch([
+        iced::widget::operation::scroll_to(editor, at(0.0, doc.editor_scroll)),
         iced::widget::operation::scroll_to(body, at(x, y)),
         iced::widget::operation::scroll_to(head, at(x, 0.0)),
         iced::widget::operation::scroll_to(gutter, at(0.0, y)),
         iced::widget::operation::scroll_to(actions, at(0.0, y)),
+        iced::widget::operation::scroll_to(bar, at(0.0, y)),
     ])
 }
 
@@ -79,6 +93,7 @@ pub(super) fn commit(doc: &mut Doc) -> bool {
             true
         }
         Err(error) => {
+            doc.keep = true;
             if let Some(cell) = doc.grid.editing.as_mut() {
                 cell.error = Some(error);
             }
@@ -96,8 +111,8 @@ pub(super) fn changed(doc: &mut Doc) {
 
 fn begin(doc: &mut Doc, row: usize, column: usize) -> Task<Msg> {
     doc.grid.picked = Some((row, column));
-    if doc.saving {
-        doc.note = Some(SAVING.into());
+    if let Some(why) = busy(doc) {
+        doc.note = Some(why.into());
         return Task::none();
     }
     let rows = doc.rows();
@@ -143,57 +158,6 @@ fn next_cell(doc: &Doc, from: (usize, usize), backwards: bool) -> Option<(usize,
     }
 }
 
-fn save(app: &mut App) -> Task<Msg> {
-    let Some(doc) = app.db.active_doc_mut() else {
-        return Task::none();
-    };
-    if !commit(doc) || doc.saving || doc.running.is_some() || doc.pending() == 0 {
-        return Task::none();
-    }
-    let DocKind::Table { schema, table } = doc.kind.clone() else {
-        return Task::none();
-    };
-    let id = doc.id;
-    let rows = doc.result.clone();
-    let (Some(edits), Some(rows)) = (doc.edits.as_mut(), rows) else {
-        return Task::none();
-    };
-    if let Some(problem) = edits.problem(&rows.rows) {
-        doc.save_error = Some(problem);
-        return Task::none();
-    }
-    let changes = edits
-        .changes(&rows.rows)
-        .into_iter()
-        .map(|(_, change)| change)
-        .collect();
-    let info = Box::new(edits.info().clone());
-    doc.saving = true;
-    doc.save_error = None;
-    let op = DbOp::Apply {
-        schema,
-        table,
-        info,
-        changes,
-    };
-    send(app, op, Some(id))
-}
-
-pub(super) fn reload(app: &mut App, id: u64) -> Task<Msg> {
-    let Some(doc) = app.db.doc_mut(id) else {
-        return Task::none();
-    };
-    let DocKind::Table { schema, table } = doc.kind.clone() else {
-        return Task::none();
-    };
-    doc.edits = None;
-    doc.previews.clear();
-    doc.saving = false;
-    doc.save_error = None;
-    doc.grid.editing = None;
-    send(app, DbOp::Preview { schema, table }, Some(id))
-}
-
 /// Applies one grid action to the document on screen.
 pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
     match message {
@@ -224,7 +188,7 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
             if doc.saving || doc.running.is_some() {
                 return Task::none();
             }
-            if doc.pending() > 0 {
+            if doc.unsaved() > 0 {
                 app.db.confirm = Some(Confirm::Reload { doc: id });
             } else {
                 return reload(app, id);
@@ -263,13 +227,20 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
         }
         GridMsg::PointerReleased => doc.grid.resizing = None,
         GridMsg::Scrolled(x, y) => {
+            // The far-right bar and the cells report each other's moves; an unchanged one ends it.
+            if doc.grid.scroll == (x, y) {
+                return Task::none();
+            }
             doc.grid.scroll = (x, y);
-            let [head, gutter, actions] = follow_ids(id);
+            let [head, gutter, actions, bar] = follow_ids(id);
+            let body = Id::from(format!("db-body-{id}"));
             let at = |x, y| iced::widget::operation::AbsoluteOffset { x, y };
             return Task::batch([
                 iced::widget::operation::scroll_to(head, at(x, 0.0)),
                 iced::widget::operation::scroll_to(gutter, at(0.0, y)),
                 iced::widget::operation::scroll_to(actions, at(0.0, y)),
+                iced::widget::operation::scroll_to(bar, at(0.0, y)),
+                iced::widget::operation::scroll_to(body, at(x, y)),
             ]);
         }
         GridMsg::Pick(row, column) => {
@@ -328,8 +299,8 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
         }
         GridMsg::SetNull => set_null(doc),
         GridMsg::AddRow => {
-            if doc.saving {
-                doc.note = Some(SAVING.into());
+            if let Some(why) = busy(doc) {
+                doc.note = Some(why.into());
                 return Task::none();
             }
             if !commit(doc) {
@@ -338,13 +309,13 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
             return add_row(doc);
         }
         GridMsg::AskDelete(row) => {
-            if !doc.saving && doc.edits.is_some() {
+            if busy(doc).is_none() && doc.edits.is_some() {
                 app.db.confirm = Some(Confirm::DeleteRow { doc: id, row });
             }
         }
         GridMsg::Undo(row) => {
-            if doc.saving {
-                doc.note = Some(SAVING.into());
+            if let Some(why) = busy(doc) {
+                doc.note = Some(why.into());
             } else if let Some(edits) = doc.edits.as_mut() {
                 edits.undo_delete(row);
                 changed(doc);
@@ -353,7 +324,7 @@ pub(super) fn grid(app: &mut App, message: GridMsg) -> Task<Msg> {
         GridMsg::Hover(row) => doc.grid.hover = Some(row),
         GridMsg::Discard => {
             doc.grid.editing = None;
-            if !doc.saving && doc.pending() > 0 {
+            if busy(doc).is_none() && doc.pending() > 0 {
                 app.db.confirm = Some(Confirm::Discard { doc: id });
             }
         }
@@ -373,8 +344,8 @@ fn set_null(doc: &mut Doc) {
     let (Some((row, column)), Some(rows)) = (cell, rows) else {
         return;
     };
-    if doc.saving {
-        doc.note = Some(SAVING.into());
+    if let Some(why) = busy(doc) {
+        doc.note = Some(why.into());
         return;
     }
     let Some(edits) = doc.edits.as_mut() else {

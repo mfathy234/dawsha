@@ -2,6 +2,8 @@
 
 mod answers;
 mod arrived;
+mod ask;
+mod context;
 mod discover;
 mod doc;
 mod export;
@@ -9,19 +11,29 @@ mod finished;
 mod form;
 mod grid_update;
 mod keys;
+mod leave;
 mod messages;
 mod operations;
+mod queries;
 mod run;
+mod save;
+mod source;
 mod types;
 mod worker;
 
+pub(crate) use ask::{picked as ask_table, sessions as ask_sessions};
+pub(crate) use context::{entries as context_entries, Entry as ContextEntry};
 pub use doc::{CellEdit, Doc, DocError, DocKind, Grid, Mode, Resize};
+pub use form::ConnectionForm;
+pub use grid_update::CELL_ID as CELL_TEXT_ID;
 pub(crate) use grid_update::{follow_ids, CELL_ID};
 pub(super) use keys::{dismiss, key, visible};
+pub(crate) use leave::changes_to;
 pub(super) use messages::update;
 pub(super) use run::load;
 pub use types::{
-    Confirm, DbMenu, DbMsg, DbOp, DbPayload, DbResult, GridMsg, SaveDialog, Tag, COPY_FORMATS,
+    Confirm, Context, ContextMenu, DbMenu, DbMsg, DbOp, DbPayload, DbResult, GridMsg, SaveDialog,
+    Tag, COPY_FORMATS,
 };
 
 use dawsha_db::{discovery::Candidate, query_history::HistoryEntry, query_store::SavedQuery};
@@ -49,66 +61,13 @@ pub fn explorer_objects(result: &QueryResult, filter: &str) -> Vec<DbTable> {
         .collect()
 }
 
-/// The values typed in the connection dialog.
-#[derive(Clone, PartialEq, Debug)]
-pub struct ConnectionForm {
-    /// Id of the connection being edited, empty for a new one.
-    pub id: String,
-    /// Name.
-    pub name: String,
-    /// Engine selection.
-    pub engine: String,
-    /// Host.
-    pub host: String,
-    /// Port.
-    pub port: String,
-    /// Whether the person has changed the engine's default port.
-    pub port_user_changed: bool,
-    /// Database.
-    pub database: String,
-    /// SQLite file.
-    pub file: String,
-    /// Username.
-    pub user: String,
-    /// Password; only sealed by the connection store.
-    pub password: String,
-    /// Connection string.
-    pub connection_string: String,
-    /// Whether the connection string is edited instead of the details.
-    pub connection_string_mode: bool,
-    /// Use TLS.
-    pub ssl: bool,
-    /// Refuse all writes.
-    pub read_only: bool,
-    /// Use the Windows account on SQL Server.
-    pub auth_windows: bool,
-}
-
-impl Default for ConnectionForm {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            name: String::new(),
-            engine: "postgres".into(),
-            host: "localhost".into(),
-            port: "5432".into(),
-            port_user_changed: false,
-            database: String::new(),
-            file: String::new(),
-            user: String::new(),
-            password: String::new(),
-            connection_string: String::new(),
-            connection_string_mode: false,
-            ssl: false,
-            read_only: true,
-            auth_windows: false,
-        }
-    }
-}
-
 /// What the Databases screen shows.
 #[derive(Debug)]
 pub struct DbState {
+    /// The open right-click menu.
+    pub context: Option<ContextMenu>,
+    /// Where the last right press landed in the workspace.
+    pub pointer: (f32, f32),
     /// Saved public connection records.
     pub connections: Vec<Value>,
     /// Whether the saved connections have been read once.
@@ -194,6 +153,8 @@ pub struct DbState {
 impl Default for DbState {
     fn default() -> Self {
         Self {
+            context: None,
+            pointer: (0.0, 0.0),
             connections: Vec::new(),
             loaded: false,
             load_error: None,
@@ -280,11 +241,6 @@ impl DbState {
     /// A document by id.
     pub fn doc_mut(&mut self, id: u64) -> Option<&mut Doc> {
         self.docs.iter_mut().find(|d| d.id == id)
-    }
-
-    /// Unsaved changes across all open documents.
-    pub fn pending_changes(&self) -> usize {
-        self.docs.iter().map(Doc::pending).sum()
     }
 
     /// Hands out a request number.
@@ -379,6 +335,7 @@ impl DbState {
         self.saved.clear();
         self.history.clear();
         self.menu = None;
+        self.context = None;
         self.save_dialog = None;
         self.reset_explorer();
     }

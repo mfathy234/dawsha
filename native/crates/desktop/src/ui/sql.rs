@@ -1,6 +1,7 @@
 //! The SQL editor with line numbers, and the one-line box that edits a grid cell.
 
 use super::look::{alpha, Look};
+use super::sql_highlight::{self, SqlHighlighter};
 use super::tokens::*;
 use super::typo::{tc, Role};
 use super::Ink;
@@ -90,16 +91,59 @@ pub fn cell_editor<'a, M: Clone + 'a>(
         .into()
 }
 
-/// A SQL editor `height` pixels tall with a column of line numbers; Ctrl+Enter sends `on_run`.
+/// How a SQL editor is placed: its widget ids, its height and how far it is scrolled.
+pub struct SqlView {
+    /// The text box.
+    pub id: Id,
+    /// The scrollable around the box and its line numbers.
+    pub scroll: Id,
+    /// The editor's height in pixels.
+    pub height: f32,
+    /// How far down it is scrolled.
+    pub offset: f32,
+}
+
+/// The first and past-the-last lines an editor scrolled to `offset` shows, with a few spare.
+fn shown_lines(offset: f32, height: f32) -> (usize, usize) {
+    let lines = |pixels: f32| {
+        let mut count = 0_usize;
+        let mut left = pixels.clamp(0.0, 4_000_000.0);
+        while left >= LINE * 1024.0 {
+            left -= LINE * 1024.0;
+            count += 1024;
+        }
+        while left >= LINE {
+            left -= LINE;
+            count += 1;
+        }
+        count
+    };
+    (lines(offset).saturating_sub(3), lines(offset + height) + 4)
+}
+
+/// A SQL editor with a column of line numbers; Ctrl+Enter sends `on_run`.
 pub fn sql_editor<'a, M: Clone + 'a>(
     look: &Look,
     content: &'a Content,
-    id: Id,
-    height: f32,
+    view: SqlView,
     on_action: impl Fn(Action) -> M + 'a,
+    on_scroll: impl Fn(f32) -> M + 'a,
     on_run: M,
 ) -> Element<'a, M> {
     let look = *look;
+    let SqlView {
+        id,
+        scroll,
+        height,
+        offset,
+    } = view;
+    let colours = sql_highlight::palette(look.light);
+    let (first, end) = shown_lines(offset, height);
+    let settings = sql_highlight::Settings {
+        first,
+        end,
+        light: look.light,
+    };
     let (size, _, font) = Role::Mono.metrics();
     let lines = content.line_count().max(1);
     let numbers = (1..=lines)
@@ -114,7 +158,7 @@ pub fn sql_editor<'a, M: Clone + 'a>(
         .size(size)
         .line_height(iced::widget::text::LineHeight::Absolute(LINE.into()))
         .wrapping(iced::widget::text::Wrapping::None)
-        .min_height(height - 2.0)
+        .min_height((height - 2.0 - PAD * 2.0).max(LINE))
         .padding(Padding::from([PAD, SP2]))
         .key_binding(move |press| {
             let run = focused(&press)
@@ -129,12 +173,15 @@ pub fn sql_editor<'a, M: Clone + 'a>(
         .style(move |_, _| text_editor::Style {
             background: Background::Color(iced::Color::TRANSPARENT),
             border: Border::default(),
-            placeholder: look.p.text3,
-            value: look.p.text,
-            selection: alpha(look.p.accent, 35.0),
-        });
+            placeholder: alpha(colours.foreground, 50.0),
+            value: colours.foreground,
+            selection: colours.selection,
+        })
+        .highlight_with::<SqlHighlighter>(settings, sql_highlight::format);
     let gutter = container(
-        tc(&look, Role::Mono, Ink::Text3, numbers).align_x(iced::alignment::Horizontal::Right),
+        tc(&look, Role::Mono, Ink::Text3, numbers)
+            .color(colours.gutter)
+            .align_x(iced::alignment::Horizontal::Right),
     )
     .width(Length::Fixed(40.0))
     .align_x(iced::alignment::Horizontal::Right)
@@ -146,6 +193,8 @@ pub fn sql_editor<'a, M: Clone + 'a>(
     });
     container(
         scrollable(row![gutter, editor])
+            .id(scroll)
+            .on_scroll(move |at| on_scroll(at.absolute_offset().y))
             .height(Length::Fill)
             .style(move |theme, status| super::layout::scroll_style(&look, theme, status)),
     )
@@ -153,7 +202,7 @@ pub fn sql_editor<'a, M: Clone + 'a>(
     .width(Length::Fill)
     .padding(1)
     .style(move |_| container::Style {
-        background: Some(Background::Color(look.p.well)),
+        background: Some(Background::Color(colours.background)),
         border: Border {
             color: look.line_strong,
             width: 1.0,

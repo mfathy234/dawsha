@@ -9,6 +9,7 @@ use super::ConnectionForm;
 use dawsha_db::{
     connection::{resolve_connection, ConnectionInput, ResolvedConnection},
     connection_store::ConnectionStore,
+    edit_apply::EditInfo,
     query_history::QueryHistory,
     query_store::SavedQueries,
     sql_policy,
@@ -163,8 +164,8 @@ pub(super) fn explain(
     sql: &str,
     request: u64,
 ) -> Result<QueryResult, String> {
-    let sql = sql_policy::explain_sql(connection.engine, sql)?;
-    driver::with_driver(connection, request, |driver| driver.explain(&sql))
+    // Each driver writes its own EXPLAIN and refuses one that is already written.
+    driver::with_driver(connection, request, |driver| driver.explain(sql))
 }
 pub(super) fn run_query(
     connection: &ResolvedConnection,
@@ -190,4 +191,18 @@ pub(super) fn run_query(
             },
         )
     })
+}
+
+/// The table a query's rows came from, when they may be edited.
+pub(super) fn source_info(
+    connection: &ResolvedConnection,
+    sql: &str,
+    result: &QueryResult,
+) -> Option<EditInfo> {
+    if connection.read_only || !sql_policy::is_single_table_select(sql) {
+        return None;
+    }
+    let origin = result.origin.as_ref()?;
+    // A table whose structure cannot be read is said so on the document.
+    edit_info(connection, &origin.schema, &origin.table).ok()
 }

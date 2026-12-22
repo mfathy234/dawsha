@@ -2,7 +2,7 @@
 //! and every confirmation.
 
 use super::{connection_form::connection_form, db};
-use crate::app::db::{Confirm, DbMsg};
+use crate::app::db::{changes_to, Confirm, DbMsg};
 use crate::app::{App, Msg};
 use crate::ui::{self, Kind, Look, Role};
 use iced::widget::{column, stack};
@@ -24,7 +24,10 @@ pub(super) fn layer<'a>(look: &Look, app: &'a App, screen: Element<'a, Msg>) -> 
             iced::widget::container(ui::scroll(look, ui::t(look, Role::MonoSm, value.clone())))
                 .height(Length::Shrink)
                 .max_height(360.0),
-            ui::btn(look, Kind::Default, "Close").on_press(db(DbMsg::CloseInspect)),
+            iced::widget::row![
+                iced::widget::Space::new().width(Length::Fill),
+                ui::btn(look, Kind::Default, "Close").on_press(db(DbMsg::CloseInspect)),
+            ],
         ]
         .spacing(ui::tokens::SP3);
         let dialog = ui::dialog_card(look, 620.0, content);
@@ -98,19 +101,13 @@ fn save_name<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
     )
 }
 
-/// A warning that removing the shown connection also drops its unsaved edits.
+/// What removing the shown connection would also drop; empty for another one.
 fn unsaved(app: &App, id: &str) -> String {
-    let count = app.db.pending_changes();
-    if count == 0 || app.db.selected != id {
-        String::new()
+    if app.db.selected == id {
+        app.db.unsaved_words()
     } else {
-        format!(" {} on its tabs are discarded.", changes(count))
+        String::new()
     }
-}
-
-fn changes(count: usize) -> String {
-    let noun = if count == 1 { "change" } else { "changes" };
-    format!("{count} pending {noun}")
 }
 
 /// Title, sentence, the confirming button's label and whether it destroys something.
@@ -118,14 +115,22 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
     let connection = app.db.connection_text("name");
     let engine = app.db.engine();
     let of = |id: u64| app.db.docs.iter().find(|d| d.id == id);
-    let pending = |id: u64| of(id).map_or(0, |d| d.pending());
+    let lost =
+        |id: u64| of(id).map_or_else(String::new, |d| changes_to(d.unsaved(), &d.table_name()));
     match confirm {
-        Confirm::RemoveConnection { id, name } => (
-            format!("Remove {name}?"),
-            format!("{name} and its saved password or connection string are removed from this computer. The database itself is not changed.{}", unsaved(app, id)),
-            format!("Remove {name}"),
-            true,
-        ),
+        Confirm::RemoveConnection { id, name } => {
+            let what = unsaved(app, id);
+            let sentence = format!("{name} and its saved password or connection string are removed from this computer. The database itself is not changed.");
+            let (sentence, label) = if what.is_empty() {
+                (sentence, format!("Remove {name}"))
+            } else {
+                (
+                    format!("{sentence} The changes you have not saved are discarded: {what}."),
+                    format!("Remove {name} and discard {what}"),
+                )
+            };
+            (format!("Remove {name}?"), sentence, label, true)
+        }
         Confirm::Write { .. } => (
             format!("Run this statement on {connection}?"),
             format!("It may change data or structure in {connection}, and it cannot be undone from here."),
@@ -173,31 +178,40 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
                 true,
             )
         }
+        Confirm::Rerun { doc, .. } => {
+            let what = lost(*doc);
+            (
+                format!("Run the query and discard {what}?"),
+                "The changes you have not saved will be lost.".into(),
+                format!("Discard {what}"),
+                true,
+            )
+        }
         Confirm::Discard { doc } => {
-            let what = changes(pending(*doc));
+            let what = lost(*doc);
             (
                 format!("Discard {what}?"),
-                "The table goes back to what is in the database.".into(),
+                "The rows go back to what is in the database.".into(),
                 format!("Discard {what}"),
                 true,
             )
         }
         Confirm::CloseDoc { doc } => {
-            let what = changes(pending(*doc));
+            let what = lost(*doc);
             let title = of(*doc).map_or_else(String::new, |d| d.title(engine));
             (
                 format!("Close {title} and discard {what}?"),
                 "They have not been saved.".into(),
-                format!("Close and discard {what}"),
+                format!("Discard {what}"),
                 true,
             )
         }
         Confirm::Reload { doc } => {
-            let what = changes(pending(*doc));
+            let what = lost(*doc);
             (
                 format!("Reload and discard {what}?"),
                 "They have not been saved.".into(),
-                format!("Reload and discard {what}"),
+                format!("Discard {what}"),
                 true,
             )
         }
@@ -209,12 +223,11 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
                 .find(|c| c["id"] == id.as_str())
                 .and_then(|c| c["name"].as_str())
                 .unwrap_or("connection");
-            let count = app.db.pending_changes();
-            let noun = if count == 1 { "change" } else { "changes" };
+            let what = app.db.unsaved_words();
             (
-                format!("Switch to {name} and discard {count} unsaved {noun}?"),
+                format!("Switch to {name} and discard {what}?"),
                 "The open tabs belong to this connection and close.".into(),
-                format!("Switch to {name}"),
+                format!("Discard {what}"),
                 true,
             )
         }
@@ -248,7 +261,7 @@ fn question<'a>(look: &Look, app: &'a App, confirm: &Confirm) -> Element<'a, Msg
         ui::btn(look, Kind::Default, "Cancel")
             .on_press(db(DbMsg::Answer(false)))
             .into(),
-        ui::btn(look, kind, ui::fit_text(&label, 48))
+        ui::btn(look, kind, ui::fit_text(&label, 60))
             .on_press(db(DbMsg::Answer(true)))
             .into(),
     ];

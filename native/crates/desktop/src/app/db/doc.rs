@@ -1,7 +1,7 @@
 //! One tab of the workspace: a table being browsed or a query being written, with its grid.
 
 use dawsha_db::{
-    edit_apply::EditInfo,
+    edit_apply::{EditColumn, EditInfo},
     edit_model::EditModel,
     grid::{cell_text, column_widths, compare_cells},
     types::{DbCell, QueryResult},
@@ -84,6 +84,16 @@ pub struct Grid {
     pub resizing: Option<Resize>,
 }
 
+/// The room a header needs for its name, type and key mark, as the released grid counts it.
+fn header_width(name: &str, type_chars: usize, key: bool) -> f32 {
+    let marks = if key { 34.0 } else { 0.0 };
+    let pixels = |chars: usize, each: f32| f32::from(u16::try_from(chars).unwrap_or(200)) * each;
+    if type_chars == 0 && !key {
+        return 0.0;
+    }
+    pixels(name.chars().count(), 8.0) + pixels(type_chars, 7.0) + marks + 44.0
+}
+
 /// One open document.
 #[derive(Debug)]
 pub struct Doc {
@@ -97,10 +107,14 @@ pub struct Doc {
     pub kind: DocKind,
     /// A preview tab is replaced by the next table until it is kept.
     pub keep: bool,
+    /// How far down the SQL editor is scrolled.
+    pub editor_scroll: f32,
     /// The SQL of a query document.
     pub editor: text_editor::Content,
     /// Loaded rows.
     pub result: Option<Arc<QueryResult>>,
+    /// The statement that produced a query's rows; saving runs it again.
+    pub ran: String,
     /// Table columns.
     pub info: Option<EditInfo>,
     /// Pending changes, when the rows can be edited.
@@ -138,7 +152,9 @@ impl Doc {
             keep: matches!(kind, DocKind::Query { .. }),
             kind,
             editor: text_editor::Content::with_text(sql),
+            editor_scroll: 0.0,
             result: None,
+            ran: String::new(),
             info: None,
             edits: None,
             previews: Vec::new(),
@@ -201,21 +217,65 @@ impl Doc {
         self.edits.as_ref().map_or(0, EditModel::count)
     }
 
-    /// Takes new rows, dropping everything that belonged to the old ones.
-    pub fn set_result(&mut self, result: QueryResult) {
-        let marks: Vec<usize> = result
-            .columns
-            .iter()
-            .map(|name| {
-                self.info.as_ref().map_or(0, |info| {
-                    let kind = info.columns.iter().find(|c| &c.name == name);
-                    let key = if info.key.contains(name) { 4 } else { 0 };
-                    kind.map_or(0, |c| c.type_name.chars().count().saturating_add(key))
+    /// Rows with unsaved changes, counting a refused value still in its cell.
+    pub fn unsaved(&self) -> usize {
+        let refused = self.grid.editing.as_ref().filter(|c| c.error.is_some());
+        let apart = refused.is_some_and(|cell| {
+            self.edits.as_ref().is_some_and(|edits| {
+                !edits.is_new(cell.row)
+                    && !edits.is_gone(cell.row)
+                    && !(0..self.grid.widths.len()).any(|c| edits.is_changed(cell.row, c))
+            })
+        });
+        self.pending() + usize::from(apart)
+    }
+
+    /// The table the pending changes would be written to.
+    pub fn table_name(&self) -> String {
+        match (&self.edits, &self.kind) {
+            (Some(edits), _) => edits.info().table.clone(),
+            (None, DocKind::Table { table, .. }) => table.clone(),
+            (None, DocKind::Query { number }) => format!("Query {number}"),
+        }
+    }
+
+    /// The table column behind a result column, and whether it is part of the key.
+    pub fn column_meta(&self, index: usize) -> Option<(&EditColumn, bool)> {
+        if let Some(edits) = &self.edits {
+            return edits.column(index).map(|c| (c, edits.is_key(index)));
+        }
+        let info = self.info.as_ref()?;
+        let name = self.result.as_deref()?.columns.get(index)?;
+        let column = info.columns.iter().find(|c| &c.name == name)?;
+        Some((column, info.key.contains(name)))
+    }
+
+    /// Sizes the columns again for what their headers now show.
+    pub fn fit_columns(&mut self) {
+        let Some(result) = self.result.clone() else {
+            return;
+        };
+        let marks: Vec<(usize, bool)> = (0..result.columns.len())
+            .map(|index| {
+                self.column_meta(index).map_or((0, false), |(column, key)| {
+                    (column.type_name.chars().count(), key)
                 })
             })
             .collect();
+        let widths = column_widths(&result.columns, &result.rows, &[]);
+        self.grid.widths = widths
+            .into_iter()
+            .zip(&result.columns)
+            .zip(marks)
+            .map(|((width, name), (type_chars, key))| {
+                width.max(header_width(name, type_chars, key))
+            })
+            .collect();
+    }
+
+    /// Takes new rows, dropping everything that belonged to the old ones.
+    pub fn set_result(&mut self, result: QueryResult) {
         self.grid = Grid {
-            widths: column_widths(&result.columns, &result.rows, &marks),
             filter: std::mem::take(&mut self.grid.filter),
             ..Grid::default()
         };
@@ -226,6 +286,7 @@ impl Doc {
         self.plan = None;
         self.error = None;
         self.save_error = None;
+        self.fit_columns();
         self.arrange();
     }
 

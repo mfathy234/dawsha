@@ -1,7 +1,7 @@
 //! A query's document: one bar, the SQL editor, the splitter and the result.
 
 use super::{db, grid, table};
-use crate::app::db::{DbMenu, DbMsg, Doc};
+use crate::app::db::{DbMenu, DbMsg, Doc, GridMsg};
 use crate::app::{App, Msg};
 use crate::ui::grid::well;
 use crate::ui::{self, icons, Kind, Look, Role, Size};
@@ -13,9 +13,14 @@ pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'
     let editor = ui::sql::sql_editor(
         look,
         &doc.editor,
-        iced::widget::Id::new("db-sql"),
-        app.db.query_editor_height,
+        ui::sql::SqlView {
+            id: iced::widget::Id::new("db-sql"),
+            scroll: iced::widget::Id::from(format!("db-sql-scroll-{}", doc.id)),
+            height: app.db.query_editor_height,
+            offset: doc.editor_scroll,
+        },
         |action| db(DbMsg::Edit(action)),
+        |offset| db(DbMsg::EditorScrolled(offset)),
         db(DbMsg::Run),
     );
     let mut body = column![
@@ -33,7 +38,11 @@ pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'
             None,
         ));
     }
-    body = body.push(result(look, doc)).push(table::status(look, doc));
+    body = body.push(result(look, doc));
+    if doc.edits.is_some() {
+        body = table::changes(look, app, doc, body);
+    }
+    body = body.push(table::status(look, doc));
     column![
         bar(look, app, doc),
         container(body)
@@ -79,10 +88,18 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
             .height(Length::Fixed(14.0))
             .clip(true),
         Space::new().width(Length::Fixed(0.0)),
-        table::export_button(look, doc),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
+    let mut line = line;
+    if doc.edits.is_some() {
+        line = line.push(
+            ui::btn(look, Kind::Default, "Add row")
+                .size(Size::Sm)
+                .on_press(db(DbMsg::Grid(GridMsg::AddRow))),
+        );
+    }
+    let line = line.push(table::export_button(look, doc));
     container(line)
         .height(Length::Fixed(super::BAR))
         .padding([0.0, ui::tokens::SP3])

@@ -2,14 +2,14 @@
 
 use super::grid_update::restore_scroll;
 use super::run::{load, send};
-use super::{Confirm, DbMenu, DbMsg, DbOp, DocKind, SaveDialog};
+use super::{Confirm, DbMenu, DbMsg, DbOp, DocKind};
 use crate::app::{App, Msg};
 use dawsha_db::{edit_apply::Engine, sql_policy, sql_text};
 use iced::widget::text_editor;
 use iced::Task;
 
 /// Rows a new query on a table asks for.
-const QUERY_ROWS: usize = 100;
+pub(super) const QUERY_ROWS: usize = 100;
 
 /// The selection, or the statement the cursor is in.
 pub(super) fn statement(editor: &text_editor::Content) -> String {
@@ -41,6 +41,26 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> Task<Msg> {
         DbMsg::Grid(message) => super::grid_update::grid(app, message),
         DbMsg::Answer(yes) => super::answers::answer(app, yes),
         DbMsg::Load => load(app),
+        DbMsg::AskAgent => super::ask::ask(app),
+        DbMsg::AskSession(index) => super::ask::into_session(app, index),
+        DbMsg::AskNew(index) => super::ask::into_new(app, index),
+        DbMsg::Context(on) => super::context::open(app, on, false),
+        DbMsg::ContextAt(x, y) => {
+            app.db.pointer = (x, y);
+            Task::none()
+        }
+        DbMsg::ContextKey => super::context::open_by_key(app),
+        DbMsg::ContextStep(down) => {
+            super::context::step(app, down);
+            Task::none()
+        }
+        DbMsg::ContextRun(message) => super::context::run(app, Some(*message)),
+        DbMsg::ContextEnter => super::context::run(app, None),
+        DbMsg::ContextClose => {
+            app.db.context = None;
+            Task::none()
+        }
+        DbMsg::QueryNamed(table) => super::context::query_table(app, &table),
         DbMsg::CopyText(text) => iced::clipboard::write(text),
         DbMsg::Demo(spec) => {
             let (name, table) = match spec.split_once('/') {
@@ -101,6 +121,7 @@ fn explorer(app: &mut App, message: DbMsg) -> Task<Msg> {
             if id == app.db.selected || !app.db.connections.iter().any(|c| c["id"] == id.as_str()) {
                 return Task::none();
             }
+            app.db.hold_cells();
             if app.db.pending_changes() > 0 {
                 app.db.confirm = Some(Confirm::Switch { id });
                 return Task::none();
@@ -109,6 +130,7 @@ fn explorer(app: &mut App, message: DbMsg) -> Task<Msg> {
         }
         DbMsg::AskRemove(id) => {
             app.db.menu = None;
+            app.db.hold_cells();
             let name = app
                 .db
                 .connections
@@ -210,7 +232,7 @@ fn document(app: &mut App, message: DbMsg) -> Task<Msg> {
             app.db.menu = None;
             if let Some(doc) = app.db.doc_mut(id) {
                 super::grid_update::commit(doc);
-                if doc.pending() > 0 {
+                if doc.unsaved() > 0 {
                     app.db.confirm = Some(Confirm::CloseDoc { doc: id });
                 } else {
                     app.db.close_doc(id);
@@ -232,6 +254,11 @@ fn document(app: &mut App, message: DbMsg) -> Task<Msg> {
             }
         }
         DbMsg::ResizeEditor(height) => app.db.resize_query_editor(height),
+        DbMsg::EditorScrolled(offset) => {
+            if let Some(doc) = app.db.active_doc_mut() {
+                doc.editor_scroll = offset;
+            }
+        }
         message @ (DbMsg::AskSave
         | DbMsg::SaveName(_)
         | DbMsg::ConfirmSave
@@ -239,7 +266,7 @@ fn document(app: &mut App, message: DbMsg) -> Task<Msg> {
         | DbMsg::UseSaved(_)
         | DbMsg::AskDeleteSaved(_)
         | DbMsg::UseHistory(_)
-        | DbMsg::AskClearHistory) => return queries(app, message),
+        | DbMsg::AskClearHistory) => return super::queries::queries(app, message),
         DbMsg::Export(format, save) => return super::export::export(app, format, save, false),
         DbMsg::Exported(doc, result) => super::export::exported(app, doc, result),
         DbMsg::CloseInspect => app.db.inspect = None,
@@ -288,6 +315,16 @@ fn run_query(app: &mut App) -> Task<Msg> {
     let Some((id, sql)) = ready(app) else {
         return Task::none();
     };
+    leave_cell(app);
+    if app.db.doc_mut(id).is_some_and(|d| d.unsaved() > 0) {
+        app.db.confirm = Some(Confirm::Rerun { doc: id, sql });
+        return Task::none();
+    }
+    start(app, id, sql)
+}
+
+/// Sends a statement, asking first when it writes.
+pub(super) fn start(app: &mut App, id: u64, sql: String) -> Task<Msg> {
     if !sql_policy::is_write_statement(&sql) {
         return send(app, DbOp::Query { sql, write: false }, Some(id));
     }
@@ -311,105 +348,4 @@ fn explain(app: &mut App) -> Task<Msg> {
         Some((id, sql)) => send(app, DbOp::Explain { sql }, Some(id)),
         None => Task::none(),
     }
-}
-
-fn set_sql(app: &mut App, sql: &str) {
-    if let Some(doc) = app.db.active_doc_mut() {
-        doc.editor = text_editor::Content::with_text(sql);
-    }
-}
-
-fn queries(app: &mut App, message: DbMsg) -> Task<Msg> {
-    match message {
-        DbMsg::AskSave => {
-            app.db.menu = None;
-            let Some(doc) = app.db.active_doc_mut() else {
-                return Task::none();
-            };
-            let sql = doc
-                .editor
-                .selection()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| doc.editor.text())
-                .trim()
-                .to_owned();
-            if sql.is_empty() {
-                doc.note = Some("Write a query to save first.".into());
-                return Task::none();
-            }
-            let line = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-            app.db.save_dialog = Some(SaveDialog {
-                name: line.chars().take(40).collect(),
-                sql,
-            });
-            return iced::widget::operation::focus(iced::widget::Id::new("db-save-name"));
-        }
-        DbMsg::SaveName(name) => {
-            if let Some(dialog) = app.db.save_dialog.as_mut() {
-                dialog.name = name;
-            }
-        }
-        DbMsg::ConfirmSave => {
-            let Some(dialog) = app.db.save_dialog.as_ref() else {
-                return Task::none();
-            };
-            let name = dialog.name.trim().to_owned();
-            if name.is_empty() || name.chars().count() > 80 {
-                return Task::none();
-            }
-            let sql = dialog.sql.clone();
-            app.db.save_dialog = None;
-            let same = app
-                .db
-                .saved
-                .iter()
-                .find(|q| q.name.to_lowercase() == name.to_lowercase());
-            if let Some(same) = same {
-                app.db.confirm = Some(Confirm::ReplaceSaved {
-                    id: same.id.clone(),
-                    name: same.name.clone(),
-                    sql,
-                });
-            } else {
-                let op = DbOp::SaveQuery {
-                    name,
-                    sql,
-                    update: None,
-                };
-                return send(app, op, None);
-            }
-        }
-        DbMsg::CloseSave => app.db.save_dialog = None,
-        DbMsg::UseSaved(id) => {
-            app.db.menu = None;
-            if let Some(sql) = app
-                .db
-                .saved
-                .iter()
-                .find(|q| q.id == id)
-                .map(|q| q.sql.clone())
-            {
-                set_sql(app, &sql);
-            }
-        }
-        DbMsg::AskDeleteSaved(id) => {
-            app.db.menu = None;
-            if let Some(query) = app.db.saved.iter().find(|q| q.id == id) {
-                let name = query.name.clone();
-                app.db.confirm = Some(Confirm::DeleteSaved { id, name });
-            }
-        }
-        DbMsg::UseHistory(index) => {
-            app.db.menu = None;
-            if let Some(sql) = app.db.history.get(index).map(|h| h.sql.clone()) {
-                set_sql(app, &sql);
-            }
-        }
-        DbMsg::AskClearHistory => {
-            app.db.menu = None;
-            app.db.confirm = Some(Confirm::ClearHistory);
-        }
-        _ => {}
-    }
-    Task::none()
 }

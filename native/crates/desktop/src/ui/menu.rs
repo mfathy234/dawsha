@@ -9,6 +9,18 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, mouse_area, row, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
+/// One menu option that the keyboard is on when `current`.
+pub fn menu_row<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: impl Into<String>,
+    hint: Option<String>,
+    current: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    option(look, lead, label.into(), hint, (false, current), on_press)
+}
+
 /// One menu option. `checked` shows a trailing check and the selected fill.
 pub fn menu_item<'a, M: Clone + 'a>(
     look: &Look,
@@ -16,6 +28,17 @@ pub fn menu_item<'a, M: Clone + 'a>(
     label: impl Into<String>,
     hint: Option<String>,
     checked: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    option(look, lead, label.into(), hint, (checked, false), on_press)
+}
+
+fn option<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: String,
+    hint: Option<String>,
+    (checked, current): (bool, bool),
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let look = *look;
@@ -29,7 +52,7 @@ pub fn menu_item<'a, M: Clone + 'a>(
     }
     let ink = if checked { Ink::Accent } else { Ink::Text };
     content = content.push(
-        container(line(&look, Role::Body, ink, label.into()))
+        container(line(&look, Role::Body, ink, label))
             .width(Length::Fill)
             .clip(true),
     );
@@ -56,6 +79,7 @@ pub fn menu_item<'a, M: Clone + 'a>(
     .style(move |_, status| {
         let bg = match status {
             _ if checked => look.accent_soft,
+            _ if current => look.hover,
             iced::widget::button::Status::Hovered => look.hover,
             iced::widget::button::Status::Pressed => look.press,
             _ => Color::TRANSPARENT,
