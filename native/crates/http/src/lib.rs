@@ -87,7 +87,7 @@ pub use websocket::{
 };
 pub use workspace::{load_workspace, save_workspace, transaction_workspace, workspace_root};
 pub use workspace_private::{
-    load_workspace_with_secrets, save_script_trust, save_workspace_with_secrets,
+    load_workspace_with_secrets, save_script_trust, save_workspace_with_secrets, sensitive,
 };
 
 use serde_json::Value;

@@ -2698,6 +2698,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
+    let load = Task::batch([load, http::session::follow(app)]);
     // The native page is placed from the state every message leaves behind.
     let page = if app.browser.open {
         browser::sync(app)
@@ -4084,6 +4085,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 if let Some(task) = home_arrange::key(app, &event) {
                     return task;
                 }
+            }
+            if let Some(task) = http::agents::key(app, &event) {
+                return task;
             }
             if app.layout == Layout::Http {
                 if let Some(task) = http::key(app, &event) {

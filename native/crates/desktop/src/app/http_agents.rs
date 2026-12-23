@@ -4,6 +4,8 @@
 #[path = "http_agents_host.rs"]
 mod host;
 
+pub(super) use host::same_folder;
+
 pub use host::{Facts, Hub, Pending, WindowHost};
 
 use crate::app::{App, Msg};
@@ -12,6 +14,7 @@ use crate::pane::Kind;
 use dawsha_cli::{Reply, Request};
 use dawsha_core::ids::SessionId;
 use dawsha_http::agent::{AgentAccess, HttpAgentBridge};
+use iced::keyboard::{self, key::Named};
 use iced::Task;
 use serde_json::Value;
 use std::sync::mpsc::Sender;
@@ -32,6 +35,8 @@ pub struct HttpAgents {
     front: Option<(u64, Instant)>,
     /// The request whose "Always on" box is ticked.
     pub remember: Option<u64>,
+    /// The request whose card has the keyboard: Enter allows it and Escape denies it.
+    pub keys: Option<u64>,
 }
 
 /// What happens to agent requests in the window.
@@ -43,6 +48,8 @@ pub enum HttpAgentMsg {
     EditFirst(u64),
     /// Ticks "Always on <environment>" for this request.
     Remember(u64, bool),
+    /// The card was pressed, or something else was.
+    Keyboard(u64, bool),
     Ready(Result<McpEntry, String>),
 }
 
@@ -146,6 +153,25 @@ pub(crate) fn pane_gone(app: &mut App, session: SessionId) {
 pub(crate) fn tick(app: &mut App) -> Task<Msg> {
     sync(app);
     let owner = app.http.owner.clone();
+    let side = &app.http.side;
+    if side.workspace.is_some() {
+        let folder = side.folder.clone().flatten();
+        let seen = app.http_agents.hub.seen_history(folder.as_deref());
+        for entry in seen {
+            if !app
+                .http
+                .side
+                .history
+                .iter()
+                .any(|old| old["id"] == entry["id"])
+            {
+                app.http.side.history.insert(0, entry);
+            }
+        }
+        if let Some(jar) = app.http_agents.hub.seen_cookies(folder.as_deref()) {
+            app.http.side.cookies = jar;
+        }
+    }
     for entry in app.http_agents.hub.take_history(owner.as_deref()) {
         if !app
             .http
@@ -188,6 +214,12 @@ pub(crate) fn update(app: &mut App, message: HttpAgentMsg) -> Task<Msg> {
             return Task::batch([edit, tick(app)]);
         }
         HttpAgentMsg::Remember(id, on) => app.http_agents.remember = on.then_some(id),
+        HttpAgentMsg::Keyboard(id, true) => app.http_agents.keys = Some(id),
+        HttpAgentMsg::Keyboard(id, false) => {
+            if app.http_agents.keys == Some(id) {
+                app.http_agents.keys = None;
+            }
+        }
         HttpAgentMsg::Ready(result) => {
             app.restore.http_settled = true;
             match result {
@@ -243,4 +275,49 @@ fn allow(app: &mut App, id: u64) {
     }
     app.http_agents.remember = None;
     app.http_agents.hub.answer(id, true);
+}
+
+/// Enter and Escape for the card that has the keyboard. Any other key gives the keyboard back, so typing that follows
+/// a press on the card never answers it.
+pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    let id = app.http_agents.keys?;
+    let keyboard::Event::KeyPressed {
+        key,
+        modifiers,
+        repeat,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if matches!(
+        key,
+        keyboard::Key::Named(Named::Shift | Named::Control | Named::Alt | Named::Super)
+    ) {
+        return None;
+    }
+    let front = app.http_agents.hub.front().map(|(pending, _)| pending.id);
+    let elsewhere = app.dialog_open()
+        || app.show_settings
+        || app.show_new
+        || app.show_folders
+        || app.show_resume
+        || app.http.menu.is_some()
+        || app.keyboard.wants_all_keys();
+    let answer = match key {
+        keyboard::Key::Named(Named::Enter) => HttpAgentMsg::Allow(id),
+        keyboard::Key::Named(Named::Escape) => HttpAgentMsg::Deny(id),
+        _ => {
+            app.http_agents.keys = None;
+            return None;
+        }
+    };
+    if front != Some(id) || elsewhere || !modifiers.is_empty() {
+        app.http_agents.keys = None;
+        return None;
+    }
+    if *repeat {
+        return Some(Task::none());
+    }
+    Some(update(app, answer))
 }

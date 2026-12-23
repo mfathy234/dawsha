@@ -1,110 +1,89 @@
 //! The variables in the request address: one chip each, and a card with the value and where it comes from.
 
+use crate::app::http::variables::{self, Found};
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use iced::widget::{column, row, text::Wrapping};
 use iced::{Element, Length};
-use serde_json::Value;
 
-/// Where a name is defined, as the card says it.
-struct Found {
-    value: Option<String>,
-    scope: String,
-    /// The environment to edit, `Some(None)` for Globals, nothing when the card cannot lead there.
-    edit: Option<(Option<String>, String)>,
-}
-
-fn entry<'a>(variables: &'a Value, name: &str) -> Option<&'a Value> {
-    variables
-        .as_array()?
-        .iter()
-        .find(|variable| variable["key"] == name && variable["enabled"] != false)
-}
-
-fn shown(variable: &Value) -> String {
-    let current = super::http_support::variable_value(variable, "currentValue");
-    if current.is_empty() {
-        super::http_support::variable_value(variable, "sharedValue")
-    } else {
-        current
+fn input<'a>(look: &Look, found: &Found, typed: &str) -> Element<'a, Msg> {
+    let mut field = ui::field(
+        look,
+        if found.secret { "New value" } else { "Value" },
+        typed.to_owned(),
+    )
+    .mono()
+    .compact()
+    .id(variables::input_id())
+    .on_input(|text| Msg::Http(HttpMsg::VariableText(text)));
+    let ready = !(found.secret && typed.is_empty());
+    let save = Msg::Http(HttpMsg::SaveVariable);
+    if found.secret {
+        field = field.secure();
     }
-}
-
-fn find(state: &HttpState, name: &str) -> Found {
-    if name.starts_with('$') {
-        return Found {
-            value: None,
-            scope: "Built in, a new value for each send".to_owned(),
-            edit: None,
-        };
+    if ready {
+        field = field.on_submit(save.clone());
     }
-    let workspace = state.workspace.as_ref();
-    let environment = workspace.and_then(|workspace| {
-        let active = workspace["activeEnvironmentId"].as_str()?;
-        workspace["environments"]
-            .as_array()?
-            .iter()
-            .find(|environment| environment["id"] == active)
-    });
-    let id = environment.and_then(|e| e["id"].as_str().map(str::to_owned));
-    let label = environment.and_then(|e| e["name"].as_str());
-    if let (Some(environment), Some(label)) = (environment, label) {
-        if let Some(variable) = entry(&environment["variables"], name) {
-            return Found {
-                value: Some(shown(variable)),
-                scope: format!("From the {label} environment"),
-                edit: Some((id, "Edit".to_owned())),
-            };
-        }
-    }
-    let collection = workspace.and_then(|workspace| {
-        workspace["collections"]
-            .as_array()?
-            .iter()
-            .find(|c| c["id"].as_str() == state.collection_id.as_deref())
-    });
-    if let Some(variable) = collection.and_then(|c| entry(&c["variables"], name)) {
-        return Found {
-            value: Some(shown(variable)),
-            scope: "From the collection".to_owned(),
-            edit: None,
-        };
-    }
-    if let Some(variable) = workspace.and_then(|w| entry(&w["globals"], name)) {
-        return Found {
-            value: Some(shown(variable)),
-            scope: "From globals".to_owned(),
-            edit: Some((None, "Edit".to_owned())),
-        };
-    }
-    let target = label.map_or_else(|| "Globals".to_owned(), str::to_owned);
-    Found {
-        value: None,
-        scope: "Not defined".to_owned(),
-        edit: Some((id, format!("Add to {target}"))),
-    }
+    row![
+        field,
+        ui::btn(
+            look,
+            Kind::Default,
+            if found.value.is_some() { "Save" } else { "Add" }
+        )
+        .size(Size::Sm)
+        .on_press_maybe(ready.then_some(save)),
+    ]
+    .spacing(ui::tokens::SP1)
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 
 fn card<'a>(state: &HttpState, look: &Look, name: &str) -> Element<'a, Msg> {
-    let found = find(state, name);
-    let mut body = column![
-        ui::line(look, Role::Label, Ink::Text, format!("{{{{{name}}}}}")),
-        ui::line(look, Role::Caption, Ink::Text3, found.scope),
-    ]
-    .spacing(ui::tokens::SP1);
-    if let Some(value) = found.value {
-        body = body.push(
-            ui::tc(look, Role::MonoSm, Ink::Text2, value)
+    let found = variables::find(state, name);
+    let shown = match &found.value {
+        _ if found.built_in => "Filled in when the request is sent.".to_owned(),
+        None => "No value in this environment.".to_owned(),
+        Some(_) if found.secret => "\u{2022}".repeat(8),
+        Some(value) if value.is_empty() => "(empty)".to_owned(),
+        Some(value) => value.clone(),
+    };
+    let mut head = row![ui::line(
+        look,
+        Role::Label,
+        Ink::Text,
+        format!("{{{{{name}}}}}")
+    )]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::alignment::Vertical::Center);
+    if found.secret && found.value.is_some() {
+        head = head.push(ui::line(look, Role::Caption, Ink::Text3, "secret"));
+    }
+    let mut body = column![head].spacing(ui::tokens::SP1);
+    body = match &state.variable_text {
+        Some(typed) => body.push(input(look, &found, typed)),
+        None => body.push(
+            ui::tc(look, Role::MonoSm, Ink::Text2, shown)
                 .wrapping(Wrapping::WordOrGlyph)
                 .width(Length::Fill),
-        );
-    }
-    if let Some((environment, words)) = found.edit {
+        ),
+    };
+    body = body.push(
+        ui::tc(look, Role::Caption, Ink::Text3, found.source.clone())
+            .wrapping(Wrapping::WordOrGlyph)
+            .width(Length::Fill),
+    );
+    if !found.built_in && state.variable_text.is_none() {
+        let words = if found.value.is_some() {
+            "Edit".to_owned()
+        } else {
+            format!("Add to {}", ui::fit_text(&found.target, 24))
+        };
         body = body.push(
             ui::btn(look, Kind::Default, words)
                 .size(Size::Sm)
-                .on_press(Msg::Http(HttpMsg::EditVariable(environment))),
+                .on_press(Msg::Http(HttpMsg::EditVariable)),
         );
     }
     ui::menu(look, 280.0, vec![body.padding(ui::tokens::SP2).into()])

@@ -1,7 +1,7 @@
 //! The quick request line of the Side panel's HTTP tab: a URL, a curl or the name of a saved request, sent from the
 //! session without touching what the HTTP screen has open.
 
-use super::http_update_runtime::{apply_effects, history_entry, remember};
+use super::http_update_runtime::history_entry;
 use super::*;
 use dawsha_core::ids::SessionId;
 use iced::widget::text_editor;
@@ -36,6 +36,8 @@ pub struct Quick {
     pub kept_body: Option<String>,
     cancel: Option<Arc<AtomicBool>>,
     seq: u64,
+    /// The project what is typed here belongs to.
+    project: Option<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -92,13 +94,20 @@ impl Quick {
         self.cancel.is_some()
     }
 
-    /// Drops what belongs to one project: the line, its secrets and an answer still on its way.
-    pub(super) fn forget(&mut self) {
-        if let Some(cancel) = self.cancel.take() {
-            cancel.store(true, Ordering::Relaxed);
+    /// Drops the line, with the secrets of a pasted curl, when another project's session is shown. A request on its
+    /// way goes on and is kept in the project it was made in.
+    pub(super) fn move_to(&mut self, folder: &Option<String>) {
+        if self
+            .project
+            .replace(folder.clone())
+            .is_none_or(|before| before == *folder)
+        {
+            return;
         }
         *self = Self {
             seq: self.seq,
+            cancel: self.cancel.take(),
+            project: self.project.take(),
             ..Self::default()
         };
     }
@@ -127,10 +136,14 @@ pub enum QuickMsg {
     Send(SessionId),
     Cancel,
     Done(Box<Done>),
+    /// The session's project was read.
+    Loaded(Box<super::session::Loaded>),
     /// Shows or hides the response of a listed call.
     Call(String),
     /// Opens a listed call on the HTTP screen.
     OpenCall(String),
+    /// Opens the HTTP screen on the session's project.
+    OpenProject(Option<String>),
 }
 
 /// What a finished quick send brings back.
@@ -185,9 +198,9 @@ fn is_address(text: &str) -> bool {
 }
 
 /// The saved names that hold what is typed.
-pub fn suggestions(state: &HttpState) -> Vec<String> {
+pub fn suggestions(state: &HttpState, workspace: Option<&Value>) -> Vec<String> {
     let text = state.quick.text.trim().to_lowercase();
-    let Some(workspace) = state.workspace.as_ref() else {
+    let Some(workspace) = workspace else {
         return Vec::new();
     };
     if text.is_empty() || is_address(&text) || text.starts_with("curl") {
@@ -324,8 +337,14 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
     if text.is_empty() || app.http.quick.sending() {
         return Task::none();
     }
+    let folder = super::session::folder_of(app, session);
+    // A line typed for another project is never sent with this one's secrets.
+    app.http.quick.move_to(&folder);
+    if app.http.quick.text.trim() != text {
+        return Task::none();
+    }
     // The history is written whole, so nothing is sent before it has been read.
-    let Some(workspace) = app.http.workspace.clone() else {
+    let Some(workspace) = super::session::workspace(&app.http, &folder).cloned() else {
         return Task::none();
     };
     let planned = match plan(&workspace, &app.http.quick, &text) {
@@ -363,9 +382,18 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
     app.http.quick.say("", false);
     let seq = app.http.quick.seq;
     let pane = session.0.to_string();
-    let project_dir = app.http.owner.clone();
     let environment_id = crate::app::http_run::active_environment(&workspace);
-    let mut cookies = crate::app::http_run::jar(&app.http);
+    let mut cookies = if super::session::on_screen(&app.http, &folder) {
+        crate::app::http_run::jar(&app.http)
+    } else {
+        app.http
+            .side
+            .cookies
+            .iter()
+            .filter_map(cookie_from_value)
+            .collect()
+    };
+    let project_dir = folder;
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -449,41 +477,74 @@ fn done(app: &mut crate::app::App, done: Done) -> Task<crate::app::Msg> {
         cookies,
         ..
     } = done.send;
-    let saved = apply_effects(app, &effects);
-    let jar = if cookies == app.http.cookies {
-        Task::none()
-    } else {
-        app.http.cookies = cookies;
-        persist_cookies(app)
-    };
-    let response = match response {
-        Ok(response) => {
-            app.http.quick.say(outcome(&response), false);
-            response
+    let line_is_there = app.http.quick.project.as_ref() == Some(&effects.owner);
+    let response = response.unwrap_or_else(|error| json!({"error": error}));
+    if line_is_there {
+        match response["error"].as_str() {
+            Some(error) => app.http.quick.say(error.to_owned(), true),
+            None => app.http.quick.say(outcome(&response), false),
         }
-        Err(error) => {
-            app.http.quick.say(error.clone(), true);
-            json!({"error": error})
-        }
-    };
+    }
     let entry = history_entry(
         &response,
         &request,
         &secrets,
-        (done.request_id, effects.collection_id),
+        (done.request_id, effects.collection_id.clone()),
         Some(&done.pane),
     );
-    Task::batch([saved, jar, remember(app, entry)])
+    let side = &mut app.http.side;
+    if side.folder.as_ref() == Some(&effects.owner) && side.workspace.is_some() {
+        side.workspace = Some(effects.after.clone());
+        side.cookies.clone_from(&cookies);
+        side.history.insert(0, entry.clone());
+    }
+    super::detached::keep_send(app, effects, entry, cookies)
 }
 
-fn open_call(app: &mut crate::app::App, id: &str) -> Task<crate::app::Msg> {
+/// A call of another project moves the screen there first, so it is never filled with this project's secrets.
+fn open_elsewhere(app: &mut crate::app::App, id: &str) -> Task<crate::app::Msg> {
+    let Some(folder) = app.http.side.folder.clone() else {
+        return Task::none();
+    };
+    let Some(entry) = app
+        .http
+        .side
+        .history
+        .iter()
+        .find(|entry| entry["id"].as_str() == Some(id))
+    else {
+        return Task::none();
+    };
+    let of = |key: &str| entry[key].as_str().map(str::to_owned);
+    let saved_request = of("collectionId")
+        .zip(of("requestId"))
+        .filter(|(collection, request)| {
+            app.http.side.workspace.as_ref().is_some_and(|workspace| {
+                saved(workspace)
+                    .iter()
+                    .any(|item| &item.0 == collection && &item.1 == request)
+            })
+        });
+    match saved_request {
+        Some((collection, request)) => {
+            app.http.page = HttpPage::Collections;
+            app.http.open_after_load = Some((folder.clone(), collection, request));
+        }
+        None => app.http.call_after_load = Some((folder.clone(), id.to_owned())),
+    }
+    let shown = crate::app::update(app, crate::app::Msg::SetLayout(crate::app::Layout::Http));
+    let switched = super::update(app, HttpMsg::SwitchWorkspace(folder));
+    Task::batch([shown, switched])
+}
+
+pub(super) fn open_call(app: &mut crate::app::App, id: &str) -> Task<crate::app::Msg> {
     let Some(at) = app
         .http
         .history
         .iter()
         .position(|entry| entry["id"].as_str() == Some(id))
     else {
-        return Task::none();
+        return open_elsewhere(app, id);
     };
     let entry = &app.http.history[at];
     let of = |key: &str| entry[key].as_str().map(str::to_owned);
@@ -552,7 +613,11 @@ pub(super) fn update(app: &mut crate::app::App, message: QuickMsg) -> Task<crate
         QuickMsg::EnvMenu(open) => quick.env_open = open,
         QuickMsg::Environment(id) => {
             quick.env_open = false;
-            return super::update(app, HttpMsg::SetEnvironment(id));
+            let folder = quick
+                .project
+                .clone()
+                .unwrap_or_else(|| app.http.owner.clone());
+            return super::session::set_environment(app, folder, id);
         }
         QuickMsg::Send(session) => return send(app, session),
         QuickMsg::Cancel => {
@@ -562,12 +627,21 @@ pub(super) fn update(app: &mut crate::app::App, message: QuickMsg) -> Task<crate
             }
         }
         QuickMsg::Done(answer) => return done(app, *answer),
+        QuickMsg::Loaded(answer) => super::session::loaded(app, *answer),
         QuickMsg::Call(id) => {
             if !quick.open.remove(&id) {
                 quick.open.insert(id);
             }
         }
         QuickMsg::OpenCall(id) => return open_call(app, &id),
+        QuickMsg::OpenProject(folder) => {
+            let shown =
+                crate::app::update(app, crate::app::Msg::SetLayout(crate::app::Layout::Http));
+            if folder == app.http.owner {
+                return shown;
+            }
+            return Task::batch([shown, super::update(app, HttpMsg::SwitchWorkspace(folder))]);
+        }
     }
     Task::none()
 }
