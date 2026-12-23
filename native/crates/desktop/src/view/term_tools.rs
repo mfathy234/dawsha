@@ -97,7 +97,7 @@ pub(super) fn over<'a>(
             layers = layers.push(outline(app, pane, cache, query, *index, &look));
         }
         Some(Open::Pick { label, .. }) => {
-            let mut items = vec![ui::menu_group(&look, *label).into()];
+            let mut items = vec![ui::menu_group(&look, *label)];
             for (id, name) in tools::receivers(app, session) {
                 items.push(ui::menu_item(
                     &look,

@@ -68,6 +68,8 @@ pub struct Checked {
     pub session: Option<String>,
     /// The folder to start in, or why it cannot be used.
     pub folder: Result<String, String>,
+    /// The folder as it was saved, before short names and folder links were resolved.
+    pub named: String,
 }
 
 /// A program to start.
@@ -297,6 +299,7 @@ pub fn check(entries: &[Entry], projects: &[Project]) -> Vec<Checked> {
                 label,
                 agent: entry.agent,
                 session: entry.session.clone(),
+                named: folder.clone().unwrap_or_default(),
                 folder: folder
                     .map_or_else(|| Err("its project was removed".into()), |f| usable(&f)),
             }
@@ -313,6 +316,13 @@ fn folder_key(folder: &str) -> String {
 fn holds(open: &Open, session: &str) -> bool {
     open.session.as_deref() == Some(session)
         || open.command.split_whitespace().any(|word| word == session)
+}
+
+/// Whether no Claude session has continued in this folder yet, by either of its names; from now on one has.
+fn first_here(continued: &mut HashSet<String>, folder: &str, named: &str) -> bool {
+    let resolved = continued.insert(folder_key(folder));
+    let saved = continued.insert(folder_key(named)) || folder_key(folder) == folder_key(named);
+    resolved && saved
 }
 
 /// What to start beside the running panes. Nothing that is already open is started twice, and only one
@@ -333,6 +343,7 @@ pub fn plan(checked: &[Checked], open: &[Open]) -> Plan {
         };
         if entry.agent == Kind::Claude {
             continued.insert(folder_key(folder));
+            continued.insert(folder_key(&entry.named));
         }
         let held = open
             .iter()
@@ -357,7 +368,9 @@ pub fn plan(checked: &[Checked], open: &[Open]) -> Plan {
             let same = (0..open.len()).find(|&at| {
                 !used[at]
                     && open[at].agent == entry.agent
-                    && crate::recent::same(&open[at].folder, folder)
+                    && [folder, &entry.named]
+                        .into_iter()
+                        .any(|name| crate::recent::same(&open[at].folder, name))
             });
             if let Some(at) = same {
                 used[at] = true;
@@ -373,7 +386,7 @@ pub fn plan(checked: &[Checked], open: &[Open]) -> Plan {
                 vec!["-r".into(), id.into()]
             }
             (Kind::Codex, Some(id)) => vec!["resume".into(), id.into()],
-            (Kind::Claude, None) if continued.insert(folder_key(folder)) => {
+            (Kind::Claude, None) if first_here(&mut continued, folder, &entry.named) => {
                 vec!["--continue".into()]
             }
             _ => Vec::new(),

@@ -456,8 +456,8 @@ pub fn decode_sixel(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
                         }
                         let row = y as usize * width as usize * 4;
                         let span = row + x.min(end) as usize * 4..row + end as usize * 4;
-                        for pixel in rgba[span].chunks_exact_mut(4) {
-                            pixel.copy_from_slice(&[r, g, b, 255]);
+                        for pixel in rgba[span].as_chunks_mut::<4>().0 {
+                            *pixel = [r, g, b, 255];
                         }
                     }
                 }

@@ -243,13 +243,11 @@ pub fn window_features(images: bool, cell_w: u16, cell_h: u16) -> Message {
 
 /// Reads [`window_features`]: whether images are wanted and the cell size.
 pub fn read_features(generation: u64) -> Option<(bool, u16, u16)> {
-    (generation & FEATURES != 0).then(|| {
-        (
-            generation & FEATURE_IMAGES != 0,
-            (generation >> 16) as u16,
-            generation as u16,
-        )
-    })
+    (generation & FEATURES != 0).then_some((
+        generation & FEATURE_IMAGES != 0,
+        (generation >> 16) as u16,
+        generation as u16,
+    ))
 }
 
 /// A terminal event delivered with its owning session.
