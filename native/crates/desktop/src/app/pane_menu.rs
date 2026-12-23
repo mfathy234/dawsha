@@ -66,7 +66,7 @@ pub struct Item {
 pub enum Row {
     Heading(&'static str),
     Separator,
-    Item(Item),
+    Item(Box<Item>),
 }
 
 fn item(label: impl Into<String>, icon: Icon, press: Msg) -> Item {
@@ -150,9 +150,9 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     let sub = |sub| act(PaneMenuMsg::Sub(sub));
     let mut rows = vec![
         Row::Heading("Pane"),
-        Row::Item(item("Move pane…", icons::LAYOUT, sub(Sub::Move))),
+        Row::Item(Box::new(item("Move pane…", icons::LAYOUT, sub(Sub::Move)))),
     ];
-    let mut push = |item: Item| rows.push(Row::Item(item));
+    let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
     if can_make_large(app, i) {
         let large = item(
             "Make large",
@@ -176,7 +176,7 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
 
     rows.push(Row::Separator);
     rows.push(Row::Heading("Session"));
-    let mut push = |item: Item| rows.push(Row::Item(item));
+    let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
     push(item("New terminal", icons::PLUS, sub(Sub::Terminal)));
     let find = item("Find…", icons::SEARCH, act(PaneMenuMsg::Find(session)));
     push(keyed(app, find, "pane.find"));
@@ -235,13 +235,13 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
             let press = act(PaneMenuMsg::Handoff(session, at));
             let mut entry = item(label, icons::PLUS, press);
             entry.mark = Some(LAUNCHERS[at].0);
-            rows.push(Row::Item(entry));
+            rows.push(Row::Item(Box::new(entry)));
         }
     }
 
     rows.push(Row::Separator);
     rows.push(Row::Heading("Open and review"));
-    let mut push = |item: Item| rows.push(Row::Item(item));
+    let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
     let timeline = item(
         "Show session timeline",
         icons::HISTORY,
@@ -293,7 +293,7 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     rows.push(Row::Separator);
     let mut close = item("Close pane", icons::CLOSE, run(Msg::AskClose(i)));
     close.danger = true;
-    rows.push(Row::Item(close));
+    rows.push(Row::Item(Box::new(close)));
     rows
 }
 

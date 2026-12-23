@@ -14,7 +14,7 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
     let pane = &app.panes[i];
     let session = pane.snapshot.session.0;
     let plain = |label: String, press: Option<Msg>, checked| {
-        Row::Item(Item {
+        Row::Item(Box::new(Item {
             label,
             icon: None,
             hint: None,
@@ -23,7 +23,7 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
             danger: false,
             checked,
             mark: None,
-        })
+        }))
     };
     match sub {
         Sub::Move => app

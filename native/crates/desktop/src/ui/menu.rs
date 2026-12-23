@@ -338,7 +338,7 @@ pub fn menu_action<'a, M: Clone + 'a>(
         item_style(&look, checked, status)
     });
     match action.reason {
-        Some(reason) => super::tip_on(&look, button, reason.to_string()).into(),
+        Some(reason) => super::tip_on(&look, button, reason.to_string()),
         None => button.into(),
     }
 }

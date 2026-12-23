@@ -69,7 +69,7 @@ pub(super) fn popup<'a>(
             Row::Item(item) => {
                 let current = item.press.is_some() && at == app.pane_menu.cursor;
                 at += usize::from(item.press.is_some());
-                entry(app, look, item, current)
+                entry(app, look, *item, current)
             }
         });
     }
