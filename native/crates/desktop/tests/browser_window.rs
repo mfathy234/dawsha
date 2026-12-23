@@ -47,6 +47,9 @@ fn picked() -> Box<Picked> {
     })
 }
 
+/// Something drawn over the page, and how it is opened.
+type Overlay = (&'static str, fn(&mut App));
+
 #[test]
 fn a_finished_command_creates_no_new_command() {
     let mut app = app();
@@ -81,7 +84,7 @@ fn the_page_is_hidden_for_every_other_layout_and_every_overlay() {
         other.layout = layout;
         assert!(!shows(&other), "{layout:?}");
     }
-    let overlays: [(&str, fn(&mut App)); 14] = [
+    let overlays: [Overlay; 14] = [
         ("settings", |app| app.show_settings = true),
         ("view menu", |app| app.show_view_menu = true),
         ("folder menu", |app| app.show_folders = true),

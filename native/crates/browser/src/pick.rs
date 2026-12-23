@@ -104,7 +104,7 @@ pub fn clip_element(bounds: PageBounds, width: f64, height: f64) -> Option<PageB
     let y = bounds.y.floor().max(0.0);
     let right = (bounds.x + bounds.width).ceil().min(width.floor());
     let bottom = (bounds.y + bounds.height).ceil().min(height.floor());
-    (right > x && bottom > y).then(|| PageBounds {
+    (right > x && bottom > y).then_some(PageBounds {
         x,
         y,
         width: right - x,
