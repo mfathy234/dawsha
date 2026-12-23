@@ -332,6 +332,7 @@ fn group_name(look: &Look, title: &'static str, count: usize) -> Element<'static
         ui::line(look, Role::Secondary, Ink::Text3, count.to_string()),
     ]
     .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center)
     .padding([ui::tokens::SP1, 0.0])
     .into()
 }

@@ -86,11 +86,15 @@ fn at_top<'a>(content: Element<'a, Msg>) -> Element<'a, Msg> {
 
 fn workspace(app: &App, look: Look, area: iced::Size) -> Element<'_, Msg> {
     let side = side_width(area.width);
-    let main = column![
-        document::tabs(&look, app),
-        ui::seam(&look),
-        document::shown(&look, app)
-    ]
+    let main = if app.db.docs.is_empty() {
+        column![document::shown(&look, app)]
+    } else {
+        column![
+            document::tabs(&look, app),
+            ui::seam(&look),
+            document::shown(&look, app)
+        ]
+    }
     .width(Length::Fill)
     .height(Length::Fill);
     let body = row![explorer::column(&look, app, side), ui::seam_v(&look), main]
