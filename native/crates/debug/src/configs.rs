@@ -394,7 +394,7 @@ pub fn detect_configs(folder: &str) -> DebugResult<(Vec<ResolvedConfig>, Vec<Str
                 .or_insert_with(|| read_profiles(&root, &command.source))
                 .clone();
             configs.push(dotnet_config(&root, command, &args, sln.as_deref(), &found));
-        } else if lower.ends_with("package.json")
+        } else if is_package_manifest(&command.source)
             && command.executable.as_deref() != Some("dotnet")
             && runs
             && args
@@ -425,6 +425,14 @@ pub fn detect_configs(folder: &str) -> DebugResult<(Vec<ResolvedConfig>, Vec<Str
     }
     warnings.shrink_to_fit();
     Ok((configs, warnings))
+}
+
+/// Whether a project-relative config source names the package manifest as its whole file name.
+pub fn is_package_manifest(source: &str) -> bool {
+    source
+        .rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("package.json"))
 }
 
 /// A saved configuration applied over its detected base, or on its own when there is none.

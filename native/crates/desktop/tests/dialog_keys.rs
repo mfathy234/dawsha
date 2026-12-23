@@ -58,12 +58,16 @@ fn escape_closes_the_close_session_dialog_and_changes_nothing_else() {
 #[test]
 fn escape_closes_the_remove_connection_dialog_and_keeps_the_connection() {
     let mut app = app();
-    app.db.remove_pending = Some(("conn-1".to_string(), "Local".to_string()));
+    app.layout = Layout::Databases;
+    app.db.confirm = Some(dawsha_desktop::app::DbConfirm::RemoveConnection {
+        id: "conn-1".to_string(),
+        name: "Local".to_string(),
+    });
     let selected = app.db.selected.clone();
 
     let _ = update(&mut app, escape());
 
-    assert!(app.db.remove_pending.is_none());
+    assert!(app.db.confirm.is_none());
     assert_eq!(app.db.selected, selected);
 }
 

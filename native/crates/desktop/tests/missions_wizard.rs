@@ -13,6 +13,7 @@ fn draft(goal: &str, folder: Option<&str>, agent: &str, cap: i64) -> WizardDraft
     WizardDraft {
         goal: goal.into(),
         folder: folder.map(str::to_string),
+        repositories: folder.into_iter().map(str::to_string).collect(),
         agent: agent.into(),
         cap,
     }

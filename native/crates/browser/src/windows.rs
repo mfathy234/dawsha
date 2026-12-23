@@ -1,178 +1,185 @@
-//! WebView2 child controls. Every value in this module stays on the iced window thread.
+//! The web views. Every value here stays on the window thread.
 
-use crate::{BrowserEvent, Operation, PaneId, WebViewControl};
-use std::cell::RefCell;
+use crate::page::{self, Pick};
+use crate::{event_sender, BrowserEvent, Operation, PaneId, NO_WEBVIEW};
+use dawsha_winsafe::webview::{self, PageSignal};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::raw_window_handle::HasWindowHandle;
-use wry::{NewWindowResponse, PermissionResponse, WebContext, WebView, WebViewBuilder};
+use wry::{
+    NewWindowResponse, PermissionResponse, WebContext, WebView, WebViewBuilder,
+    WebViewBuilderExtWindows, WebViewExtWindows,
+};
+
+/// A page may open one address a second in the person's own browser, so it cannot flood it.
+const POPUP_PAUSE: Duration = Duration::from_secs(1);
 
 struct Entry {
     view: WebView,
+    pick: Rc<Pick>,
     _context: WebContext,
 }
 
 thread_local! {
-    static VIEWS: RefCell<HashMap<PaneId, Entry>> = RefCell::new(HashMap::new());
+    static VIEWS: RefCell<HashMap<PaneId, Rc<Entry>>> = RefCell::new(HashMap::new());
 }
 
-fn publish(
-    events: &tokio::sync::broadcast::Sender<(PaneId, BrowserEvent)>,
-    id: PaneId,
-    event: BrowserEvent,
-) {
-    if let Err(error) = events.send((id, event)) {
-        eprintln!("Browser page event could not reach the desktop: {error}");
+pub(crate) fn publish(id: PaneId, event: BrowserEvent) {
+    // Sending fails only when no window is listening any more.
+    let _ = event_sender().send((id, event));
+}
+
+/// Chromium's name for a WebView2 error status, or `None` for a load that was only cancelled.
+fn fault(status: i32) -> Option<&'static str> {
+    Some(match status {
+        1 => "ERR_CERT_COMMON_NAME_INVALID",
+        2 => "ERR_CERT_DATE_INVALID",
+        3 => "ERR_BAD_SSL_CLIENT_AUTH_CERT",
+        4 => "ERR_CERT_REVOKED",
+        5 => "ERR_CERT_INVALID",
+        6 => "ERR_ADDRESS_UNREACHABLE",
+        7 => "ERR_TIMED_OUT",
+        8 => "ERR_INVALID_HTTP_RESPONSE",
+        9 => "ERR_CONNECTION_ABORTED",
+        10 => "ERR_CONNECTION_RESET",
+        11 => "ERR_INTERNET_DISCONNECTED",
+        12 => "ERR_CONNECTION_REFUSED",
+        13 => "ERR_NAME_NOT_RESOLVED",
+        14 => return None,
+        15 => "ERR_TOO_MANY_REDIRECTS",
+        _ => "ERR_FAILED",
+    })
+}
+
+fn report(id: PaneId, signal: PageSignal) {
+    let event = match signal {
+        PageSignal::Starting(url) => BrowserEvent::Navigating(url),
+        PageSignal::Refused => BrowserEvent::Refused,
+        PageSignal::Source { url, back, forward } => BrowserEvent::Address { url, back, forward },
+        PageSignal::Completed { url, failure } => {
+            BrowserEvent::Loaded(failure.and_then(fault).map(|name| (url, name.to_string())))
+        }
+        PageSignal::Focused => BrowserEvent::Focused,
+    };
+    publish(id, event);
+}
+
+fn start_failure(error: &str) -> String {
+    let lower = error.to_lowercase();
+    if lower.contains("webview2") || lower.contains("runtime") {
+        NO_WEBVIEW.to_string()
+    } else {
+        format!("Could not start the browser: {error}")
     }
 }
 
-/// Builds a sandboxed WebView2 child with its own caller-selected profile folder.
+/// Builds the view outside the `VIEWS` borrow: creating it runs window callbacks that may come back here.
 pub(super) fn create<W: HasWindowHandle>(
     id: PaneId,
     window: &W,
     profile: &Path,
-    events: tokio::sync::broadcast::Sender<(PaneId, BrowserEvent)>,
 ) -> Result<(), String> {
-    VIEWS.with(|views| {
-        let mut views = views.borrow_mut();
-        if views.contains_key(&id) {
-            return Err("The browser pane is already open.".to_string());
-        }
-        let mut context = WebContext::new(Some(profile.to_path_buf()));
-        let navigation_events = events.clone();
-        let title_events = events.clone();
-        let ipc_events = events.clone();
-        let popup_events = events.clone();
-        let builder = WebViewBuilder::new_with_web_context(&mut context)
-            .with_url("about:blank")
-            .with_visible(false)
-            .with_devtools(true)
-            .with_permission_handler(|_| {
-                if crate::permission_allowed() {
-                    PermissionResponse::Allow
-                } else {
-                    PermissionResponse::Deny
-                }
-            })
-            .with_navigation_handler(move |url| {
-                let allowed = crate::is_web_url(&url);
-                if allowed {
-                    publish(&navigation_events, id, BrowserEvent::Navigating(url));
-                }
-                allowed
-            })
-            .with_new_window_req_handler(move |url, _| {
-                if crate::popup_url_allowed(&url) {
-                    publish(&popup_events, id, BrowserEvent::ExternalLink(url));
-                }
-                NewWindowResponse::Deny
-            })
-            .with_download_started_handler(|_, _| false)
-            .with_document_title_changed_handler(move |title| {
-                publish(&title_events, id, BrowserEvent::Title(title));
-            })
-            .with_ipc_handler(move |request| {
-                if let Some(message) = request.body().strip_prefix("dawsha-console-error:") {
-                    let line: String = message.chars().take(500).collect();
-                    publish(&ipc_events, id, BrowserEvent::ConsoleError(line));
-                } else if let Some(message) = request.body().strip_prefix("dawsha-pick:") {
-                    if let Some((request, value)) = message.split_once(':') {
-                        if let Ok(request) = request.parse::<u64>() {
-                            let line: String = value.chars().take(16_384).collect();
-                            publish(&ipc_events, id, BrowserEvent::Picked(request, line));
-                        }
-                    }
-                }
-            })
-            .with_initialization_script(CONSOLE_BRIDGE);
-        let view = builder
-            .build_as_child(window)
-            .map_err(|error| {
-                let detail = error.to_string();
-                if detail.to_lowercase().contains("webview2")
-                    || detail.to_lowercase().contains("runtime")
-                {
-                    "The WebView2 runtime is not available. Install it from https://developer.microsoft.com/microsoft-edge/webview2/.".to_string()
-                } else {
-                    format!("Could not start the browser: {detail}")
-                }
-            })?;
-        views.insert(
-            id,
-            Entry {
-                _context: context,
-                view,
-            },
-        );
-        Ok(())
-    })
+    if VIEWS.with(|views| views.borrow().contains_key(&id)) {
+        return Err("The browser is already open.".to_string());
+    }
+    let mut context = WebContext::new(Some(profile.to_path_buf()));
+    let opened = Cell::new(None);
+    let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_url("about:blank")
+        .with_visible(false)
+        .with_focused(false)
+        .with_incognito(true)
+        .with_general_autofill_enabled(false)
+        .with_browser_accelerator_keys(false)
+        .with_devtools(true)
+        .with_permission_handler(|_| PermissionResponse::Deny)
+        .with_new_window_req_handler(move |url, _| {
+            let quiet = opened
+                .get()
+                .is_none_or(|at: Instant| at.elapsed() >= POPUP_PAUSE);
+            if quiet && crate::is_web_url(&url) {
+                opened.set(Some(Instant::now()));
+                publish(id, BrowserEvent::ExternalLink(url));
+            }
+            NewWindowResponse::Deny
+        })
+        .with_download_started_handler(|_, _| false)
+        .with_document_title_changed_handler(move |title| publish(id, BrowserEvent::Title(title)))
+        .build_as_child(window)
+        .map_err(|error| start_failure(&error.to_string()))?;
+    let (webview, controller) = (view.webview(), view.controller());
+    webview::guard_page(
+        &webview,
+        &controller,
+        crate::navigation_allowed,
+        Rc::new(move |signal| report(id, signal)),
+    )?;
+    page::watch_console(id, &webview)?;
+    let entry = Entry {
+        view,
+        pick: Rc::default(),
+        _context: context,
+    };
+    VIEWS.with(|views| views.borrow_mut().insert(id, Rc::new(entry)));
+    Ok(())
 }
 
-/// Applies a WebView command from the event-loop callback that owns the handle.
-pub(super) fn operate(id: PaneId, operation: Operation) -> Result<Option<String>, String> {
-    VIEWS.with(|views| {
-        let mut views = views.borrow_mut();
-        if operation == Operation::Close {
-            return views
-                .remove(&id)
-                .map(|_| None)
-                .ok_or_else(|| "The browser is not open.".to_string());
+/// Applies one operation. The entry is taken out of the borrow first, so a callback may come back here.
+pub(super) fn operate(id: PaneId, operation: Operation) -> Result<(), String> {
+    if operation == Operation::Close {
+        let entry = VIEWS.with(|views| views.borrow_mut().remove(&id));
+        if let Some(entry) = entry {
+            entry.pick.cancel(&entry.view.webview());
         }
-        let entry = views
-            .get_mut(&id)
-            .ok_or_else(|| "The browser is not open.".to_string())?;
-        entry.view.perform(operation)
-    })
+        return Ok(());
+    }
+    let entry = VIEWS
+        .with(|views| views.borrow().get(&id).cloned())
+        .ok_or_else(|| "The browser is not open.".to_string())?;
+    let view = &entry.view;
+    match operation {
+        Operation::Navigate(url) => {
+            if !crate::is_web_url(&url) {
+                return Err("Only http and https addresses can be opened.".to_string());
+            }
+            view.load_url(&url)
+        }
+        Operation::Bounds {
+            x,
+            y,
+            width,
+            height,
+        } => view.set_bounds(wry::Rect {
+            position: LogicalPosition::new(x, y).into(),
+            size: LogicalSize::new(width, height).into(),
+        }),
+        Operation::Visible(visible) => view.set_visible(visible),
+        Operation::Back => view.go_back(),
+        Operation::Forward => view.go_forward(),
+        Operation::Reload => view.reload(),
+        Operation::DevTools => {
+            view.open_devtools();
+            Ok(())
+        }
+        Operation::Focus => view.focus(),
+        Operation::FocusWindow => view.focus_parent(),
+        Operation::Pick(request) => {
+            page::pick(id, view.webview(), Rc::clone(&entry.pick), request);
+            Ok(())
+        }
+        Operation::CancelPick => {
+            entry.pick.cancel(&view.webview());
+            Ok(())
+        }
+        Operation::Screenshot(request) => {
+            page::screenshot(id, &view.webview(), request);
+            Ok(())
+        }
+        Operation::Close => Ok(()),
+    }
+    .map_err(|error| format!("The browser operation failed: {error}"))
 }
-
-const CONSOLE_BRIDGE: &str = r#"(() => {
-  const post = message => {
-    try { window.ipc.postMessage('dawsha-console-error:' + message); } catch (_) {}
-  };
-  const original = console.error.bind(console);
-  console.error = (...values) => {
-    original(...values);
-    post(values.map(String).join(' '));
-  };
-  window.addEventListener('error', event => post(String(event.message || 'Page script failed')));
-  window.addEventListener('unhandledrejection', event => post(String(event.reason || 'Unhandled page rejection')));
-})()"#;
-
-pub(super) const PICKER_SCRIPT: &str = r#"(() => {
-  const request = __REQUEST__;
-  window.__dawshaPickerCancel?.();
-  const overlay = document.createElement('div');
-  overlay.style.cssText = 'all:initial;position:fixed;pointer-events:none;z-index:2147483647;outline:2px solid Highlight;outline-offset:-2px;background:transparent;display:none';
-  document.documentElement.append(overlay);
-  const compact = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 500);
-  const selector = element => {
-    const tag = element.localName;
-    if (element.id) return tag + '#' + CSS.escape(element.id);
-    const classes = Array.from(element.classList).slice(0, 3).map(name => '.' + CSS.escape(name)).join('');
-    return tag + classes;
-  };
-  const cleanup = () => {
-    document.removeEventListener('mousemove', move, true);
-    document.removeEventListener('click', click, true);
-    document.removeEventListener('keydown', key, true);
-    overlay.remove();
-    delete window.__dawshaPickerCancel;
-  };
-  const finish = element => {
-    cleanup();
-    if (!element) { window.ipc.postMessage('dawsha-pick:' + request + ':null'); return; }
-    const rect = element.getBoundingClientRect();
-    const label = element.getAttribute('aria-label') || element.getAttribute('title') || element.textContent;
-    const data = { tag: element.localName, id: compact(element.id), classes: Array.from(element.classList).slice(0, 20), name: compact(label), text: compact(element.textContent), selector: selector(element), bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
-    window.ipc.postMessage('dawsha-pick:' + request + ':' + JSON.stringify(data));
-  };
-  const move = event => { if (!event.isTrusted || !(event.target instanceof Element)) return; const rect = event.target.getBoundingClientRect(); Object.assign(overlay.style, { display: 'block', left: rect.x + 'px', top: rect.y + 'px', width: rect.width + 'px', height: rect.height + 'px' }); };
-  const click = event => { if (!event.isTrusted) return; event.preventDefault(); event.stopImmediatePropagation(); finish(event.target instanceof Element ? event.target : null); };
-  const key = event => { if (!event.isTrusted) return; if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); finish(null); } else if (event.key === 'Enter' && document.activeElement instanceof Element) { event.preventDefault(); event.stopImmediatePropagation(); finish(document.activeElement); } };
-  window.__dawshaPickerCancel = () => finish(null);
-  document.addEventListener('mousemove', move, true);
-  document.addEventListener('click', click, true);
-  document.addEventListener('keydown', key, true);
-})()"#;
-
-pub(super) const CANCEL_PICKER_SCRIPT: &str = "window.__dawshaPickerCancel?.()";

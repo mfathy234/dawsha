@@ -4,46 +4,51 @@ use crate::app::{App, Msg};
 use crate::home_upnext::{count_text, up_next, when_text, Slot, SHOWN};
 use crate::services::now_millis;
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Look, Role, Tone};
-use iced::widget::{column, row, Column, Container};
-use iced::Element;
+use crate::ui::{self, dash, Ink, Look, Role, Tone};
+use iced::widget::{column, row, Row};
+use iced::{Element, Length};
 
-use super::home::card;
-
-pub(super) fn upnext_card(app: &App, p: Palette) -> Container<'static, Msg> {
-    let look = Look::new(p);
-    let now = now_millis();
-    let slots = up_next(app.panel.accounts.view.as_ref(), now);
-    let tone = if slots.is_empty() {
+pub(super) fn upnext_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
+    let count = up_next(app.panel.accounts.view.as_ref(), now_millis()).len();
+    let tone = if count == 0 {
         Tone::Muted
     } else {
         Tone::Accent
     };
-    let mut body =
-        Column::new()
-            .spacing(ui::tokens::SP3)
-            .push(ui::chip(&look, tone, count_text(slots.len())));
+    vec![ui::chip(&Look::new(p), tone, count_text(count)).into()]
+}
+
+pub(super) fn upnext_body(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let now = now_millis();
+    let slots = up_next(app.panel.accounts.view.as_ref(), now);
     if slots.is_empty() {
-        body = body.push(ui::empty_line(&look, "No scheduled runs or limit resets."));
+        return ui::empty_line(&look, "No scheduled runs or limit resets.");
     }
-    for (index, slot) in slots.iter().take(SHOWN).enumerate() {
-        body = body.push(slot_view(&look, slot, now, index == 0));
-    }
-    card("Up next", body, p)
+    slots
+        .iter()
+        .take(SHOWN)
+        .enumerate()
+        .fold(
+            Row::new().spacing(ui::tokens::SP2),
+            |list, (index, slot)| list.push(slot_view(&look, slot, now, index == 0)),
+        )
+        .into()
 }
 
 fn slot_view(look: &Look, slot: &Slot, now: i64, first: bool) -> Element<'static, Msg> {
-    let mut when = row![ui::t(look, Role::SectionTitle, when_text(slot.at, now))]
-        .spacing(ui::tokens::SP2)
+    let mut when = row![ui::t(look, Role::DialogTitle, when_text(slot.at, now))]
+        .spacing(ui::tokens::SP1)
         .align_y(iced::Alignment::Center);
     if first {
         when = when.push(ui::chip(look, Tone::Accent, "Next").size(ui::ChipSize::Sm));
     }
-    column![
+    let body = column![
         when,
-        ui::t(look, Role::Body, slot.title.clone()),
-        ui::tc(look, Role::Secondary, Ink::Text3, slot.sub.clone())
+        ui::fill_line(look, Role::Body, Ink::Text, slot.title.clone()),
+        ui::fill_line(look, Role::Secondary, Ink::Text3, slot.sub.clone())
     ]
     .spacing(2)
-    .into()
+    .width(Length::Fill);
+    dash::slot_box(look, body, first)
 }

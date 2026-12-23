@@ -14,8 +14,10 @@ pub struct Field<'a, M> {
     placeholder: String,
     value: String,
     on_input: Option<Box<dyn Fn(String) -> M + 'a>>,
+    on_paste: Option<Box<dyn Fn(String) -> M + 'a>>,
     on_submit: Option<M>,
     search: bool,
+    bare: bool,
     mono: bool,
     compact: bool,
     secure: bool,
@@ -37,8 +39,10 @@ pub fn field<'a, M>(
         placeholder: placeholder.into(),
         value: value.into(),
         on_input: None,
+        on_paste: None,
         on_submit: None,
         search: false,
+        bare: false,
         mono: false,
         compact: false,
         secure: false,
@@ -56,6 +60,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
         self.on_input = Some(Box::new(f));
         self
     }
+    /// Called with the complete field value after text is pasted.
+    pub fn on_paste(mut self, f: impl Fn(String) -> M + 'a) -> Self {
+        self.on_paste = Some(Box::new(f));
+        self
+    }
     /// Sent when Enter is pressed.
     pub fn on_submit(mut self, message: M) -> Self {
         self.on_submit = Some(message);
@@ -64,6 +73,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
     /// The round search or filter look, with a leading search icon.
     pub fn search(mut self) -> Self {
         self.search = true;
+        self
+    }
+    /// A borderless well, for a field inside a card; the focus ring stays.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
     /// Mono text: paths, commands and patterns.
@@ -113,6 +127,7 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         let look = f.look;
         let invalid = f.error.is_some();
         let search = f.search;
+        let bare = f.bare;
         let height = if f.compact { H_MD } else { H_XL };
         let (size, line_px, font) = if f.mono {
             Role::Mono.metrics()
@@ -133,9 +148,19 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
                 right: if search { 14.0 } else { SP3 },
             })
             .width(Length::Fill)
-            .style(move |_, status| input_style(&look, status, search, invalid));
+            .style(move |_, status| {
+                let mut style = input_style(&look, status, search, invalid);
+                if bare && !matches!(status, text_input::Status::Focused { .. }) {
+                    style.border.width = 0.0;
+                    style.border.radius = R_CONTROL.into();
+                }
+                style
+            });
         if let Some(on_input) = f.on_input {
             input = input.on_input(on_input);
+        }
+        if let Some(on_paste) = f.on_paste {
+            input = input.on_paste(on_paste);
         }
         if let Some(message) = f.on_submit {
             input = input.on_submit(message);
@@ -169,23 +194,19 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
     }
 }
 
-fn input_style(
+/// The well, edge and focus ring of a text field.
+pub fn input_style(
     look: &Look,
     status: text_input::Status,
     search: bool,
     invalid: bool,
 ) -> text_input::Style {
     let p = look.p;
-    let rest = if look.light {
-        alpha(p.text, 22.0)
-    } else {
-        look.line_strong
-    };
     let (edge, width) = match status {
         _ if invalid => (p.err, 2.0),
         text_input::Status::Focused { .. } => (look.focus, 2.0),
         text_input::Status::Hovered => (alpha(p.text, 28.0), 1.0),
-        _ => (rest, 1.0),
+        _ => (look.field_ring, 1.0),
     };
     let disabled = status == text_input::Status::Disabled;
     text_input::Style {
@@ -219,6 +240,15 @@ pub fn toggle<'a, M: 'a>(
     super::switch::switch(look, on, on_toggle).into()
 }
 
+/// An on/off switch that is disabled when its callback is absent.
+pub fn toggle_maybe<'a, M: 'a>(
+    look: &Look,
+    on: bool,
+    on_toggle: Option<Box<dyn Fn(bool) -> M + 'a>>,
+) -> Element<'a, M> {
+    super::switch::switch_maybe(look, on, on_toggle).into()
+}
+
 /// A checkbox with its label to the right.
 pub fn check<'a, M: 'a>(
     look: &Look,
@@ -241,7 +271,7 @@ pub fn check_maybe<'a, M: 'a>(
     checkbox(checked)
         .label(label.into())
         .on_toggle_maybe(on_toggle)
-        .size(16)
+        .size(14)
         .spacing(SP2)
         .text_size(size)
         .text_line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
@@ -254,7 +284,11 @@ pub fn check_maybe<'a, M: 'a>(
                     | checkbox::Status::Disabled { is_checked: true }
             );
             checkbox::Style {
-                background: Background::Color(if checked { look.p.accent } else { look.p.well }),
+                background: Background::Color(if checked {
+                    look.p.accent
+                } else {
+                    look.p.surface
+                }),
                 icon_color: look.p.on_accent,
                 border: Border {
                     color: if checked {
@@ -292,11 +326,7 @@ pub fn code_editor<'a, M: Clone + 'a>(
             text_editor::Style {
                 background: Background::Color(look.p.well),
                 border: Border {
-                    color: if focused {
-                        look.focus
-                    } else {
-                        look.line_strong
-                    },
+                    color: if focused { look.focus } else { look.field_ring },
                     width: if focused { 2.0 } else { 1.0 },
                     radius: R_TILE.into(),
                 },

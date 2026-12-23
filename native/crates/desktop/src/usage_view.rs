@@ -18,6 +18,8 @@ pub struct UsageView {
     pub today: Summary,
     /// Totals for the last 7 days.
     pub week: Summary,
+    /// Totals for the last 30 days.
+    pub month: Summary,
     /// Notes under the tables, such as which agents report no cost.
     pub notes: Vec<String>,
 }
@@ -83,9 +85,15 @@ pub struct ProjectLine {
 impl UsageView {
     /// The view for the two reports.
     pub fn build(today: &UsageReport, week: &UsageReport) -> Self {
+        Self::build_with_month(today, week, week)
+    }
+
+    /// The view for today and the last 7 and 30 days.
+    pub fn build_with_month(today: &UsageReport, week: &UsageReport, month: &UsageReport) -> Self {
         Self {
             today: Summary::build(today),
             week: Summary::build(week),
+            month: Summary::build(month),
             notes: notes(week),
         }
     }

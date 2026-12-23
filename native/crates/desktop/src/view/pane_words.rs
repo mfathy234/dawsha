@@ -1,0 +1,47 @@
+//! What a pane's header says in words: the branch line and the note about an ended or scrolled pane.
+
+use crate::app::{App, PaneGitStatus};
+use crate::pane::Pane;
+
+pub(super) fn git_line(app: &App, pane: &Pane) -> Option<(String, bool)> {
+    let launch = pane.launch.as_ref()?;
+    let status = app
+        .pane_git_roots
+        .get(&launch.cwd)
+        .and_then(|root| app.pane_git_status.get(root))
+        .or_else(|| app.pane_git_status.get(&launch.cwd))?;
+    match status {
+        PaneGitStatus::Ready(status) => {
+            let branch = status.info.branch.as_deref()?;
+            let line = format!(
+                "{branch} · {} changed · ↑{} ↓{}",
+                status.info.files.len(),
+                status.info.ahead,
+                status.info.behind
+            );
+            Some((line, true))
+        }
+        PaneGitStatus::Failed(error) => Some((format!("Git: {error}"), false)),
+        PaneGitStatus::NotRepository => None,
+    }
+}
+
+pub(super) fn note(pane: &Pane, long: bool) -> Option<String> {
+    if let Some(code) = pane.exit {
+        return Some(match (long, code) {
+            (true, Some(c)) => format!("Ended with code {c}. Press Enter to close."),
+            (true, None) => "Ended. Press Enter to close.".into(),
+            (false, _) => "Ended".into(),
+        });
+    }
+    (pane.offset > 0).then(|| {
+        if long {
+            format!(
+                "{} lines back. Type or Shift+PageDown to return.",
+                pane.offset
+            )
+        } else {
+            format!("{} lines back", pane.offset)
+        }
+    })
+}

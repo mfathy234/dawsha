@@ -2,6 +2,7 @@
 
 use crate::handshake::Credential;
 use crate::ids::SessionId;
+use crate::pane_token::PaneToken;
 use crate::recording::{read_entry, write_entry, RecordingEntry};
 use crate::snapshot::{Cursor, Delta, Snapshot};
 use crate::style::{Color, Look, Run};
@@ -99,10 +100,52 @@ pub enum Message {
     Deleted {
         removed: u32,
     },
+    /// Window to supervisor: pause or resume one live recording.
+    SetRecordingPaused {
+        session: SessionId,
+        paused: bool,
+    },
+    /// Supervisor to window: whether one session's recording is currently paused.
+    RecordingPaused {
+        session: SessionId,
+        paused: Option<bool>,
+    },
+    /// Window to supervisor: rename one live recording without replacing other sidecar details.
+    SetRecordingTitle {
+        session: SessionId,
+        title: String,
+    },
+    /// Supervisor to window: the result of renaming one live recording.
+    RecordingTitleResult {
+        session: SessionId,
+        title: String,
+        error: Option<String>,
+    },
     /// Supervisor to window: bounded terminal events captured from shell integration output.
     TerminalEvent {
         session: SessionId,
         event: TerminalEventData,
+    },
+    /// Supervisor to window: the secret the session's program was started with. Its `Debug` text hides it.
+    PaneToken {
+        session: SessionId,
+        token: PaneToken,
+    },
+    /// Window to supervisor: send the last `lines` lines of a session's history and screen.
+    ReadTail {
+        session: SessionId,
+        lines: u32,
+        request: u64,
+    },
+    /// Supervisor to window: the answer to `ReadTail`.
+    Tail {
+        request: u64,
+        text: String,
+    },
+    /// Window to supervisor: type `text` into a session as one insertion, bracketed when its program asked for that.
+    PasteText {
+        session: SessionId,
+        text: String,
     },
 }
 
@@ -277,6 +320,37 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u8(19);
             w.u32(*removed);
         }
+        Message::SetRecordingPaused { session, paused } => {
+            w.u8(24);
+            w.u64(session.0);
+            w.bool(*paused);
+        }
+        Message::RecordingPaused { session, paused } => {
+            w.u8(25);
+            w.u64(session.0);
+            w.bool(paused.is_some());
+            if let Some(paused) = paused {
+                w.bool(*paused);
+            }
+        }
+        Message::SetRecordingTitle { session, title } => {
+            w.u8(26);
+            w.u64(session.0);
+            w.str(title);
+        }
+        Message::RecordingTitleResult {
+            session,
+            title,
+            error,
+        } => {
+            w.u8(27);
+            w.u64(session.0);
+            w.str(title);
+            w.bool(error.is_some());
+            if let Some(error) = error {
+                w.str(error);
+            }
+        }
         Message::TerminalEvent { session, event } => {
             w.u8(21);
             w.u64(session.0);
@@ -303,6 +377,33 @@ pub fn encode(message: &Message) -> Vec<u8> {
                     w.str(folder);
                 }
             }
+        }
+        Message::PaneToken { session, token } => {
+            w.u8(28);
+            w.u64(session.0);
+            for b in token.bytes() {
+                w.u8(*b);
+            }
+        }
+        Message::ReadTail {
+            session,
+            lines,
+            request,
+        } => {
+            w.u8(29);
+            w.u64(session.0);
+            w.u32(*lines);
+            w.u64(*request);
+        }
+        Message::Tail { request, text } => {
+            w.u8(30);
+            w.u64(*request);
+            w.str(text);
+        }
+        Message::PasteText { session, text } => {
+            w.u8(31);
+            w.u64(session.0);
+            w.str(text);
         }
     }
     w.finish()
@@ -425,6 +526,33 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             Message::DeleteRecordings { ids }
         }
         19 => Message::Deleted { removed: r.u32()? },
+        24 => Message::SetRecordingPaused {
+            session: SessionId(r.u64()?),
+            paused: r.bool()?,
+        },
+        25 => {
+            let session = SessionId(r.u64()?);
+            let paused = if r.bool()? { Some(r.bool()?) } else { None };
+            Message::RecordingPaused { session, paused }
+        }
+        26 => Message::SetRecordingTitle {
+            session: SessionId(r.u64()?),
+            title: r.str()?.to_string(),
+        },
+        27 => {
+            let session = SessionId(r.u64()?);
+            let title = r.str()?.to_string();
+            let error = if r.bool()? {
+                Some(r.str()?.to_string())
+            } else {
+                None
+            };
+            Message::RecordingTitleResult {
+                session,
+                title,
+                error,
+            }
+        }
         21 => {
             let session = SessionId(r.u64()?);
             let event = match r.u8()? {
@@ -462,6 +590,30 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             };
             Message::TerminalEvent { session, event }
         }
+        28 => {
+            let session = SessionId(r.u64()?);
+            let mut bytes = [0u8; 32];
+            for b in bytes.iter_mut() {
+                *b = r.u8()?;
+            }
+            Message::PaneToken {
+                session,
+                token: PaneToken::new(bytes),
+            }
+        }
+        29 => Message::ReadTail {
+            session: SessionId(r.u64()?),
+            lines: r.u32()?,
+            request: r.u64()?,
+        },
+        30 => Message::Tail {
+            request: r.u64()?,
+            text: r.str()?.to_string(),
+        },
+        31 => Message::PasteText {
+            session: SessionId(r.u64()?),
+            text: r.str()?.to_string(),
+        },
         _ => return Err(MessageError::UnknownTag(tag)),
     };
 

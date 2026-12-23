@@ -91,6 +91,8 @@ fn agent_field(form: &McpForm, look: &Look) -> Element<'static, Msg> {
             label: agent_name(agent),
             selected: form.agents.contains(&agent),
             on_press: Some(Msg::McpForm(FormEdit::ToggleAgent(agent))),
+            lead: None,
+            trail: None,
         })
         .collect();
     column![
@@ -134,6 +136,8 @@ fn scope_field(form: &McpForm, look: &Look) -> Element<'static, Msg> {
         label,
         selected: form.scope == scope,
         on_press: (scope == "user" || !off).then_some(Msg::McpForm(FormEdit::Scope(scope))),
+        lead: None,
+        trail: None,
     })
     .collect();
     let mut column = Column::new()
@@ -158,6 +162,8 @@ fn project_chooser(form: &McpForm, look: &Look) -> Element<'static, Msg> {
             label: name.clone(),
             selected: index == form.project,
             on_press: Some(Msg::McpForm(FormEdit::Project(index))),
+            lead: None,
+            trail: None,
         })
         .collect();
     ui::segmented(look, SegStyle::Quiet, true, items)
@@ -184,6 +190,8 @@ fn transport_field(form: &McpForm, look: &Look) -> Element<'static, Msg> {
             label: label.into(),
             selected: form.transport == value,
             on_press: Some(Msg::McpForm(FormEdit::Transport(value))),
+            lead: None,
+            trail: None,
         })
         .collect();
     column![

@@ -7,14 +7,14 @@ version.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 wry = { version = "0.57", default-features = false }
-screenshots = "0.8"
-image = "0.24"
+dawsha-winsafe = { path = "../winsafe", features = ["webview"] }
+base64 = "0.22"
 
 [dependencies]
 url = "2"
+regex = "1"
 tokio = { version = "1", features = ["sync"] }
 serde_json = "1"
-open = "5"
 
 [lints]
 workspace = true

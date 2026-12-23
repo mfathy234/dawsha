@@ -1,0 +1,117 @@
+//! The commands that exist whatever is open, in the Electron app's order with its ids, titles,
+//! words and keys. Commands whose feature the native window lacks are not here.
+
+/// One command of the table.
+#[derive(Debug, Clone, Copy)]
+pub struct Def {
+    /// The Electron app's id.
+    pub id: &'static str,
+    /// The words on its row.
+    pub title: &'static str,
+    /// Extra words that find it.
+    pub keywords: &'static str,
+    /// Its default keys.
+    pub keys: &'static [&'static str],
+    /// Its keys count only in the Sessions layouts.
+    pub scope_grid: bool,
+    /// Listed only once something is typed.
+    pub search_only: bool,
+}
+
+const fn def(
+    id: &'static str,
+    title: &'static str,
+    keywords: &'static str,
+    keys: &'static [&'static str],
+) -> Def {
+    Def {
+        id,
+        title,
+        keywords,
+        keys,
+        scope_grid: false,
+        search_only: false,
+    }
+}
+
+const fn grid(mut base: Def) -> Def {
+    base.scope_grid = true;
+    base
+}
+
+const fn searched(mut base: Def) -> Def {
+    base.search_only = true;
+    base
+}
+
+const fn focus(id: &'static str, title: &'static str, keys: &'static [&'static str]) -> Def {
+    searched(grid(def(id, title, "", keys)))
+}
+
+/// Every such command.
+pub const DEFS: &[Def] = &[
+    def("session.new", "New session", "", &["Ctrl+N"]),
+    def("session.resume", "Resume a session", "", &["Ctrl+Shift+R"]),
+    grid(def("pane.maximize", "Maximize or restore the pane", "", &["Ctrl+Enter"])),
+    grid(def("pane.next", "Focus the next pane", "", &["Ctrl+Tab", "Ctrl+Alt+ArrowRight"])),
+    grid(def("pane.previous", "Focus the previous pane", "", &["Ctrl+Shift+Tab", "Ctrl+Alt+ArrowLeft"])),
+    def("pane.next-attention", "Jump to the next pane that needs you", "waiting done permission attention next jump", &["Ctrl+Shift+J"]),
+    focus("pane.focus-1", "Focus pane 1", &["Ctrl+1"]),
+    focus("pane.focus-2", "Focus pane 2", &["Ctrl+2"]),
+    focus("pane.focus-3", "Focus pane 3", &["Ctrl+3"]),
+    focus("pane.focus-4", "Focus pane 4", &["Ctrl+4"]),
+    focus("pane.focus-5", "Focus pane 5", &["Ctrl+5"]),
+    focus("pane.focus-6", "Focus pane 6", &["Ctrl+6"]),
+    focus("pane.focus-7", "Focus pane 7", &["Ctrl+7"]),
+    focus("pane.focus-8", "Focus pane 8", &["Ctrl+8"]),
+    focus("pane.focus-9", "Focus pane 9", &["Ctrl+9"]),
+    def("pane.find", "Find in the terminal (in Files: search files)", "search text output find in files", &["Ctrl+Shift+F"]),
+    def("pane.diff", "Show git diff", "changes", &[]),
+    def("git.switch", "Switch branch…", "git checkout create branch", &[]),
+    def("git.stash", "Stash changes", "git save uncommitted work", &[]),
+    def("git.stash-pop", "Apply last stash", "git pop restore", &[]),
+    def("git.fetch", "Fetch", "git prune remote ahead behind", &[]),
+    def("pane.changes", "Show changes and commit", "git commit discard stage diff push", &["Ctrl+Shift+G"]),
+    def("pane.inventory", "Show what this chat used", "inventory in this chat connectors mcp calls files read edited created skills todo to-do plan", &["Ctrl+Alt+I"]),
+    def("pane.details", "Show pane details", "context limits files", &[]),
+    def("pane.close", "Close the pane", "stop session", &[]),
+    def("view.sidebar", "Toggle the sidebar", "", &[]),
+    grid(def("sidebar.filter", "Filter projects and sessions", "sidebar search find projects", &["Ctrl+Shift+O"])),
+    def("view.files", "Open Files", "files tree editor code browse project explorer", &["Ctrl+Shift+E"]),
+    def("files.branch", "Switch branch…", "files git branch switch checkout remote new", &[]),
+    def("files.definition", "Go to Definition", "files code jump declaration f12", &["F12"]),
+    def("files.implementation", "Go to Implementation", "files code jump implements f12", &["Ctrl+F12"]),
+    def("files.references", "Find All References", "files code usages peek f12", &["Shift+F12"]),
+    def("files.back", "Go Back", "files code previous location history navigate", &["Alt+ArrowLeft"]),
+    def("files.forward", "Go Forward", "files code next location history navigate", &["Alt+ArrowRight"]),
+    def("files.rename", "Rename Symbol…", "files code refactor name all files preview", &["F2"]),
+    def("files.replace", "Replace in Files…", "files code search replace across files preview", &["Ctrl+Shift+H"]),
+    def("files.calls", "Call Hierarchy", "files code callers callees incoming outgoing", &["Ctrl+Shift+Alt+H"]),
+    def("files.stale", "Show Callers the Agent Did Not Update", "files unupdated stale callers implementations changed find", &[]),
+    def("view.missions", "Open Missions", "mission plan tasks workers review", &[]),
+    def("view.skills", "Open Skills", "installed export copy agent", &[]),
+    def("tools.jwt", "JWT decoder", "tools token bearer signature", &[]),
+    def("tools.json", "JSON tools", "format compare diff minify", &[]),
+    def("tools.encrypt", "Encrypt and decrypt", "tools encryption hash keys crypto", &[]),
+    def("tools.regex", "Regex tester", "tools regular expression pattern match replace", &[]),
+    def("tools.diff", "Text diff", "tools compare texts lines changes", &[]),
+    def("tools.converter", "Dev converter", "tools timestamp unix cron base64 url hex encode decode", &[]),
+    def("http.open", "Open HTTP", "http requests postman api collections environments", &[]),
+    def("http.new", "New HTTP request", "http request api send tab", &[]),
+    def("view.usage", "Open Usage", "tokens cost limits history", &[]),
+    def("view.settings", "Open Settings", "preferences options shortcut notifications updates changelog about", &["Ctrl+,"]),
+    def("view.grid-layout", "Switch to grid view", "panes layout", &["Ctrl+Shift+B"]),
+    def("view.session-panel", "Show or hide the session panel", "context outputs files session panel side right dock", &["Ctrl+Alt+B"]),
+    def("view.grid", "Open Sessions", "back to the grid terminals", &["Ctrl+Shift+S"]),
+    def("view.work", "Open Work", "tickets today summary tasks", &["Ctrl+Shift+W"]),
+    def("view.home", "Open Home", "dashboard home brief today overview widgets todo", &[]),
+    def("app.shortcuts", "Keyboard shortcuts", "keys hotkeys help bindings cheat sheet", &["Ctrl+/"]),
+    def("app.theme", "Choose a theme", "colors background", &[]),
+    def("app.updates", "Check for updates", "", &[]),
+    def("view.mini", "Mini window", "float always on top sessions", &["Ctrl+Alt+M"]),
+    def("project.cleanup-worktrees", "Clean up worktrees…", "worktree remove delete leftover closed sessions branches disk space", &[]),
+    def("notifications.open", "Notifications", "history alerts toasts messages bell unread needs", &[]),
+    def("settings.export", "Export settings…", "backup move save json", &[]),
+    def("settings.import", "Import settings…", "restore move load json", &[]),
+    def("clipboard.open", "Clipboard history", "copy paste clips pinned recent", &["Ctrl+Alt+V"]),
+];

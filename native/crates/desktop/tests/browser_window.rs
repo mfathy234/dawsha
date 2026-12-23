@@ -1,159 +1,129 @@
-use dawsha_desktop::app::{update, App, Msg};
-use dawsha_desktop::files_ui::{BrowserMsg, FilesMode, FilesMsg};
+//! When the browser's native page shows, and which answers it still takes. No web view is started.
+
+use dawsha_browser::{BrowserEvent, PageBounds, Picked, PickedElement};
+use dawsha_desktop::app::browser::wanted;
+use dawsha_desktop::app::{update, App, Layout, Msg};
+use dawsha_desktop::browser_ui::BrowserMsg;
+use dawsha_desktop::files_ui::FilesBottomPanel;
 use dawsha_desktop::settings::Settings;
+use iced::{window, Point, Rectangle, Size};
+
+fn stage() -> Rectangle {
+    Rectangle::new(Point::new(10.0, 400.0), Size::new(600.0, 300.0))
+}
 
 fn app() -> App {
-    App::new(None, String::new(), Settings::default())
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.main_window = Some(window::Id::unique());
+    app.layout = Layout::Files;
+    app.files.bottom_panel = FilesBottomPanel::Browser;
+    app.files.bottom_panel_open = true;
+    app.browser.open = true;
+    app.browser.url = "http://localhost:5173/".to_string();
+    app
+}
+
+fn shows(app: &App) -> bool {
+    wanted(app).is_some_and(|(_, visible)| visible)
+}
+
+fn picked() -> Box<Picked> {
+    Box::new(Picked {
+        element: PickedElement {
+            tag: "button".into(),
+            id: String::new(),
+            classes: Vec::new(),
+            name: "Save".into(),
+            text: "Save".into(),
+            selector: "button".into(),
+            bounds: PageBounds {
+                x: 1.0,
+                y: 1.0,
+                width: 10.0,
+                height: 10.0,
+            },
+        },
+        png: Vec::new(),
+    })
 }
 
 #[test]
-fn browser_address_refusal_and_site_data_confirmation_are_reachable_from_window_messages() {
+fn a_finished_command_creates_no_new_command() {
     let mut app = app();
-    app.files.mode = FilesMode::Browser;
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Address(
-            "file:///C:/Users/test/page.html".to_string(),
-        ))),
-    ));
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Navigate)),
-    ));
-    assert_eq!(
-        app.files.browser.failure.as_deref(),
-        Some("Only http and https addresses can be opened.")
-    );
-
-    app.files.browser.open = true;
-    app.files.browser.request = 9;
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::AskClear)),
-    ));
-    assert!(app.files.browser.clear_confirm);
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::ClearChoice(false))),
-    ));
-    assert!(!app.files.browser.clear_confirm);
+    let placed = update(&mut app, Msg::Browser(BrowserMsg::Stage(stage())));
+    assert!(placed.units() > 0, "the page was placed");
+    let id = app.browser.request;
+    let done = update(&mut app, Msg::Browser(BrowserMsg::CommandDone(id, Ok(()))));
+    assert_eq!(done.units(), 0);
 }
 
 #[test]
-fn stale_page_events_are_ignored_and_close_forgets_the_live_page() {
+fn the_page_is_hidden_for_every_other_layout_and_every_overlay() {
+    let mut front = app();
+    front.browser.stage = Some(stage());
+    assert!(shows(&front));
+    for layout in [
+        Layout::Grid,
+        Layout::Focus,
+        Layout::Chat,
+        Layout::Home,
+        Layout::Missions,
+        Layout::Services,
+        Layout::Delivery,
+        Layout::TeamBoard,
+        Layout::Tools,
+        Layout::Http,
+        Layout::Databases,
+        Layout::Gallery,
+    ] {
+        let mut other = app();
+        other.browser.stage = Some(stage());
+        other.layout = layout;
+        assert!(!shows(&other), "{layout:?}");
+    }
+    let overlays: [(&str, fn(&mut App)); 14] = [
+        ("settings", |app| app.show_settings = true),
+        ("view menu", |app| app.show_view_menu = true),
+        ("folder menu", |app| app.show_folders = true),
+        ("resume menu", |app| app.show_resume = true),
+        ("new session menu", |app| app.show_new = true),
+        ("more menu", |app| app.show_more = true),
+        ("clipboard menu", |app| app.clips.open = true),
+        ("notices menu", |app| app.notes.open = true),
+        ("shell history", |app| app.shell_history.open = true),
+        ("status notice", |app| app.status = "Failed".into()),
+        ("go to file", |app| app.files.go_to_open = true),
+        ("run picker", |app| app.files.debug.picker_open = true),
+        ("closed panel", |app| app.files.bottom_panel_open = false),
+        ("another tab", |app| {
+            app.files.bottom_panel = FilesBottomPanel::Run
+        }),
+    ];
+    for (name, open) in overlays {
+        let mut covered = app();
+        covered.browser.stage = Some(stage());
+        open(&mut covered);
+        assert!(!shows(&covered), "{name}");
+    }
+}
+
+#[test]
+fn an_answer_to_a_pick_is_dropped_after_the_address_changed() {
     let mut app = app();
-    app.files.browser.open = true;
-    app.files.browser.request = 4;
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Event(
-            3,
-            dawsha_browser::BrowserEvent::Title("late title".to_string()),
-        ))),
-    ));
-    assert!(app.files.browser.title.is_empty());
-
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Command(
-            dawsha_browser::Operation::Close,
-        ))),
-    ));
-    assert!(!app.files.browser.open);
-    assert!(app.files.browser.url.is_empty());
-    assert_ne!(app.files.browser.request, 4);
-}
-
-#[test]
-fn webview_permissions_are_denied_and_only_checked_web_popups_leave_the_pane() {
-    assert!(!dawsha_browser::permission_allowed());
-    assert!(dawsha_browser::popup_url_allowed(
-        "https://example.com/help"
-    ));
-    assert!(!dawsha_browser::popup_url_allowed(
-        "file:///C:/Users/test/secret"
-    ));
-    assert!(!dawsha_browser::popup_url_allowed(
-        "https://user:pass@example.com"
-    ));
-}
-
-#[test]
-fn picker_ipc_event_reaches_the_browser_panel_state() {
-    let mut app = app();
-    app.files.browser.open = true;
-    app.files.browser.request = 12;
-    app.files.browser.picking = true;
-    app.files.browser.pick_request = 13;
-    let json = r#"{"tag":"button","id":"save","classes":["primary"],"name":"Save","text":"Save changes","selector":"button#save","bounds":{"x":12.0,"y":20.0,"width":90.0,"height":32.0}}"#;
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Event(
-            12,
-            dawsha_browser::BrowserEvent::Picked(13, json.to_string()),
-        ))),
-    ));
-    assert!(!app.files.browser.picking);
-    assert_eq!(
-        app.files
-            .browser
-            .picked
-            .as_ref()
-            .map(|element| element.selector.as_str()),
-        Some("button#save")
-    );
-}
-
-#[test]
-fn console_errors_and_missing_webview2_failures_reach_the_browser_panel() {
-    let mut app = app();
-    app.files.browser.open = true;
-    app.files.browser.request = 20;
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Event(
-            20,
-            dawsha_browser::BrowserEvent::ConsoleError("خطأ في الصفحة".to_string()),
-        ))),
-    ));
-    assert_eq!(app.files.browser.errors.len(), 1);
-    assert_eq!(app.files.browser.errors[0], "خطأ في الصفحة");
-
-    app.files.browser.open = false;
-    let request = app.files.browser.request;
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Created(
-            request,
-            Err("The WebView2 runtime is not available. Install it from https://developer.microsoft.com/microsoft-edge/webview2/.".to_string()),
-        ))),
-    ));
-    assert!(app
-        .files
-        .browser
-        .failure
-        .as_deref()
-        .is_some_and(|text| text.contains("WebView2")));
-}
-
-#[test]
-fn layout_bounds_and_hidden_overlay_cancel_an_active_pick() {
-    let mut app = app();
-    app.files.mode = FilesMode::Browser;
-    app.files.browser.open = true;
-    app.files.browser.picking = true;
-    app.files.browser.pick_request = 5;
-    let bounds = dawsha_desktop::browser::BrowserBounds {
-        x: 18.0,
-        y: 42.0,
-        width: 640.0,
-        height: 480.0,
+    app.browser.picking = true;
+    app.browser.pick_request = 3;
+    app.browser.pick_url = app.browser.url.clone();
+    let id = app.browser.request;
+    let moved = BrowserEvent::Address {
+        url: "http://localhost:5173/other".into(),
+        back: true,
+        forward: false,
     };
-    drop(update(
-        &mut app,
-        Msg::Files(FilesMsg::Browser(BrowserMsg::Bounds(bounds, false))),
-    ));
-    assert_eq!(app.files.browser.bounds, Some(bounds));
-    assert!(!app.files.browser.picking);
-    assert_eq!(app.files.browser.pick_request, 6);
+    drop(update(&mut app, Msg::Browser(BrowserMsg::Event(id, moved))));
+    assert!(!app.browser.picking);
+    let late = BrowserEvent::Picked(3, Ok(Some(picked())));
+    drop(update(&mut app, Msg::Browser(BrowserMsg::Event(id, late))));
+    let saved = BrowserMsg::PickSaved(3, Ok("element.png".into()), picked());
+    drop(update(&mut app, Msg::Browser(saved)));
+    assert!(app.browser.composer.is_none());
 }

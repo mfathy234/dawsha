@@ -12,6 +12,8 @@ pub const BUDGET_TOKENS: usize = 30_000;
 pub const INLINE_MAX: usize = 6_000;
 /// How much of a long reply is kept when the budget is tight.
 pub const REPLY_HEAD_CHARS: usize = 700;
+/// The largest handover transcript written to a relay file, in UTF-8 bytes.
+pub const RELAY_FILE_MAX_BYTES: usize = 2_000_000;
 
 const ENDING: &str = "Reply with one short line saying you are caught up, then wait for the user.";
 
@@ -197,11 +199,48 @@ pub fn pointer_prompt(handover: &Handover, path: &Path) -> String {
 }
 
 /// Writes a handover to `dir`, creating the folder when it is missing, and returns the file's path.
-pub fn write_handover(dir: &Path, name: &str, text: &str) -> io::Result<PathBuf> {
-    fs::create_dir_all(dir)?;
-    let path = dir.join(name);
+pub fn write_handover(dir: &Path, relay_id: &str, name: &str, text: &str) -> io::Result<PathBuf> {
+    if text.len() > RELAY_FILE_MAX_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The conversation is too large to hand over.",
+        ));
+    }
+    if relay_id.is_empty()
+        || !relay_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+        || Path::new(name).components().count() != 1
+        || Path::new(name).file_name().is_none()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The relay file name is not valid.",
+        ));
+    }
+    let relay = dir.join(relay_id);
+    fs::create_dir_all(&relay)?;
+    let path = relay.join(name);
     fs::write(&path, text)?;
+    prune_relay(&relay)?;
     Ok(path)
+}
+
+fn prune_relay(dir: &Path) -> io::Result<()> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        if !entry.file_type()?.is_file() {
+            continue;
+        }
+        let modified = entry.metadata()?.modified()?;
+        files.push((modified, entry.path()));
+    }
+    files.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    for (_, path) in files.into_iter().skip(30) {
+        fs::remove_file(path)?;
+    }
+    Ok(())
 }
 
 fn user_turns(rows: &[Row]) -> usize {

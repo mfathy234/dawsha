@@ -1,54 +1,125 @@
-//! The day timeline on Home: today's sessions as bars across the hours of the day, one lane per run of sessions that do
-//! not overlap, with the footer's counts and the legend.
+//! The Your day card on Home: today's sessions as bars across the hours of the day, one lane per run of sessions that
+//! do not overlap, with the footer's counts and the legend.
 
-use crate::app::{App, Msg};
+use crate::app::{App, HomeBoardMsg, Msg};
 use crate::home::card_state;
 use crate::home::CardState;
 use crate::home_day::{
-    axis_labels, bar_fact, day_axis, day_footer, day_sessions, day_start, footer_words,
-    layout_lanes, DayAxis, DayLane, DaySession, PaneDay,
+    axis_labels, axis_percent, bar_fact, day_axis, day_footer, day_sessions, day_start,
+    footer_words, layout_lanes, DayAxis, DayLane, DaySession, PaneDay,
 };
+use crate::pane::Kind;
 use crate::services::now_millis;
 use crate::settings::Theme;
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Look, Role};
-use crate::view::home::{card, tone_of};
-use iced::widget::{container, row, Column, Container, Row, Space};
+use crate::ui::placed::{track, TrackSpot};
+use crate::ui::{self, dash, Ink, Look, Role, Tone};
+use chrono::Local;
+use iced::widget::{column, container, row, Column, Row, Space};
 use iced::{Element, Length};
 
 use super::home_marks::agent_mark;
 
-const NAME_WIDTH: f32 = 150.0;
-const LABEL_WIDTH: f32 = 40.0;
-const TRACK_UNITS: f64 = 1000.0;
-const LEGEND: [(CardState, &str); 4] = [
-    (CardState::Done, "Done"),
-    (CardState::Working, "Working"),
-    (CardState::Needs, "Needs you"),
-    (CardState::Idle, "Idle"),
+const LANE_HEIGHT: f32 = 40.0;
+const LEGEND: [(dash::BarState, &str); 4] = [
+    (dash::BarState::Done, "Done"),
+    (dash::BarState::Working, "Working"),
+    (dash::BarState::Needs, "Needs you"),
+    (dash::BarState::Idle, "Idle"),
+];
+const AGENTS: [(Option<Kind>, &str); 4] = [
+    (None, "All agents"),
+    (Some(Kind::Claude), "Claude Code"),
+    (Some(Kind::Codex), "Codex"),
+    (Some(Kind::Antigravity), "Antigravity"),
 ];
 
-pub(super) fn day_card(app: &App, p: Palette) -> Container<'static, Msg> {
+fn agent_words(agent: Option<Kind>) -> &'static str {
+    AGENTS
+        .iter()
+        .find(|(kind, _)| *kind == agent)
+        .map_or("All agents", |(_, words)| words)
+}
+
+fn bar_state(state: CardState) -> dash::BarState {
+    match state {
+        CardState::Done => dash::BarState::Done,
+        CardState::Working => dash::BarState::Working,
+        CardState::Needs => dash::BarState::Needs,
+        CardState::Idle => dash::BarState::Idle,
+    }
+}
+
+/// The date chip and the agent filter in the card's head.
+pub(super) fn day_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
+    let look = Look::new(p);
+    let agent = app.home.board.day_agent;
+    let open = app.home.board.day_menu;
+    let chip: Element<'static, Msg> =
+        ui::chip(&look, Tone::Neutral, format!("{} ▾", agent_words(agent)))
+            .on_press(Msg::HomeBoard(HomeBoardMsg::DayMenu(!open)))
+            .into();
+    let menu = open.then(|| {
+        let items = AGENTS
+            .iter()
+            .map(|(kind, words)| {
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    *words,
+                    None,
+                    *kind == agent,
+                    Some(Msg::HomeBoard(HomeBoardMsg::DayAgent(*kind))),
+                )
+            })
+            .collect();
+        ui::menu(&look, 180.0, items)
+    });
+    vec![
+        ui::chip(
+            &look,
+            Tone::Neutral,
+            format!("{} · Today", Local::now().format("%-d %a")),
+        )
+        .into(),
+        ui::anchored(chip, menu, Msg::HomeBoard(HomeBoardMsg::DayMenu(false))),
+    ]
+}
+
+pub(super) fn day_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let now = now_millis();
     let start = day_start(now);
     let panes = pane_days(app);
-    let sessions = day_sessions(&panes, &app.home.day, now, start);
+    let mut sessions = day_sessions(&panes, &app.home.day, now, start);
+    let agent = app.home.board.day_agent;
+    sessions.retain(|session| agent.is_none_or(|kind| session.kind == kind));
     let look = Look::new(p);
-    let mut body = Column::new().spacing(ui::tokens::SP3);
+    let mut body = Column::new().spacing(ui::tokens::SP2);
     if let Some(error) = &app.home.day_error {
-        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
+        body = body.push(ui::fill_line(
+            &look,
+            Role::Secondary,
+            Ink::Danger,
+            error.clone(),
+        ));
     }
     if sessions.is_empty() {
         let message = if app.home.recap.is_none() && app.home.day_error.is_none() {
-            "Reading today’s sessions…"
+            "Reading today’s sessions…".to_string()
         } else {
-            "No sessions yet today."
+            agent.map_or_else(
+                || "No sessions yet today.".to_string(),
+                |_| format!("No {} sessions today.", agent_words(agent)),
+            )
         };
         body = body.push(ui::empty_line(&look, message));
     } else {
-        body = body.push(timeline(&sessions, now, start, app.settings.theme, p));
+        body = body.push(timeline(sessions, now, start, app.settings.theme, p));
     }
-    card("Day", body, p)
+    container(body)
+        .padding([0.0, ui::tokens::SP4])
+        .height(Length::Fill)
+        .into()
 }
 
 fn pane_days(app: &App) -> Vec<PaneDay> {
@@ -62,76 +133,136 @@ fn pane_days(app: &App) -> Vec<PaneDay> {
             title: pane.name.clone(),
             state: card_state(pane.activity, pane.ended()),
             session_id: pane.agent_session.clone(),
-            started: None,
+            started: pane
+                .launch
+                .as_ref()
+                .and_then(|launch| i64::try_from(launch.started_at).ok())
+                .filter(|at| *at > 0),
         })
         .collect()
 }
 
+fn name_width(width: f32) -> f32 {
+    (width * 0.3).clamp(110.0, 220.0)
+}
+
+/// The axis, the lanes spread over the card's height and the footer at its bottom.
 fn timeline(
-    sessions: &[DaySession],
+    sessions: Vec<DaySession>,
     now: i64,
     start: i64,
     theme: Theme,
     p: Palette,
-) -> Column<'static, Msg> {
-    let axis = day_axis(sessions, now, start);
-    let layout = layout_lanes(sessions, axis, start);
-    let mut rows = Column::new()
-        .spacing(6)
-        .push(axis_row(&axis, now, start, p));
-    for lane in &layout.lanes {
-        rows = rows.push(lane_row(lane, now, theme, p));
-    }
-    rows.push(footer(sessions, now, layout.hidden, p))
-}
-
-fn axis_row(axis: &DayAxis, now: i64, start: i64, p: Palette) -> Element<'static, Msg> {
-    let mut track = Row::new().spacing(0).align_y(iced::Alignment::Center);
-    let mut cursor = 0.0;
-    for label in axis_labels(*axis, now, start) {
-        let gap = units(label.percent) - cursor;
-        if gap > 0.0 {
-            track = track.push(Space::new().width(Length::FillPortion(gap as u16)));
+) -> Element<'static, Msg> {
+    iced::widget::responsive(move |size| {
+        let names = name_width(size.width);
+        let axis = day_axis(&sessions, now, start);
+        let layout = layout_lanes(&sessions, axis, start);
+        let mut lanes = Column::new()
+            .push(Space::new().height(Length::Fill))
+            .spacing(0);
+        for lane in &layout.lanes {
+            lanes = lanes
+                .push(lane_row(lane, axis, now, start, names, theme, p))
+                .push(Space::new().height(Length::Fill));
         }
-        let ink = if label.now { Ink::Accent } else { Ink::Text3 };
-        track = track.push(
-            container(ui::line(&Look::new(p), Role::Caption, ink, label.text))
-                .width(Length::Fixed(LABEL_WIDTH)),
-        );
-        cursor = units(label.percent);
-    }
-    row![
-        Space::new().width(Length::Fixed(NAME_WIDTH)),
-        track.width(Length::Fill)
-    ]
+        column![
+            axis_row(axis, now, start, names, p),
+            lanes.height(Length::Fill),
+            ui::seam(&Look::new(p)),
+            footer(&sessions, now, layout.hidden, size.width, p),
+        ]
+        .spacing(ui::tokens::SP2)
+        .padding(iced::Padding {
+            bottom: ui::tokens::SP3,
+            ..iced::Padding::ZERO
+        })
+        .into()
+    })
     .into()
 }
 
-fn lane_row(lane: &DayLane, now: i64, theme: Theme, p: Palette) -> Element<'static, Msg> {
+fn share(percent: f64) -> f32 {
+    (percent / 100.0).clamp(0.0, 1.0) as f32
+}
+
+fn axis_row(axis: DayAxis, now: i64, start: i64, names: f32, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let marks = axis_labels(axis, now, start)
+        .into_iter()
+        .map(|label| {
+            let at = share(label.percent);
+            let anchor = if at <= 0.01 {
+                0.0
+            } else if at >= 0.99 {
+                1.0
+            } else {
+                0.5
+            };
+            let words: Element<'static, Msg> = if label.now {
+                dash::now_chip(&look, label.text)
+            } else {
+                ui::line(&look, Role::Caption, Ink::Text3, label.text).into()
+            };
+            (
+                TrackSpot {
+                    at,
+                    width: None,
+                    anchor,
+                },
+                words,
+            )
+        })
+        .collect();
+    row![Space::new().width(Length::Fixed(names)), track(24.0, marks)]
+        .spacing(10)
+        .into()
+}
+
+fn lane_row(
+    lane: &DayLane,
+    axis: DayAxis,
+    now: i64,
+    start: i64,
+    names: f32,
+    theme: Theme,
+    p: Palette,
+) -> Element<'static, Msg> {
+    let look = Look::new(p);
     let name: Element<'static, Msg> = match lane.bars.first().map(|bar| &bar.session) {
         Some(lead) => name_cell(lead, lane.bars.len(), theme, p),
         None => Space::new().into(),
     };
-    let mut track = Row::new().spacing(0).align_y(iced::Alignment::Center);
-    let mut cursor = 0.0;
-    for bar in &lane.bars {
-        let gap = units(bar.left) - cursor;
-        if gap > 0.0 {
-            track = track.push(Space::new().width(Length::FillPortion(gap as u16)));
-        }
-        let width = units(bar.width).max(1.0);
-        track = track.push(bar_view(&bar.session, now, width as u16, p));
-        cursor = units(bar.left + bar.width);
-    }
-    let rest = TRACK_UNITS - cursor;
-    if rest > 0.0 {
-        track = track.push(Space::new().width(Length::FillPortion(rest as u16)));
-    }
+    let bars = lane
+        .bars
+        .iter()
+        .map(|bar| {
+            let session = &bar.session;
+            (
+                TrackSpot {
+                    at: share(bar.left),
+                    width: Some(share(bar.width)),
+                    anchor: 0.0,
+                },
+                dash::day_bar(
+                    &look,
+                    bar_state(session.state),
+                    bar_fact(session, now),
+                    session.pane.map(Msg::HomeOpen),
+                ),
+            )
+        })
+        .collect();
     row![
-        container(name).width(Length::Fixed(NAME_WIDTH)),
-        track.width(Length::Fill)
+        container(name).width(Length::Fixed(names)),
+        dash::day_lane(
+            &look,
+            LANE_HEIGHT,
+            share(axis_percent(now, start, axis)),
+            bars
+        )
     ]
-    .spacing(0)
+    .spacing(10)
     .align_y(iced::Alignment::Center)
     .into()
 }
@@ -143,67 +274,58 @@ fn name_cell(lead: &DaySession, count: usize, theme: Theme, p: Palette) -> Eleme
         lead.title.clone()
     };
     let look = Look::new(p);
-    let mut item = ui::list_row(&look, title)
-        .light()
-        .lead(ui::Lead::Element(agent_mark(&look, lead.kind, theme)));
+    let content = row![
+        agent_mark(&look, lead.kind, theme),
+        ui::fill_line(&look, Role::Label, Ink::Text, title)
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    let mut area = iced::widget::mouse_area(content);
     if let Some(pane) = lead.pane {
-        item = item.on_press(Msg::HomeOpen(pane));
+        area = area
+            .on_press(Msg::HomeOpen(pane))
+            .interaction(iced::mouse::Interaction::Pointer);
     }
-    item.into()
+    area.into()
 }
 
-fn bar_view(session: &DaySession, now: i64, portion: u16, p: Palette) -> Element<'static, Msg> {
-    ui::span(
-        &Look::new(p),
-        tone_of(session.state, p),
-        bar_fact(session, now),
-        portion,
-        session.pane.map(Msg::HomeOpen),
-    )
-}
-
-fn footer(sessions: &[DaySession], now: i64, hidden: usize, p: Palette) -> Element<'static, Msg> {
+fn footer(
+    sessions: &[DaySession],
+    now: i64,
+    hidden: usize,
+    width: f32,
+    p: Palette,
+) -> Element<'static, Msg> {
     let summary = day_footer(sessions, now);
     let words = footer_words(&summary);
-    let waiting = if summary.waiting > 0 {
-        format!(" · {} needs you", summary.waiting)
-    } else {
-        String::new()
-    };
-    let more = if hidden > 0 {
-        format!("+{hidden} more")
-    } else {
-        String::new()
-    };
+    let mut facts = format!("{}   {}   {}", words[0], words[1], words[2]);
+    if summary.waiting > 0 {
+        facts.push_str(&format!(" · {} needs you", summary.waiting));
+    }
+    if hidden > 0 {
+        facts.push_str(&format!("   +{hidden} more"));
+    }
     let look = Look::new(p);
     let legend = LEGEND.iter().fold(
         Row::new().spacing(ui::tokens::SP3),
         |list, (state, label)| {
             list.push(
                 row![
-                    ui::swatch(tone_of(*state, p), 8.0, 8.0, 2.0),
-                    ui::tc(&look, Role::Caption, Ink::Text3, *label),
+                    dash::legend_dot(&look, *state),
+                    ui::line(&look, Role::Secondary, Ink::Text3, *label),
                 ]
-                .spacing(ui::tokens::SP1)
+                .spacing(6)
                 .align_y(iced::Alignment::Center),
             )
         },
     );
-    row![
-        ui::tc(
-            &look,
-            Role::Secondary,
-            Ink::Text2,
-            format!("{} · {} · {}{waiting} {more}", words[0], words[1], words[2])
-        ),
-        Space::new().width(Length::Fill),
-        legend,
-    ]
-    .align_y(iced::Alignment::Center)
-    .into()
-}
-
-/// Percent of the track as track units, the integer scale a row of fill portions is built on.
-fn units(percent: f64) -> f64 {
-    (percent.clamp(0.0, 100.0) * TRACK_UNITS / 100.0).round()
+    let facts = ui::fill_line(&look, Role::Secondary, Ink::Text3, facts);
+    if width >= 560.0 {
+        row![facts, legend]
+            .spacing(ui::tokens::SP3)
+            .align_y(iced::Alignment::Center)
+            .into()
+    } else {
+        column![facts, legend].spacing(ui::tokens::SP1).into()
+    }
 }

@@ -27,7 +27,7 @@ pub fn set_recording_message(enabled: bool) -> Message {
 
 /// Whether the window's connected supervisor understands recording messages.
 pub fn link_records(link: Option<&crate::link::Link>) -> bool {
-    link.is_some_and(|link| supervisor_records(link.started_by_window))
+    link.is_some_and(|link| link.current_protocol)
 }
 
 /// A recording's size for the list: bytes, KB or MB.
@@ -41,4 +41,10 @@ pub fn size_text(bytes: u64) -> String {
     } else {
         format!("{:.1} MB", bytes as f64 / MB as f64)
     }
+}
+
+/// Finds the live session key appended to a recording id.
+pub fn session_id(id: &str) -> Option<dawsha_core::ids::SessionId> {
+    let suffix = id.rsplit('/').next()?;
+    suffix.parse::<u64>().ok().map(dawsha_core::ids::SessionId)
 }

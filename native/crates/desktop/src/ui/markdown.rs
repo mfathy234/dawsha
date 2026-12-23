@@ -4,7 +4,7 @@ use super::{fonts, look::Look, tokens, typo::Role};
 use dawsha_files::{MarkdownSpan, MarkdownStyle};
 use iced::font::{Style, Weight};
 use iced::widget::text::{LineHeight, Rich, Span};
-use iced::widget::{column, container, image, row, svg};
+use iced::widget::{column, container, image, rich_text, row, svg};
 use iced::{ContentFit, Element, Length, Pixels};
 
 /// Renders Markdown inline styles with the design system's text roles.
@@ -61,6 +61,45 @@ pub fn markdown_text<M: 'static>(
         .into()
 }
 
+/// Renders text segments with verified file references as clickable links using a text role.
+pub fn linked_text<M: 'static, L: Clone + 'static>(
+    look: &Look,
+    role: Role,
+    segments: Vec<(String, Option<L>)>,
+    on_click: impl Fn(L) -> M + 'static,
+) -> Element<'static, M> {
+    let (size, line, font) = role.metrics();
+    let contains_arabic = segments.iter().any(|(text, _)| text.chars().any(is_arabic));
+    let font = if contains_arabic {
+        fonts::with_family(font, fonts::arabic())
+    } else {
+        font
+    };
+    let mut spans = Vec::with_capacity(segments.len());
+    for (text, link) in segments {
+        let (color, underline) = if link.is_some() {
+            (look.ink(super::Ink::Accent), true)
+        } else {
+            (look.ink(role.default_ink()), false)
+        };
+        let mut piece = Span::<L>::new(text)
+            .size(size)
+            .line_height(LineHeight::Absolute(Pixels(line)))
+            .font(font)
+            .color(color)
+            .underline(underline);
+        if let Some(link) = link {
+            piece = piece.link(link);
+        }
+        spans.push(piece);
+    }
+    rich_text(spans)
+        .on_link_click(on_click)
+        .size(size)
+        .line_height(LineHeight::Absolute(Pixels(line)))
+        .into()
+}
+
 /// Renders a Markdown table with a shared column grid and a distinct header row.
 pub fn markdown_table<M: 'static>(
     look: &Look,
@@ -89,6 +128,67 @@ pub fn image_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
         .width(Length::Fill)
         .height(Length::Fixed(560.0))
         .into()
+}
+
+/// Shows a retained raster image in a large fitted view without copying its bytes.
+pub fn image_full_handle<'a, M: 'a>(handle: image::Handle, height: f32) -> Element<'a, M> {
+    container(
+        image(handle)
+            .width(Length::Fill)
+            .height(Length::Shrink)
+            .content_fit(ContentFit::Contain),
+    )
+    .max_height(height.max(0.0))
+    .into()
+}
+
+/// Shows a small validated image attachment in the Chat composer.
+pub fn image_thumbnail<'a, M: 'a>(look: &Look, data: Vec<u8>) -> Element<'a, M> {
+    let look = *look;
+    let handle = image::Handle::from_bytes(data);
+    image_thumbnail_handle(&look, handle)
+}
+
+/// Shows a small image using a handle retained by the caller.
+pub fn image_thumbnail_handle<'a, M: 'a>(look: &Look, handle: image::Handle) -> Element<'a, M> {
+    let look = *look;
+    container(image(handle).content_fit(ContentFit::Contain))
+        .width(Length::Fixed(128.0))
+        .height(Length::Fixed(88.0))
+        .padding(tokens::SP1)
+        .align_x(iced::alignment::Horizontal::Center)
+        .align_y(iced::alignment::Vertical::Center)
+        .style(move |_| picture_style(&look))
+        .into()
+}
+
+/// A picture fitted into a room of this size, with nothing drawn round it.
+pub fn image_preview_sized<'a, M: 'a>(
+    handle: image::Handle,
+    width: f32,
+    height: f32,
+) -> Element<'a, M> {
+    image(handle)
+        .content_fit(ContentFit::Contain)
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(height))
+        .into()
+}
+
+/// A picture as wide as the thread allows, keeping its shape, in a card.
+pub fn image_in_thread<'a, M: 'a>(look: &Look, handle: image::Handle) -> Element<'a, M> {
+    let look = *look;
+    container(image(handle).width(Length::Fill))
+        .padding(tokens::SP2)
+        .style(move |_| picture_style(&look))
+        .into()
+}
+
+/// A card with the corners of the message bubble beside it.
+fn picture_style(look: &Look) -> container::Style {
+    let mut style = super::card::card_style(look);
+    style.border.radius = tokens::R_TILE.into();
+    style
 }
 
 /// Shows SVG bytes inside a fitted preview region.

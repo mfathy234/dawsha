@@ -12,6 +12,7 @@ pub mod recap;
 pub mod resume;
 pub mod sample;
 pub mod timeline;
+pub mod watch;
 
 pub use index::{list_all_sessions, list_session_sources};
 pub use model::{Project, ResumeQuery, ResumeSession, SessionHomes, SessionSource};

@@ -6,7 +6,7 @@ use iced::Task;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::launch::spawn_launcher;
-use super::pr_watch::type_into_pane;
+use super::pr_watch::{insert_into_pane, type_into_pane};
 use super::{App, Msg};
 use crate::pane::Pane;
 use crate::worktree_launch::{
@@ -14,7 +14,7 @@ use crate::worktree_launch::{
 };
 use crate::worktree_picker::{list_branches, BranchMsg, BranchPicker, PickRow};
 use crate::worktree_setup::{command_for, forget_pending, setup_result, SetupRun};
-use dawsha_core::message::Message;
+use dawsha_core::{ids::SessionId, message::Message};
 use dawsha_workspace::{create_setup_command, SetupCommand};
 
 /// How long a worktree's agent is given to start before the queued prompt is typed into it.
@@ -32,6 +32,10 @@ pub struct PendingPrompt {
     pub queued: Instant,
     /// When the agent's pane was first seen, so the prompt waits a moment for it to start.
     pub seen: Option<Instant>,
+    /// Whether Enter is pressed after typing it.
+    pub submit: bool,
+    /// Sessions that were already running, which the prompt is not meant for.
+    pub skip: Vec<SessionId>,
 }
 
 /// The "In a new worktree" button: lists the folder's branches, and the picker opens with them.
@@ -198,8 +202,25 @@ fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>)
             text,
             queued: Instant::now(),
             seen: None,
+            submit: true,
+            skip: Vec::new(),
         });
     }
+}
+
+/// Starts launcher `index` in the chosen folder and types `text` into it without sending it.
+pub(super) fn start_unsent(app: &mut App, index: usize, text: String) {
+    let cwd = app.settings.folder.clone().unwrap_or_default();
+    let skip = app.panes.iter().map(|p| p.snapshot.session).collect();
+    spawn_launcher(app, index, Vec::new(), cwd.clone());
+    app.pending_prompts.push(PendingPrompt {
+        cwd,
+        text,
+        queued: Instant::now(),
+        seen: None,
+        submit: false,
+        skip,
+    });
 }
 
 /// Whether a pane runs in the folder, comparing case-insensitively and ignoring a trailing separator.
@@ -300,13 +321,16 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
     let mut ready = Vec::new();
     for mut item in queued {
         let index = app.panes.iter().position(|pane| {
-            pane.kind.agent().is_some() && !pane.ended() && pane_in_folder(pane, &item.cwd)
+            pane.kind.agent().is_some()
+                && !pane.ended()
+                && !item.skip.contains(&pane.snapshot.session)
+                && (item.cwd.is_empty() || pane_in_folder(pane, &item.cwd))
         });
         match index {
             Some(index) => {
                 let seen = *item.seen.get_or_insert(now);
                 if now.duration_since(seen) >= PROMPT_DELAY {
-                    ready.push((index, item.text));
+                    ready.push((index, item.text, item.submit));
                 } else {
                     app.pending_prompts.push(item);
                 }
@@ -319,7 +343,15 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
     }
     let tasks: Vec<Task<Msg>> = ready
         .into_iter()
-        .filter_map(|(index, text)| type_into_pane(app, index, &text))
+        .filter_map(|(index, text, submit)| {
+            if submit {
+                return type_into_pane(app, index, &text);
+            }
+            if let Err(refusal) = insert_into_pane(app, index, &text) {
+                app.status = refusal;
+            }
+            None
+        })
         .collect();
     Task::batch(tasks)
 }

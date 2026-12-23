@@ -20,20 +20,37 @@ fn reads_claude_and_codex_turns_and_removes_harness_text() {
         vec![
             Turn {
                 role: "user".into(),
-                text: "مرحبا".into()
+                text: "مرحبا".into(),
+                id: "u".into(),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
+                ..Turn::default()
             },
             Turn {
                 role: "assistant".into(),
-                text: "أهلاً".into()
+                text: "أهلاً".into(),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
+                ..Turn::default()
             },
             Turn {
                 role: "tool".into(),
-                text: "cargo test".into()
+                text: "cargo test".into(),
+                tool: Some(Box::new(dawsha_chat::ToolCall {
+                    id: "t1".into(),
+                    verb: "Ran".into(),
+                    target: "cargo test".into(),
+                    output: "passed".into(),
+                    done: true,
+                    ..dawsha_chat::ToolCall::default()
+                })),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
+                ..Turn::default()
             },
-            Turn {
-                role: "tool".into(),
-                text: "passed".into()
-            }
         ]
     );
     let codex = r#"{"type":"event_msg","payload":{"type":"user_message","message":"Hi"}}
@@ -57,7 +74,11 @@ fn transcript_file_handles_missing_and_tail_limit() {
         transcript::read_file("claude", &path, 100).unwrap(),
         vec![Turn {
             role: "user".into(),
-            text: "latest".into()
+            text: "latest".into(),
+            image_data: Vec::new(),
+            image_paths: Vec::new(),
+            image_errors: Vec::new(),
+            ..Turn::default()
         }]
     );
 }

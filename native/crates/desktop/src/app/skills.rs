@@ -77,9 +77,13 @@ pub(super) fn change_skill(app: &mut App, op: SkillOp) -> Task<Msg> {
 
 /// The Dawsha skill changed: the list and the state are refreshed, and a sentence says what happened.
 pub(super) fn skill_changed(app: &mut App, op: SkillOp, result: Result<SkillsUpdate, String>) {
-    let installed = op == SkillOp::Install;
-    let succeeded = result.is_ok();
+    let installed = op != SkillOp::Remove;
+    let differs = result
+        .as_ref()
+        .map_or_else(|_| Vec::new(), |u| u.differs.clone());
+    let succeeded = result.is_ok() && differs.is_empty();
     skills_loaded(app, result);
+    app.panel.skills.replace = differs;
     if succeeded {
         app.panel.skills.message = Some(if installed {
             "Installed the Dawsha skill".into()
@@ -87,6 +91,19 @@ pub(super) fn skill_changed(app: &mut App, op: SkillOp, result: Result<SkillsUpd
             "Removed the Dawsha skill".into()
         });
     }
+}
+
+pub(super) fn cancel_replace(app: &mut App) {
+    app.panel.skills.replace.clear();
+}
+
+/// Writes over the files the person agreed to replace.
+pub(super) fn confirm_replace(app: &mut App) -> Task<Msg> {
+    if app.panel.skills.busy || app.panel.skills.replace.is_empty() {
+        return Task::none();
+    }
+    app.panel.skills.replace.clear();
+    change_skill(app, SkillOp::Replace)
 }
 
 /// Asks the user to confirm removing the Dawsha skill; nothing changes until they confirm.
@@ -139,6 +156,26 @@ pub(super) fn export_skills(app: &mut App, ids: Vec<String>) -> Task<Msg> {
         },
         Msg::SkillsExported,
     )
+}
+
+/// Opens a listed skill or agent file in the default editor.
+pub(super) fn open_skill(app: &mut App, id: String) -> Task<Msg> {
+    let Some((locations, projects)) = begin(app) else {
+        return Task::none();
+    };
+    Task::perform(
+        async move { crate::skills_service::open_skill(locations.as_ref(), &id, &projects) },
+        Msg::SkillOpened,
+    )
+}
+
+/// Records the result of opening a skill file in the Skills tab.
+pub(super) fn skill_opened(app: &mut App, result: Result<(), String>) {
+    app.panel.skills.busy = false;
+    match result {
+        Ok(()) => app.panel.skills.message = Some("Opened skill file.".into()),
+        Err(error) => app.panel.skills.error = Some(error),
+    }
 }
 
 async fn pick_export_folder(title: &str) -> Option<PathBuf> {

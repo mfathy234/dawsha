@@ -35,6 +35,7 @@ pub fn build_info(
         .map(|c| EditColumn {
             name: c.name,
             kind: classify(&c.kind).into(),
+            type_name: c.kind.to_ascii_lowercase(),
             nullable: c.nullable,
             has_default: c.has_default,
             auto: c.auto,
