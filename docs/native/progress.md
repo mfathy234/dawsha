@@ -27,10 +27,20 @@ Partly:
 - The notice "the agent did not start" has no switch in Settings.
 
 Also left for milestone 6, outside the ledger:
-- The design review of the Files screen; the other screens are reviewed.
-- Keyboard use, focus and accessibility.
-- Measured size, memory and speed of the finished build; the hardware matrix; staged use before it becomes the default.
+- Trials with real agents, a phone, database servers and the installer.
+- Measurements not taken yet: a hidden window, key to echo, start-up time; the hardware matrix; staged use before it becomes the default.
 - A code-signing certificate: the installer is not signed.
+
+## Measured
+
+Release build of 2026-12-23 on one PC, with a stand-in agent, over 60 seconds. Memory is private memory; processor use is of one core.
+
+| | Window | Supervisor |
+|---|---|---|
+| One agent working | 182 MiB, 8 % | 6 MiB, 1 % |
+| Nine agents printing | 203 MiB, 18 % | 109 MiB, 4 % |
+
+The released app, 1.16.6, took about 1,040 MiB and 78 % with nine agents printing on the same PC. Most of the window's memory belongs to the graphics driver: drawn in software it takes about 20 MiB.
 
 ## Checked only in pictures, or only by tests
 
