@@ -1,7 +1,7 @@
 //! Selects requests and validates the request editor contents.
 
 use super::http::{HttpState, RequestSection};
-use iced::widget::text_editor;
+use dawsha_editor::Language;
 use serde_json::Value;
 
 /// Returns ids and workspace data for the current selection.
@@ -35,7 +35,7 @@ pub(super) fn select_first_request(state: &mut HttpState) {
         state.request_kind = "http".to_owned();
         state.header_count = 0;
         state.response = None;
-        state.editor = text_editor::Content::with_text(
+        state.editor = crate::app::http::Held::with_text(
             r#"{"id":"draft","name":"New request","method":"GET","url":"","params":[],"headers":[],"auth":{"type":"inherit"},"body":{"type":"none","raw":""},"settings":{}}"#,
         );
         state.request_tab = RequestSection::Params;
@@ -43,7 +43,7 @@ pub(super) fn select_first_request(state: &mut HttpState) {
             state.open_requests.push(id.clone());
         }
         select_section(state);
-        state.script_editor = text_editor::Content::new();
+        state.script_editor = Default::default();
         return;
     };
     let id = if collection.get("order").and_then(Value::as_array).is_some() {
@@ -73,7 +73,7 @@ pub(super) fn select_first_request(state: &mut HttpState) {
         state.request_kind = "http".to_owned();
         state.header_count = 0;
         state.response = None;
-        state.editor = text_editor::Content::with_text(
+        state.editor = crate::app::http::Held::with_text(
             r#"{"id":"draft","name":"New request","method":"GET","url":"","params":[],"headers":[],"auth":{"type":"inherit"},"body":{"type":"none","raw":""},"settings":{}}"#,
         );
         state.request_tab = RequestSection::Params;
@@ -81,7 +81,7 @@ pub(super) fn select_first_request(state: &mut HttpState) {
             state.open_requests.push(id.clone());
         }
         select_section(state);
-        state.script_editor = text_editor::Content::new();
+        state.script_editor = Default::default();
     }
 }
 
@@ -100,11 +100,11 @@ pub(super) fn select_request(state: &mut HttpState, id: &str) {
         state.request_id = (!tab.is_new).then(|| id.to_owned());
         state.request_tab_id = Some(id.to_owned());
         state.request_is_new = tab.is_new;
-        state.editor = text_editor::Content::with_text(&tab.editor_text);
+        state.editor = crate::app::http::Held::with_text(&tab.editor_text);
         state.request_tab = tab.section;
         select_section(state);
-        state.script_editor = text_editor::Content::with_text(&tab.script_text);
         state.script_phase = tab.script_phase;
+        set_script(state, &tab.script_text);
         state.response = tab.response.clone();
         state.response_tab = tab.response_tab;
         state.response_raw = tab.response_raw;
@@ -129,7 +129,7 @@ pub(super) fn select_request(state: &mut HttpState, id: &str) {
         })
         .and_then(|collection| collection.get("requests"))
         .and_then(|items| items.get(id));
-    state.editor = text_editor::Content::with_text(
+    state.editor = crate::app::http::Held::with_text(
         &request.map_or_else(|| "{}".to_owned(), |value| value.to_string()),
     );
     if let Some(request) = request {
@@ -216,7 +216,7 @@ fn collect_variable_names(names: &mut Vec<String>, variables: Option<&Value>) {
 /// is never behind the screen when another tab or section is opened.
 pub(super) fn commit_section(state: &mut HttpState) {
     match edited_request(state) {
-        Ok(request) => state.editor = text_editor::Content::with_text(&request.to_string()),
+        Ok(request) => state.editor = crate::app::http::Held::with_text(&request.to_string()),
         Err(error) => state.error = Some(error),
     }
 }
@@ -245,7 +245,7 @@ pub(super) fn split_url_query(state: &mut HttpState) -> bool {
     request["params"] = Value::Array(params);
     request["url"] = Value::String(base.clone());
     state.request_url = base;
-    state.editor = text_editor::Content::with_text(&request.to_string());
+    state.editor = crate::app::http::Held::with_text(&request.to_string());
     true
 }
 
@@ -273,7 +273,7 @@ pub(super) fn sync_path_variables(state: &mut HttpState) {
         return;
     }
     request["pathVariables"] = Value::Array(rows);
-    state.editor = text_editor::Content::with_text(&request.to_string());
+    state.editor = crate::app::http::Held::with_text(&request.to_string());
 }
 
 fn path_variable_names(url: &str) -> Vec<String> {
@@ -356,7 +356,7 @@ fn sync_header(state: &mut HttpState) {
 /// Loads the selected request section into its editor.
 pub(super) fn select_section(state: &mut HttpState) {
     let Ok(request) = serde_json::from_str::<Value>(&state.editor.text()) else {
-        state.section_editor = text_editor::Content::new();
+        state.section_editor = crate::app::http::Held::new();
         return;
     };
     let section = match state.request_tab {
@@ -386,7 +386,10 @@ pub(super) fn select_section(state: &mut HttpState) {
     } else {
         section.to_string()
     };
-    state.section_editor = text_editor::Content::with_text(&shown);
+    state.section_editor = crate::app::http::Held::with_text(&shown);
+    if bulk {
+        state.bulk_editor = iced::widget::text_editor::Content::with_text(&shown);
+    }
     sync_body_editors(state);
     if state.request_tab == RequestSection::Headers {
         state.header_count = section.as_array().map_or(0, Vec::len);
@@ -401,19 +404,45 @@ pub(super) fn sync_body_editors(state: &mut HttpState) {
     let Ok(body) = serde_json::from_str::<Value>(&state.section_editor.text()) else {
         return;
     };
-    state.body_editor = text_editor::Content::with_text(
-        body.get("text")
-            .and_then(Value::as_str)
-            .or_else(|| body.get("raw").and_then(Value::as_str))
-            .unwrap_or(""),
-    );
-    state.graphql_editor =
-        text_editor::Content::with_text(body.get("query").and_then(Value::as_str).unwrap_or(""));
-    state.graphql_variables_editor = text_editor::Content::with_text(
-        body.get("variables")
-            .and_then(Value::as_str)
-            .unwrap_or("{}"),
-    );
+    let text = body
+        .get("text")
+        .and_then(Value::as_str)
+        .or_else(|| body.get("raw").and_then(Value::as_str))
+        .unwrap_or("");
+    let language = match body.get("language").and_then(Value::as_str) {
+        Some("json") | None => Language::Json,
+        Some("javascript") => Language::JavaScript,
+        Some("html") => Language::Html,
+        Some("xml") => Language::Xml,
+        Some(_) => Language::Plain,
+    };
+    let key = code_key(state, "body");
+    state.body_editor.set(key, language, text);
+    let key = code_key(state, "query");
+    let query = body.get("query").and_then(Value::as_str).unwrap_or("");
+    state.graphql_editor.set(key, Language::GraphQl, query);
+    let key = code_key(state, "variables");
+    let variables = body
+        .get("variables")
+        .and_then(Value::as_str)
+        .unwrap_or("{}");
+    state
+        .graphql_variables_editor
+        .set(key, Language::Json, variables);
+}
+
+/// Names one editor's text, so that another request never shares its undo history.
+fn code_key(state: &HttpState, part: &str) -> String {
+    format!(
+        "{:?}|{:?}|{:?}|{part}",
+        state.owner, state.collection_id, state.request_tab_id
+    )
+}
+
+fn set_script(state: &mut HttpState, script: &str) {
+    let part = if state.script_phase { "pre" } else { "post" };
+    let key = code_key(state, part);
+    state.script_editor.set(key, Language::JavaScript, script);
 }
 
 /// Loads the active script phase into the JavaScript editor.
@@ -427,7 +456,7 @@ pub(super) fn select_script(state: &mut HttpState) {
         .ok()
         .and_then(|request| request["scripts"][key].as_str().map(str::to_owned))
         .unwrap_or_default();
-    state.script_editor = text_editor::Content::with_text(&script);
+    set_script(state, &script);
 }
 
 #[path = "http_editor_save.rs"]

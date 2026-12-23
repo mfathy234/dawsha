@@ -1,6 +1,6 @@
 //! Integration checks for isolated Tools page state and late computation answers.
 
-use dawsha_desktop::app::http::HttpState;
+use dawsha_desktop::app::http::{Held, HttpState};
 use dawsha_desktop::app::tools::{KeyActionOutcome, ToolPage, ToolsMsg, ToolsState};
 use dawsha_desktop::app::App;
 use dawsha_desktop::settings::Settings;
@@ -41,7 +41,7 @@ fn debug_output_redacts_editor_and_crypto_message_contents() {
 fn request_bearer_matches_electron_auth_and_header_precedence() {
     let token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhIn0.sig";
     let mut http = HttpState {
-        editor: text_editor::Content::with_text(&format!(
+        editor: Held::with_text(&format!(
             r#"{{"auth":{{"type":"bearer","token":"{token}"}},"headers":[]}}"#
         )),
         ..HttpState::default()
@@ -51,7 +51,7 @@ fn request_bearer_matches_electron_auth_and_header_precedence() {
         Some(token)
     );
 
-    http.editor = text_editor::Content::with_text(r#"{"auth":{"type":"inherit"},"headers":[]}"#);
+    http.editor = Held::with_text(r#"{"auth":{"type":"inherit"},"headers":[]}"#);
     http.collection_id = Some("collection-1".into());
     http.workspace = Some(serde_json::json!({
         "collections": [{"id":"collection-1", "auth":{"type":"bearer", "token":"{{token}}"}}]
@@ -61,7 +61,7 @@ fn request_bearer_matches_electron_auth_and_header_precedence() {
         Some("{{token}}")
     );
 
-    http.editor = text_editor::Content::with_text(&format!(
+    http.editor = Held::with_text(&format!(
         r#"{{"auth":{{"type":"none"}},"headers":[{{"key":"Authorization","value":"Bearer {token}","enabled":false}}]}}"#
     ));
     assert_eq!(dawsha_desktop::app::tools::request_bearer(&http), None);

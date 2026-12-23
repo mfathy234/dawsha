@@ -64,8 +64,8 @@ pub(super) fn add_request(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     app.http.header_count = 0;
     app.http.response = None;
     app.http.request_tab = RequestSection::Params;
-    app.http.editor = text_editor::Content::with_text(&request.to_string());
-    app.http.script_editor = text_editor::Content::new();
+    app.http.editor = crate::app::http::Held::with_text(&request.to_string());
+    app.http.script_editor = Default::default();
     crate::app::http_editor::select_section(&mut app.http);
     persist_tabs(app)
 }

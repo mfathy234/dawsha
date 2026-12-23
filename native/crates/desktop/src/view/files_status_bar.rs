@@ -132,5 +132,6 @@ fn language_name(language: dawsha_editor::Language) -> &'static str {
         dawsha_editor::Language::PowerShell => "PowerShell",
         dawsha_editor::Language::Rust => "Rust",
         dawsha_editor::Language::Plain => "Plain text",
+        dawsha_editor::Language::GraphQl => "GraphQL",
     }
 }

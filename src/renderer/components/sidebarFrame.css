@@ -99,7 +99,7 @@
 .frame-sidebar .sidebar.rail .frame-top > #search-button .search-kbd,
 .frame-sidebar .sidebar.rail .frame-nav .nav-label,
 .frame-sidebar .sidebar.rail .frame-nav .nav-button[aria-current='page'] .nav-label,
-.frame-sidebar .sidebar.rail .frame-bottom #settings-button .utility-label,
+.frame-sidebar .sidebar.rail .frame-bottom #settings-button .utility-label { display: none; }
 .frame-sidebar .sidebar.rail .frame-nav { align-items: center; padding-bottom: 0; }
 .frame-sidebar .sidebar.rail .frame-bottom { align-items: center; }
 .frame-sidebar .sidebar.rail .frame-foot { flex-direction: column; }

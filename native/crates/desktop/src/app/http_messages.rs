@@ -5,6 +5,8 @@ use super::*;
 /// Actions available on the HTTP screen.
 #[derive(Debug, Clone)]
 pub enum HttpMsg {
+    /// Pointer, find, paste and hover of the body and script editors.
+    Code(crate::app::http::code::CodeMsg),
     /// Changes the visible HTTP workspace section.
     Navigate(HttpPage),
     /// Updates the request tree filter.
@@ -159,10 +161,6 @@ pub enum HttpMsg {
     SetResponseSection(ResponseSection),
     /// Switches between pretty and raw response body text.
     ToggleResponseRaw,
-    /// Applies a JSON editor action to the request.
-    Edit(text_editor::Action),
-    /// Applies an editor action to the request script.
-    ScriptEdit(text_editor::Action),
     /// Adds a ready-made line to the end of the open script.
     AppendScript(String),
     /// Selects the pre-request or post-response script.
@@ -313,12 +311,6 @@ pub enum HttpMsg {
     PickBodyFile,
     /// Request body file selection completed for the named tab.
     BodyFilePicked(String, Result<Option<String>, String>),
-    /// Edits the multiline raw body.
-    BodyTextEdit(text_editor::Action),
-    /// Edits the multiline GraphQL query.
-    GraphqlQueryEdit(text_editor::Action),
-    /// Edits the multiline GraphQL variables.
-    GraphqlVariablesEdit(text_editor::Action),
     /// Fetches and securely stores an OAuth access token for the active request.
     FetchOAuthToken,
     /// OAuth access token request completed.

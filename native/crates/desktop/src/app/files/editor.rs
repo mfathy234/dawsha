@@ -134,32 +134,7 @@ impl EditorDocument {
 
     /// Applies Monaco-style single, double, triple, additive, or extending pointer selection.
     pub fn pointer_click(&mut self, offset: usize, click: PointerClick, alt: bool, shift: bool) {
-        if alt {
-            let mut selections = self.editor.selections().items().to_vec();
-            selections.push(dawsha_editor::Selection::cursor(offset));
-            let primary = selections.len().saturating_sub(1);
-            self.editor
-                .set_selections(dawsha_editor::Selections::from_list(selections, primary));
-            return;
-        }
-        if click == PointerClick::Single && shift {
-            let anchor = self.editor.selections().primary().anchor;
-            self.editor
-                .set_selections(dawsha_editor::Selections::single(
-                    dawsha_editor::Selection {
-                        anchor,
-                        head: offset,
-                    },
-                ));
-            return;
-        }
-        self.editor
-            .set_selections(dawsha_editor::Selections::at(offset));
-        match click {
-            PointerClick::Single => {}
-            PointerClick::Double => self.editor.select_word(),
-            PointerClick::Triple => self.editor.select_line(),
-        }
+        pointer_select(&mut self.editor, offset, click, alt, shift);
     }
 
     /// Moves each cursor by one visible page while keeping its horizontal goal and optional selection anchor.
@@ -172,6 +147,39 @@ impl EditorDocument {
         for _ in 0..visible_lines.max(1) {
             self.editor.move_cursors(motion, extend);
         }
+    }
+}
+
+/// What a press at `offset` selects.
+pub(in crate::app) fn pointer_select(
+    editor: &mut Editor,
+    offset: usize,
+    click: PointerClick,
+    alt: bool,
+    shift: bool,
+) {
+    if alt {
+        let mut selections = editor.selections().items().to_vec();
+        selections.push(dawsha_editor::Selection::cursor(offset));
+        let primary = selections.len().saturating_sub(1);
+        editor.set_selections(dawsha_editor::Selections::from_list(selections, primary));
+        return;
+    }
+    if click == PointerClick::Single && shift {
+        let anchor = editor.selections().primary().anchor;
+        editor.set_selections(dawsha_editor::Selections::single(
+            dawsha_editor::Selection {
+                anchor,
+                head: offset,
+            },
+        ));
+        return;
+    }
+    editor.set_selections(dawsha_editor::Selections::at(offset));
+    match click {
+        PointerClick::Single => {}
+        PointerClick::Double => editor.select_word(),
+        PointerClick::Triple => editor.select_line(),
     }
 }
 

@@ -87,6 +87,7 @@ mod home_upnext;
 mod html_view;
 mod http;
 mod http_approval;
+mod http_code;
 mod http_drawers;
 mod http_environments;
 pub mod http_geometry;

@@ -23,7 +23,7 @@ use std::sync::Arc;
 pub use document_view::{CaretAt, DocumentView};
 pub use rows::{follow, RowMap};
 pub use view_state::{Matches, MATCH_LIMIT};
-pub use widget::{code_editor, CodeEditor};
+pub use widget::{code_editor, CodeEditor, EMBED_INSET};
 
 /// The sign of a breakpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

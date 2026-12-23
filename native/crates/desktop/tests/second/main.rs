@@ -17,6 +17,7 @@ mod html_preview;
 mod http3_safety;
 mod http_approval_window;
 mod http_body_forms;
+mod http_code_editor;
 mod http_history_record;
 mod http_left_gaps;
 mod http_machine_tabs;

@@ -1,10 +1,11 @@
 //! The keys of the focused editor.
 
-use super::editor::{active_document_for_reading, EditorDocument};
+use super::editor::active_document_for_reading;
 use super::editor_actions::{self, find_field, EditorMsg};
 use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
-use dawsha_editor::{Motion, Selection, Selections};
+use crate::ui::code_editor::DocumentView;
+use dawsha_editor::{Editor, IndentRules, Language, Motion, Selection, Selections};
 use dawsha_lsp::nav_client::NavQuery;
 use iced::keyboard::{self, key::Named, Key, Modifiers};
 use iced::Task;
@@ -154,14 +155,68 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         app.files.notice = Some("This file is read-only.".to_string());
         return Some(Task::none());
     }
+    let surface = Surface {
+        editor: &mut document.editor,
+        view: &document.view,
+        language: document.language,
+        indent: &document.indent_rules,
+    };
+    let page = page_rows.unwrap_or(1);
+    match edit_key(surface, key, latin, typed, modifiers, page) {
+        // A chord on a letter leaves the lists as they are.
+        KeyDone::Done if chord && latin.is_some() && typed.is_none() => Some(Task::none()),
+        KeyDone::Done => {
+            let typed = typed.filter(|_| !matches!(key, Key::Named(Named::Enter | Named::Tab)));
+            Some(super::assist::after(app, before, typed))
+        }
+        KeyDone::Save => send(FilesMsg::SaveActive),
+        KeyDone::Copy(cut) => Some(copy(app, cut)),
+        KeyDone::Paste => Some(paste()),
+        KeyDone::Pass => None,
+    }
+}
+
+/// The parts of one open text that the editing keys work on.
+pub(in crate::app) struct Surface<'a> {
+    pub editor: &'a mut Editor,
+    pub view: &'a DocumentView,
+    pub language: Language,
+    pub indent: &'a IndentRules,
+}
+
+/// What is left for the caller to do after a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::app) enum KeyDone {
+    Done,
+    Save,
+    Copy(bool),
+    Paste,
+    /// Not an editing key.
+    Pass,
+}
+
+/// The editing keys of the code editor: typing, undo, selection, folding, indenting and moving.
+pub(in crate::app) fn edit_key(
+    document: Surface<'_>,
+    key: &Key,
+    latin: Option<char>,
+    typed: Option<&str>,
+    modifiers: Modifiers,
+    page: usize,
+) -> KeyDone {
+    let control = modifiers.control();
+    let shift = modifiers.shift();
+    let alt = modifiers.alt();
+    let chord = control && !alt;
+    let mut document = document;
     if let Some(typed) = typed.filter(|_| !matches!(key, Key::Named(Named::Enter | Named::Tab))) {
         let _ = document.editor.insert_text(typed);
-        return Some(super::assist::after(app, before, Some(typed)));
+        return KeyDone::Done;
     }
     if chord {
         if let Some(latin) = latin {
             match latin {
-                's' if !shift => return send(FilesMsg::SaveActive),
+                's' if !shift => return KeyDone::Save,
                 'a' if !shift => document.editor.select_all(),
                 'z' if shift => {
                     let _ = document.editor.redo();
@@ -190,18 +245,16 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
                     let folding = matches!(latin, '[' | '{');
                     document.view.set_fold(buffer, line, folding);
                     if folding {
-                        leave_fold(document, line);
+                        leave_fold(&mut document, line);
                     }
                 }
-                'c' | 'x' if !shift => return Some(copy(app, latin == 'x')),
-                'v' if !shift => return Some(paste()),
-                _ => return None,
+                'c' | 'x' if !shift => return KeyDone::Copy(latin == 'x'),
+                'v' if !shift => return KeyDone::Paste,
+                _ => return KeyDone::Pass,
             }
-            return Some(Task::none());
+            return KeyDone::Done;
         }
     }
-    let indent = document.indent_rules.clone();
-    let page = page_rows.unwrap_or(1);
     match key {
         Key::Named(Named::Backspace) => {
             let _ = document.editor.delete_backward();
@@ -221,7 +274,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             let edit = step(
                 document.editor.buffer(),
                 document.editor.selections(),
-                &indent,
+                document.indent,
             );
             let _ = document.editor.apply(edit);
         }
@@ -241,10 +294,10 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             },
             shift,
         ),
-        Key::Named(Named::ArrowUp) if alt => apply_line_command(document, shift, true),
-        Key::Named(Named::ArrowDown) if alt => apply_line_command(document, shift, false),
-        Key::Named(Named::ArrowUp) => vertical(document, -1, shift),
-        Key::Named(Named::ArrowDown) => vertical(document, 1, shift),
+        Key::Named(Named::ArrowUp) if alt => apply_line_command(&mut document, shift, true),
+        Key::Named(Named::ArrowDown) if alt => apply_line_command(&mut document, shift, false),
+        Key::Named(Named::ArrowUp) => vertical(&mut document, -1, shift),
+        Key::Named(Named::ArrowDown) => vertical(&mut document, 1, shift),
         Key::Named(Named::Home) => document.editor.move_cursors(
             if control {
                 Motion::DocumentStart
@@ -261,15 +314,21 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             },
             shift,
         ),
-        Key::Named(Named::PageUp) => document.move_page(-1, page, shift),
-        Key::Named(Named::PageDown) => document.move_page(1, page, shift),
-        _ => return None,
+        Key::Named(Named::PageUp) => move_page(&mut document, Motion::Up, page, shift),
+        Key::Named(Named::PageDown) => move_page(&mut document, Motion::Down, page, shift),
+        _ => return KeyDone::Pass,
     }
-    Some(super::assist::after(app, before, None))
+    KeyDone::Done
+}
+
+fn move_page(document: &mut Surface<'_>, motion: Motion, rows: usize, extend: bool) {
+    for _ in 0..rows.max(1) {
+        document.editor.move_cursors(motion, extend);
+    }
 }
 
 /// Moves the carets a row when lines wrap, else a line, stepping over folded ones.
-fn vertical(document: &mut EditorDocument, delta: isize, extend: bool) {
+fn vertical(document: &mut Surface<'_>, delta: isize, extend: bool) {
     let buffer = document.editor.buffer();
     let held = document.editor.selections();
     let wrapped: Option<Vec<Selection>> = held
@@ -303,9 +362,9 @@ fn vertical(document: &mut EditorDocument, delta: isize, extend: bool) {
 }
 
 /// Takes a caret out of the block that just folded over it.
-fn leave_fold(document: &mut EditorDocument, line: usize) {
+fn leave_fold(document: &mut Surface<'_>, line: usize) {
     let buffer = document.editor.buffer();
-    let tab = document.indent_rules.tab_size;
+    let tab = document.indent.tab_size;
     let header = dawsha_editor::structure::enclosing_fold(buffer, line, tab, |_| true);
     if let Some(end) = header.and_then(|header| buffer.line_end(header)) {
         document.editor.set_selections(Selections::at(end));
@@ -362,7 +421,7 @@ pub(super) fn paste() -> Task<Msg> {
     iced::clipboard::read().map(|text| Msg::Files(FilesMsg::EditorPaste(text.unwrap_or_default())))
 }
 
-fn apply_line_command(document: &mut EditorDocument, duplicate: bool, up: bool) {
+fn apply_line_command(document: &mut Surface<'_>, duplicate: bool, up: bool) {
     let command = if duplicate {
         dawsha_editor::lines::duplicate_lines
     } else {

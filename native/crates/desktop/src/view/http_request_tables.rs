@@ -100,7 +100,7 @@ pub(super) fn params<'a>(state: &'a HttpState, look: &Look, width: f32) -> Eleme
         content = content.push(http_field::area(
             look,
             "page:1\n//disabled:row",
-            &state.section_editor,
+            &state.bulk_editor,
             |action| Msg::Http(HttpMsg::SectionEdit(action)),
             Length::Fixed(130.0),
         ));
@@ -283,7 +283,7 @@ fn table_row<'a>(
                 Some(format!("kv:{row_id}:{field}")),
             )
         };
-        if editing {
+        let field = if editing {
             input()
         } else {
             http_field::fitted_cell(
@@ -293,7 +293,9 @@ fn table_row<'a>(
                 Msg::Http(HttpMsg::EditCell(id.clone())),
                 input,
             )
-        }
+        };
+        let role = if mono { Role::MonoSm } else { Role::Secondary };
+        crate::view::http_code::hoverable(state, look, field, id, value, role, ui::tokens::SP1)
     };
     let check: Element<'a, Msg> = if blank || table == Table::PathVariables {
         Space::new().into()

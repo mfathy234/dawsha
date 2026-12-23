@@ -9,9 +9,6 @@ pub(super) fn handles(message: &HttpMsg) -> bool {
         HttpMsg::SetBodyText(_)
             | HttpMsg::SetGraphqlQuery(_)
             | HttpMsg::SetGraphqlVariables(_)
-            | HttpMsg::BodyTextEdit(_)
-            | HttpMsg::GraphqlQueryEdit(_)
-            | HttpMsg::GraphqlVariablesEdit(_)
             | HttpMsg::FormatJsonBody
             | HttpMsg::FetchOAuthToken
             | HttpMsg::OAuthTokenFetched(_)
@@ -25,33 +22,9 @@ pub(super) fn handles(message: &HttpMsg) -> bool {
 /// Updates request body editors and confines selected body files through their picker task.
 pub(super) fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg> {
     match message {
-        HttpMsg::SetBodyText(value) => update_body_text(app, "text", value),
-        HttpMsg::SetGraphqlQuery(value) => update_body_text(app, "query", value),
-        HttpMsg::SetGraphqlVariables(value) => update_body_text(app, "variables", value),
-        HttpMsg::BodyTextEdit(action) => {
-            let edited = action.is_edit();
-            app.http.body_editor.perform(action);
-            if !edited {
-                return Task::none();
-            }
-            update_body_text(app, "text", app.http.body_editor.text())
-        }
-        HttpMsg::GraphqlQueryEdit(action) => {
-            let edited = action.is_edit();
-            app.http.graphql_editor.perform(action);
-            if !edited {
-                return Task::none();
-            }
-            update_body_text(app, "query", app.http.graphql_editor.text())
-        }
-        HttpMsg::GraphqlVariablesEdit(action) => {
-            let edited = action.is_edit();
-            app.http.graphql_variables_editor.perform(action);
-            if !edited {
-                return Task::none();
-            }
-            update_body_text(app, "variables", app.http.graphql_variables_editor.text())
-        }
+        HttpMsg::SetBodyText(value) => set_body_text(app, "text", value),
+        HttpMsg::SetGraphqlQuery(value) => set_body_text(app, "query", value),
+        HttpMsg::SetGraphqlVariables(value) => set_body_text(app, "variables", value),
         HttpMsg::FormatJsonBody => {
             let Ok(mut body) = serde_json::from_str::<Value>(&app.http.section_editor.text())
             else {
@@ -77,7 +50,7 @@ pub(super) fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate:
             if let Some(fields) = body.as_object_mut() {
                 fields.remove("raw");
             }
-            app.http.section_editor = text_editor::Content::with_text(&body.to_string());
+            app.http.section_editor = crate::app::http::Held::with_text(&body.to_string());
             crate::app::http_editor::sync_body_editors(&mut app.http);
             crate::app::http_editor::commit_section(&mut app.http);
             app.http.request_is_dirty = true;
@@ -126,7 +99,7 @@ pub(super) fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate:
                         return Task::none();
                     };
                     row["value"] = Value::String(path);
-                    app.http.section_editor = text_editor::Content::with_text(&body.to_string());
+                    app.http.section_editor = crate::app::http::Held::with_text(&body.to_string());
                     crate::app::http_editor::commit_section(&mut app.http);
                     app.http.request_is_dirty = true;
                     persist_tabs(app)
@@ -150,7 +123,7 @@ pub(super) fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate:
                         "file",
                         Value::String(path),
                     );
-                    app.http.section_editor = text_editor::Content::with_text(&body);
+                    app.http.section_editor = crate::app::http::Held::with_text(&body);
                     crate::app::http_editor::commit_section(&mut app.http);
                     app.http.request_is_dirty = true;
                     persist_tabs(app)
@@ -166,9 +139,21 @@ pub(super) fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate:
     }
 }
 
-fn update_body_text(app: &mut crate::app::App, key: &str, value: String) -> Task<crate::app::Msg> {
+/// Sets a text the screen did not type, then shows it.
+fn set_body_text(app: &mut crate::app::App, key: &str, value: String) -> Task<crate::app::Msg> {
+    let task = update_body_text(app, key, value);
+    crate::app::http_editor::sync_body_editors(&mut app.http);
+    task
+}
+
+/// Puts one text of the body into the request.
+pub(super) fn update_body_text(
+    app: &mut crate::app::App,
+    key: &str,
+    value: String,
+) -> Task<crate::app::Msg> {
     let body = patch_body_field(&app.http.section_editor.text(), key, Value::String(value));
-    app.http.section_editor = text_editor::Content::with_text(&body);
+    app.http.section_editor = crate::app::http::Held::with_text(&body);
     app.http.request_is_dirty = true;
     crate::app::http_editor::commit_section(&mut app.http);
     persist_tabs(app)

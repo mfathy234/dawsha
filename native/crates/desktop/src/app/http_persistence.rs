@@ -333,7 +333,7 @@ pub(super) fn save_into(
     {
         app.http.open_requests.push(request_id);
     }
-    app.http.editor = text_editor::Content::with_text(&request.to_string());
+    app.http.editor = crate::app::http::Held::with_text(&request.to_string());
     app.http.workspace = Some(workspace);
     save_workspace(app)
 }

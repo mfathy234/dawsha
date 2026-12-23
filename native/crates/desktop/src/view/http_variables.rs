@@ -40,7 +40,7 @@ fn input<'a>(look: &Look, found: &Found, typed: &str) -> Element<'a, Msg> {
     .into()
 }
 
-fn card<'a>(state: &HttpState, look: &Look, name: &str) -> Element<'a, Msg> {
+pub(super) fn card<'a>(state: &HttpState, look: &Look, name: &str) -> Element<'a, Msg> {
     let found = variables::find(state, name);
     let shown = match &found.value {
         _ if found.built_in => "Filled in when the request is sent.".to_owned(),
@@ -98,7 +98,8 @@ pub(super) fn chips<'a>(state: &HttpState, look: &Look) -> Option<Element<'a, Ms
         .spacing(ui::tokens::SP1)
         .align_y(iced::Alignment::Center);
     for name in &state.request_variables {
-        let open = state.variable_card.as_deref() == Some(name.as_str());
+        let open =
+            state.code.card_at.is_none() && state.variable_card.as_deref() == Some(name.as_str());
         let anchor = ui::btn(look, Kind::Ghost, ui::fit_text(name, 20))
             .size(Size::Sm)
             .on_press(Msg::Http(HttpMsg::VariableCard(

@@ -4,8 +4,11 @@ use crate::app::http::{HttpLayout, HttpMsg, HttpPane, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, Kind, Look};
 use crate::view::http_support::websocket_panel;
-use iced::widget::{column, container};
+use iced::widget::{column, container, responsive};
 use iced::{Element, Length, Padding};
+
+/// Narrower than this, two panes beside each other are too thin to work in.
+const SIDE_BY_SIDE: f32 = 640.0;
 
 /// Draws the open request and its response, or what stands in their place.
 pub(super) fn workspace_page<'a>(state: &'a HttpState, look: Look) -> Element<'a, Msg> {
@@ -55,13 +58,22 @@ pub(super) fn workspace_page<'a>(state: &'a HttpState, look: Look) -> Element<'a
                 .into(),
         );
     }
-    let grid = match state.layout {
-        HttpLayout::Side | HttpLayout::Code => &state.split_grids.side,
-        HttpLayout::Stack => &state.split_grids.stack,
+    let split = responsive(move |room| split(state, look, room.width));
+    pane(
+        &look,
+        column![tabs, request, split].height(Length::Fill).into(),
+    )
+}
+
+/// The request and its response: beside each other as chosen, or one above the other when there is no room for both.
+fn split<'a>(state: &'a HttpState, look: Look, width: f32) -> Element<'a, Msg> {
+    let stacked = state.layout == HttpLayout::Stack || width < SIDE_BY_SIDE;
+    let (layout, grid) = if stacked {
+        (HttpLayout::Stack, &state.split_grids.stack)
+    } else {
+        (state.layout, &state.split_grids.side)
     };
-    let layout = state.layout;
-    let stacked = layout == HttpLayout::Stack;
-    let split = ui::split_grid(
+    ui::split_grid(
         &look,
         grid,
         move |_, side, _| match side {
@@ -95,10 +107,6 @@ pub(super) fn workspace_page<'a>(state: &'a HttpState, look: Look) -> Element<'a
             }
         },
         move |event| Msg::Http(HttpMsg::PaneResized(layout, event.split, event.ratio)),
-    );
-    pane(
-        &look,
-        column![tabs, request, split].height(Length::Fill).into(),
     )
 }
 

@@ -298,7 +298,7 @@ pub(super) fn save_example(app: &mut App) {
     if let Some(examples) = request["examples"].as_array_mut() {
         examples.push(example);
     }
-    app.http.editor = iced::widget::text_editor::Content::with_text(&request.to_string());
+    app.http.editor = crate::app::http::Held::with_text(&request.to_string());
     app.http.request_is_dirty = true;
     app.http.notice = Some(format!(
         "Saved as example \"{name}\". Save the request to keep it."

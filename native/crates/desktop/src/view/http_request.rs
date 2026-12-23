@@ -202,7 +202,7 @@ fn address_line<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         (state.menu == Some(HttpMenu::Method)).then(|| method_menu(state, look)),
         Msg::Http(HttpMsg::ToggleMenu(None)),
     );
-    let address = http_field::address(
+    let field = http_field::address(
         look,
         if socket {
             "wss://…"
@@ -213,6 +213,15 @@ fn address_line<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         &state.known_variables,
         |value| Msg::Http(HttpMsg::SetRequestUrl(value)),
         Msg::Http(HttpMsg::SubmitUrl),
+    );
+    let address = crate::view::http_code::hoverable(
+        state,
+        look,
+        field,
+        "address".to_owned(),
+        &state.request_url,
+        Role::Mono,
+        14.0,
     );
     let mut line = row![method, address].spacing(6).align_y(Vertical::Center);
     if state.sending {

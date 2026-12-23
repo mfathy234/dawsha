@@ -8,6 +8,15 @@ pub fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::M
         app.http.results.scroll = offset;
         return Task::none();
     }
+    // The pointer changes nothing the other views are built from.
+    if let HttpMsg::Code(code) = &message {
+        if !code.changes_text() {
+            return dispatch(app, message);
+        }
+    }
+    if super::code::leaves_editor(&message) {
+        app.http.code.leave();
+    }
     let task = dispatch(app, message);
     crate::app::http_view_data::refresh(&mut app.http);
     task
@@ -299,10 +308,12 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         }
         HttpMsg::SectionEdit(action) => {
             let edited = action.is_edit();
-            app.http.section_editor.perform(action);
+            app.http.bulk_editor.perform(action);
             if !edited {
                 return Task::none();
             }
+            app.http.section_editor =
+                crate::app::http::Held::with_text(&app.http.bulk_editor.text());
             app.http.request_is_dirty = true;
             crate::app::http_editor::commit_section(&mut app.http);
             if app.http.request_tab == RequestSection::Headers {
@@ -315,7 +326,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             persist_tabs(app)
         }
         HttpMsg::SetSectionData(value) => {
-            app.http.section_editor = text_editor::Content::with_text(&value);
+            app.http.section_editor = crate::app::http::Held::with_text(&value);
             crate::app::http_editor::sync_body_editors(&mut app.http);
             crate::app::http_editor::commit_section(&mut app.http);
             app.http.request_is_dirty = true;
@@ -386,6 +397,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         HttpMsg::Tree(message) => super::tree_ops::update(app, message),
         HttpMsg::Projects(message) => super::projects::update(app, message),
         HttpMsg::VariableCard(name) => {
+            app.http.code.card_at = None;
             app.http.variable_card = name;
             app.http.variable_text = None;
             Task::none()
@@ -525,25 +537,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             crate::app::http_editor::select_request(&mut app.http, &id);
             persist_tabs(app)
         }
-        HttpMsg::Edit(action) => {
-            let edited = action.is_edit();
-            app.http.editor.perform(action);
-            if !edited {
-                return Task::none();
-            }
-            app.http.request_is_dirty = true;
-            persist_tabs(app)
-        }
-        HttpMsg::ScriptEdit(action) => {
-            let edited = action.is_edit();
-            app.http.script_editor.perform(action);
-            if !edited {
-                return Task::none();
-            }
-            app.http.request_is_dirty = true;
-            crate::app::http_editor::commit_section(&mut app.http);
-            persist_tabs(app)
-        }
+        HttpMsg::Code(message) => super::code::update(app, message),
         HttpMsg::AppendScript(code) => {
             let current = app.http.script_editor.text();
             let current = current.trim_end();
@@ -552,7 +546,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             } else {
                 format!("{current}\n{code}")
             };
-            app.http.script_editor = text_editor::Content::with_text(&joined);
+            app.http.script_editor.replace(&joined);
             app.http.menu = None;
             app.http.request_is_dirty = true;
             crate::app::http_editor::commit_section(&mut app.http);

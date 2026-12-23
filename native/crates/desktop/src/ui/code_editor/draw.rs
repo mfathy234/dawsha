@@ -6,7 +6,7 @@ use super::paint::{
     faded, quad, rgb, ring, shape, squiggle, stretches, styles, words, Row, Shaped,
 };
 use super::view_state::{State, MATCH_LIMIT};
-use super::widget::{thumbs, CodeEditor, Local};
+use super::widget::{thumbs, CodeEditor, Local, EMBED_INSET};
 use super::{Coverage, Decoration, RangeMark};
 use crate::ui::code_layout::{line_height, PAD_TOP, TEXT_LEFT};
 use dawsha_editor::{editor_colors, structure};
@@ -43,7 +43,9 @@ pub(super) fn draw<M>(
     let advance = state.advance;
     let ink = rgb(colors.foreground);
     let buffer = editor.buffer;
-    quad(renderer, bounds, rgb(colors.background));
+    if !editor.embedded {
+        quad(renderer, bounds, rgb(colors.background));
+    }
     if state.rows.total() == 0 {
         return;
     }
@@ -59,12 +61,23 @@ pub(super) fn draw<M>(
     let mut cache = local.paint.0.borrow_mut();
     let mut held = std::mem::take(&mut *cache);
     let visible_cols = (bounds.width / advance.max(1.0)) as usize + 20;
+    let mut tinted: Vec<(Range<usize>, Color)> = Vec::new();
     let rows: Vec<Row> = (first..=last)
         .map(|index| {
             let segment = state.segment(buffer, index);
             let line_start = buffer.line_start(segment.line).unwrap_or(0);
             let offsets = line_start + segment.start..line_start + segment.end;
-            let spans = styles(&segment, state.spans(segment.line));
+            let mut spans = styles(&segment, state.spans(segment.line));
+            if let Some(known) = editor.variables {
+                for (range, defined) in variable_ranges(&segment.shown, known) {
+                    let color = if defined { p.done } else { p.err };
+                    paint_over(&mut spans, range.clone(), color);
+                    tinted.push((
+                        offsets.start + range.start..offsets.start + range.end,
+                        faded(color, 0.12),
+                    ));
+                }
+            }
             let mut skipped = 0;
             let mut shown = segment.shown.clone();
             if shown.len() > LONG_ROW && shown.is_ascii() {
@@ -148,7 +161,11 @@ pub(super) fn draw<M>(
     renderer.with_layer(bounds, |renderer| {
         for row in &rows {
             let signs = editor.marks.lines.get(&row.segment.line);
-            let band = Rectangle::new(Point::new(bounds.x, row.y), Size::new(bounds.width, height));
+            let inset = if editor.embedded { EMBED_INSET } else { 0.0 };
+            let band = Rectangle::new(
+                Point::new(bounds.x + inset, row.y),
+                Size::new(bounds.width - inset, height),
+            );
             if let Some(coverage) = editor.marks.coverage.get(&row.segment.line).copied() {
                 let tint = match coverage {
                     Coverage::Hit => faded(p.done, 0.12),
@@ -175,6 +192,12 @@ pub(super) fn draw<M>(
                 for (x, width) in stretches(row, advance, &selection.range(), size) {
                     let bounds = Rectangle::new(Point::new(at(x), row.y), Size::new(width, height));
                     quad(renderer, bounds, rgb(colors.selection));
+                }
+            }
+            for (range, tint) in &tinted {
+                for (x, width) in stretches(row, advance, range, size) {
+                    let bounds = Rectangle::new(Point::new(at(x), row.y), Size::new(width, height));
+                    quad(renderer, bounds, *tint);
                 }
             }
             for mark in &ranges {
@@ -293,4 +316,37 @@ pub(super) fn draw<M>(
     if let Some(point) = local.pointer {
         hover(renderer, editor, state, &rows, &ranges, point, bounds);
     }
+}
+
+/// Each `{{name}}` of a row, in its characters, and whether the name is defined.
+fn variable_ranges(shown: &str, known: &[String]) -> Vec<(Range<usize>, bool)> {
+    if !shown.contains("{{") {
+        return Vec::new();
+    }
+    let mut at = 0;
+    crate::ui::http_field::variable_parts(shown, known)
+        .into_iter()
+        .filter_map(|(text, variable)| {
+            let start = at;
+            at += text.chars().count();
+            let built_in = text.trim_start_matches('{').trim_start().starts_with('$');
+            variable.map(|defined| (start..at, defined || built_in))
+        })
+        .collect()
+}
+
+/// Gives `range` one colour, cutting the syntax spans around it.
+fn paint_over(spans: &mut Vec<(Range<usize>, Color)>, range: Range<usize>, color: Color) {
+    let mut cut = Vec::with_capacity(spans.len() + 2);
+    for (span, held) in spans.drain(..) {
+        if span.start < range.start {
+            cut.push((span.start..span.end.min(range.start), held));
+        }
+        if span.end > range.end {
+            cut.push((span.start.max(range.end)..span.end, held));
+        }
+    }
+    cut.push((range, color));
+    cut.sort_by_key(|(range, _)| range.start);
+    *spans = cut;
 }
