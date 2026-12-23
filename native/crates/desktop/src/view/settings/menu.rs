@@ -18,11 +18,13 @@ pub(super) fn menu<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         .fill_start()
         .on_press(Msg::ToggleSettings);
     let query = app.settings_screen.query.clone();
-    let search_field = ui::on_escape(
+    // Escape clears the search, and is a dialog's when one is in front.
+    let clears = !query.is_empty() && !app.dialog_open();
+    let search_field = ui::on_escape_maybe(
         ui::field(look, "Find in Settings", query.clone())
             .height(ui::tokens::H_LG)
             .on_input(|text| send(SettingsMsg::Search(text))),
-        send(SettingsMsg::Search(String::new())),
+        clears.then(|| send(SettingsMsg::Search(String::new()))),
     );
     let found = search::sections(&query);
     let mut tabs = column![].spacing(ui::tokens::SP1);
