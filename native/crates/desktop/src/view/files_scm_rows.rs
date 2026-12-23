@@ -77,7 +77,7 @@ pub(super) fn rows<'a>(
             .iter()
             .find(|f| file.untracked && file.path.starts_with(&f.path));
         let Some(folder) = folder else {
-            list = list.push(file_row(state, look, file, 0.0));
+            list = list.push(file_row(state, look, file, 0.0, narrow));
             continue;
         };
         if placed.contains(&folder.path.as_str()) {
@@ -91,7 +91,7 @@ pub(super) fn rows<'a>(
                 .iter()
                 .filter(|child| child.untracked && child.path.starts_with(&folder.path))
             {
-                list = list.push(file_row(state, look, child, 16.0));
+                list = list.push(file_row(state, look, child, 16.0, narrow));
             }
         }
     }
@@ -172,6 +172,7 @@ fn file_row<'a>(
     look: &Look,
     file: &'a GitFileEntry,
     indent: f32,
+    narrow: bool,
 ) -> Element<'a, Msg> {
     let panel = &state.scm.panel;
     let path = file.path.clone();
@@ -192,7 +193,19 @@ fn file_row<'a>(
     let mut trailing = row![]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
-    if let Some(counts) = counts(look, file) {
+    let overlapped = panel
+        .touches
+        .as_ref()
+        .is_some_and(|touches| touches.overlapped.contains(&file.path));
+    if overlapped {
+        trailing = trailing.push(ui::tip_on(
+            look,
+            ui::tc(look, Role::Caption, Ink::Text3, "Also edited"),
+            "Another session in this checkout also changed this file",
+        ));
+    }
+    // A narrow column keeps the name readable: the warning outranks the line counts.
+    if let Some(counts) = counts(look, file).filter(|_| !(narrow && overlapped)) {
         trailing = trailing.push(counts);
     }
     trailing = trailing.push(

@@ -17,6 +17,7 @@ pub mod chat_rows;
 mod chat_table;
 pub mod chat_text;
 pub mod chip;
+pub mod code_editor;
 pub mod code_layout;
 pub mod code_view;
 pub mod columns;
@@ -135,7 +136,7 @@ pub use card::{
 };
 pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
-pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
+pub use code_view::file_lines as code_file_lines;
 pub use columns::{stacked, Stack};
 pub use composer::composer;
 pub use context_area::context_area;

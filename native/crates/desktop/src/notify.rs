@@ -190,6 +190,10 @@ fn append(folder: &Path, entry_at: impl FnOnce(i64) -> Value) -> Result<i64, Str
             .collect();
         entry["message"] = json!(kept);
     }
+    // Read back the way it is saved, so an empty group or a missing source still counts as the same message.
+    let Some(entry) = dawsha_system::sanitize_notifications(&json!([entry])).pop() else {
+        return Err("The notification has no message to keep.".to_string());
+    };
     let same = |old: &Value| {
         ["message", "source", "group", "target"]
             .iter()

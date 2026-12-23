@@ -398,6 +398,6 @@ fn typing_and_enter_in_a_shell_only_send_input() {
     assert!(app.shell_history.entries.is_none());
     assert!(matches!(
         app.unsent.as_slice(),
-        [Message::Input { session: SessionId(8), bytes }] if bytes == b"sudo ssh user@host\r"
+        [Message::PasteText { session: SessionId(8), text }] if text == "sudo ssh user@host\r"
     ));
 }

@@ -9,6 +9,8 @@ use crate::ui::{self, IconSize, Look, Role};
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
+#[path = "files_encoding_menu.rs"]
+mod files_encoding_menu;
 #[path = "files_view_dialogs.rs"]
 mod files_view_dialogs;
 #[path = "files_view_helpers.rs"]
@@ -16,7 +18,7 @@ mod files_view_helpers;
 #[path = "files_view_ide.rs"]
 pub(super) mod files_view_ide;
 
-use self::files_view_helpers::{disk_notice, find_bar, go_to_picker};
+use self::files_view_helpers::{disk_notice, go_to_picker};
 
 const PATH_MENU_WIDTH: f32 = 200.0;
 
@@ -77,9 +79,6 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 None,
             ));
         }
-        if app.files.find_open {
-            editor = editor.push(find_bar(&app.files, &look));
-        }
         if let Some(notice) = disk_notice(&app.files, &look) {
             editor = editor.push(notice);
         }
@@ -93,8 +92,11 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             files_viewer::viewer(
                 &app.files,
                 p,
-                !app.settings.theme.is_light(),
-                app.settings.font_size,
+                super::files_editor::Options {
+                    dark: !app.settings.theme.is_light(),
+                    font_size: f32::from(app.settings.files_editor_font_size),
+                    wrap: app.settings.files_editor_wrap,
+                },
             )
         });
         let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {
@@ -162,7 +164,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         screen
     };
     screen = if app.files.encoding_menu_open {
-        match files_viewer::encoding_picker(&app.files, p) {
+        match files_encoding_menu::encoding_picker(&app.files, p) {
             Some(encoding) => iced::widget::stack![
                 screen,
                 ui::popup_layer(

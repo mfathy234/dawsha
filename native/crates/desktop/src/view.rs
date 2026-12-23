@@ -40,6 +40,7 @@ mod dialogs_transfer;
 mod files_bottom_panel;
 mod files_browser;
 mod files_debug;
+mod files_editor;
 mod files_explorer;
 mod files_menus;
 mod files_nav;
