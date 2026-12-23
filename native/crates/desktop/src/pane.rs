@@ -83,6 +83,8 @@ pub struct Pane {
     pub folder: Option<String>,
     /// The agent session the pane runs, once matched; None when nothing matches.
     pub agent_session: Option<String>,
+    /// The name read from that session's log.
+    pub topic: Option<crate::session_title::Topic>,
     /// The repository state recorded when this session started.
     pub baseline: Option<dawsha_git::SessionBaseline>,
     /// Where the pane stands in the numbering of names; a restarted pane keeps the old one's.
@@ -117,6 +119,7 @@ impl Pane {
             launch: None,
             folder: None,
             agent_session: None,
+            topic: None,
             baseline: None,
             mine: Default::default(),
             links: Vec::new(),
@@ -168,17 +171,41 @@ pub fn display_line(line: &str, visual_order: bool) -> String {
     }
 }
 
-/// Names panes "Shell", "Shell 2", "Claude Code"... in session order, so names stay the same
-/// after a window reconnects.
+/// Names each pane: the name it was given, else what its session is about, else "Shell", "Shell 2", "Claude Code"...
+/// Numbers go in session order, so names stay the same after a window reconnects.
 pub fn name_panes(panes: &mut [Pane]) {
     let mut order: Vec<usize> = (0..panes.len()).collect();
     order.sort_by_key(|&i| panes[i].rank);
     let mut counts = std::collections::HashMap::new();
+    let folder = |pane: &Pane| {
+        let launch = pane.launch.as_ref();
+        launch.map_or_else(String::new, |launch| launch.cwd.to_lowercase())
+    };
+    let mut taken: std::collections::HashSet<(String, String)> = panes
+        .iter()
+        .filter_map(|pane| Some((folder(pane), pane.mine.name.clone()?)))
+        .collect();
     for i in order {
         let n = counts.entry(panes[i].kind.label()).or_insert(0u32);
         *n += 1;
-        panes[i].name = match &panes[i].mine.name {
-            Some(given) => given.clone(),
+        let place = folder(&panes[i]);
+        let topic = panes[i]
+            .topic
+            .as_ref()
+            .filter(|topic| Some(&topic.of) == panes[i].agent_session.as_ref())
+            .map(|topic| {
+                if topic.manual {
+                    return topic.title.clone();
+                }
+                crate::session_title::unique(&topic.title, |title| {
+                    taken.contains(&(place.clone(), title.to_string()))
+                })
+            });
+        if let Some(title) = &topic {
+            taken.insert((place, title.clone()));
+        }
+        panes[i].name = match panes[i].mine.name.clone().or(topic) {
+            Some(given) => given,
             None if *n == 1 => panes[i].kind.label().to_string(),
             None => format!("{} {}", panes[i].kind.label(), n),
         };

@@ -37,7 +37,10 @@ fn output_well(look: &Look, output: &str, fill: ui::InsetFill) -> Element<'stati
     if output.lines().count() > OUTPUT_LINES {
         text.push_str("\n…");
     }
-    ui::inset(look, fill, ui::tc(look, Role::MonoSm, Ink::Text2, text))
+    // A long path has no space to break at.
+    let words = ui::tc(look, Role::MonoSm, Ink::Text2, text)
+        .wrapping(iced::widget::text::Wrapping::WordOrGlyph);
+    ui::inset(look, fill, words)
         .padding([ui::tokens::SP2, ui::tokens::SP3])
         .width(Length::Fill)
         .into()

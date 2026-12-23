@@ -21,6 +21,8 @@ pub struct CachedLog {
     modified: Option<std::time::SystemTime>,
     progress: Option<Progress>,
     plan: Vec<crate::chat_log::PlanLine>,
+    /// What the session is about.
+    topic: Option<crate::session_title::Topic>,
 }
 
 /// Reuses an unchanged log entry without calling `read`, or parses one changed log version.
@@ -48,6 +50,7 @@ pub fn read_cached(
         modified,
         progress: progress.filter(|todo| todo.total > 0),
         plan,
+        topic: None,
     })
 }
 
@@ -101,6 +104,13 @@ fn read(
 ) -> TodoFeedRead {
     let mut locate = homes.clone().map(dawsha_sessions::timeline::log_locator);
     let mut next_cache = std::collections::HashMap::new();
+    let codex_names = sessions
+        .iter()
+        .any(|(_, request)| request.agent == dawsha_timeline::log_tail::LogAgent::Codex)
+        .then(|| std::fs::read_to_string(homes.as_ref()?.codex.join("session_index.jsonl")).ok())
+        .flatten()
+        .map(|index| dawsha_agents::codex::thread_names(&index))
+        .unwrap_or_default();
     let rows = sessions
         .into_iter()
         .map(|(session, request)| {
@@ -111,15 +121,23 @@ fn read(
                     let metadata = std::fs::metadata(&path).ok()?;
                     let size = metadata.len();
                     let modified = metadata.modified().ok();
-                    let entry = read_cached(
+                    let known = cached.get(&session);
+                    let mut entry = read_cached(
                         request.clone(),
-                        path,
+                        path.clone(),
                         size,
                         modified,
-                        cached.get(&session),
+                        known,
                         crate::chat_log::read_todo_tail,
                     )
                     .ok()?;
+                    if entry.topic.is_none() {
+                        entry.topic = request.session_id.as_deref().and_then(|id| {
+                            crate::session_title::read(request.agent, id, &path, size, |id| {
+                                codex_names.get(id).cloned()
+                            })
+                        });
+                    }
                     Some((entry.progress.clone(), entry.plan.clone(), entry))
                 });
             match loaded {
@@ -151,6 +169,7 @@ pub(super) fn loaded(
 ) -> Task<Msg> {
     app.todo_feed_running = false;
     let rows = super::session_tools::over_logs(app, rows);
+    name_by_topic(app);
     let previous = std::mem::take(&mut app.todo_feed);
     let next = rows
         .iter()
@@ -232,6 +251,23 @@ pub(super) fn loaded(
         async move { deliver(&folder, notices, sound) },
         Msg::Notified,
     )
+}
+
+/// Names the panes after what their sessions are about.
+fn name_by_topic(app: &mut App) {
+    let mut changed = false;
+    for pane in &mut app.panes {
+        let read = app.todo_cache.get(&pane.snapshot.session);
+        if let Some(topic) = read.and_then(|log| log.topic.clone()) {
+            if pane.topic.as_ref() != Some(&topic) {
+                pane.topic = Some(topic);
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        crate::pane::name_panes(&mut app.panes);
+    }
 }
 
 /// A step in progress this long with a silent log looks stuck.

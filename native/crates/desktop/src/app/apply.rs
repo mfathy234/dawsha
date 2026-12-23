@@ -302,12 +302,13 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         }
         Message::RecordingPaused { session, paused } => {
             if let Some(paused) = paused {
-                app.recording_paused.insert(session, paused);
-                app.status = if paused {
-                    "Recording paused for this terminal.".into()
-                } else {
-                    "Recording resumed.".into()
-                };
+                let was = app.recording_paused.insert(session, paused);
+                // The state each session is in when the window connects is no news.
+                if paused && was != Some(true) {
+                    app.status = "Recording paused for this terminal.".into();
+                } else if !paused && was == Some(true) {
+                    app.status = "Recording resumed.".into();
+                }
             } else {
                 // Said for every unrecorded session when the window connects, so it is no news.
                 app.recording_paused.remove(&session);

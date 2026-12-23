@@ -81,6 +81,7 @@ mod services_pages;
 mod services_ui;
 mod session_layouts;
 mod session_tab;
+mod session_title;
 mod session_tools;
 mod settings;
 mod settings_file;
