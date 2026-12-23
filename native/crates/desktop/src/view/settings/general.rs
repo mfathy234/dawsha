@@ -257,6 +257,22 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
         limit,
         Some(send(SettingsMsg::LimitLines(!limit))),
     ));
+    let images = s.terminal_text.images;
+    items.push(toggle(
+        look,
+        "Show images in the terminal",
+        Some("Display inline images; keep up to 32 MB per terminal.".into()),
+        images,
+        Some(send(SettingsMsg::Images(!images))),
+    ));
+    let reading = s.terminal_text.reading_on_scroll;
+    items.push(toggle(
+        look,
+        "Reading view",
+        Some("Open it when I scroll far back. It folds long output into one row per command. Ctrl+Alt+Shift+R opens it from the keyboard; Ctrl+Alt+R opens the session summary.".into()),
+        reading,
+        Some(send(SettingsMsg::ReadingOnScroll(!reading))),
+    ));
     let ligatures = s.terminal_text.ligatures;
     items.push(toggle(
         look,

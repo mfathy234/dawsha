@@ -87,6 +87,7 @@ pub mod switch;
 pub mod table;
 pub mod tabs;
 pub mod tags;
+pub mod term_parts;
 pub mod theme_card;
 pub mod tokens;
 pub mod tree;
@@ -184,6 +185,9 @@ pub use states::{
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
+pub use term_parts::{
+    term_card, term_cover, term_flash, term_images, term_mark, term_pop, term_strip, ImagePiece,
+};
 pub use typo::{
     clamp_lines, fill_line, fit_text, fit_width, line, ltr, sample, t, tc, text_width, Role,
 };

@@ -376,3 +376,22 @@ fn started_truncated_or_with_trailing_bytes_is_malformed() {
     bytes.push(0);
     assert_eq!(decode(&bytes), Err(MessageError::Malformed));
 }
+
+#[test]
+fn an_older_supervisor_reads_the_window_features_as_a_message_it_knows() {
+    let told = dawsha_core::message::window_features(true, 8, 17);
+    let bytes = dawsha_core::message::encode(&told);
+    assert_eq!(
+        bytes.first(),
+        Some(&2),
+        "a Welcome, which old supervisors ignore"
+    );
+    let dawsha_core::message::Message::Welcome { generation } = told else {
+        panic!("features travel in a Welcome");
+    };
+    assert_eq!(
+        dawsha_core::message::read_features(generation),
+        Some((true, 8, 17))
+    );
+    assert_eq!(dawsha_core::message::read_features(7), None);
+}

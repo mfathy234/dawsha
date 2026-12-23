@@ -140,7 +140,10 @@ pub(crate) mod team_board_filters;
 mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
+mod term_panels;
+mod term_tools;
 mod terminal;
+mod terminal_arabic;
 pub mod tools;
 mod top_bar;
 mod turn_dialogs;
@@ -810,6 +813,7 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)
         .on_double_click(Msg::DoubleClick(i))
+        .on_right_press(Msg::Term(crate::app::term_tools::TermMsg::RightPress(i)))
         .on_exit(Msg::Sessions(crate::app::sessions::SessionsMsg::Unhover))
         .on_scroll(move |delta| Msg::Wheel(i, delta));
     if terminal::hovered_web(app, pane, i).is_some() {
@@ -828,7 +832,8 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
             .align_y(iced::alignment::Vertical::Bottom);
         body = stack![body, banner].into();
     }
-    sessions::over_terminal(app, i, p, body)
+    let body = sessions::over_terminal(app, i, p, body);
+    term_tools::over(app, pane, i, p, body)
 }
 
 fn pane_view<'a>(

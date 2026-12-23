@@ -71,6 +71,9 @@ pub(super) fn confirm_close(app: &mut App) {
 pub(super) fn remove_pane(app: &mut App, i: usize) {
     if i < app.panes.len() {
         super::care::forget(app, i);
+        let session = app.panes[i].snapshot.session;
+        app.term.pictures.remove(&session);
+        app.term.cache.remove(&session);
         app.panes.remove(i);
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
         name_panes(&mut app.panes);

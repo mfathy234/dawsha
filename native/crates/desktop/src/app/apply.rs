@@ -54,6 +54,9 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
                 super::files::scm::baseline_key(*session, *started_at),
             );
         }
+        let Some(message) = super::term_tools::take(app, message, &mut tasks) else {
+            continue;
+        };
         changed |= apply(app, message);
         if let Some((session, started_at, folder)) =
             started.filter(|(session, started_at, folder)| {
@@ -88,6 +91,7 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
         resize_all(app);
     }
     prune_session_baselines(app, &ended_sessions, &started_keys);
+    super::term_tools::sync(app);
     Task::batch(tasks)
 }
 
@@ -126,6 +130,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 }
                 // A redraw starts without links; the supervisor sends the ones still on screen next.
                 app.panes[i].links.clear();
+                app.panes[i].images.clear();
             }
             None => {
                 let session = snapshot.session;
@@ -170,7 +175,11 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         }
         Message::Links { session, links } => {
             if let Some(i) = position(app, session) {
+                let (images, links) = links
+                    .into_iter()
+                    .partition(|link| link.url.starts_with(dawsha_terminal::screen::IMAGE_SCHEME));
                 app.panes[i].links = links;
+                app.panes[i].images = images;
             }
         }
         Message::Exit { session, code } => {
@@ -226,6 +235,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Scrolled { session, offset } => {
             if let Some(i) = position(app, session) {
                 app.panes[i].offset = offset;
+                super::term_tools::scrolled(app, session, offset);
             }
         }
         Message::Notice { text } => {

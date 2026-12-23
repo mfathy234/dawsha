@@ -166,6 +166,90 @@ pub enum Message {
         session: SessionId,
         links: Vec<LinkRun>,
     },
+    /// Supervisor to window: the bytes of one image the program printed. Sent only to a window that asked for
+    /// images, and drawn where the screen's image link runs stand. Untrusted: it comes from terminal output.
+    Image {
+        session: SessionId,
+        id: u32,
+        picture: Picture,
+    },
+    /// Window to supervisor: send the session's history and screen as styled rows. Only a supervisor that
+    /// answered the window's features may be sent this.
+    ReadHistory {
+        session: SessionId,
+        request: u64,
+    },
+    /// Supervisor to window: the answer to `ReadHistory`.
+    History {
+        request: u64,
+        /// The row of `rows` that is the top of the live screen.
+        screen_top: u32,
+        /// How many rows the view is scrolled back.
+        offset: u32,
+        rows: Vec<HistoryRow>,
+    },
+}
+
+/// One screen row of the history.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HistoryRow {
+    pub text: String,
+    pub runs: Vec<Run>,
+    /// The row continues the one above it.
+    pub wrapped: bool,
+    /// When it was written, Unix milliseconds; 0 when not known.
+    pub at: u64,
+}
+
+/// An image as the program sent it, with the size it is to be drawn at.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// True for sixel data, false for an image file (PNG, JPEG or GIF).
+    pub sixel: bool,
+    pub width: u16,
+    pub height: u16,
+    pub data: std::sync::Arc<Vec<u8>>,
+}
+
+/// The data is terminal output, so it is never printed.
+impl fmt::Debug for Picture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Picture({}x{}, {} bytes)",
+            self.width,
+            self.height,
+            self.data.len()
+        )
+    }
+}
+
+/// Set in a `Welcome` a window sends after connecting. A supervisor from before this ignores a `Welcome`; a newer
+/// one answers with a `Welcome` carrying the same bit, and only then may either side use messages 33 and up.
+pub const FEATURES: u64 = 1 << 63;
+const FEATURE_IMAGES: u64 = 1 << 62;
+/// The largest image data one message carries.
+pub const IMAGE_BYTE_LIMIT: usize = 8_000_000;
+/// The most rows one history answer carries.
+pub const HISTORY_ROW_LIMIT: usize = 5_000;
+
+/// The window's features and the size of one terminal cell in pixels, as a `Welcome` carries them.
+pub fn window_features(images: bool, cell_w: u16, cell_h: u16) -> Message {
+    let images = if images { FEATURE_IMAGES } else { 0 };
+    Message::Welcome {
+        generation: FEATURES | images | u64::from(cell_w) << 16 | u64::from(cell_h),
+    }
+}
+
+/// Reads [`window_features`]: whether images are wanted and the cell size.
+pub fn read_features(generation: u64) -> Option<(bool, u16, u16)> {
+    (generation & FEATURES != 0).then(|| {
+        (
+            generation & FEATURE_IMAGES != 0,
+            (generation >> 16) as u16,
+            generation as u16,
+        )
+    })
 }
 
 /// A terminal event delivered with its owning session.
@@ -465,6 +549,43 @@ pub fn encode(message: &Message) -> Vec<u8> {
                 w.str(&link.url);
             }
         }
+        Message::Image {
+            session,
+            id,
+            picture,
+        } => {
+            w.u8(33);
+            w.u64(session.0);
+            w.u32(*id);
+            w.bool(picture.sixel);
+            w.u16(picture.width);
+            w.u16(picture.height);
+            w.bytes(&picture.data);
+        }
+        Message::ReadHistory { session, request } => {
+            w.u8(34);
+            w.u64(session.0);
+            w.u64(*request);
+        }
+        Message::History {
+            request,
+            screen_top,
+            offset,
+            rows,
+        } => {
+            w.u8(35);
+            w.u64(*request);
+            w.u32(*screen_top);
+            w.u32(*offset);
+            w.u32(u32::try_from(rows.len()).unwrap_or(u32::MAX));
+            for row in rows {
+                w.str(&row.text);
+                w.bool(row.wrapped);
+                w.u64(row.at);
+            }
+            let runs: Vec<Vec<Run>> = rows.iter().map(|row| row.runs.clone()).collect();
+            write_styles(&mut w, &runs);
+        }
     }
     w.finish()
 }
@@ -716,6 +837,59 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
                 });
             }
             Message::Links { session, links }
+        }
+        33 => {
+            let session = SessionId(r.u64()?);
+            let id = r.u32()?;
+            let sixel = r.bool()?;
+            let width = r.u16()?;
+            let height = r.u16()?;
+            let data = r.bytes()?;
+            if data.len() > IMAGE_BYTE_LIMIT {
+                return Err(WireError::BadValue.into());
+            }
+            Message::Image {
+                session,
+                id,
+                picture: Picture {
+                    sixel,
+                    width,
+                    height,
+                    data: std::sync::Arc::new(data.to_vec()),
+                },
+            }
+        }
+        34 => Message::ReadHistory {
+            session: SessionId(r.u64()?),
+            request: r.u64()?,
+        },
+        35 => {
+            let request = r.u64()?;
+            let screen_top = r.u32()?;
+            let offset = r.u32()?;
+            let count = r.u32()? as usize;
+            if count > HISTORY_ROW_LIMIT {
+                return Err(WireError::BadValue.into());
+            }
+            let mut rows = Vec::with_capacity(count.min(PREALLOC));
+            for _ in 0..count {
+                rows.push(HistoryRow {
+                    text: r.str()?.to_string(),
+                    wrapped: r.bool()?,
+                    at: r.u64()?,
+                    runs: Vec::new(),
+                });
+            }
+            let styles = read_styles(&mut r, rows.len())?;
+            for (row, runs) in rows.iter_mut().zip(styles) {
+                row.runs = runs;
+            }
+            Message::History {
+                request,
+                screen_top,
+                offset,
+                rows,
+            }
         }
         _ => return Err(MessageError::UnknownTag(tag)),
     };

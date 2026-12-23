@@ -65,6 +65,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if let Some(task) = super::db::key(app, event) {
         return task;
     }
+    if let Some(task) = super::term_keys::key(app, event) {
+        return task;
+    }
     if let Some(task) = shortcut(app, event) {
         return task;
     }
@@ -114,7 +117,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
 
 /// Whether a terminal is on the screen; only then may a key no field used go to it. Anywhere else
 /// Enter could answer an agent's question the user does not see.
-fn terminal_shown(app: &App) -> bool {
+pub(super) fn terminal_shown(app: &App) -> bool {
     matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
         && !app.show_settings
         && app.recording_replay.is_none()
@@ -275,7 +278,7 @@ fn copy_selection(app: &mut App) -> Task<Msg> {
     let Some(selection) = pane.selection.take() else {
         return Task::none();
     };
-    let text = selection.text(&pane.reading_lines());
+    let text = pane.selected_text(selection);
     if text.is_empty() {
         return Task::none();
     }

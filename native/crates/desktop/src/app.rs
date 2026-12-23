@@ -30,6 +30,9 @@ mod companion;
 pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
+pub mod term_decode;
+mod term_keys;
+pub mod term_tools;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
@@ -486,6 +489,8 @@ pub struct App {
     pub files_choice: Option<(Option<SessionId>, String)>,
     /// Last cursor position, used for window-level drag gestures.
     pub cursor_position: iced::Point,
+    /// The terminal tools: history, what is open over a terminal and images.
+    pub term: crate::term_state::State,
     pub settings: Settings,
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
@@ -735,7 +740,7 @@ pub struct App {
     pub reduced_motion: bool,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
-    dragging: bool,
+    pub(crate) dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
     /// The last focus state from the native window event, preserved across idle-away transitions.
@@ -1150,6 +1155,7 @@ pub enum Msg {
     SetLayout(Layout),
     /// A control or editor action in the Tools workspace.
     Tools(tools::ToolsMsg),
+    Term(term_tools::TermMsg),
     Clips(clips::ClipsMsg),
     Notes(clips::NotesMsg),
     SetClipboardHistory(bool),
@@ -1828,6 +1834,7 @@ impl App {
             window: Size::new(1280.0, 800.0),
             files_choice: None,
             cursor_position: iced::Point::ORIGIN,
+            term: Default::default(),
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
@@ -3930,6 +3937,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Tools(message) => return tools::update(app, message),
+        Msg::Term(message) => return term_tools::update(app, message),
         Msg::Clips(message) => return clips::update(app, message),
         Msg::Notes(message) => return clips::update_notes(app, message),
         Msg::SetClipboardHistory(on) => change_settings(app, |s| s.clipboard_history = on),

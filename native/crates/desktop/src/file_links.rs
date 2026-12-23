@@ -120,6 +120,18 @@ pub fn cached_segments<'a>(
         .map(|(_, segments, _)| segments.as_slice())
 }
 
+/// The file a text names at its start. Nothing is looked at here; opening it checks the path.
+pub fn first_ref(text: &str) -> Option<FileRef> {
+    let line = text.trim().lines().next()?;
+    let (start, end) = tokens(line).into_iter().next()?;
+    let (path, at, column) = split_location(line.get(start..end)?)?;
+    (start == 0 && looks_like_file_path(path)).then(|| FileRef {
+        path: path.replace('\\', "/"),
+        line: at,
+        column,
+    })
+}
+
 /// Whether a terminal link should be underlined in the current input state.
 pub fn link_should_underline(
     control: bool,
