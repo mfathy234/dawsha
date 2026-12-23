@@ -137,7 +137,8 @@ impl Look {
             seam: wash(7.0, 12.0),
             pane_ring: wash(24.0, 32.0),
             sel_ring: wash(12.0, 10.0),
-            field_ring: wash(28.0, 22.0),
+            // The well under a field marks it; the edge only finishes it.
+            field_ring: wash(9.0, 14.0),
             needs_ring: if light {
                 rgb(0xc2, 0x62, 0x0a)
             } else {

@@ -90,6 +90,7 @@ pub(super) fn tick(app: &mut App, pills: &[Pill], now: Instant) {
         app.pip_life.walk = None;
         return;
     }
+    make_way(app, now);
     if app
         .pip_life
         .looked
@@ -231,6 +232,29 @@ fn button_room(app: &App) -> f32 {
     }
 }
 
+/// The widest a notice in the corner is, with the space beside it.
+const NOTICE_WIDTH: f32 = 396.0;
+
+/// Sends Pip over a notice that came up in the corner, and back down when it is gone.
+fn make_way(app: &mut App, now: Instant) {
+    let reach = app.notice_reach.get();
+    if (reach - app.pip_life.over_notice).abs() < 1.0 {
+        return;
+    }
+    let from = super::pip_ui::place(app, now);
+    let away = app.pip_life.walk.is_some_and(|walk| !walk.home);
+    app.pip_life.over_notice = reach;
+    let to = corner(app);
+    if !away && from != to {
+        app.pip_life.walk = Some(Walk {
+            from,
+            to,
+            since: now,
+            home: true,
+        });
+    }
+}
+
 /// Pip's place: where it was left, or the bottom right corner; never over the page's corner button.
 pub(crate) fn corner(app: &App) -> (f32, f32) {
     let size = app.settings.pip.size.pixels();
@@ -245,6 +269,11 @@ pub(crate) fn corner(app: &App) -> (f32, f32) {
     };
     if keep > 0.0 && left + size > app.window.width - panel - 220.0 {
         top = top.min(app.window.height - keep - 8.0 - size);
+    }
+    // A notice in the corner is never covered, and never covers Pip.
+    let notice = app.pip_life.over_notice;
+    if notice > 0.0 && left + size > app.window.width - NOTICE_WIDTH {
+        top = top.min(app.window.height - notice - 8.0 - size);
     }
     super::pip_ui::inside(app, (left, top))
 }

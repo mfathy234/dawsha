@@ -83,6 +83,7 @@ mod home_overview;
 mod home_pip;
 mod home_ports;
 mod home_pr;
+mod home_quiet;
 mod home_scheduled;
 mod home_tokens;
 mod home_upnext;
@@ -227,7 +228,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
         mini_window(app)
     } else {
         app.pip_seated.set(false);
-        main_view(app)
+        crate::ui::notice_clear(&app.notice_reach, main_view(app))
     };
     crate::ui::ime::host(shown, Msg::ImeCommit)
 }
@@ -270,6 +271,11 @@ fn one_layer(layers: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
         .into()
 }
 
+/// A notice in the bottom corner: Pip moves up over it.
+fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Element<'a, Msg> {
+    crate::ui::notice_mark(&app.notice_reach, toast)
+}
+
 /// Whether Pip may put a card over the page.
 fn pip_talks(app: &App) -> bool {
     app.settings.companion && app.recording_replay.is_none() && !app.show_settings
@@ -284,7 +290,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.extend(pip_over::layers(app, p));
     }
     if app.layout == Layout::Home && !app.show_settings {
-        layers.extend(home::undo_toast(app, p));
+        layers.extend(home::undo_toast(app, p).map(|toast| notice(app, toast)));
     }
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers.push(dialog);
@@ -366,7 +372,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         Some(banner) => layers.push(banner),
         None => {
             if let Some(toast) = agent_control::opened_toast(app, p) {
-                layers.push(toast);
+                layers.push(notice(app, toast));
             }
         }
     }
@@ -374,10 +380,10 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(picture);
     }
     if let Some(toast) = status_toast(app, p) {
-        layers.push(toast);
+        layers.push(notice(app, toast));
     }
     if let Some(toast) = limit_notice_toast(app, p) {
-        layers.push(toast);
+        layers.push(notice(app, toast));
     }
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, app.settings.full_access, now, p) {
@@ -388,7 +394,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     if app.layout == Layout::Delivery {
         if let Some(toast) = work::toast(app, p) {
-            layers.push(toast);
+            layers.push(notice(app, toast));
         }
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
@@ -516,9 +522,9 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(layer);
     }
     if let Some(toast) = nudge_toast(app, p) {
-        layers.push(toast);
+        layers.push(notice(app, toast));
     }
-    layers.extend(reopen_toast(app, p));
+    layers.extend(reopen_toast(app, p).map(|toast| notice(app, toast)));
     if app.restore.skipped {
         layers.push(restore::skipped_notice(p));
     }

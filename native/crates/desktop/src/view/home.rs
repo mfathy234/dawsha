@@ -3,6 +3,7 @@
 
 use crate::app::{App, HomeBoardMsg, Msg};
 use crate::home::CardGroups;
+use crate::home_fit::fitted;
 use crate::home_layout::{columns_for, filled, place, widget_title, Cell, GRID_COLUMNS};
 use crate::theme::Palette;
 use crate::ui::resize_grip::resize_grip;
@@ -22,6 +23,7 @@ use super::home_overview::{actions_body, brief_body, brief_tools, focus_body, pr
 use super::home_pip::pip_card;
 use super::home_ports::ports_body;
 use super::home_pr::{pr_body, pr_tools};
+use super::home_quiet::rows_needed;
 use super::home_scheduled::{scheduled_body, scheduled_tools};
 use super::home_tokens::tokens_body;
 use super::home_upnext::{upnext_body, upnext_tools};
@@ -76,7 +78,13 @@ fn board<'a>(
     let (row, gap) = ROWS[usize::from(layout.compact)];
     // One column and one row with their gap, and how many columns the grid has.
     let pitch = ((width + gap) / f32::from(columns), row + gap, columns);
-    let mut cells = place(layout, columns);
+    let mut cells = if app.home.board.editing {
+        place(layout, columns)
+    } else {
+        fitted(layout, columns, |id, cell| {
+            rows_needed(app, groups, id, cell, (row, gap))
+        })
+    };
     if columns < GRID_COLUMNS && !app.home.board.editing {
         cells = filled(cells, columns);
     }
@@ -179,12 +187,16 @@ fn widget<'a>(
             }),
         )
     };
+    let height = f32::from(cell.rows) * pitch.1;
     let content = match id {
         "welcome" => bare(welcome_card(app, groups, cell, p)),
         "pip" => bare(pip_card(app, groups, p)),
         "limits" => bare(limits_column(app, cell, false, p)),
-        "day" => card(day_tools(app, p), day_body(app, p)),
-        "needs" => card(needs_tools(app, p), list(needs_body(app, p))),
+        "day" => card(day_tools(app, p), day_body(app, groups, height, p)),
+        "needs" => card(
+            needs_tools(app, p),
+            list(needs_body(app, groups, height, p)),
+        ),
         "pr" => card(pr_tools(app, p), list(pr_body(app, p))),
         "upnext" => card(upnext_tools(app, p), list(upnext_body(app, p))),
         "scheduled" => card(scheduled_tools(p), list(scheduled_body(app, p))),

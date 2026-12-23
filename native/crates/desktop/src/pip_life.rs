@@ -177,6 +177,8 @@ pub struct PipLife {
     pub nudged: HashSet<u64>,
     pub away_since: Option<Instant>,
     pub walk: Option<Walk>,
+    /// How far up from the window's bottom Pip keeps clear for a notice in the corner.
+    pub over_notice: f32,
     /// When the waiting pane was last read.
     pub looked: Option<Instant>,
     pub fx: crate::pip_fx::Effects,

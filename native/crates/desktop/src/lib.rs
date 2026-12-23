@@ -73,6 +73,7 @@ pub mod home;
 pub mod home_clock;
 pub mod home_data;
 pub mod home_day;
+pub mod home_fit;
 pub mod home_layout;
 pub mod home_limits;
 pub mod home_needs;

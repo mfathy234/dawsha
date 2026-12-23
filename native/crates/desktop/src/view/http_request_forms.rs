@@ -84,8 +84,7 @@ pub(super) fn settings<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg
     let flag = |key: &str, default: bool| settings[key].as_bool().unwrap_or(default);
     let verify = settings["verifySsl"].as_str() == Some("on");
     let line = |title: &'static str, note: &'static str, control: Element<'a, Msg>| {
-        http_kit::ruled(
-            look,
+        http_kit::spaced(
             container(
                 row![
                     column![

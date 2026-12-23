@@ -34,7 +34,7 @@ pub fn nav<'a, M: Clone + 'a>(
         let current = entry.current;
         let words = !icons || current;
         let ink = if current {
-            look.p.on_accent
+            look.accent_ink
         } else {
             look.p.text2
         };
@@ -60,7 +60,7 @@ pub fn nav<'a, M: Clone + 'a>(
             .style(move |_, status| {
                 let (bg, ink) = match (current, status) {
                     // The sliding pill under the strip paints the current view's fill.
-                    (true, _) => (Color::TRANSPARENT, look.p.on_accent),
+                    (true, _) => (Color::TRANSPARENT, look.accent_ink),
                     (false, iced::widget::button::Status::Hovered) => (look.hover, look.p.text),
                     (false, iced::widget::button::Status::Pressed) => (look.press, look.p.text),
                     _ => (Color::TRANSPARENT, look.p.text2),
@@ -83,7 +83,8 @@ pub fn nav<'a, M: Clone + 'a>(
         strip = strip.push(super::spotlight::mark_view(entry.label, face));
     }
     let pill = super::slide::Mark::Pill {
-        fill: look.p.accent,
+        // Soft, so the solid accent is left to the page's main button.
+        fill: look.accent_soft,
         edge: Color::TRANSPARENT,
         radius: R_PILL,
     };

@@ -84,8 +84,7 @@ fn header_row<'a>(look: &Look, ink: Ink, cells: [String; 3]) -> Element<'a, Msg>
             .width(Length::FillPortion(1))
     };
     let [name, before, after] = cells;
-    http_kit::ruled(
-        look,
+    http_kit::spaced(
         container(row![cell(name), cell(before), cell(after)].spacing(ui::tokens::SP2))
             .padding(Padding::from([4.0, ui::tokens::SP3])),
     )
@@ -100,8 +99,7 @@ fn header_stacked<'a>(look: &Look, name: String, values: String) -> Element<'a, 
             .wrapping(Wrapping::WordOrGlyph)
             .width(Length::Fill)
     };
-    http_kit::ruled(
-        look,
+    http_kit::spaced(
         container(column![line(Ink::Text3, name), line(Ink::Text, values)])
             .padding(Padding::from([4.0, ui::tokens::SP3])),
     )

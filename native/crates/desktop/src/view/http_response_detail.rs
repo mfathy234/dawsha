@@ -33,8 +33,7 @@ pub(in crate::view) fn pairs<'a>(
     let mut table = column![];
     for entry in rows {
         let text = |key: &str| entry[key].as_str().unwrap_or("").to_owned();
-        table = table.push(http_kit::ruled(
-            look,
+        table = table.push(http_kit::spaced(
             container(
                 row![
                     container(http_kit::elided(
@@ -118,8 +117,7 @@ pub(in crate::view) fn test_rows<'a>(look: &Look, tests: &[Value]) -> Element<'a
         if let Some(error) = test["error"].as_str() {
             text = text.push(ui::tc(look, Role::Caption, Ink::Danger, error.to_owned()));
         }
-        list = list.push(http_kit::ruled(
-            look,
+        list = list.push(http_kit::spaced(
             container(
                 row![
                     container(http_kit::hued(

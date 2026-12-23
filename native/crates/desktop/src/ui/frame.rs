@@ -400,14 +400,15 @@ pub fn nav_row<'a, M: Clone + 'a>(
     .into()
 }
 
-/// The tab of the current screen in the Sidebar frame: filled with the accent.
+/// The tab of the current screen in the Sidebar frame: on the soft accent fill.
 pub fn nav_current<'a, M: Clone + 'a>(
     look: &Look,
     icon: icons::Icon,
     label: &'static str,
     on_press: M,
 ) -> Element<'a, M> {
-    pill(look, icon, label, NAV_ROW, on_press)
+    let paint = (look.accent_soft, look.accent_soft_hover, look.accent_ink);
+    pill((icon, label), NAV_ROW, paint, on_press)
 }
 
 /// The height of the frame's New session button.
@@ -415,18 +416,17 @@ pub const NEW_PILL: f32 = 36.0;
 
 /// The frame's New session: an accent pill.
 pub fn new_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
-    pill(look, icons::PLUS, "New session", NEW_PILL, on_press)
+    let hover = super::look::mix(Color::WHITE, look.p.accent, 10.0);
+    let paint = (look.p.accent, hover, look.p.on_accent);
+    pill((icons::PLUS, "New session"), NEW_PILL, paint, on_press)
 }
 
 fn pill<'a, M: Clone + 'a>(
-    look: &Look,
-    icon: icons::Icon,
-    label: &'static str,
+    (icon, label): (icons::Icon, &'static str),
     height: f32,
+    (rest, hover, ink): (Color, Color, Color),
     on_press: M,
 ) -> Element<'a, M> {
-    let look = *look;
-    let ink = look.p.on_accent;
     let (size, _, font) = super::Role::Body.metrics();
     let content = row![
         container(super::icon_sized(icon, ICON_MD, ink)).center_x(Length::Fixed(20.0)),
@@ -445,14 +445,12 @@ fn pill<'a, M: Clone + 'a>(
     .on_press(on_press)
     .style(move |_, status| {
         let bg = match status {
-            iced::widget::button::Status::Hovered => {
-                super::look::mix(Color::WHITE, look.p.accent, 10.0)
-            }
-            _ => look.p.accent,
+            iced::widget::button::Status::Hovered => hover,
+            _ => rest,
         };
         iced::widget::button::Style {
             background: Some(Background::Color(bg)),
-            text_color: look.p.on_accent,
+            text_color: ink,
             border: Border {
                 radius: R_PILL.into(),
                 ..Border::default()

@@ -951,6 +951,8 @@ pub struct App {
     pub pip_ui: PipUi,
     /// Set while Home draws Pip's card in view, so the floating Pip stays away.
     pub pip_seated: std::rc::Rc<std::cell::Cell<bool>>,
+    /// How far up from the window's bottom the notice in its corner reached when last drawn; 0 without one.
+    pub notice_reach: std::rc::Rc<std::cell::Cell<f32>>,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     pub(crate) dragging: bool,
@@ -2368,6 +2370,7 @@ impl App {
             pip_life: Default::default(),
             pip_ui: Default::default(),
             pip_seated: Default::default(),
+            notice_reach: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,

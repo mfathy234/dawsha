@@ -97,20 +97,34 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
         ]
         .spacing(10)
         .align_y(Vertical::Center);
-        let tiles = row![
-            dash::glow_stat(&look, "Pets", stats.pets.to_string()),
-            dash::glow_stat(&look, "Naps", stats.naps.to_string()),
-            dash::glow_stat(
-                &look,
-                "Streak",
-                if streak == 1 {
-                    "1 day".to_string()
-                } else {
-                    format!("{streak} days")
-                }
-            ),
+        // Only what happened today: a row of zeros says nothing.
+        let days = if streak == 1 {
+            "1 day".to_string()
+        } else {
+            format!("{streak} days")
+        };
+        let tiles = [
+            ("Pets", stats.pets > 0, stats.pets.to_string()),
+            ("Naps", stats.naps > 0, stats.naps.to_string()),
+            ("Streak", streak > 0, days),
         ]
-        .spacing(ui::tokens::SP2);
+        .into_iter()
+        .filter(|(_, any, _)| *any)
+        .fold(
+            row![].spacing(ui::tokens::SP2),
+            |tiles, (name, _, count)| tiles.push(dash::glow_stat(&look, name, count)),
+        );
+        let cheers = (stats.cheers > 0).then(|| {
+            column![
+                ui::tc(
+                    &look,
+                    Role::Secondary,
+                    Ink::AnchorMuted,
+                    who.cheered_label()
+                ),
+                ui::tc(&look, Role::MetricXl, Ink::Anchor, stats.cheers.to_string()),
+            ]
+        });
         let foot = row![
             ui::tc(&look, Role::Secondary, Ink::AnchorMuted, coat.clone()),
             dash::glow_link(
@@ -160,29 +174,25 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
                 .padding(18)
                 .into();
         }
-        let mut left = column![
-            head,
-            Space::new().height(Length::Fixed(10.0)),
-            ui::tc(
-                &look,
-                Role::Secondary,
-                Ink::AnchorMuted,
-                who.cheered_label()
-            ),
-            ui::tc(&look, Role::MetricXl, Ink::Anchor, stats.cheers.to_string()),
-            Space::new().height(Length::Fixed(ui::tokens::SP2)),
-            tiles,
-            Space::new().height(Length::Fixed(ui::tokens::SP2)),
-            Space::new().height(Length::Fill),
-            foot,
-        ];
-        let mut beside = None;
-        if roomy {
-            beside = Some(bubble);
-        } else if size.height >= TALL {
-            left = left
-                .push(Space::new().height(Length::Fixed(ui::tokens::SP2)))
-                .push(bubble);
+        // With nothing counted yet the bubble takes the counters' place.
+        let bare = stats.cheers + stats.pets + stats.naps == 0 && streak == 0;
+        let mut bubble = Some(bubble);
+        let beside = if roomy { bubble.take() } else { None };
+        let early = if bare { bubble.take() } else { None };
+        let mut left = column![head, Space::new().height(Length::Fixed(10.0))]
+            .push(cheers)
+            .push(column![
+                Space::new().height(Length::Fixed(ui::tokens::SP2)),
+                tiles,
+                Space::new().height(Length::Fixed(ui::tokens::SP2)),
+            ])
+            .push(early)
+            .push(Space::new().height(Length::Fill))
+            .push(foot);
+        if size.height >= TALL {
+            left = left.push(bubble.map(|bubble| {
+                column![Space::new().height(Length::Fixed(ui::tokens::SP2)), bubble]
+            }));
         }
         let art_size = if roomy { 130.0 } else { 100.0 };
         let left = left

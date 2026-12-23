@@ -1,6 +1,6 @@
 //! The Tickets tab: one row per branch or run, with the person's own name and link for it.
 
-use super::work::act;
+use super::work::{act, nothing_here};
 use super::work_rows::{
     card, item_row, meta_line, muted, projects_table, title_line, when, ProjectRow,
 };
@@ -229,30 +229,41 @@ fn list<'a>(
                 .on_press(act(Wm::Project(None))),
         )
     });
-    let body: Element<'a, Msg> = if tickets.is_empty() {
-        let query = app.work.search.trim();
-        muted(
-            look,
-            if !query.is_empty() {
-                format!("No matches for “{query}”. Clear the search to see more work.")
-            } else if app.work.project.is_some() {
-                "No tickets for this project in this period.".to_string()
-            } else {
-                "No tickets in this period. Work on a feature or fix branch shows up here."
-                    .to_string()
-            },
+    let mut rows = column![];
+    for (index, item) in tickets.iter().enumerate() {
+        if index > 0 {
+            rows = rows.push(ui::seam(look));
+        }
+        rows = rows.push(ticket(app, look, item, window));
+    }
+    card(
+        look,
+        format!("Tickets · {}", tickets.len()),
+        all,
+        rows.into(),
+    )
+}
+
+/// The page while no ticket is listed, and why.
+fn nothing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let query = app.work.search.trim();
+    let (title, sentence) = if !query.is_empty() {
+        (
+            "No matches",
+            format!("No ticket matches “{}”.", ui::fit_text(query, 40)),
+        )
+    } else if app.work.project.is_some() {
+        (
+            "No tickets for this project",
+            "It has none in this period.".to_string(),
         )
     } else {
-        let mut rows = column![];
-        for (index, item) in tickets.iter().enumerate() {
-            if index > 0 {
-                rows = rows.push(ui::seam(look));
-            }
-            rows = rows.push(ticket(app, look, item, window));
-        }
-        rows.into()
+        (
+            "No tickets in this period",
+            "Work on a feature or fix branch shows up here.".to_string(),
+        )
     };
-    card(look, format!("Tickets · {}", tickets.len()), all, body)
+    nothing_here(app, look, title, sentence)
 }
 
 /// The Tickets tab under the filters.
@@ -262,6 +273,9 @@ pub(super) fn parts<'a>(app: &App, look: &Look, report: &WorkReport) -> Vec<Elem
     let note = |key: &str| app.settings.ticket_notes.get(key);
     let searched = filter_work_tickets(&all, &app.work.search, None, note);
     let tickets = filter_work_tickets(&searched, "", app.work.project.as_deref(), note);
+    if tickets.is_empty() {
+        return vec![nothing(app, look)];
+    }
     vec![
         tiles(look, &tickets),
         projects(app, look, &searched),

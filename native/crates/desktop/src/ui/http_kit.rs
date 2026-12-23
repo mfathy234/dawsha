@@ -410,7 +410,12 @@ pub fn strip<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         .into()
 }
 
-/// A one pixel line under `content`, for table rows and sub bars.
+/// A row of a list or table, as high as a [`ruled`] one; the space parts it from the next.
+pub fn spaced<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    iced::widget::column![content.into(), Space::new().height(Length::Fixed(1.0))].into()
+}
+
+/// A one pixel line under `content`, for the heads of tables and sub bars.
 pub fn ruled<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     iced::widget::column![content.into(), super::card::seam(look)].into()
 }

@@ -256,7 +256,7 @@ pub(super) fn tick(app: &mut App) -> Task<Msg> {
         .home_layout
         .widgets
         .iter()
-        .any(|widget| widget.id == "resume");
+        .any(|widget| ["resume", "welcome", "day", "needs"].contains(&widget.id.as_str()));
     let stale = app
         .home
         .cards

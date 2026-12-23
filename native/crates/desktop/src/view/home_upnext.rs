@@ -30,6 +30,11 @@ fn slots(app: &App, now: i64) -> Vec<Slot> {
     with_runs(up_next(app.panel.accounts.view.as_ref(), now), runs)
 }
 
+/// Whether the accounts were read and nothing is coming up.
+pub(super) fn is_empty(app: &App) -> bool {
+    app.panel.accounts.view.is_some() && slots(app, now_millis()).is_empty()
+}
+
 pub(super) fn upnext_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
     let count = slots(app, now_millis()).len();
     let tone = if count == 0 {

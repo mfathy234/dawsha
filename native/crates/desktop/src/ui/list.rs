@@ -518,18 +518,13 @@ pub fn menu_tab<'a, M: Clone + 'a>(
     .into()
 }
 
-/// A settings panel: rows in one card, separated by inset rules.
+/// A settings panel: rows in one card.
 pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
-    let mut col = column![];
-    let count = rows.len();
-    for (i, item) in rows.into_iter().enumerate() {
-        col = col.push(container(item).height(Length::Shrink));
-        if i + 1 < count {
-            col = col
-                .push(container(super::card::rule(look.line)).padding(Padding::from([0.0, SP4])));
-        }
-    }
-    super::card::card(look, col).padding(0).into()
+    // The space between rows parts them; lines would box every setting in.
+    let rows = rows.into_iter().fold(column![].spacing(SP1), |col, item| {
+        col.push(container(item).height(Length::Shrink))
+    });
+    super::card::card(look, rows).padding(0).into()
 }
 
 /// A table header cell: 34 px, secondary medium text.

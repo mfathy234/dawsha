@@ -1,7 +1,7 @@
 //! The Sessions tab: today's recap, the counts per kind, the chart, the projects table and the list of sessions.
 
 use super::home_marks::agent_mark;
-use super::work::act;
+use super::work::{act, nothing_here};
 use super::work_rows::{card, item_row, kind_of, muted, projects_table, title_line, ProjectRow};
 use crate::app::{App, Msg};
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
@@ -293,16 +293,31 @@ fn items<'a>(app: &App, look: &Look, report: &WorkReport) -> Element<'a, Msg> {
     )
 }
 
-/// Why nothing is listed.
-fn nothing(app: &App) -> String {
+/// The page while nothing is listed, and why.
+fn nothing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     let query = app.work.search.trim();
-    if !query.is_empty() {
-        format!("No matches for “{query}”. Clear the search to see more work.")
+    let (title, sentence) = if !query.is_empty() {
+        (
+            "No matches",
+            format!("Nothing here matches “{}”.", ui::fit_text(query, 40)),
+        )
     } else if app.work.project.is_some() {
-        "No work for this project in this period.".to_string()
+        (
+            "No work for this project",
+            "It has no sessions in this period.".to_string(),
+        )
+    } else if app.work.period == WorkPeriod::Today && app.work.offset == 0 {
+        (
+            "No work yet today",
+            "Your sessions show up here with their time and cost.".to_string(),
+        )
     } else {
-        "No work in this period. Sessions in your Dawsha projects appear here.".to_string()
-    }
+        (
+            "No work in this period",
+            "Sessions in your Dawsha projects show up here.".to_string(),
+        )
+    };
+    nothing_here(app, look, title, sentence)
 }
 
 /// The Sessions tab under the filters.
@@ -310,14 +325,14 @@ pub(super) fn parts<'a>(app: &App, look: &Look, source: &WorkReport) -> Vec<Elem
     let now = crate::services::now_millis();
     let searched = filter_work_report(source, &app.work.search, None, now);
     let report = filter_work_report(source, &app.work.search, app.work.project.as_deref(), now);
-    let mut parts = vec![stats(look, &report)];
     if report.total == 0 {
-        parts.push(muted(look, nothing(app)));
+        let mut parts = vec![nothing(app, look)];
         if searched.total > 0 {
             parts.push(projects(app, look, &searched));
         }
         return parts;
     }
+    let mut parts = vec![stats(look, &report)];
     if app.work.period != WorkPeriod::Today {
         parts.push(chart(look, &report));
     }

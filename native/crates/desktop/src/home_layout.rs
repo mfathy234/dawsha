@@ -436,6 +436,15 @@ pub fn filled(mut cards: Vec<(&'static str, Cell)>, columns: u16) -> Vec<(&'stat
 
 /// Places the cards this window draws, in order, each at the first free place from the top (dense rows).
 pub fn place(layout: &HomeLayout, columns: u16) -> Vec<(&'static str, Cell)> {
+    place_sized(layout, columns, |_| None)
+}
+
+/// [`place`] with another height for the cards `rows_of` names.
+pub fn place_sized(
+    layout: &HomeLayout,
+    columns: u16,
+    rows_of: impl Fn(&str) -> Option<u16>,
+) -> Vec<(&'static str, Cell)> {
     let columns = columns.max(1);
     let mut placed: Vec<(&'static str, Cell)> = Vec::new();
     for item in &layout.widgets {
@@ -443,6 +452,7 @@ pub fn place(layout: &HomeLayout, columns: u16) -> Vec<(&'static str, Cell)> {
             continue;
         };
         let (span, rows) = size_on(item, info, columns);
+        let rows = rows_of(info.id).unwrap_or(rows);
         let free = |col: u16, row: u16| {
             !placed.iter().any(|(_, other)| {
                 col < other.col + other.span

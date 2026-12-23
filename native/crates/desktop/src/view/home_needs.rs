@@ -4,7 +4,7 @@
 use crate::app::pages::{InboxMsg, PageMsg};
 use crate::app::{App, Msg};
 use crate::home::card_state;
-use crate::home::CardState;
+use crate::home::{CardGroups, CardState};
 use crate::home_needs::{needs_items, NeedsItem, NeedsRow, QuickReply};
 use crate::pane::status_tail;
 use crate::theme::Palette;
@@ -33,13 +33,25 @@ pub(super) fn needs_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
     tools
 }
 
-pub(super) fn needs_body(app: &App, p: Palette) -> Element<'static, Msg> {
+pub(super) fn needs_body(
+    app: &App,
+    groups: &CardGroups,
+    height: f32,
+    p: Palette,
+) -> Element<'static, Msg> {
     let look = Look::new(p);
     let rows = needs_rows(app);
     let items = needs_items(&rows);
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if items.is_empty() {
-        body = body.push(ui::empty_line(&look, "Nothing needs you right now."));
+        body = body.push(super::home_quiet::with_past(
+            app,
+            groups,
+            "needs",
+            "Nothing needs you right now.",
+            height,
+            p,
+        ));
     }
     for item in items.iter().take(LIST_MAX) {
         let Some(session) = app.panes.get(item.pane).map(|p| p.snapshot.session.0) else {

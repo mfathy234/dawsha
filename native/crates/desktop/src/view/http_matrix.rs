@@ -83,8 +83,7 @@ pub(super) fn matrix_page<'a>(
             .clip(true)
     };
     let line = |cells: iced::widget::Row<'a, Msg>| {
-        http_kit::ruled(
-            look,
+        http_kit::spaced(
             container(cells.align_y(Alignment::Center))
                 .height(Length::Fixed(28.0))
                 .align_y(Alignment::Center),

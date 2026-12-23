@@ -173,8 +173,7 @@ fn line<'a>(
     let name = cell(if blank { "Name" } else { "" }, "key", false);
     let current = cell("", "currentValue", secret && !state.env_reveal);
     if !narrow {
-        return http_kit::ruled(
-            look,
+        return http_kit::spaced(
             container(columns([check, name, kind, shared, current, end]))
                 .height(Length::Fixed(30.0))
                 .align_y(Vertical::Center),
@@ -191,8 +190,7 @@ fn line<'a>(
     .spacing(ui::tokens::SP2)
     .align_y(Vertical::Center);
     if blank {
-        return http_kit::ruled(
-            look,
+        return http_kit::spaced(
             container(first)
                 .height(Length::Fixed(30.0))
                 .align_y(Vertical::Center),
@@ -212,8 +210,7 @@ fn line<'a>(
     ]
     .spacing(ui::tokens::SP2)
     .align_y(Vertical::Center);
-    http_kit::ruled(
-        look,
+    http_kit::spaced(
         container(column![first, second])
             .height(Length::Fixed(58.0))
             .align_y(Vertical::Center),
