@@ -32,6 +32,7 @@ mod chat_panes;
 mod chat_queue;
 pub(crate) mod chat_reader;
 pub mod chat_select;
+pub mod chat_sent;
 mod chat_switch;
 pub mod chat_view;
 pub mod cleanup_nudge;

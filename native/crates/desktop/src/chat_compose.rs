@@ -74,6 +74,8 @@ pub struct Compose {
     /// The history entry shown, and the draft it replaced.
     pub history_at: Option<(usize, String)>,
     pub pending: Vec<Pending>,
+    /// Typed into the agent, not in its log yet.
+    pub sent: Vec<crate::app::chat_sent::Sent>,
     pub next_pending: u64,
     pub menu: Option<ChatMenu>,
     pub effort: HashMap<SessionId, String>,

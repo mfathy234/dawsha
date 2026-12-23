@@ -15,6 +15,8 @@ use iced::widget::{column, container, row, Column, Row, Space};
 use iced::{Element, Length};
 
 const GOT_HEIGHT: f32 = 220.0;
+/// The most lines of a message shown while it is on its way.
+const SENDING_LINES: usize = 12;
 
 pub(super) fn of(
     draw: &Draw<'_>,
@@ -64,6 +66,26 @@ fn divider(draw: &Draw<'_>, place: usize, row: &ThreadRow) -> Element<'static, M
     let text = ui::t(look, Role::MonoSm, got.1.clone());
     column![head, ui::scroll_fit(look, text, GOT_HEIGHT)]
         .spacing(ui::tokens::SP2)
+        .into()
+}
+
+/// A message that was just typed into the agent, until the agent's log shows it.
+pub(super) fn sending(look: &ui::Look, text: &str) -> Element<'static, Msg> {
+    let mut words: String = text
+        .lines()
+        .take(SENDING_LINES)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if text.lines().count() > SENDING_LINES {
+        words.push_str("\n…");
+    }
+    let said = ui::tc(look, Role::Body, Ink::Text2, ui::isolate(&words));
+    let note = ui::tc(look, Role::Caption, Ink::Text3, "Sending…");
+    let body = column![said, note]
+        .spacing(ui::tokens::SP1)
+        .align_x(Alignment::End);
+    container(chat_rows::bubble(look, body))
+        .align_right(Length::Fill)
         .into()
 }
 
