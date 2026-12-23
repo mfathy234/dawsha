@@ -152,6 +152,7 @@ pub mod services_view;
 pub mod session_outputs;
 pub mod session_service;
 pub mod session_summary;
+pub mod session_title;
 pub mod sessions_board;
 pub mod sessions_prefs;
 pub mod settings;

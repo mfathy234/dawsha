@@ -189,6 +189,11 @@ fn serve(
     logs: &Arc<Mutex<HashMap<String, Vec<MockHit>>>>,
     hit: &Arc<HitCallback>,
 ) {
+    // On Windows an accepted connection takes over the listener's non-blocking mode, and a request that arrives a moment
+    // later would read as none.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let Some((method, path, headers, body)) = read_request(stream) else {
         let _ = stream.shutdown(Shutdown::Both);
