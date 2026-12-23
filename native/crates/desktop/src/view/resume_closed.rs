@@ -101,8 +101,8 @@ fn words(app: &App, ask: &Ask) -> (String, String, String, ui::Kind) {
             let title = ui::isolate(&title_of(app, entry));
             let project = ui::isolate(&crate::recent::label(&entry.folder));
             (
-                format!("Remove {title} from {project}?"),
-                format!("This takes {title} off the closed list. The session stays on disk and can still be found with Resume. You can undo it right after."),
+                format!("Remove “{title}” from {project}?"),
+                format!("This takes “{title}” off the closed list. The session stays on disk and can still be found with Resume. You can undo it right after."),
                 format!("Remove {}", ui::fit_text(&title_of(app, entry), 28)),
                 ui::Kind::Danger,
             )

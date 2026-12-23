@@ -271,7 +271,7 @@ pub(super) fn wake_due(app: &mut App) {
     }
     if let Some(i) = due.first().and_then(|s| at(app, *s)) {
         app.status = match due.len() {
-            1 => format!("{} is back.", app.panes[i].name),
+            1 => format!("“{}” is back.", app.panes[i].name),
             n => format!("{n} snoozed sessions are back."),
         };
     }

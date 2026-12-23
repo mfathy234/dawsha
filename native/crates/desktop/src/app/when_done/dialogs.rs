@@ -109,7 +109,7 @@ pub(super) fn save_rule(app: &mut App) {
     let on = rule.is_some();
     set_rule(app, session, rule);
     if on {
-        app.status = format!("{title} will run its checks when it is done.");
+        app.status = format!("“{title}” will run its checks when it is done.");
     }
 }
 

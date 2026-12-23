@@ -43,7 +43,7 @@ fn actions<'a>(buttons: Vec<Element<'a, Msg>>) -> Element<'a, Msg> {
 
 fn heading<'a>(look: &Look, name: &str) -> Element<'a, Msg> {
     let short = ui::fit_text(name, NAME_SHOWN);
-    let title = ui::t(look, Role::SectionTitle, format!("When {short} is done"));
+    let title = ui::t(look, Role::SectionTitle, format!("When “{short}” is done"));
     if short == name {
         return title.into();
     }
