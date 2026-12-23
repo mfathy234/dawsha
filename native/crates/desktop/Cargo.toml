@@ -23,6 +23,7 @@ dawsha-agents = { path = "../agents" }
 dawsha-chat = { path = "../chat" }
 mermaid-svg = "0.7"
 dawsha-missions = { path = "../missions" }
+dawsha-models = { path = "../models" }
 dawsha-migrate = { path = "../migrate" }
 dawsha-sessions = { path = "../sessions" }
 dawsha-skills = { path = "../skills" }
