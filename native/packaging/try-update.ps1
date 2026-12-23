@@ -25,6 +25,11 @@ function Confirm-That([string]$What, [scriptblock]$Check) {
   }
   throw "failed: $What"
 }
+# The window this opens stays open, and Start-Process -Wait would wait for it too.
+function Update-FromOne {
+  $setup = Start-Process $New -ArgumentList '--updated', '/S' -PassThru
+  if (-not $setup.WaitForExit(120000)) { throw 'failed: the installer did not end' }
+}
 # Only the copy this script installed.
 function Close-Two { Get-Process dawsha-native, dawsha-supervisor -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$two\*" } | Stop-Process -Force; Start-Sleep 2 }
 function Get-Names { @(Get-ItemProperty "$uninstall\*" -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Dawsha*' | ForEach-Object DisplayName) }
@@ -37,7 +42,7 @@ foreach ($file in $data) {
   Set-Content $file 'kept'
 }
 
-Start-Process $New -ArgumentList '--updated', '/S' -Wait
+Update-FromOne
 Confirm-That 'Dawsha 2 is installed' { (Test-Path "$two\dawsha-native.exe") -and (Test-Path "$two\dawsha-supervisor.exe") }
 Confirm-That 'Dawsha 1 is still there' { Test-Path "$one\Dawsha.exe" }
 # The window takes the marker away once it has read it.
@@ -49,7 +54,7 @@ Confirm-That 'each has its own shortcut' { ((Get-Shortcuts) -join ',') -eq 'Daws
 # Only a real installation brings this file back.
 $small = "$two\bin\dawsha-native.cmd"
 Remove-Item $small
-Start-Process $New -ArgumentList '--updated', '/S' -Wait
+Update-FromOne
 Confirm-That 'Dawsha 1 updating once more only opens Dawsha 2' { -not (Test-Path $small) }
 Close-Two
 

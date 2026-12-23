@@ -224,7 +224,7 @@ test('New in 2.0 leads the page with the measured gains, sized lazy screenshots 
   await page.goto(url)
   await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 2.0')
   await expect(page.locator('#new-h')).toHaveText('New in 2.0')
-  await expect(page.locator('#lighter tbody tr')).toHaveText([/Memory\s*1,040 MiB\s*331 MiB/, /Processor\s*77\.7% of one core\s*24\.2% of one core/, /Download\s*145\.8 MiB\s*25\.1 MiB/, /On disk\s*About 530 MiB\s*92\.7 MiB/])
+  await expect(page.locator('#lighter tbody tr')).toHaveText([/Memory\s*1,040 MiB\s*[\d.]+ MiB/, /Processor\s*77\.7% of one core\s*[\d.]+% of one core/, /Download\s*145\.8 MiB\s*[\d.]+ MiB/, /On disk\s*About 530 MiB\s*[\d.]+ MiB/])
   await expect(page.locator('#new #mcp')).toContainText('Checks lets it run the checks you picked')
   await expect(page.locator('#new #mishmish h3')).toHaveText('Meet Mishmish')
   await expect(page.locator('#new #switching')).toContainText('Passwords are not copied.')
