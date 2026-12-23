@@ -52,6 +52,16 @@ pub(in crate::view) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     items.push(ui::menu_separator(&look));
     items.push(ui::menu_item(
         &look,
+        Lead::Icon(icons::INFO),
+        "Take the tour",
+        None,
+        false,
+        Some(Msg::StartUi(crate::app::start_flow::StartMsg::Tour(
+            crate::app::start_tour::TourMsg::Start,
+        ))),
+    ));
+    items.push(ui::menu_item(
+        &look,
         Lead::Icon(icons::CLOSE),
         "Quit Dawsha",
         None,
@@ -112,6 +122,18 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         false,
         linked.then_some(Msg::ToggleResume),
     ));
+    if app.settings.more.relay_in_menu {
+        items.push(ui::menu_item(
+            &look,
+            Lead::Icon(icons::RELAY),
+            "Relay chat…",
+            Some("Ctrl+Shift+M".into()),
+            false,
+            linked.then_some(Msg::StartUi(crate::app::start_flow::StartMsg::Relay(
+                crate::app::start_relay::RelayMsg::Open,
+            ))),
+        ));
+    }
     items.push(ui::menu_item(
         &look,
         Lead::Icon(icons::COMPARE),

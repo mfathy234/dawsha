@@ -175,7 +175,11 @@ pub(super) fn pane_header<'a>(
         let width = ui::text_width("Terminal", Role::Label, None)
             + ui::text_width("Chat", Role::Label, None)
             + 48.0;
-        add(switch, width, &mut used);
+        add(
+            ui::spotlight::mark("tour-chat-switch", switch),
+            width,
+            &mut used,
+        );
     }
     if fit.inventory {
         let on =

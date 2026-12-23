@@ -142,6 +142,10 @@ mod services_toolbar;
 mod session;
 mod session_timeline;
 mod sessions;
+mod start_guide;
+mod start_new;
+mod start_relay;
+mod start_tour;
 mod stops;
 
 /// The sessions board's cards by column, for the arrow keys.
@@ -245,6 +249,8 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if app.show_new {
         layers.push(new_session_menu(app, p));
     }
+    layers.extend(start_new::layer(app, p));
+    layers.extend(start_relay::layer(app, p));
     if let Some(ask) = app.ask.picking() {
         layers.push(ask_menu::ask_menu(app, ask, p));
     }
@@ -283,7 +289,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(dialogs::recording_limit_dialog(plan, p));
     }
     if let Some(starter) = app.settings_screen.typed.guide {
-        layers.push(dialogs::setup_guide(app, starter, p));
+        layers.push(start_guide::setup_guide(app, starter, p));
     }
     if let Some(dialog) = whats_new::dialog(app, p) {
         layers.push(dialog);
@@ -346,11 +352,20 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             &look,
             crate::ui::confirm(
                 &look,
-                crate::ui::Verb::Update,
+                if app.agent_update.installs {
+                    crate::ui::Verb::Install
+                } else {
+                    crate::ui::Verb::Update
+                },
                 if one { "agent" } else { "pair" },
                 &plan.named(),
                 &format!(
-                    "will be updated in a new shell tab. It runs: {}",
+                    "will be {} in a new shell tab. It runs: {}",
+                    if app.agent_update.installs {
+                        "installed"
+                    } else {
+                        "updated"
+                    },
                     plan.commands()
                 ),
                 crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Confirm),
@@ -361,6 +376,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(dialog) = layouts::dialog(app, p) {
         layers.push(dialog);
     }
+    layers.extend(start_tour::layer(app, p));
     if let Some(name) = confirm_name(app) {
         layers.push(confirm_dialog(name, p));
     }
@@ -976,5 +992,6 @@ fn pane_view<'a>(
     if let Some(drawer) = pane_drawer::view(app, pane, i, rect.height, &look, p) {
         body = column![body, drawer].into();
     }
-    pane_quiet::frame(app, pane, i, focused, rect, &look, header, body)
+    let frame = pane_quiet::frame(app, pane, i, focused, rect, &look, header, body);
+    crate::ui::spotlight::mark("tour-pane", frame)
 }

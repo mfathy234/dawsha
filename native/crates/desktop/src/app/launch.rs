@@ -75,9 +75,14 @@ fn spawn(
     }
     extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
+    let over = super::start_flow::take_override(app, &cwd, kind);
+    let mut access = app.settings.full_access;
+    if over.as_ref().is_some_and(|over| over.full_access) {
+        access.set(kind, true);
+    }
     // A command put in place of the agent gets no flags of ours, as in Electron.
     if configured.is_none() {
-        crate::settings_start::add_full_access(&mut extra, kind, app.settings.full_access);
+        crate::settings_start::add_full_access(&mut extra, kind, access);
     }
     let program = match kind {
         Kind::Shell => configured
@@ -111,7 +116,7 @@ fn spawn(
         .collect::<Vec<_>>()
         .join(" ");
     if request.is_none() {
-        super::quiet::starting(app, kind);
+        super::quiet::starting(app, kind, over.and_then(|over| over.chat));
     }
     app.send(match request {
         Some(request) => Message::SpawnAsk {

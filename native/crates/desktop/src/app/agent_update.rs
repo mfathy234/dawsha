@@ -16,6 +16,8 @@ pub struct AgentUpdate {
     looking: bool,
     /// The question on screen.
     pub ask: Option<Plan>,
+    /// The question is about an install, not an update.
+    pub installs: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +57,7 @@ pub(super) fn update(app: &mut App, message: AgentUpdateMsg) -> Task<Msg> {
             let (ok, text) = match found {
                 Ok(Some(plan)) => {
                     let text = format!("Asked in Dawsha before updating {}.", plan.named());
+                    app.agent_update.installs = false;
                     app.agent_update.ask = Some(plan);
                     (true, text)
                 }
@@ -67,6 +70,9 @@ pub(super) fn update(app: &mut App, message: AgentUpdateMsg) -> Task<Msg> {
         }
         AgentUpdateMsg::Confirm => {
             if let Some(plan) = app.agent_update.ask.take() {
+                if app.agent_update.installs && app.settings_screen.typed.guide.take().is_some() {
+                    super::start_flow::guide_closed(app);
+                }
                 super::launch::spawn_shell_command(app, plan.args);
             }
         }

@@ -365,6 +365,24 @@ pub fn text_box<'a, M: Clone + 'a>(
     editor(look, content, None, on_action, height, Role::Body)
 }
 
+/// A `text_box` with a placeholder shown only while it is empty.
+pub fn text_box_hinted<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    placeholder: &'a str,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    editor(
+        look,
+        content,
+        Some(placeholder),
+        on_action,
+        height,
+        Role::Body,
+    )
+}
+
 /// A multi-line code editor with a placeholder shown only while its content is empty.
 pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
     look: &Look,

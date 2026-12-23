@@ -107,6 +107,11 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::SetLayout(layout));
     }
     starts.extend(demo_starts());
+    if dawsha_desktop::app::start_flow::first_run(&settings, &warnings) {
+        starts.push(Msg::StartUi(
+            dawsha_desktop::app::start_flow::StartMsg::FirstRun,
+        ));
+    }
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
         visible: !start_hidden,
@@ -284,7 +289,10 @@ fn keys(app: &App) -> Subscription<Msg> {
         || app.sidebar.care.dialog.is_some()
         || app.sidebar.project_care.dialog.is_some()
         || app.when_done.dialog.is_some()
-        || app.show_resume;
+        || app.show_resume
+        || app.start.new.is_some()
+        || app.start.relay.is_some()
+        || app.start.tour.is_some();
     if app.keyboard.wants_all_keys() || field {
         iced::event::listen_with(|event, _, _| match event {
             iced::Event::Keyboard(event) => Some(Msg::Key(event)),
