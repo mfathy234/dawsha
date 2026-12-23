@@ -187,6 +187,7 @@ pub mod updates;
 pub mod usage_page;
 pub mod usage_view;
 pub mod view;
+pub mod wake;
 pub mod web_links;
 pub mod whats_new;
 pub mod when_done;
