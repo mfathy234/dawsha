@@ -124,6 +124,10 @@ pub struct State {
     pub can_clear: bool,
     /// The features last told to the supervisor: images, cell width and height.
     pub told: Option<(bool, u16, u16)>,
+    /// The supervisor answers programs that ask for the terminal's colours.
+    pub colors: bool,
+    /// The text and ground colours last told to the supervisor.
+    pub colors_told: Option<(u32, u32)>,
     pub request: u64,
     pub pending: HashMap<u64, (SessionId, Want)>,
     pub cache: HashMap<SessionId, Cache>,

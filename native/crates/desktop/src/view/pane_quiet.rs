@@ -44,7 +44,9 @@ pub(super) fn frame<'a>(
     if let Some((done, total, current)) = quiet::plan(app, session) {
         top = top.push(plan_line(look, done, total, current, rect.width));
     }
-    if let Some(words) = quiet::recap(app, session) {
+    // The chat already ends with the reply the recap repeats.
+    let recap = quiet::recap(app, session).filter(|_| !app.chat.shown(session));
+    if let Some(words) = recap {
         let room = (rect.width - 2.0 * ui::tokens::SP3).max(0.0);
         let words = ui::fit_width(words, room, Role::Secondary, None);
         top = top.push(line(

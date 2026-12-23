@@ -11,6 +11,10 @@ use iced::{Element, Length};
 const TOOL_HEIGHT: f32 = 26.0;
 const BUBBLE_WIDTH: f32 = 547.0;
 const COLUMN_WIDTH: f32 = 720.0;
+/// The widest the column gets, in a pane that has the room.
+const COLUMN_WIDEST: f32 = 960.0;
+/// The share of a wide pane the column takes.
+const COLUMN_SHARE: f32 = 0.62;
 const MARK_SIDE: f32 = 18.0;
 const MENU_WIDTH: f32 = 168.0;
 
@@ -312,17 +316,23 @@ pub fn picture<'a, M: 'a>(handle: iced::widget::svg::Handle, width: f32) -> Elem
         .into()
 }
 
-/// The thread's column: at most 720 px wide, centred, clear of the pane's edges.
-pub fn column<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    container(container(content).max_width(COLUMN_WIDTH))
+/// The width of the thread's column in a pane this wide: 720 px, more in a wide pane, less in a narrow one.
+pub fn column_width(pane: f32) -> f32 {
+    let widest = (pane * COLUMN_SHARE).clamp(COLUMN_WIDTH, COLUMN_WIDEST);
+    widest.min(pane - tokens::SP6 * 2.0).max(0.0)
+}
+
+/// The thread's column: centred, clear of the pane's edges.
+fn column<'a, M: 'a>(pane: f32, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(container(content).max_width(column_width(pane)))
         .center_x(Length::Fill)
         .padding([0.0, tokens::SP6])
         .into()
 }
 
 /// The thread's column, a tool row's padding wider on each side so its icon starts where the words around it do.
-pub fn thread_column<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    container(container(content).max_width(COLUMN_WIDTH + tokens::SP2 * 2.0))
+pub fn thread_column<'a, M: 'a>(pane: f32, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(container(content).max_width(column_width(pane) + tokens::SP2 * 2.0))
         .center_x(Length::Fill)
         .padding([0.0, tokens::SP6 - tokens::SP2])
         .into()
@@ -350,8 +360,11 @@ pub fn who<'a, M: 'a>(
 }
 
 /// The same column for what stands above and below the thread, whose scrollbar takes room at the edge.
-pub fn column_beside_bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    container(column(content))
+pub fn column_beside_bar<'a, M: 'a>(
+    pane: f32,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    container(column(pane, content))
         .padding(iced::Padding::ZERO.right(super::layout::LIST_BAR_ROOM))
         .into()
 }

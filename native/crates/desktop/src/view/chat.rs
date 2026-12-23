@@ -8,8 +8,6 @@ use dawsha_core::ids::SessionId;
 use iced::widget::{column, container, responsive, row, Row, Space};
 use iced::{Element, Length, Size};
 
-/// The widest the chat's thread and message box get.
-const COLUMN: f32 = 720.0;
 const SHORT_PANE: f32 = 320.0;
 /// The width of the background work beside the plan in a low pane.
 const THIN_WORK: f32 = 136.0;
@@ -26,11 +24,12 @@ pub(super) fn pane_chat(app: &App, p: Palette) -> Element<'_, Msg> {
         (ui::tokens::SP2, ui::tokens::SP2)
     };
     let low = low(app);
+    let wide = width(app);
     // Everything over the box shares what the box leaves, so the box is always whole.
     let mut over = column![].spacing(gap).height(Length::Fill).clip(true);
     if let Some(error) = &app.chat.error {
         let error = ui::callout(&look, ui::Severity::Error, error.clone(), None);
-        over = over.push(chat_rows::column_beside_bar(error));
+        over = over.push(chat_rows::column_beside_bar(wide, error));
     }
     let plan = super::chat_dock::plan(app, &look, low);
     let strip = super::chat_strip::strip(app, &look, low && plan.is_some());
@@ -46,7 +45,7 @@ pub(super) fn pane_chat(app: &App, p: Palette) -> Element<'_, Msg> {
         pair => pair,
     };
     if let Some(plan) = plan {
-        over = over.push(chat_rows::column_beside_bar(plan));
+        over = over.push(chat_rows::column_beside_bar(wide, plan));
     }
     over = over.push(chat_thread::thread(app, &look));
     let cards = super::chat_dock::cards(app, &look);
@@ -56,12 +55,12 @@ pub(super) fn pane_chat(app: &App, p: Palette) -> Element<'_, Msg> {
     } else {
         cards
     };
-    over = over.push(chat_rows::column_beside_bar(cards));
+    over = over.push(chat_rows::column_beside_bar(wide, cards));
     if let Some(strip) = strip {
-        over = over.push(chat_rows::column_beside_bar(strip));
+        over = over.push(chat_rows::column_beside_bar(wide, strip));
     }
     let area = super::chat_box::area(app, &look);
-    let body = column![over, chat_rows::column_beside_bar(area)].spacing(gap);
+    let body = column![over, chat_rows::column_beside_bar(wide, area)].spacing(gap);
     container(body)
         .padding(iced::Padding::ZERO.top(edge).bottom(ui::tokens::SP2))
         .height(Length::Fill)
@@ -75,6 +74,11 @@ pub(super) fn pane_size(app: &App) -> Option<(f32, f32)> {
         let pane = app.panes.get(index)?;
         (pane.snapshot.session == session).then_some((rect.w, rect.h))
     })
+}
+
+/// The width of the chat's pane.
+pub(super) fn width(app: &App) -> f32 {
+    pane_size(app).map_or(app.window.width, |(width, _)| width)
 }
 
 /// Whether the chat on screen is in a pane so low that everything round the thread is drawn tighter.
@@ -100,7 +104,7 @@ fn under_pip(app: &App) -> Option<(SessionId, crate::layout::Rect)> {
             .then((a.x + a.w).total_cmp(&(b.x + b.w)))
     })?;
     let session = app.panes.get(index)?.snapshot.session;
-    let beside = (rect.w - COLUMN) / 2.0;
+    let beside = (rect.w - chat_rows::column_width(rect.w)) / 2.0;
     let reaches = beside < app.settings.pip.size.pixels() + 16.0;
     (reaches && app.chat.shown(session)).then_some((session, rect))
 }

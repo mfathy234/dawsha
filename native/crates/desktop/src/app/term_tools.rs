@@ -11,7 +11,7 @@ use crate::term_state::{Cache, Open, Summary, Want};
 use crate::theme::PANE_PAD;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::{
-    window_features, HistoryRow, Message, FEATURES, FEATURE_CLEAR_HISTORY, PASTES,
+    window_features, HistoryRow, Message, FEATURES, FEATURE_CLEAR_HISTORY, FEATURE_COLORS, PASTES,
 };
 use iced::widget::operation;
 use iced::Task;
@@ -86,6 +86,12 @@ fn pane_of(app: &App, session: SessionId) -> Option<&Pane> {
     position(app, session).and_then(|i| app.panes.get(i))
 }
 
+/// A colour as 0xRRGGBB.
+fn packed(color: iced::Color) -> u32 {
+    let [r, g, b, _] = color.into_rgba8();
+    u32::from_be_bytes([0, r, g, b])
+}
+
 /// Tells the supervisor what this window reads, once per connection and again when a cell or the setting changes.
 pub(super) fn sync(app: &mut App) {
     let current = app.link.as_ref().is_some_and(|link| link.current_protocol);
@@ -93,6 +99,8 @@ pub(super) fn sync(app: &mut App) {
         app.term.told = None;
         app.term.rich = false;
         app.term.pastes = false;
+        app.term.colors = false;
+        app.term.colors_told = None;
         return;
     }
     let images = app.settings.terminal_text.images;
@@ -105,6 +113,15 @@ pub(super) fn sync(app: &mut App) {
             app.term.pictures.clear();
         }
         app.send(window_features(want.0, want.1, want.2));
+    }
+    let terminal = crate::theme::palette_of(&app.settings).terminal;
+    let colors = (packed(terminal.foreground), packed(terminal.background));
+    if app.term.colors && app.term.colors_told != Some(colors) {
+        app.term.colors_told = Some(colors);
+        app.send(Message::TerminalColors {
+            text: colors.0,
+            ground: colors.1,
+        });
     }
     // The bars follow the view while it is scrolled back.
     let stale = focused(app)
@@ -158,6 +175,7 @@ pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) 
             app.term.rich = true;
             app.term.can_clear = generation & FEATURE_CLEAR_HISTORY != 0;
             app.term.pastes = generation & PASTES != 0;
+            app.term.colors = generation & FEATURE_COLORS != 0;
         }
         Message::Image {
             session,

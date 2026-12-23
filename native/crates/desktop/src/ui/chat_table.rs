@@ -12,9 +12,11 @@ use iced::{Element, Length};
 
 const CELL_MIN: f32 = 80.0;
 const CELL_MAX: f32 = 360.0;
+/// A column gives way to the table's width down to this, and wraps its words.
+const CELL_SQUEEZED: f32 = 132.0;
 
 pub(super) fn table<M: Clone + 'static>(ctx: &Ctx<'_, M>, table: &Table) -> Element<'static, M> {
-    let widths = widths(table);
+    let widths = fitted(widths(table), ctx.room);
     let total: f32 = widths.iter().sum();
     let look = *ctx.look;
     let mut body = Column::new().width(Length::Fixed(total));
@@ -72,11 +74,35 @@ fn widths(table: &Table) -> Vec<f32> {
                 .iter()
                 .filter_map(|row| row.get(column))
                 .map(|cell| measure(cell))
-                .fold(CELL_MIN - tokens::SP3 * 2.0, f32::max)
-                .min(CELL_MAX);
+                .fold(CELL_MIN - tokens::SP3 * 2.0, f32::max);
             widest.max(head).ceil() + tokens::SP3 * 2.0 + 2.0
         })
         .collect()
+}
+
+/// Columns as wide as their words while the table fits; the widest give way first when it does not.
+fn fitted(widths: Vec<f32>, room: f32) -> Vec<f32> {
+    let capped = |cap: f32| widths.iter().map(|w| w.min(cap)).collect::<Vec<_>>();
+    let room = room - 2.0;
+    if !room.is_finite() {
+        return capped(CELL_MAX);
+    }
+    if widths.iter().sum::<f32>() <= room {
+        return widths;
+    }
+    let mut sorted = widths.clone();
+    sorted.sort_by(f32::total_cmp);
+    let mut left = room;
+    let mut cap = CELL_SQUEEZED;
+    for (at, width) in sorted.iter().enumerate() {
+        let share = left / (sorted.len() - at) as f32;
+        if *width > share {
+            cap = share.floor().max(CELL_SQUEEZED);
+            break;
+        }
+        left -= width;
+    }
+    capped(cap)
 }
 
 fn line<M: Clone + 'static>(

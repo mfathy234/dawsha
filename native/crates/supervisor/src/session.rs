@@ -120,6 +120,9 @@ impl Session {
         for name in INHERITED_SESSION_VARS {
             builder.env_remove(name);
         }
+        // Agents read these to choose full colour.
+        builder.env("TERM", "xterm-256color");
+        builder.env("COLORTERM", "truecolor");
         for (key, val) in &spec.env {
             builder.env(key.clone(), val.clone());
         }
@@ -330,6 +333,11 @@ impl Session {
     /// See [`Screen::set_images`].
     pub fn set_images(&mut self, cell_pixels: Option<(u16, u16)>) {
         self.screen.set_images(cell_pixels);
+    }
+
+    /// See [`Screen::set_colors`].
+    pub fn set_colors(&mut self, colors: Option<(u32, u32)>) {
+        self.screen.set_colors(colors);
     }
 
     pub fn take_new_pictures(&mut self) -> Vec<(u32, dawsha_core::message::Picture)> {

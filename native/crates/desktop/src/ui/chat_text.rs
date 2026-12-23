@@ -62,6 +62,8 @@ pub struct Ctx<'a, M> {
     pub look: &'a Look,
     pub ink: Ink,
     pub scale: Scale,
+    /// The width a table may take before it scrolls sideways.
+    pub room: f32,
     /// Whether the message takes the whole width; a bubble is only as wide as its words.
     pub fill: bool,
     pub links: &'a Linker<'a, M>,

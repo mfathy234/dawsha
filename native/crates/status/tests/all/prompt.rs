@@ -130,11 +130,13 @@ fn reads_a_claude_picker_as_a_menu_with_other_apart() {
 #[test]
 fn ignores_a_plain_numbered_list_in_a_reply() {
     assert!(parse_menu_prompt("Steps\n1. Build it\n2. Test it\n3. Ship it").is_none());
+    let reply = "What to do next:\n1. Ask for a review.\n2. Link a work item.\nWant me to look?\n\n\u{276f} yes";
+    assert!(parse_menu_prompt(reply).is_none());
 }
 
 #[test]
 fn uses_the_last_run_when_older_ones_are_on_screen() {
-    let prompt = parse_menu_prompt("Old?\n1. a\n2. b\nNew?\n1. c\n2. d").expect("menu");
+    let prompt = parse_menu_prompt("Old?\n1. a\n2. b\nNew?\n\u{276f} 1. c\n  2. d").expect("menu");
     let labels: Vec<&str> = prompt
         .options
         .iter()
