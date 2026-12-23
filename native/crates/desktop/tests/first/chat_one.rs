@@ -141,6 +141,7 @@ fn a_saved_chat_comes_back_with_the_same_agents() {
         divider: Some("joined".into()),
         seen: 2,
         model: Some([agent.into(), model.into(), model.into()]),
+        shown: Some("Haiku 5.5".into()),
     };
     let saved = Saved {
         last: vec![(

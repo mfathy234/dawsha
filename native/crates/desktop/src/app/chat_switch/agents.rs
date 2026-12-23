@@ -131,6 +131,20 @@ pub(in crate::app) fn ready(pane: &Pane) -> bool {
         && !asking(pane)
 }
 
+/// What a chat is called: the name it was given, or its first agent's. The agent's own label is no name, so a chat
+/// that has none yet takes one as soon as it is known.
+fn title_of(first: &Pane) -> Option<String> {
+    let topic = first
+        .topic
+        .as_ref()
+        .filter(|topic| Some(&topic.of) == first.agent_session.as_ref());
+    first
+        .chat_title
+        .clone()
+        .or_else(|| first.mine.name.clone())
+        .or_else(|| topic.map(|topic| topic.title.clone()))
+}
+
 /// Keeps every pane of a chat beside the one that answers, hidden.
 pub(in crate::app) fn sync(app: &mut App) {
     let mut chats: Vec<(SessionId, Vec<SessionId>)> = Vec::new();
@@ -165,10 +179,7 @@ pub(in crate::app) fn sync(app: &mut App) {
             continue;
         };
         let group = crate::app::tabs::group_of(&app.panes[first]);
-        let title = app.panes[first]
-            .chat_title
-            .clone()
-            .unwrap_or_else(|| app.panes[first].name.clone());
+        let title = title_of(&app.panes[first]);
         let focused = held.iter().any(|s| position(app, *s) == Some(app.focused));
         for session in &held {
             let Some(at) = position(app, *session) else {
@@ -180,7 +191,7 @@ pub(in crate::app) fn sync(app: &mut App) {
             pane.group = Some(group);
             pane.aside = aside;
             pane.member = true;
-            pane.chat_title = Some(title.clone());
+            pane.chat_title.clone_from(&title);
             members.push(*session);
         }
         let tabs = crate::app::tabs::members(app, group);

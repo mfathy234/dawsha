@@ -20,6 +20,8 @@ pub struct Leg {
     pub seen: usize,
     /// The model's maker, id and name, when the chat set one.
     pub model: Option<[String; 3]>,
+    /// The name shown over its answers, kept because a chat can start on a model the agent picked itself.
+    pub shown: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -77,6 +79,7 @@ fn leg(value: &Value) -> Option<Leg> {
         folder: text(value, "folder")?,
         part: number(value, "part"),
         divider: text(value, "divider"),
+        shown: text(value, "shown"),
         seen: number(value, "seen").unwrap_or(0),
         model: model(value),
     })
@@ -120,7 +123,7 @@ pub fn encode(saved: &Saved) -> String {
                 .iter()
                 .map(|leg| {
                     json!({"agent": leg.agent, "conversation": leg.conversation, "folder": leg.folder,
-                        "part": leg.part, "divider": leg.divider, "seen": leg.seen, "model": leg.model})
+                        "part": leg.part, "divider": leg.divider, "seen": leg.seen, "model": leg.model, "shown": leg.shown})
                 })
                 .collect();
             json!({"id": relay.id, "legs": legs, "title": relay.title})

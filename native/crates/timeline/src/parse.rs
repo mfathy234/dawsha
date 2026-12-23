@@ -7,6 +7,7 @@ use crate::timeline::{read_text, EditStatus, TimelineEvent, TimelineKind};
 use crate::tool::{classify_tool, tool_changes, Tool};
 use crate::transcript::{
     block_text, clean_text, codex_tool, first_string, flat, is_prompt, record_time, records,
+    unpasted,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -230,7 +231,7 @@ fn claude_record(builder: &mut Builder, record: &Value) {
 }
 
 fn claude_user(builder: &mut Builder, record: &Value, content: &Value, at: Option<i64>) {
-    let prompt = block_text(content, &["text"]);
+    let prompt = unpasted(&block_text(content, &["text"]));
     if is_prompt(&prompt) {
         let body = if prompt.chars().count() > PROMPT_MAX {
             flat(&prompt, PROMPT_MAX)

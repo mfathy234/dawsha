@@ -346,7 +346,10 @@ fn restore(app: &mut App, session: SessionId, relay: Relay) -> Task<Msg> {
             part: leg.part,
             turns,
             divider: leg.divider.clone(),
-            model: model.map(|choice| full_name(&choice.model)),
+            model: leg
+                .shown
+                .clone()
+                .or_else(|| model.map(|choice| full_name(&choice.model))),
         });
     }
     if let (Some(title), Some(at)) = (&relay.title, position(app, session)) {
@@ -389,6 +392,7 @@ fn relay_of(app: &App, session: SessionId) -> Option<Relay> {
             divider: stretch.divider.clone(),
             seen: chat.seen.get(&stretch.session).copied().unwrap_or(0),
             model: chat.running.get(&stretch.session).map(|c| stored(&c.model)),
+            shown: stretch.model.clone(),
         })
     });
     let title = position(app, session).and_then(|at| app.panes[at].chat_title.clone());
