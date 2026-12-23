@@ -281,7 +281,8 @@ fn a_merge_is_named_on_the_message_and_runs_only_when_confirmed() {
 #[test]
 fn a_replan_asks_with_the_mission_named() {
     let m = mission("paused", vec![task("t1", "Add the badge", None)], false);
-    let ask = replan_ask(&m);
-    assert_eq!(ask.label, "Replace plan for Ship the badge");
+    let ask = replan_ask(&m, &["t1".to_string()]);
+    assert_eq!(ask.label, "Reset t1 in Ship the badge");
+    assert!(ask.danger);
     assert_eq!(ask.effect, Effect::Replan);
 }

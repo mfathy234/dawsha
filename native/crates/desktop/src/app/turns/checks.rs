@@ -131,6 +131,7 @@ pub(super) fn checks_read(
     let started = result.and_then(|planned| runner(app).start(&key.0 .0.to_string(), planned));
     match started {
         Ok(run) => {
+            app.turns.latest_checks.insert(key.0, key.clone());
             app.turns.cards.entry(key).or_default().checks = Some(Checks {
                 run,
                 ..Checks::default()
@@ -139,6 +140,23 @@ pub(super) fn checks_read(
         Err(error) => app.status = error,
     }
     Task::none()
+}
+
+/// The reply whose checks "Run again" runs: the session's latest one, when its project has checks chosen and its
+/// log is the one being read.
+pub fn rerun_key(app: &App, session: SessionId) -> Option<CardKey> {
+    if app.turns.watched.session != Some(session) {
+        return None;
+    }
+    config_of(app, session)?;
+    let part = app
+        .chat
+        .stretches
+        .last()
+        .filter(|s| s.session == session)?
+        .part;
+    let last = app.turns.summaries.get(&(session, part))?.last()?;
+    Some((session, last.key.clone()))
 }
 
 /// True when every check of a run has passed or failed.

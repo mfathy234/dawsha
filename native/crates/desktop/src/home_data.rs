@@ -3,6 +3,7 @@
 
 use crate::home::RefreshGate;
 use crate::home_day::{recap_day, RecapDay};
+use crate::home_layout::HomeLayout;
 use crate::home_pr::PrGate;
 use crate::home_pr_load::PrLoad;
 use crate::services::{usage_projects, UsageLocations};
@@ -70,11 +71,39 @@ pub struct HomeLoad {
     pub icon_paths: HashMap<String, Option<String>>,
 }
 
+/// What Home asks about before it changes the cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeAsk {
+    Reset,
+    Remove(&'static str),
+    Preset(&'static str),
+}
+
+/// A change to the cards that can be taken back.
+#[derive(Debug, Clone)]
+pub struct HomeUndo {
+    pub text: String,
+    pub before: HomeLayout,
+    pub until: Instant,
+}
+
 /// What the person is doing on the board right now.
 #[derive(Debug, Default)]
 pub struct HomeBoard {
     /// Whether the cards can be shown, hidden and moved.
     pub editing: bool,
+    /// The card being resized and the size it had when its corner was taken.
+    pub resizing: Option<(String, u16, u16)>,
+    /// The times typed in "Customize Pip" while it is open.
+    pub pip_dialog: Option<(String, String)>,
+    /// The question about the cards that is open.
+    pub ask: Option<HomeAsk>,
+    /// The card the keys move and resize while Home is customized.
+    pub selected: Option<&'static str>,
+    /// The arrangement as it was when a drag or a resize began.
+    pub before: Option<HomeLayout>,
+    /// The last change to the cards, while it can still be undone.
+    pub undo: Option<HomeUndo>,
     /// The card being dragged.
     pub dragged: Option<String>,
     /// The agent the day is narrowed to.

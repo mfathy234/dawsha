@@ -31,15 +31,20 @@ use std::time::Duration;
 pub(super) mod checks;
 mod commit;
 mod diff;
+mod rewind;
+mod try_again;
 
 use checks::checks_read;
-pub use checks::finished;
 pub(super) use checks::tick;
+pub use checks::{finished, rerun_key};
 use checks::{pick, pick_read, pick_save, pick_toggle, plan_checks, send_failures, stop_watched};
 pub use commit::CommitRead;
 use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
+pub use rewind::{Preview, RewindMsg, Row};
+pub(super) use try_again::tick as name_tried;
+pub use try_again::TryMade;
 
 /// What the person does on a reply card, and what the background work answers.
 #[derive(Debug, Clone)]
@@ -50,6 +55,8 @@ pub enum TurnMsg {
     DiffRead(CardKey, String, Result<DiffRead, String>),
     DiffAll(CardKey, String),
     Review(String),
+    /// Opens the pull request form for this folder's branch.
+    PullRequest(String),
     OpenFile(String, String),
     OutputMenu(String),
     RetrySession,
@@ -74,9 +81,12 @@ pub enum TurnMsg {
     PickCancel,
     ChecksRead(CardKey, Result<Vec<PlannedCheck>, String>),
     ChecksStop(SessionId),
+    /// The person asks for the checks of this reply once more.
+    ChecksAgain(CardKey),
     SendFailures(CardKey),
     ShowOutput(Option<CardKey>),
     Snapshot(Result<(), String>),
+    Rewind(RewindMsg),
     Compact(SessionId),
     ClearAsk(SessionId),
     ClearCancel,
@@ -133,8 +143,9 @@ pub(super) fn snapshot_then_submit(app: &App, session: SessionId, kind: Kind) ->
 /// Takes in a read of the active agent's log: the cards, the snapshot of a new message and the checks of a reply that
 /// has just finished.
 pub(super) fn read(app: &mut App) -> Task<Msg> {
+    let listed = rewind::list(app);
     let Some(stretch) = app.chat.stretches.last() else {
-        return Task::none();
+        return listed;
     };
     let (session, part) = (stretch.session, stretch.part);
     let list = summaries(&stretch.turns);
@@ -159,9 +170,9 @@ pub(super) fn read(app: &mut App) -> Task<Msg> {
         };
         app.turns.streak = 0;
         app.turns.summaries.insert((session, part), list);
-        return Task::none();
+        return listed;
     }
-    let mut tasks = Vec::new();
+    let mut tasks = vec![listed];
     let new_ask = asked.filter(|id| {
         app.turns
             .watched
@@ -275,6 +286,15 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
             app.files.mode = crate::files_ui::FilesMode::SourceControl;
             return super::update(app, Msg::SetLayout(Layout::Files));
         }
+        TurnMsg::PullRequest(folder) => {
+            if !dawsha_core::local_path::is_local(std::path::Path::new(&folder)) {
+                app.status = "Network and device paths are not used.".to_owned();
+                return Task::none();
+            }
+            let shown = super::update(app, Msg::SetLayout(Layout::Delivery));
+            let form = super::delivery::open_pr_for(app, folder);
+            return Task::batch([shown, form]);
+        }
         TurnMsg::OpenFile(folder, path) => {
             app.panel.session.menu = None;
             let file = crate::file_links::FileRef {
@@ -336,6 +356,7 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         TurnMsg::PickSave => pick_save(app),
         TurnMsg::PickCancel => app.turns.picker = None,
         TurnMsg::ChecksRead(key, result) => return checks_read(app, key, result),
+        TurnMsg::ChecksAgain(key) => return plan_checks(app, key),
         TurnMsg::ChecksStop(session) => {
             if let Some(held) = app.turns.runner.as_ref() {
                 held.runner.stop(&session.0.to_string());
@@ -349,7 +370,10 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         }
         TurnMsg::SendFailures(key) => return send_failures(app, &key),
         TurnMsg::ShowOutput(key) => app.turns.output = key,
+        TurnMsg::Rewind(message) => return rewind::update(app, message),
         TurnMsg::Snapshot(result) => {
+            // A stored snapshot gives its message the actions.
+            app.turns.rewind.listed = None;
             if let Err(error) = result {
                 app.status = error;
             }

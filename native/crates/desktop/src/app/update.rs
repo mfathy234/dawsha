@@ -35,12 +35,29 @@ pub fn installer_dir() -> PathBuf {
 /// Whether the window should start an automatic check now: not for development runs, not while one is running.
 pub fn check_due(app: &App, now: Instant) -> bool {
     app.update.mode != UpdateMode::Dev
+        && app.settings.auto_update_check
         && !is_busy(&app.update)
         && app.update_check_at.is_some_and(|at| now >= at)
 }
 
+/// Opens the release notes once after an installed build moved to a newer version; a first run only notes it.
+fn offer_notes(app: &mut App) {
+    let current = app.update.current_version.clone();
+    if app.update.mode == UpdateMode::Dev
+        || app.settings.last_seen_version.as_deref() == Some(current.as_str())
+    {
+        return;
+    }
+    let older = app.settings.last_seen_version.as_deref();
+    if older.is_some_and(|seen| crate::update_check::is_newer(&current, seen)) {
+        app.whats_new = Some(false);
+    }
+    super::change_settings(app, |s| s.last_seen_version = Some(current));
+}
+
 /// Starts the automatic check when one is due. Called on every tick.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    offer_notes(app);
     if check_due(app, now) {
         return check(app, false);
     }
@@ -197,11 +214,8 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
     let Some(installer) = app.update_file.clone() else {
         return Task::none();
     };
-    let files = dirty_files(app);
-    app.db.hold_cells();
-    if !files.is_empty() || app.db.pending_changes() > 0 {
+    if super::leaving::must_ask(app) {
         app.restart_after_quit = true;
-        app.confirm_quit = Some(files);
         return super::windows::show_main(app.main_window);
     }
     start_ready_update(app, &installer)
@@ -221,6 +235,7 @@ pub(super) fn install_ready_update(app: &mut App) -> Task<Msg> {
 fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
     match start_installer(installer) {
         Ok(()) => {
+            app.services.runtime.stop_container_log();
             super::missions::close_engine(app);
             iced::exit()
         }
@@ -229,10 +244,6 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
             Task::none()
         }
     }
-}
-
-fn dirty_files(app: &App) -> Vec<String> {
-    app.files.dirty_paths()
 }
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.

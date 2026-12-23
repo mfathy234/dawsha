@@ -69,6 +69,45 @@ pub fn prompt_line(tail: &str) -> String {
         .unwrap_or_else(|| WAITING_TEXT.to_string())
 }
 
+/// The longest question a sidebar row carries.
+const ASK_MAX: usize = 80;
+
+/// What a waiting session asks, in a few words ("Run npm test?"), or `None` when its screen shows
+/// no question.
+pub fn needs_ask(tail: &str) -> Option<String> {
+    let detail = dawsha_status::prompt::parse_permission_detail(tail);
+    let target = detail
+        .target
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let verb = match detail.tool.as_str() {
+        "Bash" => Some("Run"),
+        "Edit" => Some("Edit"),
+        "Write" => Some("Write"),
+        "Read" => Some("Read"),
+        "WebFetch" => Some("Fetch"),
+        _ => None,
+    };
+    let text = match verb.filter(|_| !target.is_empty()) {
+        Some(verb) => format!("{verb} {target}?"),
+        None => Some(prompt_line(tail))
+            .filter(|line| line != WAITING_TEXT)?
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+    };
+    if text.is_empty() {
+        return None;
+    }
+    Some(if text.chars().count() > ASK_MAX {
+        let head: String = text.chars().take(ASK_MAX - 1).collect();
+        format!("{head}…")
+    } else {
+        text
+    })
+}
+
 /// The quick replies a waiting screen offers: Allow and Deny for a permission prompt, the numbered rows for a menu,
 /// and none when the screen shows neither.
 pub fn quick_replies(tail: &str) -> Vec<QuickReply> {

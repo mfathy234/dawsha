@@ -6,6 +6,9 @@ use crate::frame::project::Project;
 use crate::panel::PanelTab;
 use iced::Task;
 
+/// Two presses on a session's row this close together rename it.
+const DOUBLE_CLICK: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// Keeps a project that only its sessions showed, so it can be changed.
 fn saved(app: &mut App, id: &str) {
     if app.settings.sidebar.projects.iter().any(|p| p.id == id) {
@@ -16,11 +19,11 @@ fn saved(app: &mut App, id: &str) {
     }
 }
 
-fn find(app: &App, id: &str) -> Option<Project> {
+pub(super) fn find(app: &App, id: &str) -> Option<Project> {
     projects(app).into_iter().find(|p| p.id == id)
 }
 
-fn change_project(app: &mut App, id: &str, change: impl FnOnce(&mut Project)) {
+pub(super) fn change_project(app: &mut App, id: &str, change: impl FnOnce(&mut Project)) {
     saved(app, id);
     super::change_settings(app, |s| {
         if let Some(project) = s.sidebar.projects.iter_mut().find(|p| p.id == id) {
@@ -31,7 +34,7 @@ fn change_project(app: &mut App, id: &str, change: impl FnOnce(&mut Project)) {
 
 /// Makes the project's folder the one new sessions start in, with the work that follows from it;
 /// None when it cannot be.
-fn use_project(app: &mut App, id: &str) -> Option<Task<Msg>> {
+pub(super) fn use_project(app: &mut App, id: &str) -> Option<Task<Msg>> {
     let project = find(app, id)?;
     if project.folder.is_empty() {
         super::change_settings(app, |s| s.folder = None);
@@ -165,8 +168,23 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             | SidebarMsg::SaveRename
             | SidebarMsg::ConfirmRemove
             | SidebarMsg::Scrolled(_)
+            | SidebarMsg::Broadcast(super::broadcast::BroadcastMsg::Submit(_))
     ) {
         app.sidebar.menu = None;
+    }
+    // A press elsewhere in the sidebar ends a rename and keeps the name, as leaving the field does.
+    if !matches!(
+        msg,
+        SidebarMsg::Enter(_)
+            | SidebarMsg::Leave(_)
+            | SidebarMsg::Checked(_)
+            | SidebarMsg::Located(..)
+            | SidebarMsg::Scrolled(_)
+            | SidebarMsg::Cancel
+            | SidebarMsg::Care(super::care::CareMsg::RenameText(_))
+            | SidebarMsg::Broadcast(super::broadcast::BroadcastMsg::Submit(_))
+    ) {
+        super::care::finish_rename(app, true);
     }
     match msg {
         SidebarMsg::Filter(text) => {
@@ -192,6 +210,15 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
         SidebarMsg::Cancel => {
             app.sidebar.rename = None;
             app.sidebar.remove = None;
+            app.sidebar.care.renaming = None;
+            app.sidebar.care.dialog = None;
+            app.sidebar.project_care.dialog = None;
+            app.sidebar.broadcast.dialog = None;
+            app.panel.session.ui.menu = None;
+            app.panel.session.ui.next = None;
+            if app.panel.usage.replace.take().is_some() {
+                app.panel.usage.exporting = false;
+            }
         }
         SidebarMsg::Sort(sort) => super::change_settings(app, |s| s.sidebar.sort = sort),
         SidebarMsg::HideEmpty(hide) => super::change_settings(app, |s| s.sidebar.hide_empty = hide),
@@ -206,7 +233,24 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             app.sidebar.hover = None;
             super::panes::resize_all(app);
         }
-        SidebarMsg::Open(session) => return open(app, session),
+        SidebarMsg::Open(session) => {
+            let now = std::time::Instant::now();
+            let twice = app
+                .sidebar
+                .pressed
+                .is_some_and(|(last, at)| last == session && now.duration_since(at) < DOUBLE_CLICK);
+            app.sidebar.pressed = (!twice).then_some((session, now));
+            if twice {
+                return super::care::update(app, super::care::CareMsg::Rename(session));
+            }
+            if app.show_settings {
+                super::background::close_settings(app);
+            }
+            return open(app, session);
+        }
+        SidebarMsg::Care(msg) => return super::care::update(app, msg),
+        SidebarMsg::Broadcast(msg) => return super::broadcast::update(app, msg),
+        SidebarMsg::Project(msg) => return super::project_care::update(app, msg),
         SidebarMsg::PaneChat(session) => {
             return on_pane(app, session, Msg::SetLayout(Layout::Chat))
         }

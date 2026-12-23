@@ -1,5 +1,6 @@
 //! Existing project-file references found in terminal and chat text.
 
+use dawsha_core::local_path::is_local;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -339,12 +340,27 @@ fn positive(value: Option<&str>) -> Option<usize> {
 }
 
 fn existing_project_file(root: &Path, candidate: &str) -> Option<String> {
-    let root = root.canonicalize().ok()?;
+    existing_project_file_with(root, candidate, |path| path.canonicalize())
+}
+
+/// The project-relative name of a file a terminal or chat printed, with the resolving call supplied
+/// by the caller. A network or device path is refused before it is made.
+pub fn existing_project_file_with(
+    root: &Path,
+    candidate: &str,
+    mut canonicalize: impl FnMut(&Path) -> std::io::Result<PathBuf>,
+) -> Option<String> {
+    // Joining keeps a share or device name the candidate brings, so one check covers both.
+    let asked = root.join(candidate);
+    if !is_local(root) || !is_local(Path::new(candidate)) || !is_local(&asked) {
+        return None;
+    }
+    let root = canonicalize(root).ok().filter(|root| is_local(root))?;
     let path = PathBuf::from(candidate);
     let full = if path.is_absolute() {
-        path.canonicalize().ok()?
+        canonicalize(&path).ok()?
     } else {
-        root.join(path).canonicalize().ok()?
+        canonicalize(&root.join(path)).ok()?
     };
     if !full.starts_with(&root) || !full.is_file() {
         return None;

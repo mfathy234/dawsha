@@ -6,12 +6,18 @@ use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, plain, Role};
 use iced::alignment::Vertical;
+use iced::border::Radius;
 use iced::gradient::Linear;
 use iced::widget::{column, container, row, Space};
 use iced::{Background, Border, Color, Degrees, Element, Gradient, Length, Padding};
 
-/// The dark card with a glow from its top left corner and an edge all round, dark in every theme.
-pub fn glow_card<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+/// The dark card with a glow from its top left corner and an edge all round, dark in every theme. Inside another
+/// card it is not `framed`: it has no edge, corner or shadow of its own.
+pub fn glow_card<'a, M: 'a>(
+    look: &Look,
+    framed: bool,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
     let look = *look;
     let ground = look.anchor_to;
     let glow = mix(look.p.accent, Color::from_rgb8(0x0d, 0x12, 0x10), 17.0);
@@ -27,15 +33,31 @@ pub fn glow_card<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> 
             container::Style {
                 background: Some(Background::Gradient(Gradient::Linear(gradient))),
                 text_color: Some(look.anchor_ink),
-                border: edge(
-                    if look.light {
-                        look.line_strong
-                    } else {
-                        look.line
-                    },
-                    R_CARD,
-                ),
-                shadow: card_style(&look).shadow,
+                border: if framed {
+                    edge(
+                        if look.light {
+                            look.line_strong
+                        } else {
+                            look.line
+                        },
+                        R_CARD,
+                    )
+                } else {
+                    // Square under the card's head; round at the bottom, so it stays inside that card's corners.
+                    Border {
+                        radius: Radius {
+                            bottom_left: R_CARD - 1.0,
+                            bottom_right: R_CARD - 1.0,
+                            ..Radius::default()
+                        },
+                        ..Border::default()
+                    }
+                },
+                shadow: if framed {
+                    card_style(&look).shadow
+                } else {
+                    Default::default()
+                },
                 ..container::Style::default()
             }
         })

@@ -1,10 +1,13 @@
 //! A session's row: agent mark, title and time, then its state.
 
+use super::care_rows;
 use super::rows::send;
 use super::{menu_top, open, Data};
 use crate::app::sidebar::{Hover, Menu, SidebarMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::{session_time, status_line, State};
+use crate::frame::rows::Row;
+use crate::pane::Pane;
 use crate::ui::frame::{cut_line, row_shell, RowSpec};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, Tone};
 use iced::widget::{column, container, row, Space};
@@ -16,6 +19,7 @@ pub(super) enum Listing {
     Own,
     Dimmed,
     Waiting,
+    Pinned,
 }
 
 pub(super) fn session<'a>(
@@ -33,6 +37,17 @@ pub(super) fn session<'a>(
     let hover = Hover::Session(session.id);
     let hovered = app.sidebar.hover.as_ref() == Some(&hover) && listing != Listing::Waiting;
     let mark = super::super::pane_head::mark_box(look, app, pane.kind);
+    let renaming = app.sidebar.care.renaming.as_ref();
+    let typed = renaming.filter(|(id, _)| *id == session.id && listing != Listing::Waiting);
+    if let Some((_, typed)) = typed {
+        // The mark stays where the row had it.
+        let left = if listing == Listing::Pinned {
+            ui::tokens::SP3
+        } else {
+            ui::tokens::SP4 + ui::tokens::SP6
+        };
+        return care_rows::renaming(look, mark, typed, left);
+    }
     let ink = if listing == Listing::Dimmed {
         Ink::Text3
     } else {
@@ -47,7 +62,10 @@ pub(super) fn session<'a>(
     }
     let second: Element<'a, Msg> = match listing {
         Listing::Waiting => {
-            let ask = crate::mini::permission_prompt(pane).unwrap_or_else(|| "Needs you".into());
+            let lines = pane.reading_lines();
+            let from = lines.len().saturating_sub(crate::pane::STATUS_TAIL_ROWS);
+            let ask = crate::home_needs::needs_ask(&lines[from..].join("\n"))
+                .unwrap_or_else(|| "Needs you".into());
             let project = data
                 .projects
                 .iter()
@@ -56,7 +74,7 @@ pub(super) fn session<'a>(
             cut_line(look, Role::Secondary, Ink::Needs, format!("{ask}{project}"))
         }
         Listing::Dimmed => pill(look, Tone::Muted, "Waiting, listed above".into(), false),
-        Listing::Own => {
+        Listing::Own | Listing::Pinned => {
             let tone = match session.state {
                 State::Needs => Tone::Needs,
                 State::Working => Tone::Accent,
@@ -64,7 +82,7 @@ pub(super) fn session<'a>(
                 State::Exited => Tone::Error,
                 State::Idle => Tone::Muted,
             };
-            let words = status_line(session.state, 0);
+            let words = status_line(session.state, running_agents(app, pane));
             let mut line = row![pill(look, tone, words, session.state == State::Working)]
                 .spacing(ui::tokens::SP2)
                 .align_y(Alignment::Center);
@@ -115,7 +133,7 @@ pub(super) fn session<'a>(
         .into()
     });
     // A session sits in from its project; a waiting one has no project above it.
-    let (inset, indent) = if listing == Listing::Waiting {
+    let (inset, indent) = if matches!(listing, Listing::Waiting | Listing::Pinned) {
         (0.0, ui::tokens::SP3)
     } else {
         (ui::tokens::SP4, ui::tokens::SP6)
@@ -125,17 +143,25 @@ pub(super) fn session<'a>(
         face,
         actions,
         RowSpec {
+            foot: if listing == Listing::Waiting
+                && !matches!(data.rows.get(at + 1), Some(Row::Waiting(_)))
+            {
+                ui::tokens::R_CARD
+            } else {
+                ui::tokens::R_CONTROL
+            },
             height: data.rows[at].height(),
             indent,
-            selected: session.pane == app.focused && listing == Listing::Own,
+            selected: session.pane == app.focused
+                && matches!(listing, Listing::Own | Listing::Pinned),
             on_press: send(SidebarMsg::Open(session.id)),
             on_enter: send(SidebarMsg::Enter(hover.clone())),
             on_exit: send(SidebarMsg::Leave(hover)),
             on_context: Some(menu),
         },
     );
-    let card = match crate::view::care::note_line(app, session.pane) {
-        Some(note) => ui::tip_on(look, card, note),
+    let card = match care_rows::tip(data, session, pane, listing == Listing::Pinned) {
+        Some(tip) => ui::tip_on(look, card, tip),
         None => card,
     };
     container(card)
@@ -146,24 +172,25 @@ pub(super) fn session<'a>(
         .into()
 }
 
-/// The plan and the running agents the session's operations snapshot reports, if it has either.
-fn ops_line(app: &App, pane: &crate::pane::Pane) -> Option<String> {
-    let snapshot = app
-        .ops
+/// The session's operations snapshot, matched by its saved agent session.
+fn snapshot<'a>(app: &'a App, pane: &Pane) -> Option<&'a crate::ops_feed::OpsSnapshot> {
+    app.ops
         .snapshots
         .iter()
-        .find(|snapshot| pane.agent_session.as_deref() == Some(snapshot.session_id.as_str()))?;
-    let plan = snapshot
+        .find(|snapshot| pane.agent_session.as_deref() == Some(snapshot.session_id.as_str()))
+}
+
+/// How many agents the session runs, from what the "In this chat" tab reads.
+pub(super) fn running_agents(app: &App, pane: &Pane) -> usize {
+    snapshot(app, pane).map_or(0, |found| found.running_agents)
+}
+
+/// The plan the session's operations snapshot reports, if it has one.
+fn ops_line(app: &App, pane: &Pane) -> Option<String> {
+    snapshot(app, pane)?
         .plan
         .as_ref()
-        .map(|(_, done, total)| format!("Plan {done:.0}/{total:.0}"));
-    let agents = snapshot.running_agents;
-    let plural = if agents == 1 { "" } else { "s" };
-    match (plan, agents) {
-        (plan, 0) => plan,
-        (Some(plan), _) => Some(format!("{plan} · {agents} agent{plural}")),
-        (None, _) => Some(format!("{agents} running agent{plural}")),
-    }
+        .map(|(_, done, total)| format!("Plan {done:.0}/{total:.0}"))
 }
 
 fn pill<'a>(look: &Look, tone: Tone, words: String, dot: bool) -> Element<'a, Msg> {

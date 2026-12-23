@@ -5,6 +5,8 @@ use super::{App, Msg};
 use crate::pane::{Kind, Pane};
 use crate::session_outputs::SessionOutput;
 use crate::session_service::load_outputs;
+use dawsha_agents::inventory::ChatInventory;
+use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use iced::Task;
 use std::time::Instant;
@@ -35,6 +37,184 @@ pub(super) fn session_loaded(app: &mut App, result: Result<Vec<SessionOutput>, S
             state.error = None;
         }
         Err(error) => state.error = Some(error),
+    }
+}
+
+/// Reads cross-agent workers in a blocking worker task, only for the visible In this chat tab.
+pub(super) fn workers_read(app: &mut App) -> Task<Msg> {
+    if !app.panel.chat_shown() || app.panel.session.workers_loading {
+        return Task::none();
+    }
+    app.panel.session.workers_loading = true;
+    app.panel.session.workers_generation = app.panel.session.workers_generation.wrapping_add(1);
+    let generation = app.panel.session.workers_generation;
+    let homes = app.locations.sessions.clone();
+    let reader = app.panel.session.reader.clone();
+    let data_dir = dawsha_supervisor::paths::data_dir();
+    let request = app.panes.get(app.focused).and_then(request_for);
+    let Some(request) = request else {
+        app.panel.session.workers_loading = false;
+        app.panel.session.workers_loaded_at = Some(Instant::now());
+        app.panel.session.workers.clear();
+        return Task::none();
+    };
+    let agent = crate::chat_log::agent_name(request.agent).to_string();
+    let session_id = request.session_id.unwrap_or_default();
+    let folder = request.folder;
+    Task::perform(
+        async move {
+            let work_agent = agent.clone();
+            let work_id = session_id.clone();
+            let work_folder = folder.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let Some(homes) = homes else {
+                    return Ok(Vec::new());
+                };
+                reader
+                    .lock()
+                    .map_err(|_| "The session reader is unavailable.".to_string())?
+                    .workers(
+                        &homes,
+                        &data_dir,
+                        &work_agent,
+                        &work_id,
+                        &work_folder,
+                        Instant::now(),
+                    )
+            })
+            .await
+            .map_err(|_| "The worker scan could not finish.".to_string())
+            .and_then(|result| result);
+            (generation, agent, session_id, folder, result)
+        },
+        |(generation, agent, session_id, folder, result)| Msg::WorkersLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        },
+    )
+}
+
+/// Applies worker rows only when the request generation and focused session still match.
+pub(super) fn workers_loaded(
+    app: &mut App,
+    generation: u64,
+    agent: &str,
+    session_id: &str,
+    folder: &str,
+    result: Result<Vec<WorkerRow>, String>,
+) {
+    let state = &mut app.panel.session;
+    if generation != state.workers_generation {
+        return;
+    }
+    state.workers_loading = false;
+    if !app.panel.open || app.panel.tab != crate::panel::PanelTab::InChat {
+        return;
+    }
+    let current = app.panes.get(app.focused).and_then(request_for);
+    let matches_request = current.as_ref().is_some_and(|request| {
+        crate::chat_log::agent_name(request.agent) == agent
+            && request.session_id.as_deref() == Some(session_id)
+            && request.folder == folder
+    });
+    if !matches_request {
+        return;
+    }
+    state.workers_loaded_at = Some(Instant::now());
+    match result {
+        Ok(workers) => {
+            state.workers = workers;
+            state.workers_error = None;
+        }
+        Err(error) => state.workers_error = Some(error),
+    }
+}
+
+/// Reads the focused transcript inventory while In this chat is visible.
+pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
+    if !app.panel.chat_shown() || app.panel.session.inventory_loading {
+        return Task::none();
+    }
+    app.panel.session.inventory_loading = true;
+    app.panel.session.inventory_generation = app.panel.session.inventory_generation.wrapping_add(1);
+    let generation = app.panel.session.inventory_generation;
+    let homes = app.locations.sessions.clone();
+    let reader = app.panel.session.reader.clone();
+    let request = app.panes.get(app.focused).and_then(request_for);
+    let Some(request) = request else {
+        app.panel.session.inventory_loading = false;
+        app.panel.session.inventory_loaded_at = Some(Instant::now());
+        app.panel.session.inventory = ChatInventory::default();
+        return Task::none();
+    };
+    let agent = crate::chat_log::agent_name(request.agent).to_string();
+    let session_id = request.session_id.unwrap_or_default();
+    let folder = request.folder;
+    Task::perform(
+        async move {
+            let work_agent = agent.clone();
+            let work_id = session_id.clone();
+            let work_folder = folder.clone();
+            let result = tokio::task::spawn_blocking(move || {
+                let Some(homes) = homes else {
+                    return Ok(ChatInventory::default());
+                };
+                reader
+                    .lock()
+                    .map_err(|_| "The session reader is unavailable.".to_string())?
+                    .inventory(&homes, &work_agent, &work_id, &work_folder, Instant::now())
+            })
+            .await
+            .map_err(|_| "The inventory read could not finish.".to_string())
+            .and_then(|result| result);
+            (generation, agent, session_id, folder, result)
+        },
+        |(generation, agent, session_id, folder, result)| Msg::InventoryLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        },
+    )
+}
+
+/// Applies inventory only when its request still names the visible focused session.
+pub(super) fn inventory_loaded(
+    app: &mut App,
+    generation: u64,
+    agent: &str,
+    session_id: &str,
+    folder: &str,
+    result: Result<ChatInventory, String>,
+) {
+    let state = &mut app.panel.session;
+    if generation != state.inventory_generation {
+        return;
+    }
+    state.inventory_loading = false;
+    if !app.panel.open || app.panel.tab != crate::panel::PanelTab::InChat {
+        return;
+    }
+    let current = app.panes.get(app.focused).and_then(request_for);
+    let matches_request = current.as_ref().is_some_and(|request| {
+        crate::chat_log::agent_name(request.agent) == agent
+            && request.session_id.as_deref() == Some(session_id)
+            && request.folder == folder
+    });
+    if !matches_request {
+        return;
+    }
+    state.inventory_loaded_at = Some(Instant::now());
+    match result {
+        Ok(inventory) => {
+            state.inventory = inventory;
+            state.inventory_error = None;
+        }
+        Err(error) => state.inventory_error = Some(error),
     }
 }
 

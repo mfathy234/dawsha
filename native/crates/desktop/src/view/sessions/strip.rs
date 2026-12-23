@@ -18,6 +18,9 @@ const MORE: f32 = 48.0;
 
 /// Which tabs fit in `room`, always with the selected one among them.
 fn shown(count: usize, selected: usize, room: f32) -> Vec<usize> {
+    if count == 0 {
+        return Vec::new();
+    }
     if count as f32 * (NARROWEST + GAP) <= room {
         return (0..count).collect();
     }
@@ -29,6 +32,14 @@ fn shown(count: usize, selected: usize, room: f32) -> Vec<usize> {
         }
     }
     tabs
+}
+
+/// The sessions with a tab: pinned ones first, snoozed ones none.
+fn order(app: &App) -> Vec<usize> {
+    let (pinned, others): (Vec<usize>, Vec<usize>) = (0..app.panes.len())
+        .filter(|&i| app.awake(i))
+        .partition(|&i| app.panes[i].mine.starred);
+    [pinned, others].concat()
 }
 
 fn state_ink(state: State) -> Ink {
@@ -88,23 +99,26 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         face = face.push(ui::line(look, Role::Caption, Ink::Text3, plan));
     }
     let press = Msg::Focus(i);
-    let tab = ui::sessions::strip_tab(look, selected, width, face.into(), close, press);
-    Some(match crate::view::care::note_line(app, i) {
-        Some(note) => ui::tip_on(look, tab, note),
-        None => tab,
-    })
+    Some(ui::sessions::strip_tab(
+        look,
+        selected,
+        width,
+        face.into(),
+        close,
+        press,
+    ))
 }
 
 /// The strip, `room` wide.
 pub(in crate::view) fn strip<'a>(app: &'a App, p: Palette, room: f32) -> Element<'a, Msg> {
     let look = Look::new(p);
-    let open = app.shown_panes();
-    let at = open.iter().position(|&i| i == app.focused).unwrap_or(0);
-    let tabs: Vec<usize> = shown(open.len(), at, room)
+    let order = order(app);
+    let selected = order.iter().position(|&i| i == app.focused).unwrap_or(0);
+    let tabs: Vec<usize> = shown(order.len(), selected, room)
         .into_iter()
-        .filter_map(|i| open.get(i).copied())
+        .filter_map(|at| order.get(at).copied())
         .collect();
-    let hidden = open.len() - tabs.len();
+    let hidden = order.len() - tabs.len();
     let space = room - if hidden > 0 { MORE } else { 0.0 };
     let width = (space / tabs.len().max(1) as f32 - GAP).clamp(NARROWEST.min(space), WIDEST);
     let mut strip = row![].spacing(GAP).align_y(Alignment::Center);
@@ -116,7 +130,7 @@ pub(in crate::view) fn strip<'a>(app: &'a App, p: Palette, room: f32) -> Element
     if hidden > 0 {
         let needs = sidebar::sessions(app)
             .iter()
-            .any(|s| s.state == State::Needs && !tabs.contains(&s.pane));
+            .any(|s| s.state == State::Needs && app.awake(s.pane) && !tabs.contains(&s.pane));
         let kind = if needs {
             ui::Kind::Default
         } else {
@@ -145,7 +159,7 @@ pub(in crate::view) fn strip<'a>(app: &'a App, p: Palette, room: f32) -> Element
 pub(super) fn more_list<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
     sidebar::sessions(app)
         .iter()
-        .filter(|session| !app.snoozed(session.pane))
+        .filter(|session| app.awake(session.pane))
         .map(|session| {
             ui::menu_item(
                 look,

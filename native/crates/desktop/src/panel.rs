@@ -8,6 +8,8 @@ use crate::services::AccountOp;
 use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
+use dawsha_agents::inventory::ChatInventory;
+use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_core::ids::SessionId;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_mcp::McpStatusReport;
@@ -18,10 +20,12 @@ use std::time::{Duration, Instant};
 pub const USAGE_REFRESH: Duration = Duration::from_secs(30);
 /// How long the Session tab waits before it reads the session log again while it is open (the Electron Session tab refreshes every 3 s).
 pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
+/// How often the In this chat tab refreshes cross-agent workers (Electron scans every 10 seconds).
+pub const WORKERS_REFRESH: Duration = Duration::from_secs(10);
 /// How long the Accounts tab waits before it asks for the limits again while it is open (Electron's limits tick is a minute).
 pub const LIMITS_REFRESH: Duration = Duration::from_secs(60);
 
-/// The panel's two tabs.
+/// The side panel's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PanelTab {
     /// The saved Claude accounts.
@@ -33,8 +37,12 @@ pub enum PanelTab {
     Skills,
     /// The focused session's context and the files it wrote.
     Session,
+    /// The focused session's live chat inventory.
+    InChat,
     /// The sessions the supervisor has recorded.
     Recordings,
+    /// What the focused session did.
+    Timeline,
 }
 
 impl PanelTab {
@@ -45,6 +53,7 @@ impl PanelTab {
             "usage" => Some(Self::Usage),
             "skills" => Some(Self::Skills),
             "session" => Some(Self::Session),
+            "in this chat" | "in_chat" => Some(Self::InChat),
             "recordings" => Some(Self::Recordings),
             _ => None,
         }
@@ -58,6 +67,8 @@ pub struct Panel {
     pub open: bool,
     /// The tab that is shown.
     pub tab: PanelTab,
+    /// Whether the Side panel layout shows In this chat.
+    pub side_chat: bool,
     /// The Usage tab's data.
     pub usage: UsageState,
     /// The Accounts tab's data.
@@ -70,6 +81,8 @@ pub struct Panel {
     pub session: SessionState,
     /// The Recordings tab's data.
     pub recordings: RecordingsState,
+    /// The Timeline tab's data.
+    pub timeline: crate::app::session_timeline::Timeline,
 }
 
 /// What the Usage tab has loaded.
@@ -91,6 +104,8 @@ pub struct UsageState {
     pub export_file: Option<std::path::PathBuf>,
     /// CSV export is running.
     pub exporting: bool,
+    /// The folder and file name an export waits to replace.
+    pub replace: Option<(std::path::PathBuf, String)>,
 }
 
 impl Default for UsageState {
@@ -104,6 +119,7 @@ impl Default for UsageState {
             export_grouping: dawsha_usage::csv::ExportGrouping::DayProjectAgent,
             export_file: None,
             exporting: false,
+            replace: None,
         }
     }
 }
@@ -157,6 +173,8 @@ pub struct AccountsState {
     pub resuming: Vec<PendingResume>,
     /// Restarted Claude tabs that did not start, kept so they can be tried again.
     pub resume_failed: Vec<FailedResume>,
+    /// Who opened a restarted pane, kept until its start time is known.
+    pub openers: Vec<(SessionId, crate::settings::AgentOpened)>,
 }
 
 /// What to say when a switch answers.
@@ -294,6 +312,181 @@ pub struct McpRemove {
     pub place: String,
 }
 
+/// The cards of the In this chat tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChatCard {
+    /// The plan's steps.
+    Todo,
+    /// Connector servers and their calls.
+    Connectors,
+    /// Files read and changed.
+    Files,
+    /// Skills used.
+    Skills,
+    /// Published pages.
+    Artifacts,
+    /// Pull requests.
+    Pulls,
+    /// Sub-agents and workers.
+    Helpers,
+    /// Shell commands run.
+    Commands,
+    /// Dev servers the session holds.
+    Ports,
+}
+
+impl ChatCard {
+    /// Every card, in Electron's order.
+    pub const ALL: [Self; 9] = [
+        Self::Todo,
+        Self::Connectors,
+        Self::Files,
+        Self::Commands,
+        Self::Skills,
+        Self::Artifacts,
+        Self::Pulls,
+        Self::Helpers,
+        Self::Ports,
+    ];
+
+    /// The saved word.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Todo => "todo",
+            Self::Connectors => "connectors",
+            Self::Files => "files",
+            Self::Commands => "commands",
+            Self::Skills => "skills",
+            Self::Artifacts => "artifacts",
+            Self::Pulls => "pulls",
+            Self::Helpers => "helpers",
+            Self::Ports => "ports",
+        }
+    }
+}
+
+/// What a row's menu does.
+#[derive(Debug, Clone)]
+pub enum RowAction {
+    Copy(String),
+    Browser(String),
+    /// Types `@path` into the session, unsent.
+    AddToPrompt(String),
+    /// Opens a file: the project folder and the path inside it.
+    OpenInFiles(String, String),
+    Move(ChatCard, isize),
+    ResetOrder,
+}
+
+/// Which files the Files card lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FileFilter {
+    /// Every file.
+    #[default]
+    All,
+    /// Edited or created files.
+    Changed,
+    /// Files only read.
+    Read,
+}
+
+/// What the user opened and folded in the In this chat tab.
+#[derive(Debug, Default)]
+pub struct InChatUi {
+    /// Cards folded to their title.
+    pub folded: std::collections::BTreeSet<ChatCard>,
+    /// The connector whose calls are listed.
+    pub open_connector: Option<String>,
+    /// Folders closed in the file tree.
+    pub closed_folders: std::collections::BTreeSet<String>,
+    /// Which files are listed.
+    pub filter: FileFilter,
+    /// Whether the pull requests that are not open are listed.
+    pub earlier_open: bool,
+    /// Whether every kept command is listed.
+    pub all_commands: bool,
+    /// The open row or card menu and where it was pressed.
+    pub menu: Option<(Vec<(&'static str, RowAction)>, iced::Point)>,
+    /// The "Continue in a new session" dialog.
+    pub next: Option<crate::app::in_chat::Continue>,
+    /// The card being dragged by its grip, and the card the pointer is over.
+    pub drag: Option<(ChatCard, ChatCard)>,
+}
+
+/// A press in the In this chat tab.
+#[derive(Debug, Clone)]
+pub enum InChatMsg {
+    /// Folds or unfolds a card.
+    Fold(ChatCard),
+    /// Opens or closes a connector's calls.
+    Connector(String),
+    /// Opens or closes a folder of the file tree.
+    Folder(String),
+    /// Picks which files are listed.
+    Filter(FileFilter),
+    /// Shows or hides the earlier pull requests.
+    Earlier,
+    /// Lists every kept command.
+    AllCommands,
+    /// Opens a menu at the pointer.
+    Menu(Vec<(&'static str, RowAction)>),
+    CloseMenu,
+    Do(RowAction),
+    /// Opens a card's own menu.
+    CardMenu(ChatCard),
+    /// Moves a card this many places.
+    Move(ChatCard, isize),
+    ResetOrder,
+    /// A card's grip is pressed.
+    DragStart(ChatCard),
+    /// The dragged card is over this one.
+    DragOver(ChatCard),
+    /// The pointer is let go, which moves the dragged card there.
+    Drop,
+    DragCancel,
+    Continue,
+    ContinueEdit(iced::widget::text_editor::Action),
+    ContinueStart,
+    ContinueCancel,
+}
+
+impl InChatUi {
+    /// Applies one press.
+    pub fn update(&mut self, message: InChatMsg) {
+        match message {
+            InChatMsg::Fold(card) => {
+                if !self.folded.remove(&card) {
+                    self.folded.insert(card);
+                }
+            }
+            InChatMsg::Connector(name) => {
+                let open = self.open_connector.as_ref() == Some(&name);
+                self.open_connector = (!open).then_some(name);
+            }
+            InChatMsg::Folder(path) => {
+                if !self.closed_folders.remove(&path) {
+                    self.closed_folders.insert(path);
+                }
+            }
+            InChatMsg::Filter(filter) => self.filter = filter,
+            InChatMsg::Earlier => self.earlier_open = !self.earlier_open,
+            InChatMsg::AllCommands => self.all_commands = true,
+            _ => {}
+        }
+    }
+
+    /// Forgets what belonged to one session; folded cards stay folded.
+    pub fn leave_session(&mut self) {
+        self.open_connector = None;
+        self.closed_folders.clear();
+        self.filter = FileFilter::default();
+        self.earlier_open = false;
+        self.all_commands = false;
+        self.menu = None;
+        self.next = None;
+    }
+}
+
 /// What the Session tab has loaded for the focused pane.
 #[derive(Debug, Default)]
 pub struct SessionState {
@@ -307,6 +500,32 @@ pub struct SessionState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+    /// Cross-agent workers linked to the focused session.
+    pub workers: Vec<WorkerRow>,
+    /// What is opened and folded in the In this chat tab.
+    pub ui: InChatUi,
+    /// What the reads remember between refreshes.
+    pub(crate) reader: std::sync::Arc<std::sync::Mutex<crate::app::chat_reader::ChatReader>>,
+    /// True while a process and worker-log scan is running.
+    pub workers_loading: bool,
+    /// When the worker list was last refreshed.
+    pub workers_loaded_at: Option<Instant>,
+    /// Worker request generation used to discard late answers.
+    pub workers_generation: u64,
+    /// The worker whose detail row is open.
+    pub open_worker: Option<String>,
+    /// Why the worker scan failed.
+    pub workers_error: Option<String>,
+    /// Parsed to-dos, transcript helpers, connectors, skills and pull requests.
+    pub inventory: ChatInventory,
+    /// True while the focused transcript inventory is being refreshed.
+    pub inventory_loading: bool,
+    /// When the focused transcript inventory was last refreshed.
+    pub inventory_loaded_at: Option<Instant>,
+    /// Generation used to discard stale focused-session inventory replies.
+    pub inventory_generation: u64,
+    /// Why the focused transcript inventory could not be read.
+    pub inventory_error: Option<String>,
     /// The output whose actions are showing.
     pub menu: Option<String>,
 }
@@ -385,6 +604,31 @@ impl Panel {
             && self
                 .session
                 .loaded_at
+                .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
+    }
+
+    /// True when In this chat is on screen, in either panel.
+    pub fn chat_shown(&self) -> bool {
+        (self.open && self.tab == PanelTab::InChat) || self.side_chat
+    }
+
+    /// True when In this chat is visible and its worker scan is due.
+    pub fn workers_due(&self, now: Instant) -> bool {
+        self.chat_shown()
+            && !self.session.workers_loading
+            && self
+                .session
+                .workers_loaded_at
+                .is_none_or(|at| now.duration_since(at) >= WORKERS_REFRESH)
+    }
+
+    /// True when the visible inventory transcript has not been refreshed within the session interval.
+    pub fn inventory_due(&self, now: Instant) -> bool {
+        self.chat_shown()
+            && !self.session.inventory_loading
+            && self
+                .session
+                .inventory_loaded_at
                 .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
     }
 }

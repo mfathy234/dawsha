@@ -278,6 +278,8 @@ pub struct PrToolState {
     pub request: u64,
     /// The project folder the form's text was written for.
     pub folder: String,
+    /// Set when the form was opened from a reply, which names its own folder.
+    pub card_folder: Option<String>,
     /// Whether the person typed into the form.
     pub typed: bool,
     /// The pull request just created: the message and its link.
@@ -298,6 +300,7 @@ impl PrToolState {
     /// Forgets everything of the project the tool showed before and starts on `folder`.
     pub fn reset(&mut self, folder: &str) {
         self.reset_form();
+        self.card_folder = self.card_folder.take().filter(|_| !folder.is_empty());
         self.folder = folder.to_string();
         self.overview = None;
         self.notice = None;
@@ -509,7 +512,7 @@ pub enum DeliveryMsg {
     DisarmMerge,
     Merged(Result<String, String>),
     OpenCleanup,
-    CleanupListed(Result<dawsha_workspace::CleanupList, String>),
+    CleanupListed(String, Result<dawsha_workspace::CleanupList, String>),
     CleanupRefresh,
     CleanupRefreshed(Result<dawsha_workspace::CleanupList, String>),
     CleanupTick {

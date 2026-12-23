@@ -4,9 +4,11 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 
+use super::prefs::change_settings;
 use super::{delivery_review, App, Layout, Msg};
 use crate::delivery_load::{load_team_board, load_work_item};
 use crate::delivery_ui::DeliveryItem;
+use crate::team_board_saved::BoardFilters;
 use crate::team_board_ui::{
     BoardTab, PrShow, RowKey, TeamBoardData, TeamBoardMsg as Bm, TeamBoardState,
 };
@@ -16,8 +18,18 @@ pub(super) fn open(app: &mut App) -> Task<Msg> {
     refresh(app)
 }
 
-/// Handles one Team Board message or provider result.
+/// Handles one Team Board message or provider result, and saves the tab and filters when they changed.
 pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
+    let before = BoardFilters::of(&app.team_board);
+    let task = handle(app, message);
+    let after = BoardFilters::of(&app.team_board);
+    if after != before {
+        change_settings(app, |settings| settings.board_filters = after);
+    }
+    task
+}
+
+fn handle(app: &mut App, message: Bm) -> Task<Msg> {
     match message {
         Bm::Refresh => refresh(app),
         Bm::ToggleSection(section) => {
@@ -42,6 +54,7 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
         Bm::TogglePill(pill) => {
             let open = &mut app.team_board.open_pill;
             *open = (*open != Some(pill)).then_some(pill);
+            app.team_board.menu_at = None;
             Task::none()
         }
         Bm::ClosePill => {
@@ -319,6 +332,7 @@ fn open_pull(app: &mut App, project_id: &str, id: u64) -> Task<Msg> {
         return Task::none();
     };
     app.layout = Layout::Delivery;
+    app.work.mode = crate::work_ui::WorkMode::Pulls;
     let task = delivery_review::open(app, &folder, id, Some(provider), true);
     delivery_review::update_detail(app, |pane| pane.url = url);
     task

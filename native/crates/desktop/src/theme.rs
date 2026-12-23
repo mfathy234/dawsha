@@ -112,7 +112,9 @@ fn hexa(rgb: u32, alpha: f32) -> Color {
 
 mod accents;
 mod data;
+pub(crate) mod tone;
 pub use accents::palette;
+pub use tone::palette_of;
 
 /// Corner radius of controls and panes.
 pub const RADIUS_CONTROL: f32 = 8.0;

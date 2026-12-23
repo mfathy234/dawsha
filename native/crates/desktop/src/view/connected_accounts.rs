@@ -1,5 +1,6 @@
 //! Connected GitHub and Azure DevOps accounts, secret token controls and Board visibility.
 
+use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::connected_accounts_ui::{
     account_actions, account_line, account_name, AccountAction, ConnectedAccountsMsg as CMsg,
@@ -9,6 +10,16 @@ use crate::ui::{self, Kind, Look, Role};
 use dawsha_devops::model::{AccountStatus, ProviderKind};
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
+
+const REFRESH_MINUTES: [u64; 4] = [1, 5, 10, 15];
+
+fn interval(minutes: u64) -> String {
+    if minutes == 1 {
+        "Every 1 minute".into()
+    } else {
+        format!("Every {minutes} minutes")
+    }
+}
 
 fn message(value: CMsg) -> Msg {
     Msg::ConnectedAccounts(value)
@@ -176,12 +187,11 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
             body = body.push(account_row(app, &look, account));
         }
         body = body.push(
-            iced::widget::container(ui::group_header(&look, "Projects", vec![])).padding(
-                iced::Padding {
+            iced::widget::container(ui::group_header(&look, "Projects on the Board", vec![]))
+                .padding(iced::Padding {
                     left: ui::tokens::SP1,
                     ..iced::Padding::ZERO
-                },
-            ),
+                }),
         );
         if snapshot.projects.is_empty() {
             body = body.push(inset(ui::empty_line(&look, "No projects added yet.")));
@@ -198,7 +208,7 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
                         .clone()
                         .unwrap_or_else(|| "No supported remote".into()),
                 ),
-                ui::check(&look, "Show on the Board", visible, move |show| {
+                ui::toggle(&look, visible, move |show| {
                     message(CMsg::ShowProject {
                         id: project_id.clone(),
                         show,
@@ -214,23 +224,38 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
             "Check provider connections and projects.",
         )));
     }
-    let refresh_segments = [1_u64, 5, 10, 15]
-        .into_iter()
-        .map(|minutes| {
-            ui::segment(
-                format!("{minutes} min"),
-                app.settings.devops_refresh_minutes == minutes,
-                Msg::SetDevopsRefresh(minutes),
-            )
-        })
-        .collect();
+    let minutes = app.settings.devops_refresh_minutes;
+    let open = app.settings_screen.refresh_menu;
+    let menu = open.then(|| {
+        let items = REFRESH_MINUTES
+            .iter()
+            .map(|choice| {
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    interval(*choice),
+                    None,
+                    *choice == minutes,
+                    Some(Msg::SettingsScreen(SettingsMsg::Refresh(*choice))),
+                )
+            })
+            .collect();
+        ui::dropdown_panel(&look, 200.0, items)
+    });
+    let trigger = ui::btn(&look, Kind::Default, interval(minutes))
+        .trailing(ui::icons::CHEVRON_DOWN)
+        .on_press(Msg::SettingsScreen(SettingsMsg::RefreshMenu(!open)));
     body = body.push(ui::setting_row(
         &look,
         "Refresh",
-        Some("Background refresh is read-only.".into()),
-        ui::segmented(&look, ui::SegStyle::Accent, true, refresh_segments),
+        Some("Background refresh is read-only. Dawsha asks before posting a review, commenting, resolving a thread or rerunning a pipeline.".into()),
+        ui::dropdown(
+            trigger,
+            menu,
+            Msg::SettingsScreen(SettingsMsg::RefreshMenu(false)),
+        ),
     ));
-    let panel = ui::card_rows(&look, "Connected accounts", vec![check.into()], body);
+    let panel = ui::card_rows(&look, "Accounts", vec![check.into()], body);
     if let Some(account) = state.remove_account.as_ref() {
         let confirm = ui::confirm(
             &look,

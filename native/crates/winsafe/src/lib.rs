@@ -1,10 +1,356 @@
-//! Safe, narrow access to Windows DPAPI for application encryption keys, the listening TCP table, and process trees.
+//! Safe, narrow access to Windows DPAPI for application encryption keys, the listening TCP table, process trees, and the
+//! web view calls of the built-in browser.
 
+pub mod agent_processes;
 pub mod listening_tcp;
+pub mod presence;
 pub mod process_tree;
+pub mod sound;
+pub mod taskbar;
+#[cfg(all(windows, feature = "webview"))]
+pub mod webview;
 
 pub use listening_tcp::{listening_tcp, ListeningTcp};
-pub use process_tree::{is_running, process_tree, TreeProcess};
+pub use presence::{PresenceFacts, PresenceSource, SystemPresenceSource};
+pub use process_tree::{is_running, process_exists, process_tree, TreeProcess};
+pub use sound::play_wav;
+pub use taskbar::{SystemTaskbar, TaskbarController, TaskbarProgress, TaskbarSink, TaskbarState};
+
+/// The only process details needed to link a running Claude or Codex worker to a session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentProcessEnvironment {
+    /// Claude session id inherited from the parent, when present and valid.
+    pub claude_session_id: Option<String>,
+    /// Codex thread id inherited from the parent, when present and valid.
+    pub codex_thread_id: Option<String>,
+    /// The worker's current directory.
+    pub current_directory: String,
+    /// The process creation time.
+    pub started_at: std::time::SystemTime,
+}
+
+/// Reads only the two approved agent ids, the current directory and start time from a 64-bit process.
+/// On other platforms or when Windows denies access, no process data is returned.
+#[cfg(all(windows, target_pointer_width = "64"))]
+#[allow(unsafe_code)]
+pub fn agent_process_environment(pid: u32) -> Option<AgentProcessEnvironment> {
+    use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+    use windows::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows::Win32::System::Threading::{
+        GetProcessTimes, IsWow64Process, OpenProcess, PROCESS_BASIC_INFORMATION,
+        PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+    };
+
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: The handle is opened for query and read access, used only for process metadata and
+    // bounded ReadProcessMemory calls, and closed once before this function returns.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid).ok()?;
+        let answer = (|| {
+            let mut wow64 = windows::core::BOOL::default();
+            IsWow64Process(handle, std::ptr::addr_of_mut!(wow64)).ok()?;
+            if wow64.as_bool() {
+                return None;
+            }
+            let mut basic = PROCESS_BASIC_INFORMATION::default();
+            let status = NtQueryInformationProcess(
+                handle,
+                ProcessBasicInformation,
+                (&mut basic as *mut PROCESS_BASIC_INFORMATION).cast(),
+                u32::try_from(std::mem::size_of::<PROCESS_BASIC_INFORMATION>()).ok()?,
+                std::ptr::null_mut(),
+            );
+            if status.0 < 0 || basic.PebBaseAddress.is_null() {
+                return None;
+            }
+            let peb = basic.PebBaseAddress.cast::<u8>() as usize;
+            let parameters = read_remote::<usize>(handle, peb.checked_add(0x20)?)?;
+            if parameters == 0 {
+                return None;
+            }
+            let directory =
+                read_remote::<RemoteUnicodeString>(handle, parameters.checked_add(0x38)?)?;
+            let environment = read_remote::<usize>(handle, parameters.checked_add(0x80)?)?;
+            let environment_size = read_remote::<u32>(handle, parameters.checked_add(0x3f0)?)?;
+            if environment == 0 || environment_size == 0 || environment_size > 1024 * 1024 {
+                return None;
+            }
+            let directory = read_remote_utf16(handle, directory.buffer, directory.length)?;
+            let byte_count = usize::try_from(environment_size).ok()?;
+            let even_byte_count = byte_count - byte_count % 2;
+            let mut block = vec![0u16; even_byte_count / 2];
+            read_remote_into(handle, environment, &mut block)?;
+            let (claude_session_id, codex_thread_id) = worker_ids(&block);
+            block.fill(0);
+            let mut created = FILETIME::default();
+            let mut exited = FILETIME::default();
+            let mut kernel = FILETIME::default();
+            let mut user = FILETIME::default();
+            GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user).ok()?;
+            let ticks =
+                (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+            let unix_ticks = ticks.checked_sub(116_444_736_000_000_000)?;
+            let started_at = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_nanos(
+                unix_ticks.checked_mul(100)?,
+            ))?;
+            Some(AgentProcessEnvironment {
+                claude_session_id,
+                codex_thread_id,
+                current_directory: directory,
+                started_at,
+            })
+        })();
+        if CloseHandle(handle).is_err() {
+            return None;
+        }
+        answer
+    }
+}
+
+/// A 32-bit build cannot read the specified 64-bit process parameter layout.
+#[cfg(all(windows, not(target_pointer_width = "64")))]
+pub fn agent_process_environment(_pid: u32) -> Option<AgentProcessEnvironment> {
+    None
+}
+
+/// Reports whether a 64-bit Claude or Codex process belongs to this user and runs a non-interactive worker command.
+/// The command line is read and classified here and is never returned to callers.
+#[cfg(all(windows, target_pointer_width = "64"))]
+#[allow(unsafe_code)]
+pub fn is_current_user_agent_worker(pid: u32, codex: bool) -> Option<bool> {
+    use windows::Wdk::System::Threading::{NtQueryInformationProcess, ProcessBasicInformation};
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        IsWow64Process, OpenProcess, PROCESS_BASIC_INFORMATION, PROCESS_QUERY_INFORMATION,
+        PROCESS_VM_READ,
+    };
+
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: the process handle is owned for this call only and all remote reads are bounded to live local buffers.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, false, pid).ok()?;
+        let answer = (|| {
+            let mut wow64 = windows::core::BOOL::default();
+            IsWow64Process(handle, &mut wow64).ok()?;
+            if wow64.as_bool() || !same_process_user(handle)? {
+                return None;
+            }
+            let mut basic = PROCESS_BASIC_INFORMATION::default();
+            let status = NtQueryInformationProcess(
+                handle,
+                ProcessBasicInformation,
+                (&mut basic as *mut PROCESS_BASIC_INFORMATION).cast(),
+                u32::try_from(std::mem::size_of::<PROCESS_BASIC_INFORMATION>()).ok()?,
+                std::ptr::null_mut(),
+            );
+            if status.0 < 0 || basic.PebBaseAddress.is_null() {
+                return None;
+            }
+            let peb = basic.PebBaseAddress as usize;
+            let parameters = read_remote::<usize>(handle, peb.checked_add(0x20)?)?;
+            if parameters == 0 {
+                return None;
+            }
+            let command =
+                read_remote::<RemoteUnicodeString>(handle, parameters.checked_add(0x70)?)?;
+            let text = read_remote_utf16(handle, command.buffer, command.length)?;
+            Some(crate::agent_processes::is_worker_command(
+                if codex {
+                    crate::agent_processes::AgentKind::Codex
+                } else {
+                    crate::agent_processes::AgentKind::Claude
+                },
+                &text,
+            ))
+        })();
+        let _ = CloseHandle(handle);
+        answer
+    }
+}
+
+/// Outside 64-bit Windows, process command lines are not inspected.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn is_current_user_agent_worker(_pid: u32, _codex: bool) -> Option<bool> {
+    None
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+unsafe fn same_process_user(handle: windows::Win32::Foundation::HANDLE) -> Option<bool> {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{EqualSid, TOKEN_QUERY, TOKEN_USER};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    fn user_sid(token: HANDLE) -> Option<Vec<u64>> {
+        use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_USER};
+        let mut buffer = vec![0u64; 512];
+        let length = u32::try_from(buffer.len().checked_mul(std::mem::size_of::<u64>())?).ok()?;
+        let mut needed = 0u32;
+        // SAFETY: the buffer is aligned, writable and sized for token information; Windows reports failure if insufficient.
+        unsafe {
+            GetTokenInformation(
+                token,
+                TokenUser,
+                Some(buffer.as_mut_ptr().cast()),
+                length,
+                &mut needed,
+            )
+            .ok()?;
+            let user = buffer.as_ptr().cast::<TOKEN_USER>();
+            (!(*user).User.Sid.0.is_null()).then_some(buffer)
+        }
+    }
+
+    let mut current_token = HANDLE::default();
+    let mut other_token = HANDLE::default();
+    // SAFETY: both token handles are initialized by OpenProcessToken and closed before returning.
+    unsafe {
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut current_token).ok()?;
+        let opened = OpenProcessToken(handle, TOKEN_QUERY, &mut other_token);
+        if opened.is_err() {
+            let _ = CloseHandle(current_token);
+            return None;
+        }
+        let current = user_sid(current_token);
+        let other = user_sid(other_token);
+        let equal = match (current, other) {
+            (Some(current), Some(other)) => {
+                let current_sid = (&*current.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+                let other_sid = (&*other.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+                EqualSid(current_sid, other_sid).is_ok()
+            }
+            _ => {
+                return {
+                    let _ = CloseHandle(other_token);
+                    let _ = CloseHandle(current_token);
+                    None
+                }
+            }
+        };
+        let _ = CloseHandle(other_token);
+        let _ = CloseHandle(current_token);
+        Some(equal)
+    }
+}
+
+/// Non-Windows builds do not inspect agent processes.
+#[cfg(not(windows))]
+pub fn agent_process_environment(_pid: u32) -> Option<AgentProcessEnvironment> {
+    None
+}
+
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RemoteUnicodeString {
+    length: u16,
+    maximum_length: u16,
+    buffer: usize,
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+unsafe fn read_remote<T: Copy>(
+    handle: windows::Win32::Foundation::HANDLE,
+    address: usize,
+) -> Option<T> {
+    use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    let mut value = std::mem::MaybeUninit::<T>::uninit();
+    let bytes = std::mem::size_of::<T>();
+    let mut read = 0usize;
+    // SAFETY: `value` points to writable storage of exactly `bytes`; the kernel copies from the
+    // target process into that storage. The value is returned only after an exact-length read.
+    ReadProcessMemory(
+        handle,
+        address as *const _,
+        value.as_mut_ptr().cast(),
+        bytes,
+        Some(&mut read),
+    )
+    .ok()?;
+    (read == bytes).then(|| value.assume_init())
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+unsafe fn read_remote_into(
+    handle: windows::Win32::Foundation::HANDLE,
+    address: usize,
+    output: &mut [u16],
+) -> Option<()> {
+    use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    let bytes = output.len().checked_mul(std::mem::size_of::<u16>())?;
+    let mut read = 0usize;
+    // SAFETY: `output` is live writable storage with `bytes` capacity and the call is accepted
+    // only when Windows reports that every requested byte was copied.
+    ReadProcessMemory(
+        handle,
+        address as *const _,
+        output.as_mut_ptr().cast(),
+        bytes,
+        Some(&mut read),
+    )
+    .ok()?;
+    (read == bytes).then_some(())
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+unsafe fn read_remote_utf16(
+    handle: windows::Win32::Foundation::HANDLE,
+    address: usize,
+    length: u16,
+) -> Option<String> {
+    if length == 0 || !length.is_multiple_of(2) || length > 32_768 {
+        return None;
+    }
+    let mut value = vec![0u16; usize::from(length) / 2];
+    read_remote_into(handle, address, &mut value)?;
+    String::from_utf16(&value).ok()
+}
+
+#[cfg(windows)]
+fn worker_ids(block: &[u16]) -> (Option<String>, Option<String>) {
+    let mut claude = None;
+    let mut codex = None;
+    for entry in block.split(|unit| *unit == 0) {
+        let Some(separator) = entry.iter().position(|unit| *unit == u16::from(b'=')) else {
+            continue;
+        };
+        let key = &entry[..separator];
+        let value = &entry[separator + 1..];
+        let valid = !value.is_empty()
+            && value.len() <= 128
+            && value.iter().all(|unit| {
+                (*unit >= u16::from(b'a') && *unit <= u16::from(b'z'))
+                    || (*unit >= u16::from(b'A') && *unit <= u16::from(b'Z'))
+                    || (*unit >= u16::from(b'0') && *unit <= u16::from(b'9'))
+                    || *unit == u16::from(b'_')
+                    || *unit == u16::from(b'-')
+            });
+        if !valid {
+            continue;
+        }
+        if wide_ascii_eq(key, "CLAUDE_CODE_SESSION_ID") {
+            claude = String::from_utf16(value).ok();
+        } else if wide_ascii_eq(key, "CODEX_THREAD_ID") {
+            codex = String::from_utf16(value).ok();
+        }
+    }
+    (claude, codex)
+}
+
+#[cfg(windows)]
+fn wide_ascii_eq(input: &[u16], expected: &str) -> bool {
+    input.len() == expected.len()
+        && input.iter().zip(expected.bytes()).all(|(unit, expected)| {
+            u8::try_from(*unit).is_ok_and(|actual| actual.eq_ignore_ascii_case(&expected))
+        })
+}
 
 /// Protects bytes with the current Windows user's DPAPI key.
 #[cfg(windows)]

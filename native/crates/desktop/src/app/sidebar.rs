@@ -91,6 +91,14 @@ pub struct SidebarState {
     /// Each session's state and when it began.
     pub clocks: HashMap<u64, Clock>,
     clock_due: Option<Instant>,
+    /// Renaming, noting and snoozing sessions.
+    pub care: super::care::CareState,
+    /// The project dialogs and the spending watch.
+    pub project_care: super::project_care::ProjectCare,
+    /// "Send to several…" and the messages still waiting.
+    pub broadcast: super::broadcast::Broadcast,
+    /// The row last pressed, to tell a double click.
+    pub(super) pressed: Option<(u64, Instant)>,
     pub(super) check_due: Option<Instant>,
     pub(super) checking: bool,
 }
@@ -164,17 +172,27 @@ pub enum SidebarMsg {
     Located(String, String, Option<String>),
     /// Which of these folders exist.
     Checked(Vec<(String, bool)>),
+    /// A session action.
+    Care(super::care::CareMsg),
+    /// "Send to several…".
+    Broadcast(super::broadcast::BroadcastMsg),
+    /// A project action.
+    Project(super::project_care::ProjectMsg),
 }
 
 /// Times the sessions' states and looks for the project folders, each when due.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let mut waiting = Task::none();
     if app.sidebar.clock_due.is_none_or(|due| now >= due) {
         app.sidebar.clock_due = Some(now + CLOCK_EVERY);
         time_states(app, now);
+        super::care::wake_due(app);
+        waiting = super::broadcast::tick(app);
     }
+    let spending = Task::batch([waiting, super::project_care::tick(app, now)]);
     let due = app.sidebar.check_due.is_none_or(|due| now >= due);
     if app.sidebar.checking || !due {
-        return Task::none();
+        return spending;
     }
     app.sidebar.check_due = Some(now + CHECK_EVERY);
     let folders: Vec<String> = projects(app)
@@ -183,10 +201,10 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .filter(|f| !f.is_empty())
         .collect();
     if folders.is_empty() {
-        return Task::none();
+        return spending;
     }
     app.sidebar.checking = true;
-    Task::perform(
+    let checked = Task::perform(
         async move {
             let check = move || {
                 folders
@@ -203,7 +221,8 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
                 .unwrap_or_else(|_| Vec::new())
         },
         |found| Msg::Sidebar(SidebarMsg::Checked(found)),
-    )
+    );
+    Task::batch([spending, checked])
 }
 
 /// What a pane does, from its program and screen.

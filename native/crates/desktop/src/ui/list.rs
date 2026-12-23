@@ -27,14 +27,15 @@ pub struct ListRow<'a, M> {
     lead: Lead<'a, M>,
     title: String,
     strong: bool,
+    plain: Option<Ink>,
     secondary: Option<String>,
     meta: Option<String>,
     trailing: Vec<Element<'a, M>>,
     selected: bool,
     raised_selection: bool,
+    compact: bool,
     on_press: Option<M>,
     font: Option<iced::Font>,
-    compact: bool,
 }
 
 /// A row titled `title`.
@@ -44,14 +45,15 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         lead: Lead::None,
         title: title.into(),
         strong: true,
+        plain: None,
         secondary: None,
         meta: None,
         trailing: Vec::new(),
         selected: false,
         raised_selection: false,
+        compact: false,
         on_press: None,
         font: None,
-        compact: false,
     }
 }
 
@@ -64,6 +66,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// A medium-weight title, for lighter lists.
     pub fn light(mut self) -> Self {
         self.strong = false;
+        self
+    }
+    /// A regular-weight title in `ink`, for rows of running text.
+    pub fn plain(mut self, ink: Ink) -> Self {
+        self.plain = Some(ink);
         self
     }
     /// A second line; the row becomes 52 px.
@@ -91,6 +98,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
         self.raised_selection = true;
         self
     }
+    /// Uses the 28 px row height for dense trees and menus.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
     /// What pressing the row does.
     pub fn on_press(mut self, message: M) -> Self {
         self.on_press = Some(message);
@@ -105,11 +117,6 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// Uses a chosen typeface for the row title.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
-        self
-    }
-    /// Sets a compact 28 px row height for dense trees and lists.
-    pub fn compact(mut self) -> Self {
-        self.compact = true;
         self
     }
 }
@@ -178,7 +185,8 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         } else {
             Role::Label
         };
-        let title = title_line(&look, role, Ink::Text, r.title, r.font);
+        let (role, ink) = r.plain.map_or((role, Ink::Text), |ink| (Role::Body, ink));
+        let title = title_line(&look, role, ink, r.title, r.font);
         let mut words = column![title];
         if let Some(secondary) = r.secondary {
             words = words.push(title_line(
@@ -243,6 +251,52 @@ pub fn row_style(
         },
         ..iced::widget::button::Style::default()
     }
+}
+
+/// A row of any height that is one target; the selected one is raised.
+pub fn tall_row<'a, M: Clone + 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    selected: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(content)
+        .width(Length::Fill)
+        .padding(SP3)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut style = row_style(&look, selected, true, status);
+            style.border.width = 0.0;
+            style
+        })
+        .into()
+}
+
+/// An answer offered as a full-width raised bar.
+pub fn option_row<'a, M: Clone + 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(content)
+            .align_y(Vertical::Center)
+            .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(super::tokens::H_XL))
+    .padding(Padding::from([0.0, SP3]))
+    .on_press(on_press)
+    .style(move |_, status| {
+        let mut style = row_style(&look, false, false, status);
+        if status == iced::widget::button::Status::Active {
+            style.background = Some(Background::Color(look.p.raised));
+        }
+        style
+    })
+    .into()
 }
 
 /// A 28 px group header: a medium tertiary label, an optional count and trailing tools.
@@ -310,6 +364,137 @@ pub fn setting_row_flush<'a, M: 'a>(
     .into()
 }
 
+/// The widest a settings hint runs before it wraps.
+const HINT_W: f32 = 420.0;
+
+fn pref_words<'a, M: 'a>(look: &Look, title: String, hint: Option<String>) -> Element<'a, M> {
+    let mut words = column![tc(look, Role::Label, Ink::Text, title)].spacing(2);
+    if let Some(hint) = hint {
+        words = words.push(tc(look, Role::Secondary, Ink::Text2, hint));
+    }
+    container(container(words).max_width(HINT_W))
+        .width(Length::Fill)
+        .into()
+}
+
+/// A row of a settings page: as [`setting_row`], and never shorter than the other rows.
+pub fn pref_row<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    hint: Option<String>,
+    control: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let floor = Space::new().height(Length::Fixed(ROW_SETTING - 2.0 * SP2));
+    let body = row![pref_words(look, title.into(), hint), control.into()]
+        .spacing(SP4)
+        .align_y(Vertical::Center);
+    container(row![floor, body].align_y(Vertical::Center))
+        .width(Length::Fill)
+        .padding(Padding::from([SP2, SP4]))
+        .into()
+}
+
+/// A settings row whose controls are too wide to sit beside the words, so they stand under them.
+pub fn pref_stack<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    hint: Option<String>,
+    controls: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    container(column![pref_words(look, title.into(), hint), controls.into()].spacing(SP2))
+        .width(Length::Fill)
+        .padding(Padding::from([SP3, SP4]))
+        .into()
+}
+
+/// A muted heading inside a settings card, with trailing tools.
+pub fn subhead<'a, M: 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut head = row![
+        line(look, Role::Secondary, Ink::Text3, label.into()).font(super::fonts::ui_medium()),
+        Space::new().width(Length::Fill)
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    container(head)
+        .width(Length::Fill)
+        .height(Length::Fixed(H_XL))
+        .padding(Padding::from([0.0, SP4]))
+        .align_y(Vertical::Center)
+        .into()
+}
+
+/// Rings the row the keyboard is on and tints a row the search found, without moving anything.
+pub fn row_mark<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    focused: bool,
+    found: bool,
+) -> Element<'a, M> {
+    let look = *look;
+    container(content)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: found.then_some(Background::Color(look.accent_soft)),
+            border: Border {
+                color: if focused {
+                    look.p.accent
+                } else {
+                    Color::TRANSPARENT
+                },
+                width: if focused { 2.0 } else { 0.0 },
+                radius: R_TILE.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// One entry of a settings section menu.
+pub fn menu_tab<'a, M: Clone + 'a>(
+    look: &Look,
+    label: &'static str,
+    chosen: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = if chosen { Ink::Text } else { Ink::Text2 };
+    let mut text = line(&look, Role::Label, ink, label);
+    if chosen {
+        text = text.font(super::fonts::ui_medium());
+    }
+    super::press::press(
+        container(text)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(34.0))
+    .padding(Padding::from([0.0, SP3]))
+    .on_press(on_press)
+    .style(move |_, status| iced::widget::button::Style {
+        background: Some(Background::Color(match status {
+            _ if chosen => look.hover,
+            iced::widget::button::Status::Hovered => look.hover,
+            iced::widget::button::Status::Pressed => look.press,
+            _ => Color::TRANSPARENT,
+        })),
+        text_color: look.p.text,
+        border: Border {
+            radius: R_PILL.into(),
+            ..Border::default()
+        },
+        ..iced::widget::button::Style::default()
+    })
+    .into()
+}
+
 /// A settings panel: rows in one card, separated by inset rules.
 pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
     let mut col = column![];
@@ -339,6 +524,48 @@ pub fn head_cell<'a, M: 'a>(
     .padding(Padding::from([0.0, 10.0]))
     .align_y(Vertical::Center)
     .clip(true);
+    super::surface::head_band(bg, cell)
+}
+
+/// A [`head_cell`] that orders its column when pressed; `right` sets numbers' heads to the end.
+pub fn sort_head<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    width: Length,
+    right: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
+    let words = container(
+        line(&look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_y(Vertical::Center)
+    .align_x(if right {
+        iced::alignment::Horizontal::Right
+    } else {
+        iced::alignment::Horizontal::Left
+    });
+    let press = super::press::press(words)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding::from([0.0, 10.0]))
+        .on_press(on_press)
+        .style(move |_, status| iced::widget::button::Style {
+            background: Some(Background::Color(match status {
+                iced::widget::button::Status::Hovered => look.hover,
+                iced::widget::button::Status::Pressed => look.press,
+                _ => Color::TRANSPARENT,
+            })),
+            text_color: look.p.text,
+            ..iced::widget::button::Style::default()
+        });
+    let cell = container(press)
+        .width(width)
+        .height(Length::Fixed(34.0))
+        .clip(true);
     super::surface::head_band(bg, cell)
 }
 

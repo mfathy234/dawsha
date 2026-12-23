@@ -45,6 +45,11 @@ pub struct Screen {
 impl Screen {
     /// Creates a new screen with the given columns and rows.
     pub fn new(cols: u16, rows: u16) -> Self {
+        Self::new_with_secret(cols, rows, None)
+    }
+
+    /// Creates a screen whose command completion events must carry the supplied session secret.
+    pub fn new_with_secret(cols: u16, rows: u16, secret: Option<&str>) -> Self {
         let replies = Replies::default();
         let term = Term::new(
             Config::default(),
@@ -56,7 +61,7 @@ impl Screen {
             term,
             replies,
             parser,
-            osc: OscParser::default(),
+            osc: secret.map_or_else(OscParser::default, OscParser::with_secret),
             osc_events: Vec::new(),
         }
     }
@@ -339,7 +344,9 @@ pub fn insertion_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     if bracketed {
         return format!("\x1b[200~{}\x1b[201~", clean.replace('\n', "\r")).into_bytes();
     }
-    let lines: Vec<&str> = clean
+    // Joined into one line, a tab would ask a shell to complete.
+    let spaced = clean.replace('\t', " ");
+    let lines: Vec<&str> = spaced
         .split('\n')
         .map(str::trim)
         .filter(|line| !line.is_empty())

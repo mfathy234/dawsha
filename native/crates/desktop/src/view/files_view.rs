@@ -18,8 +18,6 @@ pub(super) mod files_view_ide;
 use self::files_view_helpers::{disk_notice, find_bar, go_to_picker};
 
 const PATH_MENU_WIDTH: f32 = 200.0;
-/// Where the path bar ends, under the top bar, the run bar and the file tabs.
-const PATH_MENU_TOP: f32 = 170.0;
 
 /// Draws the Files layout using the shared design system.
 pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -28,7 +26,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         FilesMode::Explorer | FilesMode::Debug => files_explorer::explorer(&app.files, p),
         FilesMode::Search => files_explorer::search(&app.files, p),
         FilesMode::Tests => super::files_testing::testing_view(&app.files.testing, p),
-        FilesMode::Profiler => super::files_profiler::profiler_view(&app.files.profiler, p),
+        FilesMode::Profiler => super::files_profiler::profiler_view(&app.files, p),
         FilesMode::SourceControl => files_scm::source_control(app, p),
         FilesMode::History => files_explorer::history(&app.files, p),
         FilesMode::Config => files_explorer::config(&app.files, p),
@@ -46,7 +44,17 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             },
         )))
         .height(Length::Fill);
-    let right_content: Element<'_, Msg> = {
+    let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Profiler
+        && app.files.profiler.stage.is_some()
+    {
+        column![
+            iced::widget::container(super::files_profiler_stage::view(app, p)).height(Length::Fill),
+            super::files_bottom_panel::view(app, p),
+            ui::seam(&look),
+            super::files_status_bar::view(app, p),
+        ]
+        .into()
+    } else {
         let mut editor = column![];
         if !app.files.tabs.is_empty() {
             editor = editor
@@ -168,20 +176,9 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     } else {
         screen
     };
-    if app.files.path_menu_open && app.files.active_path().is_some() {
-        let x =
-            app.window.width - super::files_side::width(app) - PATH_MENU_WIDTH - ui::tokens::SP3;
-        screen = iced::widget::stack![
-            screen,
-            ui::popup_layer(
-                path_menu(&app.files, &look),
-                ui::Anchor::At(x, PATH_MENU_TOP),
-                Msg::Files(FilesMsg::PathMenuToggle),
-            )
-        ]
-        .into();
-    }
     screen = files_view_ide::with_dialogs(&app.files, &look, screen);
+    screen = super::files_side_tools::with_dialogs(app, &look, screen);
+    screen = super::files_profiler_stage::with_confirm(&app.files.profiler, &look, screen);
     if app.files.go_to_open {
         screen = ui::modal(
             &look,
@@ -217,6 +214,22 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     } else {
         screen
     }
+}
+
+/// Whether the Files screen draws a picker, a menu or a dialog of its own over itself.
+pub(super) fn overlaid(app: &App) -> bool {
+    let files = &app.files;
+    files.debug.picker_open
+        || files.encoding_menu_open
+        || (files.path_menu_open && files.active_path().is_some())
+        || files_view_ide::has_dialog(files)
+        || files.go_to_open
+        || files.history.confirm_restore.is_some()
+        || files.tabs_menu.is_some()
+        || files.pr_send_menu.is_some()
+        || files.pr.confirm_merge
+        || files.deps.ask.is_some()
+        || files.profiler.confirm.is_some()
 }
 
 fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
@@ -260,7 +273,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
             ui::icons::LAYOUT,
             "Side by side",
             IconSize::Sm,
-            !state.scm.inline,
+            state.scm.side_by_side,
             Some(Msg::Files(FilesMsg::ScmLayout)),
         )
     } else {
@@ -288,13 +301,17 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
         Space::new().width(Length::Fill),
         mode,
         side_by_side,
-        ui::icon_btn(
-            look,
-            ui::icons::MORE,
-            "More file actions",
-            IconSize::Sm,
-            state.path_menu_open,
-            Some(Msg::Files(FilesMsg::PathMenuToggle))
+        ui::anchored(
+            ui::icon_btn(
+                look,
+                ui::icons::MORE,
+                "More file actions",
+                IconSize::Sm,
+                state.path_menu_open,
+                Some(Msg::Files(FilesMsg::PathMenuToggle))
+            ),
+            state.path_menu_open.then(|| path_menu(state, look)),
+            Msg::Files(FilesMsg::PathMenuToggle),
         ),
     ]
     .spacing(ui::tokens::SP1)
@@ -307,12 +324,23 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
     bar.into()
 }
 
-/// The path bar's "…" menu. It is laid over the whole screen, because the bar is one line high.
+/// The path bar's "…" menu.
 fn path_menu(state: &FilesState, look: &Look) -> Element<'static, Msg> {
     ui::menu(
         look,
         PATH_MENU_WIDTH,
         vec![
+            ui::menu_item(
+                look,
+                ui::Lead::None,
+                "Ask an agent about this\u{2026}",
+                None,
+                false,
+                state
+                    .active_path()
+                    .is_some_and(|path| state.editors.contains_key(path))
+                    .then_some(Msg::Files(FilesMsg::AskAgent)),
+            ),
             ui::menu_item(
                 look,
                 ui::Lead::None,

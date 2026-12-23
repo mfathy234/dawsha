@@ -8,12 +8,18 @@ use crate::sessions_prefs::{GridStyle, PANEL_MIN, SESSION_MIN};
 use crate::theme::{GAP, PANE_PAD};
 
 impl App {
+    /// Whether the Side panel is unfolded. It folds to its rail while the other panel leaves no room for both.
+    pub fn side_shown(&self, room: f32) -> bool {
+        self.settings.sessions.panel_open
+            && !(self.panel.open && room < SESSION_MIN + PANEL_MIN + GAP)
+    }
+
     /// How much width the Side panel takes beside the session, its gap included.
     pub fn beside_width(&self, room: f32) -> f32 {
         if self.layout != Layout::Panel {
             return 0.0;
         }
-        if !self.settings.sessions.panel_open {
+        if !self.side_shown(room) {
             return PANEL_RAIL + GAP;
         }
         let most = (room - SESSION_MIN - GAP).max(PANEL_MIN);
@@ -32,13 +38,18 @@ impl App {
             .unwrap_or(focused)
     }
 
-    /// Where `count` grid panes stand.
+    /// Whether pane `i` is on screen: a snoozed one waits in the sidebar.
+    pub fn awake(&self, i: usize) -> bool {
+        self.panes.get(i).is_some_and(|p| p.mine.snooze.is_none())
+    }
+
+    /// Where `count` grid panes stand, snoozed ones left out.
     pub fn grid_rects(&self, count: usize) -> Vec<Rect> {
         let (min_w, min_h) = (self.min_pane_width(), self.min_pane_height());
         if self.settings.sessions.grid_style == GridStyle::Focus {
-            let large = self.large_pane();
-            let large = self.shown_panes().iter().position(|&i| i == large);
-            let large = large.unwrap_or(0);
+            // Its place among the panes on screen, not among all of them.
+            let before = (0..self.large_pane()).filter(|&i| self.awake(i)).count();
+            let large = before.min(count.saturating_sub(1));
             let calm = crate::calm_layout::calm(count, large, self.grid_area(), GAP, min_w, min_h);
             if let Some(rects) = calm {
                 return rects;

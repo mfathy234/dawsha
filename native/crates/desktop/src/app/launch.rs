@@ -31,8 +31,19 @@ pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
 pub(super) fn spawn_launcher(
     app: &mut App,
     index: usize,
+    extra: Vec<String>,
+    cwd: String,
+) -> Option<String> {
+    spawn_request(app, index, extra, cwd, None)
+}
+
+/// As [`spawn_launcher`]; with a request id the supervisor also says which session answered it.
+pub(super) fn spawn_request(
+    app: &mut App,
+    index: usize,
     mut extra: Vec<String>,
     cwd: String,
+    request: Option<u64>,
 ) -> Option<String> {
     let (kind, var, default) = LAUNCHERS.get(index).copied()?;
     if app.settings.mission_agent_access {
@@ -40,7 +51,12 @@ pub(super) fn spawn_launcher(
             extra.extend(crate::mcp_attach::args(entry, kind));
         }
     }
+    extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
+    // A command put in place of the agent gets no flags of ours, as in Electron.
+    if configured.is_none() {
+        crate::settings_start::add_full_access(&mut extra, kind, app.settings.full_access);
+    }
     let program = match kind {
         Kind::Shell => configured
             .or_else(|| app.settings.shell.clone())
@@ -63,12 +79,22 @@ pub(super) fn spawn_launcher(
         .chain(args.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(" ");
-    app.send(Message::Spawn {
-        program,
-        args,
-        cols,
-        rows,
-        cwd,
+    app.send(match request {
+        Some(request) => Message::SpawnAsk {
+            request,
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+        },
+        None => Message::Spawn {
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+        },
     });
     Some(command)
 }
@@ -90,4 +116,21 @@ fn default_shell() -> String {
     } else {
         "powershell.exe".into()
     }
+}
+
+/// A new shell tab that runs `words` and stays open. The words are Dawsha's own commands, never typed text.
+/// It starts in the home folder: `cmd.exe` looks in its own folder first, so a project's `npm.cmd` could run instead.
+pub(super) fn spawn_shell_command(app: &mut App, words: Vec<String>) {
+    let (cols, rows) = next_size(app);
+    let Some(cwd) = std::env::var_os("USERPROFILE").and_then(|home| home.into_string().ok()) else {
+        app.status = "Could not find the home folder, so nothing was run.".to_string();
+        return;
+    };
+    app.send(Message::Spawn {
+        program: "cmd.exe".to_string(),
+        args: std::iter::once("/k".to_string()).chain(words).collect(),
+        cols,
+        rows,
+        cwd,
+    });
 }

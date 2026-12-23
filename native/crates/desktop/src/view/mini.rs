@@ -4,7 +4,6 @@
 use crate::app::{App, Msg};
 use crate::mini::{self, Pill, Row};
 use crate::settings::Theme;
-use crate::theme::palette;
 use crate::ui::{self, Ink, Lead, Look, Role, Tone};
 use iced::widget::{column, row, Column};
 use iced::{Element, Length};
@@ -17,11 +16,9 @@ const PIP_SIZE: f32 = 36.0;
 
 /// The Mini window's contents.
 pub fn mini_window(app: &App) -> Element<'_, Msg> {
-    let p = palette(app.settings.theme, app.settings.accent);
+    let p = crate::theme::palette_of(&app.settings);
     let look = Look::new(p);
-    let mut all = mini::visible_rows(&app.panes, &app.mini_hidden);
-    all.retain(|row| !app.snoozed(row.pane));
-    let rows = all
+    let rows = mini::visible_rows(&app.panes, &app.mini_hidden)
         .into_iter()
         .filter(|row| {
             app.settings.mini_idle_open || matches!(row.pill, Pill::NeedsYou | Pill::Working)

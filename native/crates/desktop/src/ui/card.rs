@@ -268,6 +268,21 @@ pub fn seam<'a, M: 'a>(look: &Look) -> Element<'a, M> {
     rule(look.seam)
 }
 
+/// The gap above or below a draggable card, marked while the dragged one would land there.
+pub fn drop_slot<'a, M: 'a>(look: &Look, marked: bool) -> Element<'a, M> {
+    let color = if marked {
+        look.p.accent
+    } else {
+        Color::TRANSPARENT
+    };
+    container(Space::new().width(Length::Fill).height(Length::Fixed(2.0)))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A 1 px horizontal line in `color`.
 pub(crate) fn rule<'a, M: 'a>(color: Color) -> Element<'a, M> {
     container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
@@ -337,5 +352,42 @@ pub fn speech<'a, M: Clone + 'a>(
             ),
             ..iced::widget::button::Style::default()
         })
+        .into()
+}
+
+/// A flat fill behind `content`, with the card's round corners at its top, its bottom or both.
+pub fn filled<'a, M: 'a>(
+    color: iced::Color,
+    content: impl Into<iced::Element<'a, M>>,
+    top: bool,
+    bottom: bool,
+) -> iced::Element<'a, M> {
+    let round = |on: bool| if on { super::tokens::R_CARD } else { 0.0 };
+    let radius = iced::border::Radius::default()
+        .top(round(top))
+        .bottom(round(bottom));
+    iced::widget::container(content)
+        .style(move |_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(color)),
+            border: iced::Border {
+                radius,
+                ..iced::Border::default()
+            },
+            ..iced::widget::container::Style::default()
+        })
+        .into()
+}
+
+/// The card a request floats on above the window.
+pub fn floating_card<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    width: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(content)
+        .padding(super::tokens::SP4)
+        .width(Length::Fixed(width))
+        .style(move |_| overlay_style(&look, super::tokens::R_CARD))
         .into()
 }

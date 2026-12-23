@@ -1,6 +1,92 @@
 //! The pure steps of "when done, then": what a finished turn, a check result and typing do to a rule.
 
-use crate::care::{DoneRule, RulePass};
+use serde_json::{json, Value};
+
+/// The most times a failure may go back to the agent in a row.
+pub const RULE_TRIES_MAX: u32 = 10;
+pub const RULE_TRIES_DEFAULT: u32 = 3;
+const RULE_COMMANDS_MAX: usize = 8;
+
+/// What happens after the checks pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RulePass {
+    #[default]
+    Nothing,
+    Commit,
+    Notify,
+}
+
+impl RulePass {
+    /// The saved word.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Nothing => "nothing",
+            Self::Commit => "commit",
+            Self::Notify => "notify",
+        }
+    }
+
+    /// The choice saved as `id`; anything else does nothing.
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "commit" => Self::Commit,
+            "notify" => Self::Notify,
+            _ => Self::Nothing,
+        }
+    }
+}
+
+/// "When done, run these": the project's commands after each finished turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DoneRule {
+    pub command_ids: Vec<String>,
+    /// How many times a failure may go back to the agent in a row.
+    pub tries: u32,
+    pub on_pass: RulePass,
+}
+
+/// The rule saved in `value`; None when it names no usable command.
+pub fn read_rule(value: &Value) -> Option<DoneRule> {
+    let mut command_ids: Vec<String> = Vec::new();
+    for id in value["commandIds"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_str)
+    {
+        let fine = !id.is_empty() && id.len() <= 512 && !id.contains('\0');
+        if fine && command_ids.len() < RULE_COMMANDS_MAX && !command_ids.iter().any(|c| c == id) {
+            command_ids.push(id.to_string());
+        }
+    }
+    if command_ids.is_empty() {
+        return None;
+    }
+    let tries = value["tries"].as_u64().map_or(RULE_TRIES_DEFAULT, |tries| {
+        u32::try_from(tries).map_or(RULE_TRIES_MAX, |tries| tries.min(RULE_TRIES_MAX))
+    });
+    Some(DoneRule {
+        command_ids,
+        tries,
+        on_pass: RulePass::from_id(value["onPass"].as_str().unwrap_or_default()),
+    })
+}
+
+/// The rule in the shape the settings file keeps it.
+pub fn rule_json(rule: &DoneRule) -> Value {
+    json!({
+        "commandIds": rule.command_ids,
+        "tries": rule.tries,
+        "onPass": rule.on_pass.id(),
+    })
+}
+
+/// Whether terminal input is a focus or mouse report, which is not the person typing.
+pub fn is_report(bytes: &[u8]) -> bool {
+    bytes == b"\x1b[I"
+        || bytes == b"\x1b[O"
+        || bytes.starts_with(b"\x1b[<")
+        || bytes.starts_with(b"\x1b[M")
+}
 
 /// What the agent is told after its checks pass, when the rule asks for a commit.
 pub const COMMIT_MESSAGE: &str =
@@ -15,6 +101,8 @@ pub enum Phase {
     Idle,
     Running,
     Sent,
+    /// The commit was asked for; the turn that answers ends the chain.
+    Committing,
 }
 
 /// What is remembered about one rule between events.
@@ -59,6 +147,7 @@ pub fn step_rule(
         RuleEvent::UserInput if memory == idle => (idle, RuleAction::None),
         RuleEvent::UserInput => (idle, RuleAction::Stop { limit: false }),
         RuleEvent::TurnFinished if memory.phase == Phase::Running => (memory, RuleAction::None),
+        RuleEvent::TurnFinished if memory.phase == Phase::Committing => (idle, RuleAction::None),
         RuleEvent::TurnFinished => {
             let next = RuleMemory {
                 phase: Phase::Running,
@@ -69,14 +158,17 @@ pub fn step_rule(
         RuleEvent::ChecksDone { .. } if memory.phase != Phase::Running => {
             (memory, RuleAction::None)
         }
-        RuleEvent::ChecksDone { passed: true, .. } => {
-            let action = match rule.on_pass {
-                RulePass::Commit => RuleAction::Commit,
-                RulePass::Notify => RuleAction::Notify,
-                RulePass::Nothing => RuleAction::None,
-            };
-            (idle, action)
-        }
+        RuleEvent::ChecksDone { passed: true, .. } => match rule.on_pass {
+            RulePass::Commit => {
+                let next = RuleMemory {
+                    phase: Phase::Committing,
+                    ..idle
+                };
+                (next, RuleAction::Commit)
+            }
+            RulePass::Notify => (idle, RuleAction::Notify),
+            RulePass::Nothing => (idle, RuleAction::None),
+        },
         RuleEvent::ChecksDone { .. } if memory.sent >= rule.tries => {
             (idle, RuleAction::Stop { limit: true })
         }
@@ -103,6 +195,6 @@ pub fn rule_footer(memory: RuleMemory, rule: &DoneRule) -> String {
     match memory.phase {
         Phase::Running => "Running checks…".into(),
         Phase::Sent => format!("Sent the failure back, {} of {}", memory.sent, rule.tries),
-        Phase::Idle => "When done: checks on".into(),
+        Phase::Idle | Phase::Committing => "When done: checks on".into(),
     }
 }

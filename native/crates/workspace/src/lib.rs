@@ -1,6 +1,7 @@
 //! The git workspace behind the Files and Changes views (project files, saves, merge-base text, what a session changed) and the worktree cleanup and setup behind the session and delivery flows.
 
 mod base;
+mod compare;
 mod containment;
 mod devops_worktrees;
 mod diff;
@@ -8,6 +9,7 @@ mod existing_branch_worktree;
 mod files;
 mod folder_size;
 mod fsutil;
+mod merge_back;
 mod read;
 mod repo_lock;
 mod resolve;
@@ -37,6 +39,10 @@ mod worktree_store;
 mod write;
 
 pub use base::{file_against_base, merge_base, AgainstBase, BaseReason};
+pub use compare::{
+    compare_sides, compare_status, create_compare_worktrees, probe_repo, CompareSide, RepoProbe,
+    SideStatus,
+};
 pub use containment::contains_project_path;
 pub use devops_worktrees::{
     delivery_worktree, DeliveryProvider, DeliveryRequest, DeliverySource, PullRequestHead,
@@ -48,6 +54,9 @@ pub use existing_branch_worktree::{
 };
 pub use files::{project_files, ProjectFiles, MAX_LISTED};
 pub use folder_size::{folder_size, FolderSize};
+pub use merge_back::{
+    merge_overview, merge_refusal, merge_worktree, remove_merged_worktree, MergeFile, MergeOverview,
+};
 pub use read::{
     read_project_file, read_project_head, ProjectText, Unreadable, MAX_EDIT_BYTES, MAX_READ_BYTES,
 };

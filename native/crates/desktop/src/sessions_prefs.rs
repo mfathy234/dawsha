@@ -2,6 +2,7 @@
 //! arranged, dimming and the Side panel.
 
 use crate::app::Layout;
+use crate::panel::ChatCard;
 use serde_json::{json, Map, Value};
 
 /// The Side panel's narrowest, widest and first width.
@@ -43,11 +44,24 @@ pub enum SideTab {
     Changes,
     /// Its to-do list.
     Plan,
+    /// The checks of its last reply.
+    Checks,
+    /// What it planned, used and started.
+    InChat,
+    /// The HTTP calls it made.
+    Http,
 }
 
 impl SideTab {
     /// Every tab, in Electron's order.
-    pub const ALL: [Self; 3] = [Self::Session, Self::Changes, Self::Plan];
+    pub const ALL: [Self; 6] = [
+        Self::Session,
+        Self::Changes,
+        Self::Plan,
+        Self::Checks,
+        Self::InChat,
+        Self::Http,
+    ];
 
     /// The saved word.
     pub fn id(self) -> &'static str {
@@ -55,6 +69,17 @@ impl SideTab {
             Self::Session => "session",
             Self::Changes => "changes",
             Self::Plan => "plan",
+            Self::Checks => "checks",
+            Self::InChat => "inventory",
+            Self::Http => "http",
+        }
+    }
+
+    /// The one word under the tab's icon.
+    pub fn short(self) -> &'static str {
+        match self {
+            Self::InChat => "Chat",
+            other => other.label(),
         }
     }
 
@@ -64,6 +89,9 @@ impl SideTab {
             Self::Session => "Session",
             Self::Changes => "Changes",
             Self::Plan => "Plan",
+            Self::Checks => "Checks",
+            Self::InChat => "In this chat",
+            Self::Http => "HTTP",
         }
     }
 }
@@ -85,6 +113,8 @@ pub struct SessionsPrefs {
     pub panel_width: f32,
     /// Its open tab.
     pub panel_tab: SideTab,
+    /// The order of the In this chat cards, every card once.
+    pub chat_order: Vec<ChatCard>,
 }
 
 impl Default for SessionsPrefs {
@@ -97,6 +127,7 @@ impl Default for SessionsPrefs {
             panel_open: true,
             panel_width: PANEL_DEFAULT,
             panel_tab: SideTab::Session,
+            chat_order: ChatCard::ALL.to_vec(),
         }
     }
 }
@@ -145,7 +176,25 @@ pub fn read(object: &Map<String, Value>) -> SessionsPrefs {
             .and_then(Value::as_str)
             .and_then(|id| SideTab::ALL.into_iter().find(|tab| tab.id() == id))
             .unwrap_or_default(),
+        chat_order: order(panel.and_then(|p| p.get("inventoryOrder"))),
     }
+}
+
+/// A saved card order kept whole: unknown and repeated words are dropped, missing cards are added.
+fn order(saved: Option<&Value>) -> Vec<ChatCard> {
+    let mut cards: Vec<ChatCard> = Vec::new();
+    for word in saved.and_then(Value::as_array).into_iter().flatten() {
+        let found = ChatCard::ALL
+            .into_iter()
+            .find(|card| word.as_str() == Some(card.id()));
+        cards.extend(found.filter(|card| !cards.contains(card)));
+    }
+    for (at, card) in ChatCard::ALL.into_iter().enumerate() {
+        if !cards.contains(&card) {
+            cards.insert(at.min(cards.len()), card);
+        }
+    }
+    cards
 }
 
 /// Writes the choices into a settings object.
@@ -169,6 +218,7 @@ pub fn write(prefs: &SessionsPrefs, object: &mut Map<String, Value>) {
             "open": prefs.panel_open,
             "width": prefs.panel_width,
             "tab": prefs.panel_tab.id(),
+            "inventoryOrder": prefs.chat_order.iter().map(|card| card.id()).collect::<Vec<_>>(),
         }),
     );
 }

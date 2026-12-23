@@ -13,8 +13,10 @@ use iced::widget::{column, container, mouse_area, row, Column, Space};
 use iced::{Alignment, Element, Length, Padding};
 
 /// The narrowest a column gets before the board scrolls sideways.
-const COLUMN_MIN: f32 = 180.0;
+const COLUMN_MIN: f32 = 160.0;
 const COLUMN_GAP: f32 = 12.0;
+/// The narrowest column whose head holds "Close all…" and the usual spacing.
+const HEAD_ROOMY: f32 = 200.0;
 /// The width of one filter above the columns.
 const FILTER: f32 = 150.0;
 /// The narrowest board head that holds the title and the filters side by side.
@@ -110,8 +112,7 @@ fn head<'a>(app: &'a App, look: &Look, projects: &[Project], room: f32) -> Eleme
 
 fn shown(app: &App, session: &Session) -> bool {
     let state = &app.sessions;
-    !app.snoozed(session.pane)
-        && (state.project.is_empty() || state.project == session.project)
+    (state.project.is_empty() || state.project == session.project)
         && (state.agent.is_empty()
             || app
                 .panes
@@ -119,10 +120,27 @@ fn shown(app: &App, session: &Session) -> bool {
                 .is_some_and(|p| p.kind.label() == state.agent))
 }
 
+/// The cards on screen, column by column, as session ids.
+pub(in crate::view) fn columns(app: &App) -> Vec<Vec<u64>> {
+    let sessions: Vec<Session> = sidebar::sessions(app)
+        .into_iter()
+        .filter(|s| shown(app, s))
+        .filter(|s| app.awake(s.pane))
+        .collect();
+    Lane::ALL
+        .iter()
+        .map(|lane| {
+            let mine = sessions.iter().filter(|s| column_of(s.state) == *lane);
+            mine.map(|s| s.id).collect()
+        })
+        .collect()
+}
+
 fn lanes<'a>(app: &'a App, look: &Look, projects: &[Project], room: f32) -> Element<'a, Msg> {
     let sessions: Vec<Session> = sidebar::sessions(app)
         .into_iter()
         .filter(|s| shown(app, s))
+        .filter(|s| app.awake(s.pane))
         .collect();
     let inner = room - 2.0 * ui::tokens::SP2;
     let width = ((inner - 3.0 * COLUMN_GAP) / 4.0).max(COLUMN_MIN).floor();
@@ -156,11 +174,20 @@ fn one<'a>(
         ui::chip(look, ui::Tone::Muted, count),
         Space::new().width(Length::Fill),
     ]
-    .spacing(ui::tokens::SP2)
+    .spacing(if width < HEAD_ROOMY {
+        ui::tokens::SP1
+    } else {
+        ui::tokens::SP2
+    })
     .align_y(Alignment::Center);
     if lane == Lane::Reviewed && !mine.is_empty() {
         let ids = mine.iter().map(|s| s.id).collect();
-        let close = ui::btn(look, Kind::Ghost, "Close all…")
+        let words = if width < HEAD_ROOMY {
+            "Close"
+        } else {
+            "Close all…"
+        };
+        let close = ui::btn(look, Kind::Ghost, words)
             .size(ui::Size::Xs)
             .on_press(send(SessionsMsg::AskClose(ids)));
         head = head.push(close);
@@ -182,7 +209,11 @@ fn one<'a>(
         container(ui::scroll(look, container(cards).padding(ui::tokens::SP2))).height(Length::Fill);
     let head = container(head)
         .height(Length::Fixed(30.0))
-        .padding(Padding::from([0.0, ui::tokens::SP3]))
+        .padding(if width < HEAD_ROOMY {
+            Padding::ZERO.left(ui::tokens::SP2).right(ui::tokens::SP1)
+        } else {
+            Padding::from([0.0, ui::tokens::SP3])
+        })
         .align_y(Alignment::Center);
     let target = lane == Lane::Reviewed && app.sessions.drag.is_some();
     let tray = ui::sessions::column_tray(look, target, column![head, body]);

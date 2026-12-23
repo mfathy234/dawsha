@@ -1,369 +1,312 @@
-//! Session care in the window: notes, snoozes and the "when done" rule. A rule fires after a settled turn, runs the
-//! project's chosen commands off the window's thread and sends failures back through the same guard every typed
-//! message goes through.
+//! Renaming, pinning, tagging, noting and snoozing a session: what each does to the panes and the
+//! settings file, and what brings the given name back after a restart.
 
 use super::panes::resize_all;
-use super::prefs::change_settings;
-use super::{pr_watch, App, Msg};
-use crate::care::{
-    self, note_from, rule_footer, should_wake, DoneRule, RuleMemory, RulePass, SessionCare,
-    SnoozeChoice,
-};
-use crate::notify::DoneWatch;
-use crate::turns_state::Runner;
-use dawsha_core::ids::SessionId;
-use dawsha_status::rules::RuleState;
-use dawsha_turns::runner::PlannedCheck;
+use super::{change_settings, App, Msg};
+use crate::care::{clean_name, should_wake, snooze_for, Mine, SnoozeChoice, Tag};
+use crate::frame::model::State;
+use crate::pane::{name_panes, Kind};
 use iced::Task;
-use std::collections::{BTreeSet, HashMap};
-use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-mod dialogs;
-mod rules;
+/// The id of the name field in a session's row.
+pub const NAME_ID: &str = "sidebar-session-name";
+/// The id of the field of the note dialog.
+pub const NOTE_ID: &str = "care-note";
 
-use dialogs::{commands_read, open, pick, save_rule};
-use rules::{feed, finished_runs, planned, submit, turns_ended};
-
-/// Electron's beat: a turn is finished after two idle looks this far apart.
-const TICK: Duration = Duration::from_millis(700);
-
-const NETWORK: &str = "Checks cannot run in a network folder.";
-
-/// One rule's chain while it is under way.
-#[derive(Debug, Default)]
-struct Chain {
-    memory: RuleMemory,
-    /// Tells a late answer from the current one.
-    ticket: u64,
-    run_id: String,
-    error: Option<String>,
-}
-
-/// The dialog of session care that is open.
-#[derive(Debug, Clone)]
-pub enum CareDialog {
+/// The open care dialog.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Dialog {
     Note {
-        session: SessionId,
-        title: String,
+        session: u64,
         text: String,
-        written: Option<String>,
     },
     Snooze {
-        session: SessionId,
-        title: String,
-        /// Whether a pull request is known, so "until its checks finish" means something.
+        session: u64,
+        /// Whether the session has a pull request whose checks can be waited for.
         checks: bool,
     },
-    Rule {
-        session: SessionId,
-        title: String,
-        /// None while they are being read.
-        commands: Option<Vec<(String, String)>>,
-        picked: BTreeSet<String>,
-        tries: String,
-        on_pass: RulePass,
-        existing: bool,
-    },
 }
 
-/// What session care keeps while the window runs.
-#[derive(Default)]
+/// What the care features hold while the window runs.
+#[derive(Debug, Default)]
 pub struct CareState {
-    pub dialog: Option<CareDialog>,
-    /// Whether the sidebar's Snoozed fold is open.
+    /// The session being renamed in its row and the text typed so far.
+    pub renaming: Option<(u64, String)>,
+    pub dialog: Option<Dialog>,
+    /// Whether the "Snoozed" fold is open.
     pub snoozed_open: bool,
-    chains: HashMap<SessionId, Chain>,
-    watches: HashMap<SessionId, DoneWatch>,
-    runner: Option<Runner>,
-    due: Option<Instant>,
-    ticket: u64,
-    sending: bool,
 }
 
-impl CareState {
-    /// Input typed into a session ends its rule's chain; focus reports and Dawsha's own rule messages do not.
-    pub(super) fn typed(&mut self, session: SessionId, bytes: &[u8]) {
-        if self.sending || bytes == b"\x1b[I" || bytes == b"\x1b[O" {
-            return;
-        }
-        self.stop(session);
-    }
-
-    fn stop(&mut self, session: SessionId) {
-        if self.chains.remove(&session).is_some() {
-            if let Some(held) = self.runner.as_ref() {
-                held.runner.stop(&run_key(session));
-            }
-        }
-    }
-}
-
-/// What the person does, and what the background work answers.
+/// A session action.
 #[derive(Debug, Clone)]
 pub enum CareMsg {
-    Note(SessionId),
-    Snooze(SessionId),
-    Rule(SessionId),
+    Rename(u64),
+    RenameText(String),
+    RenameSave,
+    Pin(u64, bool),
+    Tag(u64, Option<Tag>),
+    Note(u64),
     NoteText(String),
     NoteSave,
-    SnoozePick(SnoozeChoice),
-    CommandsRead(SessionId, Result<Vec<(String, String)>, String>),
-    Pick(String, bool),
-    Tries(String),
-    Pass(String),
-    RuleSave,
-    RuleOff,
-    Cancel,
-    Planned(SessionId, u64, Result<Vec<PlannedCheck>, String>),
-    Submit(SessionId, u64),
-    Wake(SessionId),
-    FoldSnoozed,
-    Delivered(Result<(), String>),
+    Snooze(u64),
+    SnoozeFor(u64, SnoozeChoice),
+    Wake(u64),
+    ToggleSnoozed,
 }
 
-fn msg(message: CareMsg) -> Msg {
-    Msg::Care(message)
+pub(crate) fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0)
 }
 
-fn run_key(session: SessionId) -> String {
-    format!("rule-{}", session.0)
+fn at(app: &App, session: u64) -> Option<usize> {
+    app.panes
+        .iter()
+        .position(|p| p.snapshot.session.0 == session)
 }
 
-fn index_of(app: &App, session: SessionId) -> Option<usize> {
-    app.panes.iter().position(|p| p.snapshot.session == session)
-}
-
-/// The key a session's care is saved under; None until the supervisor has said how it started.
-fn key_of(app: &App, index: usize) -> Option<String> {
-    let pane = app.panes.get(index)?;
-    let launch = pane.launch.as_ref()?;
-    Some(crate::app::files::scm::baseline_key(
+/// The key a pane is saved under; None until the supervisor has said when its program started.
+fn saved_key(app: &App, i: usize) -> Option<String> {
+    let pane = app.panes.get(i)?;
+    let started = pane.launch.as_ref()?.started_at;
+    Some(super::files::scm::baseline_key(
         pane.snapshot.session,
-        launch.started_at,
+        started,
     ))
 }
 
-impl App {
-    /// What is remembered about the pane at `index`.
-    pub fn care_of(&self, index: usize) -> Option<&SessionCare> {
-        if self.settings.session_care.is_empty() {
-            return None;
-        }
-        self.settings.session_care.get(&key_of(self, index)?)
-    }
-
-    /// Whether the pane is out of sight until it matters again.
-    pub fn snoozed(&self, index: usize) -> bool {
-        self.care_of(index)
-            .is_some_and(|care| care.snooze.is_some())
-    }
-
-    /// The panes that are not snoozed, in order.
-    pub fn shown_panes(&self) -> Vec<usize> {
-        (0..self.panes.len())
-            .filter(|&index| !self.snoozed(index))
-            .collect()
-    }
-
-    /// The footer's line about the pane's rule, and whether it reports a failure.
-    pub fn rule_line(&self, index: usize) -> Option<(String, bool)> {
-        let rule = self.care_of(index)?.rule.as_ref()?;
-        let chain = self
-            .care
-            .chains
-            .get(&self.panes.get(index)?.snapshot.session);
-        if let Some(error) = chain.and_then(|chain| chain.error.clone()) {
-            return Some((error, true));
-        }
-        let memory = chain.map_or_else(RuleMemory::default, |chain| chain.memory);
-        Some((rule_footer(memory, rule), false))
-    }
+fn agent_of(kind: Kind) -> Option<&'static str> {
+    kind.agent()
 }
 
-/// Changes one session's care and saves it. Care of sessions that are gone is dropped.
-fn change(app: &mut App, session: SessionId, apply: impl FnOnce(&mut SessionCare)) -> bool {
-    let Some(key) = index_of(app, session).and_then(|index| key_of(app, index)) else {
-        app.status = "That session is gone.".into();
-        return false;
+/// Writes what is remembered about pane `i` to the settings file.
+pub(super) fn persist(app: &mut App, i: usize) {
+    let Some(key) = saved_key(app, i) else {
+        return;
     };
-    let open: BTreeSet<String> = (0..app.panes.len())
-        .filter_map(|index| key_of(app, index))
-        .collect();
-    change_settings(app, move |settings| {
-        settings.session_care.retain(|held, _| open.contains(held));
-        let mut care = settings.session_care.remove(&key).unwrap_or_default();
-        apply(&mut care);
-        if !care.is_empty() {
-            settings.session_care.insert(key, care);
+    let pane = &app.panes[i];
+    let mine = pane.mine.clone();
+    let session = agent_of(pane.kind).zip(pane.agent_session.clone());
+    let folder = pane
+        .launch
+        .as_ref()
+        .map(|launch| launch.cwd.clone())
+        .unwrap_or_default();
+    let project = super::sidebar::sessions(app)
+        .into_iter()
+        .find(|s| s.pane == i)
+        .map(|s| s.project)
+        .unwrap_or(folder);
+    change_settings(app, |settings| {
+        settings.care.set_mine(&key, &mine);
+        if let Some((agent, id)) = session {
+            let given = (mine.name.as_deref(), mine.tag);
+            settings
+                .care
+                .keep((agent, &id), &project, given, now_millis());
         }
     });
-    true
 }
 
-fn name_of(app: &App, session: SessionId) -> String {
-    index_of(app, session).map_or_else(
-        || "The session".into(),
-        |index| app.panes[index].name.clone(),
-    )
-}
-
-/// Sets or removes a session's rule. A new rule only sees turns that end after this.
-pub fn set_rule(app: &mut App, session: SessionId, rule: Option<DoneRule>) {
-    app.care.stop(session);
-    app.care.watches.remove(&session);
-    if change(app, session, |care| care.rule = rule) {
-        super::live_info::sync_footers(app);
-    }
-}
-
-/// Puts a session out of sight and moves the focus off it.
-pub fn snooze(app: &mut App, session: SessionId, choice: SnoozeChoice) {
-    let snooze = choice.snooze(crate::services::now_millis());
-    let label = snooze.label.to_lowercase();
-    if !change(app, session, |care| care.snooze = Some(snooze)) {
+/// Gives pane `i` what was saved for it, or saves what was set before its start was known.
+pub(super) fn restore(app: &mut App, i: usize) {
+    let Some(key) = saved_key(app, i) else {
         return;
-    }
-    if app.sessions.peek == Some(session.0) {
-        app.sessions.peek = None;
-    }
-    let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
-    if focused == Some(session) {
-        if let Some(&next) = app.shown_panes().first() {
-            app.focused = next;
+    };
+    match app.settings.care.mine(&key) {
+        Some(mine) => {
+            app.panes[i].mine = mine;
+            name_panes(&mut app.panes);
+            if app.focused == i && app.panes[i].mine.snooze.is_some() {
+                app.focused = awake(app).unwrap_or(i);
+            }
         }
+        None if app.panes[i].mine != Mine::default() => persist(app, i),
+        None => {}
     }
-    app.status = format!("{} snoozed: {label}.", name_of(app, session));
+}
+
+/// A pane was matched to a saved agent session: a resumed one takes back its name and tag, and a
+/// named one has them kept under that session.
+pub(super) fn matched(app: &mut App, i: usize) {
+    let Some(pane) = app.panes.get(i) else { return };
+    let Some((agent, id)) = agent_of(pane.kind).zip(pane.agent_session.clone()) else {
+        return;
+    };
+    let untouched = pane.mine.name.is_none() && pane.mine.tag.is_none();
+    if untouched {
+        let Some((name, tag)) = app.settings.care.kept(agent, &id) else {
+            return;
+        };
+        app.panes[i].mine.name = name;
+        app.panes[i].mine.tag = tag;
+        name_panes(&mut app.panes);
+    }
+    persist(app, i);
+}
+
+/// Forgets a session that was closed. Its name stays with the saved agent session.
+pub(super) fn forget(app: &mut App, i: usize) {
+    if let Some(key) = saved_key(app, i) {
+        change_settings(app, |s| s.care.forget(|saved| saved == key));
+    }
+}
+
+pub(super) fn change(app: &mut App, session: u64, edit: impl FnOnce(&mut Mine)) {
+    let Some(i) = at(app, session) else { return };
+    edit(&mut app.panes[i].mine);
+    name_panes(&mut app.panes);
+    persist(app, i);
+}
+
+/// Ends a rename in the row, keeping the name when `save` and it says something new.
+pub(super) fn finish_rename(app: &mut App, save: bool) {
+    let Some((session, text)) = app.sidebar.care.renaming.take() else {
+        return;
+    };
+    let Some(i) = at(app, session) else { return };
+    let typed = clean_name(&text).filter(|name| *name != app.panes[i].name);
+    if let Some(name) = typed.filter(|_| save) {
+        change(app, session, |mine| mine.name = Some(name));
+    }
+}
+
+/// Opens whatever hides the row of pane `i`.
+fn reveal(app: &mut App, i: usize) {
+    app.sidebar.filter.clear();
+    let project = super::sidebar::sessions(app)
+        .into_iter()
+        .find(|s| s.pane == i)
+        .map(|s| s.project);
+    let prefs = &mut app.settings.sidebar;
+    prefs.collapsed = false;
+    prefs.folded.retain(|id| Some(id) != project.as_ref());
+}
+
+fn start_rename(app: &mut App, session: u64) -> Task<Msg> {
+    let Some(i) = at(app, session) else {
+        return Task::none();
+    };
+    app.sidebar.care.renaming = Some((session, app.panes[i].name.clone()));
+    reveal(app, i);
+    Task::batch([
+        iced::widget::operation::focus(NAME_ID),
+        iced::widget::operation::select_all(NAME_ID),
+    ])
+}
+
+/// The first awake pane, for the focus to move to.
+fn awake(app: &App) -> Option<usize> {
+    app.panes.iter().position(|p| p.mine.snooze.is_none())
+}
+
+fn snooze(app: &mut App, session: u64, choice: SnoozeChoice) {
+    let Some(i) = at(app, session) else { return };
+    let snooze = snooze_for(choice, now_millis());
+    let words = snooze.label.to_lowercase();
+    change(app, session, |mine| mine.snooze = Some(snooze));
+    if app.focused == i {
+        app.focused = awake(app).unwrap_or(i);
+    }
+    app.status = format!("{} snoozed: {words}.", app.panes[i].name);
     resize_all(app);
 }
 
-/// Going to a snoozed session on purpose brings it back at once.
-pub(super) fn focusing(app: &mut App, index: usize) {
-    if app.snoozed(index) {
-        if let Some(session) = app.panes.get(index).map(|p| p.snapshot.session) {
-            wake(app, session);
-        }
-    }
-}
-
-fn wake(app: &mut App, session: SessionId) -> bool {
-    let woke = change(app, session, |care| care.snooze = None);
-    if woke {
+pub(super) fn wake(app: &mut App, session: u64) {
+    if at(app, session).is_some_and(|i| app.panes[i].mine.snooze.is_some()) {
+        change(app, session, |mine| mine.snooze = None);
         resize_all(app);
     }
-    woke
 }
 
-pub(super) fn update(app: &mut App, message: CareMsg) -> Task<Msg> {
-    match message {
-        CareMsg::Note(session) | CareMsg::Snooze(session) | CareMsg::Rule(session) => {
-            return open(app, session, &message);
+/// Brings back the sessions whose time or condition has come.
+pub(super) fn wake_due(app: &mut App) {
+    let now = now_millis();
+    let due: Vec<u64> = app
+        .panes
+        .iter()
+        .filter_map(|pane| {
+            let snooze = pane.mine.snooze.as_ref()?;
+            let id = pane.snapshot.session;
+            let needs = super::sidebar::pane_state(pane) == State::Needs;
+            let pending = app
+                .pr_watch
+                .states
+                .get(&super::pr_watch::key_of(id))
+                .map(|pr| pr.pending > 0 || pr.phase == "running");
+            should_wake(snooze, now, needs, pending).then_some(id.0)
+        })
+        .collect();
+    for session in &due {
+        wake(app, *session);
+    }
+    if let Some(i) = due.first().and_then(|s| at(app, *s)) {
+        app.status = match due.len() {
+            1 => format!("{} is back.", app.panes[i].name),
+            n => format!("{n} snoozed sessions are back."),
+        };
+    }
+}
+
+/// Applies one session action.
+pub(super) fn update(app: &mut App, msg: CareMsg) -> Task<Msg> {
+    match msg {
+        CareMsg::Rename(session) => return start_rename(app, session),
+        CareMsg::RenameText(text) => {
+            if let Some((_, typed)) = app.sidebar.care.renaming.as_mut() {
+                *typed = text.chars().take(crate::care::NAME_MAX).collect();
+            }
+        }
+        CareMsg::RenameSave => finish_rename(app, true),
+        CareMsg::Pin(session, on) => change(app, session, |mine| mine.starred = on),
+        CareMsg::Tag(session, tag) => change(app, session, |mine| mine.tag = tag),
+        CareMsg::Note(session) => {
+            if let Some(i) = at(app, session) {
+                let text = app.panes[i].mine.note.as_ref().map(|n| n.text.clone());
+                app.sidebar.care.dialog = Some(Dialog::Note {
+                    session,
+                    text: text.unwrap_or_default(),
+                });
+                return iced::widget::operation::focus(NOTE_ID);
+            }
         }
         CareMsg::NoteText(typed) => {
-            if let Some(CareDialog::Note { text, .. }) = app.care.dialog.as_mut() {
+            if let Some(Dialog::Note { text, .. }) = app.sidebar.care.dialog.as_mut() {
                 *text = typed;
             }
         }
         CareMsg::NoteSave => {
-            if let Some(CareDialog::Note { session, text, .. }) = &app.care.dialog {
-                if text.chars().count() > care::NOTE_MAX {
-                    return Task::none();
+            if let Some(Dialog::Note { session, text }) = app.sidebar.care.dialog.clone() {
+                let clean = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                if clean.chars().count() <= crate::care::NOTE_MAX {
+                    app.sidebar.care.dialog = None;
+                    let note = (!clean.is_empty()).then(|| crate::care::Note {
+                        text: clean,
+                        at: now_millis(),
+                    });
+                    change(app, session, |mine| mine.note = note);
                 }
-                let (session, note) = (*session, note_from(text, crate::services::now_millis()));
-                app.care.dialog = None;
-                change(app, session, |care| care.note = note);
             }
         }
-        CareMsg::SnoozePick(choice) => {
-            if let Some(CareDialog::Snooze { session, .. }) = app.care.dialog.take() {
-                snooze(app, session, choice);
+        CareMsg::Snooze(session) => {
+            if let Some(i) = at(app, session) {
+                let key = super::pr_watch::key_of(app.panes[i].snapshot.session);
+                app.sidebar.care.dialog = Some(Dialog::Snooze {
+                    session,
+                    checks: app.pr_watch.states.contains_key(&key),
+                });
             }
         }
-        CareMsg::CommandsRead(asked, result) => commands_read(app, asked, result),
-        CareMsg::Pick(id, on) => pick(app, id, on),
-        CareMsg::Tries(typed) => {
-            if let Some(CareDialog::Rule { tries, .. }) = app.care.dialog.as_mut() {
-                *tries = typed.chars().filter(char::is_ascii_digit).take(2).collect();
-            }
+        CareMsg::SnoozeFor(session, choice) => {
+            app.sidebar.care.dialog = None;
+            snooze(app, session, choice);
         }
-        CareMsg::Pass(id) => {
-            if let Some(CareDialog::Rule { on_pass, .. }) = app.care.dialog.as_mut() {
-                *on_pass = RulePass::from_id(&id);
-            }
-        }
-        CareMsg::RuleSave => save_rule(app),
-        CareMsg::RuleOff => {
-            if let Some(CareDialog::Rule { session, .. }) = app.care.dialog.take() {
-                set_rule(app, session, None);
-            }
-        }
-        CareMsg::Cancel => app.care.dialog = None,
-        CareMsg::Planned(session, ticket, result) => planned(app, session, ticket, result),
-        CareMsg::Submit(session, ticket) => submit(app, session, ticket),
-        CareMsg::Wake(session) => {
-            if wake(app, session) {
-                app.status = format!("{} is back.", name_of(app, session));
-            }
-        }
-        CareMsg::FoldSnoozed => app.care.snoozed_open = !app.care.snoozed_open,
-        CareMsg::Delivered(result) => {
-            if let Err(error) = result {
-                app.status = error;
-            }
-        }
+        CareMsg::Wake(session) => wake(app, session),
+        CareMsg::ToggleSnoozed => app.sidebar.care.snoozed_open = !app.sidebar.care.snoozed_open,
     }
     Task::none()
-}
-
-/// Watches the turns of the sessions with a rule and brings snoozed ones back.
-pub fn tick(app: &mut App, now: Instant) -> Task<Msg> {
-    let mut tasks: Vec<Task<Msg>> = finished_runs(app)
-        .into_iter()
-        .map(|(session, event)| feed(app, session, event))
-        .collect();
-    if app.care.due.is_some_and(|due| now < due) {
-        return Task::batch(tasks);
-    }
-    app.care.due = Some(now + TICK);
-    if app.settings.session_care.is_empty() && app.care.chains.is_empty() {
-        return Task::batch(tasks);
-    }
-    wake_due(app);
-    tasks.extend(turns_ended(app));
-    Task::batch(tasks)
-}
-
-/// Ends the snoozes that are over, and keeps the focus off a pane that is out of sight.
-fn wake_due(app: &mut App) {
-    let now = crate::services::now_millis();
-    let mut due = Vec::new();
-    for (index, pane) in app.panes.iter().enumerate() {
-        let Some(snooze) = app.care_of(index).and_then(|care| care.snooze.as_ref()) else {
-            continue;
-        };
-        let session = pane.snapshot.session;
-        let pr = app.pr_watch.states.get(&pr_watch::key_of(session));
-        let pending = pr.map(|pr| pr.pending > 0 || pr.phase == "running");
-        let lost = snooze.kind == care::SnoozeKind::Checks && pr.is_none();
-        let needs = pane.activity == Some(RuleState::Blocked);
-        if lost || should_wake(snooze, now, needs, pending) {
-            due.push(session);
-        }
-    }
-    let mut names = Vec::new();
-    for session in due {
-        if wake(app, session) {
-            names.push(name_of(app, session));
-        }
-    }
-    match names.as_slice() {
-        [] => {}
-        [one] => app.status = format!("{one} is back."),
-        many => app.status = format!("{} snoozed sessions are back.", many.len()),
-    }
-    if app.snoozed(app.focused) {
-        if let Some(&next) = app.shown_panes().first() {
-            app.focused = next;
-            resize_all(app);
-        }
-    }
 }

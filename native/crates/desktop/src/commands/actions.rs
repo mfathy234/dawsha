@@ -1,10 +1,10 @@
 //! When each command of the table can run, and the messages that run it.
 
-use crate::app::care::CareMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::tools::{ToolPage, ToolsMsg};
+use crate::app::when_done::RuleMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::delivery_ui::DeliveryMsg;
 use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
@@ -34,7 +34,7 @@ fn in_repository(app: &App) -> bool {
 fn next_attention(app: &App) -> Option<u64> {
     let waiting = sidebar::sessions(app)
         .into_iter()
-        .filter(|s| matches!(s.state, State::Needs | State::Done) && !app.snoozed(s.pane))
+        .filter(|s| matches!(s.state, State::Needs | State::Done))
         .collect::<Vec<_>>();
     waiting
         .iter()
@@ -57,7 +57,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
     }
     match id {
         "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
-        | "pane.close" | "session.note" | "session.snooze" | "session.when-done" => has_pane,
+        | "pane.close" | "session.when-done" => has_pane,
         "pane.next-attention" => next_attention(app).is_some(),
         "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
             folder(app).is_some()
@@ -86,12 +86,6 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
         _ => true,
     }
-}
-
-fn care(app: &App, message: fn(SessionId) -> CareMsg) -> Vec<Msg> {
-    session(app)
-        .map(|id| vec![Msg::Care(message(SessionId(id)))])
-        .unwrap_or_default()
 }
 
 fn tool(page: ToolPage) -> Vec<Msg> {
@@ -172,8 +166,11 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.gridTiles" => vec![Msg::Sessions(SessionsMsg::Style(GridStyle::Tiles))],
         "view.grid" if super::is_sessions(app.layout) => layout(app.layout),
         "view.grid" => vec![Msg::Sessions(SessionsMsg::Open)],
-        "view.skills" => panel(PanelTab::Skills),
-        "view.usage" => panel(PanelTab::Usage),
+        "view.skills" => layout(Layout::Skills),
+        "view.usage" => layout(Layout::Usage),
+        "view.projects" => layout(Layout::Projects),
+        "view.inbox" if app.layout == Layout::Inbox => layout(Layout::Grid),
+        "view.inbox" => layout(Layout::Inbox),
         "view.session-panel" if app.panel.open => vec![Msg::TogglePanel],
         "view.session-panel" => panel(PanelTab::Session),
         "view.settings" => settings().into_iter().collect(),
@@ -189,11 +186,18 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
 /// The messages that run the command, in order.
 pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
+        "session.broadcast" => vec![Msg::Sidebar(SidebarMsg::Broadcast(
+            crate::app::broadcast::BroadcastMsg::Open(None),
+        ))],
+        "session.timeline" => vec![Msg::Timeline(
+            crate::app::session_timeline::TimelineMsg::Open,
+        )],
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
+        "session.when-done" => session(app)
+            .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
+            .unwrap_or_default(),
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
-        "session.note" => care(app, CareMsg::Note),
-        "session.snooze" => care(app, CareMsg::Snooze),
-        "session.when-done" => care(app, CareMsg::Rule),
+        "compare.open" => vec![Msg::Compare(crate::app::compare::CompareMsg::Open)],
         "files.branch" => vec![
             Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
             Msg::Files(FilesMsg::ScmBranches),

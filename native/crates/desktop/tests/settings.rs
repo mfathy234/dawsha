@@ -248,3 +248,18 @@ fn run_commands_that_are_not_a_list_give_a_warning() {
     assert!(parsed.run_commands.is_empty());
     assert_eq!(warnings, vec!["runCommands must be a list".to_string()]);
 }
+
+#[test]
+fn a_setting_that_cannot_be_saved_goes_back_and_says_so() {
+    let folder = std::env::temp_dir().join(format!("dawsha-settings-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.settings_file = Some(folder.clone());
+    app.show_settings = true;
+
+    let _ = update(&mut app, Msg::SetConfirmClose(false));
+
+    assert!(app.settings.confirm_close);
+    assert!(app.settings_screen.error.is_some());
+    let _ = std::fs::remove_dir_all(folder);
+}

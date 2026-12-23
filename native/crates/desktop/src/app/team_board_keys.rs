@@ -1,4 +1,4 @@
-//! The Board's keys: "/" jumps to the search, the arrows walk the rows, Tab reaches "Start a session" and Enter
+//! The Board's keys: an open filter menu takes letters and arrows; "/" jumps to the search, the arrows walk the rows, Tab reaches "Start a session" and Enter
 //! presses what the keyboard stands on. A key a field used never gets here.
 
 use iced::keyboard::{self, key::Named, Key};
@@ -6,12 +6,13 @@ use iced::widget::{operation, Id};
 use iced::Task;
 
 use super::{dialog_keys, update, App, Layout, Msg};
+use crate::team_board_saved::{menu_step, MenuKey};
 use crate::team_board_ui::{
     row_order, view_model, BoardTab, RowKey, TeamBoardMsg as Bm, SCROLL_ID, SEARCH_ID,
 };
 
-/// Whether something in front of the Board has the keyboard.
-fn covered(app: &App) -> bool {
+/// Whether something in front of a page has the keyboard.
+pub(super) fn covered(app: &App) -> bool {
     dialog_keys::dismiss_message(app).is_some()
         || app.keyboard.wants_all_keys()
         || app.delivery.item_choice.is_some()
@@ -42,6 +43,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if modifiers.control() || modifiers.alt() || modifiers.logo() {
         return None;
     }
+    if app.team_board.open_pill.is_some() {
+        return menu_key(app, key);
+    }
     match key {
         Key::Character(letter) if letter.as_str() == "/" => {
             Some(operation::focus(Id::new(SEARCH_ID)))
@@ -52,6 +56,34 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         Key::Named(Named::Enter) => enter(app),
         _ => None,
     }
+}
+
+/// The keys of an open filter menu: letters and arrows move its highlight, Enter picks it.
+fn menu_key(app: &mut App, key: &Key) -> Option<Task<Msg>> {
+    let (list, chosen, change) = crate::view::team_board_filters::open_filter(app)?;
+    let current = app
+        .team_board
+        .menu_at
+        .or_else(|| list.iter().position(|(value, _)| *value == chosen))
+        .unwrap_or(0);
+    let step = match key {
+        Key::Named(Named::Enter) => {
+            let value = list.get(current)?.0.clone();
+            return Some(update(app, Msg::TeamBoard(change(value))));
+        }
+        Key::Named(Named::Home) => MenuKey::First,
+        Key::Named(Named::End) => MenuKey::Last,
+        Key::Named(Named::ArrowUp) => MenuKey::Up,
+        Key::Named(Named::ArrowDown) => MenuKey::Down,
+        Key::Character(text) => MenuKey::Letter(text.chars().next()?),
+        _ => return None,
+    };
+    let labels: Vec<&str> = list.iter().map(|(_, label)| label.as_str()).collect();
+    let Some(next) = menu_step(&labels, current, step) else {
+        return Some(Task::none());
+    };
+    app.team_board.menu_at = Some(next);
+    Some(crate::view::team_board_filters::show_menu_entry(next))
 }
 
 fn rows(app: &App) -> Vec<RowKey> {

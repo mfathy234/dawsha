@@ -3,10 +3,12 @@
 //! submodules.
 
 pub mod board;
+pub mod document;
 pub mod gate;
 pub mod locator;
 pub mod quota;
 pub mod service;
+pub mod steps;
 pub mod tasks;
 pub mod wizard;
 
@@ -16,12 +18,11 @@ use std::time::{Duration, Instant};
 
 use dawsha_missions::engine::MissionEngine;
 use dawsha_missions::view::MissionView;
-use iced::widget::text_editor;
 
 use self::gate::Ask;
 use self::quota::Readings;
 use self::tasks::ShownDiff;
-use self::wizard::WizardDraft;
+pub use self::wizard::{Editors, WizardState};
 
 /// How long the list stays as it is before it is read again, as the Electron window waits.
 pub const REFRESH_EVERY: Duration = Duration::from_secs(4);
@@ -80,19 +81,6 @@ pub struct Editing {
     pub revision: i64,
 }
 
-/// The New mission form: what was typed, whether it is being saved, why it could not be, and the mission it edits, if any.
-#[derive(Debug, Clone, PartialEq)]
-pub struct WizardState {
-    pub draft: WizardDraft,
-    pub saving: bool,
-    /// Whether repository inventory and plan analysis are running off the window's thread.
-    pub analyzing: bool,
-    pub error: Option<String>,
-    pub editing: Option<Editing>,
-    /// The plan preview produced by Analyze; it stays in the form until Save draft.
-    pub analysis: Option<dawsha_missions::planning::Analysis>,
-}
-
 /// Everything the Missions layout keeps between frames.
 #[derive(Default)]
 pub struct MissionsState {
@@ -126,14 +114,14 @@ pub struct MissionsState {
     pub readings: Readings,
     /// When the account readings were last asked for; they are asked for again after `REFRESH_EVERY` while missions are open.
     pub readings_refreshed_at: Option<Instant>,
-    /// The goal editor of the New mission form; the draft's goal is kept in step with it.
-    pub goal: text_editor::Content,
-    /// The goal text as it was last loaded from a saved mission; loading over it asks nothing.
-    pub loaded_goal: Option<String>,
-    /// The saved mission waiting for the person to agree to replace their own goal text.
-    pub pending_load: Option<String>,
+    /// The text editors of the New mission form.
+    pub editors: Editors,
     /// The number of the last Analyze; an answer with another number is ignored.
     pub analysis_serial: u64,
+    /// The worker a task would be handed to, by its place in the plan.
+    pub next_worker: usize,
+    /// The outputs and file patches that are open.
+    pub open_logs: Vec<String>,
     /// The changes of the task whose diff was read last.
     pub diff: Option<ShownDiff>,
 }
