@@ -318,6 +318,12 @@ pub const PIN: Icon = Icon {
     body: r#"<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 4H7l3-4z"/>"#,
     stroke: 1.75,
 };
+/// The pin crossed out: takes a pin away.
+pub const PIN_OFF: Icon = Icon {
+    size: 12,
+    body: r#"<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 4H7l3-4z"/><path d="M4 4l16 16"/>"#,
+    stroke: 1.75,
+};
 /// `tag` in the Electron icon set.
 pub const TAG: Icon = Icon {
     size: 16,

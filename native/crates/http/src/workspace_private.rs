@@ -473,7 +473,8 @@ fn protect_url(
     ))
 }
 
-fn sensitive(field: &str) -> bool {
+/// Whether a value under this name is kept in the secret store.
+pub fn sensitive(field: &str) -> bool {
     let key = field.to_ascii_lowercase();
     [
         "token",

@@ -81,7 +81,7 @@ impl TouchBuilder {
             self.cwd = cwd.to_string();
         }
         match agent {
-            InventoryAgent::Claude => self.claude(record, at_ms),
+            InventoryAgent::Claude | InventoryAgent::Agy => self.claude(record, at_ms),
             InventoryAgent::Codex => self.codex(record, at_ms),
         }
     }

@@ -113,7 +113,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
                 )
         }
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
-        "terminal.reading" if app.layout == Layout::Chat => has_pane,
+        "terminal.reading" if app.chat_shown() => has_pane,
         _ if id.starts_with("terminal.") => {
             matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
                 && app.panes.get(app.focused).is_some()
@@ -159,7 +159,7 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
     };
     match id {
         // Over the terminal while one is shown, else over the chat.
-        "terminal.reading" if app.layout == Layout::Chat => {
+        "terminal.reading" if app.chat_shown() => {
             vec![Msg::ChatView(ChatViewMsg::SummaryOpen)]
         }
         "terminal.reading" => vec![Msg::Term(TermMsg::ToggleSummary)],

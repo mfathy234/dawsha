@@ -28,6 +28,9 @@ pub enum BoxKey {
 #[derive(Debug, Clone)]
 pub enum ComposeMsg {
     Edit(Action),
+    /// Ctrl+V in the box: the clipboard is read once.
+    Paste,
+    Pasted(Option<String>),
     Key(BoxKey),
     Stop,
     Pick(usize),
@@ -55,6 +58,10 @@ pub enum ComposeMsg {
 pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
     match message {
         ComposeMsg::Edit(action) => return edited(app, action),
+        ComposeMsg::Paste => {
+            return iced::clipboard::read().map(|text| Msg::Compose(ComposeMsg::Pasted(text)))
+        }
+        ComposeMsg::Pasted(text) => return pasted(app, text),
         ComposeMsg::Key(key) => return pressed(app, key),
         ComposeMsg::Stop => return super::chat_view::interrupt(app),
         ComposeMsg::Pick(index) => return pick(app, index),
@@ -130,6 +137,17 @@ fn edited(app: &mut App, action: Action) -> Task<Msg> {
         return Task::none();
     }
     complete(app)
+}
+
+/// Text goes into the box; without any, a copied picture is attached.
+fn pasted(app: &mut App, text: Option<String>) -> Task<Msg> {
+    match text.filter(|text| !text.is_empty()) {
+        Some(text) if !app.chat.compose.screen.blocked() => {
+            edited(app, Action::Edit(Edit::Paste(Arc::new(text))))
+        }
+        Some(_) => Task::none(),
+        None => super::chat::paste_image(),
+    }
 }
 
 fn pressed(app: &mut App, key: BoxKey) -> Task<Msg> {

@@ -368,7 +368,9 @@ pub(super) fn act(app: &mut App, act: PipAct) -> Task<Msg> {
         }
         PipAct::Switch(to) => {
             let shown = update(app, Msg::SetLayout(Layout::Chat));
-            let switch = update(app, Msg::ChatSwitch(dawsha_core::ids::SessionId(to)));
+            let target = dawsha_core::ids::SessionId(to);
+            let pick = Msg::Switch(crate::app::SwitchMsg::Pick(target));
+            let switch = update(app, pick);
             Task::batch([shown, switch])
         }
     }

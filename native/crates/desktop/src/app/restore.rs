@@ -313,6 +313,7 @@ fn placeholder(app: &mut App, place: usize, saved: SavedPane) {
     pane.exit = Some(None);
     pane.missing = Some(saved.folder.clone());
     let tab = saved.tab;
+    let chat = saved.chat.then_some(saved.kind);
     give(&mut pane, saved);
     // A network folder is named in the notice and nowhere else, so nothing else opens it.
     pane.folder = pane
@@ -323,6 +324,17 @@ fn placeholder(app: &mut App, place: usize, saved: SavedPane) {
     join(app, session, tab);
     name_panes(&mut app.panes);
     resize_all(app);
+    reopen_chat(app, session, chat);
+}
+
+/// A pane that showed its chat shows it again.
+fn reopen_chat(app: &mut App, session: SessionId, kind: Option<crate::pane::Kind>) {
+    let Some(kind) = kind.filter(|kind| kind.agent().is_some()) else {
+        return;
+    };
+    let chat = app.chat.ensure(session);
+    chat.start(session, kind);
+    chat.shown = true;
 }
 
 fn give(pane: &mut Pane, saved: SavedPane) {
@@ -389,7 +401,9 @@ pub(super) fn appeared(app: &mut App, session: SessionId) {
     };
     if let Some(i) = position(app, session) {
         let tab = saved.tab;
+        let chat = saved.chat.then_some(saved.kind);
         give(&mut app.panes[i], saved);
+        reopen_chat(app, session, chat);
         app.restore.places.insert(session, place);
         join(app, session, tab);
         name_panes(&mut app.panes);
@@ -437,7 +451,8 @@ fn view_task(app: &App) -> Task<Msg> {
     }
     match app.restore.saved.view.as_deref() {
         Some("focus") => Task::done(Msg::SetLayout(Layout::Focus)),
-        Some("chat") => Task::done(Msg::SetLayout(Layout::Chat)),
+        Some("chat") => Task::done(Msg::SetLayout(Layout::Focus))
+            .chain(Task::done(Msg::SetLayout(Layout::Chat))),
         _ => Task::none(),
     }
 }
@@ -462,6 +477,7 @@ fn current(app: &App) -> Saved {
                 tag: pane.mine.tag.map(|tag| tag.id().to_string()),
                 starred: pane.mine.starred,
                 tab: Some((at, !pane.behind)),
+                chat: app.chat.shown(pane.snapshot.session),
             }
         })
         .collect();
@@ -489,7 +505,6 @@ fn current(app: &App) -> Saved {
         focus: app.focused,
         view: match app.layout {
             Layout::Focus => Some("focus".to_string()),
-            Layout::Chat => Some("chat".to_string()),
             _ => None,
         },
         failures: app.restore.failures,
@@ -581,6 +596,7 @@ fn relocate(app: &mut App, old: String, folder: String) {
                 tag: pane.mine.tag.map(|tag| tag.id().to_string()),
                 starred: pane.mine.starred,
                 tab: None,
+                chat: app.chat.shown(pane.snapshot.session),
             };
             (pane.snapshot.session, place, saved)
         })

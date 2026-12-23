@@ -4,6 +4,7 @@ use super::{HttpMsg, HttpPage};
 use crate::app::{App, Msg};
 use iced::Task;
 use std::collections::HashSet;
+use std::path::Path;
 
 /// One collection of a listed project: id, name and its requests as id, method and name.
 #[derive(Debug, Clone)]
@@ -73,6 +74,19 @@ fn list(folder: Option<String>) -> Project {
 
 /// Opens what was chosen in another project, once that project is loaded.
 pub(super) fn open_pending(app: &mut App) -> Task<Msg> {
+    if app.http.workspace.is_none() {
+        return Task::none();
+    }
+    if let Some(ask) = app.http.edit_after_load.take() {
+        if Path::new(&ask.project) == Path::new(app.http.owner.as_deref().unwrap_or("")) {
+            return super::edit_agent_request(app, &ask);
+        }
+    }
+    if let Some((folder, call)) = app.http.call_after_load.take() {
+        if folder == app.http.owner {
+            return super::quick::open_call(app, &call);
+        }
+    }
     let Some((folder, collection, request)) = app.http.open_after_load.take() else {
         return Task::none();
     };

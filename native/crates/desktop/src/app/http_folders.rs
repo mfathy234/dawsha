@@ -179,16 +179,12 @@ pub(super) fn update(app: &mut crate::app::App, message: FolderMsg) -> Task<crat
                 app.http.error = Some(error);
                 return Task::none();
             }
-            let socket = if app
-                .http
-                .ws_owner
-                .as_ref()
-                .is_some_and(|owner| doomed.items.contains(owner))
-            {
-                super::http_websocket::drop_socket(app)
-            } else {
-                Task::none()
-            };
+            let socket = Task::batch(
+                doomed
+                    .items
+                    .iter()
+                    .map(|item| super::http_websocket::drop_socket(app, item)),
+            );
             app.http
                 .request_tabs
                 .retain(|id, _| !doomed.items.contains(id));

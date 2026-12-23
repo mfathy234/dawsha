@@ -98,6 +98,10 @@ pub fn join_handover(project: &str, rows: &[Row]) -> Handover {
     lines.push("--- conversation ---".into());
     lines.push(body);
     lines.push("--- end of conversation ---".into());
+    lines.extend(files_block(
+        rows,
+        "Files changed in this chat (read them before you edit them):",
+    ));
     lines.push(String::new());
     lines.push(ENDING.into());
     let text = lines.join("\n");
@@ -137,6 +141,10 @@ pub fn catch_up_handover(missed: &[Row], others: &[String]) -> Handover {
     if turns > 0 {
         parts.push(format!("--- what you missed ---\n{body}\n--- end ---"));
     }
+    parts.extend(files_block(
+        missed,
+        "Files changed while you were away (your memory of them is out of date, so read them again before editing):",
+    ));
     parts.push(ENDING.into());
     let text = parts.join("\n");
     Handover {
@@ -146,6 +154,30 @@ pub fn catch_up_handover(missed: &[Row], others: &[String]) -> Handover {
         trimmed,
         joined: false,
     }
+}
+
+/// How many changed files a handover names.
+const FILES_MAX: usize = 40;
+
+/// The files the rows' tool calls changed, each once, under `title`.
+fn files_block(rows: &[Row], title: &str) -> Option<String> {
+    let mut files: Vec<&str> = Vec::new();
+    for call in rows.iter().filter_map(|row| row.tool.as_deref()) {
+        let path = call.path.as_deref().filter(|_| call.change.is_some());
+        if let Some(path) = path.filter(|path| !files.contains(path)) {
+            files.push(path);
+        }
+    }
+    if files.is_empty() {
+        return None;
+    }
+    let extra = files.len().saturating_sub(FILES_MAX);
+    let mut lines = vec![title.to_string()];
+    lines.extend(files.iter().take(FILES_MAX).map(|path| format!("- {path}")));
+    if extra > 0 {
+        lines.push(format!("- and {extra} more"));
+    }
+    Some(lines.join("\n"))
 }
 
 /// The divider line the chat shows after a switch: who took over, what it was given and whether anything was cut.

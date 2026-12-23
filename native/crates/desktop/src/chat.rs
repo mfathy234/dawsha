@@ -122,6 +122,24 @@ pub struct ChatAttachment {
 /// Everything the Chat view knows.
 #[derive(Debug, Default)]
 pub struct ChatState {
+    /// Whether the pane shows this chat in place of its terminal.
+    pub shown: bool,
+    /// Its pane has been open, so the chat goes when the pane does.
+    pub had_pane: bool,
+    /// The screen the log was last read for.
+    pub read_seq: u64,
+    /// What was kept across restarts has been put back.
+    pub hydrated: bool,
+    /// The session a handover is being asked about.
+    pub confirm_to: Option<SessionId>,
+    /// The target picked while the agent that leaves is still working.
+    pub ask_working: Option<SessionId>,
+    /// The target that takes over once that agent stops.
+    pub switch_waiting: Option<SessionId>,
+    /// An agent started for this chat that is not ready yet.
+    pub starting: Option<crate::app::Starting>,
+    /// What each switch typed, by the stretch it began.
+    pub got: HashMap<usize, String>,
     /// Stable identifier for this relay, preserved as the active agent changes.
     pub relay_id: Option<String>,
     /// The stretches in order; the last one is the agent that takes the composer.
@@ -245,6 +263,12 @@ impl ChatState {
             divider: None,
         }];
         self.view = crate::chat_view_state::ViewState::default();
+        self.hydrated = false;
+        self.got.clear();
+        self.confirm_to = None;
+        self.ask_working = None;
+        self.switch_waiting = None;
+        self.starting = None;
         self.relay_id = Some(format!("session-{}", session.0));
         self.seen.clear();
         self.todo = None;

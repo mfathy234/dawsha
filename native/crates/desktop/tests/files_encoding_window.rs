@@ -165,7 +165,7 @@ fn a_large_file_opens_through_a_bounded_read_only_head_in_the_window() {
             physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::KeyX),
             location: iced::keyboard::Location::Standard,
             modifiers: iced::keyboard::Modifiers::empty(),
-            text: None,
+            text: Some("x".into()),
             repeat: false,
         }),
     );
