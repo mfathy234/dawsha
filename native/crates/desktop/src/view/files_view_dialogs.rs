@@ -162,7 +162,11 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
         );
         return Some(ui::dialog_layer(&look, dialog));
     }
-    let dialog = state.dialog.as_ref()?;
+    // New and Rename are typed in place in the tree.
+    let dialog = state
+        .dialog
+        .as_ref()
+        .filter(|dialog| !matches!(dialog, Dialog::New { .. } | Dialog::Rename { .. }))?;
     if let Dialog::Delete { path, .. } = dialog {
         let name = dawsha_files::name_of(path).to_string();
         return Some(ui::dialog_layer(
@@ -179,33 +183,6 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
         ));
     }
     let (title, message, value, action, error) = match dialog {
-        Dialog::New {
-            kind,
-            parent,
-            name,
-            error,
-        } => (
-            if *kind == dawsha_files::EntryKind::Folder {
-                "New folder"
-            } else {
-                "New file"
-            },
-            if parent.is_empty() {
-                "Create in the project folder.".to_string()
-            } else {
-                format!("Create in {parent}.")
-            },
-            name.clone(),
-            "Create",
-            error.clone(),
-        ),
-        Dialog::Rename { path, name, error } => (
-            "Rename",
-            format!("Rename {path}."),
-            name.clone(),
-            "Rename",
-            error.clone(),
-        ),
         Dialog::Move {
             path,
             destination,
@@ -217,7 +194,7 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
             "Move",
             error.clone(),
         ),
-        Dialog::Delete { .. } => return None,
+        _ => return None,
     };
     let mut body = column![
         ui::t(&look, Role::DialogTitle, title),

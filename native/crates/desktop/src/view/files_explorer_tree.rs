@@ -1,7 +1,8 @@
 //! Project tree rows, the section's actions and the flat rows of changed and open files.
 
 use crate::app::Msg;
-use crate::files_ui::{FilesMsg, FilesState};
+use crate::files_shell::ShellMsg;
+use crate::files_ui::{Dialog, FilesMsg, FilesState};
 use crate::ui::{self, files_icons, FileRow, Ink, Look, Role};
 use dawsha_files::EntryKind;
 use iced::widget::{column, row, Space};
@@ -126,16 +127,58 @@ pub(super) fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
         return ui::loading(look, "Loading files…");
     };
     let filter = state.file_filter.trim().to_lowercase();
-    let items = state
-        .tree_rows()
-        .into_iter()
-        .filter(|row| {
-            filter.is_empty()
-                || row.name.to_lowercase().contains(&filter)
-                || row.path.to_lowercase().contains(&filter)
-        })
-        .map(|row_data| tree_row(state, row_data, look))
-        .collect::<Vec<_>>();
+    let mut items = Vec::new();
+    if let Some(Dialog::New {
+        kind,
+        parent,
+        name,
+        error,
+    }) = &state.dialog
+    {
+        if parent.is_empty() {
+            items.push(name_row(look, 0, *kind == EntryKind::Folder, name, error));
+        }
+    }
+    for row_data in state.tree_rows().into_iter().filter(|row| {
+        filter.is_empty()
+            || row.name.to_lowercase().contains(&filter)
+            || row.path.to_lowercase().contains(&filter)
+    }) {
+        match &state.dialog {
+            Some(Dialog::Rename { path, name, error }) if *path == row_data.path => {
+                items.push(name_row(look, row_data.depth, row_data.folder, name, error));
+            }
+            Some(Dialog::New {
+                kind,
+                parent,
+                name,
+                error,
+            }) if *parent == row_data.path => {
+                let depth = row_data.depth + 1;
+                items.push(tree_row(state, row_data, look));
+                items.push(name_row(
+                    look,
+                    depth,
+                    *kind == EntryKind::Folder,
+                    name,
+                    error,
+                ));
+            }
+            _ => items.push(tree_row(state, row_data, look)),
+        }
+    }
+    if listing.truncated {
+        items.push(footnote(
+            look,
+            "Showing the first files only. Use Go to file to find the rest.".to_string(),
+        ));
+    }
+    if state.show_ignored && listing.ignored_more > 0 {
+        items.push(footnote(
+            look,
+            format!("{} more ignored files are not shown.", listing.ignored_more),
+        ));
+    }
     if items.is_empty() {
         return ui::empty_line(
             look,
@@ -188,23 +231,67 @@ fn tree_row(
     } else {
         letter(state, &path).map(|found| badge(look, found))
     };
-    let message = if row_data.folder {
-        FilesMsg::ToggleFolder(path.clone())
+    let message = FilesMsg::Shell(ShellMsg::TreePress(path.clone(), row_data.folder));
+    let into = if row_data.folder {
+        path.clone()
     } else {
-        FilesMsg::OpenPreview(path.clone())
+        dawsha_files::parent_of(&path).to_string()
     };
-    ui::file_row(
+    let shell = &state.shell;
+    let dragging = shell.drag.is_some();
+    let selected = state.selected.as_deref() == Some(path.as_str())
+        || shell.marked.iter().any(|held| *held == path)
+        || (dragging && row_data.folder && shell.drop_into.as_deref() == Some(path.as_str()));
+    let row = ui::file_row(
         look,
         FileRow {
             lead,
             name: row_data.name,
             folder: String::new(),
             trailing,
-            selected: state.selected.as_deref() == Some(path.as_str()),
+            selected,
             on_press: act(message),
             on_right_press: Some(act(FilesMsg::RowMenu(path, row_data.folder))),
         },
-    )
+    );
+    iced::widget::mouse_area(row)
+        .on_enter(act(FilesMsg::Shell(ShellMsg::TreeHover(Some(into)))))
+        .into()
+}
+
+fn footnote(look: &Look, said: String) -> Element<'static, Msg> {
+    iced::widget::container(ui::tc(look, Role::Caption, Ink::Text3, said))
+        .padding([ui::tokens::SP2, ui::tokens::SP3])
+        .into()
+}
+
+pub(crate) fn name_field_id() -> iced::widget::Id {
+    iced::widget::Id::new("files-tree-name")
+}
+
+/// The box a new or renamed entry is typed into, in its place in the tree.
+fn name_row(
+    look: &Look,
+    depth: usize,
+    folder: bool,
+    name: &str,
+    error: &Option<String>,
+) -> Element<'static, Msg> {
+    let field = ui::field(look, if folder { "Folder name" } else { "File name" }, name)
+        .id(name_field_id())
+        .on_input(|value| act(FilesMsg::DialogText(value)))
+        .on_submit(act(FilesMsg::DialogConfirm));
+    let mut body = column![row![
+        Space::new().width(Length::Fixed(depth as f32 * INDENT + 18.0)),
+        ui::on_escape(field, act(FilesMsg::DialogCancel)),
+    ]];
+    if let Some(error) = error {
+        body = body.push(
+            iced::widget::container(ui::tc(look, Role::Caption, Ink::Danger, error.clone()))
+                .padding([0.0, ui::tokens::SP3]),
+        );
+    }
+    body.into()
 }
 
 /// How many files under `folder` have changes.

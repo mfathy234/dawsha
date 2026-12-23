@@ -334,6 +334,12 @@ pub struct Settings {
     pub files_explorer_width: f32,
     /// Width of the Files inspector in pixels.
     pub files_inspector_width: f32,
+    /// Whether the Files explorer is hidden.
+    pub files_explorer_hidden: bool,
+    /// Whether the Files inspector is hidden.
+    pub files_inspector_hidden: bool,
+    /// Whether the Files tree shows git-ignored files.
+    pub files_show_ignored: bool,
     /// The Files editor's own text size.
     pub files_editor_font_size: u8,
     /// Whether the Files editor wraps long lines.
@@ -490,6 +496,9 @@ impl Default for Settings {
             files_panel_open: false,
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
+            files_explorer_hidden: false,
+            files_inspector_hidden: false,
+            files_show_ignored: false,
             files_editor_font_size: crate::app::files::editor_actions::FONT_DEFAULT,
             files_editor_wrap: false,
             session_baselines: BTreeMap::new(),
@@ -974,6 +983,15 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         settings.files_editor_font_size =
             size.clamp(u64::from(*range.start()), u64::from(*range.end())) as u8;
     }
+    for (key, target) in [
+        ("filesExplorerHidden", &mut settings.files_explorer_hidden),
+        ("filesInspectorHidden", &mut settings.files_inspector_hidden),
+        ("filesShowIgnored", &mut settings.files_show_ignored),
+    ] {
+        if let Some(on) = obj.get(key).and_then(Value::as_bool) {
+            *target = on;
+        }
+    }
     if let Some(wrap) = obj.get("filesEditorWrap").and_then(Value::as_bool) {
         settings.files_editor_wrap = wrap;
     }
@@ -1306,6 +1324,9 @@ pub fn to_json(settings: &Settings) -> String {
         "filesPanelOpen": settings.files_panel_open,
         "filesExplorerWidth": settings.files_explorer_width,
         "filesInspectorWidth": settings.files_inspector_width,
+        "filesExplorerHidden": settings.files_explorer_hidden,
+        "filesInspectorHidden": settings.files_inspector_hidden,
+        "filesShowIgnored": settings.files_show_ignored,
         "filesEditorFontSize": settings.files_editor_font_size,
         "filesEditorWrap": settings.files_editor_wrap,
         "backgroundImage": {

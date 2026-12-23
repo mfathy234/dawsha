@@ -152,6 +152,10 @@ pub enum ScmUi {
     CommitPushRun,
     /// Git finished: the new hash, and why the push failed if it did.
     CommitPushDone(Result<(String, Option<String>), String>),
+    /// Push the commit whose push failed.
+    PushAgain,
+    /// The push alone finished.
+    PushAgainDone(Result<(), String>),
     /// Switch the commit details between the diff and the file at that commit.
     CommitText,
     /// The session logs were read for who touched which files.

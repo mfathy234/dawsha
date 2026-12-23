@@ -175,3 +175,130 @@ pub(super) fn load(app: &mut App) -> Task<Msg> {
         move |touches| scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::Touched(touches))),
     )
 }
+
+/// The newest file of the shown folder a session edited after `since`, for Follow the agent.
+pub(super) fn latest_edit(app: &App, since: i64) -> Task<Msg> {
+    let Some((folder, homes, requests)) = sources(app) else {
+        return Task::none();
+    };
+    let result_folder = folder.clone();
+    Task::perform(
+        async move {
+            let mut locate = dawsha_sessions::timeline::log_locator(homes);
+            let mut newest: Option<(String, i64)> = None;
+            for request in requests {
+                let Some(log) = locate(&request) else {
+                    continue;
+                };
+                let Ok(data) = std::fs::metadata(&log) else {
+                    continue;
+                };
+                let written = data
+                    .modified()
+                    .ok()
+                    .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |age| i64::try_from(age.as_millis()).unwrap_or(i64::MAX));
+                if written <= since || data.len() > MAX_LOG_BYTES {
+                    continue;
+                }
+                let Ok(events) = dawsha_timeline::session_timeline::parse_log_file(
+                    request.agent,
+                    &log,
+                    data.len(),
+                ) else {
+                    continue;
+                };
+                for event in events {
+                    if event.kind != TimelineKind::Edit || event.at <= since {
+                        continue;
+                    }
+                    let Some(path) = event.path.as_deref() else {
+                        continue;
+                    };
+                    let file = relative_path(path, &request.folder);
+                    let full = std::path::Path::new(&request.folder).join(&file);
+                    let Some(shown) =
+                        crate::app::files::nav::project_relative(&folder, &full.to_string_lossy())
+                    else {
+                        continue;
+                    };
+                    if full.is_file() && newest.as_ref().is_none_or(|(_, at)| event.at > *at) {
+                        newest = Some((shown, event.at));
+                    }
+                }
+            }
+            newest
+        },
+        move |edit| {
+            Msg::Files(FilesMsg::Shell(crate::files_shell::ShellMsg::Followed(
+                result_folder.clone(),
+                edit,
+            )))
+        },
+    )
+}
+
+/// The repositories outside the shown one that its sessions read or edited.
+pub(super) fn linked(
+    app: &App,
+    folder: String,
+    projects: Vec<dawsha_git::ProjectFolder>,
+) -> Task<Msg> {
+    let Some((_, homes, requests)) = sources(app) else {
+        return Task::none();
+    };
+    let result_folder = folder.clone();
+    Task::perform(
+        async move {
+            let mut locate = dawsha_sessions::timeline::log_locator(homes);
+            let mut paths = Vec::new();
+            for request in requests {
+                let Some(log) = locate(&request) else {
+                    continue;
+                };
+                let Ok(size) = std::fs::metadata(&log).map(|data| data.len()) else {
+                    continue;
+                };
+                if size > MAX_LOG_BYTES {
+                    continue;
+                }
+                let Ok(events) =
+                    dawsha_timeline::session_timeline::parse_log_file(request.agent, &log, size)
+                else {
+                    continue;
+                };
+                paths.extend(events.into_iter().filter_map(|event| event.path));
+            }
+            let outside = dawsha_git::external_folders(&paths, &folder, &[]);
+            let own = dawsha_git::known_project_folder(&projects, &folder).unwrap_or_default();
+            crate::app::files::shell::linked_of(dawsha_git::linked_repos(&projects, &own, &outside))
+        },
+        move |linked| {
+            Msg::Files(FilesMsg::Shell(crate::files_shell::ShellMsg::LinkedLoaded(
+                result_folder.clone(),
+                linked,
+            )))
+        },
+    )
+}
+
+type Sources = (
+    String,
+    dawsha_sessions::SessionHomes,
+    Vec<dawsha_timeline::log_tail::LogRequest>,
+);
+
+/// The shown folder and the sessions working in its repository.
+fn sources(app: &App) -> Option<Sources> {
+    let folder = app.files.folder.clone()?;
+    let homes = app.locations.sessions.clone()?;
+    let key = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    let shown = key(&folder);
+    let requests = app
+        .panes
+        .iter()
+        .filter_map(crate::app::session::request_for)
+        .filter(|request| key(&request.folder).starts_with(&shown))
+        .collect::<Vec<_>>();
+    (!requests.is_empty()).then_some((folder, homes, requests))
+}

@@ -52,6 +52,7 @@ pub mod file_drop;
 pub mod file_encoding;
 pub mod file_links;
 pub mod files_load;
+pub mod files_shell;
 pub mod files_tree;
 pub mod files_ui;
 pub mod font_list;

@@ -405,6 +405,8 @@ pub struct FilesState {
     pub profiler: ProfilerState,
     /// Source control status and controls for this project.
     pub scm: ScmState,
+    /// The finder, tab menus, marked rows and the side editor.
+    pub shell: crate::files_shell::ShellState,
 }
 
 /// One project file written by one or more open sessions.
@@ -1008,6 +1010,8 @@ impl FilesState {
         next.column_drag_start = self.column_drag_start;
         next.inspector_tab = self.inspector_tab;
         next.inspector_hidden = self.inspector_hidden;
+        next.shell.explorer_hidden = self.shell.explorer_hidden;
+        next.shell.follow = self.shell.follow;
         // A half-typed comment travels along, so it can be saved for the checkout it was written in.
         next.scm.panel.editing = self.scm.panel.editing.take();
     }
@@ -1316,6 +1320,8 @@ pub enum LocationMenu {
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// The finder, tabs, tree marks and side editor.
+    Shell(crate::files_shell::ShellMsg),
     /// The preview of a Markdown, picture or diagram tab.
     Preview(crate::app::files::preview::PreviewMsg),
     /// Opens or closes the Changes section.

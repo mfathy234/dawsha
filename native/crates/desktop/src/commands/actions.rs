@@ -2,6 +2,7 @@
 
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::files::editor_actions::EditorMsg;
 use crate::app::files::preview::PreviewMsg;
 use crate::app::layouts::LayoutMsg;
 use crate::app::project_care::ProjectMsg;
@@ -16,6 +17,7 @@ use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus, SettingsSection};
 use crate::delivery_ui::DeliveryMsg;
+use crate::files_shell::{FinderMode, FinderTab, ShellMsg};
 use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
 use crate::frame::model::State;
 use crate::panel::PanelTab;
@@ -80,6 +82,17 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "layout.manage" => !app.sessions.layouts_open,
         "view.sidebar" => app.layout != Layout::Files,
         "files.back" | "files.forward" | "files.replace" => files,
+        "files.goto" | "files.gotoFiles" | "files.gotoSymbols" | "files.explorer"
+        | "files.inspector" | "files.worktrees" | "files.follow" => files,
+        "files.symbol"
+        | "files.line"
+        | "files.toSide"
+        | "files.closeTab"
+        | "files.ask"
+        | "files.nextProblem"
+        | "files.previousProblem"
+        | "files.nextChange"
+        | "files.previousChange" => files && app.files.active.is_some(),
         "view.sessionSearch" => !files,
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
         "files.copyDiagram" | "files.saveDiagram" => {
@@ -272,10 +285,7 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
             .chain([Msg::NewOther])
             .collect(),
         "view.sessionSearch" => search_sessions(),
-        "view.quickopen" => vec![
-            Msg::SetLayout(Layout::Files),
-            Msg::Files(FilesMsg::FocusFileFilter),
-        ],
+        "view.quickopen" => vec![Msg::Files(FilesMsg::FocusFileFilter)],
         "session.when-done" => session(app)
             .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
             .unwrap_or_default(),
@@ -327,8 +337,39 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         {
             pane_messages(app, id)
         }
-        "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
-        _ if id.starts_with("files.") => files_messages(id),
+        "files.replace" => vec![Msg::Files(FilesMsg::Shell(ShellMsg::ReplaceFocus))],
+        _ if id.starts_with("files.") => {
+            shell_messages(app, id).unwrap_or_else(|| files_messages(id))
+        }
         _ => view_messages(app, id),
     }
+}
+
+/// The finder, the side editor and the panels of the Files screen.
+fn shell_messages(app: &App, id: &str) -> Option<Vec<Msg>> {
+    let finder = |mode, tab, query: &str| {
+        FilesMsg::Shell(ShellMsg::FinderOpen(mode, tab, query.to_string()))
+    };
+    let goto = |query| finder(FinderMode::Goto, FinderTab::All, query);
+    let path = app.files.active_path().map(str::to_string);
+    let message = match id {
+        "files.goto" => goto(""),
+        "files.gotoFiles" => goto("/"),
+        "files.gotoSymbols" => goto("#"),
+        "files.symbol" => finder(FinderMode::FileSymbols, FinderTab::Symbols, ""),
+        "files.line" => goto(":"),
+        "files.toSide" => FilesMsg::Shell(ShellMsg::OpenSide(path?)),
+        "files.closeTab" => FilesMsg::Shell(ShellMsg::TabClose(path?)),
+        "files.explorer" => FilesMsg::Shell(ShellMsg::ExplorerToggle),
+        "files.inspector" => FilesMsg::InspectorToggle,
+        "files.worktrees" => FilesMsg::Shell(ShellMsg::Worktrees),
+        "files.follow" => FilesMsg::Shell(ShellMsg::FollowToggle),
+        "files.ask" => FilesMsg::AskAgent,
+        "files.nextProblem" => FilesMsg::Editor(EditorMsg::NextProblem(true)),
+        "files.previousProblem" => FilesMsg::Editor(EditorMsg::NextProblem(false)),
+        "files.nextChange" => FilesMsg::Editor(EditorMsg::NextChange(true)),
+        "files.previousChange" => FilesMsg::Editor(EditorMsg::NextChange(false)),
+        _ => return None,
+    };
+    Some(vec![Msg::Files(message)])
 }
