@@ -343,27 +343,29 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         HttpMsg::ConnectWebSocket => connect_websocket(app),
         HttpMsg::WebSocketConnected(attempt, result) => {
             // The answer of a replaced or abandoned attempt is closed unheard.
-            if app.http.ws_connection_id.as_deref() != Some(attempt.as_str()) {
+            let Some(socket) =
+                super::http_websocket::socket_of(app, &attempt).filter(|socket| socket.connecting)
+            else {
                 return super::http_websocket::close_session(result.ok());
-            }
-            app.http.ws_connecting = false;
+            };
+            socket.connecting = false;
             match result {
                 Ok(session) => {
-                    app.http.ws_log.clear();
-                    app.http.ws_log.push(json!({
+                    socket.log.clear();
+                    socket.log.push(json!({
                         "connectionId": session.id,
                         "kind":"open",
                         "at":crate::services_ui::now_millis(),
                         "text":"Connected"
                     }));
                     let events = dawsha_http::ws_events(session.clone());
-                    app.http.ws_session = Some(session);
+                    socket.session = Some(session);
                     app.http.error = None;
                     return Task::run(events, |event| {
                         crate::app::Msg::Http(HttpMsg::WebSocketEvent(event))
                     });
                 }
-                Err(error) => app.http.ws_log.push(json!({
+                Err(error) => socket.log.push(json!({
                     "connectionId": attempt,
                     "kind":"error",
                     "at":crate::services_ui::now_millis(),
@@ -373,25 +375,30 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::WebSocketEvent(event) => {
-            if app.http.ws_connection_id.as_deref()
-                == event.get("connectionId").and_then(Value::as_str)
-            {
-                app.http.ws_log.push(event.clone());
-                if app.http.ws_log.len() > 200 {
-                    app.http.ws_log.remove(0);
+            let socket = event
+                .get("connectionId")
+                .and_then(Value::as_str)
+                .and_then(|id| super::http_websocket::socket_of(app, id));
+            if let Some(socket) = socket {
+                socket.log.push(event.clone());
+                if socket.log.len() > 200 {
+                    socket.log.remove(0);
                 }
                 if matches!(
                     event.get("kind").and_then(Value::as_str),
                     Some("close" | "error")
                 ) {
-                    app.http.ws_session = None;
+                    socket.session = None;
                 }
             }
             Task::none()
         }
         HttpMsg::DisconnectWebSocket => {
-            app.http.ws_connecting = false;
-            if let Some(session) = app.http.ws_session.take() {
+            let Some(socket) = super::http_websocket::active(app) else {
+                return Task::none();
+            };
+            socket.connecting = false;
+            if let Some(session) = socket.session.take() {
                 let id = session.id.clone();
                 return Task::perform(
                     async move { dawsha_http::ws_close(&session).await },
@@ -405,14 +412,19 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::WebSocketMessage(message) => {
-            app.http.ws_message = message;
+            if let Some(tab) = app.http.request_tab_id.clone() {
+                app.http.sockets.entry(tab).or_default().message = message;
+            }
             Task::none()
         }
         HttpMsg::SendWebSocketMessage => {
-            let Some(session) = app.http.ws_session.clone() else {
+            let Some(socket) = super::http_websocket::active(app) else {
                 return Task::none();
             };
-            let message = std::mem::take(&mut app.http.ws_message);
+            let Some(session) = socket.session.clone() else {
+                return Task::none();
+            };
+            let message = std::mem::take(&mut socket.message);
             if message.is_empty() {
                 return Task::none();
             }

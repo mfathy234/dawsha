@@ -12,6 +12,8 @@ pub enum InventoryAgent {
     Claude,
     /// Codex JSONL rollout.
     Codex,
+    /// Antigravity JSONL transcript.
+    Agy,
 }
 
 /// One current to-do step from the session log.
@@ -21,6 +23,8 @@ pub struct InventoryStep {
     pub label: String,
     /// Agent-reported state such as `completed` or `in_progress`.
     pub status: String,
+    /// What the step reads while it is under way ("Fixing the tests"), when the agent gave it.
+    pub active: Option<String>,
 }
 
 /// A helper named by the session's own log.
@@ -330,6 +334,7 @@ pub struct InventoryParser {
     activity: crate::activity::ActivityBuilder,
     touches: crate::file_touches::TouchBuilder,
     artifacts: crate::artifacts::ArtifactBuilder,
+    agy: crate::inventory_agy::Waiting,
 }
 
 impl InventoryParser {
@@ -352,16 +357,32 @@ impl InventoryParser {
             activity: crate::activity::ActivityBuilder::default(),
             touches: Default::default(),
             artifacts: Default::default(),
+            agy: Default::default(),
         }
     }
 
     /// Feeds complete JSON lines into retained parser state.
     pub fn feed(&mut self, text: &str) {
+        let agy = self.agent == InventoryAgent::Agy;
+        // Antigravity's steps are retold as Claude's records, which the rest of this reads.
+        let agent = if agy {
+            InventoryAgent::Claude
+        } else {
+            self.agent
+        };
         for line in text.lines() {
-            let Ok(record) = serde_json::from_str::<Value>(line) else {
+            let Ok(mut record) = serde_json::from_str::<Value>(line) else {
                 continue;
             };
-            match self.agent {
+            if agy {
+                let Some(retold) = self.agy.retell(&record) else {
+                    continue;
+                };
+                record = retold;
+            }
+            let retold = agy.then(|| record.to_string());
+            let line = retold.as_deref().unwrap_or(line);
+            match agent {
                 InventoryAgent::Claude => claude_record(
                     &record,
                     &mut self.plan,
@@ -369,7 +390,7 @@ impl InventoryParser {
                     &mut self.connectors,
                     &mut self.skills,
                 ),
-                InventoryAgent::Codex => codex_record(
+                InventoryAgent::Codex | InventoryAgent::Agy => codex_record(
                     &record,
                     &mut self.plan,
                     &mut self.helpers,
@@ -377,30 +398,30 @@ impl InventoryParser {
                     &mut self.skills,
                 ),
             }
-            if self.agent == InventoryAgent::Claude {
+            if agent == InventoryAgent::Claude {
                 claude_typed_skill(&record, &mut self.typed_skill, &mut self.skills);
             }
             connector_results(
-                self.agent,
+                agent,
                 &record,
                 &mut self.pending_connectors,
                 &mut self.failed_connectors,
                 &mut self.connector_details,
                 &mut self.failed_servers,
             );
-            record_failed_servers(self.agent, &record, &mut self.failed_servers);
-            self.activity.observe(self.agent, &record);
-            collect_reads(self.agent, &record, &mut self.files_read, &mut self.skills);
+            record_failed_servers(agent, &record, &mut self.failed_servers);
+            self.activity.observe(agent, &record);
+            collect_reads(agent, &record, &mut self.files_read, &mut self.skills);
             let at_ms = record
                 .get("timestamp")
                 .and_then(Value::as_str)
                 .and_then(dawsha_timeline::transcript::parse_time)
                 .unwrap_or(0);
-            self.touches.observe(self.agent, &record, at_ms);
-            if self.agent == InventoryAgent::Claude {
+            self.touches.observe(agent, &record, at_ms);
+            if agent == InventoryAgent::Claude {
                 self.artifacts.observe(&record, at_ms);
             }
-            let (action, title, failed) = pull_record(self.agent, &record, &mut self.pending_pulls);
+            let (action, title, failed) = pull_record(agent, &record, &mut self.pending_pulls);
             for url in find_pull_urls(line) {
                 touch_pull(&mut self.pulls, url, &action, &title, at_ms, failed);
             }
@@ -568,7 +589,7 @@ fn pull_record(
                 ("seen".to_string(), String::new(), false)
             }
         }
-        InventoryAgent::Codex => codex_pull_record(record, pending),
+        InventoryAgent::Codex | InventoryAgent::Agy => codex_pull_record(record, pending),
     }
 }
 
@@ -880,7 +901,7 @@ fn connector_results(
     failed_servers: &mut Vec<FailedServer>,
 ) {
     match agent {
-        InventoryAgent::Claude => {
+        InventoryAgent::Claude | InventoryAgent::Agy => {
             if record.get("type").and_then(Value::as_str) == Some("assistant") {
                 for part in record
                     .pointer("/message/content")
@@ -1105,7 +1126,7 @@ fn collect_reads(
     skills: &mut BTreeMap<String, usize>,
 ) {
     let calls = match agent {
-        InventoryAgent::Claude => record
+        InventoryAgent::Claude | InventoryAgent::Agy => record
             .pointer("/message/content")
             .and_then(Value::as_array)
             .into_iter()
@@ -1338,8 +1359,14 @@ fn parse_steps(values: &[Value]) -> Vec<InventoryStep> {
                 .and_then(Value::as_str)
                 .map_or("pending", |value| value)
                 .to_ascii_lowercase();
+            let active = step
+                .get("activeForm")
+                .and_then(Value::as_str)
+                .map(clean_label)
+                .filter(|active| !active.is_empty());
             Some(InventoryStep {
                 label: clean_label(label),
+                active,
                 status: if status == "completed" || status == "in_progress" {
                     status
                 } else {

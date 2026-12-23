@@ -25,7 +25,9 @@ fn name(folder: Option<&str>) -> String {
     )
 }
 
-pub(super) fn tree<'a>(all: &AllProjects, look: &Look) -> Element<'a, Msg> {
+pub(super) fn tree<'a>(all: &AllProjects, search: &str, look: &Look) -> Element<'a, Msg> {
+    let needle = search.trim().to_lowercase();
+    let matches = |name: &str| needle.is_empty() || name.to_lowercase().contains(&needle);
     let back = ui::btn(look, ui::Kind::Ghost, "Back to this project")
         .size(ui::Size::Sm)
         .on_press(send(ProjectsMsg::Show(false)));
@@ -34,7 +36,14 @@ pub(super) fn tree<'a>(all: &AllProjects, look: &Look) -> Element<'a, Msg> {
         list = list.push(ui::empty_line(look, "Reading the projects…"));
     }
     for project in &all.projects {
-        let open = all.open.contains(&project.folder);
+        let found = project
+            .collections
+            .iter()
+            .any(|collection| collection.requests.iter().any(|item| matches(&item.2)));
+        if !needle.is_empty() && !found {
+            continue;
+        }
+        let open = !needle.is_empty() || all.open.contains(&project.folder);
         let chevron = if open {
             ui::icons::CHEVRON_DOWN
         } else {
@@ -68,6 +77,9 @@ pub(super) fn tree<'a>(all: &AllProjects, look: &Look) -> Element<'a, Msg> {
             );
         }
         for collection in &project.collections {
+            if !needle.is_empty() && !collection.requests.iter().any(|item| matches(&item.2)) {
+                continue;
+            }
             list = list.push(
                 container(http_kit::elided(
                     look,
@@ -78,7 +90,8 @@ pub(super) fn tree<'a>(all: &AllProjects, look: &Look) -> Element<'a, Msg> {
                 ))
                 .padding([2.0, ui::tokens::SP5]),
             );
-            for (id, method, request) in &collection.requests {
+            for (id, method, request) in collection.requests.iter().filter(|item| matches(&item.2))
+            {
                 list = list.push(http_kit::tree_row(
                     look,
                     row![

@@ -39,6 +39,8 @@ impl WorkStatus {
 pub struct Work {
     /// The task id the log gives it.
     pub id: String,
+    /// The id of the call that started it, which is also the id of its row in the thread.
+    pub launch: String,
     pub title: String,
     /// The agent's type, or "Command".
     pub kind: String,
@@ -160,6 +162,7 @@ impl Tracker {
             tool_use.to_string(),
             Work {
                 id: id.to_string(),
+                launch: tool_use.to_string(),
                 title: clip(title, TITLE_MAX),
                 kind: kind.to_string(),
                 started_at: at,

@@ -249,9 +249,9 @@ fn answer_bar<'a>(look: &Look, answer: Answer) -> Element<'a, Msg> {
         }
         if answer.baseline {
             items.push(act(
-                ui::icons::PIN,
+                ui::icons::PIN_OFF,
                 "Unpin baseline: stop comparing with the pinned response",
-                true,
+                false,
                 HttpMsg::UnpinBaseline,
             ));
         }

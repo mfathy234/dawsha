@@ -10,20 +10,25 @@ pub mod editor;
 pub mod find;
 pub mod highlight;
 pub mod history;
+pub mod incremental;
 pub mod indent;
 pub mod language;
 pub mod lines;
 pub mod motion;
 pub mod palette;
 pub mod selection;
+pub mod structure;
 
-pub use buffer::{Buffer, Change, EditError, Position};
+pub use buffer::{Buffer, Change, EditError, Position, Splice};
 pub use diff::{inline_diff, side_by_side, InlineLine, LineChange, SideRow};
 pub use document::{Document, Encoding, LineEnding, LoadError};
 pub use edit::Edit;
 pub use editor::Editor;
-pub use find::{count_matches, find_all, next_match, replace_all, FindError, FindOptions};
+pub use find::{
+    count_matches, find_all, find_bounded, next_match, replace_all, FindError, FindOptions,
+};
 pub use highlight::{Span, SyntaxHighlighter};
+pub use incremental::LineHighlighter;
 pub use indent::{indent, indent_rules, outdent, IndentRules};
 pub use language::{language_for_path, CommentToken, Language};
 pub use motion::Motion;

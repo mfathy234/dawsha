@@ -34,6 +34,8 @@ pub enum Verb {
     Clear,
     /// Install a newer version of a program.
     Update,
+    /// Install a program that is missing.
+    Install,
     /// Put another session in a pane's place.
     Replace,
 }
@@ -53,13 +55,17 @@ impl Verb {
             Verb::Run => "Run",
             Verb::Clear => "Clear",
             Verb::Update => "Update",
+            Verb::Install => "Install",
             Verb::Replace => "Replace",
         }
     }
 
     /// Whether the action loses something.
     pub fn destructive(self) -> bool {
-        !matches!(self, Verb::Restore | Verb::Run | Verb::Update)
+        !matches!(
+            self,
+            Verb::Restore | Verb::Run | Verb::Update | Verb::Install
+        )
     }
 }
 

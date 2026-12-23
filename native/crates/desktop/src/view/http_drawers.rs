@@ -310,7 +310,7 @@ pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg
                 "Copy",
                 None,
                 false,
-                Msg::Http(HttpMsg::CopyCode(code.clone()))
+                Msg::Http(HttpMsg::CopySnippet(code.clone()))
             )
         ]
         .spacing(ui::tokens::SP2)

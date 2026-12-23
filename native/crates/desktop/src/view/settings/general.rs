@@ -248,6 +248,7 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
     items.push(behaviour::live_activity(app, look));
     items.push(behaviour::density(app, look));
     items.push(behaviour::open_as(app, look));
+    items.push(behaviour::relay_in_menu(app, look));
     items.push(toggle(
         look,
         "Ask before closing",

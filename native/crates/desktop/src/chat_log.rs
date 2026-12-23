@@ -1,10 +1,11 @@
 //! Reads an agent's session log for the Chat view: its turns (the part the chat shows), how many handover texts it holds, and
 //! the to-do list the agent last wrote. It runs on a background task, so the window never waits for the log.
 
-use crate::chat::{handovers_in, part_of, TRANSCRIPT_MAX_BYTES};
+use crate::chat::{handovers_in, part_of};
+use crate::chat_compose::Limit;
+use crate::chat_log_cache::{Ending, Kept};
 use dawsha_chat::todo::Progress;
-use dawsha_chat::transcript::read_file;
-use dawsha_chat::Turn;
+use dawsha_chat::{NoticeKind, Turn};
 use dawsha_core::local_path::is_local;
 use dawsha_sessions::timeline::log_locator;
 use dawsha_sessions::SessionHomes;
@@ -160,24 +161,19 @@ pub fn read_log_with_cache(
     };
     let homes = homes.ok_or_else(|| NO_HOME.to_string())?;
     let mut locate = log_locator(homes.clone());
-    let Some(path) = locate(&request) else {
+    let Some(path) = locate(&request).filter(|path| is_local(path)) else {
         return Ok(empty);
     };
-    let whole = read_file(agent_name(request.agent), &path, TRANSCRIPT_MAX_BYTES)
+    let folder = request.folder.as_str();
+    let (mut turns, handovers, ending) =
+        crate::chat_log_cache::read(agent_name(request.agent), folder, &path, |kept, changed| {
+            read_pictures(kept, Path::new(folder));
+            let ending = ending_of(kept, changed, &path);
+            let whole = kept.follower.turns();
+            (part_of(whole, part), handovers_in(whole), ending)
+        })
         .map_err(|error| format!("The chat log could not be read: {error}"))?;
-    let mut turns = part_of(&whole, part);
     dawsha_chat::bounds::shorten(&mut turns);
-    for turn in &mut turns {
-        for path in turn.image_paths.drain(..) {
-            match read_transcript_image(&path, Path::new(&request.folder)) {
-                Ok(bytes) => turn.image_data.push(bytes.into()),
-                Err(error) => turn.image_errors.push(error),
-            }
-        }
-    }
-    let tail = read_tail(&path).unwrap_or_default();
-    let plan = latest_plan(&tail).unwrap_or_default();
-    let todo = progress_of(&plan);
     let count = turns
         .iter()
         .map(|turn| turn.image_data.len())
@@ -188,14 +184,61 @@ pub fn read_log_with_cache(
     crate::chat::retain_prepared_chat_images(&mut turns, &images);
     Ok(LogRead {
         turns,
-        handovers: handovers_in(&whole),
-        todo,
-        plan,
-        ask: crate::chat_compose::pending_ask(&tail),
-        background: crate::chat_compose::background_work(&tail),
+        handovers,
+        todo: progress_of(&ending.plan),
+        plan: ending.plan,
+        ask: ending.ask,
+        background: ending.background,
         images,
         image_start,
     })
+}
+
+/// Reads the pictures the new turns name, once each.
+fn read_pictures(kept: &mut Kept, folder: &Path) {
+    let mut added = false;
+    for turn in kept.follower.turns_mut() {
+        for path in std::mem::take(&mut turn.image_paths) {
+            match read_transcript_image(&path, folder) {
+                Ok(bytes) => turn.image_data.push(bytes.into()),
+                Err(error) => turn.image_errors.push(error),
+            }
+            added = true;
+        }
+    }
+    if added {
+        kept.follower.bound_pictures();
+    }
+}
+
+/// The plan, the waiting question and the background work, read again only when the log changed.
+fn ending_of(kept: &mut Kept, changed: bool, path: &Path) -> Ending {
+    if let Some(ending) = kept.ending.as_ref().filter(|_| !changed) {
+        return ending.clone();
+    }
+    let tail = read_tail(path).unwrap_or_default();
+    let ending = Ending {
+        plan: latest_plan(&tail).unwrap_or_default(),
+        ask: crate::chat_compose::pending_ask(&tail),
+        background: crate::chat_compose::background_work(&tail),
+    };
+    kept.ending = Some(ending.clone());
+    ending
+}
+
+/// The usage limit the log ends with, until its reset time has passed or something was said after it.
+pub fn limit_in(turns: &[Turn], now_ms: i64) -> Option<Limit> {
+    let resets_at = turns
+        .iter()
+        .rev()
+        .take_while(|turn| turn.role == "notice")
+        .find_map(|turn| match turn.notice {
+            Some(NoticeKind::Limit { resets_at }) => Some(resets_at),
+            _ => None,
+        })?;
+    resets_at
+        .is_none_or(|at| at > now_ms)
+        .then_some(Limit { resets_at })
 }
 
 /// The name the transcript reader uses for an agent.
@@ -233,7 +276,7 @@ pub fn latest_todo(text: &str) -> Option<Progress> {
 fn latest_plan(text: &str) -> Option<Vec<PlanLine>> {
     text.lines()
         .rev()
-        .filter(|line| line.contains("TodoWrite"))
+        .filter(|line| line.contains("TodoWrite") || line.contains("update_steps"))
         .find_map(todos_of_line)
 }
 
@@ -260,14 +303,21 @@ fn progress_of(steps: &[PlanLine]) -> Option<Progress> {
 
 fn todos_of_line(line: &str) -> Option<Vec<PlanLine>> {
     let record: Value = serde_json::from_str(line).ok()?;
-    let content = record.pointer("/message/content")?.as_array()?;
-    let todos = content
-        .iter()
-        .filter(|part| {
-            part.get("type").and_then(Value::as_str) == Some("tool_use")
-                && part.get("name").and_then(Value::as_str) == Some("TodoWrite")
-        })
-        .find_map(|part| part.pointer("/input/todos")?.as_array())?;
+    let todos = match record.pointer("/message/content").and_then(Value::as_array) {
+        Some(content) => content
+            .iter()
+            .filter(|part| {
+                part.get("type").and_then(Value::as_str) == Some("tool_use")
+                    && part.get("name").and_then(Value::as_str) == Some("TodoWrite")
+            })
+            .find_map(|part| part.pointer("/input/todos")?.as_array())?
+            .clone(),
+        None => dawsha_timeline::agy::calls(&record)
+            .iter()
+            .rev()
+            .find(|call| call.name == "update_steps")?
+            .todos(),
+    };
     Some(
         todos
             .iter()

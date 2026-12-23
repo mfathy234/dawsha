@@ -151,6 +151,11 @@ pub(super) fn follow(app: &App) -> Task<Msg> {
     operation::snap_to(thread_id(), operation::RelativeOffset::END)
 }
 
+/// Scrolls the thread to one of its rows.
+pub(super) fn show_row(row: usize) -> Task<Msg> {
+    reveal::reveal(thread_id(), row_id(row))
+}
+
 fn show_current(app: &App) -> Task<Msg> {
     let found = app.chat.view.find.as_ref();
     let row = found.and_then(|find| find.found.get(find.current));
