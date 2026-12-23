@@ -8,6 +8,11 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+/// The line [`read_file`] puts where it left out the middle of a long log.
+const CUT_MARK: &str = r#"{"dawshaLogCut":true}"#;
+/// The words of the quiet row where part of a long log is not shown.
+pub const SHORTENED: &str = "Shortened: part of this long log is not shown here.";
+
 /// Reads the first and last portions of a large transcript using the Electron 8 MiB window.
 pub fn read_file(agent: &str, path: &Path, max_bytes: usize) -> io::Result<Vec<Turn>> {
     let bytes = fs::read(path)?;
@@ -24,7 +29,7 @@ pub fn read_file(agent: &str, path: &Path, max_bytes: usize) -> io::Result<Vec<T
             .position(|b| *b == b'\n')
             .map_or(bytes.len(), |i| bytes.len() - half + i + 1);
         format!(
-            "{}\n{}",
+            "{}\n{CUT_MARK}\n{}",
             String::from_utf8_lossy(&bytes[..head_end]),
             String::from_utf8_lossy(&bytes[tail_start..])
         )
@@ -38,6 +43,10 @@ pub fn parse(agent: &str, text: &str) -> Vec<Turn> {
     let mut event_messages: Vec<(String, String)> = Vec::new();
     let mut item_messages: Vec<(String, String)> = Vec::new();
     for line in text.lines().filter(|line| line.starts_with('{')) {
+        if line == CUT_MARK {
+            notice(&mut turns, SHORTENED, String::new());
+            continue;
+        }
         let Ok(record) = serde_json::from_str::<Value>(line) else {
             continue;
         };
@@ -238,6 +247,7 @@ fn claude_record(record: &Value, out: &mut Vec<Turn>) {
                     let id = part.get("tool_use_id").and_then(Value::as_str);
                     let failed = part.get("is_error").and_then(Value::as_bool) == Some(true);
                     tools::answered(out, id, record.get("toolUseResult"));
+                    tools::patched(out, id, record.get("toolUseResult"));
                     if !tools::result(out, id, &output, failed) {
                         push(out, "tool", output);
                     }

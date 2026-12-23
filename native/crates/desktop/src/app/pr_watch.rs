@@ -78,6 +78,15 @@ pub(super) fn asks_now(pane: &Pane) -> bool {
         )
 }
 
+/// [`asks_now`] without the agent's state alone, which a picker that only asks a question also sets.
+pub(super) fn asks_approval(pane: &Pane) -> bool {
+    let Some(agent) = pane.kind.agent() else {
+        return false;
+    };
+    let start = pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS);
+    dawsha_status::rules::detect_permission_prompt(&pane.snapshot.lines[start..].join("\n"), agent)
+}
+
 /// Types text into the pane at `index` and submits it, the way the chat box does. A refused pane keeps the text and shows
 /// the reason; None means nothing was typed.
 pub(super) fn type_into_pane(app: &mut App, index: usize, text: &str) -> Option<Task<Msg>> {

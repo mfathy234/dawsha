@@ -189,6 +189,9 @@ fn mine(
     if let Some(found) = pictures(draw, row_) {
         inner = inner.push(found);
     }
+    if let Some(note) = shortened(draw, turn) {
+        inner = inner.push(note);
+    }
     let bubble = chat_rows::bubble(&draw.look, inner);
     let id = turn.map_or("", |turn| turn.id.as_str());
     let mut line = row![Space::new().width(Length::Fill)]
@@ -222,9 +225,42 @@ fn reply(
     if let Some(found) = pictures(draw, row_) {
         body = body.push(found);
     }
-    if row_.text.is_empty() {
-        return body.into();
+    if let Some(note) = shortened(draw, turn) {
+        body = body.push(note);
     }
+    let body: Element<'static, Msg> = match who(draw, row_) {
+        Some(who) => column![who, body].spacing(2).into(),
+        None => body.into(),
+    };
+    if row_.text.is_empty() {
+        return body;
+    }
+    with_copy(draw, body, row_, turn)
+}
+
+/// The agent's mark and name over its message, in a chat that several agents share.
+fn who(draw: &Draw<'_>, row_: &ThreadRow) -> Option<Element<'static, Msg>> {
+    let session = row_.session.filter(|_| draw.relay)?;
+    let stretches = &draw.app.chat.stretches;
+    let kind = stretches.iter().find(|s| s.session == session)?.kind;
+    let (letter, bg, fg) = crate::theme::mark(kind, draw.app.settings.theme);
+    let name = row_.who.clone();
+    Some(chat_rows::who(&draw.look, letter, (bg, fg), name))
+}
+
+fn shortened(draw: &Draw<'_>, turn: Option<&Turn>) -> Option<Element<'static, Msg>> {
+    turn.filter(|turn| turn.truncated)?;
+    let words = "Shortened: the rest of this message is not shown here.";
+    Some(ui::tc(&draw.look, Role::Body, Ink::Text2, words).into())
+}
+
+/// Copy and the time, shown over a reply under the pointer.
+fn with_copy(
+    draw: &Draw<'_>,
+    body: Element<'static, Msg>,
+    row_: &ThreadRow,
+    turn: Option<&Turn>,
+) -> Element<'static, Msg> {
     let look = &draw.look;
     let copy = ui::icon_btn(
         look,

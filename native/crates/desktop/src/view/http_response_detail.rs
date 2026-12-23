@@ -1,6 +1,7 @@
 //! The content of the response tabs: body, headers and cookies, tests and timing.
 
 use super::{format_ms, scroll};
+use crate::app::http::response_tools::TestFilter;
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::http_json::{Piece, Token};
 use crate::app::Msg;
@@ -51,6 +52,51 @@ pub(in crate::view) fn pairs<'a>(
         ));
     }
     scroll(look, table)
+}
+
+/// The test results with the All, Passed and Failed choice above them.
+pub(super) fn filtered_tests<'a>(
+    state: &HttpState,
+    look: &Look,
+    tests: &[Value],
+) -> Element<'a, Msg> {
+    if tests.is_empty() {
+        return test_rows(look, tests);
+    }
+    let chosen = state.tools.tests;
+    let choice = |words: &str, filter: TestFilter| {
+        (
+            words.to_owned(),
+            chosen == filter,
+            Msg::Http(HttpMsg::FilterTests(filter)),
+        )
+    };
+    let modes = http_kit::chips(
+        look,
+        vec![
+            choice("All", TestFilter::All),
+            choice("Passed", TestFilter::Passed),
+            choice("Failed", TestFilter::Failed),
+        ],
+    );
+    let shown: Vec<Value> = tests
+        .iter()
+        .filter(|test| {
+            let passed = test["passed"].as_bool() == Some(true);
+            chosen == TestFilter::All || (chosen == TestFilter::Passed) == passed
+        })
+        .cloned()
+        .collect();
+    let list: Element<'a, Msg> = if shown.is_empty() {
+        note(look, "Nothing in this list.")
+    } else {
+        test_rows(look, &shown)
+    };
+    column![
+        container(modes).padding(Padding::from([ui::tokens::SP1, ui::tokens::SP2])),
+        list
+    ]
+    .into()
 }
 
 pub(in crate::view) fn test_rows<'a>(look: &Look, tests: &[Value]) -> Element<'a, Msg> {
@@ -188,6 +234,7 @@ pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -
         row![
             modes,
             content_type(look, kind),
+            Space::new().width(Length::Fill),
             ui::icon_btn(
                 look,
                 ui::icons::COPY,
@@ -213,13 +260,63 @@ pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -
     .align_y(Vertical::Center);
     let view = &state.response_view;
     let mut lines = column![].padding(Padding::from([ui::tokens::SP1, ui::tokens::SP3]));
-    for pieces in &view.lines {
-        lines = lines.push(
-            Rich::with_spans(coloured(look, pieces))
-                .font(ui::fonts::mono())
-                .size(ui::tokens::FS1)
-                .wrapping(Wrapping::WordOrGlyph),
-        );
+    let search = state.tools.search.trim();
+    let needle = (!search.is_empty() && !search.starts_with('$')).then(|| search.to_lowercase());
+    let mut hits = 0;
+    let mut skip = 0;
+    for (at, pieces) in view.lines.iter().enumerate() {
+        if at < skip {
+            continue;
+        }
+        let end = view
+            .ends
+            .get(at)
+            .copied()
+            .flatten()
+            .filter(|end| *end > at + 1);
+        let folded = end.filter(|_| needle.is_none() && state.tools.folds.contains(&at));
+        let found = needle.as_ref().is_some_and(|needle| {
+            let text: String = pieces.iter().map(|p| p.text.as_str()).collect();
+            let count = text.to_lowercase().matches(needle.as_str()).count();
+            hits += count;
+            count > 0
+        });
+        let mut spans = coloured(look, pieces);
+        // Left-to-right mark first, so a line that starts with an Arabic key keeps its indentation.
+        spans.insert(0, Span::new("\u{200E}"));
+        if let Some(end) = folded {
+            let inside = end - at - 1;
+            let close: String = view.lines[end].iter().map(|p| p.text.trim()).collect();
+            spans.push(Span::new(format!(" … {inside} lines {close}")).color(look.p.text3));
+            skip = end + 1;
+        }
+        let text = Rich::with_spans(spans)
+            .font(ui::fonts::mono())
+            .size(ui::tokens::FS1)
+            .wrapping(Wrapping::WordOrGlyph);
+        let fold: Element<'a, Msg> = match end {
+            Some(_) => ui::icon_btn(
+                look,
+                if folded.is_some() {
+                    ui::icons::CHEVRON_RIGHT
+                } else {
+                    ui::icons::CHEVRON_DOWN
+                },
+                if folded.is_some() { "Open" } else { "Fold" },
+                ui::IconSize::Sm,
+                false,
+                Some(Msg::Http(HttpMsg::ToggleFold(at))),
+            ),
+            None => Space::new().into(),
+        };
+        let line = row![
+            container(fold)
+                .width(Length::Fixed(20.0))
+                .height(Length::Fixed(18.0))
+                .center_y(Length::Fixed(18.0)),
+            text.width(Length::Fill),
+        ];
+        lines = lines.push(http_kit::matched(look, found, line.into()));
     }
     if view.lines.is_empty() {
         lines = lines.push(ui::tc(
@@ -237,5 +334,46 @@ pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -
             format!("{} more lines. Copy the body to see them all.", view.hidden),
         ));
     }
-    column![bar, scroll(look, lines)].into()
+    let answer: Option<Element<'a, Msg>> = if search.starts_with('$') {
+        let found = view
+            .json
+            .as_ref()
+            .and_then(|json| crate::app::http::response_tools::query_path(json, search));
+        Some(match found {
+            Some(value) => {
+                let value = serde_json::to_string_pretty(value).unwrap_or_default();
+                let value: String = value.chars().take(2000).collect();
+                ui::tc(look, Role::MonoSm, Ink::Text, format!("{search} → {value}"))
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .into()
+            }
+            None => ui::tc(
+                look,
+                Role::Secondary,
+                Ink::Text3,
+                format!("{search} matches nothing"),
+            )
+            .into(),
+        })
+    } else {
+        needle.map(|_| {
+            let words = if hits == 1 { "match" } else { "matches" };
+            ui::tc(look, Role::Secondary, Ink::Text3, format!("{hits} {words}")).into()
+        })
+    };
+    let field = ui::field(look, "Search or $.items[1]", state.tools.search.clone())
+        .mono()
+        .compact()
+        .on_input(|text| Msg::Http(HttpMsg::ResponseSearch(text)));
+    column![
+        bar,
+        container(field).padding(Padding::from([0.0, ui::tokens::SP2]))
+    ]
+    .push(
+        answer.map(|answer| {
+            container(answer).padding(Padding::from([ui::tokens::SP1, ui::tokens::SP3]))
+        }),
+    )
+    .push(scroll(look, lines))
+    .into()
 }

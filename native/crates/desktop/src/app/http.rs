@@ -57,6 +57,16 @@ pub(super) fn key(app: &mut super::App, event: &iced::keyboard::Event) -> Option
         iced::keyboard::Key::Character(value) if value.eq_ignore_ascii_case("t") => {
             HttpMsg::AddRequest
         }
+        iced::keyboard::Key::Character(value) if value.eq_ignore_ascii_case("p") => {
+            HttpMsg::Tree(tree_ops::TreeMsg::Find)
+        }
+        iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) => {
+            let open = &app.http.open_requests;
+            let current = app.http.request_tab_id.as_ref()?;
+            let at = open.iter().position(|id| id == current)?;
+            let step = if modifiers.shift() { open.len() - 1 } else { 1 };
+            HttpMsg::ActivateRequest(open[(at + step) % open.len()].clone())
+        }
         iced::keyboard::Key::Character(value) if value.eq_ignore_ascii_case("w") => {
             HttpMsg::CloseRequest(app.http.request_tab_id.clone()?)
         }
@@ -118,58 +128,6 @@ fn now_millis() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0)
-}
-
-fn start_mock(app: &mut super::App) -> Task<super::Msg> {
-    let Some(collection) = app
-        .http
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.get("collections"))
-        .and_then(Value::as_array)
-        .and_then(|items| {
-            items.iter().find(|item| {
-                item.get("id").and_then(Value::as_str) == app.http.collection_id.as_deref()
-            })
-        })
-        .cloned()
-    else {
-        return Task::none();
-    };
-    let id = format!("http-{}", std::process::id());
-    let collection_id = collection
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or("collection")
-        .to_owned();
-    let loader_collection_id = collection_id.clone();
-    let manager = Arc::new(dawsha_http::MockServers::new(
-        move |requested| {
-            if requested == loader_collection_id {
-                Ok(collection.clone())
-            } else {
-                Err("The selected collection is unavailable.".into())
-            }
-        },
-        |_, _| {},
-    ));
-    let mock = dawsha_http::MockServer {
-        id: id.clone(),
-        name: "Current collection mock".to_owned(),
-        collection_id,
-        port: 0,
-        delay_ms: 0,
-        running: false,
-    };
-    match manager.start(mock) {
-        Ok(started) => {
-            app.http.mock_server = Some(started);
-            app.http.mock_manager = Some(manager);
-            app.http.error = None;
-        }
-        Err(error) => app.http.error = Some(error),
-    }
-    Task::none()
 }
 
 fn update_request_field(app: &mut super::App, key: &str, value: String) -> Task<super::Msg> {
@@ -274,6 +232,7 @@ fn close_request(app: &mut super::App, id: &str) -> Task<super::Msg> {
         Task::none()
     };
     app.http.open_requests.retain(|request| request != id);
+    app.http.diff.unpin(id);
     app.http.request_tabs.remove(id);
     if app.http.request_tab_id.as_deref() != Some(id) {
         return socket;
@@ -328,11 +287,28 @@ mod http_oauth;
 #[path = "http_update_body.rs"]
 mod http_update_body;
 
+#[path = "http_diff.rs"]
+pub mod diff;
+#[path = "http_edit_first.rs"]
+mod edit_first;
 #[path = "http_env.rs"]
 pub mod env_page;
 #[path = "http_folders.rs"]
 pub mod folders;
 #[path = "http_update_params.rs"]
 mod http_update_params;
+#[path = "http_matrix.rs"]
+pub mod matrix;
+#[path = "http_mocks.rs"]
+pub mod mocks;
+#[path = "http_parked.rs"]
+mod parked;
+#[path = "http_projects.rs"]
+pub mod projects;
 #[path = "http_quick.rs"]
 pub mod quick;
+#[path = "http_response_tools.rs"]
+pub mod response_tools;
+#[path = "http_tree_ops.rs"]
+pub mod tree_ops;
+pub(super) use edit_first::edit_agent_request;

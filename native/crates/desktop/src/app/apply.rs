@@ -179,6 +179,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     super::agent_open::pane_appeared(app, session, focused);
                 }
                 super::restore::appeared(app, session);
+                super::resume_picker::take_place(app, session);
                 return true;
             }
         },

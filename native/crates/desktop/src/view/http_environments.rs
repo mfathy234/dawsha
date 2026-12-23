@@ -1,6 +1,10 @@
 //! The Environments page: the list of variable sets and the table of the open one.
 
+#[path = "http_matrix.rs"]
+mod matrix;
+
 use crate::app::http::env_page::{variables, EnvMsg};
+use crate::app::http::matrix::MatrixMsg;
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::{App, Msg};
 use crate::ui::http_field::{self, CellStyle};
@@ -121,6 +125,9 @@ pub(super) fn environment_page<'a>(state: &'a HttpState, look: &Look) -> Element
     if state.workspace.is_none() {
         return ui::page_fixed(ui::loading(look, "Loading HTTP workspace…"));
     }
+    if let Some(shown) = &state.matrix {
+        return matrix::matrix_page(state, shown, look);
+    }
     let open = state
         .env_edit
         .as_deref()
@@ -138,6 +145,14 @@ pub(super) fn environment_page<'a>(state: &'a HttpState, look: &Look) -> Element
     let mut head = row![title]
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center);
+    head = head.push(http_buttons::quiet(
+        look,
+        None,
+        "Matrix",
+        None,
+        false,
+        Msg::Http(HttpMsg::Matrix(MatrixMsg::Open(true))),
+    ));
     head = head.push(http_buttons::quiet(
         look,
         Some(ui::icons::EYE),
