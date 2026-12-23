@@ -241,13 +241,27 @@ fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, M
 
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
 fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
+    let mut layers = Vec::new();
+    if pip_talks(app) {
+        layers.extend(pip_over::intro_card(app, p));
+        layers.extend(pip_note::layer(app, p));
+    }
+    layers.extend(covering(app, p));
+    layers
+}
+
+/// Whether Pip may put a card over the page.
+fn pip_talks(app: &App) -> bool {
+    app.settings.companion && app.recording_replay.is_none() && !app.show_settings
+}
+
+/// Every overlay a web page has to hide for. Pip's own cards are not here: a page only makes room for those.
+fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     // The chat's own dialogs belong to the focused pane.
     app.select_focused_chat();
     let mut layers: Vec<Element<'_, Msg>> = Vec::new();
-    let covered = app.recording_replay.is_some() || app.show_settings;
-    if app.settings.companion && !covered {
+    if pip_talks(app) {
         layers.extend(pip_over::layers(app, p));
-        layers.extend(pip_note::layer(app, p));
     }
     if app.layout == Layout::Home && !app.show_settings {
         layers.extend(home::undo_toast(app, p));
@@ -580,7 +594,50 @@ fn window_clear(app: &App) -> bool {
     !app.show_settings
         && app.recording_replay.is_none()
         && !(app.panel.open && app.panel.accounts.account_menu.is_some())
-        && overlays(app, p).is_empty()
+        && covering(app, p).is_empty()
+}
+
+/// The part of a web page's room that leaves Pip's card in sight; the page is drawn over everything else.
+pub(crate) fn beside_pip(app: &App, stage: iced::Rectangle) -> iced::Rectangle {
+    if !pip_talks(app) {
+        return stage;
+    }
+    [pip_over::intro_room(app), pip_note::room(app)]
+        .into_iter()
+        .flatten()
+        .fold(stage, clear_of)
+}
+
+/// Cuts off the side of `stage` that `card` reaches into, whichever side costs the least.
+fn clear_of(stage: iced::Rectangle, card: iced::Rectangle) -> iced::Rectangle {
+    if stage.intersection(&card).is_none() {
+        return stage;
+    }
+    let end = (stage.x + stage.width, stage.y + stage.height);
+    let below = card.y + card.height;
+    let narrower = iced::Rectangle {
+        width: (card.x - stage.x).max(0.0),
+        ..stage
+    };
+    let shorter = iced::Rectangle {
+        height: (card.y - stage.y).max(0.0),
+        ..stage
+    };
+    let lower = iced::Rectangle {
+        y: below,
+        height: (end.1 - below).max(0.0),
+        ..stage
+    };
+    let after = card.x + card.width;
+    let later = iced::Rectangle {
+        x: after,
+        width: (end.0 - after).max(0.0),
+        ..stage
+    };
+    [narrower, shorter, lower, later]
+        .into_iter()
+        .max_by(|a, b| a.area().total_cmp(&b.area()))
+        .unwrap_or(stage)
 }
 
 /// Whether nothing is drawn over the HTML preview's room.

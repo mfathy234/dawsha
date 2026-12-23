@@ -195,7 +195,10 @@ fn open(app: &mut App, main: window::Id) -> Task<Msg> {
 
 fn place(app: &mut App, main: window::Id) -> Task<Msg> {
     let in_front = crate::view::preview_in_front(app);
-    let stage = app.html.stage;
+    let stage = app
+        .html
+        .stage
+        .map(|stage| crate::view::beside_pip(app, stage));
     let (Some(shown), Some(stage)) = (app.html.shown.as_mut().filter(|shown| shown.made), stage)
     else {
         return Task::none();

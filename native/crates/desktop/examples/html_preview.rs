@@ -64,7 +64,11 @@ fn boot(folder: String) -> (App, Task<Msg>) {
         size: Size::new(1280.0, 800.0),
         ..window::Settings::default()
     });
-    let mut app = App::new(None, String::new(), Settings::default());
+    let settings = Settings {
+        folder: Some(folder.clone()),
+        ..Settings::default()
+    };
+    let mut app = App::new(None, String::new(), settings);
     app.main_window = Some(main);
     app.window_visible = true;
     app.layout = Layout::Files;
@@ -105,6 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Subscription::batch([
                 Subscription::run(events),
                 window::events().map(|(id, event)| Msg::Window(id, event)),
+                iced::time::every(std::time::Duration::from_millis(50)).map(|_| Msg::Tick),
                 window::close_events().map(|_| Msg::Quit),
             ])
         })
