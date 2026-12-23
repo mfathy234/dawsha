@@ -3,11 +3,17 @@
 use crate::app::db::DbMsg;
 use crate::app::{App, Msg};
 use crate::ui::{self, Kind, Look, Role};
-use iced::widget::{column, row};
+use iced::widget::{column, container, row};
 use iced::{Element, Length};
 
 fn db(message: DbMsg) -> Msg {
     Msg::Databases(message)
+}
+
+/// The height left for the fields once the header, the title, the message and the buttons are in.
+fn fields_room(window: f32, noted: bool) -> f32 {
+    let taken = if noted { 412.0 } else { 380.0 };
+    (window - taken).max(120.0)
 }
 
 pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
@@ -86,14 +92,13 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
     } else {
         iced::widget::Space::new().height(Length::Fixed(0.0)).into()
     };
-    let mut form = column![
+    let form = column![
         ui::t(
             look,
             Role::Secondary,
             "Passwords and connection strings are encrypted on this computer."
         ),
-        ui::btn(look, Kind::Default, "Discover local databases")
-            .on_press(db(DbMsg::Discover)),
+        ui::btn(look, Kind::Default, "Discover local databases").on_press(db(DbMsg::Discover)),
         row![
             field("Name", &s.form.name, "name"),
             column![ui::t(look, Role::Label, "Engine"), engine_picker].spacing(ui::tokens::SP1)
@@ -137,6 +142,18 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             },
         ]
         .spacing(ui::tokens::SP5),
+    ]
+    .spacing(ui::tokens::SP3);
+    // The message, the buttons and the notes stay in view; the fields scroll in a short window.
+    let mut footer = column![].spacing(ui::tokens::SP3);
+    if !s.status.is_empty() {
+        footer = footer.push(if s.status == s.status_error {
+            ui::callout(look, ui::Severity::Error, s.status.clone(), None)
+        } else {
+            ui::t(look, Role::Secondary, s.status.clone()).into()
+        });
+    }
+    footer = footer.push(
         row![
             iced::widget::Space::new().width(Length::Fill),
             ui::btn(look, Kind::Default, "Cancel").on_press(db(DbMsg::CloseForm)),
@@ -146,31 +163,31 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
                 .on_press_maybe((!s.busy).then_some(db(DbMsg::Save))),
         ]
         .spacing(ui::tokens::SP2),
-        ui::t(
+    );
+    footer = footer.push(ui::t(
+        look,
+        Role::Caption,
+        "Read only refuses statements that change data. Turn it off to run writes, each of which asks you to confirm first.",
+    ));
+    if sql_server && s.form.auth_windows && details_mode {
+        footer = footer.push(ui::t(
             look,
             Role::Caption,
-            "Read only refuses statements that change data. Turn it off to run writes, each of which asks you to confirm first."
-        ),
-        if sql_server && s.form.auth_windows && details_mode {
-            ui::t(
-                look,
-                Role::Caption,
-                "Windows authentication uses the Windows account and password you enter. Single sign-on with the current session is not available."
-            )
-        } else {
-            ui::t(look, Role::Caption, "")
-        },
-    ]
-    .spacing(ui::tokens::SP3);
-    if !s.status.is_empty() {
-        form = form.push(ui::t(look, Role::Secondary, s.status.clone()));
+            "Windows authentication uses the Windows account and password you enter. Single sign-on with the current session is not available.",
+        ));
     }
     let title = if s.editing_connection {
         "Edit connection"
     } else {
         "New connection"
     };
-    column![ui::t(look, Role::DialogTitle, title), form]
-        .spacing(ui::tokens::SP3)
-        .into()
+    column![
+        ui::t(look, Role::DialogTitle, title),
+        container(ui::scroll_sized(look, form, Length::Fill, Length::Shrink)).max_height(
+            fields_room(app.window.height, sql_server && s.form.auth_windows)
+        ),
+        footer
+    ]
+    .spacing(ui::tokens::SP3)
+    .into()
 }

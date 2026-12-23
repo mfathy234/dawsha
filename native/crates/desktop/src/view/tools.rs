@@ -19,10 +19,15 @@ mod tools_regex;
 const NOTE_ABOVE: f32 = 1180.0;
 /// Below this width the tabs draw closer together, so all six stay in view.
 const TIGHT_TABS_BELOW: f32 = 800.0;
+/// Below this width the tabs drop their icons, so the sixth is not cut.
+const PLAIN_TABS_BELOW: f32 = 740.0;
 /// The tab strip with its padding.
 const TABS_HEIGHT: f32 = 48.0;
 /// The head row: title and actions.
 const HEAD_HEIGHT: f32 = 62.0;
+
+/// Below this width the actions go under the title.
+const STACK_HEAD_BELOW: f32 = 700.0;
 
 /// The room a tool's body has.
 #[derive(Debug, Clone, Copy)]
@@ -65,7 +70,7 @@ pub fn tools_view(app: &App, palette: Palette) -> Element<'_, Msg> {
             left: ui::tokens::SP5,
         });
         column![
-            tabs(app, &look, size.width < TIGHT_TABS_BELOW),
+            tabs(app, &look, size.width),
             head(app, &look, size.width),
             ui::scroll(&look, content.width(Length::Fill))
         ]
@@ -78,7 +83,7 @@ pub fn tools_view(app: &App, palette: Palette) -> Element<'_, Msg> {
     tools_crypto_key::dialogs(app, &look, page.into())
 }
 
-fn tabs<'a>(app: &App, look: &Look, tight: bool) -> Element<'a, Msg> {
+fn tabs<'a>(app: &App, look: &Look, width: f32) -> Element<'a, Msg> {
     let tools = [
         (ToolPage::Jwt, "JWT decoder", ui::icons::KEY_SMALL),
         (ToolPage::Json, "JSON tools", ui::icons::BRACES),
@@ -92,11 +97,15 @@ fn tabs<'a>(app: &App, look: &Look, tight: bool) -> Element<'a, Msg> {
         .map(|(page, label, icon)| {
             let selected = app.tools.page == page;
             let ink = if selected { Ink::Text } else { Ink::Text2 };
-            ui::tab(label, selected, Msg::Tools(ToolsMsg::Select(page)))
-                .lead(ui::icon_ink(look, icon, 14.0, ink))
+            let tab = ui::tab(label, selected, Msg::Tools(ToolsMsg::Select(page)));
+            if width < PLAIN_TABS_BELOW {
+                tab
+            } else {
+                tab.lead(ui::icon_ink(look, icon, 14.0, ink))
+            }
         })
         .collect();
-    container(ui::pill_tabs(look, items, tight))
+    container(ui::pill_tabs(look, items, width < TIGHT_TABS_BELOW))
         .height(Length::Fixed(TABS_HEIGHT))
         .padding(Padding::from([ui::tokens::SP2, ui::tokens::SP4]))
         .into()
@@ -142,11 +151,25 @@ fn head<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, Msg> {
         line = line.push(ui::line(look, Role::Body, Ink::Text3, note));
     }
     line = line.push(Space::new().width(Length::Fill));
+    let stacked = width < STACK_HEAD_BELOW && !actions.is_empty();
+    let mut below = row![].spacing(ui::tokens::SP2);
     for action in actions {
-        line = line.push(action);
+        if stacked {
+            below = below.push(action);
+        } else {
+            line = line.push(action);
+        }
     }
-    container(line)
-        .height(Length::Fixed(HEAD_HEIGHT))
+    let (content, height): (Element<'a, Msg>, Length) = if stacked {
+        (
+            column![line, below.wrap()].spacing(ui::tokens::SP2).into(),
+            Length::Shrink,
+        )
+    } else {
+        (line.into(), Length::Fixed(HEAD_HEIGHT))
+    };
+    container(content)
+        .height(height)
         .padding(Padding {
             top: ui::tokens::SP4,
             right: ui::tokens::SP5,

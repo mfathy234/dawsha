@@ -168,13 +168,18 @@ pub(super) struct Snippet<'a> {
 
 impl Snippet<'_> {
     pub(super) fn text(&self) -> Result<String, String> {
-        let resolved = dawsha_http::resolve_request(
+        // Masking the text afterwards leaves short values readable, so the dots go in first.
+        let hidden = (!self.secrets).then(|| hide_secret_variables(self.workspace));
+        let mut resolved = dawsha_http::resolve_request(
             self.request,
-            self.workspace,
+            hidden.as_ref().unwrap_or(self.workspace),
             self.collection,
             self.environment,
             &Default::default(),
         );
+        if !self.secrets {
+            hide_auth(&mut resolved.request["auth"]);
+        }
         let code = dawsha_http::generate_snippet(&resolved.request, self.language)?;
         if self.secrets {
             return Ok(code);
@@ -182,7 +187,61 @@ impl Snippet<'_> {
         // The encoded and header forms are secrets too.
         let mut secrets = resolved.secrets;
         secrets.extend(dawsha_http::request_secrets(&resolved.request));
-        Ok(dawsha_http::mask_text(&code, &secrets))
+        // A dotted value in a query comes out percent encoded.
+        Ok(dawsha_http::mask_text(&code, &secrets).replace("%E2%80%A2", "\u{2022}"))
+    }
+}
+
+const HIDDEN: &str = "\u{2022}\u{2022}\u{2022}\u{2022}";
+
+/// The workspace with the value of every secret variable replaced by dots.
+fn hide_secret_variables(workspace: &Value) -> Value {
+    fn hide(value: &mut Value) {
+        match value {
+            Value::Object(map) => {
+                if map.get("type").and_then(Value::as_str) == Some("secret") {
+                    for key in ["currentValue", "sharedValue", "value"] {
+                        if let Some(value) = map.get_mut(key) {
+                            if value.as_str().is_some_and(|text| !text.is_empty()) {
+                                *value = HIDDEN.into();
+                            }
+                        }
+                    }
+                }
+                if let Some(stored) = map.get_mut("storedSecrets").and_then(Value::as_object_mut) {
+                    stored.values_mut().for_each(|value| *value = HIDDEN.into());
+                }
+                map.values_mut().for_each(hide);
+            }
+            Value::Array(items) => items.iter_mut().for_each(hide),
+            _ => {}
+        }
+    }
+    let mut hidden = workspace.clone();
+    hide(&mut hidden);
+    hidden
+}
+
+/// Dots for every credential typed into the Authorization tab, however short.
+fn hide_auth(auth: &mut Value) {
+    for key in [
+        "token",
+        "password",
+        "clientSecret",
+        "secretKey",
+        "sessionToken",
+        "accessKey",
+        "value",
+    ] {
+        let Some(value) = auth.get_mut(key) else {
+            continue;
+        };
+        if value
+            .as_str()
+            .is_some_and(|text| !text.is_empty() && !text.starts_with("{{"))
+        {
+            *value = HIDDEN.into();
+        }
     }
 }
 

@@ -309,42 +309,45 @@ pub fn address<'a, M: Clone + 'a>(
     on_submit: M,
 ) -> Element<'a, M> {
     let face = Role::Mono.metrics();
-    let height = 32.0;
+    let (height, side) = (34.0, 14.0);
     let parts = variable_parts(value, known);
     let has_variable = parts.iter().any(|part| part.1.is_some());
+    let (well, ring, focus) = (look.p.well, look.line_strong, look.focus);
+    let (ink, faint) = (look.p.text, look.p.text3);
+    let selection = alpha(look.p.accent, 35.0);
+    // The input draws the pill itself, so the ring can show that it has the focus.
     let input = input(
         placeholder,
         value,
         face,
-        (height, 0.0),
-        (
-            (look.p.text, look.p.text3, alpha(look.p.accent, 35.0)),
-            (Color::TRANSPARENT, Color::TRANSPARENT),
-        ),
+        (height, side),
+        ((ink, faint, selection), (well, well)),
         false,
         (Some(Box::new(on_input)), Some(on_submit)),
-    );
+    )
+    .style(move |_, status| {
+        let focused = matches!(status, text_input::Status::Focused { .. });
+        text_input::Style {
+            background: Background::Color(well),
+            border: Border {
+                color: if focused { focus } else { ring },
+                width: if focused { 2.0 } else { 1.0 },
+                radius: R_PILL.into(),
+            },
+            icon: faint,
+            placeholder: faint,
+            value: ink,
+            selection,
+        }
+    });
     let painted = if has_variable {
         spans(look, &parts, look.p.text, false)
     } else {
         Vec::new()
     };
-    let content = stack![input, overlay(painted, face, height, 0.0)];
-    let (well, ring) = (look.p.well, look.line_strong);
-    container(content)
-        .padding(Padding::from([0.0, 14.0]))
-        .height(Length::Fixed(34.0))
+    container(stack![input, overlay(painted, face, height, side)])
+        .height(Length::Fixed(height))
         .width(Length::Fill)
-        .align_y(Vertical::Center)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(well)),
-            border: Border {
-                color: ring,
-                width: 1.0,
-                radius: R_PILL.into(),
-            },
-            ..container::Style::default()
-        })
         .into()
 }
 

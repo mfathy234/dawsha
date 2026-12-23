@@ -681,7 +681,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .height(Length::Fill);
     let mut layers = stack![page];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && !app.show_settings {
+    // The connection form reaches into Pip's corner.
+    if app.settings.companion && !replaying && !app.show_settings && !app.db.connection_dialog_open
+    {
         layers = layers.push(companion_layer(app));
         if !app.pip_life.fx.particles.is_empty() {
             layers = layers.push(companion_effects(app));

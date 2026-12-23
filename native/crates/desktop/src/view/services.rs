@@ -19,6 +19,7 @@ use iced::{Element, Length};
 /// The released app hides the title below this width.
 const TITLE_FROM: f32 = 900.0;
 const PROJECT_WIDTH: f32 = 158.0;
+const PROJECT_LEAST: f32 = 104.0;
 /// The window's bar above the page.
 const TOP_BAR: f32 = 47.0;
 
@@ -188,10 +189,16 @@ pub(super) fn button_width(label: &str) -> f32 {
     ui::text_width(label, Role::Label, None) + 2.0 * ui::tokens::SP3 + 14.0 + ui::tokens::SP2
 }
 
-fn project_tools(app: &App, look: Look) -> (f32, Element<'_, Msg>) {
+fn project_tools(app: &App, look: Look, room: f32) -> (f32, Element<'_, Msg>) {
+    let buttons: f32 = ["Add project", "Refresh", "Run commands"]
+        .iter()
+        .map(|label| button_width(label) + ui::tokens::SP2)
+        .sum();
+    // The picker gives way first, so the buttons stay inside a narrow window.
+    let picker_width = (room - buttons).clamp(PROJECT_LEAST, PROJECT_WIDTH);
     let projects = project_list(app);
     let has = !projects.is_empty();
-    let room = PROJECT_WIDTH - 48.0;
+    let room = picker_width - 48.0;
     let choices: Vec<Choice> = if has {
         projects
             .iter()
@@ -211,7 +218,7 @@ fn project_tools(app: &App, look: Look) -> (f32, Element<'_, Msg>) {
     if has && selected.is_empty() {
         choices.insert(0, Choice::new("", "Choose a project"));
     }
-    let picker = ui::select_field(&look, choices, selected, PROJECT_WIDTH, |folder| {
+    let picker = ui::select_field(&look, choices, selected, picker_width, |folder| {
         view_act(ViewMsg::PickProject(folder))
     });
     let tool = |label: &'static str, icon, message: Option<Msg>| {
@@ -220,11 +227,7 @@ fn project_tools(app: &App, look: Look) -> (f32, Element<'_, Msg>) {
             .icon(icon)
             .on_press_maybe(message)
     };
-    let width = PROJECT_WIDTH
-        + ["Add project", "Refresh", "Run commands"]
-            .iter()
-            .map(|label| button_width(label) + ui::tokens::SP2)
-            .sum::<f32>();
+    let width = picker_width + buttons;
     let tools = row![
         picker,
         tool(
@@ -296,7 +299,7 @@ fn header_at(app: &App, look: Look, width: f32) -> Element<'_, Msg> {
     let (tools_width, tools) = match app.services.page {
         Page::Performance => performance_tools(app, look),
         Page::Databases => database_tools(app, look),
-        _ => project_tools(app, look),
+        _ => project_tools(app, look, width),
     };
     let mut head = row![].spacing(ui::tokens::SP2).align_y(Vertical::Center);
     let mut used = 0.0;

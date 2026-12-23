@@ -38,7 +38,11 @@ pub(super) fn layer<'a>(look: &Look, app: &'a App, screen: Element<'a, Msg>) -> 
         return ui::modal(look, screen, dialog, db(DbMsg::CloseDiscovery));
     }
     if state.connection_dialog_open {
-        let dialog = ui::dialog_card(look, 720.0, connection_form(look, app));
+        let width = (app.window.width - app.sidebar_width() - 32.0).min(720.0);
+        // The same gap above and below when the form is taller than the window.
+        let dialog =
+            iced::widget::container(ui::dialog_card(look, width, connection_form(look, app)))
+                .padding(iced::Padding::from([ui::tokens::SP4, 0.0]));
         return ui::modal(look, screen, dialog, db(DbMsg::CloseForm));
     }
     // Always the same shape, so scroll positions under it survive a dialog opening.
@@ -110,6 +114,13 @@ fn unsaved(app: &App, id: &str) -> String {
     }
 }
 
+/// The short label that fits beside Cancel; the sentence above keeps the full list.
+fn removal_label(app: &App, name: &str) -> String {
+    let count: usize = app.db.docs.iter().map(|d| d.unsaved()).sum();
+    let noun = if count == 1 { "change" } else { "changes" };
+    format!("Remove {} and {count} {noun}", ui::fit_text(name, 22))
+}
+
 /// Title, sentence, the confirming button's label and whether it destroys something.
 fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
     let connection = app.db.connection_text("name");
@@ -126,7 +137,7 @@ fn words(app: &App, confirm: &Confirm) -> (String, String, String, bool) {
             } else {
                 (
                     format!("{sentence} The changes you have not saved are discarded: {what}."),
-                    format!("Remove {name} and discard {what}"),
+                    removal_label(app, name),
                 )
             };
             (format!("Remove {name}?"), sentence, label, true)

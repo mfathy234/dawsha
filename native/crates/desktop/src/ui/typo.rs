@@ -181,7 +181,7 @@ pub fn fit_width(content: &str, width: f32, role: Role, font: Option<Font>) -> S
         return content.to_string();
     }
     let (mut fits, mut over) = (1, count);
-    while over - fits > 1 {
+    while over.saturating_sub(fits) > 1 {
         let middle = (fits + over) / 2;
         if text_width(&fit_text(content, middle), role, font) <= width {
             fits = middle;
