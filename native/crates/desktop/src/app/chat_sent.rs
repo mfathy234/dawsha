@@ -60,13 +60,25 @@ pub(super) fn settle(app: &mut App, now: Instant) {
         return;
     }
     let sent = std::mem::take(&mut app.chat.compose.sent);
+    let logged: Vec<bool> = sent
+        .iter()
+        .map(|item| logged(app, item.session, &item.text) >= item.settles_at)
+        .collect();
     let left = sent
-        .into_iter()
-        .filter(|item| {
+        .iter()
+        .enumerate()
+        .filter(|(at, item)| {
+            // The log keeps the order: once it has a later message, an earlier one was refused or taken back.
+            let passed = sent
+                .iter()
+                .zip(&logged)
+                .skip(*at)
+                .any(|(later, logged)| *logged && later.session == item.session);
             let waits = now.saturating_duration_since(item.at) < GIVE_UP
                 || super::chat_view::working(app, item.session);
-            waits && logged(app, item.session, &item.text) < item.settles_at
+            waits && !passed
         })
+        .map(|(_, item)| item.clone())
         .collect();
     app.chat.compose.sent = left;
 }

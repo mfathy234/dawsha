@@ -90,11 +90,14 @@ pub(super) fn welcome_card(
     let summary = (done, total, all_limits(app));
     let look = Look::new(p);
     let live = if !groups.needs.is_empty() {
-        format!(
-            "{} working · {} needs you",
-            groups.working.len(),
-            groups.needs.len()
-        )
+        let needs = match groups.needs.len() {
+            1 => "1 needs you".to_string(),
+            many => format!("{many} need you"),
+        };
+        match groups.working.len() {
+            0 => needs,
+            working => format!("{working} working · {needs}"),
+        }
     } else if !groups.working.is_empty() {
         format!("{} working", groups.working.len())
     } else if total > 0 {
