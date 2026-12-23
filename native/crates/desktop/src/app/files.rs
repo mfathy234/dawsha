@@ -793,7 +793,10 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 };
             }
             if mode == crate::files_ui::FilesMode::Debug {
-                return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
+                let run = FilesMsg::BottomPanelSelect(crate::files_ui::FilesBottomPanel::Run);
+                let panel = super::update(app, Msg::Files(run));
+                let read = debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
+                return Task::batch([panel, read]);
             }
             if mode == crate::files_ui::FilesMode::SourceControl {
                 return Task::batch([

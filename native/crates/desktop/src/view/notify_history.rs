@@ -111,7 +111,7 @@ fn empty<'a>(look: &Look, title: &'static str, note: &'static str) -> Element<'a
 /// Lines a control up with the words of the rows.
 fn inset(content: Element<'_, Msg>) -> Element<'_, Msg> {
     iced::widget::container(content)
-        .padding([0.0, ui::tokens::SP3])
+        .padding([ui::tokens::SP1, ui::tokens::SP3])
         .into()
 }
 

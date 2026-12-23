@@ -5,7 +5,7 @@ use super::button::{btn, Kind};
 use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{tc, Role};
-use iced::alignment::Horizontal;
+use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, mouse_area, opaque, rich_text, row, span, stack};
 use iced::{Element, Length};
 
@@ -207,7 +207,7 @@ pub fn dialog_frame_sized<'a, M: 'a>(
     width: f32,
 ) -> Element<'a, M> {
     let look = *look;
-    let mut buttons = row![].spacing(SP2);
+    let mut buttons = row![].spacing(SP2).align_y(Vertical::Center);
     for action in actions {
         buttons = buttons.push(action);
     }

@@ -121,6 +121,7 @@ pub fn head<'a, M: 'a>(
     let content: Element<'a, M> = if width - 2.0 * side >= needed {
         row![container(title).width(Length::Fill), steps]
             .spacing(SP4)
+            .align_y(Vertical::Center)
             .into()
     } else {
         column![title, steps].spacing(SP4).into()
@@ -130,7 +131,7 @@ pub fn head<'a, M: 'a>(
             top: SP4,
             left: side,
             right: side,
-            bottom: 0.0,
+            bottom: SP3,
         }),
         super::card::seam(look)
     ]

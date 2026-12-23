@@ -183,10 +183,18 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         );
     }
     let current_selected = state.history.selected.as_deref() == Some("now");
+    let unsaved = state
+        .editors
+        .get(path)
+        .is_some_and(|document| document.is_dirty());
     body = body.push(
         ui::list_row(&look, "Now")
             .selected(current_selected)
-            .meta("Unsaved buffer")
+            .meta(if unsaved {
+                "Unsaved changes"
+            } else {
+                "Saved file"
+            })
             .on_press(act(FilesMsg::HistorySelect("now".to_string()))),
     );
     for version in &state.history.versions {

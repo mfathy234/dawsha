@@ -177,7 +177,12 @@ fn config_actions(state: &FilesDebugState, look: &Look) -> Element<'static, Msg>
             .on_press(Msg::Files(FilesMsg::DebugAdd)),
         ui::btn(look, Kind::Default, "Edit")
             .size(Size::Sm)
-            .on_press(Msg::Files(FilesMsg::DebugEdit)),
+            .on_press_maybe(
+                state
+                    .selected
+                    .is_some()
+                    .then_some(Msg::Files(FilesMsg::DebugEdit)),
+            ),
         ui::btn(look, Kind::Default, "Detect again")
             .size(Size::Sm)
             .on_press(Msg::Files(FilesMsg::DebugRead)),

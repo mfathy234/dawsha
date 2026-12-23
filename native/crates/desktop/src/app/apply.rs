@@ -309,7 +309,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     "Recording resumed.".into()
                 };
             } else {
-                app.status = "This session is not being recorded.".into();
+                // Said for every unrecorded session when the window connects, so it is no news.
+                app.recording_paused.remove(&session);
             }
         }
         Message::RecordingTitleResult {
