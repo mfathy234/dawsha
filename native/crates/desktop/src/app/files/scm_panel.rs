@@ -119,6 +119,7 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
                 image.split = split.min(100);
             }
         }
+        other => return super::review::update(app, other),
     }
     Task::none()
 }
@@ -214,7 +215,8 @@ fn select(app: &mut App, path: String) -> Task<Msg> {
         if app.files.scm.selected.as_deref() != Some(path.as_str()) {
             app.files.scm.diff = None;
         }
-        return scm::update(app, FilesMsg::ScmSelect(path));
+        let blame = super::review::load_blame(app, path.clone());
+        return Task::batch([blame, scm::update(app, FilesMsg::ScmSelect(path))]);
     }
     app.files.scm.selected = Some(path.clone());
     app.files.scm.diff = None;

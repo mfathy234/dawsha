@@ -1,6 +1,7 @@
 //! Command parsing and the local protocol used by the Dawsha command-line client.
 
 /// Reusable JSON-RPC stdio transport for mission MCP tools.
+pub mod http_mcp;
 pub mod missions_mcp;
 
 use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};

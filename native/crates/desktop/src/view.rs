@@ -2,21 +2,27 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
+use crate::theme::{Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+/// The height of a compared pair's header and footer, as the released app's.
+pub(crate) const COMPARE_HEAD: f32 = 40.0;
+pub(crate) const COMPARE_FOOT: f32 = 48.0;
+
 mod account_card;
-mod account_prefs;
 mod accounts;
 mod agent_control;
+mod ask_menu;
 mod background;
 mod branch_picker;
 mod chat;
 mod chat_commit;
+mod chat_links;
 mod chat_turns;
 mod clips;
 mod companion;
+mod compare;
 pub mod connected_accounts;
 mod db;
 pub mod delivery;
@@ -31,12 +37,17 @@ mod files_debug;
 mod files_explorer;
 mod files_menus;
 mod files_nav;
+mod files_pr_tab;
 mod files_profiler;
 mod files_profiler_chart;
+mod files_profiler_heap;
+mod files_profiler_results;
+mod files_profiler_stage;
 mod files_rail;
 mod files_run_bar;
 mod files_scm;
 mod files_side;
+mod files_side_tools;
 mod files_status_bar;
 mod files_testing;
 mod files_timeline;
@@ -53,48 +64,93 @@ mod home_needs;
 mod home_pip;
 mod home_ports;
 mod home_pr;
+mod home_scheduled;
 mod home_tokens;
 mod home_upnext;
 mod http;
+mod http_approval;
+mod http_drawers;
+mod http_environments;
+pub mod http_geometry;
+mod http_history;
+mod http_request;
+mod http_request_sections;
+mod http_response;
+mod http_run_results;
+mod http_runner_view;
+mod http_side;
+mod http_support;
+mod http_tabsbar;
+mod http_tree;
+mod in_chat;
 #[cfg(test)]
 mod layout_check;
+mod limits_menu;
 mod mcp;
 mod mcp_form;
 mod menus;
+mod merge_back;
 pub mod mini;
 mod missions;
 mod missions_details;
+mod missions_lanes;
+mod missions_tabs;
 mod missions_wizard;
+mod missions_wizard_plan;
+mod missions_wizard_review;
 mod notify_history;
+mod pages;
 pub(crate) mod palette;
 mod pane_foot;
 mod pane_head;
 mod pane_words;
 mod panel;
+mod pip_dialog;
 mod pr_watch;
+pub(crate) mod presets;
 mod recordings;
 mod replay;
+mod rewind;
+mod saved_prompts;
+mod scheduled;
+mod scheduled_dialogs;
+mod scheduled_queue;
 mod services;
-mod services_graph;
-mod services_lists;
-mod services_local;
-mod services_pages;
+mod services_containers;
+mod services_logs;
+mod services_perf;
+mod services_perf_parts;
+mod services_ports;
+mod services_runs;
+mod services_table;
 mod session;
+mod session_timeline;
+mod sessions;
+
+/// The sessions board's cards by column, for the arrow keys.
+pub(crate) fn board_columns(app: &crate::app::App) -> Vec<Vec<u64>> {
+    sessions::board::columns(app)
+}
 pub(crate) mod settings;
 mod shortcut_settings;
 pub mod shortcut_sheet;
 mod sidebar;
 mod skills;
 pub mod team_board;
-mod team_board_filters;
+pub(crate) mod team_board_filters;
 mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
 mod terminal;
-mod tools;
+pub mod tools;
 mod top_bar;
 mod turn_dialogs;
 mod usage;
+mod whats_new;
+mod work;
+mod work_rows;
+mod work_sessions;
+mod work_tickets;
 mod worktrees;
 
 use self::clips::{clip_dialog, clips_menu};
@@ -107,11 +163,10 @@ use self::menus::{folder_menu, resume_menu, shell_history_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
-use self::settings::settings_panel;
+use self::settings::settings_page;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
-use crate::theme::COMPANION_SIZE;
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
@@ -124,15 +179,17 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
 fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     let mut layers: Vec<Element<'_, Msg>> = Vec::new();
-    if app.show_settings {
-        layers.push(settings_panel(app, p));
-    }
     if let Some(dialog) = project_settings_dialog(app, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = pip_dialog::home_dialog(app, p) {
         layers.push(dialog);
     }
     if app.show_view_menu {
         layers.push(top_bar::view_menu(app, p));
     }
+    layers.extend(pages::dialogs(app, p));
+    layers.extend(sessions::overlays(app, p));
     if app.show_folders {
         layers.push(folder_menu(app, p));
     }
@@ -145,8 +202,14 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if app.show_new {
         layers.push(new_session_menu(app, p));
     }
+    if let Some(ask) = app.ask.picking() {
+        layers.push(ask_menu::ask_menu(app, ask, p));
+    }
     if app.show_more {
         layers.push(more_menu(app, p));
+    }
+    if app.show_limits {
+        layers.push(limits_menu::limits_menu(app, p));
     }
     if app.clips.open {
         layers.push(clips_menu(app, p));
@@ -159,6 +222,18 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(dialog);
     }
     if let Some(dialog) = notes_clear_dialog(app, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = settings::highlight_dialog(app, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = whats_new::dialog(app, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = presets::dialog(app, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = saved_prompts::dialog(app, p) {
         layers.push(dialog);
     }
     // A waiting question keeps the corner; the notice comes back once it is answered.
@@ -183,6 +258,14 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
         layers.push(layer);
     }
+    for layer in scheduled_dialogs::layers(app, p) {
+        layers.push(layer);
+    }
+    if app.layout == Layout::Delivery {
+        if let Some(toast) = work::toast(app, p) {
+            layers.push(toast);
+        }
+    }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
         layers.push(merge);
     }
@@ -194,6 +277,28 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers.push(picker);
+    }
+    if let Some(question) = missions::ask_layer(app, p) {
+        layers.push(question);
+    }
+    if let Some(plan) = &app.agent_update.ask {
+        let look = crate::ui::Look::new(p);
+        let one = plan.names.len() == 1;
+        layers.push(crate::ui::dialog_layer(
+            &look,
+            crate::ui::confirm(
+                &look,
+                crate::ui::Verb::Update,
+                if one { "agent" } else { "pair" },
+                &plan.named(),
+                &format!(
+                    "will be updated in a new shell tab. It runs: {}",
+                    plan.commands()
+                ),
+                crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Confirm),
+                crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Cancel),
+            ),
+        ));
     }
     if let Some(name) = confirm_name(app) {
         layers.push(confirm_dialog(name, p));
@@ -257,6 +362,18 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             layers.push(dialog);
         }
     }
+    if let Some(layer) = merge_back::layer(app, p) {
+        layers.push(layer);
+    }
+    if let Some(layer) = compare::layer(app, p) {
+        layers.push(layer);
+    }
+    for layer in rewind::layers(app, p) {
+        layers.push(layer);
+    }
+    if let Some(toast) = nudge_toast(app, p) {
+        layers.push(toast);
+    }
     for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
         layers.push(layer);
     }
@@ -289,7 +406,13 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
-        layers.push(dialogs::quit_dialog(files, app.db.unsaved_words(), p));
+        layers.push(dialogs::quit_dialog(
+            files,
+            app.db.unsaved_words(),
+            &app.quit_stops,
+            app.quit_only_files,
+            p,
+        ));
     }
     if let Some(preview) = &app.settings_import {
         layers.push(dialogs::settings_import_dialog(preview, p));
@@ -300,23 +423,29 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if app.control.asking_on {
         layers.push(agent_control::turn_on_dialog(p));
     }
-    layers.extend(
-        [
-            shortcut_settings::restore_layer(app, p),
-            shortcut_sheet::sheet_layer(app, p),
-            palette::palette_layer(app, p),
-        ]
-        .into_iter()
-        .flatten(),
-    );
+    for layer in [
+        shortcut_settings::restore_layer(app, p),
+        shortcut_sheet::sheet_layer(app, p),
+        palette::palette_layer(app, p),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        layers.push(layer);
+    }
+    // Above everything, so a waiting request can always be answered.
+    if let Some(prompt) = http_approval::layer(app, p) {
+        layers.push(prompt);
+    }
     layers
 }
 
 /// Whether the Files screen is in front with its Browser tab open and nothing drawn over it. The browser's native page
 /// is above everything iced draws, so it shows only then. An overlay added here or in the Files screen counts.
 pub(crate) fn browser_in_front(app: &App) -> bool {
-    let p = palette(app.settings.theme, app.settings.accent);
+    let p = crate::theme::palette_of(&app.settings);
     app.layout == Layout::Files
+        && !app.show_settings
         && app.recording_replay.is_none()
         && app.files.bottom_panel_open
         && app.files.bottom_panel == crate::files_ui::FilesBottomPanel::Browser
@@ -327,16 +456,18 @@ pub(crate) fn browser_in_front(app: &App) -> bool {
 }
 
 fn main_view(app: &App) -> Element<'_, Msg> {
-    let p = palette(app.settings.theme, app.settings.accent);
+    let p = crate::theme::palette_of(&app.settings);
     let replaying = app.recording_replay.is_some();
-    let mut body = if replaying {
+    let mut body = if app.show_settings {
+        row![sidebar(app, p), settings_page(app, p)].height(Length::Fill)
+    } else if replaying {
         row![sidebar(app, p), replay::replay_page(app, p)].height(Length::Fill)
     } else if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
     };
-    if app.panel.open && !replaying {
+    if app.panel.open && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
     let content = column![top_bar(app, p)];
@@ -346,7 +477,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let mut layers = stack![page];
     // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && pip_floats(app.layout) {
+    if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
         layers = layers.push(companion_layer(app));
     }
     layers = overlays(app, p)
@@ -460,7 +591,7 @@ fn project_settings_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg
 
 /// A request whose pane is not on screen is still shown, in the bottom-right corner.
 fn unseen_request(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
-    let shown = matches!(app.layout, Layout::Grid | Layout::Focus);
+    let shown = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel);
     let visible = app.visible();
     let banner = app.panes.iter().enumerate().find_map(|(i, pane)| {
         if shown && visible.iter().any(|(at, _)| *at == i) {
@@ -503,7 +634,10 @@ fn footer_room(app: &App) -> f32 {
 
 /// Pip, in the bottom-right corner over the panes.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
-    let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
+    let picture = pip(
+        pip_for(app, std::time::Instant::now()),
+        app.settings.pip.size.pixels(),
+    );
     container(picture)
         .padding(Padding {
             // Pip stays over the terminals, not over the side panel.
@@ -523,6 +657,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if let Some(page) = pages::page_view(app, p) {
+        return page;
+    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }
@@ -548,6 +685,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
+        if app.delivery.detail.is_none() && !app.delivery.pr_tool.open {
+            return work::work_view(app, p);
+        }
         let folder = app.settings.folder.as_deref().unwrap_or_default();
         let session = app
             .delivery
@@ -559,7 +699,20 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::TeamBoard {
         return team_board::view(app, p);
     }
+    if app.layout == Layout::Board {
+        return sessions::board::board(app, p);
+    }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
+    for (pair, area) in crate::app::compare::groups(app) {
+        layer = layer.push(
+            container(compare::group(app, pair, area, p)).padding(Padding {
+                top: area.y,
+                left: area.x,
+                right: 0.0,
+                bottom: 0.0,
+            }),
+        );
+    }
     for (i, rect) in app.visible() {
         let Some(pane) = app.panes.get(i) else {
             continue;
@@ -584,6 +737,22 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    } else if app.panes.iter().all(|pane| pane.mine.snooze.is_some()) {
+        layer = layer.push(all_snoozed(app, p));
+    } else if crate::app::sessions::single(app.layout) {
+        let room = app.grid_area().w;
+        layer = layer.push(container(sessions::strip::strip(app, p, room)).width(room));
+    }
+    if app.layout == Layout::Panel {
+        let area = app.grid_area();
+        let beside = app.beside_width(app.sessions_room());
+        let start = if app.settings.sessions.panel_open {
+            area.w
+        } else {
+            area.w + GAP
+        };
+        let side = sessions::panel::panel(app, p, beside - GAP);
+        layer = layer.push(container(side).padding(Padding::ZERO.left(start)));
     }
     if let Some(menu) = pr_watch::menu(app, p) {
         layer = layer.push(menu);
@@ -602,6 +771,23 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
 }
 
+/// The one notice about worktrees left from closed sessions.
+fn nudge_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    use crate::app::cleanup_nudge::NudgeMsg;
+    let (_, name, count) = app.nudge.offer.as_ref()?;
+    let look = crate::ui::Look::new(p);
+    let clean = crate::ui::btn(&look, crate::ui::Kind::Ghost, "Clean up")
+        .size(crate::ui::Size::Sm)
+        .on_press(Msg::Nudge(NudgeMsg::CleanUp));
+    Some(crate::ui::toast(
+        &look,
+        crate::ui::Severity::Info,
+        dawsha_workspace::nudge_text(name, *count),
+        vec![clean.into()],
+        Msg::Nudge(NudgeMsg::Dismiss),
+    ))
+}
+
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
     let message = if app.link.is_some() {
         "Start a shell or an agent from the bar above. Sessions keep running when this window closes."
@@ -609,6 +795,59 @@ fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
         "Not connected to the session supervisor."
     };
     center(text(message).size(14).color(p.text2)).into()
+}
+
+fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = crate::ui::Look::new(p);
+    let start = crate::ui::btn(&look, crate::ui::Kind::Default, "New session")
+        .on_press_maybe(app.link.is_some().then_some(Msg::ToggleNew));
+    center(
+        column![
+            crate::ui::t(
+                &look,
+                crate::ui::Role::CardTitle,
+                "Every session is snoozed"
+            ),
+            crate::ui::t(
+                &look,
+                crate::ui::Role::Secondary,
+                "Wake one from Snoozed in the sidebar, or start a new session."
+            ),
+            start,
+        ]
+        .spacing(crate::ui::tokens::SP3)
+        .align_x(iced::Alignment::Center),
+    )
+    .into()
+}
+
+/// A pane's live terminal with its mouse input, used by the pane and by the board's peek.
+fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
+    let focused = i == app.focused;
+    let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
+        .on_move(move |point| Msg::Hover(i, point))
+        .on_press(Msg::Press(i))
+        .on_release(Msg::Release)
+        .on_double_click(Msg::DoubleClick(i))
+        .on_exit(Msg::Sessions(crate::app::sessions::SessionsMsg::Unhover))
+        .on_scroll(move |delta| Msg::Wheel(i, delta));
+    if terminal::hovered_web(app, pane, i).is_some() {
+        terminal = terminal.interaction(iced::mouse::Interaction::Pointer);
+    }
+    let mut body: Element<'a, Msg> = container(terminal)
+        .padding(PANE_PAD)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into();
+    if let Some(banner) = agent_control::request_for(app, pane.snapshot.session, p) {
+        let banner = container(banner)
+            .padding(8)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(iced::alignment::Vertical::Bottom);
+        body = stack![body, banner].into();
+    }
+    sessions::over_terminal(app, i, p, body)
 }
 
 fn pane_view<'a>(
@@ -620,25 +859,8 @@ fn pane_view<'a>(
 ) -> Element<'a, Msg> {
     let focused = i == app.focused;
     let header = pane_head::pane_header(app, pane, i, rect, p);
-    let body = mouse_area(terminal_text(app, pane, focused, i, p))
-        .on_move(move |point| Msg::Hover(i, point))
-        .on_press(Msg::Press(i))
-        .on_release(Msg::Release)
-        .on_double_click(Msg::DoubleClick(i))
-        .on_scroll(move |delta| Msg::Wheel(i, delta));
     let look = crate::ui::Look::new(p);
-    let mut body: Element<'a, Msg> = container(body)
-        .padding(PANE_PAD)
-        .height(Length::Fill)
-        .into();
-    if let Some(banner) = agent_control::request_for(app, pane.snapshot.session, p) {
-        let banner = container(banner)
-            .padding(8)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(iced::alignment::Vertical::Bottom);
-        body = stack![body, banner].into();
-    }
+    let body = pane_body(app, pane, i, p);
     let mut content = column![body];
     if let Some(foot) = pane_foot::pane_foot(app, pane, i, rect.width, &look) {
         content = content.push(foot);

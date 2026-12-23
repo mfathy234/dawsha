@@ -1,11 +1,13 @@
 //! The terminal text of a pane: rows split into styled spans, with the selection and the cursor.
 
 use crate::app::{App, Msg};
+use crate::highlights::first_match;
 use crate::paint::paint;
 use crate::pane::Pane;
 use crate::selection::Point;
 use crate::theme::Palette;
 use dawsha_core::style::{is_plain, look_at, Look, Run};
+use iced::widget::text::Shaping;
 use iced::widget::text::Span;
 use iced::widget::{rich_text, span, text, Column};
 use iced::{Element, Length};
@@ -23,28 +25,56 @@ pub(super) fn terminal_text<'a>(
         pane.kind,
         pane.selection,
         focused && !pane.ended() && pane.offset == 0,
-        pane.launch
-            .as_ref()
-            .map(|launch| (pane_index, launch.cwd.as_str())),
+        Links {
+            web: hovered_web(app, pane, pane_index),
+            files: pane
+                .launch
+                .as_ref()
+                .map(|launch| (pane_index, launch.cwd.as_str())),
+        },
         p,
     )
 }
 
-/// Draws a terminal snapshot, with its cursor or without. `links` is the pane's place and folder,
-/// for the files its rows name; a replay has none.
+/// The web address under the pointer in this pane: its row and characters.
+pub(super) fn hovered_web(
+    app: &App,
+    pane: &Pane,
+    pane_index: usize,
+) -> Option<(usize, crate::web_links::Found)> {
+    let (_, point) = app.hovered_cell().filter(|(i, _)| *i == pane_index)?;
+    crate::web_links::at(pane, point.row, point.col).map(|found| (point.row, found))
+}
+
+/// What a terminal's rows lead to; a replay has neither.
+#[derive(Default)]
+pub(super) struct Links<'a> {
+    /// The web address under the pointer: its row and characters.
+    web: Option<(usize, crate::web_links::Found)>,
+    /// The pane's place and folder, for the files its rows name.
+    files: Option<(usize, &'a str)>,
+}
+
+/// Draws a terminal snapshot, with its cursor or without.
 pub(super) fn terminal_snapshot<'a>(
     app: &'a App,
     snapshot: &dawsha_core::snapshot::Snapshot,
     kind: crate::pane::Kind,
     selection: Option<crate::selection::Selection>,
     with_cursor: bool,
-    links: Option<(usize, &'a str)>,
+    links: Links<'a>,
     p: Palette,
 ) -> Element<'a, Msg> {
+    let Links { web, files: links } = links;
     let (_, cell_h) = app.cell();
     let size = app.settings.font_size;
     let dark = !app.settings.theme.is_light();
     let cursor = with_cursor.then_some(snapshot.cursor);
+    let shaping = if app.settings.terminal_text.ligatures {
+        Shaping::Advanced
+    } else {
+        Shaping::Auto
+    };
     let rows = snapshot.lines.iter().enumerate().map(|(r, raw)| {
         let line = crate::pane::display_line(raw, kind.prints_visual_order());
         let file_segments = links.and_then(|(_, folder)| {
@@ -72,16 +102,32 @@ pub(super) fn terminal_snapshot<'a>(
         let cursor_col = cursor
             .filter(|c| usize::from(c.row) == r && !dawsha_terminal::bidi::has_arabic(&line))
             .map(|c| usize::from(c.col));
+        let web_range = web
+            .as_ref()
+            .filter(|(row, _)| *row == r)
+            .map(|(_, found)| found.start..found.end);
+        let matched = (cursor.is_some_and(|c| r < usize::from(c.row))
+            && app.settings.highlights.enabled)
+            .then(|| first_match(&app.settings.highlights.rules, &line).map(|rule| rule.color))
+            .flatten();
+        let mark = |row, color: Option<crate::highlights::Color>| {
+            let tint = color.map(|color| color.tint());
+            crate::ui::highlighted(row, tint, !dark, Length::Fixed(cell_h))
+        };
         // Plain rows (most of them) skip the per-character work.
         // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
-        if cursor_col.is_none() && selected.is_none() && is_plain(runs) && file_ranges.is_empty() {
-            return {
-                text(line)
-                    .font(crate::ui::fonts::terminal())
-                    .size(size)
-                    .line_height(iced::Pixels(cell_h))
-                    .into()
-            };
+        if cursor_col.is_none()
+            && selected.is_none()
+            && is_plain(runs)
+            && file_ranges.is_empty()
+            && web_range.is_none()
+        {
+            let plain = text(line)
+                .shaping(shaping)
+                .font(crate::ui::fonts::terminal())
+                .size(size)
+                .line_height(iced::Pixels(cell_h));
+            return mark(plain.into(), matched);
         }
         // Visual-order rows were turned back into reading order, so their runs no longer line up
         // character by character; they keep only the row's first look.
@@ -112,6 +158,7 @@ pub(super) fn terminal_snapshot<'a>(
             look: look_at(&runs, c),
             selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
             cursor: Some(c) == cursor_col,
+            web: web_range.as_ref().is_some_and(|range| range.contains(&c)),
             link: file_ranges
                 .iter()
                 .find(|(start, end, _)| (*start..*end).contains(&c))
@@ -134,11 +181,11 @@ pub(super) fn terminal_snapshot<'a>(
             },
         );
         let folder = links.map(|(_, folder)| folder.to_string());
-        rich_text(spans)
+        let rich = rich_text(spans)
             .on_link_click(move |file| Msg::FileLinkClick(folder.clone().unwrap_or_default(), file))
             .size(size)
-            .line_height(iced::Pixels(cell_h))
-            .into()
+            .line_height(iced::Pixels(cell_h));
+        mark(rich.into(), matched)
     });
     Column::with_children(rows).width(Length::Fill).into()
 }
@@ -151,6 +198,8 @@ struct Cell {
     cursor: bool,
     link: Option<usize>,
     link_underlined: bool,
+    /// Part of the web address under the pointer.
+    web: bool,
 }
 
 struct RowStyle<'a> {
@@ -221,7 +270,7 @@ fn cell_span<'a>(
     let font = crate::ui::fonts::with_family(look.font, family);
     let mut s = span(piece)
         .font(font)
-        .underline(look.underline)
+        .underline(look.underline || cell.web)
         .strikethrough(look.strike);
     if let Some(link) = link {
         s = s.link(link).underline(cell.link_underlined);

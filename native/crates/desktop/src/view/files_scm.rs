@@ -13,12 +13,14 @@ use iced::{Element, Length};
 mod files_scm_dialogs;
 #[path = "files_scm_diff.rs"]
 mod files_scm_diff;
+#[path = "files_scm_review.rs"]
+mod files_scm_review;
 #[path = "files_scm_rows.rs"]
 mod files_scm_rows;
 
 pub(super) use files_scm_dialogs::{scm_dialog, switch_dialog};
 pub(super) use files_scm_diff::changes;
-use files_scm_rows::{counts, letter, rows};
+use files_scm_rows::{counts, counts_of, letter, letter_ink, rows};
 
 fn scm(message: ScmUi) -> Msg {
     Msg::Files(FilesMsg::Scm(message))
@@ -31,6 +33,11 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
     let mut body = files_explorer::loc_head(&app.files, &look).push(ui::seam(&look));
     if let Some(notice) = &state.notice {
         body = body.push(notice_line(&look, notice));
+    }
+    body = body.push(files_scm_review::scope(&look, state));
+    if state.panel.all {
+        body = body.push(files_scm_review::all(app, &look));
+        return panel(p, body);
     }
     let files = state.status.as_ref().map(|status| &status.info.files);
     let Some(files) = files.filter(|files| !files.is_empty()) else {
@@ -47,6 +54,9 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
         }
         body = body.push(Space::new().height(Length::Fill));
         body = body.push(session(&app.files, &look));
+        if let Some(comments) = files_scm_review::comments(app, &look) {
+            body = body.push(comments);
+        }
         return panel(p, body);
     };
     body = body.push(progress(&look, state, files));
@@ -58,7 +68,10 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
         .height(Length::Fill),
     );
     body = body.push(session(&app.files, &look));
-    body = body.push(foot(&look, state, files));
+    if let Some(comments) = files_scm_review::comments(app, &look) {
+        body = body.push(comments);
+    }
+    body = body.push(foot(app, &look, state, files));
     panel(p, body)
 }
 
@@ -194,7 +207,7 @@ fn session<'a>(state: &'a FilesState, look: &Look) -> Element<'a, Msg> {
     body.into()
 }
 
-fn foot<'a>(look: &Look, state: &ScmState, files: &[GitFileEntry]) -> Element<'a, Msg> {
+fn foot<'a>(app: &App, look: &Look, state: &ScmState, files: &[GitFileEntry]) -> Element<'a, Msg> {
     let current = state
         .selected
         .as_ref()
@@ -208,19 +221,23 @@ fn foot<'a>(look: &Look, state: &ScmState, files: &[GitFileEntry]) -> Element<'a
         false,
         Some(scm(ScmUi::Menu(ScmMenu::More(current.clone())))),
     );
-    let buttons = row![
-        more,
-        Space::new().width(Length::Fill),
-        ui::btn(look, Kind::Default, "Commit\u{2026}")
-            .size(ui::Size::Sm)
-            .on_press(scm(ScmUi::CommitOpen)),
-        ui::btn(look, Kind::DangerQuiet, "Discard\u{2026}").on_press_maybe(
-            current.map(|path| Msg::Files(FilesMsg::ScmAction(ScmAction::Discard(path))))
-        ),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center);
-    column![ui::seam(look), buttons]
+    let commit = ui::btn(look, Kind::Default, "Commit\u{2026}")
+        .size(ui::Size::Sm)
+        .on_press(scm(ScmUi::CommitOpen));
+    let discard = ui::btn(look, Kind::DangerQuiet, "Discard\u{2026}")
+        .size(ui::Size::Sm)
+        .on_press_maybe(
+            current.map(|path| Msg::Files(FilesMsg::ScmAction(ScmAction::Discard(path)))),
+        );
+    let first = row![files_scm_review::note_toggle(look), more]
         .spacing(ui::tokens::SP2)
-        .into()
+        .align_y(iced::Alignment::Center);
+    let second = row![discard, Space::new().width(Length::Fill), commit]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
+    let mut foot = column![ui::seam(look)].spacing(ui::tokens::SP2);
+    if let Some(send) = files_scm_review::send_note(app, look) {
+        foot = foot.push(send);
+    }
+    foot.push(first).push(second).into()
 }

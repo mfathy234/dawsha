@@ -5,7 +5,7 @@ use super::agent_hub::answer_missions;
 use super::agent_jobs;
 use super::agent_open;
 use super::prefs::change_settings;
-use super::{update, App, Layout, Msg};
+use super::{update, App, Msg};
 use crate::agent_control::approvals::Decision;
 use crate::mcp_attach::{self, McpEntry};
 use dawsha_cli::{Reply, Request};
@@ -69,7 +69,7 @@ pub(super) fn agent_update(app: &mut App, message: AgentMsg) -> Task<Msg> {
             app.control.notice = None;
             if let Some(index) = position(app, pane) {
                 app.focused = index;
-                return update(app, Msg::SetLayout(Layout::Grid));
+                return update(app, Msg::Sessions(crate::app::sessions::SessionsMsg::Show));
             }
         }
         AgentMsg::CloseOpened(pane) => {
@@ -120,6 +120,7 @@ pub fn prepare_mcp(app: &App) -> Task<Msg> {
 
 /// Copies what a request reads from the window, so turning access off or removing a project takes effect at once.
 pub(super) fn sync_hub(app: &App) {
+    super::http::agents::sync(app);
     let mut shared = app.agents.host.lock();
     shared.access = app.settings.mission_agent_access;
     shared.projects = app.settings.recent_folders.clone();
@@ -154,7 +155,10 @@ pub(super) fn observe(app: &mut App, message: &Message) {
     match message {
         Message::Exit { session, .. } => pane_gone(app, *session),
         Message::Tail { request, text } => agent_jobs::tail(app, *request, text),
-        Message::Bye => app.agents.host.lock().panes.clear(),
+        Message::Bye => {
+            app.agents.host.lock().panes.clear();
+            app.http_agents.hub.close_all();
+        }
         _ => {}
     }
 }

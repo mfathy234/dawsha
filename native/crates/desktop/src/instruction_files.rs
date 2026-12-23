@@ -66,9 +66,17 @@ pub struct Entry {
     pub error: Option<String>,
 }
 
-/// Reads CLAUDE.md and AGENTS.md for the saved project folder.
+/// The folder whose files are shown: the Projects page's choice while it is open, else the saved project folder.
+pub fn project_folder(app: &crate::app::App) -> Option<String> {
+    if app.layout == crate::app::Layout::Projects && !app.show_settings {
+        return app.pages.instructions.folder.clone();
+    }
+    app.settings.folder.clone()
+}
+
+/// Reads CLAUDE.md and AGENTS.md for the shown project folder.
 pub fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = project_folder(app) else {
         app.instructions.entries.clear();
         app.instructions.error =
             Some("Choose a project folder to manage its instruction files.".into());
@@ -89,7 +97,7 @@ pub fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
 
 /// Starts reading one instruction file for the editor.
 pub fn edit(app: &mut crate::app::App, name: FileName) -> Task<crate::app::Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = project_folder(app) else {
         app.instructions.error =
             Some("Choose a project folder to manage its instruction files.".into());
         return Task::none();
@@ -141,7 +149,7 @@ pub fn save_task(app: &mut crate::app::App, overwrite: bool) -> Task<crate::app:
 
 /// Opens an instruction file in its default editor.
 pub fn open_task(app: &crate::app::App, name: FileName) -> Task<crate::app::Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = project_folder(app) else {
         return Task::done(crate::app::Msg::InstructionOpenFailed(
             "Choose a project folder to manage its instruction files.".into(),
         ));

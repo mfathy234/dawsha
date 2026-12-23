@@ -12,6 +12,7 @@ use iced::{Element, Length};
 const SEARCH_BASIS: f32 = 260.0;
 const SEARCH_MAX: f32 = 420.0;
 const MENU_HEIGHT: f32 = 320.0;
+const MENU_ID: &str = "board-filter-menu";
 /// The room a menu row needs beside its words: its padding and the check.
 const MENU_ROOM: f32 = 56.0;
 const MENU_WIDEST: f32 = 420.0;
@@ -46,7 +47,35 @@ struct Filter {
     change: fn(String) -> Bm,
 }
 
-fn menu(look: &Look, filter: &Filter) -> Element<'static, Msg> {
+/// The open menu's choices, the chosen value and what a choice sends.
+#[allow(clippy::type_complexity)]
+pub(crate) fn open_filter(app: &App) -> Option<(Vec<(String, String)>, String, fn(String) -> Bm)> {
+    let open = app.team_board.open_pill?;
+    let filters = if app.team_board.tab == BoardTab::Items {
+        item_filters(app).0
+    } else {
+        pr_filters(app).0
+    };
+    filters
+        .into_iter()
+        .find(|filter| filter.pill == open)
+        .map(|filter| (filter.list, filter.value, filter.change))
+}
+
+/// Scrolls the open menu so the entry `index` shows.
+pub(crate) fn show_menu_entry(index: usize) -> iced::Task<Msg> {
+    let row = ui::tokens::H_LG + ui::tokens::SP_H;
+    let y = (index as f32 * row - (MENU_HEIGHT - row) / 2.0).max(0.0);
+    iced::widget::operation::scroll_to(
+        iced::widget::Id::new(MENU_ID),
+        iced::widget::scrollable::AbsoluteOffset {
+            x: None,
+            y: Some(y),
+        },
+    )
+}
+
+fn menu(look: &Look, filter: &Filter, at: Option<usize>) -> Element<'static, Msg> {
     let widest = filter
         .list
         .iter()
@@ -55,19 +84,20 @@ fn menu(look: &Look, filter: &Filter) -> Element<'static, Msg> {
     let items = filter
         .list
         .iter()
-        .map(|(value, label)| {
-            ui::menu_item(
+        .enumerate()
+        .map(|(index, (value, label))| {
+            ui::menu_item_at(
                 look,
                 Lead::None,
                 ui::fit_width(label, MENU_WIDEST - MENU_ROOM, Role::Body, None),
-                None,
-                *value == filter.value,
+                (*value == filter.value, at == Some(index)),
                 Some(act((filter.change)(value.clone()))),
             )
         })
         .collect();
-    ui::scroll_fit(
+    ui::scroll_fit_named(
         look,
+        MENU_ID,
         ui::menu(look, (widest + MENU_ROOM).clamp(180.0, MENU_WIDEST), items),
         MENU_HEIGHT,
     )
@@ -89,7 +119,8 @@ fn pill(app: &App, look: &Look, filter: Filter) -> Item {
                 .then(|| act((filter.change)(filter.rest.to_string()))),
         },
     );
-    let open = (app.team_board.open_pill == Some(filter.pill)).then(|| menu(look, &filter));
+    let open = (app.team_board.open_pill == Some(filter.pill))
+        .then(|| menu(look, &filter, app.team_board.menu_at));
     (
         Some(ui::anchored_start(face, open, act(Bm::ClosePill))),
         width,
@@ -146,6 +177,13 @@ fn pr_row(app: &App, look: &Look) -> (Element<'static, Msg>, f32, Vec<Filter>, b
             segment("Mine", PrShow::Mine, 0),
         ],
     );
+    let (filters, set) = pr_filters(app);
+    (switch, width, filters, set)
+}
+
+fn pr_filters(app: &App) -> (Vec<Filter>, bool) {
+    let state = &app.team_board;
+    let pulls: Vec<&PullRequest> = shown(app).flat_map(|project| &project.prs).collect();
     let mut filters = vec![Filter {
         pill: Pill::Author,
         label: "Author",
@@ -166,12 +204,11 @@ fn pr_row(app: &App, look: &Look) -> (Element<'static, Msg>, f32, Vec<Filter>, b
     let set = !(state.pr_author.is_empty()
         && state.project_filter.is_empty()
         && state.pr_build.is_empty());
-    (switch, width, filters, set)
+    (filters, set)
 }
 
 fn item_row(app: &App, look: &Look) -> (Element<'static, Msg>, f32, Vec<Filter>, bool) {
     let state = &app.team_board;
-    let items: Vec<&WorkItem> = shown(app).flat_map(|project| &project.items).collect();
     let segment = |label, value: BoardScope| ui::Segment {
         label,
         count: 0,
@@ -185,6 +222,13 @@ fn item_row(app: &App, look: &Look) -> (Element<'static, Msg>, f32, Vec<Filter>,
             segment("All open", BoardScope::Open),
         ],
     );
+    let (filters, set) = item_filters(app);
+    (switch, width, filters, set)
+}
+
+fn item_filters(app: &App) -> (Vec<Filter>, bool) {
+    let state = &app.team_board;
+    let items: Vec<&WorkItem> = shown(app).flat_map(|project| &project.items).collect();
     let mut filters = vec![
         Filter {
             pill: Pill::Assignee,
@@ -217,7 +261,7 @@ fn item_row(app: &App, look: &Look) -> (Element<'static, Msg>, f32, Vec<Filter>,
     let set = state.item_person != "me"
         || !state.item_type.is_empty()
         || !state.project_filter.is_empty();
-    (switch, width, filters, set)
+    (filters, set)
 }
 
 /// Splits the items into lines as a wrapping row does: the next one starts a line when it no longer fits.
@@ -244,16 +288,15 @@ fn search(app: &App, look: &Look, width: f32) -> Element<'static, Msg> {
     } else {
         "Search by title, number, person or branch"
     };
-    container(ui::board_search(
-        look,
-        SEARCH_ID,
-        hint,
-        &app.team_board.query,
-        |query| act(Bm::QueryChanged(query)),
-    ))
-    .width(Length::Fixed(width))
-    .height(Length::Fixed(ui::SEARCH_HEIGHT))
-    .into()
+    let field = ui::board_search(look, SEARCH_ID, hint, &app.team_board.query, |query| {
+        act(Bm::QueryChanged(query))
+    });
+    // Escape empties a search before it leaves the field.
+    let clear = (!app.team_board.query.is_empty()).then(|| act(Bm::QueryChanged(String::new())));
+    container(ui::watch::on_escape_maybe(field, clear))
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(ui::SEARCH_HEIGHT))
+        .into()
 }
 
 /// The filter row for a page `width` wide.

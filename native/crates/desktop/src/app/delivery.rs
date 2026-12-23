@@ -42,6 +42,7 @@ pub(super) fn delivery_tick(app: &mut App, now: Instant) -> Task<Msg> {
             .saturating_sub(Duration::from_secs(5))
     };
     let due = app.layout == Layout::Delivery
+        && (app.work.mode == crate::work_ui::WorkMode::Pulls || app.delivery.armed.is_some())
         && app
             .delivery
             .read_at
@@ -167,31 +168,31 @@ fn open_cleanup(app: &mut App) -> Task<Msg> {
     };
     let open = open_paths(app);
     Task::perform(
-        async move { list_worktrees(&folder, &open, false) },
-        |result| wrap(Dm::CleanupListed(result)),
+        async move {
+            let result = list_worktrees(&folder, &open, false);
+            (folder, result)
+        },
+        |(folder, result)| wrap(Dm::CleanupListed(folder, result)),
     )
 }
 
-fn cleanup_listed(app: &mut App, result: Result<CleanupList, String>) {
+fn cleanup_listed(app: &mut App, folder: String, result: Result<CleanupList, String>) {
+    // Another folder was chosen since: its list is not this one.
+    if app.settings.folder.as_deref() != Some(folder.as_str()) {
+        return;
+    }
     match result {
         Err(error) => app.delivery.notice = Some(error),
         Ok(list) if list.candidates.is_empty() => {
-            let project = app
-                .settings
-                .folder
-                .as_deref()
-                .map(recent::label)
-                .unwrap_or_default();
-            app.delivery.notice = Some(wt::empty_text(&project));
+            // The notice of the Delivery screen is not seen from the sidebar.
+            app.status = wt::empty_text(&recent::label(&folder));
+            app.delivery.notice = Some(app.status.clone());
         }
         Ok(list) => {
-            let folder = app
-                .settings
-                .folder
-                .as_deref()
-                .map_or_else(String::new, str::to_string);
             let project = recent::label(&folder);
-            app.delivery.cleanup = Some(CleanupState::new(&project, &folder, &list));
+            let mut state = CleanupState::new(&project, &folder, &list);
+            state.keep_risky = true;
+            app.delivery.cleanup = Some(state);
         }
     }
 }
@@ -330,7 +331,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
             return refresh(app);
         }
         Dm::OpenCleanup => return open_cleanup(app),
-        Dm::CleanupListed(result) => cleanup_listed(app, result),
+        Dm::CleanupListed(folder, result) => cleanup_listed(app, folder, result),
         Dm::CleanupRefresh => return refresh_cleanup(app),
         Dm::CleanupRefreshed(result) => cleanup_refreshed(app, result),
         Dm::CleanupTick { path, on } => update_cleanup(app, |state| state.toggle(&path, on)),
@@ -364,6 +365,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         Dm::OpenPrTool => return open_pr_tool(app),
         Dm::ClosePrTool => {
             app.delivery.pr_tool.open = false;
+            app.delivery.pr_tool.card_folder = None;
             app.delivery.pr_tool.created = None;
             app.delivery.pr_tool.request = app.delivery.pr_tool.request.saturating_add(1);
         }
@@ -373,11 +375,11 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         | Dm::PrBodyEdit(_)
         | Dm::PrBase(_)
         | Dm::PrDraft(_)) => {
-            let folder = app.settings.folder.clone().unwrap_or_default();
+            let folder = pr_folder(app).unwrap_or_default();
             if !crate::delivery_ui::apply_pr_tool_message(
                 &mut app.delivery.pr_tool,
                 &folder,
-                app.settings.folder.as_deref(),
+                Some(folder.as_str()).filter(|f| !f.is_empty()),
                 message,
             ) {
                 return Task::none();
@@ -413,8 +415,19 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
     Task::none()
 }
 
+/// The folder the form is for: a reply's own folder when it was opened from one, else the window's.
+fn pr_folder(app: &App) -> Option<String> {
+    let chosen = app.delivery.pr_tool.card_folder.clone();
+    chosen.or_else(|| app.settings.folder.clone())
+}
+
+pub(super) fn open_pr_for(app: &mut App, folder: String) -> Task<Msg> {
+    app.delivery.pr_tool.card_folder = Some(folder);
+    open_pr_tool(app)
+}
+
 fn open_pr_tool(app: &mut App) -> Task<Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = pr_folder(app) else {
         app.delivery.notice = Some(NO_FOLDER.to_string());
         return Task::none();
     };
@@ -444,7 +457,7 @@ fn open_pr_tool(app: &mut App) -> Task<Msg> {
 }
 
 fn create_pr(app: &mut App) -> Task<Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = pr_folder(app) else {
         app.delivery.pr_tool.notice = Some(NO_FOLDER.to_string());
         return Task::none();
     };
@@ -485,7 +498,7 @@ fn pr_created(
     request: u64,
     result: dawsha_devops::flow::ActionResult,
 ) -> Task<Msg> {
-    if app.settings.folder.as_deref() != Some(folder)
+    if pr_folder(app).as_deref() != Some(folder)
         || app.delivery.pr_tool.request != request
         || !app.delivery.pr_tool.open
     {

@@ -103,9 +103,13 @@ pub(super) fn insert_into_pane(app: &mut App, index: usize, text: &str) -> Resul
         return Err(refusal);
     }
     let (session, name) = (pane.snapshot.session, pane.name.clone());
-    let bytes =
-        crate::chat::composer_bytes(text).ok_or_else(|| "There is nothing to add.".to_owned())?;
-    app.send(Message::Input { session, bytes });
+    if text.trim().is_empty() {
+        return Err("There is nothing to add.".to_owned());
+    }
+    app.send(Message::PasteText {
+        session,
+        text: text.to_owned(),
+    });
     Ok(name)
 }
 
@@ -132,6 +136,13 @@ pub(super) fn send(app: &mut App, command: WatchCommand) {
 
 /// Keeps the watch in step with the sessions, applies what the worker reported, and sends any merge that is now due.
 pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
+    if !app.settings.watch_pull_requests {
+        // Dropping the worker ends its gh calls; what it last reported is forgotten.
+        app.pr_watch.worker = None;
+        app.pr_watch.states.clear();
+        app.pr_watch.looked_at = None;
+        return Task::none();
+    }
     ensure_worker(app);
     let sessions: Vec<(String, String)> = watched_panes(app)
         .map(|(pane, folder)| (key_of(pane.snapshot.session), folder))

@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 pub(crate) fn encode_body(
     body: &Value,
     project_dir: Option<&str>,
+    user_files: bool,
 ) -> Result<(Vec<u8>, Option<String>), String> {
     match body.get("type").and_then(Value::as_str).unwrap_or("none") {
         "none" => Ok((Vec::new(), None)),
@@ -39,9 +40,10 @@ pub(crate) fn encode_body(
             ))
         }
         "binary" => {
-            let path = resolve_file(
+            let path = body_file(
                 body.get("file").and_then(Value::as_str).unwrap_or(""),
                 project_dir,
+                user_files,
             )?;
             Ok((
                 std::fs::read(path)
@@ -87,7 +89,7 @@ pub(crate) fn encode_body(
                 }
                 bytes.extend_from_slice(b"\r\n\r\n");
                 if field.get("type").and_then(Value::as_str) == Some("file") {
-                    let path = resolve_file(value, project_dir)?;
+                    let path = body_file(value, project_dir, user_files)?;
                     bytes.extend_from_slice(
                         &std::fs::read(path).map_err(|_| {
                             "A multipart request file could not be read.".to_owned()
@@ -140,10 +142,31 @@ fn quote_form(value: &str) -> String {
         })
         .collect()
 }
+fn body_file(
+    path: &str,
+    project: Option<&str>,
+    user_files: bool,
+) -> Result<std::path::PathBuf, String> {
+    if !user_files {
+        return resolve_file(path, project);
+    }
+    let target = std::path::Path::new(project.unwrap_or("")).join(path);
+    if path.is_empty() || !dawsha_core::local_path::is_local(&target) {
+        return Err("Request files must be files on this PC.".to_owned());
+    }
+    Ok(target)
+}
+
 /// Resolves a request body file inside the project folder, following links before checking scope.
 pub fn resolve_file(path: &str, project: Option<&str>) -> Result<std::path::PathBuf, String> {
     let project = project
         .ok_or_else(|| "Request files can only be read inside a project folder.".to_owned())?;
+    if [project, path]
+        .iter()
+        .any(|part| !dawsha_core::local_path::is_local(std::path::Path::new(part)))
+    {
+        return Err("Request files must be files on this PC.".to_owned());
+    }
     let root = std::fs::canonicalize(project)
         .map_err(|_| "The project folder could not be found.".to_owned())?;
     let target = std::fs::canonicalize(root.join(path))

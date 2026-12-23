@@ -4,7 +4,7 @@ use super::{letter, scm};
 use crate::app::{App, Msg};
 use crate::files_ui::{ImageView, ScmDiff, ScmHunk, ScmMenu, ScmUi};
 use crate::theme::Palette;
-use crate::ui::diff::{DiffLine, DiffMark};
+use crate::ui::diff::{DiffLine, DiffMark, Extras};
 use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_editor::{Span, SyntaxHighlighter};
 use iced::widget::{column, container, row, Space};
@@ -27,9 +27,9 @@ pub(in super::super) fn changes(app: &App, p: Palette) -> Option<Element<'_, Msg
             path,
             diff,
             false,
-            dark,
-            size,
-            state.inline,
+            (dark, size),
+            state.side_by_side,
+            None,
         ));
     }
     let path = state.selected.as_deref()?;
@@ -47,7 +47,16 @@ pub(in super::super) fn changes(app: &App, p: Palette) -> Option<Element<'_, Msg
         return Some(picture(&look, image, tracked));
     }
     let diff = state.diff.as_ref()?;
-    Some(text_diff(&look, path, diff, true, dark, size, state.inline))
+    let extras = super::files_scm_review::extras(app, path, diff, &look);
+    Some(text_diff(
+        &look,
+        path,
+        diff,
+        true,
+        (dark, size),
+        state.side_by_side,
+        extras,
+    ))
 }
 
 fn coloured(path: &str, text: &str, dark: bool) -> (Vec<String>, Vec<Vec<Span>>) {
@@ -74,9 +83,9 @@ fn text_diff<'a>(
     path: &str,
     diff: &ScmDiff,
     actions: bool,
-    dark: bool,
-    size: f32,
-    inline: bool,
+    (dark, size): (bool, f32),
+    split: bool,
+    extras: Extras<Msg>,
 ) -> Element<'a, Msg> {
     let (old, old_spans) = coloured(path, &diff.base, dark);
     let (new, new_spans) = coloured(path, &diff.current, dark);
@@ -87,24 +96,42 @@ fn text_diff<'a>(
         mark,
         hunk: None,
     };
-    if !inline {
+    let owned = path.to_string();
+    let on_hunk: Option<Rc<dyn Fn(usize) -> Msg>> = Some(Rc::new(move |index| {
+        scm(ScmUi::Menu(ScmMenu::Hunk(owned.clone(), index)))
+    }));
+    let mut taken = vec![false; diff.hunks.len()];
+    // The first changed row of each hunk carries the hunk's button.
+    let mut claim = |at: usize| -> Option<usize> {
+        let index = diff.hunks.iter().position(|hunk| covers(hunk, at))?;
+        let seen = taken.get_mut(index)?;
+        (actions && !std::mem::replace(seen, true)).then_some(index)
+    };
+    if split {
+        let mut next_new = 0;
         let rows = dawsha_editor::side_by_side(&diff.base, &diff.current)
             .into_iter()
             .map(|pair| {
                 let same = pair.change == dawsha_editor::LineChange::Same;
                 let mark = |changed| if same { DiffMark::Same } else { changed };
-                (
-                    pair.left
-                        .map(|(at, _)| line(&old, &old_spans, at, mark(DiffMark::Removed))),
-                    pair.right
-                        .map(|(at, _)| line(&new, &new_spans, at, mark(DiffMark::Added))),
-                )
+                let left = pair
+                    .left
+                    .map(|(at, _)| line(&old, &old_spans, at, mark(DiffMark::Removed)));
+                let mut right = pair
+                    .right
+                    .map(|(at, _)| (at, line(&new, &new_spans, at, mark(DiffMark::Added))));
+                let hunk = (!same)
+                    .then(|| claim(right.as_ref().map_or(next_new, |(at, _)| *at)))
+                    .flatten();
+                if let Some((at, _)) = &right {
+                    next_new = at + 1;
+                }
+                (hunk, left, right.take().map(|(_, line)| line))
             })
             .collect();
-        return ui::diff::side_by_side(look, dark, size, rows);
+        return ui::diff::side_by_side(look, dark, size, rows, on_hunk, extras);
     }
     let mut lines = Vec::new();
-    let mut taken = vec![false; diff.hunks.len()];
     let mut next_new = 0;
     for part in dawsha_editor::inline_diff(&diff.base, &diff.current) {
         let mut drawn = match (part.change, part.other_index, part.base_index) {
@@ -119,26 +146,15 @@ fn text_diff<'a>(
             (_, Some(at), _) => line(&new, &new_spans, at, DiffMark::Added),
             _ => continue,
         };
-        if drawn.mark != DiffMark::Same && actions {
-            let at = part.other_index.unwrap_or(next_new);
-            if let Some(index) = diff.hunks.iter().position(|hunk| covers(hunk, at)) {
-                if let Some(seen) = taken.get_mut(index) {
-                    if !std::mem::replace(seen, true) {
-                        drawn.hunk = Some(index);
-                    }
-                }
-            }
+        if drawn.mark != DiffMark::Same {
+            drawn.hunk = claim(part.other_index.unwrap_or(next_new));
         }
         if let Some(at) = part.other_index {
             next_new = at + 1;
         }
         lines.push(drawn);
     }
-    let owned = path.to_string();
-    let on_hunk: Option<Rc<dyn Fn(usize) -> Msg>> = Some(Rc::new(move |index| {
-        scm(ScmUi::Menu(ScmMenu::Hunk(owned.clone(), index)))
-    }));
-    ui::diff::inline(look, dark, size, lines, on_hunk)
+    ui::diff::inline(look, dark, size, lines, on_hunk, extras)
 }
 
 /// A changed image, alone or split against the version on main.

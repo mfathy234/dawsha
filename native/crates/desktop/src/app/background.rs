@@ -265,6 +265,7 @@ pub(super) fn close_settings(app: &mut App) {
                 .into();
     }
     app.show_settings = false;
+    app.settings_screen = Default::default();
 }
 
 /// The dim in percent when the picture is drawn behind the panes, or None when it is not.

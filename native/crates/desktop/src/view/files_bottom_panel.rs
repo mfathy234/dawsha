@@ -1,11 +1,87 @@
 //! The Files screen's bottom panel tabs and their existing native content.
 
 use crate::app::{App, Msg};
-use crate::files_ui::{diagnostics_counts, FilesBottomPanel, FilesMsg};
+use crate::files_ui::{diagnostics_counts, FilesBottomPanel, FilesMsg, ToolTabMsg};
 use crate::theme::Palette;
 use crate::ui::{self, Look};
-use iced::widget::{column, row};
+use iced::widget::{column, responsive, row};
 use iced::{Element, Length};
+
+/// The room the "…" button takes.
+const MORE_WIDTH: f32 = 32.0;
+
+/// The tabs that fit; the others are listed behind a "…" button, and the open one always shows.
+fn strip<'a>(
+    look: Look,
+    tabs: Vec<(FilesBottomPanel, String)>,
+    open: FilesBottomPanel,
+) -> Element<'a, Msg> {
+    responsive(move |size| {
+        let widths: Vec<f32> = tabs
+            .iter()
+            .map(|(_, label)| {
+                ui::text_width(label, ui::Role::Label, None)
+                    + ui::tokens::SP3 * 2.0
+                    + ui::tokens::SP_H
+            })
+            .collect();
+        let mut shown = vec![true; tabs.len()];
+        if widths.iter().sum::<f32>() > size.width {
+            let chosen = tabs.iter().position(|(tab, _)| *tab == open);
+            let mut used = MORE_WIDTH + chosen.map_or(0.0, |at| widths[at]);
+            let mut full = false;
+            for (at, width) in widths.iter().enumerate() {
+                if Some(at) == chosen {
+                    continue;
+                }
+                full |= used + width > size.width;
+                shown[at] = !full;
+                if !full {
+                    used += width;
+                }
+            }
+        }
+        let mut items = Vec::new();
+        let mut hidden = Vec::new();
+        for ((tab, label), shown) in tabs.iter().zip(shown) {
+            if shown {
+                items.push(ui::tab(
+                    label.clone(),
+                    *tab == open,
+                    Msg::Files(FilesMsg::BottomPanelSelect(*tab)),
+                ));
+            } else {
+                hidden.push(*tab);
+            }
+        }
+        let mut line = row![ui::tabs(&look, false, items)].align_y(iced::Alignment::Center);
+        if !hidden.is_empty() {
+            line = line.push(ui::icon_btn(
+                &look,
+                ui::icons::MORE,
+                "More panels",
+                ui::IconSize::Sm,
+                false,
+                Some(Msg::Files(FilesMsg::ToolTab(ToolTabMsg::TabsMenu(hidden)))),
+            ));
+        }
+        iced::widget::container(line).center_y(Length::Fill).into()
+    })
+    .into()
+}
+
+/// The name of a panel in the list of the tabs that did not fit.
+pub(super) fn panel_name(tab: FilesBottomPanel) -> &'static str {
+    match tab {
+        FilesBottomPanel::Run => "Run",
+        FilesBottomPanel::Problems => "Problems",
+        FilesBottomPanel::Config => "Config",
+        FilesBottomPanel::TestResults => "Test results",
+        FilesBottomPanel::Dependencies => "Dependencies",
+        FilesBottomPanel::PullRequest => "Pull request",
+        FilesBottomPanel::Browser => "Browser",
+    }
+}
 
 /// Draws the closed tab strip or the selected panel with its tab strip.
 pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -21,22 +97,20 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         (FilesBottomPanel::Config, "Config", None),
         (FilesBottomPanel::TestResults, "Test results", None),
         (FilesBottomPanel::Browser, "Browser", None),
+        (FilesBottomPanel::Dependencies, "Dependencies", None),
+        (FilesBottomPanel::PullRequest, "Pull request", None),
     ];
-    let mut tab_items = Vec::new();
-    for (tab, label, count) in tabs {
-        let label = count
-            .filter(|count| *count > 0)
-            .map_or_else(|| label.to_string(), |count| format!("{label} {count}"));
-        tab_items.push(ui::tab(
-            label,
-            app.files.bottom_panel == tab,
-            Msg::Files(FilesMsg::BottomPanelSelect(tab)),
-        ));
-    }
-    let tabs = ui::tabs(&look, false, tab_items);
+    let tabs: Vec<(FilesBottomPanel, String)> = tabs
+        .into_iter()
+        .map(|(tab, label, count)| {
+            let label = count
+                .filter(|count| *count > 0)
+                .map_or_else(|| label.to_string(), |count| format!("{label} {count}"));
+            (tab, label)
+        })
+        .collect();
     let tab_row = row![
-        tabs,
-        iced::widget::Space::new().width(Length::Fill),
+        strip(look, tabs, app.files.bottom_panel),
         ui::icon_btn(
             &look,
             if app.files.bottom_panel_open {
@@ -69,6 +143,8 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             }
             FilesBottomPanel::Problems => super::files_view::problems(&app.files, &look, counts),
             FilesBottomPanel::Config => super::files_explorer::config(&app.files, p),
+            FilesBottomPanel::Dependencies => super::files_side_tools::dependencies(app, p),
+            FilesBottomPanel::PullRequest => super::files_pr_tab::pull_request(app, p),
             FilesBottomPanel::TestResults => {
                 super::files_testing::testing_view(&app.files.testing, p)
             }

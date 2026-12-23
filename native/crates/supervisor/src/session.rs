@@ -17,6 +17,8 @@ use dawsha_terminal::osc::OscEvent;
 use dawsha_terminal::screen::Screen;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
+const MAX_QUEUED_OSC_EVENTS: usize = 128;
+
 #[derive(Debug)]
 pub enum SessionError {
     Pty(String),
@@ -78,10 +80,14 @@ pub struct Session {
     seq: u64,
     exit: Option<Option<i32>>,
     osc_events: Vec<OscEvent>,
+    recording_pending: Vec<u8>,
+    _script_folder: Option<crate::shell_integration::ScriptFolder>,
+    last_links: Vec<dawsha_core::snapshot::LinkRun>,
 }
 
 impl Session {
     pub fn spawn(id: SessionId, spec: &SpawnSpec) -> Result<Self, SessionError> {
+        let secret = session_secret()?;
         let system = native_pty_system();
         let size = PtySize {
             rows: spec.rows,
@@ -94,8 +100,12 @@ impl Session {
             .openpty(size)
             .map_err(|e| SessionError::Pty(e.to_string()))?;
         let mut builder = CommandBuilder::new(spec.program.clone());
-        let integrated = crate::shell_integration::integrated_args(&spec.program, &spec.args);
-        let args = integrated.as_deref().unwrap_or(&spec.args);
+        let integrated =
+            crate::shell_integration::integrated_launch(&spec.program, &spec.args, &secret)
+                .map_err(SessionError::Pty)?;
+        let args = integrated
+            .as_ref()
+            .map_or(&spec.args, |launch| &launch.args);
         for arg in args {
             builder.arg(arg.clone());
         }
@@ -104,6 +114,11 @@ impl Session {
         }
         for (key, val) in &spec.env {
             builder.env(key.clone(), val.clone());
+        }
+        if let Some(launch) = integrated.as_ref() {
+            for (key, value) in &launch.env {
+                builder.env(key.clone(), value.clone());
+            }
         }
         if let Some(ref cwd) = spec.cwd {
             builder.cwd(cwd.clone());
@@ -141,7 +156,7 @@ impl Session {
 
         Ok(Self {
             id,
-            screen: Screen::new(spec.cols, spec.rows),
+            screen: Screen::new_with_secret(spec.cols, spec.rows, Some(&secret)),
             master,
             writer,
             child,
@@ -152,6 +167,9 @@ impl Session {
             seq: 0,
             exit: None,
             osc_events: Vec::new(),
+            recording_pending: Vec::new(),
+            _script_folder: integrated.and_then(|launch| launch.folder),
+            last_links: Vec::new(),
         })
     }
 
@@ -164,9 +182,24 @@ impl Session {
         self.id
     }
 
+    /// Removes per-session shell startup files and reports any cleanup failure.
+    pub fn cleanup_integration(&mut self) -> Result<(), String> {
+        let Some(folder) = self._script_folder.take() else {
+            return Ok(());
+        };
+        folder
+            .remove()
+            .map_err(|_| "The shell integration files could not be removed.".to_string())
+    }
+
     /// The last `lines` lines of the history and the screen.
     pub fn tail(&self, lines: usize) -> String {
         self.screen.tail(lines)
+    }
+
+    /// The bytes still held back from the recording, for a session that is ending.
+    pub fn take_held(&mut self) -> Vec<u8> {
+        dawsha_terminal::osc::held_for_recording(std::mem::take(&mut self.recording_pending))
     }
 
     /// Scrolls the view back (positive) or forward (negative) through the history.
@@ -217,6 +250,10 @@ impl Session {
         while let Ok(chunk) = self.output.try_recv() {
             self.screen.feed(&chunk);
             self.osc_events.extend(self.screen.take_osc_events());
+            let overflow = self.osc_events.len().saturating_sub(MAX_QUEUED_OSC_EVENTS);
+            if overflow > 0 {
+                self.osc_events.drain(..overflow);
+            }
             out.extend_from_slice(&chunk);
         }
         let replies = self.screen.take_replies();
@@ -224,7 +261,11 @@ impl Session {
             // A program that asked for the cursor position waits for this; a write error means it exited.
             let _ = self.write_input(&replies);
         }
-        out
+        let mut combined = std::mem::take(&mut self.recording_pending);
+        combined.extend_from_slice(&out);
+        let (safe, pending) = dawsha_terminal::osc::strip_command_sequences_pending(&combined);
+        self.recording_pending = pending;
+        safe
     }
 
     /// The changes since the last delta or snapshot: rows whose text or style changed, and the
@@ -252,6 +293,15 @@ impl Session {
         })
     }
 
+    /// The screen's hyperlinks when they differ from the ones last taken.
+    pub fn take_links(&mut self) -> Option<Vec<dawsha_core::snapshot::LinkRun>> {
+        let links = self.screen.links();
+        (links != self.last_links).then(|| {
+            self.last_links.clone_from(&links);
+            links
+        })
+    }
+
     pub fn lines(&self) -> Vec<String> {
         self.screen.lines()
     }
@@ -267,6 +317,7 @@ impl Session {
             .screen
             .snapshot(self.id, generation, self.seq.wrapping_add(1));
         self.seq = snapshot.seq;
+        self.last_links.clear();
         self.last_lines = self.screen.lines();
         self.last_styles = self.screen.styles();
         self.last_cursor = Some(snapshot.cursor);
@@ -294,4 +345,20 @@ impl Session {
     pub fn kill(&mut self) {
         let _ = self.child.kill();
     }
+}
+
+fn session_secret() -> Result<String, SessionError> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|_| SessionError::Pty("Could not prepare shell integration.".into()))?;
+    let mut secret = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        if write!(&mut secret, "{byte:02x}").is_err() {
+            return Err(SessionError::Pty(
+                "Could not prepare shell integration.".into(),
+            ));
+        }
+    }
+    Ok(secret)
 }

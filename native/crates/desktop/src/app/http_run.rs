@@ -1,7 +1,8 @@
 //! Runs HTTP requests and collections away from the window event loop.
 
-use super::http::HttpMsg;
+use super::http::{HttpMsg, TrustAsk};
 use super::{App, Msg};
+use dawsha_http::ScriptTrust;
 use iced::Task;
 use serde_json::Value;
 use std::sync::atomic::AtomicBool;
@@ -9,225 +10,135 @@ use std::sync::Arc;
 
 /// Sends the currently edited request on a worker thread.
 pub(super) fn send(app: &mut App) -> Task<Msg> {
-    let request = match serde_json::from_str::<Value>(&app.http.editor.text()) {
+    send_trusting(app, false)
+}
+
+/// Sends, asking first when the scripts are not trusted; `skip` sends without them.
+pub(super) fn send_trusting(app: &mut App, skip: bool) -> Task<Msg> {
+    // Enter in the address and the Ctrl+Enter shortcut can both ask for the same send.
+    if app.http.sending {
+        return Task::none();
+    }
+    let request = match super::http_editor::edited_request(&app.http) {
         Ok(request) => request,
-        Err(_) => {
-            app.http.error = Some("The request editor must contain valid JSON.".to_owned());
+        Err(error) => {
+            app.http.error = Some(error);
             return Task::none();
         }
     };
+    if request
+        .get("url")
+        .and_then(Value::as_str)
+        .is_none_or(|url| url.trim().is_empty())
+    {
+        app.http.error = Some("Enter a URL before sending the request.".to_owned());
+        return Task::none();
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = Arc::clone(&cancel);
-    let project_dir = app.settings.folder.clone();
-    let environment = environment_values(&app.http);
-    let collection = app
-        .http
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.get("collections"))
-        .and_then(Value::as_array)
-        .and_then(|items| {
-            items.iter().find(|item| {
-                item.get("id").and_then(Value::as_str) == app.http.collection_id.as_deref()
-            })
-        })
-        .map(|item| variable_values(item.get("variables")))
-        .unwrap_or_default();
-    let globals = app
-        .http
-        .workspace
-        .as_ref()
-        .map(|workspace| variable_values(workspace.get("globals")))
-        .unwrap_or_default();
+    let project_dir = app.http.owner.clone();
+    let workspace = app.http.workspace.clone().unwrap_or(Value::Null);
+    let mut cookies = jar(&app.http);
+    let collection_id = app.http.collection_id.clone();
+    let scripts = match dawsha_http::script_trust(&workspace, collection_id.as_deref(), &request) {
+        ScriptTrust::Run => true,
+        ScriptTrust::Ask { entry, name } if !skip => {
+            app.http.trust_ask = Some(TrustAsk {
+                entry,
+                name,
+                run: false,
+            });
+            return Task::none();
+        }
+        _ => false,
+    };
+    let environment_id = active_environment(&workspace);
+    app.http.send_seq = app.http.send_seq.wrapping_add(1);
+    let seq = app.http.send_seq;
+    app.http.sent_request_id = request
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| app.http.request_id.clone());
+    app.http.sent_tab_id = app.http.request_tab_id.clone();
+    app.http.sent_collection_id = collection_id.clone();
+    app.http.sent_secrets = dawsha_http::send_secrets(
+        &request,
+        &workspace,
+        collection_id.as_deref(),
+        environment_id.as_deref(),
+    );
+    app.http.sent_request = Some(dawsha_http::mask_secrets(&request, &app.http.sent_secrets));
     app.http.sending = true;
     app.http.send_cancel = Some(cancel);
+    let body_cap = app.settings.http.body_cap;
     Task::perform(
         async move {
             std::thread::spawn(move || {
-                let mut request = request;
-                let pre = request
-                    .get("scripts")
-                    .and_then(|scripts| scripts.get("preRequest"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let post = request
-                    .get("scripts")
-                    .and_then(|scripts| scripts.get("postResponse"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let mut variables = std::collections::BTreeMap::new();
-                let mut tests = Vec::new();
-                let mut logs = Vec::new();
-                if !pre.trim().is_empty() {
-                    let output = dawsha_http::run_script(
-                        &pre,
-                        dawsha_http::ScriptInput {
-                            request: request.clone(),
-                            response: None,
-                            phase: "pre".to_owned(),
-                            variables,
-                            iteration_data: std::collections::BTreeMap::new(),
-                            environment: environment.clone(),
-                            collection: collection.clone(),
-                            globals: globals.clone(),
-                        },
-                        &mut |nested: Value| {
-                            dawsha_http::send_http_cancellable(
-                                &nested,
-                                1_000_000,
-                                project_dir.as_deref(),
-                                Some(&signal),
-                            )
-                        },
-                    )?;
-                    request = output.request;
-                    variables = output.variables;
-                    tests.extend(output.tests);
-                    logs.extend(output.logs);
-                }
-                let mut response = dawsha_http::send_http_cancellable(
-                    &request,
-                    1_000_000,
-                    project_dir.as_deref(),
-                    Some(&signal),
-                )?;
-                if !post.trim().is_empty() {
-                    let output = dawsha_http::run_script(
-                        &post,
-                        dawsha_http::ScriptInput {
-                            request,
-                            response: Some(response.clone()),
-                            phase: "post".to_owned(),
-                            variables,
-                            iteration_data: std::collections::BTreeMap::new(),
-                            environment,
-                            collection,
-                            globals,
-                        },
-                        &mut |nested: Value| {
-                            dawsha_http::send_http_cancellable(
-                                &nested,
-                                1_000_000,
-                                project_dir.as_deref(),
-                                Some(&signal),
-                            )
-                        },
-                    )?;
-                    tests.extend(output.tests);
-                    logs.extend(output.logs);
-                }
-                if let Some(object) = response.as_object_mut() {
-                    object.insert("tests".into(), Value::Array(tests));
-                    object.insert("logs".into(), Value::Array(logs));
-                }
-                Ok(response)
+                let mut after = workspace.clone();
+                let done = dawsha_http::run_exchange(
+                    &dawsha_http::Exchange {
+                        request: &request,
+                        collection_id: collection_id.as_deref(),
+                        environment_id: environment_id.as_deref(),
+                        variables: &Default::default(),
+                        scripts,
+                        body_cap_bytes: body_cap,
+                        project_dir: project_dir.as_deref(),
+                        cancelled: Some(&signal),
+                    },
+                    &mut after,
+                    &mut cookies,
+                );
+                Box::new(super::http::SendDone {
+                    seq,
+                    response: done.response,
+                    request: done.request,
+                    secrets: done.secrets,
+                    effects: super::http::Effects {
+                        owner: project_dir,
+                        before: workspace,
+                        after,
+                        collection_id,
+                        environment_id,
+                    },
+                    cookies: cookies.iter().map(cookie_value).collect(),
+                })
             })
             .join()
-            .unwrap_or_else(|_| Err("The request worker stopped unexpectedly.".to_owned()))
+            .ok()
         },
-        |result| Msg::Http(HttpMsg::Sent(result)),
+        move |done| {
+            Msg::Http(done.map_or_else(
+                || HttpMsg::Sent(Err("The request worker stopped unexpectedly.".to_owned())),
+                HttpMsg::Exchanged,
+            ))
+        },
     )
 }
 
-fn variable_values(value: Option<&Value>) -> std::collections::BTreeMap<String, String> {
-    value
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|item| item.get("enabled").and_then(Value::as_bool) != Some(false))
-        .filter_map(|item| {
-            Some((
-                item.get("key")?.as_str()?.to_owned(),
-                item.get("currentValue")
-                    .or_else(|| item.get("sharedValue"))
-                    .or_else(|| item.get("value"))?
-                    .as_str()?
-                    .to_owned(),
-            ))
-        })
+/// The id of the environment the screen has chosen.
+pub(super) fn active_environment(workspace: &Value) -> Option<String> {
+    workspace["activeEnvironmentId"].as_str().map(str::to_owned)
+}
+
+/// The cookie jar as the transport reads it.
+pub(super) fn jar(state: &super::http::HttpState) -> Vec<dawsha_http::Cookie> {
+    state
+        .cookies
+        .iter()
+        .filter_map(super::http::cookie_from_value)
         .collect()
 }
 
-fn environment_values(
-    state: &super::http::HttpState,
-) -> std::collections::BTreeMap<String, String> {
-    let Some(workspace) = state.workspace.as_ref() else {
-        return Default::default();
-    };
-    let active = workspace.get("activeEnvironmentId").and_then(Value::as_str);
-    workspace
-        .get("environments")
-        .and_then(Value::as_array)
-        .and_then(|items| {
-            items
-                .iter()
-                .find(|item| item.get("id").and_then(Value::as_str) == active)
-        })
-        .map(|item| variable_values(item.get("variables")))
-        .unwrap_or_default()
-}
-
-/// Runs the selected collection on a worker thread.
-pub(super) fn run_collection(app: &mut App) -> Task<Msg> {
-    let (Some(workspace), Some(id)) = (
-        app.http.workspace.as_ref(),
-        app.http.collection_id.as_deref(),
-    ) else {
-        return Task::none();
-    };
-    let Some(collection) = workspace
-        .get("collections")
-        .and_then(Value::as_array)
-        .and_then(|items| {
-            items
-                .iter()
-                .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
-        })
-        .cloned()
-    else {
-        return Task::none();
-    };
-    let project_dir = app.settings.folder.clone();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let signal = Arc::clone(&cancel);
-    app.http.running = true;
-    app.http.run_cancel = Some(cancel);
-    let options = dawsha_http::RunnerOptions {
-        iterations: 1,
-        delay_ms: 0,
-        stop_on_failure: false,
-        data_file: None,
-    };
-    app.http.progress = Some(dawsha_http::RunProgress {
-        completed: 0,
-        total: collection
-            .get("requests")
-            .and_then(Value::as_object)
-            .map_or(0, serde_json::Map::len),
-        steps: Vec::new(),
-        done: false,
-    });
-    Task::perform(
-        async move {
-            std::thread::spawn(move || {
-                dawsha_http::run_collection_controlled(
-                    dawsha_http::RunContext {
-                        collection: &collection,
-                        folder_id: None,
-                        request_ids: None,
-                        options: &options,
-                        body_cap_bytes: 1_000_000,
-                        project_dir: project_dir.as_deref(),
-                        cancelled: &signal,
-                    },
-                    |_| {},
-                )
-            })
-            .join()
-            .unwrap_or_else(|_| Err("The collection runner stopped unexpectedly.".to_owned()))
-        },
-        |result| Msg::Http(HttpMsg::RunFinished(result)),
-    )
+pub(super) fn cookie_value(cookie: &dawsha_http::Cookie) -> Value {
+    serde_json::json!({
+        "name": cookie.name,
+        "value": cookie.value,
+        "domain": cookie.domain,
+        "path": cookie.path,
+        "expires": cookie.expires,
+        "httpOnly": cookie.http_only,
+        "secure": cookie.secure,
+    })
 }

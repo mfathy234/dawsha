@@ -161,6 +161,19 @@ fn an_escape_inside_the_text_never_ends_the_paste() {
 }
 
 #[test]
+fn a_prompt_for_a_program_without_bracketed_paste_can_never_press_enter() {
+    use dawsha_terminal::screen::insertion_bytes;
+    let prompt = "About:\r\n\n```\n\tif x {\r\t\ty();\n}\n```\n\n";
+    assert_eq!(
+        insertion_bytes(prompt, false),
+        b"About: ``` if x { y(); } ```"
+    );
+    assert!(insertion_bytes(prompt, true)
+        .windows(4)
+        .any(|w| w == b"\r\t\ty"));
+}
+
+#[test]
 fn the_screen_says_whether_the_program_asked_for_bracketed_paste() {
     let mut s = Screen::new(20, 3);
     assert!(!s.bracketed_paste());

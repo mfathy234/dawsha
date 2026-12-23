@@ -1,4 +1,4 @@
-//! The "Keyboard shortcuts" card of Settings and its question before restoring defaults.
+//! The "Keyboard shortcuts" rows of Settings and its question before restoring defaults.
 
 use crate::app::palette::CommandMsg;
 use crate::app::shortcut_settings::{changed, visible_rows, Pending, Row};
@@ -8,7 +8,7 @@ use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, Space};
-use iced::{Element, Length};
+use iced::Element;
 
 fn send(message: CommandMsg) -> Msg {
     Msg::Commands(message)
@@ -47,7 +47,15 @@ fn conflict<'a>(look: &Look, title: &str, pending: &Pending) -> Element<'a, Msg>
     .into()
 }
 
-fn command_row<'a>(app: &App, look: &Look, item: Row) -> Element<'a, Msg> {
+/// One command's row as Settings lists it, with what the keyboard can do on it.
+pub(super) struct ShortcutRow<'a> {
+    pub words: String,
+    pub face: Element<'a, Msg>,
+    pub record: Msg,
+    pub reset: Option<Msg>,
+}
+
+fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
     let state = &app.keyboard.settings;
     let recording = state.recording.as_deref() == Some(item.id.as_str());
     let shown: Element<'a, Msg> = if recording {
@@ -58,67 +66,77 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> Element<'a, Msg> {
             None => ui::line(look, Role::Secondary, Ink::Text3, "Not set").into(),
         }
     };
-    let reset: Element<'a, Msg> = if item.overridden {
-        ui::btn(look, Kind::Ghost, "Reset")
-            .size(Size::Sm)
-            .on_press(send(CommandMsg::Reset(item.id.clone())))
-            .into()
-    } else {
-        Space::new().into()
-    };
-    let title = row![
-        container(ui::line(look, Role::Body, Ink::Text, item.title.clone()))
-            .width(Length::Fill)
-            .clip(true),
-        ui::palette::key_button(
-            look,
-            shown,
-            recording,
-            send(CommandMsg::Record(item.id.clone()))
-        ),
-        container(reset).width(Length::Fixed(64.0)),
-    ]
-    .spacing(ui::tokens::SP3)
-    .height(Length::Fixed(ui::tokens::H_LG))
-    .align_y(Vertical::Center);
-    let mut content = column![title].spacing(ui::tokens::SP1);
+    let record = send(CommandMsg::Record(item.id.clone()));
+    let reset = item
+        .overridden
+        .then(|| send(CommandMsg::Reset(item.id.clone())));
+    let mut control = row![].spacing(ui::tokens::SP3).align_y(Vertical::Center);
+    if let Some(message) = &reset {
+        control = control.push(
+            ui::btn(look, Kind::Ghost, "Reset")
+                .size(Size::Sm)
+                .on_press(message.clone()),
+        );
+    }
+    control = control.push(ui::palette::key_button(
+        look,
+        shown,
+        recording,
+        record.clone(),
+    ));
+    let mut content = column![ui::pref_row(
+        look,
+        item.title.clone(),
+        Some(item.group.to_string()),
+        control
+    )];
+    let mut below = column![].spacing(ui::tokens::SP2);
+    let mut extra = false;
     if let Some((_, reason)) = state.notice.as_ref().filter(|(id, _)| *id == item.id) {
-        content = content.push(ui::tc(look, Role::Secondary, Ink::Danger, *reason));
+        below = below.push(ui::tc(look, Role::Secondary, Ink::Danger, *reason));
+        extra = true;
     }
     if let Some(pending) = state.pending.as_ref().filter(|p| p.id == item.id) {
-        content = content.push(conflict(look, &item.title, pending));
+        below = below.push(conflict(look, &item.title, pending));
+        extra = true;
     }
-    content.into()
+    if extra {
+        content = content.push(container(below).padding(iced::Padding {
+            top: 0.0,
+            right: ui::tokens::SP4,
+            bottom: ui::tokens::SP3,
+            left: ui::tokens::SP4,
+        }));
+    }
+    let keys = item.keys.first().map(format_shortcut).unwrap_or_default();
+    ShortcutRow {
+        words: format!("{} {} {keys}", item.group, item.title),
+        face: content.into(),
+        record,
+        reset,
+    }
 }
 
-/// The card.
-pub(super) fn card<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+/// The search line with "Restore defaults", and one row for each command.
+pub(super) fn parts<'a>(app: &App, look: &Look) -> (Element<'a, Msg>, Vec<ShortcutRow<'a>>) {
     let search = ui::field(look, "Search actions", app.keyboard.settings.query.clone())
         .search()
         .on_input(|query| send(CommandMsg::Search(query)));
     let restore = ui::btn(look, Kind::Default, "Restore defaults")
         .on_press_maybe((changed(app) > 0).then(|| send(CommandMsg::AskRestore)));
-    let mut body = column![row![Element::from(search), restore]
+    let mut tools = column![row![Element::from(search), restore]
         .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center),]
+        .align_y(Vertical::Center)]
     .spacing(ui::tokens::SP2);
     let rows = visible_rows(app);
     if rows.is_empty() {
-        body = body.push(ui::empty_line(look, "No shortcut matches."));
+        tools = tools.push(ui::empty_line(look, "No shortcut matches."));
     }
-    let mut group = "";
-    for item in rows {
-        if item.group != group {
-            group = item.group;
-            let label = ui::line(look, Role::Caption, Ink::Text3, group);
-            body = body.push(container(label).padding(iced::Padding {
-                top: ui::tokens::SP2,
-                ..iced::Padding::ZERO
-            }));
-        }
-        body = body.push(command_row(app, look, item));
-    }
-    ui::card_headed(look, "Keyboard shortcuts", vec![], body).into()
+    let rows = rows
+        .into_iter()
+        .map(|item| command_row(app, look, item))
+        .collect();
+    (tools.into(), rows)
 }
 
 /// The question before every shortcut goes back to its default.

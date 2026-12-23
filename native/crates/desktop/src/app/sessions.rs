@@ -1,0 +1,419 @@
+//! The Sessions layouts: the Grid, Board and Side panel switch, what the board and the panel
+//! remember, the View menu's choices and opening web links. None of it ends a session except
+//! the board's "Close all", which asks first.
+
+use super::panes::{remove_pane, resize_all};
+use super::{App, Layout, Msg};
+use crate::sessions_prefs::{GridStyle, SessionsPrefs, SideTab, PANEL_MAX, PANEL_MIN};
+use crate::theme::GAP;
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::Message;
+use iced::Task;
+use std::time::Instant;
+
+/// The session tab strip's height and the gap under it.
+pub const STRIP: f32 = 36.0 + GAP;
+/// The folded Side panel's rail.
+pub const PANEL_RAIL: f32 = 36.0;
+/// The board peek's header and reply bar.
+pub const PEEK_HEAD: f32 = 44.0;
+/// The reply bar under the peeked terminal.
+pub const PEEK_REPLY: f32 = 56.0;
+
+/// What the Sessions layouts keep while the window is open.
+#[derive(Debug, Default)]
+pub struct SessionsState {
+    /// The session peeked at beside the board.
+    pub peek: Option<u64>,
+    /// The reply typed under the peek.
+    pub reply: String,
+    /// The board's project filter; empty means all.
+    pub project: String,
+    /// The board's agent filter; empty means all.
+    pub agent: String,
+    /// The reviewed sessions "Close all" is asking about.
+    pub closing: Vec<u64>,
+    /// The Done card being dragged.
+    pub drag: Option<u64>,
+    /// Whether the list of tabs that did not fit is open.
+    pub more_tabs: bool,
+    /// Whether the Layouts popover is open.
+    pub layouts_open: bool,
+    /// The pointer's x and the panel's width when a resize began.
+    pub resize: Option<(f32, f32)>,
+    /// The session in Calm focus's large spot.
+    pub large: Option<u64>,
+    /// Keeps one click from opening a link twice.
+    pub once: crate::web_links::Once,
+    /// Opens a web address. Only the real window sets it, so a test never starts a browser.
+    pub opener: Option<Opener>,
+}
+
+/// Opens an accepted web address, or says why it could not.
+pub type Opener = fn(&str) -> Result<(), String>;
+
+/// Messages of the Sessions layouts.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SessionsMsg {
+    /// The Sessions view: the layout that was last used.
+    Open,
+    /// A session is to be shown: the Side panel stays, anything else goes to the grid.
+    Show,
+    /// Open the board's peek on a session.
+    Peek(u64),
+    /// Close the peek.
+    ClosePeek,
+    /// Leave the board for the grid on the peeked session.
+    PeekInGrid(u64),
+    /// The reply changed.
+    Reply(String),
+    /// Send the reply to the peeked session.
+    SendReply,
+    /// The board's project filter.
+    Project(String),
+    /// The board's agent filter.
+    Agent(String),
+    /// Move a Done session to Reviewed.
+    Review(u64),
+    /// Show what a session changed.
+    Changes(u64),
+    /// Ask to close the reviewed sessions.
+    AskClose(Vec<u64>),
+    /// Do not close them.
+    KeepOpen,
+    /// Close the ones still reviewed.
+    ConfirmClose,
+    /// A Done card was pressed and may be dragged.
+    Drag(u64),
+    /// The press ended on the card: a click.
+    Click(u64),
+    /// The press ended over the Reviewed column.
+    DropReviewed,
+    /// Show a Side panel tab.
+    Tab(SideTab),
+    /// Open or fold the Side panel.
+    PanelOpen(bool),
+    /// The pointer pressed the panel's edge.
+    ResizeStart,
+    /// The pointer let go of it.
+    ResizeEnd,
+    /// Open or close the list of hidden tabs.
+    MoreTabs,
+    /// Show a session picked from that list.
+    PickTab(usize),
+    /// Turn dimming of other sessions on or off.
+    Dim,
+    /// Open or close the Layouts popover.
+    Layouts,
+    /// Choose how the grid is arranged.
+    Style(GridStyle),
+    /// Whether the picked session moves to the large spot.
+    FocusMoves,
+    /// Open a web address from program output.
+    OpenLink(String),
+    /// The pointer left a terminal.
+    Unhover,
+}
+
+/// Whether `layout` is one of the Sessions layouts.
+pub fn is_sessions(layout: Layout) -> bool {
+    matches!(
+        layout,
+        Layout::Grid | Layout::Focus | Layout::Chat | Layout::Board | Layout::Panel
+    )
+}
+
+/// Whether the layout shows one session under the tab strip.
+pub fn single(layout: Layout) -> bool {
+    matches!(layout, Layout::Focus | Layout::Panel)
+}
+
+fn position(app: &App, session: u64) -> Option<usize> {
+    app.panes
+        .iter()
+        .position(|p| p.snapshot.session.0 == session)
+}
+
+fn prefs(app: &mut App, change: impl FnOnce(&mut SessionsPrefs)) {
+    super::change_settings(app, |settings| change(&mut settings.sessions));
+}
+
+/// Remembers the layout the person chose; Focus and Chat are passing states of the grid.
+pub(super) fn chosen(app: &mut App, layout: Layout) {
+    let saved = matches!(layout, Layout::Grid | Layout::Board | Layout::Panel);
+    if saved && app.settings.sessions.layout != layout {
+        prefs(app, |p| p.layout = layout);
+    }
+    if layout != Layout::Board {
+        app.sessions.peek = None;
+        app.sessions.drag = None;
+    }
+    app.sessions.more_tabs = false;
+}
+
+/// A pane took the focus: the large spot and the panel follow it.
+pub(super) fn focused(app: &mut App, before: usize) -> Task<Msg> {
+    if app.layout == Layout::Board && app.peeked() != Some(app.focused) {
+        return super::update(app, Msg::SetLayout(Layout::Grid));
+    }
+    let calm = app.layout == Layout::Grid && app.settings.sessions.grid_style == GridStyle::Focus;
+    if single(app.layout) || calm {
+        resize_all(app);
+    }
+    if app.layout == Layout::Panel && before != app.focused {
+        return read_session(app);
+    }
+    Task::none()
+}
+
+fn read_session(app: &mut App) -> Task<Msg> {
+    app.panel.session.outputs.clear();
+    app.panel.session.loaded = false;
+    super::session::session_read(app)
+}
+
+/// Says whether the Side panel shows In this chat, which is read only while it is on screen.
+fn sync_side(app: &mut App) {
+    app.panel.side_chat = app.layout == Layout::Panel
+        && app.settings.sessions.panel_open
+        && app.settings.sessions.panel_tab == SideTab::InChat;
+}
+
+/// Reads what the picked tab shows.
+fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
+    sync_side(app);
+    match tab {
+        SideTab::Session => read_session(app),
+        SideTab::InChat => Task::batch([
+            super::session::workers_read(app),
+            super::session::inventory_read(app),
+        ]),
+        SideTab::Http if app.http.workspace.is_none() => {
+            super::update(app, Msg::Http(super::http::HttpMsg::Load))
+        }
+        _ => Task::none(),
+    }
+}
+
+/// The Side panel's Session tab reads again when it is due, as the other panel does.
+pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    sync_side(app);
+    let due =
+        app.layout == Layout::Panel
+            && app.settings.sessions.panel_open
+            && app.settings.sessions.panel_tab == SideTab::Session
+            && app.panel.session.loaded_at.is_none_or(|at| {
+                now.saturating_duration_since(at) >= crate::panel::SESSION_REFRESH
+            });
+    if due {
+        super::session::session_read(app)
+    } else {
+        Task::none()
+    }
+}
+
+/// The pointer moved while the panel's edge is held.
+pub(super) fn resize_to(app: &mut App, x: f32) {
+    let Some((from, width)) = app.sessions.resize else {
+        // The first position after the press is where the drag starts.
+        return;
+    };
+    if from < 0.0 {
+        app.sessions.resize = Some((x, width));
+        return;
+    }
+    let next = (width + from - x).round().clamp(PANEL_MIN, PANEL_MAX);
+    if next != app.settings.sessions.panel_width {
+        app.settings.sessions.panel_width = next;
+        resize_all(app);
+    }
+}
+
+fn open_link(app: &mut App, url: &str) {
+    // Refused addresses do not count as the click's one open.
+    if crate::external::is_web_url(url) && !app.sessions.once.allow(Instant::now()) {
+        return;
+    }
+    let Some(opener) = app.sessions.opener else {
+        return;
+    };
+    if let Err(error) = crate::external::open_with(url, opener) {
+        app.status = error;
+    }
+}
+
+fn send_reply(app: &mut App) -> Task<Msg> {
+    let Some(index) = app.peeked() else {
+        return Task::none();
+    };
+    let Some(pane) = app.panes.get(index) else {
+        return Task::none();
+    };
+    let kind = pane.kind;
+    let session = pane.snapshot.session;
+    let tail = pane.snapshot.lines.join("\n");
+    let waiting = pane.activity == Some(dawsha_status::rules::RuleState::Blocked);
+    let agent = kind.agent().unwrap_or("shell");
+    if let Some(why) = crate::prompt_guard::refusal(&pane.name, agent, pane.ended(), waiting, &tail)
+    {
+        app.status = why;
+        return Task::none();
+    }
+    let Some(bytes) = crate::chat::composer_bytes(&app.sessions.reply) else {
+        return Task::none();
+    };
+    app.sessions.reply.clear();
+    app.send(Message::Input { session, bytes });
+    super::chat::submit_later(session, kind)
+}
+
+/// Whether a session may still be closed as reviewed: it has not started again since.
+fn reviewed(app: &App, session: u64) -> bool {
+    position(app, session).is_some_and(|i| {
+        let pane = &app.panes[i];
+        let state = app
+            .sidebar
+            .clocks
+            .get(&session)
+            .map_or_else(|| super::sidebar::pane_state(pane), |c| c.state);
+        crate::sessions_board::column(state) == crate::sessions_board::Column::Reviewed
+    })
+}
+
+fn close_reviewed(app: &mut App) {
+    for session in std::mem::take(&mut app.sessions.closing) {
+        if !reviewed(app, session) {
+            continue;
+        }
+        if let Some(i) = position(app, session) {
+            if !app.panes[i].ended() {
+                app.send(Message::Kill {
+                    session: SessionId(session),
+                });
+            }
+            remove_pane(app, i);
+        }
+    }
+}
+
+fn review(app: &mut App, session: u64) {
+    if let Some(clock) = app.sidebar.clocks.get_mut(&session) {
+        if clock.state == crate::frame::model::State::Done {
+            clock.state = crate::frame::model::State::Idle;
+        }
+    }
+}
+
+fn peek(app: &mut App, session: u64) -> Task<Msg> {
+    let Some(i) = position(app, session) else {
+        return Task::none();
+    };
+    app.sessions.peek = Some(session);
+    app.sessions.reply.clear();
+    app.focused = i;
+    resize_all(app);
+    Task::none()
+}
+
+fn show(app: &mut App) -> Layout {
+    if app.settings.sessions.layout == Layout::Panel {
+        Layout::Panel
+    } else {
+        Layout::Grid
+    }
+}
+
+/// Handles one message of the Sessions layouts.
+pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
+    match message {
+        SessionsMsg::Open => {
+            let layout = match app.settings.sessions.layout {
+                saved if is_sessions(saved) => saved,
+                _ => Layout::Grid,
+            };
+            return super::update(app, Msg::SetLayout(layout));
+        }
+        SessionsMsg::Show => {
+            let layout = show(app);
+            return super::update(app, Msg::SetLayout(layout));
+        }
+        SessionsMsg::Peek(session) => return peek(app, session),
+        SessionsMsg::ClosePeek => app.sessions.peek = None,
+        SessionsMsg::PeekInGrid(session) => {
+            let shown = super::update(app, Msg::SetLayout(Layout::Grid));
+            if let Some(i) = position(app, session) {
+                return Task::batch([shown, super::update(app, Msg::Focus(i))]);
+            }
+            return shown;
+        }
+        SessionsMsg::Reply(text) => app.sessions.reply = text,
+        SessionsMsg::SendReply => return send_reply(app),
+        SessionsMsg::Project(id) => app.sessions.project = id,
+        SessionsMsg::Agent(id) => app.sessions.agent = id,
+        SessionsMsg::Review(session) => review(app, session),
+        SessionsMsg::Changes(session) => {
+            if let Some(i) = position(app, session) {
+                return super::update(app, Msg::OpenPaneGit(i));
+            }
+        }
+        SessionsMsg::AskClose(sessions) => app.sessions.closing = sessions,
+        SessionsMsg::KeepOpen => app.sessions.closing.clear(),
+        SessionsMsg::ConfirmClose => close_reviewed(app),
+        SessionsMsg::Drag(session) => app.sessions.drag = Some(session),
+        SessionsMsg::Click(session) => {
+            app.sessions.drag = None;
+            return peek(app, session);
+        }
+        SessionsMsg::DropReviewed => {
+            if let Some(session) = app.sessions.drag.take() {
+                review(app, session);
+            }
+        }
+        SessionsMsg::Tab(tab) => {
+            prefs(app, |p| {
+                p.panel_tab = tab;
+                p.panel_open = true;
+            });
+            resize_all(app);
+            return read_side(app, tab);
+        }
+        SessionsMsg::PanelOpen(open) => {
+            prefs(app, |p| p.panel_open = open);
+            resize_all(app);
+            sync_side(app);
+        }
+        SessionsMsg::ResizeStart => {
+            app.sessions.resize = Some((-1.0, app.settings.sessions.panel_width));
+        }
+        SessionsMsg::ResizeEnd => {
+            if app.sessions.resize.take().is_some() {
+                prefs(app, |_| {});
+            }
+        }
+        SessionsMsg::MoreTabs => app.sessions.more_tabs = !app.sessions.more_tabs,
+        SessionsMsg::PickTab(index) => {
+            app.sessions.more_tabs = false;
+            return super::update(app, Msg::Focus(index));
+        }
+        SessionsMsg::Dim => prefs(app, |p| p.dim_others = !p.dim_others),
+        SessionsMsg::Layouts => {
+            app.show_view_menu = false;
+            app.sessions.layouts_open = !app.sessions.layouts_open;
+        }
+        SessionsMsg::Style(style) => {
+            prefs(app, |p| p.grid_style = style);
+            resize_all(app);
+        }
+        SessionsMsg::FocusMoves => {
+            app.sessions.large = app
+                .panes
+                .get(app.large_pane())
+                .map(|p| p.snapshot.session.0);
+            prefs(app, |p| p.focus_moves_selected = !p.focus_moves_selected);
+            resize_all(app);
+        }
+        SessionsMsg::OpenLink(url) => open_link(app, &url),
+        SessionsMsg::Unhover => app.hover = None,
+    }
+    Task::none()
+}

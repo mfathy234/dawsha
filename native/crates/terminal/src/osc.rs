@@ -21,48 +21,75 @@ pub enum OscEvent {
     Directory(String),
 }
 
-/// Incrementally parses OSC data without retaining a sequence larger than 8 KiB.
-#[derive(Debug, Default)]
+/// Incrementally parses OSC data without retaining a sequence larger than 12,000 bytes.
+#[derive(Default)]
 pub struct OscParser {
     data: Option<Vec<u8>>,
     escape: bool,
+    secret: Option<String>,
+}
+
+impl std::fmt::Debug for OscParser {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OscParser")
+            .field("data", &self.data.as_ref().map(|_| "[redacted]"))
+            .field("escape", &self.escape)
+            .field("secret", &"[redacted]")
+            .finish()
+    }
 }
 
 impl OscParser {
+    /// Creates a parser that accepts command completion events authenticated by `secret`.
+    pub fn with_secret(secret: &str) -> Self {
+        Self {
+            data: None,
+            escape: false,
+            secret: Some(secret.to_owned()),
+        }
+    }
+
     /// Feeds PTY bytes and returns the complete, valid events in them.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<OscEvent> {
         let mut events = Vec::new();
         for byte in bytes {
-            if self.data.is_none() {
-                if self.escape && *byte == b']' {
-                    self.data = Some(Vec::new());
-                }
-                self.escape = *byte == 0x1b;
-                continue;
-            }
-            if *byte == 0x07 || self.escape && *byte == b'\\' {
-                if let Some(data) = self.data.take() {
-                    if let Some(event) = parse_event(&data) {
-                        events.push(event);
-                    }
-                }
-                self.escape = false;
-            } else if let Some(data) = self.data.as_mut() {
-                if self.escape {
-                    data.push(0x1b);
-                    self.escape = false;
-                }
-                data.push(*byte);
-                if data.len() > OSC_MAX_BYTES {
+            if self.data.is_some() {
+                if self.escape && *byte != b'\\' {
+                    // Any other escape abandons the sequence and may start the next one.
                     self.data = None;
+                } else {
+                    self.data_byte(*byte, &mut events);
+                    continue;
                 }
             }
+            if self.escape && *byte == b']' {
+                self.data = Some(Vec::new());
+            }
+            self.escape = *byte == 0x1b;
         }
         events
     }
+
+    fn data_byte(&mut self, byte: u8, events: &mut Vec<OscEvent>) {
+        if byte == 0x07 || self.escape {
+            if let Some(data) = self.data.take() {
+                events.extend(parse_event(&data, self.secret.as_deref()));
+            }
+            self.escape = false;
+        } else if byte == 0x1b {
+            self.escape = true;
+        } else if byte == 0x18 || byte == 0x1a {
+            self.data = None;
+        } else if let Some(data) = self.data.as_mut() {
+            data.push(byte);
+            if data.len() > OSC_MAX_BYTES {
+                self.data = None;
+            }
+        }
+    }
 }
 
-fn parse_event(data: &[u8]) -> Option<OscEvent> {
+fn parse_event(data: &[u8], secret: Option<&str>) -> Option<OscEvent> {
     let text = std::str::from_utf8(data).ok()?;
     if let Some(rest) = text.strip_prefix("9;4;") {
         let mut parts = rest.split(';');
@@ -81,7 +108,9 @@ fn parse_event(data: &[u8]) -> Option<OscEvent> {
         let duration_ms = parts.next()?.parse::<u64>().ok()?;
         let command = decode_base64(parts.next()?)?;
         let folder = decode_base64(parts.next()?)?;
-        if parts.next().is_none()
+        let supplied_secret = parts.next()?;
+        if secret == Some(supplied_secret)
+            && parts.next().is_none()
             && !command.is_empty()
             && command.len() <= 4096
             && folder.len() <= 4096
@@ -99,6 +128,73 @@ fn parse_event(data: &[u8]) -> Option<OscEvent> {
         return decode_directory(uri).map(OscEvent::Directory);
     }
     None
+}
+
+const COMMAND_MARKER: &[u8] = b"\x1b]133;D";
+
+/// Removes complete command completion OSC sequences, including their command text and secret.
+pub fn strip_command_sequences(bytes: &[u8]) -> Vec<u8> {
+    strip_command_sequences_pending(bytes).0
+}
+
+/// Removes command sequences and returns any unfinished one for the next PTY read. What is held never
+/// grows past the parser's limit: a longer sequence is not one of ours and is let through.
+pub fn strip_command_sequences_pending(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some((&first, tail)) = rest.split_first() {
+        if first == 0x1b && rest.len() < COMMAND_MARKER.len() && COMMAND_MARKER.starts_with(rest) {
+            return (out, rest.to_vec());
+        }
+        if rest.starts_with(COMMAND_MARKER) {
+            match marker_end(rest) {
+                MarkerEnd::At(end) => {
+                    rest = rest.get(end..).unwrap_or_default();
+                    continue;
+                }
+                MarkerEnd::Open => return (out, rest.to_vec()),
+                MarkerEnd::TooLong => {}
+            }
+        }
+        out.push(first);
+        rest = tail;
+    }
+    (out, Vec::new())
+}
+
+/// What a recording still gets of the bytes held when a session exits: all of them, unless they are
+/// an unfinished command sequence.
+pub fn held_for_recording(held: Vec<u8>) -> Vec<u8> {
+    if held.starts_with(COMMAND_MARKER) {
+        Vec::new()
+    } else {
+        held
+    }
+}
+
+enum MarkerEnd {
+    At(usize),
+    Open,
+    TooLong,
+}
+
+/// Where the sequence at the start of `bytes` ends, by the same rules as [`OscParser::feed`].
+fn marker_end(bytes: &[u8]) -> MarkerEnd {
+    for (index, byte) in bytes.iter().enumerate().skip(2) {
+        match byte {
+            0x07 | 0x18 | 0x1a => return MarkerEnd::At(index + 1),
+            0x1b => {
+                return match bytes.get(index + 1) {
+                    Some(b'\\') => MarkerEnd::At(index + 2),
+                    Some(_) => MarkerEnd::At(index),
+                    None => MarkerEnd::Open,
+                }
+            }
+            _ if index - 1 > OSC_MAX_BYTES => return MarkerEnd::TooLong,
+            _ => {}
+        }
+    }
+    MarkerEnd::Open
 }
 
 /// The folder in a `file://` address. One on a network share or a device is dropped, judged after

@@ -451,6 +451,9 @@ pub(super) fn pick(app: &mut App, name: &str) {
 
 /// Types the composer's text into the active agent and presses Enter once the agent is ready for it.
 pub(super) fn send(app: &mut App) -> Task<Msg> {
+    if crate::saved_prompts::text_to_save(&app.chat.draft).is_some() {
+        return super::saved_prompts::apply(app, super::saved_prompts::SavedMsg::AskSave);
+    }
     let Some(session) = app.chat.active_session() else {
         return Task::none();
     };

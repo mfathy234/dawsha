@@ -53,12 +53,14 @@ pub fn fit(app: &App, width: f32) -> Fit {
 /// Which of the panes now on screen have a footer; a hidden pane keeps what it had.
 pub(super) fn footers(app: &App, visible: &[(usize, Rect)]) -> HashSet<SessionId> {
     let mut footers = app.live.footers.clone();
+    // The board's peek has a reply box where a pane has its footer.
+    let peek = app.layout == crate::app::Layout::Board;
     for (index, rect) in visible {
         let Some(pane) = app.panes.get(*index) else {
             continue;
         };
         let session = pane.snapshot.session;
-        if pane_foot(app, pane).is_some_and(|foot| foot.shows(fit(app, rect.w))) {
+        if !peek && pane_foot(app, pane).is_some_and(|foot| foot.shows(fit(app, rect.w))) {
             footers.insert(session);
         } else {
             footers.remove(&session);

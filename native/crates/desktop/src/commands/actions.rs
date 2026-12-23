@@ -1,6 +1,7 @@
 //! When each command of the table can run, and the messages that run it.
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::{App, Layout, Msg, PaneGitStatus};
@@ -8,6 +9,7 @@ use crate::delivery_ui::DeliveryMsg;
 use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
 use crate::frame::model::State;
 use crate::panel::PanelTab;
+use crate::sessions_prefs::GridStyle;
 use crate::updates::{UpdateMode, UpdateStatus};
 use dawsha_lsp::nav_client::NavQuery;
 use dawsha_lsp::nav_extras::CallDirection;
@@ -69,6 +71,8 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         | "files.calls" => files && app.files.active.is_some(),
         "http.new" => app.http.workspace.is_some(),
         "view.grid-layout" => app.layout != Layout::Grid,
+        "view.board" => app.layout != Layout::Board,
+        "view.panel" => app.layout != Layout::Panel,
         "view.session-panel" => super::is_sessions(app.layout),
         "app.updates" => {
             app.update.mode != UpdateMode::Dev
@@ -153,10 +157,18 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.work" => layout(Layout::Delivery),
         "view.home" => layout(Layout::Home),
         "view.grid-layout" => layout(Layout::Grid),
+        "view.board" => layout(Layout::Board),
+        "view.panel" => layout(Layout::Panel),
+        "view.toggleDim" => vec![Msg::Sessions(SessionsMsg::Dim)],
+        "view.gridFocus" => vec![Msg::Sessions(SessionsMsg::Style(GridStyle::Focus))],
+        "view.gridTiles" => vec![Msg::Sessions(SessionsMsg::Style(GridStyle::Tiles))],
         "view.grid" if super::is_sessions(app.layout) => layout(app.layout),
-        "view.grid" => layout(Layout::Grid),
-        "view.skills" => panel(PanelTab::Skills),
-        "view.usage" => panel(PanelTab::Usage),
+        "view.grid" => vec![Msg::Sessions(SessionsMsg::Open)],
+        "view.skills" => layout(Layout::Skills),
+        "view.usage" => layout(Layout::Usage),
+        "view.projects" => layout(Layout::Projects),
+        "view.inbox" if app.layout == Layout::Inbox => layout(Layout::Grid),
+        "view.inbox" => layout(Layout::Inbox),
         "view.session-panel" if app.panel.open => vec![Msg::TogglePanel],
         "view.session-panel" => panel(PanelTab::Session),
         "view.settings" => settings().into_iter().collect(),
@@ -172,8 +184,15 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
 /// The messages that run the command, in order.
 pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
+        "session.broadcast" => vec![Msg::Sidebar(SidebarMsg::Broadcast(
+            crate::app::broadcast::BroadcastMsg::Open(None),
+        ))],
+        "session.timeline" => vec![Msg::Timeline(
+            crate::app::session_timeline::TimelineMsg::Open,
+        )],
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
+        "compare.open" => vec![Msg::Compare(crate::app::compare::CompareMsg::Open)],
         "files.branch" => vec![
             Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
             Msg::Files(FilesMsg::ScmBranches),
