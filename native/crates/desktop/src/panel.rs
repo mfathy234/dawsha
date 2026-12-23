@@ -533,6 +533,8 @@ pub enum InChatMsg {
     ContinueEdit(iced::widget::text_editor::Action),
     ContinueStart,
     ContinueCancel,
+    CopySaved,
+    RevealSaved,
 }
 
 impl InChatUi {

@@ -5,7 +5,7 @@ use crate::app::in_chat::CONTINUE_ID;
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Ink, Kind, Lead, Look, Role, Tone};
-use iced::widget::{column, container, Column};
+use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
 
 /// Commands listed before "Show all".
@@ -111,16 +111,26 @@ fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
         |action| chat(InChatMsg::ContinueEdit(action)),
         DIALOG_HEIGHT,
     );
-    let mut body = column![
-        ui::tc(
-            look,
-            Role::Secondary,
-            Ink::Text2,
-            "This is the first message of the new session. It starts in the same folder. Edit it freely; this session keeps running."
-        ),
-        container(editor).width(Length::Fill),
-    ]
-    .spacing(ui::tokens::SP2);
+    let hint = match &next.saved {
+        Some(Some(_)) => "Dawsha saved the full conversation to a file. This message tells the new agent to read it first. Edit it freely. The pane you continue from keeps running.",
+        Some(None) => "This summary is what Dawsha sends as the first message. Edit it freely. The pane you continue from keeps running.",
+        None => "This is the first message of the new session. It starts in the same folder. Edit it freely; this session keeps running.",
+    };
+    let mut body =
+        column![ui::tc(look, Role::Secondary, Ink::Text2, hint)].spacing(ui::tokens::SP2);
+    match &next.saved {
+        Some(Some(path)) => body = body.push(saved_row(look, path)),
+        Some(None) => {
+            body = body.push(ui::tc(
+                look,
+                Role::Secondary,
+                Ink::Text2,
+                "No saved conversation was found for this pane (a new session or a shell tab), so this summary uses the recent terminal output instead.",
+            ));
+        }
+        None => {}
+    }
+    body = body.push(container(editor).width(Length::Fill));
     if let Some(error) = &next.error {
         body = body.push(ui::tc(look, Role::Secondary, Ink::Danger, error.clone()));
     }
@@ -132,8 +142,39 @@ fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
             .on_press(chat(InChatMsg::ContinueStart))
             .into(),
     ];
-    let frame = ui::dialog_frame(look, "Continue in a new session", body.into(), actions);
+    let title = match next.saved {
+        Some(_) => format!("Continue in {agent}"),
+        None => "Continue in a new session".to_owned(),
+    };
+    let frame = ui::dialog_frame(look, title, body.into(), actions);
     Some(ui::dialog::dialog_layer(look, frame))
+}
+
+/// Where the conversation was saved: the file's name, then Show in folder and Copy path.
+fn saved_row<'a>(look: &Look, path: &std::path::Path) -> Element<'a, Msg> {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    row![
+        ui::icon_ink(look, ui::icons::FILE, ui::tokens::ICON_MD, Ink::Text2),
+        iced::widget::container(ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text,
+            ui::shorten(&name, 34),
+        ))
+        .width(Length::Fill)
+        .clip(true),
+        ui::btn(look, Kind::Ghost, "Show in folder")
+            .size(ui::Size::Sm)
+            .on_press(chat(InChatMsg::RevealSaved)),
+        ui::btn(look, Kind::Ghost, "Copy path")
+            .size(ui::Size::Sm)
+            .on_press(chat(InChatMsg::CopySaved)),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 
 fn stop_port<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {

@@ -15,41 +15,44 @@ fn send(message: HighlightMsg) -> Msg {
     Msg::Highlight(message)
 }
 
-fn note(rule: &Rule) -> String {
-    let mut words = rule.color.label().to_string();
-    if rule.regex {
-        words.push_str(", regex");
-    }
+/// What a match does besides colouring the line.
+fn note(rule: &Rule) -> Option<&'static str> {
     match rule.trigger {
-        Some(Trigger::Notify) => words.push_str(", notifies"),
-        Some(Trigger::Needs) => words.push_str(", marks needs you"),
-        None => {}
+        Some(Trigger::Notify) => Some("Notifies"),
+        Some(Trigger::Needs) => Some("Marks needs you"),
+        None => None,
     }
-    words
 }
 
 fn rule_row<'a>(look: &Look, index: usize, rule: &Rule) -> Item<'a> {
     let edit = send(HighlightMsg::Edit(index));
     let remove = send(HighlightMsg::AskRemove(index));
-    let buttons = row![
+    let mut face = row![
         ui::swatch(rule.color.tint(), 10.0, 10.0, 3.0),
-        ui::btn(look, Kind::Ghost, "Edit").on_press(edit.clone()),
-        ui::btn(look, Kind::Ghost, "Remove").on_press(remove.clone()),
+        container(ui::fit_line(
+            look,
+            Role::Label,
+            Ink::Text,
+            rule.pattern.clone()
+        ))
+        .width(Length::Fill),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
+    if let Some(note) = note(rule) {
+        face = face.push(ui::tc(look, Role::Secondary, Ink::Text2, note));
+    }
+    let face = face
+        .push(ui::btn(look, Kind::Ghost, "Edit").on_press(edit.clone()))
+        .push(ui::btn(look, Kind::Ghost, "Remove").on_press(remove.clone()))
+        .padding([ui::tokens::SP1, ui::tokens::SP4]);
     let keys = Keys {
         activate: Some(edit),
         back: None,
         next: Some(remove),
     };
-    line(
-        look,
-        ui::fit_text(&rule.pattern, 34),
-        Some(note(rule)),
-        buttons,
-        keys,
-    )
+    let words = super::words(&rule.pattern, note(rule));
+    Item::new(words, face, keys)
 }
 
 /// Sample terminal lines coloured as the terminal would colour them.

@@ -268,7 +268,9 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
             Block::Stops(presses) => position += presses.len(),
             Block::Panel(items) => {
                 let mut rows = Vec::new();
-                for item in items.into_iter().filter(|item| found(app, item)) {
+                let shown: Vec<_> = items.into_iter().filter(|item| found(app, item)).collect();
+                let last = shown.len().saturating_sub(1);
+                for (row, item) in shown.into_iter().enumerate() {
                     let mut focused = false;
                     if item.keys.any() {
                         focused = app.settings_screen.focus == Some(position);
@@ -276,7 +278,8 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
                     }
                     let marked =
                         !query.is_empty() && !search::heading_matches(query, app.settings_section);
-                    rows.push(ui::row_mark(&look, item.face, focused, marked));
+                    let ends = (row == 0, row == last);
+                    rows.push(ui::row_mark(&look, item.face, focused, marked, ends));
                 }
                 if !rows.is_empty() {
                     column = column.push(ui::panel(&look, rows));
@@ -324,11 +327,7 @@ pub(super) fn settings_page(app: &App, p: Palette) -> Element<'_, Msg> {
     .width(Length::Fill)
     .height(Length::Fill);
     let page = row![menu::menu(app, &look), content].height(Length::Fill);
-    let page: Element<'_, Msg> = match app.font_menu {
-        Some(slot) => iced::widget::stack![page, appearance::font_popup(app, &look, slot)].into(),
-        None => page.into(),
-    };
-    let page = http::questions(app, &look, page);
+    let page = http::questions(app, &look, page.into());
     ui::region(p.bg, page)
         .width(Length::Fill)
         .height(Length::Fill)

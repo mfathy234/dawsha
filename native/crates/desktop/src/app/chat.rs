@@ -559,9 +559,10 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     };
     super::when_done::typed(app, session, &bytes);
     if kind == Kind::Codex {
-        app.chat.view.confirm = Some(super::chat_view::confirm::Confirm::new(session, text));
+        let confirm = super::chat_view::confirm::Confirm::new(session, text.clone());
+        app.chat.view.confirm = Some(confirm);
     }
-    super::turns::snapshot_then_submit(app, session, kind)
+    super::turns::snapshot_then_submit(app, session, kind, &text)
 }
 
 /// The pause between typing a message into this kind of agent and pressing Enter.

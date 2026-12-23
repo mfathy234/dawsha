@@ -6,6 +6,7 @@ use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{fit_width, line, tc, Role};
 use iced::alignment::Vertical;
+use iced::widget::text::Wrapping;
 use iced::widget::{column, container, responsive, row, scrollable, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
@@ -375,7 +376,8 @@ pub fn setting_row_flush<'a, M: 'a>(
 const HINT_W: f32 = 420.0;
 
 fn pref_words<'a, M: 'a>(look: &Look, title: String, hint: Option<String>) -> Element<'a, M> {
-    let mut words = column![tc(look, Role::Label, Ink::Text, title)].spacing(2);
+    let name = tc(look, Role::Label, Ink::Text, title).wrapping(Wrapping::WordOrGlyph);
+    let mut words = column![name].spacing(2);
     if let Some(hint) = hint {
         words = words.push(tc(look, Role::Secondary, Ink::Text2, hint));
     }
@@ -438,13 +440,23 @@ pub fn subhead<'a, M: 'a>(
 }
 
 /// Rings the row the keyboard is on and tints a row the search found, without moving anything.
+/// `ends` says whether the row is the first and the last of its card, whose corners the tint follows.
 pub fn row_mark<'a, M: 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
     focused: bool,
     found: bool,
+    (first, last): (bool, bool),
 ) -> Element<'a, M> {
     let look = *look;
+    let corner = |end: bool| if end { R_CARD } else { 0.0 };
+    let radius = if focused {
+        R_TILE.into()
+    } else {
+        iced::border::Radius::default()
+            .top(corner(first))
+            .bottom(corner(last))
+    };
     container(content)
         .width(Length::Fill)
         .style(move |_| container::Style {
@@ -456,7 +468,7 @@ pub fn row_mark<'a, M: 'a>(
                     Color::TRANSPARENT
                 },
                 width: if focused { 2.0 } else { 0.0 },
-                radius: R_TILE.into(),
+                radius,
             },
             ..container::Style::default()
         })

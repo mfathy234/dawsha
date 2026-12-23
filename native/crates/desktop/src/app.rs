@@ -56,6 +56,7 @@ pub use db::{
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
     COPY_FORMATS,
 };
+mod data_import;
 mod delivery;
 mod delivery_review;
 mod delivery_review_read;
@@ -90,6 +91,7 @@ pub mod layouts;
 pub mod live_info;
 mod mcp;
 mod mcp_details;
+mod memory;
 pub mod merge_back;
 mod mini_state;
 mod missions;
@@ -122,7 +124,7 @@ pub mod resume_closed;
 pub mod resume_picker;
 mod unseen_done;
 pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
-pub use remote::{RemotePhase, RemoteUiMsg};
+pub use remote::{PinEmail, RemotePhase, RemoteUiMsg};
 pub(crate) mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
@@ -191,6 +193,7 @@ pub use agent_state::Control;
 pub(crate) use agent_ui::missions_request;
 pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
+pub use data_import::resume_data_import;
 pub use launch::is_program;
 pub use missions::DETAILS as MISSION_DETAILS;
 pub use missions_wizard::{WizardMsg, BODY as MISSION_BODY};
@@ -599,6 +602,8 @@ pub struct App {
     pub remote_approvals: dawsha_remote::approvals::Tracker,
     /// Chat messages waiting for their Enter.
     pub remote_pending_chat: Vec<crate::remote::PendingChatSend>,
+    /// Sessions a phone's message was just entered in, and when to say the agent did not start.
+    pub remote_prompt_watch: Vec<(SessionId, std::time::Instant)>,
     /// What paired phones did, newest first.
     pub remote_activity: Vec<crate::remote::ActivityEntry>,
     /// A permission waiting for the person to confirm it.
@@ -615,6 +620,7 @@ pub struct App {
     pub remote_history_id: u64,
     /// Waiting for a yes before phones may allow edits to CI and config files.
     pub remote_confirm_config: bool,
+    pub remote_email: remote::PinEmail,
     /// Installing the tunnel program.
     pub remote_install: crate::remote_install::InstallState,
     pub link: Option<Link>,
@@ -718,6 +724,8 @@ pub struct App {
     pub gutters: gutters::GutterState,
     /// The bridge change waiting for the user's confirmation.
     pub confirm_bridge: Option<crate::bridge::BridgeAction>,
+    /// The status line command the question before installing names.
+    pub bridge_previous: Option<String>,
     /// When the panes' activity was last read from their screens.
     pub last_status_scan: Option<std::time::Instant>,
     /// Launchers DAWSHA_NATIVE_AUTOSTART asked for, run once the supervisor had time to send back
@@ -823,6 +831,10 @@ pub struct App {
     pub update_offer_open: bool,
     /// A validated settings file waiting for Apply or Cancel.
     pub settings_import: Option<crate::settings_transfer::ImportPreview>,
+    /// The import from the released app, while its dialog is open.
+    pub data_import: Option<crate::data_import::Dialog>,
+    /// The released app's data folder; None finds it. Tests pass a temporary one.
+    pub released_folder: Option<PathBuf>,
     /// When the next automatic update check is due; None while one is running or none is scheduled.
     pub update_check_at: Option<std::time::Instant>,
     /// True while the restart question for the ready update is open.
@@ -1584,6 +1596,8 @@ pub enum Msg {
     SettingsImportReplace(bool),
     /// Cancel the settings import preview.
     CancelSettingsImport,
+    /// The import of everything from the released app.
+    DataImport(Box<crate::data_import::ImportMsg>),
     /// Open a validated HTTP or HTTPS link in the system browser.
     OpenExternal(String),
     /// The browser request finished or failed.
@@ -1871,6 +1885,7 @@ pub enum Msg {
     ),
     TodoFeedScanned(todo_feed::TodoFeedRead),
     /// The status line's files were read.
+    MemoryRead(std::collections::HashMap<SessionId, f64>),
     LiveStatusRead(live_info::StatusRead),
     Quiet(quiet::QuietMsg),
     Drawer(drawer::DrawerMsg),
@@ -2114,6 +2129,7 @@ impl App {
             remote_permissions,
             remote_approvals: Default::default(),
             remote_pending_chat: Vec::new(),
+            remote_prompt_watch: Vec::new(),
             remote_activity: Vec::new(),
             remote_confirm_permission: None,
             remote_last_url: None,
@@ -2122,6 +2138,7 @@ impl App {
             remote_code_asked: false,
             remote_history_id: 0,
             remote_confirm_config: false,
+            remote_email: Default::default(),
             remote_install: Default::default(),
             link,
             status,
@@ -2177,6 +2194,7 @@ impl App {
             carry: Default::default(),
             gutters: Default::default(),
             confirm_bridge: None,
+            bridge_previous: None,
             last_status_scan: None,
             pending_autostart: Vec::new(),
             started: std::time::Instant::now(),
@@ -2256,6 +2274,8 @@ impl App {
             update_offer: None,
             update_offer_open: false,
             settings_import: None,
+            data_import: None,
+            released_folder: None,
             update_check_at: Some(first_check_at(std::time::Instant::now())),
             update_confirm: false,
             confirm_quit: None,
@@ -3380,6 +3400,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::CancelSettingsImport => app.settings_import = None,
+        Msg::DataImport(msg) => return data_import::update(app, *msg),
         Msg::OpenExternal(url) => {
             if !crate::external::is_web_url(&url) {
                 app.status = "Only HTTP and HTTPS links can be opened in the browser.".into();
@@ -3770,6 +3791,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
         Msg::ChatCommands(commands) => app.chat.commands = commands,
+        Msg::MemoryRead(totals) => memory::read(app, totals),
         Msg::LiveStatusRead(read) => live_info::read(app, read),
         Msg::Turn(message) => return turns::update(app, message),
         Msg::Quiet(message) => return quiet::update(app, message),
@@ -4254,7 +4276,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Wheel(i, delta) => wheel(app, i, delta),
         Msg::AskClose(i) => ask_close(app, i),
         Msg::CancelClose => app.confirm_close = None,
-        Msg::AskBridge(action) => app.confirm_bridge = Some(action),
+        Msg::AskBridge(action) => bridge::ask_bridge(app, action),
         Msg::CancelBridge => app.confirm_bridge = None,
         Msg::ConfirmBridge => confirm_bridge(app),
         Msg::ConfirmClose => confirm_close(app),

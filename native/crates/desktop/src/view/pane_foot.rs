@@ -56,6 +56,10 @@ fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<Element<'stati
     if let Some(elapsed) = foot.elapsed.clone().filter(|_| fit.elapsed) {
         items.push(words(look, Ink::Text3, elapsed));
     }
+    if let Some(memory) = foot.memory.clone().filter(|_| fit.memory) {
+        let memory = words(look, Ink::Text3, memory);
+        items.push(ui::tip_on(look, memory, "Session process memory"));
+    }
     if let Some(cost) = foot.cost.clone().filter(|_| fit.cost) {
         items.push(words(look, Ink::Text3, cost));
     }
