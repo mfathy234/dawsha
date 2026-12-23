@@ -40,6 +40,7 @@ pub mod files_icons;
 pub mod fit_row;
 pub mod focus;
 pub mod focus_nav;
+pub mod fold;
 pub mod fonts;
 pub mod frame;
 pub mod frame_icons;
@@ -102,6 +103,8 @@ mod select_find;
 mod select_hit;
 pub mod select_text;
 pub mod sessions;
+pub mod shade;
+pub mod shift;
 pub mod slide;
 pub mod slider;
 pub mod spinner;
@@ -195,8 +198,9 @@ pub use markdown::{
 };
 pub use marks::{agent_color, highlighted};
 pub use menu::{
-    float, menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row,
-    menu_separator, popup_centered, popup_layer, press_row, press_row_calm, toast, Anchor,
+    float, leaving_toast, menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press,
+    menu_row, menu_separator, popup_centered, popup_layer, press_row, press_row_calm,
+    press_row_lit, toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
@@ -231,7 +235,7 @@ pub use term_parts::{
     term_card, term_cover, term_flash, term_images, term_mark, term_pop, term_strip, ImagePiece,
 };
 pub use typo::{
-    clamp_lines, fill_line, fit_text, fit_width, isolate, joined, line, ltr, sample, t, tc,
+    clamp_lines, fill_line, fit_text, fit_width, isolate, joined, line, ltr, plain, sample, t, tc,
     text_width, Role,
 };
 pub use watch::{on_escape, on_escape_maybe, on_release_anywhere};

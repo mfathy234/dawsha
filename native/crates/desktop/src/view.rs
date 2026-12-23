@@ -270,7 +270,12 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         );
     }
     let mut layers = vec![one_layer(cards)];
-    layers.extend(covering(app, p));
+    let empty = || iced::widget::Space::new().into();
+    layers.extend(
+        covering(app, p)
+            .into_iter()
+            .map(|slot| slot.unwrap_or_else(empty)),
+    );
     layers
 }
 
@@ -300,140 +305,90 @@ fn pip_talks(app: &App) -> bool {
 }
 
 /// Every overlay a web page has to hide for. Pip's own cards are not here: a page only makes room for those.
-fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
+/// Each has a place of its own, filled or not, so opening one never restarts or takes over another's animation or
+/// typed text.
+fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     // The chat's own dialogs belong to the focused pane.
     app.select_focused_chat();
-    let mut layers: Vec<Element<'_, Msg>> = Vec::new();
-    if pip_talks(app) {
-        layers.extend(pip_over::layers(app, p));
-    }
-    if app.layout == Layout::Home && !app.show_settings {
-        layers.extend(home::undo_toast(app, p).and_then(|toast| notice(app, toast)));
-    }
-    if let Some(dialog) = project_settings_dialog(app, p) {
-        layers.push(dialog);
-    }
-    if let Some(dialog) = pip_dialog::home_dialog(app, p) {
-        layers.push(dialog);
-    }
-    if app.show_view_menu {
-        layers.push(top_bar::view_menu(app, p));
-    }
-    layers.extend(pages::dialogs(app, p));
-    layers.extend(chat_thread::overlays(app, p));
-    layers.extend(sessions::overlays(app, p));
-    if app.show_folders {
-        layers.push(folder_menu(app, p));
-    }
-    if app.show_resume {
-        layers.push(resume::picker(app, p));
-    }
-    if app.shell_history.open {
-        layers.push(shell_history_menu(app, p));
-    }
-    if app.show_new {
-        layers.push(new_session_menu(app, p));
-    }
-    layers.extend(start_new::layer(app, p));
-    layers.extend(start_chat::layer(app, p));
-    if let Some(ask) = app.ask.picking() {
-        layers.push(ask_menu::ask_menu(app, ask, p));
-    }
-    if app.show_more {
-        layers.push(more_menu(app, p));
-    }
-    if app.show_limits {
-        layers.push(limits_menu::limits_menu(app, p));
-    }
-    if app.clips.open {
-        layers.push(clips_menu(app, p));
-    }
-    if app.notes.open {
-        layers.push(notes_menu(app, p));
-    }
-    layers.extend(sidebar::layers(app, p));
-    if let Some(dialog) = when_done::layer(app, &crate::ui::Look::new(p)) {
-        layers.push(dialog);
-    }
-    if let Some(dialog) = clip_dialog(app, p) {
-        layers.push(dialog);
-    }
-    if let Some(dialog) = notes_clear_dialog(app, p) {
-        layers.push(dialog);
-    }
-    if app.show_settings {
-        layers.extend(settings::remote_dialog(app, p));
-    }
-    if let Some(dialog) = settings::highlight_dialog(app, p) {
-        layers.push(dialog);
-    }
-    if let Some(picker) = settings::theme_picker(app, &crate::ui::Look::new(p)) {
-        layers.push(picker);
-    }
-    if let Some((_, plan)) = app.settings_screen.typed.ask.as_ref() {
-        layers.push(dialogs::recording_limit_dialog(plan, p));
-    }
-    if let Some(starter) = app.settings_screen.typed.guide {
-        layers.push(start_guide::setup_guide(app, starter, p));
-    }
-    if let Some(dialog) = whats_new::dialog(app, p) {
-        layers.push(dialog);
-    }
-    if let Some(dialog) = presets::dialog(app, p) {
-        layers.push(dialog);
-    }
-    if let Some(dialog) = saved_prompts::dialog(app, p) {
-        layers.push(dialog);
-    }
+    let mut slots: Vec<Option<Element<'_, Msg>>> = Vec::new();
+    slots.push(
+        pip_talks(app)
+            .then(|| group(pip_over::layers(app, p)))
+            .flatten(),
+    );
+    let undo = (app.layout == Layout::Home && !app.show_settings)
+        .then(|| home::undo_toast(app, p))
+        .flatten();
+    slots.push(undo.and_then(|toast| notice(app, toast)));
+    slots.push(project_settings_dialog(app, p));
+    slots.push(pip_dialog::home_dialog(app, p));
+    slots.push(app.show_view_menu.then(|| top_bar::view_menu(app, p)));
+    slots.push(group(pages::dialogs(app, p)));
+    slots.push(group(chat_thread::overlays(app, p)));
+    slots.push(group(sessions::overlays(app, p)));
+    slots.push(app.show_folders.then(|| folder_menu(app, p)));
+    slots.push(app.show_resume.then(|| resume::picker(app, p)));
+    slots.push(app.shell_history.open.then(|| shell_history_menu(app, p)));
+    slots.push(app.show_new.then(|| new_session_menu(app, p)));
+    slots.push(group(start_new::layer(app, p)));
+    slots.push(group(start_chat::layer(app, p)));
+    slots.push(app.ask.picking().map(|ask| ask_menu::ask_menu(app, ask, p)));
+    slots.push(app.show_more.then(|| more_menu(app, p)));
+    slots.push(app.show_limits.then(|| limits_menu::limits_menu(app, p)));
+    slots.push(app.clips.open.then(|| clips_menu(app, p)));
+    slots.push(app.notes.open.then(|| notes_menu(app, p)));
+    slots.push(group(sidebar::layers(app, p)));
+    slots.push(when_done::layer(app, &crate::ui::Look::new(p)));
+    slots.push(clip_dialog(app, p));
+    slots.push(notes_clear_dialog(app, p));
+    slots.push(
+        app.show_settings
+            .then(|| group(settings::remote_dialog(app, p)))
+            .flatten(),
+    );
+    slots.push(settings::highlight_dialog(app, p));
+    slots.push(settings::theme_picker(app, &crate::ui::Look::new(p)));
+    let limits = app.settings_screen.typed.ask.as_ref();
+    slots.push(limits.map(|(_, plan)| dialogs::recording_limit_dialog(plan, p)));
+    let guide = app.settings_screen.typed.guide;
+    slots.push(guide.map(|starter| start_guide::setup_guide(app, starter, p)));
+    slots.push(whats_new::dialog(app, p));
+    slots.push(presets::dialog(app, p));
+    slots.push(saved_prompts::dialog(app, p));
     // A waiting question keeps the corner; the notice comes back once it is answered.
-    match unseen_request(app, p) {
-        Some(banner) => layers.push(banner),
-        None => {
-            if let Some(toast) = agent_control::opened_toast(app, p) {
-                layers.extend(notice(app, toast));
-            }
-        }
-    }
-    if let Some(picture) = chat::lightbox(app, p) {
-        layers.push(picture);
-    }
-    if let Some(toast) = status_toast(app, p) {
-        layers.extend(notice(app, toast));
-    }
-    if let Some(toast) = limit_notice_toast(app, p) {
-        layers.extend(notice(app, toast));
-    }
+    let banner = unseen_request(app, p);
+    let opened = banner
+        .is_none()
+        .then(|| agent_control::opened_toast(app, p))
+        .flatten();
+    slots.push(banner);
+    slots.push(opened.and_then(|toast| notice(app, toast)));
+    slots.push(chat::lightbox(app, p));
+    slots.push(status_toast(app, p).and_then(|toast| notice(app, toast)));
+    slots.push(leaving_status(app, p).and_then(|toast| notice(app, toast)));
+    slots.push(limit_notice_toast(app, p).and_then(|toast| notice(app, toast)));
+    slots.push(leaving_limit(app, p).and_then(|toast| notice(app, toast)));
     let now = crate::services_ui::now_millis();
-    for layer in delivery::delivery_dialogs(&app.delivery, app.settings.full_access, now, p) {
-        layers.push(layer);
-    }
-    for layer in scheduled_dialogs::layers(app, p) {
-        layers.push(layer);
-    }
-    if app.layout == Layout::Delivery {
-        if let Some(toast) = work::toast(app, p) {
-            layers.extend(notice(app, toast));
-        }
-    }
-    if let Some(merge) = pr_watch::merge_confirm(app, p) {
-        layers.push(merge);
-    }
-    if let Some(tidy) = pr_watch::tidy_confirm(app, p) {
-        layers.push(tidy);
-    }
-    if let Some(dialog) = pr_watch::command_dialog(app, p) {
-        layers.push(dialog);
-    }
-    if let Some(picker) = branch_picker::branch_picker(app, p) {
-        layers.push(picker);
-    }
-    if let Some(question) = missions::ask_layer(app, p) {
-        layers.push(question);
-    }
-    if let Some(plan) = &app.agent_update.ask {
+    slots.push(group(delivery::delivery_dialogs(
+        &app.delivery,
+        app.settings.full_access,
+        now,
+        p,
+    )));
+    slots.push(group(scheduled_dialogs::layers(app, p)));
+    let work = (app.layout == Layout::Delivery)
+        .then(|| work::toast(app, p))
+        .flatten();
+    slots.push(work.and_then(|toast| notice(app, toast)));
+    slots.push(pr_watch::merge_confirm(app, p));
+    slots.push(pr_watch::tidy_confirm(app, p));
+    slots.push(pr_watch::command_dialog(app, p));
+    slots.push(branch_picker::branch_picker(app, p));
+    slots.push(missions::ask_layer(app, p));
+    slots.push(app.agent_update.ask.as_ref().map(|plan| {
         let look = crate::ui::Look::new(p);
         let one = plan.names.len() == 1;
-        layers.push(crate::ui::dialog_layer(
+        crate::ui::dialog_layer(
             &look,
             crate::ui::confirm(
                 &look,
@@ -456,31 +411,30 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
                 crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Confirm),
                 crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Cancel),
             ),
-        ));
-    }
-    if let Some(dialog) = layouts::dialog(app, p) {
-        layers.push(dialog);
-    }
-    layers.extend(start_tour::layer(app, p));
-    if let Some(name) = confirm_name(app) {
+        )
+    }));
+    slots.push(layouts::dialog(app, p));
+    slots.push(group(start_tour::layer(app, p)));
+    slots.push(confirm_name(app).map(|name| {
         let agents = app
             .confirm_close
             .and_then(|session| app.panes.iter().position(|p| p.snapshot.session == session))
             .map_or(1, |at| crate::app::agents_of(app, at));
-        layers.push(confirm_dialog(name, agents, p));
-    }
-    layers.extend(dialogs::close_tabs_dialog(app, p));
-    if let Some(action) = app.confirm_bridge {
-        layers.push(bridge_dialog(action, app.bridge_previous.as_deref(), p));
-    }
-    if let Some(confirm) = &app.panel.accounts.confirm {
-        layers.push(account_dialog(
+        confirm_dialog(name, agents, p)
+    }));
+    slots.push(group(dialogs::close_tabs_dialog(app, p)));
+    slots.push(
+        app.confirm_bridge
+            .map(|action| bridge_dialog(action, app.bridge_previous.as_deref(), p)),
+    );
+    slots.push(app.panel.accounts.confirm.as_ref().map(|confirm| {
+        account_dialog(
             confirm,
             app.panel.accounts.tabs_choice.as_ref().map(Vec::len),
             p,
-        ));
-    }
-    if app.panel.accounts.confirm_add {
+        )
+    }));
+    slots.push(app.panel.accounts.confirm_add.then(|| {
         let replacing = app.panel.accounts.add_replace_id.as_ref().and_then(|id| {
             app.panel
                 .accounts
@@ -491,154 +445,146 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
                 .find(|account| &account.id == id)
                 .map(|account| account.name.clone())
         });
-        layers.push(add_account_dialog(p, replacing));
-    }
-    if app.instructions.confirm_overwrite {
-        if let Some(name) = app.instructions.editing {
-            let look = crate::ui::Look::new(p);
-            let question = crate::ui::confirm(
-                &look,
-                crate::ui::Verb::Overwrite,
-                "file",
-                name.as_str(),
-                "will replace the version on disk with your edits.",
-                Msg::ConfirmOverwriteInstruction,
-                Msg::CancelOverwriteInstruction,
-            );
-            layers.push(crate::ui::dialog_layer(&look, question));
-        }
-    }
-    if app.instructions.confirm_discard {
-        if let Some(name) = app.instructions.editing {
-            let look = crate::ui::Look::new(p);
-            let question = crate::ui::confirm(
-                &look,
-                crate::ui::Verb::Discard,
-                "draft",
-                name.as_str(),
-                "has unsaved changes. Leaving now discards them.",
-                Msg::ConfirmDiscardInstruction,
-                Msg::CancelDiscardInstruction,
-            );
-            layers.push(crate::ui::dialog_layer(&look, question));
-        }
-    }
-    if app.layout == Layout::Files {
-        if let Some(menu) = files_menus::view(app, p) {
-            layers.push(menu);
-        }
-        if let Some(dialog) = files_scm::switch_dialog(&app.files.scm, &crate::ui::Look::new(p)) {
-            layers.push(dialog);
-        }
-    }
-    if let Some(dialog) = chat_head::dialogs(app, p) {
-        layers.push(dialog);
-    }
-    if let Some(layer) = merge_back::layer(app, p) {
-        layers.push(layer);
-    }
-    if let Some(layer) = compare::layer(app, p) {
-        layers.push(layer);
-    }
-    for layer in rewind::layers(app, p) {
-        layers.push(layer);
-    }
-    if let Some(toast) = nudge_toast(app, p) {
-        layers.extend(notice(app, toast));
-    }
-    layers.extend(reopen_toast(app, p).and_then(|toast| notice(app, toast)));
-    if app.restore.skipped {
-        layers.push(restore::skipped_notice(p));
-    }
-    for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
-        layers.push(layer);
-    }
-    if let Some(dialog) = files_view::files_dialog(&app.files, p) {
-        layers.push(dialog);
-    }
-    if let Some(dialog) = session_timeline::search_dialog(app, p) {
-        layers.push(dialog);
-    }
-    if app.panel.skills.confirm_remove {
-        layers.push(skills::remove_dialog(&app.panel.skills, p));
-    }
-    if let Some(dialog) = skills::replace_dialog(&app.panel.skills, p) {
-        layers.push(dialog);
-    }
-    if let Some(form) = &app.panel.mcp.form {
-        layers.push(mcp_form::form_dialog(form, p));
-    }
-    if let Some(dialog) = mcp::remove_dialog(&app.panel.mcp, p) {
-        layers.push(dialog);
-    }
-    if let Some(delete) = &app.panel.recordings.confirm {
-        layers.push(recording_dialog(delete, p));
-    }
-    if let Some(count) = app.panel.recordings.confirm_all_count {
-        layers.push(recordings_all_dialog(count, p));
-    }
-    if let Some(version) = app.update.version.as_deref() {
+        add_account_dialog(p, replacing)
+    }));
+    let overwrite = app
+        .instructions
+        .editing
+        .filter(|_| app.instructions.confirm_overwrite);
+    slots.push(overwrite.map(|name| {
+        let look = crate::ui::Look::new(p);
+        let question = crate::ui::confirm(
+            &look,
+            crate::ui::Verb::Overwrite,
+            "file",
+            name.as_str(),
+            "will replace the version on disk with your edits.",
+            Msg::ConfirmOverwriteInstruction,
+            Msg::CancelOverwriteInstruction,
+        );
+        crate::ui::dialog_layer(&look, question)
+    }));
+    let discard = app
+        .instructions
+        .editing
+        .filter(|_| app.instructions.confirm_discard);
+    slots.push(discard.map(|name| {
+        let look = crate::ui::Look::new(p);
+        let question = crate::ui::confirm(
+            &look,
+            crate::ui::Verb::Discard,
+            "draft",
+            name.as_str(),
+            "has unsaved changes. Leaving now discards them.",
+            Msg::ConfirmDiscardInstruction,
+            Msg::CancelDiscardInstruction,
+        );
+        crate::ui::dialog_layer(&look, question)
+    }));
+    let files = app.layout == Layout::Files;
+    slots.push(files.then(|| files_menus::view(app, p)).flatten());
+    slots.push(
+        files
+            .then(|| files_scm::switch_dialog(&app.files.scm, &crate::ui::Look::new(p)))
+            .flatten(),
+    );
+    slots.push(chat_head::dialogs(app, p));
+    slots.push(merge_back::layer(app, p));
+    slots.push(compare::layer(app, p));
+    slots.push(group(rewind::layers(app, p)));
+    slots.push(nudge_toast(app, p).and_then(|toast| notice(app, toast)));
+    slots.push(reopen_toast(app, p).and_then(|toast| notice(app, toast)));
+    slots.push(app.restore.skipped.then(|| restore::skipped_notice(p)));
+    slots.push(group(turn_dialogs::layers(app, &crate::ui::Look::new(p))));
+    slots.push(files_view::files_dialog(&app.files, p));
+    slots.push(session_timeline::search_dialog(app, p));
+    slots.push(
+        app.panel
+            .skills
+            .confirm_remove
+            .then(|| skills::remove_dialog(&app.panel.skills, p)),
+    );
+    slots.push(skills::replace_dialog(&app.panel.skills, p));
+    slots.push(
+        app.panel
+            .mcp
+            .form
+            .as_ref()
+            .map(|form| mcp_form::form_dialog(form, p)),
+    );
+    slots.push(mcp::remove_dialog(&app.panel.mcp, p));
+    let recordings = &app.panel.recordings;
+    slots.push(
+        recordings
+            .confirm
+            .as_ref()
+            .map(|delete| recording_dialog(delete, p)),
+    );
+    slots.push(
+        recordings
+            .confirm_all_count
+            .map(|count| recordings_all_dialog(count, p)),
+    );
+    slots.push(app.update.version.as_deref().and_then(|version| {
         if app.update_confirm {
             let running = app.panes.iter().filter(|pane| !pane.ended()).count();
-            layers.push(update_dialog(version, running, p));
-        } else if app.update_offer_open {
-            layers.push(dialogs_transfer::update_offer_dialog(
-                version,
-                &app.update.current_version,
-                app.update_offer.as_ref(),
-                app.update.mode == crate::updates::UpdateMode::Portable,
-                p,
-            ));
+            Some(update_dialog(version, running, p))
+        } else {
+            app.update_offer_open.then(|| {
+                dialogs_transfer::update_offer_dialog(
+                    version,
+                    &app.update.current_version,
+                    app.update_offer.as_ref(),
+                    app.update.mode == crate::updates::UpdateMode::Portable,
+                    p,
+                )
+            })
         }
-    }
-    if let Some(back) = app.update_back.as_ref().filter(|_| app.update_back_confirm) {
-        layers.push(go_back_dialog(
-            &app.update.current_version,
-            &back.version,
-            p,
-        ));
-    }
-    if let Some(files) = app.confirm_quit.as_deref() {
-        layers.push(dialogs::quit_dialog(
+    }));
+    let back = app.update_back.as_ref().filter(|_| app.update_back_confirm);
+    slots.push(back.map(|back| go_back_dialog(&app.update.current_version, &back.version, p)));
+    slots.push(app.confirm_quit.as_deref().map(|files| {
+        dialogs::quit_dialog(
             files,
             app.db.unsaved_words(),
             &app.quit_stops,
             app.quit_only_files,
             p,
-        ));
-    }
-    if let Some(preview) = &app.settings_import {
-        layers.push(dialogs_transfer::settings_import_dialog(preview, p));
-    }
-    if let Some(dialog) = &app.data_import {
-        layers.push(dialogs_import::data_import_dialog(
-            dialog,
-            app.old_app.is_some(),
-            p,
-        ));
-    }
-    if let Some(catch_up) = &app.catch_up {
-        layers.push(dialogs::catch_up_dialog(catch_up, p));
-    }
-    if app.control.asking_on {
-        layers.push(agent_control::turn_on_dialog(p));
-    }
-    for layer in [
-        shortcut_settings::restore_layer(app, p),
-        shortcut_sheet::sheet_layer(app, p),
-        palette::palette_layer(app, p),
-        files_finder::layer(app, p),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        layers.push(layer);
-    }
+        )
+    }));
+    slots.push(
+        app.settings_import
+            .as_ref()
+            .map(|preview| dialogs_transfer::settings_import_dialog(preview, p)),
+    );
+    slots.push(
+        app.data_import
+            .as_ref()
+            .map(|dialog| dialogs_import::data_import_dialog(dialog, app.old_app.is_some(), p)),
+    );
+    slots.push(
+        app.catch_up
+            .as_ref()
+            .map(|catch_up| dialogs::catch_up_dialog(catch_up, p)),
+    );
+    slots.push(
+        app.control
+            .asking_on
+            .then(|| agent_control::turn_on_dialog(p)),
+    );
+    slots.push(shortcut_settings::restore_layer(app, p));
+    slots.push(shortcut_sheet::sheet_layer(app, p));
+    slots.push(palette::palette_layer(app, p));
+    slots.push(files_finder::layer(app, p));
     // Above everything, so a waiting request can always be answered.
-    if let Some(prompt) = http_approval::layer(app, p) {
-        layers.push(prompt);
-    }
-    layers
+    slots.push(http_approval::layer(app, p));
+    slots
+}
+
+/// Layers that share one place among the overlays.
+fn group<'a>(layers: impl IntoIterator<Item = Element<'a, Msg>>) -> Option<Element<'a, Msg>> {
+    let layers: Vec<_> = layers.into_iter().collect();
+    (!layers.is_empty()).then(|| one_layer(layers))
 }
 
 /// Whether the Files screen is in front with its Browser tab open and nothing drawn over it. The browser's native page
@@ -658,7 +604,7 @@ fn window_clear(app: &App) -> bool {
     !app.show_settings
         && app.recording_replay.is_none()
         && !(app.show_settings && app.panel.accounts.account_menu.is_some())
-        && covering(app, p).is_empty()
+        && covering(app, p).iter().all(Option::is_none)
 }
 
 /// The part of a web page's room that leaves Pip's card in sight; the page is drawn over everything else.
@@ -732,8 +678,35 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     };
     // The panes left their own chats selected; the panel reads the focused one.
     app.select_focused_chat();
-    if app.drawer_shown() && !replaying && !app.show_settings {
-        body = body.push(panel(app, p));
+    let paged = replaying || app.show_settings;
+    // A press on the panel moves it; anything else that brings it or takes it away does not.
+    let moved = app
+        .moves
+        .panel
+        .filter(|(since, _)| !paged && crate::ui::motion::moving(*since, crate::ui::motion::PANEL));
+    let way = crate::ui::shift::Way::Right(0.0);
+    let mut going: Element<'_, Msg> = iced::widget::Space::new().into();
+    if app.drawer_shown() && !paged {
+        let side = panel(app, p);
+        body = body.push(match moved {
+            Some((since, true)) => {
+                crate::ui::shift::arrive(side, since, crate::ui::motion::PANEL, way)
+            }
+            _ => side,
+        });
+    } else if let Some((since, false)) = moved {
+        let side = crate::ui::shift::leave(panel(app, p), since, crate::ui::motion::PANEL, way);
+        let under = if app.settings.appearance.framed() {
+            0.0
+        } else {
+            app.top_height()
+        };
+        going = container(side)
+            .padding(Padding::ZERO.top(under))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .into();
     }
     let content = if app.settings.appearance.framed() {
         column![]
@@ -743,7 +716,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let page = crate::ui::region(p.bg, content.push(body))
         .width(Length::Fill)
         .height(Length::Fill);
-    let mut layers = stack![page];
+    let mut layers = stack![page, going];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     // The connection form and a low chat's cards reach into Pip's corner.
     let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app);
@@ -765,6 +738,38 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .fold(layers, iced::widget::Stack::push);
     let dragging = app.panel.accounts.drag_source.is_some();
     crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
+}
+
+/// The status notice on its way out.
+fn leaving_status(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let (since, words) = app.moves.status.as_ref()?;
+    let leaving =
+        app.status.is_empty() && crate::ui::motion::moving(*since, crate::ui::motion::LEAVE);
+    leaving.then(|| {
+        crate::ui::leaving_toast(
+            &crate::ui::Look::new(p),
+            top_bar::tone(words),
+            words.clone(),
+            Msg::DismissStatus,
+            *since,
+        )
+    })
+}
+
+/// The usage limit warning on its way out.
+fn leaving_limit(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let (since, words) = app.moves.limit.as_ref()?;
+    let leaving =
+        app.limit_warning.is_none() && crate::ui::motion::moving(*since, crate::ui::motion::LEAVE);
+    leaving.then(|| {
+        crate::ui::leaving_toast(
+            &crate::ui::Look::new(p),
+            crate::ui::Severity::Warning,
+            words.clone(),
+            Msg::DismissLimitWarning,
+            *since,
+        )
+    })
 }
 
 fn limit_notice_toast(app: &App, p: Palette) -> Option<Element<'static, Msg>> {

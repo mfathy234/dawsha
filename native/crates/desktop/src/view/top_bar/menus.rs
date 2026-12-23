@@ -220,7 +220,7 @@ pub(in crate::view) fn status_toast(app: &App, p: Palette) -> Option<Element<'_,
 
 /// How a status reads: something that was done is not shown as an error, and something only partly
 /// done is a warning. Everything else stays an error.
-fn tone(message: &str) -> Severity {
+pub(in crate::view) fn tone(message: &str) -> Severity {
     const DONE: [&str; 12] = [
         "Copied",
         "Opened ",

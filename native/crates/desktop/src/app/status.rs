@@ -2,6 +2,13 @@
 
 use super::App;
 
+/// Works out whether to move things less, from the person's choice and Windows, for everything that reads it.
+pub(super) fn apply_motion(app: &mut App) {
+    let system = dawsha_winsafe::reduced_motion();
+    app.reduced_motion = app.settings.more.reduce_motion.effective(system);
+    crate::ui::motion::set_reduced(app.reduced_motion);
+}
+
 /// About once a second, reads each agent pane's activity from its screen and updates the
 /// waiting count (and the tray tooltip when it changes).
 pub fn scan_status(app: &mut App) {
@@ -13,8 +20,7 @@ pub fn scan_status(app: &mut App) {
     }
     app.last_status_scan = Some(std::time::Instant::now());
     // Windows' animation setting can change while the app runs.
-    app.reduced_motion = dawsha_winsafe::reduced_motion();
-    crate::ui::motion::set_reduced(app.reduced_motion);
+    apply_motion(app);
     crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
     let rules = app.agent_settings.rules.clone();
     for pane in &mut app.panes {

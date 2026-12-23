@@ -18,6 +18,7 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
     if next == app.settings {
         return;
     }
+    let motion_changed = next.more.reduce_motion != app.settings.more.reduce_motion;
     let previous = std::mem::replace(&mut app.settings, next);
     crate::settings_more::share_agy_path(&app.settings.more.agy_path);
     super::agent_ui::sync_hub(app);
@@ -27,6 +28,9 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
         app.settings = previous;
         super::agent_ui::sync_hub(app);
         app.settings_screen.error = Some(format!("The change was undone. {}", app.status));
+    }
+    if motion_changed {
+        super::status::apply_motion(app);
     }
 }
 

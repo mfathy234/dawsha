@@ -8,6 +8,8 @@ use iced::advanced::widget::{Operation, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
 use iced::widget::{column, container, scrollable};
 use iced::{keyboard, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// The menu surface of a dropdown: `items`, `width` wide, scrolling when the window is short.
 pub fn dropdown_panel<'a, M: 'a>(
@@ -31,6 +33,7 @@ pub struct Dropdown<'a, M> {
     anchor: Element<'a, M>,
     menu: Option<Element<'a, M>>,
     on_close: M,
+    above: Rc<Cell<bool>>,
 }
 
 /// Hangs `menu` under `anchor`; a press outside it or Escape sends `on_close`.
@@ -39,9 +42,12 @@ pub fn dropdown<'a, M: Clone + 'a>(
     menu: Option<Element<'a, M>>,
     on_close: M,
 ) -> Element<'a, M> {
+    let above = Rc::new(Cell::new(false));
+    let menu = menu.map(|menu| super::enter::hung(menu, above.clone()).into());
     Element::new(Dropdown {
         anchor: anchor.into(),
         menu,
+        above,
         on_close,
     })
 }
@@ -166,6 +172,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Dropdown<'_, M> {
                 menu,
                 tree: menu_tree,
                 anchor: layout.bounds() + translation,
+                above: &self.above,
                 on_close: self.on_close.clone(),
             }))),
             _ => self.anchor.as_widget_mut().overlay(
@@ -183,6 +190,7 @@ struct Floating<'a, 'b, M> {
     menu: &'b mut Element<'a, M>,
     tree: &'b mut Tree,
     anchor: Rectangle,
+    above: &'b Cell<bool>,
     on_close: M,
 }
 
@@ -202,6 +210,7 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
             self.anchor.y - size.height - SP1
         };
         let x = self.anchor.x.min(bounds.width - size.width - SP2).max(SP2);
+        self.above.set(y < self.anchor.y);
         node.move_to(Point::new(x, y.max(SP1)))
     }
 

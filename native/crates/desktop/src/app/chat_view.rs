@@ -73,7 +73,10 @@ pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
             return iced::clipboard::write(text);
         }
         ChatViewMsg::Select(message) => return super::chat_select::update(app, message),
-        ChatViewMsg::Toggle(key) => app.chat.view.toggle(key),
+        ChatViewMsg::Toggle(key) => {
+            app.chat.view.toggle(key);
+            return hold(app);
+        }
         ChatViewMsg::Scrolled { fraction, near } => {
             app.chat.view.scrolled_up = !near;
             return super::chat::scrolled(app, fraction);
@@ -156,6 +159,15 @@ pub(super) fn follow(app: &App) -> Task<Msg> {
         return Task::none();
     }
     operation::snap_to(thread_id(owner(app)), operation::RelativeOffset::END)
+}
+
+/// Keeps the thread where it is while a row opens or closes: one that follows the newest row would otherwise move
+/// the pressed row up.
+pub(super) fn hold(app: &App) -> Task<Msg> {
+    operation::scroll_by(
+        thread_id(owner(app)),
+        operation::AbsoluteOffset { x: 0.0, y: 0.0 },
+    )
 }
 
 /// Scrolls the thread to one of its rows.

@@ -104,7 +104,7 @@ pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
                 let time = spent(&stretches, state);
                 (time > 0).then(|| {
                     row![
-                        ui::state_mark(look, state, false),
+                        ui::state_mark(look, state, false, None),
                         ui::line(
                             look,
                             Role::Caption,

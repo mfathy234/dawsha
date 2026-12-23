@@ -115,6 +115,7 @@ mod pane_sessions;
 mod panel;
 mod panes;
 pub(crate) use panes::rows_window;
+pub mod moves;
 mod paste;
 mod pointer;
 mod pr_actions;
@@ -962,8 +963,10 @@ pub struct App {
     pub show_mini_menu: bool,
     /// Pip, the companion: its mood and motion.
     pub companion: Companion,
-    /// Whether Windows asks for reduced motion, which keeps Pip still.
+    /// Whether to move things less (the setting, else Windows), which keeps Pip still.
     pub reduced_motion: bool,
+    /// What is still on its way out or in on screen.
+    pub moves: moves::Moves,
     /// Pip's walk, note and events.
     pub pip_life: crate::pip_life::PipLife,
     /// Pip in the hand, its menu, nap and introduction.
@@ -2140,6 +2143,10 @@ impl App {
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
         crate::settings_more::share_agy_path(&settings.more.agy_path);
+        let reduced_motion = settings
+            .more
+            .reduce_motion
+            .effective(dawsha_winsafe::reduced_motion());
         let saved_layout = match settings.sessions.layout {
             saved if sessions::is_sessions(saved) => saved,
             _ => Layout::Grid,
@@ -2396,7 +2403,8 @@ impl App {
             pages: pages::Pages::default(),
             show_mini_menu: false,
             companion: Companion::new(std::time::Instant::now()),
-            reduced_motion: dawsha_winsafe::reduced_motion(),
+            reduced_motion,
+            moves: Default::default(),
             pip_life: Default::default(),
             pip_ui: Default::default(),
             pip_seated: Default::default(),
@@ -2909,6 +2917,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     }
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
+    let shown = moves::shown(app);
     let opened = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
     let task = if matches!(msg, Msg::Output) {
         let (text_only, task) = apply::drain_output(app);
@@ -2923,6 +2932,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     };
     files::review::settle(app);
     tabs::settle(app);
+    moves::settle(app, shown);
     if let Some(said) = said {
         notes_history::keep(app, said);
     }

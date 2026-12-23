@@ -6,7 +6,6 @@ use super::panes::resize_all;
 use super::{prefs::change_settings, App, MiniMsg, Msg};
 use crate::mini;
 use crate::settings::{MiniBounds, Settings};
-use crate::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_core::ids::SessionId;
 use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
@@ -221,7 +220,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             app.window_visible = true;
             app.window_is_focused = true;
             let task = focus_changed(app, true);
-            set_reduced(system_reduced_motion());
+            super::status::apply_motion(app);
             crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
             task
         }

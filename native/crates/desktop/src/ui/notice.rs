@@ -54,11 +54,15 @@ pub fn notice<'a, M: Clone + 'a>(
         .max_width(WIDTH)
         .padding(Padding::from([SP3, SP4]))
         .style(move |_| super::card::overlay_style(&look, R_CARD));
-    container(super::enter::enter(card, 8.0, super::motion::ARRIVE))
-        .padding(SP4)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(Horizontal::Right)
-        .align_y(Vertical::Bottom)
-        .into()
+    container(super::enter::enter(
+        card,
+        super::motion::ARRIVE_RISE,
+        super::motion::ARRIVE,
+    ))
+    .padding(SP4)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_x(Horizontal::Right)
+    .align_y(Vertical::Bottom)
+    .into()
 }

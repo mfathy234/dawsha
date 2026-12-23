@@ -1,11 +1,11 @@
 //! The General and Agents rows with their own switches and typed values.
 
-use super::{line, toggle, Item, Keys};
+use super::{choice, line, toggle, Item, Keys};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::{MoreMsg, Typed};
 use crate::app::{App, Msg};
 use crate::pane::Kind as Agent;
-use crate::settings_more::{Limits, DRAWER_MAX, DRAWER_MIN};
+use crate::settings_more::{Limits, ReduceMotion, DRAWER_MAX, DRAWER_MIN};
 use crate::ui::segmented::SegStyle;
 use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_recordings::limits::{DEFAULT_KEEP_DAYS, DEFAULT_MEGABYTES};
@@ -139,9 +139,28 @@ pub(super) fn live_activity<'a>(app: &App, look: &Look) -> Item<'a> {
     toggle(
         look,
         "Live activity",
-        Some("Animate what the agent touches in In this chat: new files, connectors and skills slide in, rows it reads or edits again glow. Off keeps the tab still; reduced motion in Windows also turns it off.".into()),
+        Some("Animate what the agent touches in In this chat: new files, connectors and skills slide in, rows it reads or edits again glow. Off keeps the tab still; Reduce motion also turns it off.".into()),
         on,
         Some(send(MoreMsg::LiveMotion(!on))),
+    )
+}
+
+pub(super) fn reduce_motion<'a>(app: &App, look: &Look) -> Item<'a> {
+    let now = app.settings.more.reduce_motion;
+    let options = [
+        ("Follow Windows", ReduceMotion::Windows),
+        ("On", ReduceMotion::On),
+        ("Off", ReduceMotion::Off),
+    ];
+    choice(
+        look,
+        "Reduce motion",
+        Some("On stops animations, the companion's too. Off animates even when Windows asks for less.".into()),
+        options
+            .into_iter()
+            .map(|(label, value)| (label, now == value, send(MoreMsg::ReduceMotion(value))))
+            .collect(),
+        true,
     )
 }
 

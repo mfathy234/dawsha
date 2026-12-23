@@ -174,7 +174,7 @@ pub(super) fn pane_header<'a>(
         });
     if !told {
         add(
-            ui::state_mark(&look, state, fit.state_word),
+            ui::state_mark(&look, state, fit.state_word, Some(pane.snapshot.session.0)),
             width,
             &mut used,
         );

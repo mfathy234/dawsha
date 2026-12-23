@@ -356,8 +356,8 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
             (self.style)(theme, Status::Disabled)
         } else {
             let now = Instant::now();
-            let hover = state.hover.interpolate(0.0, 1.0, now);
-            let down = state.down.interpolate(0.0, 1.0, now);
+            let hover = motion::value(&state.hover, now);
+            let down = motion::value(&state.down, now);
             let rest = (self.style)(theme, Status::Active);
             let hovered = (self.style)(theme, Status::Hovered);
             let pressed = (self.style)(theme, Status::Pressed);

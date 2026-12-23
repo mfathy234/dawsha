@@ -114,10 +114,13 @@ pub(super) fn row(
         let found = container(found).padding(iced::Padding::ZERO.left(ui::tokens::SP6));
         body = body.push(chat_rows::inset(found));
     }
-    if draw.app.turns.open_tools.contains(&call.id) {
-        body = body.push(chat_rows::inset(detail(draw, row, call)));
-    }
-    body.into()
+    let open = draw.app.turns.open_tools.contains(&call.id);
+    let Some(since) = draw.app.chat.view.folded(&call.id, open) else {
+        return body.into();
+    };
+    let detail = container(chat_rows::inset(detail(draw, row, call)))
+        .padding(iced::Padding::ZERO.top(ui::tokens::SP1));
+    column![body, ui::fold::fold(detail, None, since, open)].into()
 }
 
 /// What the call's one row reads.

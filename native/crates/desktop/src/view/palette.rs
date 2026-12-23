@@ -81,7 +81,6 @@ fn result<'a>(
     command: &Command,
     number: usize,
     indexes: &[usize],
-    chosen: bool,
     width: f32,
 ) -> Element<'a, Msg> {
     let hint = command.hint.as_ref().map(|hint| {
@@ -128,7 +127,7 @@ fn result<'a>(
     if let Some(keys) = keys {
         content = content.push(ui::palette::keycaps(look, &keys));
     }
-    mouse_area(ui::palette::result_face(look, chosen, ROW_HEIGHT, content))
+    mouse_area(ui::palette::result_face(ROW_HEIGHT, content))
         .interaction(iced::mouse::Interaction::Pointer)
         .on_press(send(CommandMsg::Run(number)))
         .into()
@@ -178,6 +177,7 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
     };
     let mut list = column![];
     let (mut first, mut end) = (None, 0.0);
+    let (mut pushed, mut lit) = (0, None);
     for (top, line) in lines {
         if !shown(top, line.height()) {
             continue;
@@ -185,25 +185,30 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
         if first.is_none() {
             first = Some(top);
             list = list.push(Space::new().height(Length::Fixed(top)));
+            pushed += 1;
         }
         end = top + line.height();
         list = list.push(match line {
             Line::Label(words) => label(look, words),
-            Line::Row(number, index, indexes) => match state.items.get(index) {
-                Some(command) => result(
-                    app,
-                    look,
-                    command,
-                    number,
-                    indexes,
-                    number == state.selected,
-                    width,
-                ),
-                None => Space::new().height(Length::Fixed(ROW_HEIGHT)).into(),
-            },
+            Line::Row(number, index, indexes) => {
+                if number == state.selected {
+                    lit = Some(pushed);
+                }
+                match state.items.get(index) {
+                    Some(command) => result(app, look, command, number, indexes, width),
+                    None => Space::new().height(Length::Fixed(ROW_HEIGHT)).into(),
+                }
+            }
         });
+        pushed += 1;
     }
     list = list.push(Space::new().height(Length::Fixed((total - end).max(0.0) + LIST_END)));
+    let mark = ui::slide::Mark::Row {
+        fill: look.p.raised,
+        inset: ui::tokens::SP2,
+        radius: ui::tokens::R_CONTROL,
+    };
+    let list = ui::slide::glide(list, lit, state.selected, mark);
     let scroll = ui::palette::result_list(look, LIST_ID.into(), list, |viewport| {
         send(CommandMsg::Scrolled(viewport.absolute_offset().y))
     });
