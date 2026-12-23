@@ -47,6 +47,7 @@ pub mod layout;
 pub mod list;
 pub mod look;
 pub mod markdown;
+pub mod marks;
 pub mod menu;
 pub mod mission;
 pub mod motion;
@@ -99,8 +100,8 @@ pub mod wizard;
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
 pub use blocks::{
-    account_drag_handle, account_drop_target, account_tint, inset, reply_card, span, swatch,
-    tint_row, InsetFill,
+    account_drag_handle, account_drop_target, account_tint, color_dot, inset, reply_card, span,
+    swatch, tint_row, InsetFill,
 };
 pub use board::{
     board_detail, board_face, board_item, board_row, board_skeleton, focus_ring, BoardItem,
@@ -113,12 +114,12 @@ pub use board_bar::{
 pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
-    block_row, btn, content_button, detail_select, icon_btn, icon_btn_badged, run_button,
-    run_config_picker, split, split_with_icon, tip_on, IconSize, Kind, Size,
+    block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
+    run_button, run_config_picker, split, split_with_icon, tip_on, IconSize, Kind, Size,
 };
 pub use card::{
-    anchor, card, card_button, card_headed, card_rows, filled, region, seam, seam_v, speech, tile,
-    Tile,
+    anchor, card, card_button, card_headed, card_rows, filled, floating_card, region, seam, seam_v,
+    speech, tile, Tile,
 };
 pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
@@ -129,7 +130,7 @@ pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer,
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
     area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
-    field, text_box, toggle, toggle_maybe,
+    field, message_box, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
@@ -150,12 +151,13 @@ pub use list::{
 };
 pub use look::{Ink, Look};
 pub use markdown::{
-    image_full_handle, image_in_thread, image_preview, image_thumbnail, image_thumbnail_handle,
-    linked_text, markdown_table, markdown_text, svg_preview,
+    image_full_handle, image_in_thread, image_preview, image_preview_sized, image_thumbnail,
+    image_thumbnail_handle, linked_text, markdown_table, markdown_text, svg_preview,
 };
+pub use marks::{agent_color, highlighted};
 pub use menu::{
-    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_row, menu_separator, popup_layer,
-    toast, Anchor,
+    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row, menu_separator,
+    popup_layer, toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
@@ -185,8 +187,8 @@ pub use states::{
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{
-    clamp_lines, fill_line, fit_text, fit_width, isolate, line, ltr, sample, t, tc, text_width,
-    Role,
+    clamp_lines, fill_line, fit_text, fit_width, isolate, joined, line, ltr, sample, t, tc,
+    text_width, Role,
 };
 pub use watch::{on_escape, on_escape_maybe, on_release_anywhere};
 pub use well::{area, json_area, Ground};

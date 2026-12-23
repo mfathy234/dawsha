@@ -44,6 +44,17 @@ impl Quick {
         self.cancel.is_some()
     }
 
+    /// Drops what belongs to one project: the line, its secrets and an answer still on its way.
+    pub(super) fn forget(&mut self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        *self = Self {
+            seq: self.seq,
+            ..Self::default()
+        };
+    }
+
     fn say(&mut self, hint: impl Into<String>, failed: bool) {
         self.hint = hint.into();
         self.failed = failed;
@@ -252,6 +263,23 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
         app.http.quick.say("That request has no URL.", true);
         return Task::none();
     }
+    let trust = dawsha_http::script_trust(
+        &workspace,
+        planned.collection_id.as_deref(),
+        &planned.request,
+    );
+    let scripts = match trust {
+        dawsha_http::ScriptTrust::Run => true,
+        dawsha_http::ScriptTrust::Skip => false,
+        dawsha_http::ScriptTrust::Ask { .. } => {
+            app.http.quick.say(
+                "This request runs scripts you have not trusted yet. Send it once from the HTTP screen first.",
+                true,
+            );
+            return Task::none();
+        }
+    };
+    let body_cap = app.settings.http.body_cap;
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = Arc::clone(&cancel);
     app.http.quick.seq = app.http.quick.seq.wrapping_add(1);
@@ -259,7 +287,7 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
     app.http.quick.say("", false);
     let seq = app.http.quick.seq;
     let pane = session.0.to_string();
-    let project_dir = app.settings.folder.clone();
+    let project_dir = app.http.owner.clone();
     let environment_id = crate::app::http_run::active_environment(&workspace);
     let mut cookies = crate::app::http_run::jar(&app.http);
     Task::perform(
@@ -277,8 +305,8 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
                         collection_id: collection_id.as_deref(),
                         environment_id: environment_id.as_deref(),
                         variables: &variables,
-                        scripts: true,
-                        body_cap_bytes: crate::app::http_run::BODY_CAP,
+                        scripts,
+                        body_cap_bytes: body_cap,
                         project_dir: project_dir.as_deref(),
                         cancelled: Some(&signal),
                     },
@@ -301,6 +329,7 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
                         request: dawsha_http::mask_secrets(&done.request, &secrets),
                         secrets,
                         effects: Effects {
+                            owner: project_dir,
                             before: workspace,
                             after,
                             collection_id,

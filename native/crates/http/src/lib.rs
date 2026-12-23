@@ -5,7 +5,9 @@ mod auth;
 mod cookies;
 mod deletion;
 mod exchange;
+mod export;
 mod files;
+mod import;
 mod machine;
 mod mocks;
 mod mutations;
@@ -16,11 +18,14 @@ mod response_files;
 mod risk;
 mod run_data;
 mod runner;
+mod sanitize;
+mod scope;
 mod scripts;
 mod secrets;
 mod snippets;
 mod tools;
 mod transport;
+mod trust;
 mod validation;
 mod variables;
 mod websocket;
@@ -32,14 +37,16 @@ pub use cookies::{cookie_domains, cookies_for, delete_cookie, merge_cookies, Coo
 pub use deletion::{delete_folder_preview, delete_request_preview};
 pub use exchange::{
     fetch_workspace_token, merge_script_scopes, prepare_socket, run_exchange, script_chain,
-    Exchange, Exchanged, Socket,
+    send_secrets, Exchange, Exchanged, Socket,
 };
+pub use export::export_postman;
 pub use files::{
     atomic_json, atomic_json_with_boundary, read_json, read_json_with_boundary, slug,
     validate_boundary, within,
 };
+pub use import::{fresh_import_id, import_postman, Imported};
 pub use machine::{
-    load_machine_state, load_tabs, save_machine_state, save_tabs, MachineCipher,
+    keep_run, load_machine_state, load_tabs, save_machine_state, save_tabs, MachineCipher,
     MACHINE_HISTORY_LIMIT, MACHINE_RUN_LIMIT,
 };
 pub use mocks::{MockHit, MockServer, MockServers};
@@ -62,11 +69,14 @@ pub use runner::{
     ordered_requests, parse_data, run_collection, run_collection_controlled, run_collection_with,
     RunContext, RunProgress, RunStep, RunnerOptions,
 };
+pub use sanitize::{import_curl, sanitize_request, MovedSecrets};
+pub use scope::{machine_file, workspace_key, WorkspaceSecrets};
 pub use scripts::{run_script, script_request, ScriptInput, ScriptOutput};
 pub use secrets::SecretProvider;
 pub use snippets::generate_snippet;
 pub use tools::{parse_curl, CurlImport};
 pub use transport::{send_http, send_http_cancellable, send_with, SendOptions};
+pub use trust::{add_trust, script_trust, ScriptTrust};
 pub use validation::validate_http_request;
 pub use variables::{describe_variables, replace_variables, resolve_variable};
 pub use websocket::{
@@ -74,7 +84,9 @@ pub use websocket::{
     ws_next_event, ws_send, ws_url_with_params, SocketOptions, WebSocketSession, WS_MESSAGE_LIMIT,
 };
 pub use workspace::{load_workspace, save_workspace, transaction_workspace, workspace_root};
-pub use workspace_private::{load_workspace_with_secrets, save_workspace_with_secrets};
+pub use workspace_private::{
+    load_workspace_with_secrets, save_script_trust, save_workspace_with_secrets,
+};
 
 use serde_json::Value;
 

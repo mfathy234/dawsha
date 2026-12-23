@@ -32,11 +32,12 @@ fn mono(look: &Look, content: String, height: f32) -> Element<'static, Msg> {
         .into()
 }
 
-/// The prompt for the oldest waiting request, in the bottom-right corner.
 /// True while the Side panel's HTTP tab of the asking session is open, which asks in place.
 fn asked_in_side_panel(app: &App, pending: &Pending) -> bool {
     app.layout == crate::app::Layout::Panel
-        && app.settings.sessions.panel_open
+        && app.side_shown(app.sessions_room())
+        && !app.show_settings
+        && app.recording_replay.is_none()
         && app.settings.sessions.panel_tab == crate::sessions_prefs::SideTab::Http
         && app
             .panes
@@ -44,6 +45,7 @@ fn asked_in_side_panel(app: &App, pending: &Pending) -> bool {
             .is_some_and(|pane| pane.snapshot.session.0.to_string() == pending.approval.pane_id)
 }
 
+/// The prompt for the oldest waiting request, in the bottom-right corner.
 pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let (pending, waiting) = app.http_agents.hub.front()?;
     if asked_in_side_panel(app, &pending) {
@@ -55,10 +57,7 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         String::new()
     };
     let look = Look::new(p);
-    let card = container(question(app, &look, pending, more, true))
-        .padding(ui::tokens::SP4)
-        .width(Length::Fixed(WIDTH))
-        .style(move |_| ui::card::overlay_style(&look, ui::tokens::R_CARD));
+    let card = ui::floating_card(&look, question(app, &look, pending, more, true), WIDTH);
     Some(
         container(opaque(card))
             .padding(ui::tokens::SP4)

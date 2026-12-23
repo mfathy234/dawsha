@@ -176,6 +176,14 @@ pub struct HttpState {
     pub running: bool,
     /// Cancels the collection runner.
     pub run_cancel: Option<Arc<AtomicBool>>,
+    /// The one authorization secret shown in clear: its request tab and field.
+    pub revealed: Option<(Option<String>, String)>,
+    /// The run in progress; answers of any other are ignored.
+    pub run_id: Option<String>,
+    /// Past runs, read when their list is opened.
+    pub runs: Vec<Value>,
+    /// The past run being looked at.
+    pub viewing: Option<Value>,
     /// Latest collection run progress.
     pub progress: Option<dawsha_http::RunProgress>,
     /// Iterations configured for the collection runner; none means one.
@@ -202,8 +210,49 @@ pub struct HttpState {
     pub mock_server: Option<dawsha_http::MockServer>,
     /// Manager that owns the active mock listener.
     pub mock_manager: Option<Arc<dawsha_http::MockServers>>,
+    /// The project whose data is in this state; `None` is the personal workspace.
+    pub owner: Option<String>,
+    /// Changes on disk made by another program.
+    pub disk_state: DiskState,
+    /// Scripts waiting for the person to trust them.
+    pub trust_ask: Option<TrustAsk>,
     /// The workspace files as last read or written.
     pub disk: crate::files_load::WorkspaceGuard,
+}
+
+/// How the window stands against the workspace files.
+#[derive(Debug, Clone, Default)]
+pub struct DiskState {
+    /// The last look at the files.
+    pub checked: Option<std::time::Instant>,
+    /// A look or a reload is on its way.
+    pub busy: bool,
+    /// Edited requests whose file changed under them.
+    pub conflicts: Vec<String>,
+    /// A change in memory could not be written because the files changed.
+    pub held: bool,
+    /// The open question.
+    pub ask: Option<DiskAsk>,
+}
+
+/// A question about replacing one version with the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskAsk {
+    /// Drop the edits and read the disk.
+    Load,
+    /// Write the edits over the disk.
+    Overwrite,
+}
+
+/// The question asked before a collection's scripts run for the first time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustAsk {
+    /// What trusting saves on this computer.
+    pub entry: String,
+    /// Collection name.
+    pub name: String,
+    /// The collection run asked, not a single send.
+    pub run: bool,
 }
 
 /// A drop-down menu of the HTTP workspace.
@@ -233,6 +282,10 @@ pub enum HttpMenu {
     HistoryMethod,
     /// The History sender filter.
     HistoryWho,
+    /// The past runs of the runner.
+    PastRuns,
+    /// The import and export choices.
+    Import,
     /// The key list.
     Shortcuts,
 }
@@ -304,6 +357,8 @@ pub struct RequestTabState {
 /// What a send or token request changed in the workspace. Its values are never printed.
 #[derive(Clone)]
 pub struct Effects {
+    /// The project the work was done for.
+    pub owner: Option<String>,
     /// The workspace the work started from.
     pub before: Value,
     /// The workspace as the work left it.

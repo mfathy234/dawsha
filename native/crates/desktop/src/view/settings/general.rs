@@ -246,6 +246,25 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
         s.sidebar.collapsed,
         Some(send(SettingsMsg::SidebarCollapsed(!s.sidebar.collapsed))),
     ));
+    let limit = s.terminal_text.limit_line_length;
+    items.push(toggle(
+        look,
+        "Line length",
+        Some(
+            "Limit line length in full screen: the terminal stays at 120 columns so long lines stay easy to read."
+                .into(),
+        ),
+        limit,
+        Some(send(SettingsMsg::LimitLines(!limit))),
+    ));
+    let ligatures = s.terminal_text.ligatures;
+    items.push(toggle(
+        look,
+        "Font ligatures",
+        Some("Join programming symbols in fonts that support ligatures.".into()),
+        ligatures,
+        Some(send(SettingsMsg::Ligatures(!ligatures))),
+    ));
     items.extend(saved(app, look));
     items.push(toggle(
         look,

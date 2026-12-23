@@ -523,6 +523,30 @@ fn token_variable(workspace: &Value, environment_id: Option<&str>, name: &str) -
     .map(str::to_owned)
 }
 
+/// Every secret a send can reach: the request, what it resolves to and its scopes. History is
+/// masked with these even when the answer does not come back with its own list.
+pub fn send_secrets(
+    request: &Value,
+    workspace: &Value,
+    collection_id: Option<&str>,
+    environment_id: Option<&str>,
+) -> Vec<String> {
+    let mut secrets = resolve_request(
+        request,
+        workspace,
+        collection_id,
+        environment_id,
+        &BTreeMap::new(),
+    )
+    .secrets;
+    secrets.extend(request_secrets(request));
+    secrets.extend(scope_secrets(workspace, environment_id));
+    secrets.retain(|secret| !secret.is_empty());
+    secrets.sort();
+    secrets.dedup();
+    secrets
+}
+
 fn scope_secrets(workspace: &Value, environment_id: Option<&str>) -> Vec<String> {
     let environment = by_id(workspace, "environments", environment_id);
     [

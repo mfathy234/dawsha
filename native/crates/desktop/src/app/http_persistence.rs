@@ -3,9 +3,13 @@
 use super::*;
 
 pub(super) fn paths(app: &crate::app::App) -> (PathBuf, PathBuf, PathBuf) {
-    let root = dawsha_http::workspace_root(app.settings.folder.as_deref());
+    let owner = app.http.owner.as_deref();
     let data = dawsha_supervisor::paths::data_dir();
-    (root, data.join("http-machine.json"), data.join("secrets"))
+    (
+        dawsha_http::workspace_root(owner),
+        dawsha_http::machine_file(&data, owner),
+        data.join("secrets"),
+    )
 }
 
 pub(super) fn machine_state_lock() -> Result<MutexGuard<'static, ()>, String> {
@@ -15,7 +19,7 @@ pub(super) fn machine_state_lock() -> Result<MutexGuard<'static, ()>, String> {
 }
 
 pub(super) fn import_curl_file(app: &crate::app::App) -> Task<crate::app::Msg> {
-    let root = dawsha_http::workspace_root(app.settings.folder.as_deref());
+    let root = dawsha_http::workspace_root(app.http.owner.as_deref());
     Task::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
@@ -42,7 +46,8 @@ pub(super) fn import_curl_file(app: &crate::app::App) -> Task<crate::app::Msg> {
                 }
                 let text = std::fs::read_to_string(canonical_file)
                     .map_err(|_| "The selected cURL file could not be read as UTF-8.".to_owned())?;
-                dawsha_http::parse_curl(&text, false).map(|imported| imported.request)
+                dawsha_http::import_curl(&text, false)
+                    .map(|(request, secrets)| json!({"request": request, "secrets": secrets}))
             })
             .join()
             .unwrap_or_else(|_| Err("The cURL import worker stopped unexpectedly.".to_owned()))
@@ -53,7 +58,7 @@ pub(super) fn import_curl_file(app: &crate::app::App) -> Task<crate::app::Msg> {
 }
 
 pub(super) fn pick_runner_data(app: &crate::app::App) -> Task<crate::app::Msg> {
-    let root = dawsha_http::workspace_root(app.settings.folder.as_deref());
+    let root = dawsha_http::workspace_root(app.http.owner.as_deref());
     Task::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
@@ -90,58 +95,12 @@ pub(super) fn pick_runner_data(app: &crate::app::App) -> Task<crate::app::Msg> {
     )
 }
 
-pub(super) fn import_curl_result(
-    app: &mut crate::app::App,
-    result: Result<Option<Value>, String>,
-) -> Task<crate::app::Msg> {
-    let mut request = match result {
-        Ok(Some(request)) => request,
-        Ok(None) => return Task::none(),
-        Err(error) => {
-            app.http.error = Some(error);
-            return Task::none();
-        }
-    };
-    let Some(workspace) = app.http.workspace.as_mut() else {
-        app.http.error = Some("Load the HTTP workspace before importing a request.".to_owned());
-        return Task::none();
-    };
-    let collections = workspace
-        .get_mut("collections")
-        .and_then(Value::as_array_mut);
-    let Some(collections) = collections else {
-        app.http.error = Some("The HTTP workspace collections are invalid.".to_owned());
-        return Task::none();
-    };
-    let collection_id = if let Some(id) = app.http.collection_id.clone() {
-        id
-    } else {
-        let id = fresh_id("collection");
-        collections.push(json!({"id":id,"name":"Imported requests","auth":{"type":"inherit"},"variables":[],"order":[],"folders":{},"requests":{}}));
-        app.http.collection_id = Some(id.clone());
-        id
-    };
-    let Some(collection) = collections
-        .iter_mut()
-        .find(|item| item.get("id").and_then(Value::as_str) == Some(&collection_id))
-    else {
-        app.http.error = Some("The selected collection was not found.".to_owned());
-        return Task::none();
-    };
-    let request_id = fresh_id("request");
-    request["id"] = Value::String(request_id.clone());
-    if let Err(error) = dawsha_http::save_request(collection, None, request.clone()) {
-        app.http.error = Some(error);
-        return Task::none();
-    }
-    app.http.request_id = Some(request_id);
-    app.http.editor = text_editor::Content::with_text(&request.to_string());
-    app.http.error = None;
-    save_workspace(app)
-}
-
 pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
-    if app.http.loading {
+    let folder = app.settings.folder.clone();
+    if app.http.owner != folder {
+        forget(&mut app.http);
+        app.http.owner = folder.clone();
+    } else if app.http.loading {
         return Task::none();
     }
     app.http.loading = true;
@@ -151,11 +110,13 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
+            let scoped = dawsha_http::WorkspaceSecrets::new(&store, folder.as_deref());
             let _machine_lock = machine_state_lock()?;
             // Taken before the read: a change made meanwhile then refuses the next save instead of being missed.
             guard.remember(&root);
-            let workspace =
-                dawsha_http::load_workspace_with_secrets(&root, &machine, &store, &store)?;
+            let mut workspace =
+                dawsha_http::load_workspace_with_secrets(&root, &machine, &store, &scoped)?;
+            workspace["projectDir"] = folder.map_or(Value::Null, Value::String);
             let machine_state = dawsha_http::load_machine_state(&machine, &store)?;
             let cookies = machine_state
                 .get("cookies")
@@ -369,13 +330,15 @@ pub(super) fn save_workspace(app: &mut crate::app::App) -> Task<crate::app::Msg>
     };
     let (root, machine, secrets) = paths(app);
     let guard = app.http.disk.clone();
+    let owner = app.http.owner.clone();
     Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
+            let scoped = dawsha_http::WorkspaceSecrets::new(&store, owner.as_deref());
             let _machine_lock = machine_state_lock()?;
             guard.save(&root, || {
                 dawsha_http::save_workspace_with_secrets(
-                    &root, &workspace, &machine, &store, &store,
+                    &root, &workspace, &machine, &store, &scoped,
                 )
             })
         },
@@ -401,4 +364,72 @@ pub(super) fn persist_cookies(app: &crate::app::App) -> Task<crate::app::Msg> {
         },
         |result| crate::app::Msg::Http(HttpMsg::CookiesUpdated(result)),
     )
+}
+
+pub(super) fn persist_trust(app: &crate::app::App, entry: String) -> Task<crate::app::Msg> {
+    let (_, machine, secrets) = paths(app);
+    Task::perform(
+        async move {
+            std::thread::spawn(move || {
+                let _machine_lock = machine_state_lock()?;
+                let store = crate::secrets::WindowsSecretStore::new(secrets);
+                dawsha_http::save_script_trust(&machine, &store, &entry)
+            })
+            .join()
+            .unwrap_or_else(|_| Err("The trust save worker stopped unexpectedly.".to_owned()))
+        },
+        |result| crate::app::Msg::Http(HttpMsg::TrustSaved(result)),
+    )
+}
+
+/// Drops everything read from one workspace before another one is shown.
+fn forget(state: &mut HttpState) {
+    for cancel in [&state.send_cancel, &state.run_cancel]
+        .into_iter()
+        .flatten()
+    {
+        cancel.store(true, Ordering::Relaxed);
+    }
+    state.send_seq = state.send_seq.wrapping_add(1);
+    state.send_cancel = None;
+    state.quick.forget();
+    state.sending = false;
+    state.run_cancel = None;
+    state.running = false;
+    state.progress = None;
+    state.runner_order.clear();
+    state.run_id = None;
+    state.revealed = None;
+    state.runs.clear();
+    state.viewing = None;
+    state.runner_skipped.clear();
+    state.runner_data_file = None;
+    state.workspace = None;
+    state.collection_id = None;
+    state.expanded_collections.clear();
+    state.request_id = None;
+    state.request_tab_id = None;
+    state.open_requests.clear();
+    state.request_tabs.clear();
+    state.request_is_dirty = false;
+    state.response = None;
+    state.history.clear();
+    state.history_selected = None;
+    state.cookies.clear();
+    state.sent_request = None;
+    state.sent_request_id = None;
+    state.sent_tab_id = None;
+    state.sent_collection_id = None;
+    state.sent_secrets.clear();
+    state.delete_undo = None;
+    state.delete_request = None;
+    state.delete_collection = None;
+    state.delete_environment = None;
+    state.delete_variable = None;
+    state.delete_cookie = None;
+    state.delete_folder = None;
+    state.env_edit = None;
+    state.env_dirty = false;
+    state.trust_ask = None;
+    state.disk_state = Default::default();
 }

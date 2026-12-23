@@ -24,7 +24,7 @@ fn icon_of(tab: SideTab) -> icons::Icon {
 /// The panel, `width` wide: the card with its resize edge, or the folded rail.
 pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Element<'a, Msg> {
     let look = Look::new(p);
-    if !app.settings.sessions.panel_open {
+    if !app.side_shown(app.sessions_room()) {
         let show = ui::icon_btn(
             &look,
             icons::CHEVRON_LEFT,

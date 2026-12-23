@@ -65,6 +65,19 @@ pub(super) fn refusal_of(pane: &Pane) -> Option<String> {
     )
 }
 
+/// Whether the agent in `pane` is waiting for an approval that an Enter would answer.
+pub(super) fn asks_now(pane: &Pane) -> bool {
+    let Some(agent) = pane.kind.agent() else {
+        return false;
+    };
+    let start = pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS);
+    pane.activity == Some(RuleState::Blocked)
+        || dawsha_status::rules::detect_permission_prompt(
+            &pane.snapshot.lines[start..].join("\n"),
+            agent,
+        )
+}
+
 /// Types text into the pane at `index` and submits it, the way the chat box does. A refused pane keeps the text and shows
 /// the reason; None means nothing was typed.
 pub(super) fn type_into_pane(app: &mut App, index: usize, text: &str) -> Option<Task<Msg>> {
@@ -192,6 +205,9 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
             }
         }
         WatchEvent::Merged { key: _, result } => {
+            if result.is_ok() {
+                super::pip_life::happened(app, crate::pip_life::PipEvent::Merged { number: None });
+            }
             app.status = match result {
                 Ok(message) | Err(message) => message,
             };

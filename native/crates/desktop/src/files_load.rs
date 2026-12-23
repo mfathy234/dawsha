@@ -351,6 +351,24 @@ impl WorkspaceGuard {
         *seen = Some((root.to_path_buf(), tree_stamp(root)));
     }
 
+    /// What `root` holds now, to be accepted once it has been read.
+    pub(crate) fn stamp(root: &Path) -> DiskStamp {
+        tree_stamp(root)
+    }
+
+    /// Takes `stamp` as the state the memory was read from.
+    pub(crate) fn accept(&self, root: &Path, stamp: DiskStamp) {
+        let mut seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        *seen = Some((root.to_path_buf(), stamp));
+    }
+
+    /// Whether another program changed `root` since it was read or written.
+    pub(crate) fn changed(&self, root: &Path) -> bool {
+        let seen = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        seen.as_ref()
+            .is_some_and(|(folder, stamp)| folder == root && *stamp != tree_stamp(root))
+    }
+
     /// Runs `write` only while `root` is as remembered, then remembers what it wrote.
     pub fn save(
         &self,

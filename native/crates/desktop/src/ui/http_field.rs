@@ -277,6 +277,28 @@ pub fn cell_with_id<'a, M: Clone + 'a>(
     stack![input, overlay(painted, face, height, side)].into()
 }
 
+/// A page title that can be typed over: the weight of the title, not of a table cell.
+pub fn title<'a, M: Clone + 'a>(
+    look: &Look,
+    placeholder: &str,
+    value: &str,
+    on_input: impl Fn(String) -> M + 'a,
+) -> Element<'a, M> {
+    input(
+        placeholder,
+        value,
+        Role::SectionTitle.metrics(),
+        (28.0, 4.0),
+        (
+            (look.p.text, look.p.text3, alpha(look.p.accent, 35.0)),
+            (Color::TRANSPARENT, look.hover),
+        ),
+        false,
+        (Some(Box::new(on_input)), None),
+    )
+    .into()
+}
+
 /// The address field: a recessed pill, variables coloured green when they are defined.
 pub fn address<'a, M: Clone + 'a>(
     look: &Look,

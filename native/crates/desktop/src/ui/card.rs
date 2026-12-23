@@ -377,3 +377,17 @@ pub fn filled<'a, M: 'a>(
         })
         .into()
 }
+
+/// The card a request floats on above the window.
+pub fn floating_card<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    width: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(content)
+        .padding(super::tokens::SP4)
+        .width(Length::Fixed(width))
+        .style(move |_| overlay_style(&look, super::tokens::R_CARD))
+        .into()
+}

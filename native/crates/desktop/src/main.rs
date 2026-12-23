@@ -93,6 +93,12 @@ fn boot() -> (App, Task<Msg>) {
             starts.push(Msg::UseFolder(folder));
         }
     }
+    if settings.home_layout.opens_at_start(
+        !settings.recent_folders.is_empty(),
+        std::env::var("DAWSHA_HOME_ON_START").ok().as_deref(),
+    ) {
+        starts.push(Msg::SetLayout(dawsha_desktop::app::Layout::Home));
+    }
     // DAWSHA_NATIVE_LAYOUT=home|missions|services|delivery|chat|focus|grid|files opens that layout at start.
     if let Some(layout) = std::env::var("DAWSHA_NATIVE_LAYOUT")
         .ok()
@@ -174,7 +180,30 @@ fn subscription(app: &App) -> Subscription<Msg> {
             },
         ));
     }
+    if app.browser.open || app.browser.opening {
+        parts.push(Subscription::run(browser_events));
+    }
     Subscription::batch(parts)
+}
+
+fn browser_events() -> impl iced::futures::Stream<Item = Msg> {
+    iced::stream::channel(64, async |mut output| {
+        use iced::futures::SinkExt;
+        let mut events = dawsha_browser::event_sender().subscribe();
+        loop {
+            match events.recv().await {
+                Ok((id, event)) => {
+                    let message =
+                        Msg::Browser(dawsha_desktop::browser_ui::BrowserMsg::Event(id, event));
+                    if output.send(message).await.is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    })
 }
 
 fn away_subscription() -> Subscription<Msg> {

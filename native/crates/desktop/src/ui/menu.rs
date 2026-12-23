@@ -168,6 +168,26 @@ pub fn menu_entry<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A two-line menu option made of `face`, as wide as its menu.
+pub fn menu_press<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(iced::Alignment::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(super::tokens::ROW_TALL))
+    .padding(iced::Padding::from([0.0, 10.0]))
+    .on_press(on_press)
+    .style(move |_, status| item_style(&look, false, status))
+    .into()
+}
+
 /// The style of a menu option.
 pub fn item_style(
     look: &Look,

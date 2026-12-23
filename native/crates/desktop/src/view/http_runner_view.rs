@@ -71,7 +71,7 @@ pub(super) fn runner_panel(
                 http_kit::elided(look, Role::Body, Ink::Text, None, name),
                 ui::icon_btn(
                     look,
-                    ui::icons::PREV,
+                    ui::icons::CHEVRON_UP,
                     "Move request up",
                     ui::IconSize::Sm,
                     false,
@@ -79,7 +79,7 @@ pub(super) fn runner_panel(
                 ),
                 ui::icon_btn(
                     look,
-                    ui::icons::NEXT,
+                    ui::icons::CHEVRON_DOWN,
                     "Move request down",
                     ui::IconSize::Sm,
                     false,
@@ -148,62 +148,19 @@ pub(super) fn runner_panel(
     ]
     .spacing(ui::tokens::SP2);
     let settings = ui::section(look, "Run settings", None, settings);
-    let results: Element<'static, Msg> = match &state.progress {
-        None => ui::empty_line(look, "Results appear here after a run."),
-        Some(progress) => {
-            let failed = progress
-                .steps
-                .iter()
-                .filter(|step| step.status.is_none_or(|status| status >= 400))
-                .count();
-            let summary = format!(
-                "{} of {} requests · {failed} failed",
-                progress.completed, progress.total
-            );
-            let share = if progress.total == 0 {
-                0.0
-            } else {
-                progress.completed as f64 / progress.total as f64
-            };
-            let mut lines = column![
-                ui::line(look, Role::Secondary, Ink::Text2, summary),
-                http_kit::span_bar(look, 0, http_kit::parts_of_thousand(share)),
-            ]
-            .spacing(ui::tokens::SP2);
-            let mut iteration = 0;
-            for step in &progress.steps {
-                if step.iteration != iteration {
-                    iteration = step.iteration;
-                    lines = lines.push(ui::line(
-                        look,
-                        Role::Caption,
-                        Ink::Text3,
-                        format!("Iteration {iteration}"),
-                    ));
-                }
-                let status = step.status.map(u64::from);
-                let mut line = column![row![
-                    container(http_kit::method_word(look, &step.method)).width(Length::Fixed(36.0)),
-                    http_kit::elided(look, Role::Body, Ink::Text, None, step.name.clone()),
-                    http_kit::hued(
-                        look,
-                        status.map_or(http_kit::Hue::Red, status_hue),
-                        status.map_or_else(|| "err".to_owned(), |code| code.to_string()),
-                    ),
-                ]
-                .spacing(ui::tokens::SP2)
-                .align_y(iced::Alignment::Center)];
-                if let Some(error) = &step.error {
-                    line = line.push(ui::t(look, Role::Caption, error.clone()));
-                }
-                lines = lines.push(line);
-            }
-            lines.into()
-        }
-    };
-    let results = ui::section(look, "Run results", None, results);
+    let results = ui::section(
+        look,
+        "Run results",
+        None,
+        super::http_run_results::results(state, look),
+    );
     let name = collection["name"].as_str().unwrap_or("Collection");
-    let head = page_head(look, "Runner", name.to_owned(), None);
+    let head = page_head(
+        look,
+        "Runner",
+        name.to_owned(),
+        Some(super::http_run_results::past_runs(state, look)),
+    );
     column![
         head,
         row![

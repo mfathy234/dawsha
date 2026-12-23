@@ -33,10 +33,12 @@ pub(super) fn limits_column(app: &App, cell: Cell, p: Palette) -> Element<'stati
             _ => None,
         }
     };
+    let framed = !app.home.board.editing;
     let mut items: Vec<Element<'static, Msg>> = Vec::new();
     if let Some((words, ink)) = message {
         items.push(dash::plain_card(
             &look,
+            framed,
             ui::tc(&look, Role::Secondary, ink, words),
         ));
     }
@@ -49,11 +51,12 @@ pub(super) fn limits_column(app: &App, cell: Cell, p: Palette) -> Element<'stati
     items.extend(cards.iter().map(|item| {
         let mut item = item.clone();
         item.active &= several;
-        account_card(&item, theme, p)
+        account_card(&item, theme, framed, p)
     }));
     if items.is_empty() && installed().is_some() {
         items.push(dash::plain_card(
             &look,
+            framed,
             ui::tc(
                 &look,
                 Role::Secondary,
@@ -71,6 +74,7 @@ pub(super) fn limits_column(app: &App, cell: Cell, p: Palette) -> Element<'stati
                 lead: None,
             },
             theme,
+            framed,
             p,
         ));
     }
@@ -103,6 +107,7 @@ fn kind_of(name: &str) -> crate::pane::Kind {
 fn account_card(
     item: &LimitCard,
     theme: crate::settings::Theme,
+    framed: bool,
     p: Palette,
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
@@ -137,7 +142,7 @@ fn account_card(
         .spacing(ui::tokens::SP2)
         .into(),
     };
-    dash::plain_card(&look, column![head, body].spacing(6))
+    dash::plain_card(&look, framed, column![head, body].spacing(6))
 }
 
 fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {

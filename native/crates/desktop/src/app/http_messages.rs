@@ -23,6 +23,16 @@ pub enum HttpMsg {
     DuplicateRequest(String),
     /// Opens delete confirmation for a request row.
     AskDeleteRequestId(String),
+    /// Picks a Postman file of this format.
+    ImportFile(&'static str),
+    /// What the picked file holds.
+    ImportedFile(Result<Option<Value>, String>),
+    /// Writes a collection as a Postman file.
+    ExportCollection(String),
+    /// Writes the response body to a file.
+    SaveBody,
+    /// A file the person asked for was written.
+    FileSaved(Result<Option<String>, String>),
     /// Opens the workspace-confined cURL import picker.
     ImportCurlFile,
     /// Imported cURL request ready to add to the workspace.
@@ -37,6 +47,20 @@ pub enum HttpMsg {
     TabsSaved(Result<(), String>),
     /// Changes the active HTTP workspace folder.
     SwitchWorkspace(Option<String>),
+    /// Whether the files changed under the window.
+    DiskChanged(bool),
+    /// The files as read again, with what they held.
+    Reloaded(Result<(Value, crate::files_load::DiskStamp), String>),
+    /// Asks before one version replaces the other.
+    DiskAsk(Option<DiskAsk>),
+    /// Keeps the typed version of the conflicting requests.
+    DiskKeep,
+    /// Answers the open question with yes.
+    DiskConfirm,
+    /// Answers the trust question; `false` sends without the scripts.
+    TrustScripts(bool),
+    /// The trust answer was written.
+    TrustSaved(Result<(), String>),
     /// Loads a saved request into the request tabs.
     Load,
     /// Workspace, cookies and history finished loading.
@@ -81,6 +105,8 @@ pub enum HttpMsg {
     SectionEdit(text_editor::Action),
     /// Replaces structured request section values from a form control.
     SetSectionData(String),
+    /// Shows the text of one authorization secret, or hides it again.
+    RevealSecret(String),
     /// Toggles query parameters between table and bulk formats.
     ToggleParamsBulkEdit,
     /// Updates which key/value row is under the pointer.
@@ -169,10 +195,22 @@ pub enum HttpMsg {
     CancelSend,
     /// Starts a collection run.
     RunCollection,
-    /// Updates collection run progress.
-    RunProgress(dawsha_http::RunProgress),
-    /// Collection run completed.
-    RunFinished(Result<Vec<dawsha_http::RunStep>, String>),
+    /// How far the run with this id is.
+    RunProgress(String, dawsha_http::RunProgress),
+    /// The history entry of one finished step.
+    RunStepDone(String, Value),
+    /// The run with this id has ended.
+    RunFinished(String, Result<Vec<dawsha_http::RunStep>, String>),
+    /// Reads the past runs of this workspace.
+    ListRuns,
+    /// The past runs of the workspace of this folder.
+    RunsListed(Option<String>, Result<Vec<Value>, String>),
+    /// Shows one past run.
+    OpenRun(String),
+    /// Leaves the past run.
+    CloseRun,
+    /// Writes the shown results to a file.
+    ExportRun,
     /// Cancels the active collection run.
     CancelRun,
     /// Updates collection runner iterations.

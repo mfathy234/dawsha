@@ -118,14 +118,9 @@ pub(super) fn environment_page<'a>(state: &'a HttpState, look: &Look) -> Element
         .as_deref()
         .and_then(|id| environments(state).into_iter().find(|item| item.0 == id));
     let title: Element<'a, Msg> = match &open {
-        Some((_, name)) => container(http_field::cell(
-            look,
-            "Environment name",
-            name,
-            &[],
-            CellStyle::default(),
-            Some(Box::new(|value| msg(EnvMsg::Rename(value)))),
-        ))
+        Some((_, name)) => container(http_field::title(look, "Environment name", name, |value| {
+            msg(EnvMsg::Rename(value))
+        }))
         .width(Length::Fill)
         .into(),
         None => container(ui::line(look, Role::SectionTitle, Ink::Text, "Globals"))

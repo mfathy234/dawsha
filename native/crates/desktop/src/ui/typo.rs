@@ -135,6 +135,12 @@ pub fn isolate(name: &str) -> String {
     }
 }
 
+/// A name kept in its own place when words follow it: without the mark after it, a number that comes next is drawn
+/// inside the Arabic name ("hour-5").
+pub fn joined(name: &str) -> String {
+    format!("\u{200E}{name}\u{200E}")
+}
+
 /// `text` cut to at most `max_chars` characters, ending in "…" when it is longer. Cuts only between
 /// characters, so a multi-byte or Arabic character is never split.
 pub fn fit_text(text: &str, max_chars: usize) -> String {
