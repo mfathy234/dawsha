@@ -138,7 +138,10 @@ pub(super) fn pane_header<'a>(
         branch_at += 1;
     }
     // The branch goes here, sized last: it takes only what the buttons and the name leave.
-    if let Some(words) = note(pane, fit.long_note) {
+    let noted = note(pane, fit.long_note);
+    // An ended pane's note already says so, and its header has no room to say it twice.
+    let told = pane.ended() && noted.is_some();
+    if let Some(words) = noted {
         let tone = if focused {
             Tone::NeedsOnDark
         } else {
@@ -155,11 +158,13 @@ pub(super) fn pane_header<'a>(
         + word.map_or(0.0, |w| {
             ui::text_width(w, Role::Secondary, None) + ui::tokens::SP1 + 2.0
         });
-    add(
-        ui::state_mark(&look, state, fit.state_word),
-        width,
-        &mut used,
-    );
+    if !told {
+        add(
+            ui::state_mark(&look, state, fit.state_word),
+            width,
+            &mut used,
+        );
+    }
 
     if fit.switch {
         let chat = app.layout == Layout::Chat;

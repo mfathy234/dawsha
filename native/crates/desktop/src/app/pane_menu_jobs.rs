@@ -3,9 +3,9 @@
 use super::pane_menu::PaneMenuMsg;
 use super::term_tools::ask;
 use super::{App, Msg};
-use crate::term_state::{Open, Want};
+use crate::term_state::Want;
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::{HistoryRow, Message};
+use dawsha_core::message::Message;
 use iced::Task;
 
 fn position(app: &App, session: u64) -> Option<usize> {
@@ -67,10 +67,7 @@ pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
             super::launch::spawn_launcher(app, launcher, Vec::new(), folder);
             Task::none()
         }
-        PaneMenuMsg::Find(_) => {
-            ask(app, id, Want::Find);
-            Task::none()
-        }
+        PaneMenuMsg::Find(_) => super::term_find::update(app, super::term_find::FindMsg::Open),
         PaneMenuMsg::Replay(_) => super::update(
             app,
             Msg::Timeline(super::session_timeline::TimelineMsg::Replay),
@@ -79,11 +76,8 @@ pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
             ask(app, id, Want::Export);
             Task::none()
         }
-        PaneMenuMsg::CopyReply(_) => {
-            ask(app, id, Want::CopyReply);
-            Task::none()
-        }
-        PaneMenuMsg::CopyPrompt(_) => copy_prompt(app, i),
+        PaneMenuMsg::CopyReply(_) => super::term_copy::reply(app),
+        PaneMenuMsg::CopyPrompt(_) => super::term_copy::prompt(app),
         PaneMenuMsg::Clear(_) => {
             clear(app, i);
             Task::none()
@@ -134,22 +128,6 @@ fn pin(app: &mut App, session: u64) {
     super::panes::resize_all(app);
 }
 
-fn copy_prompt(app: &mut App, i: usize) -> Task<Msg> {
-    let snapshot = &app.panes[i].snapshot;
-    match crate::pane_text::prompt(&snapshot.lines, usize::from(snapshot.cols)) {
-        Some(text) => {
-            let count = text.chars().count();
-            let s = if count == 1 { "" } else { "s" };
-            app.status = format!("Copied the prompt ({count} character{s})");
-            iced::clipboard::write(text)
-        }
-        None => {
-            app.status = "Nothing typed yet".into();
-            Task::none()
-        }
-    }
-}
-
 fn clear(app: &mut App, i: usize) {
     if !app.term.can_clear {
         return;
@@ -161,43 +139,4 @@ fn clear(app: &mut App, i: usize) {
     app.term.cache.remove(&session);
     app.term.pending.retain(|_, (each, _)| *each != session);
     app.status = "Scrollback cleared".into();
-}
-
-/// Copies what the agent wrote after the last prompt, else what is on the screen.
-pub(super) fn copy_reply(app: &mut App, session: SessionId, rows: &[HistoryRow]) -> Task<Msg> {
-    let prompt = app
-        .term
-        .blocks(session)
-        .iter()
-        .rev()
-        .find(|block| block.kind == crate::term_blocks::BlockKind::Prompt)
-        .map(|block| block.start);
-    let (text, note) = match prompt {
-        Some(row) => (crate::pane_text::reply(rows, Some(row)), ""),
-        None => {
-            let top = app.term.cache.get(&session).map_or(0, |c| c.screen_top);
-            let screen = rows.get(top..).unwrap_or_default();
-            let note = " of the visible screen (no prompt sent yet)";
-            (crate::pane_text::reply(screen, None), note)
-        }
-    };
-    if text.is_empty() {
-        app.status = "Nothing to copy yet.".into();
-        return Task::none();
-    }
-    let lines = text.lines().count();
-    let s = if lines == 1 { "" } else { "s" };
-    app.status = format!("Copied {lines} line{s}{note}");
-    iced::clipboard::write(text)
-}
-
-pub(super) fn find(app: &mut App, session: SessionId) -> Task<Msg> {
-    app.term.open = Some((
-        session,
-        Open::Find {
-            query: String::new(),
-            at: 0,
-        },
-    ));
-    iced::widget::operation::focus(super::term_tools::find_id())
 }

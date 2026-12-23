@@ -9,7 +9,9 @@ use crate::term_blocks::{self, BlockKind};
 use crate::term_state::{Cache, Open, Summary, Want};
 use crate::theme::PANE_PAD;
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::{window_features, HistoryRow, Message, FEATURES, FEATURE_CLEAR_HISTORY};
+use dawsha_core::message::{
+    window_features, HistoryRow, Message, FEATURES, FEATURE_CLEAR_HISTORY, PASTES,
+};
 use iced::widget::operation;
 use iced::Task;
 use std::time::{Duration, Instant};
@@ -47,20 +49,19 @@ pub enum TermMsg {
     SearchFiles,
     ShowRow(usize, usize),
     ToggleSummary,
-    FindText(String),
-    FindStep(i8),
     SummaryEarlier,
     SummaryRead(SessionId, Result<Vec<dawsha_chat::Turn>, String>),
     Decoded(SessionId, u32, Option<Decoded>),
     FlashDone,
+    Find(super::term_find::FindMsg),
+    JumpPrompt(i8),
+    CopyReply,
+    CopyPrompt,
+    ReplyRead(SessionId, Option<String>),
 }
 
 pub fn reading_id() -> iced::widget::Id {
     iced::widget::Id::new("term-reading")
-}
-
-pub fn find_id() -> iced::widget::Id {
-    iced::widget::Id::new("term-find")
 }
 
 pub fn outline_id() -> iced::widget::Id {
@@ -86,11 +87,13 @@ pub(super) fn sync(app: &mut App) {
     if !current {
         app.term.told = None;
         app.term.rich = false;
+        app.term.pastes = false;
         return;
     }
     let images = app.settings.terminal_text.images;
     let (w, h) = app.cell();
     let want = (images, w.round() as u16, h.round() as u16);
+    super::term_find::refresh(app);
     if app.term.told != Some(want) {
         app.term.told = Some(want);
         if !images {
@@ -120,7 +123,7 @@ pub(super) fn ask(app: &mut App, session: SessionId, want: Want) {
     // A refresh never replaces what is being read, nor a question still waiting for its answer.
     let reading = matches!(
         &app.term.open,
-        Some((s, Open::Reading { .. } | Open::Outline { .. } | Open::Find { .. })) if *s == session
+        Some((s, Open::Reading { .. } | Open::Outline { .. })) if *s == session
     );
     let waiting = app.term.pending.values().any(|(s, _)| *s == session);
     if want == Want::Bars && (reading || waiting) {
@@ -149,6 +152,7 @@ pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) 
         Message::Welcome { generation } if generation & FEATURES != 0 => {
             app.term.rich = true;
             app.term.can_clear = generation & FEATURE_CLEAR_HISTORY != 0;
+            app.term.pastes = generation & PASTES != 0;
         }
         Message::Image {
             session,
@@ -230,7 +234,7 @@ fn arrived(
     let running = pane.activity == Some(dawsha_status::rules::RuleState::Working);
     let blocks = term_blocks::parse(&rows, pane.kind, running);
     let copy = match want {
-        Want::CopyReply | Want::Export | Want::Handoff(_) => rows.clone(),
+        Want::Export | Want::Handoff(_) => rows.clone(),
         _ => Vec::new(),
     };
     let cache = Cache {
@@ -242,17 +246,26 @@ fn arrived(
     };
     let top = cache.top(offset);
     app.term.parse(session, cache);
+    super::term_find::arrived(app, session);
     let at_row = |row: usize| {
         let blocks = app.term.blocks(session);
         term_blocks::at_row(blocks, top + row).filter(|&i| top + row <= blocks[i].end)
     };
     match want {
         Want::Bars => Task::none(),
-        Want::Find => super::pane_menu_jobs::find(app, session),
-        Want::CopyReply => super::pane_menu_jobs::copy_reply(app, session, &copy),
         Want::Export => super::pane_menu_transcript::export(app, session, &copy),
         Want::Handoff(launcher) => {
             super::pane_menu_transcript::handoff(app, session, launcher, &copy)
+        }
+        Want::Find => super::term_find::reveal(app, session),
+        Want::CopyReply => super::term_copy::screen_reply(app, session),
+        Want::Prompt(direction) => {
+            let target = super::term_copy::prompt_row(app.term.blocks(session), top, direction);
+            match target {
+                Some(row) => show_row(app, session, row, row, row),
+                None if direction > 0 => scroll_to(app, session, 0),
+                None => Task::none(),
+            }
         }
         Want::Reading => {
             let unfolded = app
@@ -334,7 +347,7 @@ fn select_block(app: &mut App, session: SessionId, index: usize, tall_only: bool
 }
 
 /// Scrolls a session so `offset` rows of history are above the live screen's bottom.
-fn scroll_to(app: &mut App, session: SessionId, offset: u32) -> Task<Msg> {
+pub(super) fn scroll_to(app: &mut App, session: SessionId, offset: u32) -> Task<Msg> {
     let now = pane_of(app, session).map_or(0, |p| p.offset);
     let delta = i64::from(offset) - i64::from(now);
     let lines = if offset == 0 {
@@ -366,31 +379,6 @@ fn show_row(app: &mut App, session: SessionId, row: usize, from: usize, to: usiz
             Msg::Term(TermMsg::FlashDone)
         }),
     ])
-}
-
-/// The history rows that hold `query`, whatever its case.
-pub fn find_rows(cache: Option<&Cache>, query: &str) -> Vec<usize> {
-    let needle = query.to_lowercase();
-    let Some(cache) = cache.filter(|_| !needle.is_empty()) else {
-        return Vec::new();
-    };
-    cache
-        .rows
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| row.text.to_lowercase().contains(&needle))
-        .map(|(i, _)| i)
-        .collect()
-}
-
-fn find_show(app: &mut App, session: SessionId) -> Task<Msg> {
-    let Some((_, Open::Find { query, at })) = app.term.open.as_ref() else {
-        return Task::none();
-    };
-    let row = find_rows(app.term.cache.get(&session), query)
-        .get(*at)
-        .copied();
-    row.map_or_else(Task::none, |row| show_row(app, session, row, row, row))
 }
 
 /// The view moved: the Reading view opens a long way back, when the wheel took it there.
@@ -593,7 +581,11 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             app.term.origin =
                 iced::Point::new(app.cursor_position.x - at.x, app.cursor_position.y - at.y);
             app.term.open = Some((session, Open::Menu { at, block: None }));
-            let row = ((at.y - PANE_PAD) / app.cell().1).max(0.0) as usize;
+            let cell = app
+                .panes
+                .get(i)
+                .map_or_else(|| app.cell(), |p| app.pane_cell(p));
+            let row = ((at.y - PANE_PAD) / cell.1).max(0.0) as usize;
             ask(app, session, Want::Menu(row));
             Task::none()
         }
@@ -688,27 +680,6 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             ])
         }
         TermMsg::ToggleSummary => summary(app),
-        TermMsg::FindText(text) => {
-            let Some((session, Open::Find { query, at })) = app.term.open.as_mut() else {
-                return Task::none();
-            };
-            let session = *session;
-            *query = text;
-            let count = find_rows(app.term.cache.get(&session), query).len();
-            *at = count.saturating_sub(1);
-            find_show(app, session)
-        }
-        TermMsg::FindStep(step) => {
-            let Some((session, Open::Find { query, at })) = app.term.open.as_mut() else {
-                return Task::none();
-            };
-            let session = *session;
-            let count = find_rows(app.term.cache.get(&session), query).len();
-            if count > 0 {
-                *at = (*at as i64 + i64::from(step)).rem_euclid(count as i64) as usize;
-            }
-            find_show(app, session)
-        }
         TermMsg::SummaryEarlier => {
             if let Some((_, Open::Summary { shown, .. })) = app.term.open.as_mut() {
                 *shown += SUMMARY_PAGE;
@@ -745,6 +716,16 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             }
             Task::none()
         }
+        TermMsg::Find(message) => super::term_find::update(app, message),
+        TermMsg::JumpPrompt(direction) => {
+            if let Some((session, _)) = focused(app) {
+                ask(app, session, Want::Prompt(direction));
+            }
+            Task::none()
+        }
+        TermMsg::CopyReply => super::term_copy::reply(app),
+        TermMsg::CopyPrompt => super::term_copy::prompt(app),
+        TermMsg::ReplyRead(session, text) => super::term_copy::reply_read(app, session, text),
         TermMsg::FlashDone => {
             app.term.flash = None;
             Task::none()
@@ -789,7 +770,7 @@ fn summary(app: &mut App) -> Task<Msg> {
 fn selection_rect(app: &App) -> Option<iced::Rectangle> {
     let pane = app.panes.get(app.focused)?;
     let (start, end) = pane.selection?.ordered();
-    let (w, h) = app.cell();
+    let (w, h) = app.pane_cell(pane);
     Some(iced::Rectangle {
         x: app.term.origin.x + PANE_PAD,
         y: app.term.origin.y + PANE_PAD + start.row as f32 * h,

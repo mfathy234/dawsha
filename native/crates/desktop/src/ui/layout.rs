@@ -432,6 +432,11 @@ pub fn scroll_fit_named<'a, M: 'a>(
     .into()
 }
 
+const LIST_BAR: f32 = 6.0;
+const LIST_BAR_GAP: f32 = 4.0;
+/// The room [`scroll_listed`] keeps for its bar; what stands under such a list leaves the same free.
+pub const LIST_BAR_ROOM: f32 = LIST_BAR + LIST_BAR_GAP;
+
 /// [`scroll_watched`] with an id, so the list can also be scrolled from code.
 pub fn scroll_listed<'a, M: 'a>(
     look: &Look,
@@ -452,9 +457,9 @@ pub fn scroll_listed<'a, M: 'a>(
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()
-            .width(6)
+            .width(LIST_BAR)
             .scroller_width(6)
-            .spacing(4),
+            .spacing(LIST_BAR_GAP),
     )
 }
 

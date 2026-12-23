@@ -72,14 +72,21 @@ fn transcript_file_handles_missing_and_tail_limit() {
     .unwrap();
     assert_eq!(
         transcript::read_file("claude", &path, 100).unwrap(),
-        vec![Turn {
-            role: "user".into(),
-            text: "latest".into(),
-            image_data: Vec::new(),
-            image_paths: Vec::new(),
-            image_errors: Vec::new(),
-            ..Turn::default()
-        }]
+        vec![
+            Turn {
+                role: "notice".into(),
+                text: transcript::SHORTENED.into(),
+                ..Turn::default()
+            },
+            Turn {
+                role: "user".into(),
+                text: "latest".into(),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
+                ..Turn::default()
+            }
+        ]
     );
 }
 

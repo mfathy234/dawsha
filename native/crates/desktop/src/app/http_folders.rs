@@ -34,6 +34,8 @@ pub struct Naming {
     pub folder: Option<String>,
     /// Typed name.
     pub name: String,
+    /// The request being named, instead of a folder or collection.
+    pub request: Option<String>,
 }
 
 /// A folder waiting for the delete answer.
@@ -97,6 +99,7 @@ pub(super) fn update(app: &mut crate::app::App, message: FolderMsg) -> Task<crat
                 collection: collection_id,
                 folder: Some(id),
                 name: "New folder".to_owned(),
+                request: None,
             });
             save_workspace(app)
         }
@@ -107,6 +110,7 @@ pub(super) fn update(app: &mut crate::app::App, message: FolderMsg) -> Task<crat
                 collection,
                 folder,
                 name,
+                request: None,
             });
             Task::none()
         }
@@ -125,6 +129,9 @@ pub(super) fn update(app: &mut crate::app::App, message: FolderMsg) -> Task<crat
                 return Task::none();
             };
             let name = naming.name.trim().to_owned();
+            if let Some(id) = naming.request.as_deref().filter(|_| !name.is_empty()) {
+                return super::tree_ops::apply_request_name(app, &naming.collection, id, &name);
+            }
             let Some(collection) = collection_mut(&mut app.http, &naming.collection) else {
                 return Task::none();
             };

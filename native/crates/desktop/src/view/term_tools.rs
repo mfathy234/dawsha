@@ -33,37 +33,6 @@ fn at<'a>(x: f32, y: f32, content: impl Into<Element<'a, Msg>>) -> Element<'a, M
         .into()
 }
 
-fn find_bar<'a>(query: &str, stands: usize, count: usize, look: &Look) -> Element<'a, Msg> {
-    let found = match (query.is_empty(), count) {
-        (true, _) => String::new(),
-        (false, 0) => "No matches".to_string(),
-        (false, n) => format!("{} of {n}", stands.min(n - 1) + 1),
-    };
-    let tool = |icon, tip, message| {
-        ui::icon_btn(look, icon, tip, ui::IconSize::Sm, false, Some(msg(message)))
-    };
-    let field = ui::field(look, "Find", query)
-        .on_input(|text| msg(TermMsg::FindText(text)))
-        .on_submit(msg(TermMsg::FindStep(-1)))
-        .label("Find in the terminal")
-        .id(tools::find_id());
-    let bar = row![
-        container(field).width(Length::Fixed(200.0)),
-        container(text(look, Role::Caption, Ink::Text3, found)).width(Length::Fixed(72.0)),
-        tool(ui::icons::PREV, "Previous match", TermMsg::FindStep(-1)),
-        tool(ui::icons::NEXT, "Next match", TermMsg::FindStep(1)),
-        tool(ui::icons::CLOSE, "Close search", TermMsg::Close),
-    ]
-    .spacing(ui::tokens::SP1)
-    .align_y(iced::Alignment::Center);
-    let card = ui::menu::float(look, bar.into());
-    container(iced::widget::opaque(card))
-        .width(Length::Fill)
-        .padding(PANE_PAD)
-        .align_x(iced::Alignment::End)
-        .into()
-}
-
 pub(super) fn small<'a>(look: &Look, label: &'a str, message: TermMsg) -> Element<'a, Msg> {
     ui::btn(look, ui::Kind::Ghost, label)
         .size(ui::Size::Sm)
@@ -95,8 +64,8 @@ pub(super) fn over<'a>(
             let rows = usize::from(pane.snapshot.rows);
             if to >= top && from < top + rows {
                 let first = from.saturating_sub(top);
-                let height = ((to - top).min(rows - 1) + 1 - first) as f32 * app.cell().1;
-                let y = PANE_PAD + first as f32 * app.cell().1;
+                let height = ((to - top).min(rows - 1) + 1 - first) as f32 * app.pane_cell(pane).1;
+                let y = PANE_PAD + first as f32 * app.pane_cell(pane).1;
                 layers = layers.push(at(0.0, y, ui::term_flash(&look, height)));
             }
         }
@@ -115,10 +84,6 @@ pub(super) fn over<'a>(
             if let Some(bar) = selection_bar(app, pane, i, &look) {
                 layers = layers.push(bar);
             }
-        }
-        Some(Open::Find { query, at: stands }) => {
-            let count = tools::find_rows(cache, query).len();
-            layers = layers.push(find_bar(query, *stands, count, &look));
         }
         Some(Open::Menu { at: point, block }) => {
             layers = layers.push(menu(app, pane, *point, *block, &look));
@@ -150,13 +115,16 @@ pub(super) fn over<'a>(
             layers = layers.push(summary(pane, state, *shown, &look));
         }
     }
+    if let Some(bar) = super::term_find_bar::bar(app, pane, &look) {
+        layers = layers.push(bar);
+    }
     layers.into()
 }
 
 /// The images whose cells are on screen, each cut to those cells.
 fn images<'a>(app: &App, pane: &Pane) -> Option<Element<'a, Msg>> {
     let kept = app.term.pictures.get(&pane.snapshot.session)?;
-    let (w, h) = app.cell();
+    let (w, h) = app.pane_cell(pane);
     let pieces: Vec<_> = pane
         .images
         .iter()
@@ -192,7 +160,7 @@ fn images<'a>(app: &App, pane: &Pane) -> Option<Element<'a, Msg>> {
 /// The prompt being answered, the long block the view is inside, its gutter line and the ticks.
 fn bars<'a>(app: &App, pane: &Pane, cache: &'a Cache, look: &Look) -> Vec<Element<'a, Msg>> {
     let (top, rows) = (cache.top(pane.offset), usize::from(pane.snapshot.rows));
-    let h = app.cell().1;
+    let h = app.pane_cell(pane).1;
     let blocks = &cache.blocks;
     let mut out = Vec::new();
     let mut strips = Column::new();
@@ -248,7 +216,7 @@ fn bars<'a>(app: &App, pane: &Pane, cache: &'a Cache, look: &Look) -> Vec<Elemen
 
 /// One tick per slot of the pane's right edge; errors and questions win over commands.
 fn ticks<'a>(app: &App, pane: &Pane, cache: &Cache, look: &Look) -> Element<'a, Msg> {
-    let height = f32::from(pane.snapshot.rows) * app.cell().1;
+    let height = f32::from(pane.snapshot.rows) * app.pane_cell(pane).1;
     let length = cache.rows.len().max(1);
     let mut slots = std::collections::BTreeMap::new();
     for block in &cache.blocks {
@@ -299,7 +267,7 @@ fn line_time<'a>(
     look: &Look,
 ) -> Option<Element<'a, Msg>> {
     let (_, cell) = app.hovered_cell().filter(|(index, _)| *index == i)?;
-    let (w, h) = app.cell();
+    let (w, h) = app.pane_cell(pane);
     if app.term.pointer.x > PANE_PAD + w {
         return None;
     }
@@ -336,7 +304,7 @@ fn selection_bar<'a>(app: &App, pane: &Pane, i: usize, look: &Look) -> Option<El
     buttons = buttons
         .push(small(look, "Search in Files", TermMsg::SearchFiles))
         .push(small(look, "Copy", TermMsg::Copy));
-    let h = app.cell().1;
+    let h = app.pane_cell(pane).1;
     let rows = usize::from(pane.snapshot.rows);
     // Under the selection; above it when there is no room.
     let y = if end.row + 3 <= rows {
@@ -383,10 +351,10 @@ fn menu<'a>(
         return Space::new().into();
     }
     let height = items.len() as f32 * 30.0 + 8.0;
-    let room = f32::from(pane.snapshot.rows) * app.cell().1;
+    let room = f32::from(pane.snapshot.rows) * app.pane_cell(pane).1;
     let x = point
         .x
-        .min(f32::from(pane.snapshot.cols) * app.cell().0 - MENU_WIDTH);
+        .min(f32::from(pane.snapshot.cols) * app.pane_cell(pane).0 - MENU_WIDTH);
     let y = point.y.min(room - height);
     at(
         x,

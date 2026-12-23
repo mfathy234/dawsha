@@ -235,18 +235,7 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             }
             Task::none()
         }
-        HttpMsg::StartMock => start_mock(app),
-        HttpMsg::StopMock => {
-            if let (Some(manager), Some(server)) = (&app.http.mock_manager, &app.http.mock_server) {
-                if let Err(error) = manager.stop(&server.id) {
-                    app.http.error = Some(error);
-                    return Task::none();
-                }
-            }
-            app.http.mock_server = None;
-            app.http.mock_manager = None;
-            Task::none()
-        }
+        HttpMsg::Mock(message) => super::mocks::update(app, message),
         HttpMsg::AskClearCookies => {
             app.http.confirm_clear_cookies = true;
             Task::none()

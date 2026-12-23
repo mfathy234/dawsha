@@ -48,6 +48,7 @@ fn write(
 ) -> Task<Msg> {
     let data = dawsha_supervisor::paths::data_dir();
     let limit = app.settings.http.history_limit;
+    let asked = effects.owner.clone();
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -91,7 +92,7 @@ fn write(
             .join()
             .unwrap_or_else(|_| Err("The HTTP save worker stopped unexpectedly.".to_owned()))
         },
-        |result| Msg::Http(HttpMsg::HistorySaved(result)),
+        move |result| super::for_project(asked.clone(), HttpMsg::HistorySaved(result)),
     )
 }
 

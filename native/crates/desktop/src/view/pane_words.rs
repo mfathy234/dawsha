@@ -41,6 +41,9 @@ pub(super) fn branch_of<'a>(app: &'a App, pane: &Pane) -> Option<&'a str> {
 }
 
 pub(super) fn note(pane: &Pane, long: bool) -> Option<String> {
+    if pane.missing.is_some() {
+        return None;
+    }
     if let Some(code) = pane.exit {
         return Some(match (long, code) {
             (true, Some(c)) => format!("Ended with code {c}. Press Enter to close."),

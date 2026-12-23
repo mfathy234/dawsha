@@ -217,6 +217,11 @@ impl Session {
         dawsha_terminal::screen::insertion_bytes(text, self.screen.bracketed_paste())
     }
 
+    /// Clipboard text as the bytes its program expects for a paste.
+    pub fn paste(&self, text: &str) -> Vec<u8> {
+        dawsha_terminal::screen::paste_bytes(text, self.screen.bracketed_paste())
+    }
+
     /// Sends typed input to the program; the view returns to the live screen first.
     pub fn type_input(&mut self, bytes: &[u8]) -> Result<(), SessionError> {
         self.screen.scroll_to_bottom();

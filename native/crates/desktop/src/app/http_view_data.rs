@@ -12,6 +12,10 @@ const SHOWN_CHARS: usize = 2000;
 pub struct ResponseView {
     source: String,
     raw: bool,
+    /// Where the block each line opens ends.
+    pub ends: Vec<Option<usize>>,
+    /// The body as JSON, for `$.path` queries.
+    pub json: Option<Value>,
     /// The drawn lines, each in coloured pieces.
     pub lines: Vec<Vec<Piece>>,
     /// Lines that were left out to keep the screen quick.
@@ -21,6 +25,9 @@ pub struct ResponseView {
 /// Rebuilds the drawn lines when the body or the pretty/raw choice changed.
 pub(super) fn refresh(state: &mut HttpState) {
     refresh_code(state);
+    super::http::diff::refresh(state);
+    super::http::response_tools::refresh(state);
+    state.request_variables = super::http::response_tools::request_variables(state);
     let body = state
         .response
         .as_ref()
@@ -54,7 +61,17 @@ pub(super) fn refresh(state: &mut HttpState) {
         })
         .collect();
     let hidden = text.lines().count().saturating_sub(SHOWN_LINES);
+    let ends = if json {
+        let shown: Vec<&str> = text.lines().take(SHOWN_LINES).collect();
+        super::http::response_tools::fold_ends(&shown)
+    } else {
+        Vec::new()
+    };
+    let json = serde_json::from_str::<Value>(&source).ok();
+    state.tools.folds.clear();
     state.response_view = ResponseView {
+        ends,
+        json,
         raw: state.response_raw,
         source,
         lines,

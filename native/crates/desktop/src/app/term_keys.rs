@@ -44,8 +44,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
                 return (!shortcut).then(Task::none);
             }
             let step = |share: f32| {
-                let height = app.cell().1
-                    * f32::from(app.panes.get(app.focused).map_or(24, |p| p.snapshot.rows));
+                let pane = app.panes.get(app.focused);
+                let height = pane.map_or_else(|| app.cell().1, |p| app.pane_cell(p).1)
+                    * f32::from(pane.map_or(24, |p| p.snapshot.rows));
                 operation::scroll_by(
                     reading_id(),
                     operation::AbsoluteOffset {
@@ -99,8 +100,6 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             app.term.open = None;
             None
         }
-        Open::Pick { .. } | Open::Summary { .. } | Open::Find { .. } => {
-            (!shortcut).then(Task::none)
-        }
+        Open::Pick { .. } | Open::Summary { .. } => (!shortcut).then(Task::none),
     }
 }

@@ -103,7 +103,7 @@ fn agent_of(id: &str) -> Option<Kind> {
 }
 
 /// A conversation id that is safe on a command line: a saved file must not add arguments or commands.
-fn safe_id(id: &str) -> bool {
+pub(crate) fn safe_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= ID_MAX
         && !id.starts_with('-')

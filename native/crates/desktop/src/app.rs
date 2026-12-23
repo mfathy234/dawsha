@@ -24,6 +24,9 @@ pub mod broadcast;
 pub mod browser;
 pub mod care;
 pub mod chat;
+mod chat_box;
+mod chat_dock;
+mod chat_queue;
 pub(crate) mod chat_reader;
 pub mod chat_view;
 pub mod cleanup_nudge;
@@ -33,9 +36,12 @@ pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
 pub(crate) mod pip_life;
+mod term_copy;
 pub mod term_decode;
+pub mod term_find;
 mod term_keys;
 pub mod term_tools;
+mod zoom;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
@@ -63,7 +69,11 @@ mod item_start;
 mod keys;
 mod launch;
 mod layout_snapshots;
+mod restore;
 pub use layout_snapshots::{snapshot_name, when};
+pub use restore::{
+    load as load_saved_panes, Phase as RestorePhase, RestoreMsg, State as RestoreState,
+};
 pub mod layouts;
 pub mod live_info;
 mod mcp;
@@ -81,6 +91,7 @@ mod pane_menu_transcript;
 mod pane_sessions;
 mod panel;
 mod panes;
+mod paste;
 mod pointer;
 mod pr_actions;
 mod pr_tidy;
@@ -90,6 +101,7 @@ pub mod project_care;
 pub mod quiet;
 mod recordings;
 mod remote;
+pub mod resume_picker;
 pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
 pub use remote::{RemotePhase, RemoteUiMsg};
 pub(crate) mod resume;
@@ -162,6 +174,8 @@ use self::ask::{db_error, profiler as ask_profiler};
 pub(crate) use self::ask::{sessions as ask_sessions, short_name};
 pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
+pub use self::chat_box::{BoxKey, ComposeMsg};
+pub use self::chat_dock::{look as look_at_chat_screen, DockMsg};
 use self::companion::{companion_tick, pet_counted};
 use self::delivery::{delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
@@ -169,7 +183,7 @@ use self::files::{files_tick, files_update};
 use self::folders::{add_project, pick_folder, use_folder};
 use self::home::{home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
-use self::keys::{cycle, key, send_input};
+use self::keys::{cycle, key};
 use self::launch::start;
 use self::mcp::{
     ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
@@ -227,7 +241,6 @@ use crate::chat_log::LogRead;
 use crate::companion::Companion;
 use crate::home_data::{HomeLoad, HomeState};
 use crate::http::UreqSend;
-use crate::input::paste_bytes;
 use crate::layout::{term_size, Rect};
 use crate::limits_worker::OtherLimitsState;
 use crate::link::Link;
@@ -551,6 +564,12 @@ pub struct App {
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
     pub panes: Vec<Pane>,
+    /// The saved panes being brought back and written.
+    pub restore: RestoreState,
+    /// What a second start of Dawsha asked this window to do.
+    pub handover: Option<std::sync::mpsc::Receiver<Vec<crate::single::Ask>>>,
+    /// The folders the taskbar jump list was last written with; None where no jump list is kept.
+    pub jump_folders: Option<Vec<String>>,
     /// Git status cached for pane folders; views only read this background result.
     pub pane_git_status: HashMap<String, PaneGitStatus>,
     /// Repository roots discovered by the pane status workers, keyed by pane folder.
@@ -587,6 +606,8 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    /// The launcher Enter starts while the New session menu is open for the next agent.
+    pub new_other: Option<usize>,
     /// The "Ask agent" question on its way to a session.
     pub ask: AskState,
     /// Whether the top bar's More menu of folded views is open.
@@ -607,6 +628,10 @@ pub struct App {
     pub resume_project: Option<String>,
     /// Whether the project selector menu is open.
     pub resume_project_menu: bool,
+    /// The Resume list's selection and previews.
+    pub resume_ui: resume_picker::ResumeUi,
+    /// Where the session replacing a pane goes once it starts.
+    resume_place: Option<resume_picker::Place>,
     /// Agent selected in the Resume picker; None shows every agent.
     pub resume_agent: Option<Agent>,
     /// Text matched against resume titles and folder paths.
@@ -1013,6 +1038,10 @@ impl SettingsSection {
 /// What can happen in the window.
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Restore(RestoreMsg),
+    Handover(Vec<crate::single::Ask>),
+    /// Whether the main window turned out to be minimised after it lost focus.
+    MainMinimized(bool),
     /// A command sent by the local CLI, with a one-shot reply channel.
     CliRequest(
         dawsha_cli::Request,
@@ -1060,6 +1089,10 @@ pub enum Msg {
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     Commands(palette::CommandMsg),
     Paste(Option<String>),
+    /// The clipboard's image, saved for a paste into a terminal.
+    PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
+    /// Marks the next agent in the open New session menu, so Enter starts it.
+    NewOther,
     /// A window event (moved, resized, close requested...) for the main or the Mini window.
     Window(window::Id, window::Event),
     /// Quit the app after stopping the Missions engine.
@@ -1252,6 +1285,8 @@ pub enum Msg {
     SetDevopsRefresh(u64),
     FontSize(f32),
     SetConfirmClose(bool),
+    SetMiniOnMinimize(bool),
+    SetKeepMissingFolders(bool),
     /// A change to the selected folder's multiline setup command editor.
     SetupCommandEdit(text_editor::Action),
     /// A change to the selected folder's local files include editor.
@@ -1322,6 +1357,8 @@ pub enum Msg {
     ResumeAgent(Option<Agent>),
     /// Change the Resume search text.
     ResumeQuery(String),
+    /// The Resume list's selection and previews.
+    Picker(resume_picker::PickerMsg),
     /// Open or close the focused shell's command history.
     ToggleShellHistory,
     /// The selected project's command history finished loading.
@@ -1635,6 +1672,10 @@ pub enum Msg {
     Timeline(session_timeline::TimelineMsg),
     /// The composer's text changed.
     ChatDraft(String),
+    /// The chat's message box and its menus.
+    Compose(ComposeMsg),
+    /// The cards above the message box.
+    Dock(DockMsg),
     /// Text pasted by the focused Chat composer.
     ChatPaste(String),
     /// The Chat thread scrolled to a different image window.
@@ -1982,6 +2023,9 @@ impl App {
             link,
             status,
             panes: Vec::new(),
+            restore: Default::default(),
+            handover: None,
+            jump_folders: None,
             pane_git_status: HashMap::new(),
             pane_git_roots: HashMap::new(),
             pane_git_due: None,
@@ -2003,6 +2047,7 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            new_other: None,
             ask: AskState::default(),
             show_more: false,
             show_limits: false,
@@ -2013,6 +2058,8 @@ impl App {
             resume_watcher_ready: false,
             resume_project: None,
             resume_project_menu: false,
+            resume_ui: Default::default(),
+            resume_place: None,
             resume_agent: None,
             resume_query: String::new(),
             resume_request: 0,
@@ -2228,6 +2275,20 @@ impl App {
 
     /// Width and height of one terminal cell for the current font size.
     pub fn cell(&self) -> (f32, f32) {
+        self.cell_sized(self.settings.font_size)
+    }
+
+    /// The text size of a pane: its own when it was zoomed, else the setting.
+    pub fn font_of(&self, pane: &Pane) -> f32 {
+        pane.mine.zoom.map_or(self.settings.font_size, f32::from)
+    }
+
+    /// The cell of a pane at its own text size.
+    pub fn pane_cell(&self, pane: &Pane) -> (f32, f32) {
+        self.cell_sized(self.font_of(pane))
+    }
+
+    fn cell_sized(&self, size: f32) -> (f32, f32) {
         let width_em = self
             .settings
             .code_font
@@ -2240,10 +2301,7 @@ impl App {
                     .advance_em
             })
             .unwrap_or(0.6);
-        (
-            self.settings.font_size * width_em,
-            (self.settings.font_size * 1.3).round(),
-        )
+        (size * width_em, (size * 1.3).round())
     }
 
     /// The width the sessions and the Side panel share.
@@ -2372,7 +2430,10 @@ impl App {
 
     /// Terminal columns and rows that fit a pane rectangle.
     pub fn cells_for(&self, rect: Rect) -> (u16, u16) {
-        let (w, h) = self.cell();
+        self.cells_at(self.cell(), rect)
+    }
+
+    pub(crate) fn cells_at(&self, (w, h): (f32, f32), rect: Rect) -> (u16, u16) {
         let body = Rect {
             h: (rect.h - PANE_HEADER).max(1.0),
             ..rect
@@ -2386,10 +2447,15 @@ impl App {
     }
 
     fn send(&mut self, message: Message) {
+        if restore::for_placeholder(&message) {
+            return;
+        }
         // Text an agent types counts too, so a tidy-up never ends a session under a half-typed message.
         let typed = match &message {
             Message::Input { session, bytes } => Some((*session, bytes.as_slice())),
-            Message::PasteText { session, text } => Some((*session, text.as_bytes())),
+            Message::PasteText { session, text } | Message::Paste { session, text } => {
+                Some((*session, text.as_bytes()))
+            }
             _ => None,
         };
         if let Some((session, bytes)) = typed {
@@ -2414,7 +2480,7 @@ impl App {
 /// Asks before quitting when something would be lost or stopped.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
     app.restart_after_quit = false;
-    if !leaving::must_ask(app) {
+    if !leaving::must_ask_to_quit(app) {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
@@ -2548,6 +2614,12 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 }
 
 /// Applies one message.
+/// Adds text from outside the box to the end of the draft.
+fn append_draft(app: &mut App, text: &str) {
+    let draft = format!("{}{text}", app.chat.draft);
+    app.chat.set_draft(&draft);
+}
+
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
     files::review::settle(app);
@@ -2687,12 +2759,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.focused = index;
             }
             match result {
-                Ok(text) if chat => app.chat.draft.push_str(&text),
-                Ok(text) => {
-                    let bytes = paste_bytes(&text);
-                    when_done::typed(app, session, &bytes);
-                    app.send(dawsha_core::message::Message::Input { session, bytes });
-                }
+                Ok(text) if chat => append_draft(app, &text),
+                Ok(text) => paste::into(app, session, text),
                 Err(error) => app.status = format!("Files could not be dropped: {error}"),
             }
         }
@@ -2722,6 +2790,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             return files_tick(app);
         }
         Msg::Automation(message) => return automation::update(app, message),
+        Msg::Restore(message) => return restore::update(app, message),
+        Msg::Handover(asks) => return windows::handover(app, asks),
+        Msg::MainMinimized(minimized) => return windows::minimized(app, minimized),
         Msg::Tick => {
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
@@ -2745,6 +2816,16 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(http::agents::tick(app));
             cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
+            cli_tasks.push(restore::tick(app, std::time::Instant::now()));
+            windows::refresh_jump_list(app);
+            if let Some(asks) = app
+                .handover
+                .as_ref()
+                .map(|receiver| receiver.try_iter().flatten().collect::<Vec<_>>())
+                .filter(|asks| !asks.is_empty())
+            {
+                cli_tasks.push(Task::done(Msg::Handover(asks)));
+            }
             cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
@@ -3472,7 +3553,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::InChat(message) => return in_chat::update(app, message),
         Msg::Timeline(message) => return session_timeline::update(app, message),
         Msg::ChatDraft(text) => chat::draft(app, text),
-        Msg::ChatPaste(text) => app.chat.draft = text,
+        Msg::Compose(message) => return chat_box::update(app, message),
+        Msg::Dock(message) => return chat_dock::update(app, message),
+        Msg::ChatPaste(text) => app.chat.set_draft(&text),
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
         Msg::ChatView(message) => return chat_view::update(app, message),
         Msg::ChatPickImage => return chat::pick_image(app),
@@ -3785,6 +3868,15 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelMissionAsk => cancel_ask(app),
         Msg::ConfirmMissionAsk => return confirm_ask(app),
         Msg::MissionCommanded(result) => return command_done(app, result),
+        Msg::NewOther => {
+            app.new_other = Some(
+                match app.panes.get(app.focused).and_then(|p| p.kind.agent()) {
+                    Some("codex") => 3,
+                    Some("agy") => 1,
+                    _ => 2,
+                },
+            );
+        }
         Msg::Start(i) => {
             app.show_new = false;
             app.resume_request = app.resume_request.saturating_add(1);
@@ -3873,11 +3965,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             return key(app, &event);
         }
         Msg::Paste(Some(text)) if app.layout == Layout::Chat => {
-            app.chat.draft.push_str(&text);
+            append_draft(app, &text);
         }
-        Msg::Paste(Some(text)) => return send_input(app, paste_bytes(&text)),
-        Msg::Paste(None) if app.layout == Layout::Chat => return chat::paste_image(),
-        Msg::Paste(None) => {}
+        Msg::Paste(Some(text)) if !text.is_empty() => return paste::focused(app, text),
+        Msg::Paste(_) if app.layout == Layout::Chat => return chat::paste_image(),
+        Msg::Paste(_) => return paste::image(app),
+        Msg::PastedImage(session, saved) => paste::image_saved(app, session, saved),
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
             if visible && !app.window_visible {
@@ -4079,6 +4172,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            http::tree_ops::remember_return(app, layout);
             if app.show_settings {
                 background::close_settings(app);
             }
@@ -4166,11 +4260,13 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_limits = false;
             background::close_settings(app);
             if app.show_resume {
+                app.resume_ui = Default::default();
                 app.resumable = None;
                 app.resume_project = app.settings.folder.clone();
                 app.resume_agent = None;
                 app.resume_query.clear();
-                return self::resume::refresh(app);
+                let focus = iced::widget::operation::focus(resume_picker::search_id());
+                return Task::batch([focus, self::resume::refresh(app)]);
             }
             app.resume_request = app.resume_request.saturating_add(1);
         }
@@ -4181,11 +4277,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             missing,
         } => {
             if request == app.resume_request && app.show_resume {
-                let open: std::collections::HashSet<&str> = app
-                    .panes
-                    .iter()
-                    .filter_map(|pane| pane.agent_session.as_deref())
-                    .collect();
                 let replaced: Vec<String> = stamps.keys().cloned().collect();
                 let existing = app.resumable.take().unwrap_or_default();
                 let retained = existing.into_iter().filter(|entry| {
@@ -4193,12 +4284,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         .iter()
                         .any(|folder| crate::recent::same(folder, &entry.folder))
                 });
-                app.resumable = Some(
-                    retained
-                        .chain(entries)
-                        .filter(|entry| !open.contains(entry.session.id.as_str()))
-                        .collect(),
-                );
+                let mut listed: Vec<ResumeEntry> = retained.chain(entries).collect();
+                listed.sort_by_key(|entry| std::cmp::Reverse(entry.session.modified));
+                app.resumable = Some(listed);
                 app.resume_stamps.extend(stamps);
                 app.resume_missing.retain(|folder| {
                     !replaced
@@ -4209,6 +4297,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.resume_watcher_ready = true;
                 app.resume_loading = false;
                 app.resume_loaded_at = Some(std::time::Instant::now());
+                return resume_picker::load_details(app);
             }
         }
         Msg::ResumeProbed {
@@ -4222,13 +4311,22 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             entry,
             result,
         } => resume_checked(app, request, entry, result),
+        Msg::Picker(message) => return resume_picker::update(app, message),
         Msg::ResumeProject(project) => {
+            app.resume_ui.selected = 0;
             app.resume_project = project;
             app.resume_project_menu = false;
         }
         Msg::ToggleResumeProjects => app.resume_project_menu = !app.resume_project_menu,
-        Msg::ResumeAgent(agent) => app.resume_agent = agent,
-        Msg::ResumeQuery(query) => app.resume_query = query,
+        Msg::ResumeAgent(agent) => {
+            app.resume_ui.selected = 0;
+            app.resume_agent = agent;
+        }
+        Msg::ResumeQuery(query) => {
+            app.resume_ui.selected = 0;
+            app.resume_query = query;
+            return resume_picker::load_details(app);
+        }
         Msg::ToggleShellHistory => {
             let open = !app.shell_history.open;
             app.show_new = false;
@@ -4309,6 +4407,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.shell_history.request = app.shell_history.request.saturating_add(1);
             app.shell_history.open = false;
             app.show_new = !app.show_new;
+            app.new_other = None;
             app.show_folders = false;
             app.show_resume = false;
             app.show_more = false;
@@ -4369,6 +4468,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
         }
         Msg::SetConfirmClose(on) => change_settings(app, |s| s.confirm_close = on),
+        Msg::SetMiniOnMinimize(on) => change_settings(app, |s| s.mini_on_minimize = on),
+        Msg::SetKeepMissingFolders(on) => {
+            change_settings(app, |s| s.agent_status.keep_missing_folders = on);
+        }
         Msg::SetupCommandEdit(action) => {
             app.setup_command_editor.perform(action);
         }
