@@ -86,12 +86,11 @@ pub(super) fn day_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
     ]
 }
 
-/// Whether today's sessions were read and there are none.
-pub(super) fn day_is_empty(app: &App) -> bool {
+/// How many sessions today has; none before they were read.
+pub(super) fn day_count(app: &App) -> Option<usize> {
     let now = now_millis();
-    app.home.day_error.is_none()
-        && app.home.recap.is_some()
-        && day_sessions(&pane_days(app), &app.home.day, now, day_start(now)).is_empty()
+    let read = app.home.day_error.is_none() && app.home.recap.is_some();
+    read.then(|| day_sessions(&pane_days(app), &app.home.day, now, day_start(now)).len())
 }
 
 pub(super) fn day_body(

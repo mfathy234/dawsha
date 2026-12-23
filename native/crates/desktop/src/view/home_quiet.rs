@@ -1,7 +1,7 @@
 //! What Home shows when little is going on: how few rows a quiet card needs, and the last sessions to go on with.
 
 use super::home_board::all_limits;
-use super::home_day::day_is_empty;
+use super::home_day::day_count;
 use super::home_lists::past_row;
 use crate::app::{App, Msg, ResumeEntry};
 use crate::home::CardGroups;
@@ -17,6 +17,12 @@ const PAST: usize = 6;
 const AROUND: f32 = 118.0;
 /// One past session in a list, with the gap under it.
 const PAST_ROW: f32 = 54.0;
+/// The hours over the day's lanes and the counts under them, with the card's head.
+const DAY_AROUND: f32 = 128.0;
+/// One lane of the day with the air round it.
+const DAY_LANE: f32 = 56.0;
+/// The fewest rows a day with sessions takes.
+const DAY_LEAST: u16 = 4;
 /// One stacked limit card with the gap under it.
 const LIMIT_CARD: f32 = 158.0;
 
@@ -47,7 +53,7 @@ pub(super) fn last_session<'a>(app: &'a App, groups: &CardGroups) -> Option<&'a 
 
 /// The past sessions the card `id` lists in place of its own content; each is offered in one place only.
 fn offered<'a>(app: &'a App, groups: &CardGroups, id: &str) -> Vec<&'a ResumeEntry> {
-    let quiet_day = holds(app, "day") && day_is_empty(app);
+    let quiet_day = holds(app, "day") && day_count(app) == Some(0);
     let host = if quiet_day { "day" } else { "needs" };
     if holds(app, "resume") || host != id {
         return Vec::new();
@@ -101,9 +107,14 @@ pub(super) fn rows_needed(
     let home = &app.home;
     match id {
         // The whole list, in the card that is the day's largest.
-        "day" if day_is_empty(app) => match offered(app, groups, id).len() {
-            0 => vec![2],
-            count => vec![past(count).min(cell.rows)],
+        "day" => match (day_count(app), offered(app, groups, id).len()) {
+            (None, _) => Vec::new(),
+            (Some(0), 0) => vec![2],
+            (Some(0), count) => vec![past(count).min(cell.rows)],
+            (Some(lanes), _) => {
+                let rows = rows_for(DAY_AROUND + lanes as f32 * DAY_LANE);
+                vec![rows.max(DAY_LEAST).min(cell.rows)]
+            }
         },
         // As many as fill the room the cards beside it leave.
         "needs" if groups.needs.is_empty() => {
