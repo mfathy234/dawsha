@@ -1,7 +1,8 @@
 use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::settings::Settings;
 use dawsha_desktop::update_check::{
-    download_offer, installer_name, parse_checksum, select_release, Download, Offer,
+    allowed_download_url, download_offer, installer_name, parse_checksum, select_back, select_from,
+    select_release, Channel, Download, Offer,
 };
 use dawsha_desktop::updates::{UpdateMode, UpdateStatus};
 use serde_json::{json, Value};
@@ -224,10 +225,10 @@ fn restarting_into_an_update_asks_about_unsaved_files_and_cancel_keeps_update_re
 fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
     let mut app = installed_window();
     app.update.status = UpdateStatus::Available;
-    app.update.version = Some("0.3.0".into());
+    app.update.version = Some("99.0.0".into());
     app.update_offer = Some(Offer {
-        version: "0.3.0".into(),
-        asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
+        version: "99.0.0".into(),
+        asset: "Dawsha-Native-Preview-Setup-99.0.0.exe".into(),
         installer_url: format!("{DOWNLOAD_HOST}installer"),
         checksum_url: format!("{DOWNLOAD_HOST}checksum"),
         notes: String::new(),
@@ -239,4 +240,51 @@ fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
     let _ = update(&mut app, Msg::DownloadUpdate);
     assert!(!app.update_offer_open);
     assert_eq!(app.update.status, UpdateStatus::Downloading);
+}
+
+#[test]
+fn stable_skips_previews_preview_takes_the_newest_of_both_and_going_back_is_older_stable() {
+    let mut flagged = native_release("0.12.0");
+    flagged["prerelease"] = json!(true);
+    let releases = json!([
+        native_release("0.9.0"),
+        native_release("0.10.0-preview.2"),
+        native_release("0.10.0-preview.10"),
+        flagged,
+    ]);
+    assert!(select_release(&releases, "0.9.0").is_none());
+    let preview = select_from(&releases, "0.10.0-preview.2", Channel::Preview).expect("newer");
+    assert_eq!(preview.version, "0.12.0");
+    let older = select_back(&releases, "0.10.0-preview.10").expect("an older stable");
+    assert_eq!(older.version, "0.9.0");
+    assert!(dawsha_desktop::update_check::is_newer(
+        "0.10.0",
+        "0.10.0-preview.10"
+    ));
+}
+
+#[test]
+fn only_this_projects_releases_and_githubs_download_hosts_are_followed() {
+    assert!(allowed_download_url(&format!(
+        "{DOWNLOAD_HOST}native-v1.0.0/a.exe"
+    )));
+    assert!(allowed_download_url(
+        "https://objects.githubusercontent.com/a"
+    ));
+    for url in [
+        "http://objects.githubusercontent.com/a",
+        "https://github.com/someone/else/releases/download/v1/a.exe",
+        "https://objects.githubusercontent.com.example.com/a",
+    ] {
+        assert!(!allowed_download_url(url), "{url}");
+    }
+}
+
+#[test]
+fn an_older_version_is_not_downloaded_unless_the_person_asked_to_go_back() {
+    let mut app = installed_window();
+    app.update.current_version = "0.10.0".into();
+    app.update_offer = Some(offer("0.9.0"));
+    let _ = update(&mut app, Msg::DownloadUpdate);
+    assert_eq!(app.update.status, UpdateStatus::Error);
 }

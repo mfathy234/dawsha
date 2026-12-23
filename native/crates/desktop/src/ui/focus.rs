@@ -483,14 +483,16 @@ impl<'a, M: 'a> From<Stop<'a, M>> for Element<'a, M> {
 
 struct Layer<'a, M> {
     content: Element<'a, M>,
+    on_escape: Option<Box<dyn Fn() -> M + 'a>>,
 }
 
-struct Open;
+/// One open layer and how many were open with it, itself included.
+struct Open(usize);
 
 impl Open {
     fn new() -> Self {
         LAYERS.set(LAYERS.get() + 1);
-        Open
+        Open(LAYERS.get())
     }
 }
 
@@ -505,6 +507,19 @@ impl Drop for Open {
 pub fn layer<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     Element::new(Layer {
         content: content.into(),
+        on_escape: None,
+    })
+}
+
+/// A [`layer`] that Escape closes while it is the one in front, whatever has the keyboard, so
+/// the key never reaches the terminal or the agent behind it.
+pub fn layer_closing<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    on_escape: M,
+) -> Element<'a, M> {
+    Element::new(Layer {
+        content: content.into(),
+        on_escape: Some(Box::new(move || on_escape.clone())),
     })
 }
 
@@ -584,6 +599,22 @@ impl<M> Widget<M, Theme, Renderer> for Layer<'_, M> {
             shell,
             viewport,
         );
+        let Some(on_escape) = &self.on_escape else {
+            return;
+        };
+        let escape = matches!(
+            event,
+            Event::Keyboard(keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            })
+        );
+        let front = tree.state.downcast_ref::<Open>().0 == LAYERS.get();
+        if escape && front && !shell.is_event_captured() {
+            shell.publish(on_escape());
+            TOOK.set(true);
+            shell.capture_event();
+        }
     }
 
     fn draw(

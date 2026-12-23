@@ -56,7 +56,8 @@ pub enum PickerMsg {
 /// The sessions the filters and the search leave, in the order they are listed.
 pub fn visible(app: &App) -> Vec<&ResumeEntry> {
     let query = app.resume_query.trim().to_lowercase();
-    app.resumable
+    let left: Vec<&ResumeEntry> = app
+        .resumable
         .iter()
         .flatten()
         .filter(|entry| {
@@ -73,6 +74,12 @@ pub fn visible(app: &App) -> Vec<&ResumeEntry> {
                     || entry.folder.to_lowercase().contains(&query)
                     || app.resume_ui.found_in_text.contains(id))
         })
+        .collect();
+    // A chat that went from agent to agent is one entry.
+    let listed = left.iter().map(|e| e.session.id.as_str()).collect();
+    let earlier = super::chat_memory::earlier_legs(app, &listed);
+    left.into_iter()
+        .filter(|entry| !earlier.contains(&entry.session.id))
         .collect()
 }
 

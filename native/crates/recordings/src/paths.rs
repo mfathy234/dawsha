@@ -26,7 +26,14 @@ pub fn user_data_dir_with(get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
 
 /// The Electron user-data folder from the real environment.
 pub fn user_data_dir() -> PathBuf {
-    user_data_dir_with(|name| std::env::var_os(name))
+    user_data_dir_with(|name| {
+        std::env::var_os(name).or_else(|| {
+            (name == "DAWSHA_USER_DATA")
+                .then(dawsha_core::portable::shared_data_dir)
+                .flatten()
+                .map(OsString::from)
+        })
+    })
 }
 
 /// The recordings folder inside a user-data folder.

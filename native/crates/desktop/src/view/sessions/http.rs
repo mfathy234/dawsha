@@ -17,6 +17,8 @@ const SHOWN: usize = 100;
 const RESPONSE_HEIGHT: f32 = 160.0;
 /// More of a body than this is read on the HTTP screen.
 const BODY_SHOWN: usize = 4_000;
+/// The window's height the panel needs around a preview; the preview never scrolls, the native page would not follow.
+const PREVIEW_CHROME: f32 = 260.0;
 
 #[path = "http_detail.rs"]
 mod editor;
@@ -289,20 +291,51 @@ fn call<'a>(app: &'a App, look: &Look, entry: &Value) -> Element<'a, Msg> {
                     .wrapping(Wrapping::WordOrGlyph)
                     .width(Length::Fill),
             )
-            .push(response(look, entry))
-            .push(row![
-                ui::btn(look, Kind::Ghost, "Open in HTTP")
-                    .size(Size::Sm)
-                    .on_press(send(QuickMsg::OpenCall(id))),
-                Space::new().width(Length::Fill),
-            ]);
+            .push(response(look, entry));
+        let preview = quick::previewable(&entry["response"]).then(|| {
+            ui::btn(look, Kind::Ghost, "Preview")
+                .size(Size::Sm)
+                .on_press(send(QuickMsg::Preview(Some(id.clone()))))
+        });
+        let open = ui::btn(look, Kind::Ghost, "Open in HTTP")
+            .size(Size::Sm)
+            .on_press(send(QuickMsg::OpenCall(id)));
+        card = card.push(
+            row![open]
+                .push(preview)
+                .push(Space::new().width(Length::Fill)),
+        );
     }
     card.into()
+}
+
+fn preview<'a>(app: &App, look: &Look, entry: &Value) -> Element<'a, Msg> {
+    let url = entry["url"].as_str().unwrap_or_default().to_owned();
+    let bar = row![
+        container(ui::fit_line(look, Role::MonoSm, Ink::Text, url))
+            .width(Length::Fill)
+            .clip(true),
+        ui::btn(look, Kind::Ghost, "Close preview")
+            .size(Size::Sm)
+            .on_press(send(QuickMsg::Preview(None))),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(Alignment::Center);
+    let height = (app.window.height - PREVIEW_CHROME).max(RESPONSE_HEIGHT);
+    let page = container(crate::view::html_view::stage(
+        crate::view::html_view::Place::Side,
+    ))
+    .height(Length::Fixed(height))
+    .width(Length::Fill);
+    column![bar, page].spacing(ui::tokens::SP2).into()
 }
 
 pub(super) fn calls<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     let session = pane.snapshot.session;
     let id = session.0.to_string();
+    if let Some(entry) = quick::previewed(app, session) {
+        return preview(app, look, entry);
+    }
     let folder = session::folder_of(app, session);
     let open = ui::btn(look, Kind::Ghost, "Open in HTTP")
         .size(Size::Sm)

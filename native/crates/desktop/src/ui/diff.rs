@@ -231,7 +231,11 @@ fn scroller<M: 'static>(
                 },
             };
             style.vertical_rail = rail;
-            style.horizontal_rail = rail;
+            // Opaque: the line under the bar must not show around it.
+            style.horizontal_rail = scrollable::Rail {
+                background: Some(Background::Color(rgb(colors.background))),
+                ..rail
+            };
             style.container = container::Style::default();
             style
         })
@@ -255,8 +259,13 @@ fn surface<M: 'static>(
         .into()
 }
 
+const SCROLLBAR: f32 = 8.0;
+
 fn bar_width() -> Scrollbar {
-    Scrollbar::new().width(8).scroller_width(8)
+    Scrollbar::new()
+        .width(SCROLLBAR)
+        .scroller_width(SCROLLBAR)
+        .spacing(0)
 }
 
 /// One column: every line once, with a button in the gutter where a change begins.
@@ -304,7 +313,15 @@ pub fn inline<M: Clone + 'static>(
             vertical: bar_width(),
             horizontal: bar_width(),
         };
-        scroller(rows, colors, direction)
+        let shown = scroller(rows, colors, direction);
+        if width <= size.width {
+            return shown;
+        }
+        // Whole lines above the sideways bar, so it never leaves half of one.
+        let whole = ((size.height - SCROLLBAR) / height).floor() * height + SCROLLBAR;
+        container(shown)
+            .height(Length::Fixed(whole.max(SCROLLBAR)))
+            .into()
     });
     surface(content, colors)
 }

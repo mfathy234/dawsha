@@ -20,8 +20,9 @@ fn cell_at(app: &App, i: usize, point: iced::Point) -> Point {
     let col = ((point.x - PANE_PAD) / w).floor().max(0.0);
     let row = ((point.y - PANE_PAD) / h).floor().max(0.0);
     // Both are small non-negative whole numbers here.
+    let skip = super::rows_window(app, i).0;
     Point {
-        row: row as usize,
+        row: row as usize + skip,
         col: col as usize,
     }
 }

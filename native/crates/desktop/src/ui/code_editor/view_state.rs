@@ -29,6 +29,8 @@ pub(super) struct Setup {
     pub room: f32,
     /// A file too large for the extras that read around the caret.
     pub plain: bool,
+    /// Height the sideways scroll bar takes from the text when there is one; none where the bar floats.
+    pub lane: f32,
 }
 
 /// One row of the screen: the characters `start..end` of a line, as shown.

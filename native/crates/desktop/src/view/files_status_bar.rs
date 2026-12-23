@@ -5,7 +5,7 @@ use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Look, Role, Size};
-use iced::widget::{row, Space};
+use iced::widget::{container, responsive, row};
 use iced::{Element, Length};
 
 /// Draws the one-line status bar below the editor and bottom panel.
@@ -42,14 +42,13 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         )))
         .into()
     } else {
-        ui::empty_line(&look, "")
+        iced::widget::Space::new().into()
     };
     let encoding = app
         .files
         .active_path()
         .and_then(|path| app.files.editors.get(path))
-        .map(|document| encoding_label(&document.encoding))
-        .unwrap_or("UTF-8");
+        .map(|document| encoding_label(&document.encoding));
     let branch = if app
         .files
         .listing
@@ -81,28 +80,40 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         (true, false) => project,
         (true, true) => String::new(),
     };
-    let mut status = row![left, Space::new().width(Length::Fill)];
+    let mut status = row![left];
     if let Some(switch) = typescript_switch(&app.files, &look, narrow) {
         status = status.push(switch);
     }
-    let status = status
-        .extend([
+    if let Some(encoding) = encoding {
+        status = status.push(
             ui::btn(&look, Kind::Ghost, encoding)
                 .size(Size::Xs)
-                .on_press_maybe(
-                    app.files
-                        .active_path()
-                        .map(|_| Msg::Files(FilesMsg::EncodingMenuToggle)),
-                )
-                .into(),
-            ui::tc(&look, Role::Label, ui::Ink::Text2, project_status).into(),
-        ])
+                .on_press(Msg::Files(FilesMsg::EncodingMenuToggle)),
+        );
+    }
+    let status = status
+        .push(last_words(look, project_status))
         .spacing(ui::tokens::SP2)
         .padding(iced::Padding::from([0.0, ui::tokens::SP2]))
         .align_y(iced::Alignment::Center)
         .height(Length::Fixed(27.0))
         .width(Length::Fill);
     ui::region(p.chrome, status).into()
+}
+
+/// The branch and project at the far end, cut to the room left so the bar stays one line.
+fn last_words<'a>(look: Look, words: String) -> Element<'a, Msg> {
+    responsive(move |size| {
+        let shown = ui::fit_width(&words, size.width, Role::Label, None);
+        container(
+            ui::tc(&look, Role::Label, ui::Ink::Text2, shown)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .align_right(Length::Fill)
+        .center_y(Length::Fill)
+        .into()
+    })
+    .into()
 }
 
 /// The name a person reads for an encoding id.

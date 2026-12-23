@@ -20,6 +20,7 @@ pub(super) fn terminal_text<'a>(
     pane_index: usize,
     p: Palette,
 ) -> Element<'a, Msg> {
+    let (skip, fit) = crate::app::rows_window(app, pane_index);
     terminal_snapshot(
         app,
         &pane.snapshot,
@@ -28,6 +29,7 @@ pub(super) fn terminal_text<'a>(
         focused && !pane.ended() && pane.offset == 0,
         Links {
             zoom: pane.mine.zoom.map(f32::from),
+            window: Some((skip, fit)),
             found: super::term_find_bar::marks(app, pane),
             web: hovered_web(app, pane, pane_index),
             files: pane
@@ -54,6 +56,8 @@ pub(super) fn hovered_web(
 pub(super) struct Links<'a> {
     /// The pane's own text size.
     zoom: Option<f32>,
+    /// The rows left out above and the rows that fit; a replay draws them all.
+    window: Option<(usize, usize)>,
     /// Find's matches on screen: row, characters and whether it is the current one.
     found: Vec<(usize, usize, usize, bool)>,
     /// The web address under the pointer: its row and characters.
@@ -74,6 +78,7 @@ pub(super) fn terminal_snapshot<'a>(
 ) -> Element<'a, Msg> {
     let Links {
         zoom,
+        window,
         found,
         web,
         files: links,
@@ -88,7 +93,9 @@ pub(super) fn terminal_snapshot<'a>(
     } else {
         Shaping::Auto
     };
-    let rows = snapshot.lines.iter().enumerate().map(|(r, raw)| {
+    let (skip, fit) = window.unwrap_or((0, snapshot.lines.len()));
+    let shown = snapshot.lines.iter().enumerate().skip(skip).take(fit);
+    let rows = shown.map(|(r, raw)| {
         let line = crate::pane::display_line(raw, kind.prints_visual_order());
         let file_segments = links.and_then(|(_, folder)| {
             crate::file_links::cached_segments(&app.file_link_cache, folder, &line)

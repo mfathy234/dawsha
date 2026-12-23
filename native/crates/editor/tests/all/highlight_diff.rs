@@ -59,3 +59,31 @@ fn side_by_side_pairs_changed_lines_and_keeps_additions_apart() {
     assert_eq!(rows[3].left, None);
     assert_eq!(rows[3].right, Some((3, "d".to_string())));
 }
+
+#[test]
+fn jsx_closing_tags_do_not_colour_the_code_after_them() {
+    let source = [
+        "const Context = createContext<ThemeValue>({ theme: 'light' })",
+        "export function Provider({ children }: { children: ReactNode }) {",
+        "  return <Context.Provider value={{ toggle: () => set('dark') }}>{children}</Context.Provider>",
+        "}",
+        "const icon = <Icon name=\"sun\" />",
+        "export function useTheme(): ThemeValue {",
+    ];
+    let mut highlighter = SyntaxHighlighter::new(Language::Tsx, true);
+    highlighter.update(&lines(&source.join("\n")), 0);
+
+    let colour_at = |line: usize, word: &str| {
+        let at = source[line].find(word).expect("word is in the line");
+        highlighter
+            .spans(line)
+            .iter()
+            .find(|span| span.start <= at && at < span.end)
+            .map(|span| span.color)
+    };
+    assert_eq!(colour_at(3, "}"), Some([212, 212, 212]));
+    assert_eq!(colour_at(4, "const"), Some([86, 156, 214]));
+    assert_eq!(colour_at(5, "export"), Some([197, 134, 192]));
+    assert_eq!(colour_at(5, "useTheme"), Some([220, 220, 170]));
+    assert_eq!(colour_at(5, "ThemeValue"), Some([78, 201, 176]));
+}

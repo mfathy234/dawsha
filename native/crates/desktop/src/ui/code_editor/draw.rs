@@ -116,6 +116,14 @@ pub(super) fn draw<M>(
         .collect();
     let shaped = &*cache;
 
+    let mut rows = rows;
+    let lane = state.lane();
+    if lane > 0.0 {
+        // A line the bar would cut in half is left out, so the last one shown is whole.
+        let floor = bounds.y + bounds.height - lane;
+        rows.retain(|row| row.y + height <= floor);
+    }
+
     let shown_offsets = rows.first().map_or(0, |row| row.offsets.start)
         ..rows.last().map_or(0, |row| row.offsets.end);
     let mut ranges: Vec<RangeMark> = editor

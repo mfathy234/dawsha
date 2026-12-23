@@ -1,20 +1,31 @@
 ; Dawsha Native (preview) per-user installer. Built by build.ps1; installs beside Electron Dawsha
 ; without touching its files or profile. Data lives in %LOCALAPPDATA%\DawshaNative.
+; New files are unpacked into update-new and swapped in by setup-helper.ps1, so a failed update leaves
+; the installed version as it was. Only processes that run from the install folder are ever stopped.
+; Switches: /S silent, /FROMAPP the app already asked about running sessions, /NORUN do not reopen.
 Unicode true
 !ifndef VERSION
-  !define VERSION "0.1.0"
+  !error "Pass /DVERSION (build.ps1 reads it from Cargo.toml)."
+!endif
+!ifndef TARGET
+  !define TARGET "..\target"
 !endif
 !ifndef OUTDIR
-  !define OUTDIR "..\target\dist"
+  !define OUTDIR "${TARGET}\dist"
 !endif
 !define APP "Dawsha Native (preview)"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DawshaNativePreview"
+!define POWERSHELL '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup-helper.ps1"'
 
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
+!include "WinMessages.nsh"
 
 Name "${APP}"
 OutFile "${OUTDIR}\Dawsha-Native-Preview-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\DawshaNative"
+; An update goes where the person installed it.
+InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails nevershow
@@ -24,45 +35,180 @@ Page instfiles
 UninstPage uninstConfirm
 UninstPage instfiles
 
+Var FromApp
+Var Reopen
+
+; Leaves the helper's exit code in $0 and what it printed in $1.
+!macro Helper MODE
+  nsExec::ExecToStack '${POWERSHELL} -Mode ${MODE} -Dir "$INSTDIR"'
+  Pop $0
+  Pop $1
+!macroend
+
+; The installed version stays as it was.
+Function GiveUp
+  SetOutPath "$PLUGINSDIR"
+  RMDir /r "$INSTDIR\update-new"
+  RMDir "$INSTDIR"
+  SetErrorLevel 2
+  ${If} $FromApp == 1
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Dawsha Native could not be updated. The installed version is unchanged."
+    ${If} $Reopen == 1
+    ${AndIf} ${FileExists} "$INSTDIR\dawsha-native.exe"
+      Exec '"$INSTDIR\dawsha-native.exe"'
+    ${EndIf}
+  ${EndIf}
+  Abort
+FunctionEnd
+
 Section "Install"
-  ; Stop a running supervisor so its exe can be replaced.
-  nsExec::Exec 'taskkill /F /IM dawsha-supervisor.exe'
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\setup-helper.ps1" "setup-helper.ps1"
+  ${GetParameters} $R0
+  StrCpy $FromApp 0
+  ClearErrors
+  ${GetOptions} $R0 "/FROMAPP" $R1
+  ${IfNot} ${Errors}
+    StrCpy $FromApp 1
+  ${EndIf}
+  StrCpy $Reopen 0
+  ClearErrors
+  ${GetOptions} $R0 "/NORUN" $R1
+  ${If} ${Errors}
+    StrCpy $Reopen 1
+  ${EndIf}
+
+  ${If} ${FileExists} "$INSTDIR\portable.txt"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "This folder holds a portable copy of Dawsha Native. Choose another folder." /SD IDOK
+    SetErrorLevel 2
+    Abort
+  ${EndIf}
+
+  ; A first installation never replaces anything: a file or folder of ours that is already there is someone else's.
+  ${IfNot} ${FileExists} "$INSTDIR\dawsha-native.exe"
+    ${If} ${FileExists} "$INSTDIR\dawsha-supervisor.exe"
+    ${OrIf} ${FileExists} "$INSTDIR\dawsha.exe"
+    ${OrIf} ${FileExists} "$INSTDIR\Uninstall.exe"
+    ${OrIf} ${FileExists} "$INSTDIR\request-feed\*.*"
+    ${OrIf} ${FileExists} "$INSTDIR\bin\dawsha-native.cmd"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "This folder already holds files with the same names as Dawsha Native. Choose another folder." /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
+  ${EndIf}
+
+  ; Running sessions end with the update. The app asked already; anyone else is asked here.
+  !insertmacro Helper Sessions
+  ${If} $0 != 0
+    Call GiveUp
+  ${EndIf}
+  IntOp $2 $1 + 0
+  ${If} $2 > 0
+  ${AndIf} $FromApp != 1
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Running sessions that will end with this update: $2. Save the work in them first." /SD IDCANCEL IDOK sessions_accepted
+    Call GiveUp
+    sessions_accepted:
+  ${EndIf}
+
+  ; The window is never stopped from here. One that is quitting to update gets half a minute.
+  StrCpy $3 0
+  window_check:
+  !insertmacro Helper Window
+  ${If} $0 != 0
+    Call GiveUp
+  ${EndIf}
+  ${If} $1 != "0"
+    ${If} $FromApp == 1
+    ${AndIf} $3 < 60
+      IntOp $3 $3 + 1
+      Sleep 500
+      Goto window_check
+    ${EndIf}
+    ${IfNot} ${Silent}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Dawsha Native is open. Close it, then press Retry." IDRETRY window_check
+    ${EndIf}
+    ; It is still open, so there is nothing to reopen.
+    StrCpy $Reopen 0
+    Call GiveUp
+  ${EndIf}
+
+  RMDir /r "$INSTDIR\update-new"
+  ClearErrors
+  SetOutPath "$INSTDIR\update-new"
+  File "${TARGET}\release\dawsha-native.exe"
+  File "${TARGET}\release\dawsha-supervisor.exe"
+  File "${TARGET}\release\dawsha.exe"
+  SetOutPath "$INSTDIR\update-new\request-feed"
+  File /r "${TARGET}\release\request-feed\*.*"
+  SetOutPath "$INSTDIR\update-new\bin"
+  File "dawsha-native.cmd"
+  WriteUninstaller "$INSTDIR\update-new\Uninstall.exe"
+  ${If} ${Errors}
+    Call GiveUp
+  ${EndIf}
+  SetOutPath "$PLUGINSDIR"
+
+  !insertmacro Helper Stop
+  ${If} $0 != 0
+    Call GiveUp
+  ${EndIf}
+  !insertmacro Helper Swap
+  ${If} $0 != 0
+    Call GiveUp
+  ${EndIf}
+
   SetOutPath "$INSTDIR"
-  File "..\target\release\dawsha-native.exe"
-  File "..\target\release\dawsha-supervisor.exe"
-  File "..\target\release\dawsha.exe"
-  SetOutPath "$INSTDIR\request-feed"
-  File /r "..\target\release\request-feed\*.*"
-  SetOutPath "$INSTDIR"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\dawsha-native.exe"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Dawsha"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\dawsha-native.exe"
+  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
   ; A silent install is an in-app update: open the window again afterwards, unless it was
   ; installed while quitting (/NORUN).
-  IfSilent 0 done
-  ${GetParameters} $0
-  ClearErrors
-  ${GetOptions} $0 "/NORUN" $1
-  IfErrors 0 done
-  Exec '"$INSTDIR\dawsha-native.exe"'
-  done:
+  ${If} ${Silent}
+  ${AndIf} $Reopen == 1
+    Exec '"$INSTDIR\dawsha-native.exe"'
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"
-  nsExec::Exec 'taskkill /F /IM dawsha-supervisor.exe'
-  nsExec::Exec 'taskkill /F /IM dawsha-native.exe'
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\setup-helper.ps1" "setup-helper.ps1"
+
+  !insertmacro Helper Sessions
+  IntOp $2 $1 + 0
+  ${If} $0 == 0
+  ${AndIf} $2 > 0
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Running sessions that will end: $2. Save the work in them first." /SD IDOK IDOK un_sessions_accepted
+    Abort
+    un_sessions_accepted:
+  ${EndIf}
+
+  un_window_check:
+  !insertmacro Helper Window
+  ${If} $0 == 0
+  ${AndIf} $1 != "0"
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Dawsha Native is open. Close it, then press Retry." /SD IDCANCEL IDRETRY un_window_check
+    Abort
+  ${EndIf}
+
+  !insertmacro Helper Stop
+  !insertmacro Helper Unregister
+  SendMessage ${HWND_BROADCAST} ${WM_WININICHANGE} 0 "STR:Environment" /TIMEOUT=5000
+
   Delete "$INSTDIR\dawsha-native.exe"
   Delete "$INSTDIR\dawsha-supervisor.exe"
   Delete "$INSTDIR\dawsha.exe"
+  Delete "$INSTDIR\bin\dawsha-native.cmd"
+  RMDir "$INSTDIR\bin"
   !include "${OUTDIR}\uninstall-feed.nsh"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
+  MessageBox MB_OK|MB_ICONINFORMATION "Your Dawsha Native data stays in $LOCALAPPDATA\DawshaNative. Delete that folder yourself if you no longer want it." /SD IDOK
 SectionEnd

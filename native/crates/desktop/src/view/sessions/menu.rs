@@ -7,15 +7,18 @@ use crate::app::{App, Msg};
 use crate::frame::model::State;
 use crate::sessions_prefs::GridStyle;
 use crate::theme::Palette;
-use crate::ui::tokens::{SP2, SP3, SP4};
+use crate::ui::tokens::{R_MICRO, SP2, SP3, SP4};
 use crate::ui::{self, icons, Anchor, IconSize, Ink, Lead, Look, Role};
 use iced::widget::{column, container, row, Space};
-use iced::{Alignment, Element, Length, Padding};
+use iced::{Alignment, Color, Element, Length, Padding};
 
 /// The View menu's width.
 pub(in crate::view) const WIDTH: f32 = 260.0;
 /// The Layouts popover's width.
 const LAYOUTS_WIDTH: f32 = 460.0;
+/// The drawing of a grid style, and the height of the card that holds it.
+const SKETCH: (f32, f32) = (30.0, 22.0);
+const OPTION_HEIGHT: f32 = 50.0;
 
 fn counts(app: &App) -> String {
     let sessions = sidebar::sessions(app);
@@ -101,43 +104,91 @@ pub(in crate::view) fn view_items<'a>(app: &'a App, look: &Look) -> Vec<Element<
     ]
 }
 
+/// A tiny drawing of a grid style: in Calm focus the first of three cells is the large one.
+fn sketch<'a>(look: &Look, style: GridStyle, chosen: bool) -> Element<'a, Msg> {
+    let (first, rest) = match (chosen, style) {
+        (false, _) => (look.line_strong, look.line_strong),
+        (true, GridStyle::Focus) => (look.p.accent, ui::look::alpha(look.p.accent, 38.0)),
+        (true, GridStyle::Tiles) => (
+            ui::look::alpha(look.p.accent, 70.0),
+            ui::look::alpha(look.p.accent, 70.0),
+        ),
+    };
+    let cell = |color: Color| {
+        ui::sessions::block(Space::new(), color, R_MICRO)
+            .width(Length::Fill)
+            .height(Length::Fill)
+    };
+    let cells: Element<'a, Msg> = match style {
+        GridStyle::Focus => row![
+            cell(first).width(Length::FillPortion(3)),
+            column![cell(rest), cell(rest)]
+                .spacing(2)
+                .width(Length::FillPortion(2)),
+        ]
+        .spacing(2)
+        .into(),
+        GridStyle::Tiles => row![cell(first), cell(rest), cell(rest)].spacing(2).into(),
+    };
+    container(cells)
+        .width(Length::Fixed(SKETCH.0))
+        .height(Length::Fixed(SKETCH.1))
+        .into()
+}
+
+fn option<'a>(look: &Look, app: &App, style: GridStyle, hint: &'static str) -> Element<'a, Msg> {
+    let chosen = app.settings.sessions.grid_style == style;
+    let words = column![
+        ui::line(look, Role::Label, Ink::Text, style.label()),
+        ui::tc(look, Role::Caption, Ink::Text3, hint).width(Length::Fill),
+    ]
+    .spacing(2)
+    .width(Length::Fill);
+    let face = row![sketch(look, style, chosen), words]
+        .spacing(SP3)
+        .align_y(Alignment::Center)
+        .height(Length::Fixed(OPTION_HEIGHT));
+    let press = Some(send(SessionsMsg::Style(style)));
+    ui::start_kit::choice_card(look, face, chosen, false, press).into()
+}
+
 fn layouts<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let prefs = &app.settings.sessions;
-    let mut items = vec![ui::menu_group(look, "Sessions grid")];
-    for (style, hint) in [
-        (GridStyle::Focus, "One large session, the rest beside it"),
-        (GridStyle::Tiles, "Every session the same size"),
-    ] {
-        let item = ui::menu_item(
+    let options = row![
+        option(
             look,
-            Lead::None,
-            style.label(),
-            None,
-            prefs.grid_style == style,
-            Some(send(SessionsMsg::Style(style))),
-        );
-        let hint = container(ui::tc(look, Role::Caption, Ink::Text3, hint))
-            .padding(Padding::from([0.0, SP3]));
-        items.push(column![item, hint].into());
-    }
+            app,
+            GridStyle::Focus,
+            "One large session, the rest beside it"
+        ),
+        option(look, app, GridStyle::Tiles, "Every session the same size"),
+    ]
+    .spacing(SP2);
+    let mut items = vec![
+        ui::menu_group(look, "Sessions grid"),
+        container(options).padding(Padding::from([0.0, SP2])).into(),
+    ];
     if prefs.grid_style == GridStyle::Focus {
-        items.push(ui::menu_separator(look));
         let on = prefs.focus_moves_selected;
-        items.push(ui::menu_item(
-            look,
-            Lead::None,
-            "Move the session I pick to the large spot",
-            None,
-            on,
-            Some(send(SessionsMsg::FocusMoves)),
-        ));
         let hint = if on {
             "On: the session you select becomes the large one."
         } else {
             "Off: the large session stays put. Selecting a side session just focuses it there."
         };
-        let hint = ui::tc(look, Role::Caption, Ink::Text3, hint).width(Length::Fill);
-        items.push(container(hint).padding(Padding::from([SP2, SP3])).into());
+        let words = column![
+            ui::line(
+                look,
+                Role::Label,
+                Ink::Text,
+                "Move the session I pick to the large spot"
+            ),
+            ui::tc(look, Role::Caption, Ink::Text3, hint).width(Length::Fill),
+        ]
+        .spacing(2)
+        .width(Length::Fill);
+        let switch = ui::switch::switch(look, on, |_| send(SessionsMsg::FocusMoves));
+        let line = row![words, switch].spacing(SP3).align_y(Alignment::Center);
+        items.push(container(line).padding(Padding::from([SP2, SP3])).into());
     }
     let close = send(SessionsMsg::Layouts);
     items.insert(0, crate::view::layouts::popover_head(app, look, close));
@@ -157,8 +208,9 @@ pub(in crate::view) fn overlays<'a>(app: &'a App, p: Palette) -> Vec<Element<'a,
         ));
     }
     if app.sessions.more_tabs && crate::app::sessions::single(app.layout) {
-        let list = ui::scroll(&look, column(super::strip::more_list(app, &look)));
-        let list = container(list).max_height(360.0);
+        let rows = super::strip::more_list(app, &look);
+        let height = (rows.len() as f32 * ui::tokens::H_LG).min(360.0);
+        let list = container(ui::scroll(&look, column(rows))).height(Length::Fixed(height));
         layers.push(ui::popup_layer(
             ui::menu(&look, 300.0, vec![list.into()]),
             Anchor::At(app.sidebar_width() + SP4, app.top_height() + 44.0),

@@ -22,6 +22,8 @@ pub struct Quick {
     pub env_open: bool,
     /// The calls of the list that show their response.
     pub open: HashSet<String>,
+    /// The call whose HTML response fills the tab.
+    pub preview: Option<String>,
     pub hint: String,
     pub failed: bool,
     /// What a pasted curl carried besides what is typed, and its secrets.
@@ -114,7 +116,7 @@ impl Quick {
         };
     }
 
-    fn say(&mut self, hint: impl Into<String>, failed: bool) {
+    pub(in crate::app) fn say(&mut self, hint: impl Into<String>, failed: bool) {
         self.hint = hint.into();
         self.failed = failed;
     }
@@ -142,6 +144,7 @@ pub enum QuickMsg {
     Loaded(Box<super::session::Loaded>),
     /// Shows or hides the response of a listed call.
     Call(String),
+    Preview(Option<String>),
     /// Opens a listed call on the HTTP screen.
     OpenCall(String),
     /// Opens the HTTP screen on the session's project.
@@ -577,6 +580,30 @@ pub(super) fn open_call(app: &mut crate::app::App, id: &str) -> Task<crate::app:
     Task::batch([shown, opened])
 }
 
+/// Whether a kept response is a page the preview can draw.
+pub fn previewable(response: &Value) -> bool {
+    response["error"].is_null()
+        && response["contentType"]
+            .as_str()
+            .is_some_and(|kind| kind.contains("html"))
+        && response["bodyText"]
+            .as_str()
+            .is_some_and(|body| !body.is_empty())
+}
+
+/// The call of `session` being previewed. A request waiting for an answer comes before it.
+pub fn previewed(app: &crate::app::App, session: SessionId) -> Option<&Value> {
+    let id = app.http.quick.preview.as_deref()?;
+    let pane = session.0.to_string();
+    let waiting = app.http_agents.hub.waiting();
+    if waiting.iter().any(|one| one.approval.pane_id == pane) {
+        return None;
+    }
+    super::session::calls(&app.http, &pane)
+        .into_iter()
+        .find(|entry| entry["id"].as_str() == Some(id) && previewable(&entry["response"]))
+}
+
 pub(super) fn update(app: &mut crate::app::App, message: QuickMsg) -> Task<crate::app::Msg> {
     let quick = &mut app.http.quick;
     match message {
@@ -635,6 +662,7 @@ pub(super) fn update(app: &mut crate::app::App, message: QuickMsg) -> Task<crate
                 quick.open.insert(id);
             }
         }
+        QuickMsg::Preview(id) => quick.preview = id,
         QuickMsg::OpenCall(id) => return open_call(app, &id),
         QuickMsg::OpenProject(folder) => {
             let shown =

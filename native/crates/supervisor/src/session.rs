@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::pane_env::INHERITED_SESSION_VARS;
 use dawsha_core::{
@@ -18,6 +19,11 @@ use dawsha_terminal::screen::Screen;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 
 const MAX_QUEUED_OSC_EVENTS: usize = 128;
+/// The console may still be passing on a program's last lines after it ended, so its session stays until
+/// the output has been quiet this long.
+const LAST_OUTPUT_QUIET: Duration = Duration::from_millis(300);
+/// The longest an ended program's session waits for that quiet.
+const LAST_OUTPUT_LIMIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
 pub enum SessionError {
@@ -79,6 +85,8 @@ pub struct Session {
     last_cursor: Option<dawsha_core::snapshot::Cursor>,
     seq: u64,
     exit: Option<Option<i32>>,
+    ended_at: Option<Instant>,
+    last_output: Instant,
     osc_events: Vec<OscEvent>,
     recording_pending: Vec<u8>,
     _script_folder: Option<crate::shell_integration::ScriptFolder>,
@@ -166,6 +174,8 @@ impl Session {
             last_cursor: None,
             seq: 0,
             exit: None,
+            ended_at: None,
+            last_output: Instant::now(),
             osc_events: Vec::new(),
             recording_pending: Vec::new(),
             _script_folder: integrated.and_then(|launch| launch.folder),
@@ -253,6 +263,7 @@ impl Session {
     pub fn pump(&mut self) -> Vec<u8> {
         let mut out = Vec::new();
         while let Ok(chunk) = self.output.try_recv() {
+            self.last_output = Instant::now();
             self.screen.feed(&chunk);
             self.osc_events.extend(self.screen.take_osc_events());
             let overflow = self.osc_events.len().saturating_sub(MAX_QUEUED_OSC_EVENTS);
@@ -371,6 +382,14 @@ impl Session {
                 Some(None)
             }
         }
+    }
+
+    /// The exit code, once the program has ended and its last output has arrived.
+    pub fn finished(&mut self) -> Option<Option<i32>> {
+        let code = self.exit_code()?;
+        let ended = *self.ended_at.get_or_insert_with(Instant::now);
+        let quiet = self.last_output.max(ended).elapsed() >= LAST_OUTPUT_QUIET;
+        (quiet || ended.elapsed() >= LAST_OUTPUT_LIMIT).then_some(code)
     }
 
     pub fn kill(&mut self) {

@@ -452,6 +452,7 @@ pub fn message_box<'a, M: Clone + 'a>(
         .height(Length::Fixed(height))
         .size(size)
         .font(font)
+        .padding(Padding::from([10.0, SP3]))
         .style(move |_, status| area_style(&look, status))
         .into()
 }

@@ -38,6 +38,7 @@ pub(super) fn files<'a>(look: &Look, path: &str) -> Element<'a, Msg> {
 pub(super) enum Place {
     Files,
     Response,
+    Side,
 }
 
 /// The empty room the native view covers; it reports where it is.

@@ -18,10 +18,10 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | Files and IDE | 85 | 1 | 0 | 1 | 0 | 87 |
 | HTTP, databases, connected tools | 69 | 0 | 0 | 0 | 0 | 69 |
 | Remote access | 1 | 0 | 0 | 0 | 0 | 1 |
-| CLI | 1 | 11 | 0 | 0 | 0 | 12 |
+| CLI | 12 | 0 | 0 | 0 | 0 | 12 |
 | MCP tools | 10 | 0 | 0 | 0 | 0 | 10 |
 | Remote routes | 14 | 0 | 0 | 0 | 0 | 14 |
-| **All** | 441 | 14 | 0 | 13 | 0 | 468 |
+| **All** | 452 | 3 | 0 | 13 | 0 | 468 |
 
 ## Agents (Claude, Codex, Antigravity) (milestone 2, 44)
 
@@ -509,18 +509,18 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 
 | Feature | Status | Native code | Note |
 |---|---|---|---|
-| `dawsha add` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
+| `dawsha add` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
 | `dawsha agent-control` | done | desktop/cli.rs | - |
-| `dawsha help` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha layouts` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha ls` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha open` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha open-layout` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha resume` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha sessions` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha start` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha update-agents` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
-| `dawsha version` | partly | desktop/cli.rs | Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it |
+| `dawsha help` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha layouts` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha ls` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha open` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha open-layout` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha resume` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha sessions` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha start` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha update-agents` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
+| `dawsha version` | done | desktop/cli.rs | Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app |
 
 ## MCP tools (milestone 3 for missions, 5 for HTTP)
 

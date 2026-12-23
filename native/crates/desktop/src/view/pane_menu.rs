@@ -76,6 +76,8 @@ pub(super) fn popup<'a>(
     let face = ui::menu::menu_scroll(look, (WIDTH, shown.max(0.0)), SCROLL_ID, items.into());
     let close = Msg::Sidebar(SidebarMsg::Menu(menu.clone()));
     let x = (right - WIDTH).min(app.window.width - WIDTH - MARGIN);
+    // The menu's own keys take Escape: it leaves a submenu before it closes the menu.
+    let face = ui::focus::layer(face);
     ui::popup_layer(face, Anchor::At(x.max(MARGIN), top), close)
 }
 

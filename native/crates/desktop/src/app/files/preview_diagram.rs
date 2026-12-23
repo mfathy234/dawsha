@@ -112,7 +112,7 @@ pub fn draw(
             Ok((svg, _)) => picture(&svg),
             Err(error) => Drawn::Failed {
                 line: named_line(&error),
-                error,
+                error: error.replacen("parse error: parse error", "parse error", 1),
             },
         },
         DiagramKind::PlantUml => match crate::plantuml::draw(jar, folder, path, source) {

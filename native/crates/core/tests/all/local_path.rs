@@ -52,3 +52,23 @@ fn drive_relative_and_verbatim_drive_paths_are_local() {
         assert!(local(text), "{text} must be allowed");
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn a_junction_to_a_folder_of_this_pc_still_opens() {
+    let root = std::env::temp_dir().join(format!("dawsha-junction-{}", std::process::id()));
+    let (target, link) = (root.join("target"), root.join("link"));
+    std::fs::create_dir_all(target.join("inside")).expect("temp folder");
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([&link, &target])
+        .output()
+        .expect("mklink");
+    assert!(made.status.success());
+    assert!(dawsha_core::local_path::stays_local(&link.join("inside")));
+    assert!(!dawsha_core::local_path::stays_local(std::path::Path::new(
+        r"\\server\share"
+    )));
+    std::fs::remove_dir(&link).expect("junction");
+    let _ = std::fs::remove_dir_all(&root);
+}

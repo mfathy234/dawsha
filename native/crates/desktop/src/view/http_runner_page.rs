@@ -13,6 +13,8 @@ use serde_json::Value;
 /// Width of the settings column, before and after a run.
 const SIDE: f32 = 320.0;
 const LABEL: f32 = 96.0;
+const SECRETS_NOTE: &str =
+    "Secret values of 6 characters or more show as dots in results and exports.";
 
 /// Draws the Runner page.
 pub(super) fn runner_panel(state: &HttpState, look: &Look) -> Element<'static, Msg> {
@@ -349,6 +351,7 @@ fn settings(state: &HttpState, look: &Look, order: &[String]) -> Element<'static
         .spacing(ui::tokens::SP3)
         .wrap(),
         row![run, Space::new().width(Length::Fill)],
+        ui::tc(look, Role::Caption, Ink::Text3, SECRETS_NOTE).width(Length::Fill),
     ]
     .spacing(ui::tokens::SP2)
     .into()

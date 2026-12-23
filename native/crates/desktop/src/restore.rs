@@ -35,6 +35,23 @@ pub struct SavedPane {
     pub chat: bool,
 }
 
+/// A shell drawer of a pane. Each session is named with its start time, so a reused id is not taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedDrawer {
+    /// The pane it hangs under.
+    pub owner: (u64, u64),
+    /// The drawer's shell.
+    pub shell: (u64, u64),
+    pub folder: String,
+    pub open: bool,
+}
+
+/// The index of the running session that was this drawer's shell, when its pane still runs too.
+pub fn drawer_shell(drawer: &SavedDrawer, running: &[Option<(u64, u64)>]) -> Option<usize> {
+    running.contains(&Some(drawer.owner)).then_some(())?;
+    running.iter().position(|each| *each == Some(drawer.shell))
+}
+
 /// The saved panes in their order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Saved {
@@ -43,6 +60,7 @@ pub struct Saved {
     /// "focus" for one maximised pane, "chat" for the chat of the focused one.
     pub view: Option<String>,
     pub failures: u32,
+    pub drawers: Vec<SavedDrawer>,
 }
 
 /// What reading the file found.
@@ -130,6 +148,21 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
             .as_u64()
             .and_then(|count| u32::try_from(count).ok())
             .unwrap_or(0),
+        drawers: value["drawers"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .take(PANES_MAX)
+            .filter_map(|drawer| {
+                let pair = |id: &str, at: &str| drawer[id].as_u64().zip(drawer[at].as_u64());
+                Some(SavedDrawer {
+                    owner: pair("owner", "ownerStartedAt")?,
+                    shell: pair("session", "startedAt")?,
+                    folder: small(&drawer["folder"]).unwrap_or_default(),
+                    open: drawer["open"].as_bool() == Some(true),
+                })
+            })
+            .collect(),
     })
 }
 
@@ -154,8 +187,24 @@ pub fn encode(saved: &Saved) -> String {
             })
         })
         .collect();
+    let drawers: Vec<Value> = saved
+        .drawers
+        .iter()
+        .take(PANES_MAX)
+        .map(|drawer| {
+            json!({
+                "owner": drawer.owner.0,
+                "ownerStartedAt": drawer.owner.1,
+                "session": drawer.shell.0,
+                "startedAt": drawer.shell.1,
+                "folder": drawer.folder,
+                "open": drawer.open,
+            })
+        })
+        .collect();
     json!({
         "version": 2,
+        "drawers": drawers,
         "focus": saved.focus,
         "view": saved.view,
         "failures": saved.failures,

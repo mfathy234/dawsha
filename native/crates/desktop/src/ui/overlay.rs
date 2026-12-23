@@ -24,11 +24,11 @@ pub fn drop_down<'a, M: Clone + 'a>(
             .width(Length::Fill)
             .height(Length::Fill),
     )
-    .on_press(on_close);
+    .on_press(on_close.clone());
     stack![
         base.into(),
         backdrop,
-        placed(super::focus::layer(opaque(popup)), place)
+        placed(super::focus::layer_closing(opaque(popup), on_close), place)
     ]
     .into()
 }

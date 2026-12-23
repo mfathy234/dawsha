@@ -27,6 +27,8 @@ pub struct Entry {
     pub agent: Kind,
     /// The agent's conversation id, when it was known.
     pub session: Option<String>,
+    /// The saved pane it is a tab of, and whether it was the one in front; None for a pane of its own.
+    pub tab: Option<(usize, bool)>,
 }
 
 /// A running pane, as far as restoring cares.
@@ -55,6 +57,10 @@ pub struct Shown {
     pub name: String,
     /// Whether it has the focus.
     pub focused: bool,
+    /// Which pane it is a tab of: tabs of one pane share this.
+    pub pane: u64,
+    /// Whether it is the tab in front.
+    pub front: bool,
 }
 
 /// An entry with its folder checked on disk.
@@ -70,6 +76,8 @@ pub struct Checked {
     pub folder: Result<String, String>,
     /// The folder as it was saved, before short names and folder links were resolved.
     pub named: String,
+    /// The saved pane it is a tab of, and whether it was the one in front.
+    pub tab: Option<(usize, bool)>,
 }
 
 /// A program to start.
@@ -81,6 +89,8 @@ pub struct Start {
     pub folder: String,
     /// The arguments after the program.
     pub args: Vec<String>,
+    /// The saved pane it is a tab of, and whether it was the one in front.
+    pub tab: Option<(usize, bool)>,
 }
 
 /// What restoring does.
@@ -234,21 +244,22 @@ pub fn name_error(name: &str, layouts: &[Value], except: Option<&str>) -> Option
 /// The sessions a layout or workspace names, one per tab.
 pub fn entries(workspace: &Value) -> Vec<Entry> {
     let mut found = Vec::new();
-    for pane in list(workspace, "panes") {
-        let project = text(pane, "projectId").unwrap_or_default();
-        for tab in list(pane, "tabs") {
+    for (place, pane) in list(workspace, "panes").iter().enumerate() {
+        let tabs = list(pane, "tabs");
+        let front = pane.get("activeIndex").and_then(Value::as_u64).unwrap_or(0);
+        for (at, tab) in tabs.iter().enumerate() {
             let Some(agent) = text(tab, "agent").and_then(agent_of) else {
                 continue;
             };
+            let own = |key| text(tab, key).or_else(|| text(pane, key));
             found.push(Entry {
-                project: project.to_string(),
-                folder: text(pane, "folder")
-                    .filter(|f| !f.is_empty())
-                    .map(str::to_string),
+                project: own("projectId").unwrap_or_default().to_string(),
+                folder: own("folder").filter(|f| !f.is_empty()).map(str::to_string),
                 agent,
                 session: text(tab, "sessionId")
                     .filter(|id| agent != Kind::Shell && safe_id(id))
                     .map(str::to_string),
+                tab: (tabs.len() > 1).then_some((place, at as u64 == front)),
             });
         }
     }
@@ -265,15 +276,13 @@ fn project_of<'a>(projects: &'a [Project], folder: &str) -> Option<&'a Project> 
 /// The workspace to save for the running panes. A `portable` one (a named layout) holds only panes of saved
 /// projects and leaves their folder to the project; a snapshot keeps each folder.
 pub fn workspace(shown: &[Shown], projects: &[Project], font_size: f32, portable: bool) -> Value {
-    let mut panes = Vec::new();
+    let mut panes: Vec<Value> = Vec::new();
+    let mut keys = Vec::new();
     let mut focused = 0;
     for pane in shown {
         let project = project_of(projects, &pane.folder);
         if pane.folder.is_empty() || (portable && project.is_none()) {
             continue;
-        }
-        if pane.focused {
-            focused = panes.len();
         }
         let mut tab =
             json!({"agent": agent_id(pane.agent), "label": pane.agent.label(), "name": pane.name});
@@ -283,16 +292,41 @@ pub fn workspace(shown: &[Shown], projects: &[Project], font_size: f32, portable
             }
         }
         let project_id = project.map_or_else(|| pane.folder.to_lowercase(), |p| p.id.clone());
-        let mut saved = json!({
-            "projectId": project_id,
-            "fontSize": font_size,
-            "activeIndex": 0,
-            "tabs": [tab],
-        });
-        if !portable {
-            saved["folder"] = json!(pane.folder);
+        let at = keys
+            .iter()
+            .position(|key| *key == pane.pane)
+            .unwrap_or_else(|| {
+                keys.push(pane.pane);
+                let mut saved = json!({
+                    "projectId": project_id.clone(),
+                    "fontSize": font_size,
+                    "activeIndex": 0,
+                    "tabs": [],
+                });
+                if !portable {
+                    saved["folder"] = json!(pane.folder);
+                }
+                panes.push(saved);
+                panes.len() - 1
+            });
+        if pane.focused {
+            focused = at;
         }
-        panes.push(saved);
+        let saved = &mut panes[at];
+        // A tab elsewhere than its pane says where it belongs.
+        if saved["projectId"] != json!(project_id) {
+            tab["projectId"] = json!(project_id);
+        }
+        if !portable && saved["folder"] != json!(pane.folder) {
+            tab["folder"] = json!(pane.folder);
+        }
+        let count = list(saved, "tabs").len();
+        if pane.front {
+            saved["activeIndex"] = json!(count);
+        }
+        if let Some(tabs) = saved["tabs"].as_array_mut() {
+            tabs.push(tab);
+        }
     }
     json!({"focusedIndex": focused, "panes": panes})
 }
@@ -332,6 +366,7 @@ pub fn check(entries: &[Entry], projects: &[Project]) -> Vec<Checked> {
                 agent: entry.agent,
                 session: entry.session.clone(),
                 named: folder.clone().unwrap_or_default(),
+                tab: entry.tab,
                 folder: folder
                     .map_or_else(|| Err("its project was removed".into()), |f| usable(&f)),
             }
@@ -427,6 +462,7 @@ pub fn plan(checked: &[Checked], open: &[Open]) -> Plan {
             agent: entry.agent,
             folder: folder.clone(),
             args,
+            tab: entry.tab,
         });
     }
     plan

@@ -5,10 +5,12 @@ use crate::app::files::preview::{self, FileKind, PreviewMsg};
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMode, FilesMsg, FilesSplitter, FilesState};
 use crate::theme::Palette;
-use crate::ui::{self, IconSize, Look, Role};
+use crate::ui::{self, IconSize, Look};
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
+#[path = "files_crumbs.rs"]
+mod files_crumbs;
 #[path = "files_encoding_menu.rs"]
 mod files_encoding_menu;
 #[path = "files_view_dialogs.rs"]
@@ -62,13 +64,10 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         ]
         .into()
     } else {
+        let dark = !app.settings.theme.is_light();
         let mut editor = column![];
         if !app.files.tabs.is_empty() {
-            editor = editor
-                .push(files_viewer::tabs(&app.files, p))
-                .push(ui::seam(&look))
-                .push(files_path_bar(&app.files, &look))
-                .push(ui::seam(&look));
+            editor = editor.push(files_path_bar(&app.files, &look));
         }
         if app
             .files
@@ -99,7 +98,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             ));
         }
         if let Some(notice) = disk_notice(&app.files, &look) {
-            editor = editor.push(notice);
+            editor = editor.push(iced::widget::container(notice).padding(ui::tokens::SP2));
         }
         if let Some(notice) = files_view_ide::server_notice(&app.files, &look) {
             editor = editor.push(notice);
@@ -108,7 +107,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             .then(|| files_scm::changes(app, p))
             .flatten();
         let options = super::files_editor::Options {
-            dark: !app.settings.theme.is_light(),
+            dark,
             font_size: f32::from(app.settings.files_editor_font_size),
             wrap: app.settings.files_editor_wrap,
         };
@@ -125,8 +124,18 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             viewer
         };
         // The page keeps its height while a file loads, so the panel under it never jumps.
-        editor
-            .push(iced::widget::container(viewer).height(Length::Fill))
+        let page = editor.push(iced::widget::container(viewer).height(Length::Fill));
+        let page: Element<'_, Msg> = if app.files.tabs.is_empty() {
+            page.into()
+        } else {
+            // The open tab, the path and the editor are one surface in the editor's own colour.
+            column![
+                files_viewer::tabs(&app.files, p, dark),
+                ui::region(ui::code_editor::fill(dark), page).height(Length::Fill),
+            ]
+            .into()
+        };
+        column![iced::widget::container(page).height(Length::Fill)]
             .push(super::files_bottom_panel::view(app, p))
             .push(ui::seam(&look))
             .push(super::files_status_bar::view(app, p))
@@ -268,23 +277,6 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
     let Some(path) = state.active_path() else {
         return Space::new().height(Length::Shrink).into();
     };
-    let mut crumbs = row![]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center);
-    for (index, part) in path.split('/').enumerate() {
-        if index > 0 {
-            crumbs = crumbs.push(crumb_mark(look));
-        }
-        crumbs = crumbs.push(
-            ui::t(look, Role::Secondary, part.to_string())
-                .wrapping(iced::widget::text::Wrapping::None),
-        );
-    }
-    if let Some(symbol) = active_symbol(state) {
-        crumbs = crumbs
-            .push(crumb_mark(look))
-            .push(ui::t(look, Role::Label, symbol).wrapping(iced::widget::text::Wrapping::None));
-    }
     let mode = ui::segmented(
         look,
         ui::SegStyle::Quiet,
@@ -332,9 +324,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
             (state.nav_history.forward_len() > 0)
                 .then_some(Msg::Files(FilesMsg::NavigationForward))
         ),
-        iced::widget::container(crumbs)
-            .width(Length::Fill)
-            .clip(true),
+        files_crumbs::crumbs(*look, path.to_string(), active_symbol(state)),
         preview_switch(state, path, look),
         mode,
         side_by_side,
@@ -354,7 +344,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
     .spacing(ui::tokens::SP1)
     .align_y(iced::Alignment::Center)
     .padding([0.0, ui::tokens::SP2]);
-    let bar = ui::region(look.p.chrome, bar)
+    let bar = iced::widget::container(bar)
         .align_y(iced::Alignment::Center)
         .height(Length::Fixed(40.0))
         .width(Length::Fill);
@@ -460,10 +450,6 @@ fn changes_label(state: &FilesState, path: &str) -> String {
         ),
         None => "Changes".to_string(),
     }
-}
-
-fn crumb_mark<'a>(look: &Look) -> Element<'a, Msg> {
-    ui::icon_ink(look, ui::icons::CHEVRON_RIGHT, 12.0, ui::Ink::Text3)
 }
 
 fn active_symbol(state: &FilesState) -> Option<String> {

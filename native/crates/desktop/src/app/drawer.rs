@@ -2,6 +2,8 @@
 //! runs it as any session; the window keeps it out of the panes and ends it with its pane.
 
 use super::{App, Msg};
+use crate::pane::Pane;
+use crate::restore::SavedDrawer;
 use crate::settings_more::{DRAWER_MAX, DRAWER_MIN};
 use commands::{Commands, Done};
 use dawsha_core::ids::SessionId;
@@ -29,6 +31,8 @@ pub struct Drawer {
     /// Whether typing goes to the drawer.
     pub focused: bool,
     pub session: Option<SessionId>,
+    /// When the shell started, which with its id names it after the window was closed.
+    started_at: Option<u64>,
     pub snapshot: Option<Snapshot>,
     /// The folder the shell started in.
     pub folder: String,
@@ -247,7 +251,10 @@ pub(super) fn take(app: &mut App, message: &Message) -> bool {
         }
         if let Some(owner) = app.drawers.asked.remove(request) {
             match (app.drawers.by_pane.get_mut(&owner), session) {
-                (Some(drawer), Some(session)) => drawer.session = Some(*session),
+                (Some(drawer), Some(session)) => {
+                    drawer.session = Some(*session);
+                    drawer.started_at = app.launches.remove(session).map(|l| l.started_at);
+                }
                 (Some(_), None) => {
                     app.drawers.by_pane.remove(&owner);
                     super::panes::resize_all(app);
@@ -290,6 +297,11 @@ pub(super) fn take(app: &mut App, message: &Message) -> bool {
         Message::Exit { .. } => {
             app.drawers.by_pane.remove(&owner);
             super::panes::resize_all(app);
+        }
+        Message::Started { started_at, .. } => {
+            if let Some(drawer) = app.drawers.by_pane.get_mut(&owner) {
+                drawer.started_at = Some(*started_at);
+            }
         }
         Message::Snapshot(snapshot) => {
             if let Some(drawer) = app.drawers.by_pane.get_mut(&owner) {
@@ -336,6 +348,53 @@ pub(super) fn take(app: &mut App, message: &Message) -> bool {
         _ => {}
     }
     true
+}
+
+fn named(pane: &Pane) -> Option<(u64, u64)> {
+    pane.launch
+        .as_ref()
+        .map(|launch| (pane.snapshot.session.0, launch.started_at))
+}
+
+/// The drawers' shells, for the window's saved state.
+pub(super) fn remembered(app: &App) -> Vec<SavedDrawer> {
+    app.panes
+        .iter()
+        .filter_map(|pane| {
+            let drawer = app.drawers.by_pane.get(&pane.snapshot.session)?;
+            Some(SavedDrawer {
+                owner: named(pane)?,
+                shell: (drawer.session?.0, drawer.started_at?),
+                folder: drawer.folder.clone(),
+                open: drawer.open,
+            })
+        })
+        .collect()
+}
+
+/// A shell the supervisor kept from a drawer goes back under its pane. One whose pane is gone stays a pane, so
+/// that it can still be seen and ended.
+pub(super) fn adopt(app: &mut App, saved: &[SavedDrawer]) {
+    for drawer in saved {
+        let running: Vec<_> = app.panes.iter().map(named).collect();
+        let Some(i) = crate::restore::drawer_shell(drawer, &running) else {
+            continue;
+        };
+        let pane = app.panes.remove(i);
+        app.commands.remove(&pane.snapshot.session);
+        app.focused = app.focused.min(app.panes.len().saturating_sub(1));
+        app.drawers.by_pane.insert(
+            SessionId(drawer.owner.0),
+            Drawer {
+                open: drawer.open,
+                session: Some(pane.snapshot.session),
+                started_at: Some(drawer.shell.1),
+                snapshot: Some(pane.snapshot),
+                folder: drawer.folder.clone(),
+                ..Drawer::default()
+            },
+        );
+    }
 }
 
 /// Ends the shells of panes that are gone.

@@ -115,6 +115,8 @@ pub(super) fn current(app: &App, portable: bool) -> Value {
             session: pane.agent_session.clone(),
             name: pane.name.clone(),
             focused: i == app.focused,
+            pane: super::tabs::group_of(pane).0,
+            front: !pane.behind,
         })
         .collect();
     layouts::workspace(
@@ -190,9 +192,19 @@ fn checked(app: &mut App, title: &str, checked: &[Checked]) -> Task<Msg> {
         app.sessions.layouts_open = false;
         super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Open))
     };
-    for start in &plan.start {
+    let batch = super::tabs::batch(app);
+    for (order, start) in plan.start.iter().enumerate() {
         if let Some(index) = LAUNCHERS.iter().position(|(k, _, _)| *k == start.agent) {
-            spawn_launcher(app, index, start.args.clone(), start.folder.clone());
+            let (args, folder) = (start.args.clone(), start.folder.clone());
+            match start.tab {
+                Some((place, front)) => {
+                    let tab = (batch + place as u64, order, front);
+                    super::tabs::start_tab(app, index, args, folder, tab);
+                }
+                None => {
+                    spawn_launcher(app, index, args, folder);
+                }
+            }
         }
     }
     app.status = report(title, checked.len(), &plan);

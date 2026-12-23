@@ -123,6 +123,11 @@ pub fn wanted(app: &App) -> Option<Wanted<'_>> {
             let text = response["bodyText"].as_str()?;
             (html && response["error"].is_null()).then_some(Wanted::Response(text))
         }
+        Layout::Panel => {
+            let session = super::http::session::shown(app)?;
+            let call = super::http::quick::previewed(app, session)?;
+            call["response"]["bodyText"].as_str().map(Wanted::Response)
+        }
         _ => None,
     }
 }
@@ -286,6 +291,10 @@ fn show_source(app: &mut App, error: String) {
         Some(Source::File { path, .. }) => {
             app.files.previews.choice.insert(path.clone(), false);
             app.files.notice = Some(words);
+        }
+        Some(Source::Response(_)) if app.layout == Layout::Panel => {
+            app.http.quick.preview = None;
+            app.http.quick.say(&words, false);
         }
         Some(Source::Response(_)) => {
             app.http.response_preview = false;

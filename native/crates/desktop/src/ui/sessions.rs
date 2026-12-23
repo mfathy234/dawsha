@@ -85,6 +85,16 @@ pub fn board_card<'a, M: Clone + 'a>(
             style
         });
     let (pressed, released) = (on_press.clone(), on_release.clone());
+    let face: Element<'a, M> = if mood == CardMood::Plain {
+        let tint = alpha(look.p.text, 4.0);
+        let lit = container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .style(move |_| filled(tint, R_TILE, None));
+        iced::widget::hover(face, lit)
+    } else {
+        face.into()
+    };
     let area = mouse_area(face)
         .on_press(on_press)
         .on_release(on_release)
@@ -98,7 +108,10 @@ pub fn board_card<'a, M: Clone + 'a>(
 /// Quiet monospace output inside a card: a permission question or the last lines.
 pub fn card_well<'a, M: 'a>(look: &Look, lines: String) -> Element<'a, M> {
     let fill = look.p.bg;
-    let words = line(look, Role::MonoSm, Ink::Text2, lines).width(Length::Fill);
+    // Terminal lines arrive cut to the card; a sentence of our own wraps instead of being cut.
+    let words = line(look, Role::MonoSm, Ink::Text2, lines)
+        .wrapping(iced::widget::text::Wrapping::Word)
+        .width(Length::Fill);
     container(words)
         .padding(Padding::from([SP2, SP2]))
         .width(Length::Fill)
@@ -128,6 +141,7 @@ pub fn strip_tab<'a, M: Clone + 'a>(
     on_press: M,
 ) -> Element<'a, M> {
     let look = *look;
+    let end = if close.is_some() { SP1 } else { SP3 };
     let label = super::press::press(
         container(content)
             .height(Length::Fill)
@@ -139,7 +153,7 @@ pub fn strip_tab<'a, M: Clone + 'a>(
     .height(Length::Fill)
     .padding(Padding {
         top: 0.0,
-        right: SP1,
+        right: end,
         bottom: 0.0,
         left: SP3,
     })
@@ -204,8 +218,8 @@ pub fn dim_over<'a, M: 'a>(look: &Look) -> Option<Element<'a, M>> {
                 style.border.radius = iced::border::Radius {
                     top_left: 0.0,
                     top_right: 0.0,
-                    bottom_left: R_CARD - 1.0,
-                    bottom_right: R_CARD - 1.0,
+                    bottom_left: R_CARD,
+                    bottom_right: R_CARD,
                 };
                 style
             })
@@ -285,13 +299,20 @@ pub fn resize_edge<'a, M: Clone + 'a>(press: M, release: M) -> Element<'a, M> {
 }
 
 /// A board wider than its room scrolls sideways.
-pub fn sideways<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+pub fn sideways<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     use iced::widget::scrollable::{Direction, Scrollbar};
-    iced::widget::scrollable(content)
-        .direction(Direction::Horizontal(
-            Scrollbar::new().width(6).scroller_width(6),
-        ))
+    let bar = Direction::Horizontal(Scrollbar::new().width(6).scroller_width(6));
+    super::layout::themed(look, iced::widget::scrollable(content).direction(bar))
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+/// A block of one colour: a cell of a layout's drawing, or the well behind a clip's text.
+pub fn block<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    fill: Color,
+    radius: f32,
+) -> container::Container<'a, M> {
+    container(content).style(move |_| filled(fill, radius, None))
 }

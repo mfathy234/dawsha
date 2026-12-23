@@ -38,10 +38,10 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                         &look,
                         Role::Secondary,
                         format!(
-                            "Conflict {}: current {} lines, incoming {} lines",
+                            "Conflict {}: current {}, incoming {}",
                             index + 1,
-                            mine.len(),
-                            theirs.len()
+                            lines(mine.len()),
+                            lines(theirs.len())
                         ),
                     ))
                     .push(ui::t(
@@ -116,8 +116,7 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                 Space::new().width(Length::Fill),
                 save,
             ]
-            .spacing(ui::tokens::SP2)
-            .wrap(),
+            .spacing(ui::tokens::SP2),
         );
         return Some(ui::dialog_layer(&look, ui::dialog_card(&look, 540.0, body)));
     }
@@ -129,7 +128,7 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                 ui::Verb::Discard,
                 "file",
                 path,
-                "This cannot be undone.",
+                "loses its changes. This cannot be undone.",
                 Msg::Files(FilesMsg::ScmDiscardConfirm(true)),
                 Msg::Files(FilesMsg::ScmDiscardConfirm(false)),
             ),
@@ -176,7 +175,7 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                 ui::Verb::Delete,
                 "file",
                 &name,
-                "It will be moved to the Recycle Bin.",
+                "will be moved to the Recycle Bin.",
                 Msg::Files(FilesMsg::DialogConfirm),
                 Msg::Files(FilesMsg::DialogCancel),
             ),
@@ -199,8 +198,8 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
     let mut body = column![
         ui::t(&look, Role::DialogTitle, title),
         ui::t(&look, Role::Body, message),
-        ui::field(&look, "Name or folder", value)
-            .label("Name or folder")
+        ui::field(&look, "Folder", value)
+            .label("Folder")
             .on_input(|value| Msg::Files(FilesMsg::DialogText(value))),
     ]
     .spacing(ui::tokens::SP3);
@@ -254,4 +253,9 @@ fn disk_dialog<'a>(look: &Look, dialog: &DiskDialog) -> Element<'a, Msg> {
     ]
     .spacing(ui::tokens::SP3);
     ui::dialog_card(look, 540.0, body)
+}
+
+fn lines(count: usize) -> String {
+    let plural = if count == 1 { "line" } else { "lines" };
+    format!("{count} {plural}")
 }

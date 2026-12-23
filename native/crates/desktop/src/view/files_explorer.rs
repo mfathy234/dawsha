@@ -15,8 +15,12 @@ mod files_explorer_tree;
 use self::files_explorer_tree::{actions, flat_row, tree};
 
 /// More rows than this in the two lower sections scroll on their own.
-const LOWER_ROWS: usize = 6;
-const LOWER_HEIGHT: f32 = 230.0;
+/// The height of what stands above the two lower sections.
+const LOWER_REST: f32 = 280.0;
+const LOWER_MIN: f32 = 84.0;
+const LOWER_MAX: f32 = 200.0;
+/// A file row and the gap under it.
+const LOWER_STEP: f32 = 32.0;
 
 fn act(message: FilesMsg) -> Msg {
     Msg::Files(message)
@@ -24,6 +28,10 @@ fn act(message: FilesMsg) -> Msg {
 
 /// The explorer column.
 pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
+    iced::widget::responsive(move |size| column_of(state, p, size.height)).into()
+}
+
+fn column_of(state: &FilesState, p: Palette, height: f32) -> Element<'_, Msg> {
     let look = Look::new(p);
     let project_open = state.project_section_open.unwrap_or(true);
     let project_name = project_name(state);
@@ -44,7 +52,7 @@ pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             .compact()
             .on_press(act(FilesMsg::ToggleProjectSection)),
     );
-    if project_open {
+    if project_open && state.folder.is_some() {
         content = content
             .push(actions(state, &look))
             .push(
@@ -57,7 +65,9 @@ pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     } else {
         content = content.push(iced::widget::Space::new().height(Length::Fill));
     }
-    content = content.push(lower(state, &look));
+    let room = ((height - LOWER_REST) * 0.3).clamp(LOWER_MIN, LOWER_MAX);
+    let cap = (room / LOWER_STEP).floor() * LOWER_STEP;
+    content = content.push(lower(state, &look, cap));
     ui::region(p.chrome, content)
         .padding(ui::tokens::SP3)
         .into()
@@ -157,7 +167,7 @@ fn notice_line<'a>(look: &Look, notice: &str) -> Element<'a, Msg> {
 }
 
 /// The Changes and Open in sessions sections, at the foot of the column.
-fn lower(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+fn lower(state: &FilesState, look: &Look, cap: f32) -> Element<'static, Msg> {
     let changed = state.scm.status.as_ref().map_or_else(Vec::new, |status| {
         status
             .info
@@ -166,31 +176,44 @@ fn lower(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             .filter(|file| file.index != '.' || file.worktree != '.' || file.untracked)
             .collect()
     });
-    let mut rows = 0;
-    let mut content = column![ui::list_row(look, "Changes")
-        .lead(chevron(look, state.changes_section_open))
-        .compact()
-        .trailing(ui::counter(look, Tone::Muted, changed.len().to_string()))
-        .on_press(act(FilesMsg::ToggleChangesSection))]
-    .spacing(ui::tokens::SP1);
-    if state.changes_section_open {
-        for file in &changed {
-            rows += 1;
-            let open = FilesMsg::ScmSelect(file.path.clone());
-            content = content.push(flat_row(state, look, &file.path, "", open));
-        }
-    }
-    content = content.push(
-        ui::list_row(look, "Open in sessions")
-            .lead(chevron(look, state.open_sessions_section_open))
+    let section = |title: &str, open: bool, count: usize, toggle: FilesMsg| {
+        ui::list_row(look, title)
+            .lead(chevron(look, open))
             .compact()
-            .trailing(ui::counter(
-                look,
-                Tone::Muted,
-                state.open_session_files.len().to_string(),
-            ))
-            .on_press(act(FilesMsg::ToggleOpenSessionsSection)),
-    );
+            .trailing(ui::counter(look, Tone::Muted, count.to_string()))
+            .on_press(act(toggle))
+    };
+    let boxed = |rows: Vec<Element<'static, Msg>>| {
+        let tall = (rows.len() as f32 * LOWER_STEP).min(cap) - ui::tokens::SP1;
+        container(ui::scroll(
+            look,
+            column(rows).spacing(ui::tokens::SP1).width(Length::Fill),
+        ))
+        .height(Length::Fixed(tall))
+    };
+    let mut content = column![section(
+        "Changes",
+        state.changes_section_open,
+        changed.len(),
+        FilesMsg::ToggleChangesSection,
+    )]
+    .spacing(ui::tokens::SP1);
+    if state.changes_section_open && !changed.is_empty() {
+        let rows = changed
+            .iter()
+            .map(|file| {
+                let open = FilesMsg::ScmSelect(file.path.clone());
+                flat_row(state, look, &file.path, "", open)
+            })
+            .collect();
+        content = content.push(boxed(rows));
+    }
+    content = content.push(section(
+        "Open in sessions",
+        state.open_sessions_section_open,
+        state.open_session_files.len(),
+        FilesMsg::ToggleOpenSessionsSection,
+    ));
     if state.open_sessions_section_open {
         if state.open_sessions_loading {
             content = content.push(ui::loading(look, "Looking at your sessions…"));
@@ -211,21 +234,19 @@ fn lower(state: &FilesState, look: &Look) -> Element<'static, Msg> {
                 "No open session has edited a file yet.",
             ));
         } else {
-            for file in &state.open_session_files {
-                rows += 1;
-                let who = file.sessions.join(", ");
-                let open = FilesMsg::OpenPinned(file.path.clone());
-                content = content.push(flat_row(state, look, &file.path, &who, open));
-            }
+            let rows = state
+                .open_session_files
+                .iter()
+                .map(|file| {
+                    let who = file.sessions.join(", ");
+                    let open = FilesMsg::OpenPinned(file.path.clone());
+                    flat_row(state, look, &file.path, &who, open)
+                })
+                .collect();
+            content = content.push(boxed(rows));
         }
     }
-    if rows > LOWER_ROWS {
-        container(ui::scroll(look, content))
-            .height(Length::Fixed(LOWER_HEIGHT))
-            .into()
-    } else {
-        content.into()
-    }
+    content.into()
 }
 
 /// Draws the project search results.

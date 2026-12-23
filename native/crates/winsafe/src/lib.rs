@@ -554,3 +554,31 @@ pub fn idle_seconds() -> u64 {
 pub fn idle_seconds() -> u64 {
     0
 }
+
+/// Tells open programs, Explorer above all, that the user's environment changed, so new terminals see it.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn broadcast_environment_change() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE,
+    };
+    let name: Vec<u16> = "Environment\0".encode_utf16().collect();
+    // SAFETY: the string is nul-terminated and lives until the call returns, which waits for each window
+    // or gives up after the timeout.
+    unsafe {
+        SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(name.as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            5000,
+            None,
+        );
+    }
+}
+
+/// Only Windows has this broadcast.
+#[cfg(not(windows))]
+pub fn broadcast_environment_change() {}

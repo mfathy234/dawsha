@@ -31,7 +31,17 @@ pub(super) fn card<'a>(
     };
     let room = (width - EDGES).max(80.0);
     let mut body = Column::new().spacing(ui::tokens::SP2);
-    body = body.push(head(app, look, lane, session, pane, room));
+    let state = (lane == Lane::Reviewed).then(|| session.state.label().to_lowercase());
+    let time = age(session.secs);
+    let both = state
+        .as_ref()
+        .map(|state| format!("{state} {time}").trim().to_string());
+    // The state goes down a line when it would cut the session's name.
+    let dropped = both.as_ref().is_some_and(|both| {
+        head_used(both) + ui::text_width(&session.title, Role::CardTitle, None) > room
+    });
+    let shown = both.filter(|_| !dropped).unwrap_or(time);
+    body = body.push(head(app, look, lane, session, pane, shown, room));
     let project = projects
         .iter()
         .find(|p| p.id == session.project)
@@ -40,7 +50,7 @@ pub(super) fn card<'a>(
         Some(PaneGitStatus::Ready(status)) => status.info.branch.clone(),
         _ => None,
     };
-    let meta = [Some(project), branch]
+    let meta = [state.filter(|_| dropped), Some(project), branch]
         .into_iter()
         .flatten()
         .filter(|s| !s.is_empty())
@@ -104,22 +114,21 @@ fn test_tag<'a>(app: &App, look: &Look, pane: &Pane) -> Option<Element<'a, Msg>>
     Some(ui::chip(look, tone, words).size(ui::ChipSize::Sm).into())
 }
 
+/// What a card's first line takes besides the name: the mark, the gaps and the time.
+fn head_used(time: &str) -> f32 {
+    ui::tokens::ICON_XL + 2.0 * ui::tokens::SP2 + ui::text_width(time, Role::Caption, None)
+}
+
 fn head<'a>(
     app: &'a App,
     look: &Look,
     lane: Lane,
     session: &Session,
     pane: &'a Pane,
+    time: String,
     room: f32,
 ) -> Element<'a, Msg> {
-    let time = if lane == Lane::Reviewed {
-        let state = session.state.label().to_lowercase();
-        format!("{state} {}", age(session.secs)).trim().to_string()
-    } else {
-        age(session.secs)
-    };
-    let used =
-        ui::tokens::ICON_XL + 2.0 * ui::tokens::SP2 + ui::text_width(&time, Role::Caption, None);
+    let used = head_used(&time);
     let title = ui::fit_width(
         &session.title,
         (room - used).max(24.0),

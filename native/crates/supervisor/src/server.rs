@@ -153,6 +153,9 @@ impl Default for IdGenHolder {
     }
 }
 
+/// Said when a terminal that cannot take line breaks got several lines.
+const JOINED: &str = "Sent as one line. This terminal can't take line breaks.";
+
 fn started_message(session: SessionId, launch: &Launch) -> Message {
     Message::Started {
         session,
@@ -330,7 +333,13 @@ impl Supervisor {
             Message::Input { session, bytes } => self.type_into(session, &bytes),
             Message::PasteText { session, text } => {
                 if let Some(bytes) = self.sessions.get(&session).map(|s| s.insertion(&text)) {
+                    let flattened =
+                        text.trim().contains(['\n', '\r']) && !bytes.starts_with(b"\x1b[200~");
                     self.type_into(session, &bytes);
+                    if flattened {
+                        let text = JOINED.to_string();
+                        self.send_all(vec![Message::Notice { text }]);
+                    }
                 }
             }
             Message::Paste { session, text } => {
@@ -676,7 +685,7 @@ impl Supervisor {
                     links,
                 });
             }
-            if let Some(code) = session.exit_code() {
+            if let Some(code) = session.finished() {
                 let mut bytes = session.pump();
                 bytes.extend(session.take_held());
                 recording::note(self.recorder.output(&recording::key(*id), &bytes));

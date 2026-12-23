@@ -366,7 +366,7 @@ fn hovered_for_rename(app: &App, event: &keyboard::Event) -> Option<u64> {
     else {
         return None;
     };
-    if !modifiers.is_empty() || app.show_settings || app.settings.sidebar.collapsed {
+    if !modifiers.is_empty() || app.show_settings || app.sidebar_folded() {
         return None;
     }
     match app.sidebar.hover {

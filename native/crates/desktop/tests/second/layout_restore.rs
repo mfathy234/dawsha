@@ -52,6 +52,7 @@ fn entry(folder: &str) -> Entry {
         folder: Some(folder.to_string()),
         agent: Kind::Claude,
         session: None,
+        tab: None,
     }
 }
 
@@ -104,4 +105,30 @@ fn saved_layouts_hold_no_tokens_environment_values_or_typed_text() {
     }
     let (read, _) = settings::parse(&settings::to_json(&app.settings));
     assert_eq!(read.layouts, app.settings.layouts);
+}
+
+#[test]
+fn the_tabs_of_a_pane_are_saved_in_it_and_an_old_layout_still_reads() {
+    let folder = folder("tabs");
+    let shown = |agent, front| layouts::Shown {
+        folder: folder.clone(),
+        agent,
+        session: None,
+        name: String::new(),
+        focused: front,
+        pane: 1,
+        front,
+    };
+    let panes = [shown(Kind::Claude, false), shown(Kind::Shell, true)];
+    let saved = layouts::workspace(&panes, &[], 13.0, false);
+    assert_eq!(layouts::pane_count(&saved), 1);
+    let tabs: Vec<_> = layouts::entries(&saved).iter().map(|e| e.tab).collect();
+    assert_eq!(tabs, [Some((0, false)), Some((0, true))]);
+
+    let old = serde_json::json!({"panes": [
+        {"projectId": "a", "tabs": [{"agent": "claude"}]},
+        {"projectId": "a", "tabs": [{"agent": "shell"}]},
+    ]});
+    let tabs: Vec<_> = layouts::entries(&old).iter().map(|e| e.tab).collect();
+    assert_eq!(tabs, [None, None]);
 }
