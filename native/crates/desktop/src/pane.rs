@@ -97,6 +97,8 @@ pub struct Pane {
     pub behind: bool,
     /// The cells that inline images cover, as link runs of their own scheme.
     pub images: Vec<dawsha_core::snapshot::LinkRun>,
+    /// The saved folder that cannot be opened; set on a restored pane that has no program.
+    pub missing: Option<String>,
 }
 
 impl Pane {
@@ -121,6 +123,7 @@ impl Pane {
             group: None,
             behind: false,
             images: Vec::new(),
+            missing: None,
         }
     }
 

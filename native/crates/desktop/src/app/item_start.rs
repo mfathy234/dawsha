@@ -7,7 +7,9 @@ use super::worktree_flow::launch_in_worktree;
 use super::{App, Msg};
 use crate::delivery_load::{devops_remote_name, pull_request_worktree};
 use crate::delivery_start::{item_prompt, item_worktree};
-use crate::delivery_ui::{item_launcher, DeliveryItem, ItemAgent, ItemAgentChoice, PrAgentChoice};
+use crate::delivery_ui::{
+    item_launcher, DeliveryItem, ItemAgent, ItemAgentChoice, PrAgentChoice, DEFAULT_ITEM_LAUNCHER,
+};
 use crate::worktree_launch::{short_id, started_text};
 use crate::worktree_setup::{pending_path, store_at};
 use dawsha_devops::model::ProviderKind;
@@ -35,11 +37,25 @@ pub(super) fn start_item(app: &mut App, index: usize) -> Task<Msg> {
     offer(app, source)
 }
 
+/// The launcher the dialog highlights: the project's default agent, and Codex when it has none.
+pub(super) fn preferred_launcher(app: &App, folder: &str) -> usize {
+    crate::app::sidebar::projects(app)
+        .iter()
+        .find(|project| {
+            crate::recent::same(&project.folder, folder)
+                && project.extra.contains_key("defaultAgent")
+        })
+        .map_or(DEFAULT_ITEM_LAUNCHER, |project| {
+            crate::app::pages::default_agent(project).2
+        })
+}
+
 /// Opens the agent choice for one work item.
 pub(super) fn offer(app: &mut App, source: DeliveryItem) -> Task<Msg> {
+    let launcher = preferred_launcher(app, &source.folder);
     let item = &source.item;
     app.delivery.item_choice = Some(ItemAgentChoice {
-        launcher: app.delivery.last_item_launcher,
+        launcher,
         prompt: item_prompt(item.id, &item.title, &item.description, &item.criteria),
         title: format!("Start a session for #{} {}", item.id, item.title),
         source,
@@ -53,7 +69,6 @@ pub(super) fn choose_item_agent(app: &mut App, agent: ItemAgent) -> Task<Msg> {
         return Task::none();
     };
     let launcher = item_launcher(agent);
-    app.delivery.last_item_launcher = launcher;
     start_item_with_launcher(app, choice.source, launcher, choice.prompt)
 }
 
@@ -135,11 +150,12 @@ pub(super) fn start_pull_request(app: &mut App) -> Task<Msg> {
         view.target,
         crate::delivery_start::quoted_data(&untrusted)
     );
+    let launcher = preferred_launcher(app, &pane.folder);
     app.delivery.pr_choice = Some(PrAgentChoice {
         folder: pane.folder.clone(),
         number: view.number,
         title: view.title.clone(),
-        launcher: app.delivery.last_item_launcher,
+        launcher,
         prompt,
         branch: view.branch.clone(),
         target: view.target.clone(),
@@ -155,7 +171,6 @@ pub(super) fn choose_pr_agent(app: &mut App, agent: ItemAgent) -> Task<Msg> {
         return Task::none();
     };
     let launcher = item_launcher(agent);
-    app.delivery.last_item_launcher = launcher;
     let short = short_id(SystemTime::now());
     let (user_data, folders) = super::delivery::read_inputs(app);
     let remote_folder = choice.folder.clone();

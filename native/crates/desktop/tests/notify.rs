@@ -117,3 +117,20 @@ fn the_history_uses_the_electron_user_data_folder_and_its_overrides() {
             .join("Dawsha")
     );
 }
+
+#[test]
+fn a_repeated_message_is_kept_once_and_a_secret_is_never_written() {
+    let folder = temp_folder("repeated");
+    for at in [1, 2] {
+        append_history(&folder, |id| {
+            serde_json::json!({"id": id, "message": "token=ghp_0123456789abcdefghij0123456789abcdef", "at": at})
+        })
+        .expect("history is written");
+    }
+    let list = load_notifications(&folder);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["at"], 2);
+    let kept = list[0]["message"].as_str().unwrap_or_default();
+    assert!(!kept.contains("0123456789abcdefghij"));
+}

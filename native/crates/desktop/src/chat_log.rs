@@ -30,6 +30,10 @@ pub struct LogRead {
     pub todo: Option<Progress>,
     /// The latest agent plan, with each step's saved label and status.
     pub plan: Vec<PlanLine>,
+    /// A question the log still waits on.
+    pub ask: Option<crate::chat_compose::LoggedAsk>,
+    /// The background work the session started.
+    pub background: Vec<crate::chat_compose::Work>,
     /// Image handles prepared on the log worker and reused when bytes match.
     pub images: Vec<crate::chat::PreparedChatImage>,
     /// First global image index included in the prepared window.
@@ -146,6 +150,8 @@ pub fn read_log_with_cache(
         handovers: 0,
         todo: None,
         plan: Vec::new(),
+        ask: None,
+        background: Vec::new(),
         images: Vec::new(),
         image_start: 0,
     };
@@ -169,10 +175,8 @@ pub fn read_log_with_cache(
             }
         }
     }
-    let plan = read_tail(&path)
-        .ok()
-        .and_then(|text| latest_plan(&text))
-        .unwrap_or_default();
+    let tail = read_tail(&path).unwrap_or_default();
+    let plan = latest_plan(&tail).unwrap_or_default();
     let todo = progress_of(&plan);
     let count = turns
         .iter()
@@ -187,6 +191,8 @@ pub fn read_log_with_cache(
         handovers: handovers_in(&whole),
         todo,
         plan,
+        ask: crate::chat_compose::pending_ask(&tail),
+        background: crate::chat_compose::background_work(&tail),
         images,
         image_start,
     })

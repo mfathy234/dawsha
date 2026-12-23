@@ -460,6 +460,39 @@ pub fn icon_btn_above<'a, M: Clone + 'a>(
     tip_placed(&look, button, tip, tooltip::Position::Top)
 }
 
+/// An icon button with its unread count beside it in quiet mono text; "9+" above nine.
+pub fn icon_btn_counted<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: Icon,
+    tip: impl Into<String>,
+    on: bool,
+    on_press: Option<M>,
+    count: usize,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = if on { look.accent_ink } else { look.p.text2 };
+    let count = if count > 9 {
+        "9+".to_string()
+    } else {
+        count.to_string()
+    };
+    let face = container(
+        row![
+            super::icon_sized(icon, ICON_MD, ink),
+            line(&look, Role::MonoSm, Ink::Text3, count),
+        ]
+        .spacing(SP1)
+        .align_y(Vertical::Center),
+    )
+    .center_y(Length::Fill);
+    let button = super::press::press(face)
+        .height(Length::Fixed(H_MD))
+        .padding(Padding::from([0.0, SP2]))
+        .on_press_maybe(on_press)
+        .style(move |_, status| icon_style(&look, on, status));
+    tip_on(&look, button, tip)
+}
+
 /// An icon button with a small count badge in its top right corner.
 pub fn icon_btn_badged<'a, M: Clone + 'a>(
     look: &Look,

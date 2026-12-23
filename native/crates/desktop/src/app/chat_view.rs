@@ -1,6 +1,7 @@
 //! The thread's own messages: copying, opening folds, following the latest row, find, the bells and diagrams.
 
 use super::{App, Layout, Msg};
+use crate::chat_compose::{detect_terminal_menu, screen_tail, SCREEN_ROWS};
 use crate::chat_thread::{self, matches};
 use crate::chat_view_state::{Diagram, Find};
 use dawsha_chat::Turn;
@@ -268,18 +269,29 @@ fn open_message(
     count
 }
 
-/// Esc in the chat stops a working agent, as it does in its terminal.
+/// Esc in the chat stops a working agent, as it does in its terminal. It is the only sender of that key, and sends
+/// nothing while the agent asks something, where it would answer no.
 pub(super) fn interrupt(app: &mut App) -> Task<Msg> {
     let Some(session) = app.chat.active_session() else {
         return Task::none();
     };
-    if working(app, session) {
+    if !app.show_resume && working(app, session) && !asking(app, session) {
         app.send(Message::Input {
             session,
             bytes: vec![0x1b],
         });
     }
     Task::none()
+}
+
+fn asking(app: &App, session: SessionId) -> bool {
+    app.panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .is_some_and(|pane| {
+            let tail = screen_tail(&pane.reading_lines(), SCREEN_ROWS);
+            super::pr_watch::asks_approval(pane) || detect_terminal_menu(&tail)
+        })
 }
 
 pub fn working(app: &App, session: SessionId) -> bool {

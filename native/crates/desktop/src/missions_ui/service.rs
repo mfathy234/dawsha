@@ -2,7 +2,9 @@
 //! the worker CLIs and the verifier, plus the list read and the New mission save. Every function here does file or process
 //! work and is called from a background task, never from the window's thread.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -23,6 +25,8 @@ use super::{Engine, Loaded};
 pub const MISSIONS_FOLDER: &str = "missions";
 /// The mission store's file name.
 pub const STORE_FILE: &str = "missions.sqlite";
+/// The file a window locks while its engine runs missions.
+const LOCK_FILE: &str = "engine.lock";
 
 /// The folder the mission store and its scratch checkouts live in.
 pub fn missions_dir() -> PathBuf {
@@ -92,6 +96,7 @@ pub fn start(
 ) -> Result<MissionEngine, String> {
     std::fs::create_dir_all(root)
         .map_err(|e| format!("Could not create the missions folder: {e}"))?;
+    hold(root);
     let store = MissionStore::open(&root.join(STORE_FILE))?;
     let codex_home = dawsha_agents::scan::codex_home()
         .map(|p| p.to_string_lossy().into_owned())
@@ -114,6 +119,40 @@ pub fn start(
         }),
         Arc::new(ShellVerifier),
     )
+}
+
+/// Whether the store already holds a mission.
+pub fn has_saved(root: &Path) -> bool {
+    let file = root.join(STORE_FILE);
+    file.is_file()
+        && MissionStore::open(&file)
+            .and_then(|store| store.list(&HashSet::new()))
+            .is_ok_and(|missions| !missions.is_empty())
+}
+
+/// Takes this process's hold on the store. False while another window holds it: a second engine would
+/// pause the missions the first one is running.
+pub fn hold(root: &Path) -> bool {
+    static HELD: Mutex<Vec<(PathBuf, File)>> = Mutex::new(Vec::new());
+    let path = root.join(LOCK_FILE);
+    let Ok(mut held) = HELD.lock() else {
+        return false;
+    };
+    if held.iter().any(|(locked, _)| *locked == path) {
+        return true;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path);
+    match file {
+        Ok(file) if file.try_lock().is_ok() => {
+            held.push((path, file));
+            true
+        }
+        _ => false,
+    }
 }
 
 /// The engine already started, or a new one started now.

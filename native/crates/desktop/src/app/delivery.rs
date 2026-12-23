@@ -379,6 +379,13 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         | Dm::PrBase(_)
         | Dm::PrDraft(_)) => {
             let folder = pr_folder(app).unwrap_or_default();
+            let found = match &message {
+                Dm::PrOverviewRead {
+                    overview: dawsha_devops::flow::Overview::Ready { pr: Some(pr), .. },
+                    ..
+                } => Some(pr.url.clone()),
+                _ => None,
+            };
             if !crate::delivery_ui::apply_pr_tool_message(
                 &mut app.delivery.pr_tool,
                 &folder,
@@ -386,6 +393,9 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
                 message,
             ) {
                 return Task::none();
+            }
+            if let Some(url) = found {
+                return super::pr_links::link_folder(app, &folder, &url);
             }
         }
         Dm::CreatePr => return create_pr(app),
@@ -512,8 +522,11 @@ fn pr_created(
         dawsha_devops::flow::ActionResult::Done { message, url } => {
             let tool = &mut app.delivery.pr_tool;
             tool.reset_form();
-            tool.created = Some((message, url));
-            open_pr_tool(app)
+            tool.created = Some((message, url.clone()));
+            let link = url.map_or_else(Task::none, |url| {
+                super::pr_links::link_folder(app, folder, &url)
+            });
+            Task::batch([link, open_pr_tool(app)])
         }
         dawsha_devops::flow::ActionResult::Refused { error } => {
             app.delivery.pr_tool.notice = Some(error);

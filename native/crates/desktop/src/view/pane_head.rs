@@ -141,7 +141,10 @@ pub(super) fn pane_header<'a>(
         branch_at += 1;
     }
     // The branch goes here, sized last: it takes only what the buttons and the name leave.
-    if let Some(words) = note(pane, fit.long_note) {
+    let noted = note(pane, fit.long_note);
+    // An ended pane's note already says so, and its header has no room to say it twice.
+    let told = pane.ended() && noted.is_some();
+    if let Some(words) = noted {
         let tone = if focused {
             Tone::NeedsOnDark
         } else {
@@ -158,11 +161,13 @@ pub(super) fn pane_header<'a>(
         + word.map_or(0.0, |w| {
             ui::text_width(w, Role::Secondary, None) + ui::tokens::SP1 + 2.0
         });
-    add(
-        ui::state_mark(&look, state, fit.state_word),
-        width,
-        &mut used,
-    );
+    if !told {
+        add(
+            ui::state_mark(&look, state, fit.state_word),
+            width,
+            &mut used,
+        );
+    }
 
     if fit.switch {
         let chat = app.layout == Layout::Chat;
@@ -301,6 +306,10 @@ pub(super) fn pane_header<'a>(
             lead.push(word.into());
         }
     }
+    if crate::app::tabs::pinned(app, i) && spare >= ICON_XL {
+        spare -= ICON_XL + SP2;
+        lead.push(ui::icon_ink(&look, icons::PIN, ui::tokens::ICON_SM, ink));
+    }
     let fresh = "new session";
     if !renamed && fit.fresh && spare >= ui::text_width(fresh, Role::Secondary, None) {
         lead.push(ui::line(&look, Role::Secondary, ink, fresh).into());
@@ -374,67 +383,42 @@ fn opened_by(app: &App, pane: &Pane) -> Option<String> {
     Some(format!("opened by {agent}"))
 }
 
-/// What pane `i`'s "…" menu lists before the session's own items: whatever its header had no room
-/// for, and the actions of its pull request.
-pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'a, Msg>> {
+/// What only this window adds to pane `i`'s "…" menu: whatever its header had no room for, and
+/// the actions of its pull request.
+pub(super) fn menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {
     let Some(pane) = app.panes.get(i) else {
         return Vec::new();
     };
     let Some(rect) = app.visible().into_iter().find(|(at, _)| *at == i) else {
         return Vec::new();
     };
+    let look = Look::new(crate::theme::palette(
+        app.settings.theme,
+        app.settings.accent,
+    ));
     let session = pane.snapshot.session.0;
     let agent = pane.kind.agent().is_some();
     let maximized = crate::app::sessions::single(app.layout);
     let fit = fit(rect.1.w, agent, maximized);
-    let item = |label: String, press: Option<Msg>| {
-        ui::menu_item(look, ui::Lead::None, label, None, false, press)
-    };
     let mut items = Vec::new();
     if agent && !fit.switch {
-        items.push(item(
-            "Chat".into(),
-            Some(send(SidebarMsg::PaneChat(session))),
-        ));
-    }
-    if agent && !fit.inventory {
-        let press = send(SidebarMsg::PaneInfo(session));
-        items.push(item("In this chat".into(), Some(press)));
-    }
-    if agent {
-        let open = Msg::Timeline(crate::app::session_timeline::TimelineMsg::Open);
-        items.push(item("Timeline".into(), Some(open)));
+        items.push(("Chat".into(), Some(send(SidebarMsg::PaneChat(session)))));
     }
     // Listed here too while the header may have had no room to show it.
     if !fit.branch || rect.1.w < 640.0 {
         if let Some((words, ready)) = git_line(app, pane) {
             let press = ready.then_some(Msg::OpenPaneGit(i));
-            items.push(item(ui::fit_text(&words, 34), press));
+            items.push((ui::fit_text(&words, 34), press));
         }
     }
     if !fit.pull_request {
-        if let Some((words, _)) = pr_watch::header_chip(app, pane, look) {
+        if let Some((words, _)) = pr_watch::header_chip(app, pane, &look) {
             let key = session.to_string();
             let press = Msg::PrWatch(PrWatchMsg::ToggleMenu(key));
-            items.push(item(ui::fit_text(&words, 34), Some(press)));
+            items.push((ui::fit_text(&words, 34), Some(press)));
         }
     }
-    items.extend(
-        pr_watch::actions(app, pane)
-            .into_iter()
-            .map(|(label, press)| item(label, press)),
-    );
-    if crate::app::merge_back::pane_worktree(pane).is_some() {
-        let merge = Msg::Merge(crate::app::merge_back::MergeMsg::Open(session));
-        items.push(ui::menu_item(
-            look,
-            ui::Lead::Icon(icons::COMMIT),
-            "Merge back…",
-            None,
-            false,
-            Some(merge),
-        ));
-    }
+    items.extend(pr_watch::actions(app, pane));
     if let Some((pair, _)) = crate::app::compare::side_of(app, pane.snapshot.session) {
         use crate::app::compare::CompareMsg;
         // A pair side by side has these in its footer.
@@ -444,7 +428,7 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
         if !footer {
             let short = pair.short.clone();
             let mut pair_item = |label: &str, message: CompareMsg| {
-                items.push(item(label.into(), Some(Msg::Compare(message))));
+                items.push((label.into(), Some(Msg::Compare(message))));
             };
             pair_item("Keep A", CompareMsg::Keep(short.clone(), 0));
             pair_item("Keep B", CompareMsg::Keep(short.clone(), 1));

@@ -359,7 +359,9 @@ fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
         .into_owned();
     let attachment = dawsha_desktop::chat::ChatAttachment {
         path: path.clone(),
-        image: iced::widget::image::Handle::from_bytes(vec![137, 80, 78, 71, 13, 10, 26, 10]),
+        image: Some(iced::widget::image::Handle::from_bytes(vec![
+            137, 80, 78, 71, 13, 10, 26, 10,
+        ])),
     };
     let _ = update(
         &mut app,
@@ -373,7 +375,9 @@ fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
             .join(format!("dawsha-native-{}-old.png", std::process::id()))
             .to_string_lossy()
             .into_owned(),
-        image: iced::widget::image::Handle::from_bytes(vec![137, 80, 78, 71, 13, 10, 26, 10]),
+        image: Some(iced::widget::image::Handle::from_bytes(vec![
+            137, 80, 78, 71, 13, 10, 26, 10,
+        ])),
     };
     let _ = update(
         &mut app,
@@ -556,7 +560,7 @@ fn focused_composer_pastes_text_once_while_chat_image_paste_remains_available() 
             1,
             Ok(Some(dawsha_desktop::chat::ChatAttachment {
                 path: "C:\\project\\picture.png".into(),
-                image: iced::widget::image::Handle::from_bytes(vec![1, 2, 3]),
+                image: Some(iced::widget::image::Handle::from_bytes(vec![1, 2, 3])),
             })),
         ),
     );
@@ -597,7 +601,7 @@ fn paths_with_quotes_or_line_breaks_never_reach_the_agent() {
             .attachments
             .push(dawsha_desktop::chat::ChatAttachment {
                 path: bad_path.to_string(),
-                image: iced::widget::image::Handle::from_bytes(vec![1]),
+                image: Some(iced::widget::image::Handle::from_bytes(vec![1])),
             });
         let _ = update(&mut app, Msg::ChatSend);
         assert!(app.unsent.is_empty());
@@ -646,6 +650,8 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
                 }],
                 handovers: 0,
                 todo: None,
+                ask: None,
+                background: Vec::new(),
                 images: prepared,
                 image_start: 0,
             }),

@@ -11,13 +11,6 @@ const KEYS: [&str; 4] = ["workspace", "keptSessions", "spendLimits", "spendWarne
 /// The most sessions remembered; the oldest go first.
 const MAX_RECORDS: usize = 200;
 
-/// One pane box's tabs, by the keys their sessions are saved under, and the tab in front.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TabBox {
-    pub tabs: Vec<String>,
-    pub front: usize,
-}
-
 /// A closed agent session that can be opened again.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kept {
@@ -81,9 +74,14 @@ fn read_mine(pane: &Value) -> Mine {
     let tab = pane.get("tabs").and_then(|tabs| tabs.get(0));
     let care = pane.get("care");
     Mine {
+        zoom: pane
+            .get("fontSize")
+            .and_then(Value::as_u64)
+            .and_then(|size| u8::try_from(size).ok()),
         name: tab.and_then(|t| text(t, "name")).and_then(clean_name),
         tag: tab.and_then(|t| text(t, "tag")).and_then(Tag::from_id),
         starred: pane.get("starred") == Some(&Value::Bool(true)),
+        pinned: pane.get("pinned") == Some(&Value::Bool(true)),
         note: care.and_then(|c| c.get("note")).and_then(read_note),
         snooze: care.and_then(|c| c.get("snooze")).and_then(read_snooze),
         rule: care.and_then(|c| c.get("rule")).and_then(read_rule),
@@ -151,9 +149,21 @@ fn write_pane(pane: &mut Map<String, Value>, mine: &Mine) {
     }
     put(
         pane,
+        "fontSize",
+        mine.zoom.map(|size| json!(size)),
+        old.zoom.is_some(),
+    );
+    put(
+        pane,
         "starred",
         mine.starred.then_some(Value::Bool(true)),
         old.starred,
+    );
+    put(
+        pane,
+        "pinned",
+        mine.pinned.then_some(Value::Bool(true)),
+        old.pinned,
     );
     let note = mine
         .note
@@ -289,39 +299,6 @@ impl Store {
             None => {
                 all.remove(shape);
             }
-        }
-    }
-
-    /// The saved pane boxes, in grid order.
-    pub fn boxes(&self) -> Vec<TabBox> {
-        self.workspace("boxes")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|saved| {
-                let tabs: Vec<String> = saved
-                    .get("tabs")?
-                    .as_array()?
-                    .iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect();
-                let front = saved.get("front").and_then(Value::as_u64).unwrap_or(0);
-                Some(TabBox {
-                    front: usize::try_from(front).unwrap_or(0),
-                    tabs,
-                })
-            })
-            .collect()
-    }
-
-    pub fn set_boxes(&mut self, boxes: &[TabBox]) {
-        let value: Vec<Value> = boxes
-            .iter()
-            .take(MAX_RECORDS)
-            .map(|b| json!({ "tabs": b.tabs, "front": b.front }))
-            .collect();
-        if let Some(workspace) = object_in(&mut self.raw, "workspace") {
-            workspace.insert("boxes".into(), Value::Array(value));
         }
     }
 

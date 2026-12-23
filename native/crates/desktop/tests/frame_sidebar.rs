@@ -118,6 +118,8 @@ fn escape() -> keyboard::Event {
 #[test]
 fn the_filter_key_opens_the_rail_for_the_find_field() {
     let mut app = app();
+    // In a terminal the same key opens its outline.
+    app.panes.clear();
     send(&mut app, SidebarMsg::Collapse);
     let _ = update(
         &mut app,

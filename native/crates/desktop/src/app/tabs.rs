@@ -3,7 +3,9 @@
 
 use super::panes::{remove_pane, resize_all};
 use super::{change_settings, position, App, Msg};
-use crate::care::{Kept, TabBox};
+use crate::app::pane_menu::{PaneMenu, Sub};
+use crate::app::sidebar::Menu;
+use crate::care::Kept;
 use crate::pane::Pane;
 use dawsha_agents::scan::{resume_args, Agent};
 use dawsha_core::ids::SessionId;
@@ -26,14 +28,19 @@ pub struct Join {
     place: Option<usize>,
     /// The agent session being resumed.
     resumed: Option<String>,
+    /// The closed pane it was part of, and its place among that pane's tabs.
+    batch: Option<(u64, usize)>,
 }
 
-/// A session just closed that can be opened again.
+/// The sessions just closed that can be opened again, in tab order.
 #[derive(Debug, Clone)]
 pub struct Offer {
-    pub closed: Kept,
-    folder: String,
-    join: Join,
+    /// What the notice calls them.
+    pub name: String,
+    closed: Vec<(Kept, String)>,
+    /// The pane a single tab goes back to; None brings back a pane of its own.
+    group: Option<SessionId>,
+    place: usize,
     until: Instant,
 }
 
@@ -47,12 +54,16 @@ pub struct TabsState {
     asked: Vec<(u64, Join)>,
     /// Answered, waiting for the session's first screen.
     arriving: Vec<(SessionId, Join)>,
+    /// The reopened tabs already on screen, by batch and place.
+    reopened: Vec<(u64, usize, SessionId)>,
 }
 
 #[derive(Debug, Clone)]
 pub enum TabsMsg {
     /// A new tab of this launcher in the session's pane.
     New(u64, usize),
+    /// Open the pane menu's agent choice under this point.
+    Picker(u64, f32, f32),
     /// Bring this tab to the front.
     Show(u64),
     /// Close the whole pane of this session, asking when it has several tabs.
@@ -162,44 +173,6 @@ pub(super) fn settle(app: &mut App) {
     }
 }
 
-fn key(pane: &Pane) -> Option<String> {
-    let started = pane.launch.as_ref()?.started_at;
-    Some(super::files::scm::baseline_key(
-        pane.snapshot.session,
-        started,
-    ))
-}
-
-/// Writes the grid order and each pane's tabs, for the next window on these sessions.
-pub(super) fn save(app: &mut App) {
-    let mut boxes: Vec<TabBox> = Vec::new();
-    for i in 0..app.panes.len() {
-        let tabs = members(app, group_of(&app.panes[i]));
-        if tabs[0] != i {
-            continue;
-        }
-        let keys: Vec<String> = tabs.iter().filter_map(|&t| key(&app.panes[t])).collect();
-        let front = tabs.iter().position(|&t| !app.panes[t].behind);
-        if !keys.is_empty() {
-            boxes.push(TabBox {
-                tabs: keys,
-                front: front.unwrap_or(0),
-            });
-        }
-    }
-    if boxes != app.settings.care.boxes() {
-        change_settings(app, |s| s.care.set_boxes(&boxes));
-    }
-}
-
-fn saved_place(boxes: &[TabBox], pane: &Pane) -> Option<(usize, usize)> {
-    let key = key(pane)?;
-    boxes.iter().enumerate().find_map(|(at, saved)| {
-        let tab = saved.tabs.iter().position(|k| *k == key)?;
-        Some((at, tab))
-    })
-}
-
 /// Sorts the panes by `rank`, keeping the focus on its session.
 fn sort_panes<K: Ord>(app: &mut App, rank: impl Fn(&Pane) -> K) {
     let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
@@ -209,35 +182,64 @@ fn sort_panes<K: Ord>(app: &mut App, rank: impl Fn(&Pane) -> K) {
     }
 }
 
-/// Puts a session whose start is now known back where it was saved.
-pub(super) fn restore(app: &mut App, i: usize) {
-    let boxes = app.settings.care.boxes();
-    let Some(pane) = app.panes.get(i) else { return };
-    let Some((at, tab)) = saved_place(&boxes, pane) else {
-        return;
-    };
-    let session = pane.snapshot.session;
-    let sibling = app.panes.iter().position(|p| {
-        p.snapshot.session != session && saved_place(&boxes, p).is_some_and(|(b, _)| b == at)
-    });
-    if let Some(sibling) = sibling {
-        let group = group_of(&app.panes[sibling]);
-        app.panes[i].group = Some(group);
-        if tab == boxes[at].front {
-            front(app, i);
-        } else {
-            app.panes[i].behind = true;
-            if app.focused == i {
-                app.focused = members(app, group)
-                    .into_iter()
-                    .find(|&t| !app.panes[t].behind)
-                    .unwrap_or(sibling);
-            }
+fn order(app: &App) -> Vec<SessionId> {
+    let mut order: Vec<SessionId> = Vec::new();
+    for pane in &app.panes {
+        let group = group_of(pane);
+        if !order.contains(&group) {
+            order.push(group);
         }
     }
-    sort_panes(app, |pane| {
-        saved_place(&boxes, pane).unwrap_or((usize::MAX, 0))
-    });
+    order
+}
+
+/// Puts the tabs of each pane beside each other.
+pub(super) fn gather(app: &mut App) {
+    let order = order(app);
+    sort_panes(app, |pane| order.iter().position(|&g| g == group_of(pane)));
+}
+
+/// Makes pane `i` a tab of `group`, in front of it or behind.
+pub(super) fn adopt(app: &mut App, i: usize, group: SessionId, in_front: bool) {
+    let focused = app
+        .panes
+        .get(app.focused)
+        .is_some_and(|pane| group_of(pane) == group);
+    app.panes[i].group = Some(group);
+    if in_front {
+        front(app, i);
+        if focused {
+            app.focused = i;
+        }
+        return;
+    }
+    app.panes[i].behind = true;
+    if app.focused == i {
+        let shown = members(app, group)
+            .into_iter()
+            .find(|&t| !app.panes[t].behind);
+        app.focused = shown.unwrap_or(i);
+    }
+}
+
+/// The session in front of the pane holding pane `i`.
+pub(super) fn front_of(app: &App, i: usize) -> SessionId {
+    let group = group_of(&app.panes[i]);
+    members(app, group)
+        .into_iter()
+        .find(|&t| !app.panes[t].behind)
+        .map_or(app.panes[i].snapshot.session, |t| {
+            app.panes[t].snapshot.session
+        })
+}
+
+/// Whether the pane holding pane `i` is pinned beside a maximised one.
+pub fn pinned(app: &App, i: usize) -> bool {
+    app.panes.get(i).is_some_and(|pane| {
+        members(app, group_of(pane))
+            .into_iter()
+            .any(|t| app.panes[t].mine.pinned)
+    })
 }
 
 fn folder_of(app: &App, i: usize) -> String {
@@ -249,11 +251,30 @@ fn folder_of(app: &App, i: usize) -> String {
         .unwrap_or_default()
 }
 
-fn ask_session(app: &mut App, launcher: usize, extra: Vec<String>, folder: String, join: Join) {
+fn ask_session(
+    app: &mut App,
+    launcher: usize,
+    extra: Vec<String>,
+    folder: String,
+    join: Join,
+) -> bool {
     app.tabs.requests += 1;
     let request = REQUESTS + app.tabs.requests;
     app.tabs.asked.push((request, join));
-    super::launch::spawn_request(app, launcher, extra, folder, Some(request));
+    super::launch::spawn_request(app, launcher, extra, folder, Some(request)).is_some()
+}
+
+/// Starts a launcher as a new tab of the pane holding pane `i`, in that pane's folder.
+pub(super) fn add_tab(app: &mut App, i: usize, launcher: usize) -> bool {
+    let Some(pane) = app.panes.get(i) else {
+        return false;
+    };
+    let join = Join {
+        group: Some(group_of(pane)),
+        ..Join::default()
+    };
+    let folder = folder_of(app, i);
+    ask_session(app, launcher, Vec::new(), folder, join)
 }
 
 /// The supervisor said which session answered a request.
@@ -283,21 +304,54 @@ pub(super) fn appeared(app: &mut App, session: SessionId) {
         app.panes[i].agent_session = join.resumed.clone();
     }
     let group = join.group.filter(|&group| !members(app, group).is_empty());
-    match (group, join.place) {
-        (Some(group), _) => {
-            let mut pane = app.panes.remove(i);
-            pane.group = Some(group);
-            let after = members(app, group).last().map_or(0, |&last| last + 1);
-            app.panes.insert(after, pane);
-            app.focused = after;
-            front(app, after);
-        }
-        (None, Some(place)) => move_pane(app, session, place),
-        (None, None) => {}
+    if let Some((batch, order)) = join.batch {
+        rejoin(app, session, batch, order, join.place);
+    } else if let Some(group) = group {
+        let mut pane = app.panes.remove(i);
+        pane.group = Some(group);
+        let after = members(app, group).last().map_or(0, |&last| last + 1);
+        app.panes.insert(after, pane);
+        app.focused = after;
+        front(app, after);
+    } else if let Some(place) = join.place {
+        move_pane(app, session, place);
     }
     crate::pane::name_panes(&mut app.panes);
     resize_all(app);
-    save(app);
+}
+
+/// A tab of a closed pane came back: beside those already there, in their old order.
+fn rejoin(app: &mut App, session: SessionId, batch: u64, order: usize, place: Option<usize>) {
+    let there: Vec<(usize, SessionId)> = app
+        .tabs
+        .reopened
+        .iter()
+        .filter(|(b, _, s)| *b == batch && position(app, *s).is_some())
+        .map(|&(_, o, s)| (o, s))
+        .collect();
+    app.tabs.reopened.push((batch, order, session));
+    let Some(group) = there
+        .first()
+        .and_then(|&(_, s)| position(app, s))
+        .map(|i| group_of(&app.panes[i]))
+    else {
+        if let Some(place) = place {
+            move_pane(app, session, place);
+        }
+        return;
+    };
+    let Some(i) = position(app, session) else {
+        return;
+    };
+    let mut pane = app.panes.remove(i);
+    pane.group = Some(group);
+    let later = there.iter().filter(|(o, _)| *o > order).min();
+    let at = later
+        .and_then(|&(_, s)| position(app, s))
+        .unwrap_or_else(|| members(app, group).last().map_or(0, |&last| last + 1));
+    app.panes.insert(at, pane);
+    app.focused = at;
+    front(app, at);
 }
 
 /// Moves the pane holding `session`, tabs and all, to `place` in the grid.
@@ -306,25 +360,29 @@ pub(super) fn move_pane(app: &mut App, session: SessionId, place: usize) {
         return;
     };
     let moved = group_of(&app.panes[i]);
-    let mut order: Vec<SessionId> = Vec::new();
-    for pane in &app.panes {
-        let group = group_of(pane);
-        if !order.contains(&group) {
-            order.push(group);
-        }
-    }
+    let starred: Vec<SessionId> = app
+        .panes
+        .iter()
+        .filter(|pane| pane.mine.starred)
+        .map(group_of)
+        .collect();
+    let mut order = order(app);
+    // Starred panes come first, as released; a move stays among its own kind.
+    order.sort_by_key(|group| !starred.contains(group));
     let Some(from) = order.iter().position(|&g| g == moved) else {
         return;
     };
-    let to = place.min(order.len() - 1);
-    if from != to {
-        let group = order.remove(from);
-        order.insert(to, group);
-        sort_panes(app, |pane| order.iter().position(|&g| g == group_of(pane)));
-    }
+    let count = order.iter().filter(|g| starred.contains(g)).count();
+    let to = if starred.contains(&moved) {
+        place.min(count - 1)
+    } else {
+        place.clamp(count, order.len() - 1)
+    };
+    let group = order.remove(from);
+    order.insert(to, group);
+    sort_panes(app, |pane| order.iter().position(|&g| g == group_of(pane)));
     app.focused = position(app, session).unwrap_or(app.focused);
     resize_all(app);
-    save(app);
 }
 
 /// Moves tab `session` to the place of tab `target` in the same pane.
@@ -341,41 +399,42 @@ pub(super) fn move_tab(app: &mut App, session: SessionId, target: SessionId) {
     if let Some(i) = focused.and_then(|s| position(app, s)) {
         app.focused = i;
     }
-    save(app);
 }
 
-/// Before pane `i` is removed: keeps a closed agent session and remembers where it was.
-pub(super) fn closing(app: &mut App, i: usize, offer: bool) {
-    let Some(pane) = app.panes.get(i) else { return };
-    let (Some(agent), Some(id)) = (pane.kind.agent(), pane.agent_session.clone()) else {
-        return;
-    };
-    let project = super::sidebar::sessions(app)
+/// The closed-session record of pane `i` and the folder to reopen it in; shells have nothing to resume.
+fn kept_of(app: &App, i: usize) -> Option<(Kept, String)> {
+    let pane = app.panes.get(i)?;
+    let (agent, id) = (pane.kind.agent()?, pane.agent_session.clone()?);
+    let session = super::sidebar::sessions(app)
         .into_iter()
-        .find(|s| s.pane == i)
-        .map(|s| s.project)
-        .unwrap_or_default();
-    let closed = Kept {
+        .find(|s| s.pane == i);
+    let title = session
+        .as_ref()
+        .map_or_else(|| pane.name.clone(), |s| s.title.clone());
+    let kept = Kept {
         agent: agent.to_string(),
-        session: id.clone(),
-        project,
-        title: pane.name.clone(),
+        session: id,
+        project: session.map(|s| s.project).unwrap_or_default(),
+        title,
         closed_at: super::care::now_millis(),
     };
-    let group = group_of(pane);
-    let alone = members(app, group).len() < 2;
-    let join = Join {
-        group: (!alone).then_some(group),
-        place: alone.then(|| number(app, i) - 1),
-        resumed: Some(id),
+    Some((kept, folder_of(app, i)))
+}
+
+/// Before pane `i` is removed: keeps a closed agent session and offers it back.
+pub(super) fn closing(app: &mut App, i: usize, offer: bool) {
+    let Some((closed, folder)) = kept_of(app, i) else {
+        return;
     };
-    let folder = folder_of(app, i);
     change_settings(app, |s| s.care.close(&closed));
     if offer {
+        let group = group_of(&app.panes[i]);
+        let alone = members(app, group).len() < 2;
         app.tabs.offer = Some(Offer {
-            closed,
-            folder,
-            join,
+            name: closed.title.clone(),
+            closed: vec![(closed, folder)],
+            group: (!alone).then_some(group),
+            place: number(app, i) - 1,
             until: Instant::now() + OFFER,
         });
     }
@@ -425,7 +484,7 @@ fn resume(app: &mut App, closed: &Kept, folder: &str, join: Join) -> Option<usiz
         .chain(app.tabs.arriving.iter().map(|(_, j)| j))
         .any(|j| j.resumed.as_deref() == Some(closed.session.as_str()));
     let (agent, launcher) = agent_of(&closed.agent)?;
-    if pending {
+    if pending || super::restore::coming(app, &closed.session) {
         return None;
     }
     match super::resume::checked_folder(folder) {
@@ -455,7 +514,12 @@ pub fn closed_sessions(app: &App) -> Vec<Kept> {
 }
 
 fn close_pane(app: &mut App, group: SessionId) {
-    let sessions: Vec<SessionId> = members(app, group)
+    let tabs = members(app, group);
+    let front = tabs.iter().copied().find(|&t| !app.panes[t].behind);
+    let closed: Vec<(Kept, String)> = tabs.iter().filter_map(|&t| kept_of(app, t)).collect();
+    let name = front.map(|t| app.panes[t].name.clone());
+    let place = front.map_or(0, |t| number(app, t) - 1);
+    let sessions: Vec<SessionId> = tabs
         .into_iter()
         .map(|i| app.panes[i].snapshot.session)
         .collect();
@@ -467,7 +531,32 @@ fn close_pane(app: &mut App, group: SessionId) {
             remove_pane(app, i);
         }
     }
-    save(app);
+    if let (Some(name), false) = (name, closed.is_empty()) {
+        app.tabs.offer = Some(Offer {
+            name,
+            closed,
+            group: None,
+            place,
+            until: Instant::now() + OFFER,
+        });
+    }
+}
+
+/// Opens the closed sessions again in their old order, in one pane.
+fn reopen(app: &mut App, offer: Offer) -> iced::Task<Msg> {
+    app.tabs.requests += 1;
+    let batch = app.tabs.requests;
+    let mut open = None;
+    for (order, (closed, folder)) in offer.closed.iter().enumerate() {
+        let join = Join {
+            group: offer.group,
+            place: offer.group.is_none().then_some(offer.place),
+            resumed: Some(closed.session.clone()),
+            batch: offer.group.is_none().then_some((batch, order)),
+        };
+        open = resume(app, closed, folder, join).or(open);
+    }
+    open.map_or_else(iced::Task::none, |i| super::update(app, Msg::Focus(i)))
 }
 
 pub(super) fn tick(app: &mut App, now: Instant) {
@@ -481,19 +570,27 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
         TabsMsg::New(session, launcher) => {
             app.sidebar.menu = None;
             if let Some(i) = position(app, SessionId(session)) {
-                let join = Join {
-                    group: Some(group_of(&app.panes[i])),
-                    ..Join::default()
-                };
-                let folder = folder_of(app, i);
-                ask_session(app, launcher, Vec::new(), folder, join);
+                add_tab(app, i, launcher);
             }
+        }
+        TabsMsg::Picker(session, right, top) => {
+            let menu = Menu::Pane(session, right, top);
+            let open = app.pane_menu.sub == Some(Sub::Terminal)
+                && app
+                    .sidebar
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| m.same_target(&menu));
+            app.sidebar.menu = (!open).then_some(menu);
+            app.pane_menu = PaneMenu {
+                sub: Some(Sub::Terminal),
+                cursor: 0,
+            };
         }
         TabsMsg::Show(session) => {
             if let Some(i) = position(app, SessionId(session)) {
                 let task = super::update(app, Msg::Focus(i));
                 settle(app);
-                save(app);
                 return task;
             }
         }
@@ -533,10 +630,7 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
         }
         TabsMsg::Reopen => {
             if let Some(offer) = app.tabs.offer.take() {
-                let open = resume(app, &offer.closed, &offer.folder, offer.join);
-                if let Some(i) = open {
-                    return super::update(app, Msg::Focus(i));
-                }
+                return reopen(app, offer);
             }
         }
         TabsMsg::DismissOffer => app.tabs.offer = None,

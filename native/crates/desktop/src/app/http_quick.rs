@@ -4,6 +4,7 @@
 use super::http_update_runtime::{apply_effects, history_entry, remember};
 use super::*;
 use dawsha_core::ids::SessionId;
+use iced::widget::text_editor;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::AtomicBool;
 
@@ -23,8 +24,16 @@ pub struct Quick {
     pub open: HashSet<String>,
     pub hint: String,
     pub failed: bool,
-    /// The headers, body and secrets of a pasted curl.
+    /// What a pasted curl carried besides what is typed, and its secrets.
     draft: Option<Draft>,
+    /// The headers and body editor is open.
+    pub expanded: bool,
+    /// Header names and values sent with the next request.
+    pub headers: Vec<(String, String)>,
+    /// The raw body typed for the next request.
+    pub body: text_editor::Content,
+    /// A pasted body that is not raw text; it is sent as it came.
+    pub kept_body: Option<String>,
     cancel: Option<Arc<AtomicBool>>,
     seq: u64,
 }
@@ -38,6 +47,45 @@ struct Draft {
 impl Quick {
     pub fn method(&self) -> &'static str {
         self.method.unwrap_or("GET")
+    }
+
+    /// The editor shows while asked for, or while there is something in it.
+    pub fn detail_shown(&self) -> bool {
+        self.expanded || self.filled()
+    }
+
+    pub fn filled(&self) -> bool {
+        !self.headers.is_empty() || !self.body.text().trim().is_empty() || self.kept_body.is_some()
+    }
+
+    fn clear_detail(&mut self) {
+        self.headers.clear();
+        self.body = text_editor::Content::new();
+        self.kept_body = None;
+    }
+
+    /// Puts the edited headers and body on a request made from the line.
+    fn dress(&self, request: &mut Value) {
+        request["headers"] = self
+            .headers
+            .iter()
+            .filter(|(key, _)| !key.trim().is_empty())
+            .map(|(key, value)| json!({"key": key.trim(), "value": value, "enabled": true}))
+            .collect();
+        if self.kept_body.is_some() {
+            return;
+        }
+        let text = self.body.text();
+        let text = text.strip_suffix('\n').unwrap_or(&text);
+        let language = request["body"]["language"]
+            .as_str()
+            .unwrap_or("text")
+            .to_owned();
+        request["body"] = if text.is_empty() {
+            json!({"type": "none"})
+        } else {
+            json!({"type": "raw", "language": language, "text": text})
+        };
     }
 
     pub fn sending(&self) -> bool {
@@ -67,6 +115,13 @@ pub enum QuickMsg {
     Pasted(String),
     MethodMenu(bool),
     Method(&'static str),
+    /// Shows or hides the headers and body editor.
+    Detail,
+    AddHeader,
+    HeaderName(usize, String),
+    HeaderValue(usize, String),
+    RemoveHeader(usize),
+    Body(text_editor::Action),
     EnvMenu(bool),
     Environment(Option<String>),
     Send(SessionId),
@@ -212,6 +267,7 @@ fn plan(workspace: &Value, quick: &Quick, text: &str) -> Result<Planned, String>
     request["name"] = json!(url);
     request["method"] = json!(method);
     request["url"] = json!(url);
+    quick.dress(&mut request);
     Ok(Planned {
         request,
         collection_id: None,
@@ -230,11 +286,31 @@ fn pasted(app: &mut crate::app::App, text: String) {
             let method = parsed.request["method"].as_str().unwrap_or("GET");
             quick.method = METHODS.into_iter().find(|m| *m == method);
             quick.text = parsed.request["url"].as_str().unwrap_or("").to_owned();
+            quick.clear_detail();
+            quick.expanded = false;
+            for header in parsed.request["headers"].as_array().into_iter().flatten() {
+                if header["enabled"].as_bool() != Some(false) {
+                    let text = |key: &str| header[key].as_str().unwrap_or("").to_owned();
+                    quick.headers.push((text("key"), text("value")));
+                }
+            }
+            let body = &parsed.request["body"];
+            match body["type"].as_str() {
+                Some("raw") => {
+                    quick.body =
+                        text_editor::Content::with_text(body["text"].as_str().unwrap_or(""));
+                }
+                Some("none") | None => {}
+                Some(other) => quick.kept_body = Some(other.to_owned()),
+            }
             quick.draft = Some(Draft {
                 request: parsed.request,
                 secrets: parsed.secrets,
             });
-            quick.say("Headers and body come from the curl. Press Send.", false);
+            quick.say(
+                "Edit the headers and body if you want, then press Send.",
+                false,
+            );
         }
         Err(error) => {
             quick.text = text;
@@ -444,6 +520,7 @@ pub(super) fn update(app: &mut crate::app::App, message: QuickMsg) -> Task<crate
         QuickMsg::Text(text) => {
             if text.is_empty() {
                 quick.draft = None;
+                quick.clear_detail();
                 quick.say("", false);
             }
             quick.text = text;
@@ -454,6 +531,24 @@ pub(super) fn update(app: &mut crate::app::App, message: QuickMsg) -> Task<crate
             quick.method = Some(method);
             quick.method_open = false;
         }
+        QuickMsg::Detail => quick.expanded = !quick.expanded,
+        QuickMsg::AddHeader => quick.headers.push((String::new(), String::new())),
+        QuickMsg::HeaderName(at, name) => {
+            if let Some(header) = quick.headers.get_mut(at) {
+                header.0 = name;
+            }
+        }
+        QuickMsg::HeaderValue(at, value) => {
+            if let Some(header) = quick.headers.get_mut(at) {
+                header.1 = value;
+            }
+        }
+        QuickMsg::RemoveHeader(at) => {
+            if at < quick.headers.len() {
+                quick.headers.remove(at);
+            }
+        }
+        QuickMsg::Body(action) => quick.body.perform(action),
         QuickMsg::EnvMenu(open) => quick.env_open = open,
         QuickMsg::Environment(id) => {
             quick.env_open = false;

@@ -3,7 +3,7 @@
 use super::{position, App};
 use crate::layout::Rect;
 use crate::pane::name_panes;
-use crate::theme::PANE_FOOT;
+use crate::theme::{GAP, PANE_FOOT};
 use dawsha_core::message::Message;
 
 pub(super) fn next_size(app: &App) -> (u16, u16) {
@@ -20,74 +20,51 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
 pub(super) fn resize_all(app: &mut App) {
     app.live.footers = super::live_info::footers(app, &app.visible());
     // Hidden panes (focus layout) keep their size until they are shown again.
-    let changes: Vec<Message> = app
+    // Every tab of a shown pane takes its size, each with its own text size.
+    let tabs: Vec<(usize, Rect)> = app
         .visible()
         .into_iter()
-        .filter_map(|(i, rect)| app.panes.get(i).map(|pane| (i, pane, rect)))
+        .filter(|&(i, _)| i < app.panes.len())
+        .flat_map(|(i, rect)| {
+            super::tabs::members(app, super::tabs::group_of(&app.panes[i]))
+                .into_iter()
+                .map(move |tab| (tab, rect))
+        })
+        .collect();
+    let changes: Vec<Message> = tabs
+        .into_iter()
+        .map(|(i, rect)| (i, &app.panes[i], rect))
         .filter(|(_, pane, _)| !pane.ended())
         .filter_map(|(i, pane, rect)| {
             let session = pane.snapshot.session;
-            let chrome = super::quiet::chrome(app, session);
-            let foot = if app.live.footers.contains(&session) {
+            let front = super::tabs::front_of(app, i);
+            let chrome = super::quiet::chrome(app, front);
+            let foot = if app.live.footers.contains(&front) {
                 PANE_FOOT
             } else {
                 0.0
             };
-            let drawn = super::drawer::height(app, session, rect.h);
-            let (cols, rows) = app.cells_for(Rect {
-                w: (rect.w - 2.0 * chrome.margin).max(1.0),
-                h: (rect.h
-                    - foot
-                    - chrome.extra_height()
-                    - drawn
-                    - super::tabs::bar_height(app, i))
-                .max(1.0),
-                ..rect
-            });
+            let drawn = super::drawer::height(app, front, rect.h);
+            let bar = super::tabs::bar_height(app, i);
+            let cell = app.pane_cell(pane);
+            let (cols, rows) = app.cells_at(
+                cell,
+                Rect {
+                    w: (rect.w - 2.0 * chrome.margin).max(1.0),
+                    h: (rect.h - foot - chrome.extra_height() - drawn - bar).max(1.0),
+                    ..rect
+                },
+            );
             let changed = (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows);
             changed.then_some(Message::Resize {
-                session: pane.snapshot.session,
+                session,
                 cols,
                 rows,
             })
         })
         .collect();
-    let shown: Vec<(dawsha_core::ids::SessionId, (u16, u16))> = app
-        .visible()
-        .into_iter()
-        .filter_map(|(i, _)| app.panes.get(i))
-        .flat_map(|front| {
-            let size = changes
-                .iter()
-                .find_map(|message| match message {
-                    Message::Resize {
-                        session,
-                        cols,
-                        rows,
-                    } if *session == front.snapshot.session => Some((*cols, *rows)),
-                    _ => None,
-                })
-                .unwrap_or((front.snapshot.cols, front.snapshot.rows));
-            app.panes
-                .iter()
-                .filter(move |tab| {
-                    tab.behind
-                        && !tab.ended()
-                        && super::tabs::group_of(tab) == super::tabs::group_of(front)
-                        && (tab.snapshot.cols, tab.snapshot.rows) != size
-                })
-                .map(move |tab| (tab.snapshot.session, size))
-        })
-        .collect();
     for message in changes {
         app.send(message);
-    }
-    for (session, (cols, rows)) in shown {
-        app.send(Message::Resize {
-            session,
-            cols,
-            rows,
-        });
     }
     for (i, rect) in app.visible() {
         let Some(owner) = app.panes.get(i).map(|pane| pane.snapshot.session) else {
@@ -132,7 +109,6 @@ pub(super) fn confirm_close(app: &mut App) {
 fn close_by_user(app: &mut App, i: usize) {
     super::tabs::closing(app, i, true);
     remove_pane(app, i);
-    super::tabs::save(app);
 }
 
 pub(super) fn remove_pane(app: &mut App, i: usize) {
@@ -152,6 +128,7 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
         super::tabs::removed(app, i, group, was_focused);
         name_panes(&mut app.panes);
         resize_all(app);
+        super::restore::write(app);
     }
 }
 
@@ -159,4 +136,40 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
 pub fn confirm_name(app: &App) -> Option<String> {
     let session = app.confirm_close?;
     position(app, session).map(|i| app.panes[i].name.clone())
+}
+
+/// The share of a maximised view a pinned pane takes, as in the released app.
+const SIDE_SHARE: f32 = 0.32;
+
+impl App {
+    /// The pinned pane that stands beside the maximised one.
+    pub(super) fn side_pane(&self) -> Option<usize> {
+        let shown = self.focused.min(self.panes.len().checked_sub(1)?);
+        let beside = super::tabs::group_of(&self.panes[shown]);
+        (0..self.panes.len()).find(|&i| {
+            !self.panes[i].behind
+                && super::tabs::group_of(&self.panes[i]) != beside
+                && self.awake(i)
+                && super::tabs::pinned(self, i)
+        })
+    }
+
+    pub(super) fn with_side_pane(&self) -> Vec<(usize, Rect)> {
+        let area = self.grid_area();
+        let shown = self.focused.min(self.panes.len() - 1);
+        let Some(side) = self.side_pane().filter(|_| self.awake(shown)) else {
+            return Vec::new();
+        };
+        let width = (area.w * SIDE_SHARE).floor();
+        let main = Rect {
+            w: area.w - width - GAP,
+            ..area
+        };
+        let beside = Rect {
+            x: area.x + main.w + GAP,
+            w: width,
+            ..area
+        };
+        vec![(shown, main), (side, beside)]
+    }
 }
