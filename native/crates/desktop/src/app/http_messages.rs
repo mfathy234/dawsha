@@ -23,7 +23,7 @@ pub enum HttpMsg {
     DuplicateRequest(String),
     /// Opens delete confirmation for a request row.
     AskDeleteRequestId(String),
-    /// Picks a Postman file of this format.
+    /// Picks a file of this import format.
     ImportFile(&'static str),
     /// What the picked file holds.
     ImportedFile(Result<Option<Value>, String>),
@@ -33,16 +33,18 @@ pub enum HttpMsg {
     SaveBody,
     /// A file the person asked for was written.
     FileSaved(Result<Option<String>, String>),
-    /// Opens the workspace-confined cURL import picker.
-    ImportCurlFile,
-    /// Imported cURL request ready to add to the workspace.
-    ImportedCurl(Result<Option<Value>, String>),
+    /// Opens the "Paste a cURL command" dialog, types in it, or closes it.
+    CurlPrompt(Option<String>),
+    /// Imports the typed cURL command.
+    SubmitCurl,
     /// History persistence completed on the worker thread.
     HistorySaved(Result<(), String>),
     /// Layout persistence completed on the worker thread.
     LayoutSaved(Result<(), String>),
-    /// Cookie update completed on the worker thread.
-    CookiesUpdated(Result<Vec<Value>, String>),
+    /// The late answer of work started in this project, dropped when another one is shown.
+    ForProject(Option<String>, Box<HttpMsg>),
+    /// The cookie update of this project completed on the worker thread.
+    CookiesUpdated(Option<String>, Result<Vec<Value>, String>),
     /// Open request tabs persisted to the machine file.
     TabsSaved(Result<(), String>),
     /// Changes the active HTTP workspace folder.
@@ -183,8 +185,6 @@ pub enum HttpMsg {
     CancelDeleteCookie,
     /// Removes the cookie that was asked about.
     ConfirmDeleteCookie,
-    /// The request section tabs were scrolled, from 0 to 1.
-    SectionScrolled(f32),
     /// Turns a cut table cell into its input.
     EditCell(String),
     /// Text typed into a table cell, with the section it makes.
@@ -211,6 +211,16 @@ pub enum HttpMsg {
     ExportRun,
     /// Cancels the active collection run.
     CancelRun,
+    /// Chooses the collection and folder the runner is on.
+    RunnerScope(String, Option<String>),
+    /// Changes whether run responses are kept in History.
+    RunnerSaveResponses(bool),
+    /// Changes whether variables a run changes are written.
+    RunnerKeepVariables(bool),
+    /// One step of a run changed variables that are to be kept.
+    RunEffects(Box<Effects>),
+    /// A run was written to its project's machine file: its history and cookies.
+    RunKept(Option<String>, Vec<Value>, Vec<Value>),
     /// Updates collection runner iterations.
     RunnerIterations(String),
     /// Updates delay between runner requests.

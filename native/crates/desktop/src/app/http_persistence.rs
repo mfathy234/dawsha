@@ -18,47 +18,9 @@ pub(super) fn machine_state_lock() -> Result<MutexGuard<'static, ()>, String> {
         .map_err(|_| "The HTTP machine data lock is unavailable.".to_owned())
 }
 
-pub(super) fn import_curl_file(app: &crate::app::App) -> Task<crate::app::Msg> {
-    let root = dawsha_http::workspace_root(app.http.owner.as_deref());
-    Task::perform(
-        async move {
-            let Some(file) = rfd::AsyncFileDialog::new()
-                .set_title("Import cURL request")
-                .set_directory(&root)
-                .add_filter("Text", &["txt", "curl", "http"])
-                .pick_file()
-                .await
-            else {
-                return Ok(None);
-            };
-            let path = file.path().to_path_buf();
-            std::thread::spawn(move || {
-                let canonical_root = root
-                    .canonicalize()
-                    .map_err(|_| "The HTTP workspace folder could not be resolved.".to_owned())?;
-                let canonical_file = path
-                    .canonicalize()
-                    .map_err(|_| "The selected cURL file could not be resolved.".to_owned())?;
-                if !canonical_file.starts_with(&canonical_root) {
-                    return Err(
-                        "The selected file must be inside the HTTP workspace folder.".into(),
-                    );
-                }
-                let text = std::fs::read_to_string(canonical_file)
-                    .map_err(|_| "The selected cURL file could not be read as UTF-8.".to_owned())?;
-                dawsha_http::import_curl(&text, false)
-                    .map(|(request, secrets)| json!({"request": request, "secrets": secrets}))
-            })
-            .join()
-            .unwrap_or_else(|_| Err("The cURL import worker stopped unexpectedly.".to_owned()))
-            .map(Some)
-        },
-        |result| crate::app::Msg::Http(HttpMsg::ImportedCurl(result)),
-    )
-}
-
 pub(super) fn pick_runner_data(app: &crate::app::App) -> Task<crate::app::Msg> {
     let root = dawsha_http::workspace_root(app.http.owner.as_deref());
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
@@ -91,13 +53,15 @@ pub(super) fn pick_runner_data(app: &crate::app::App) -> Task<crate::app::Msg> {
             })?;
             Ok(Some(result))
         },
-        |result| crate::app::Msg::Http(HttpMsg::RunnerDataPicked(result)),
+        move |result| for_project(asked.clone(), HttpMsg::RunnerDataPicked(result)),
     )
 }
 
 pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     let folder = app.settings.folder.clone();
+    let mut left = Task::none();
     if app.http.owner != folder {
+        left = leave(app);
         forget(&mut app.http);
         app.http.owner = folder.clone();
     } else if app.http.loading {
@@ -107,7 +71,7 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     app.http.error = None;
     let (root, machine, secrets) = paths(app);
     let guard = app.http.disk.clone();
-    Task::perform(
+    let read = Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
             let scoped = dawsha_http::WorkspaceSecrets::new(&store, folder.as_deref());
@@ -145,7 +109,8 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
             Ok((workspace, cookies, history, layout, code_open, tabs))
         },
         |result| crate::app::Msg::Http(HttpMsg::Loaded(result)),
-    )
+    );
+    Task::batch([left, read])
 }
 
 pub(super) fn persist_history(app: &crate::app::App) -> Task<crate::app::Msg> {
@@ -193,15 +158,33 @@ pub(super) fn persist_layout(app: &crate::app::App) -> Task<crate::app::Msg> {
     )
 }
 
+/// Only the newest save of one machine file is written; another project's does not cancel it.
+fn tab_version(machine: &std::path::Path) -> u64 {
+    tab_versions().get(machine).copied().unwrap_or(0)
+}
+
+fn next_tab_version(machine: &std::path::Path) -> u64 {
+    let mut versions = tab_versions();
+    let version = versions.entry(machine.to_owned()).or_insert(0);
+    *version += 1;
+    *version
+}
+
+fn tab_versions() -> MutexGuard<'static, std::collections::BTreeMap<PathBuf, u64>> {
+    TAB_PERSIST_VERSIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub(super) fn persist_tabs(app: &crate::app::App) -> Task<crate::app::Msg> {
     let tabs = tabs_value(&app.http);
     let (_, machine, secrets) = paths(app);
-    let version = TAB_PERSIST_VERSION.fetch_add(1, Ordering::Relaxed) + 1;
+    let version = next_tab_version(&machine);
     Task::perform(
         async move {
             std::thread::spawn(move || {
                 let _machine_lock = machine_state_lock()?;
-                if TAB_PERSIST_VERSION.load(Ordering::Relaxed) != version {
+                if tab_version(&machine) != version {
                     return Ok(());
                 }
                 let store = crate::secrets::WindowsSecretStore::new(secrets);
@@ -221,6 +204,7 @@ pub(super) fn update_cookies(
     remove: Option<(String, String, String)>,
 ) -> Task<crate::app::Msg> {
     let (_, machine, secrets) = paths(app);
+    let owner = app.http.owner.clone();
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -248,7 +232,7 @@ pub(super) fn update_cookies(
             .join()
             .unwrap_or_else(|_| Err("The cookie update worker stopped unexpectedly.".to_owned()))
         },
-        |result| crate::app::Msg::Http(HttpMsg::CookiesUpdated(result)),
+        move |result| crate::app::Msg::Http(HttpMsg::CookiesUpdated(owner.clone(), result)),
     )
 }
 
@@ -331,6 +315,7 @@ pub(super) fn save_workspace(app: &mut crate::app::App) -> Task<crate::app::Msg>
     let (root, machine, secrets) = paths(app);
     let guard = app.http.disk.clone();
     let owner = app.http.owner.clone();
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
@@ -342,13 +327,14 @@ pub(super) fn save_workspace(app: &mut crate::app::App) -> Task<crate::app::Msg>
                 )
             })
         },
-        |result| crate::app::Msg::Http(HttpMsg::Saved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::Saved(result)),
     )
 }
 
 pub(super) fn persist_cookies(app: &crate::app::App) -> Task<crate::app::Msg> {
     let cookies = app.http.cookies.clone();
     let (_, machine, secrets) = paths(app);
+    let owner = app.http.owner.clone();
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -362,12 +348,13 @@ pub(super) fn persist_cookies(app: &crate::app::App) -> Task<crate::app::Msg> {
             .join()
             .unwrap_or_else(|_| Err("The cookie update worker stopped unexpectedly.".to_owned()))
         },
-        |result| crate::app::Msg::Http(HttpMsg::CookiesUpdated(result)),
+        move |result| crate::app::Msg::Http(HttpMsg::CookiesUpdated(owner.clone(), result)),
     )
 }
 
 pub(super) fn persist_trust(app: &crate::app::App, entry: String) -> Task<crate::app::Msg> {
     let (_, machine, secrets) = paths(app);
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -378,17 +365,29 @@ pub(super) fn persist_trust(app: &crate::app::App, entry: String) -> Task<crate:
             .join()
             .unwrap_or_else(|_| Err("The trust save worker stopped unexpectedly.".to_owned()))
         },
-        |result| crate::app::Msg::Http(HttpMsg::TrustSaved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::TrustSaved(result)),
     )
+}
+
+/// Writes what the project being left still holds: typed variables and its open tabs, unsaved
+/// ones included, so they are there when it is chosen again.
+fn leave(app: &mut crate::app::App) -> Task<crate::app::Msg> {
+    let socket = super::http_websocket::drop_socket(app);
+    if app.http.workspace.is_none() {
+        return socket;
+    }
+    if app.http.request_is_dirty {
+        crate::app::http_editor::commit_section(&mut app.http);
+    }
+    crate::app::http_editor::store_active_tab(&mut app.http);
+    Task::batch([socket, super::env_page::flush(app), persist_tabs(app)])
 }
 
 /// Drops everything read from one workspace before another one is shown.
 fn forget(state: &mut HttpState) {
-    for cancel in [&state.send_cancel, &state.run_cancel]
-        .into_iter()
-        .flatten()
-    {
-        cancel.store(true, Ordering::Relaxed);
+    // What is on its way goes on, and is kept in the project it was made in.
+    if state.sending {
+        state.detached_sends.insert(state.send_seq);
     }
     state.send_seq = state.send_seq.wrapping_add(1);
     state.send_cancel = None;
@@ -397,6 +396,8 @@ fn forget(state: &mut HttpState) {
     state.running = false;
     state.progress = None;
     state.runner_order.clear();
+    state.runner_collection = None;
+    state.runner_folder = None;
     state.run_id = None;
     state.revealed = None;
     state.runs.clear();
@@ -431,4 +432,12 @@ fn forget(state: &mut HttpState) {
     state.env_dirty = false;
     state.trust_ask = None;
     state.disk_state = Default::default();
+    state.naming = None;
+    state.curl_prompt = None;
+    state.discard_confirmation = None;
+    state.confirm_clear_history = false;
+    state.confirm_clear_cookies = false;
+    state.editing_cell = None;
+    state.env_reveal = false;
+    state.menu = None;
 }

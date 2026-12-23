@@ -174,6 +174,81 @@ pub fn sanitize_request(request: &mut Value, secrets: &mut MovedSecrets) {
     }
 }
 
+/// A form-encoded body written as text.
+fn sanitize_form_text(body: &mut Value, field: &str, secrets: &mut MovedSecrets) {
+    let original = text(body, field);
+    if original.starts_with(['{', '[', '<']) || original.contains(char::is_whitespace) {
+        return;
+    }
+    let clean = sanitize_url(&format!("?{original}"), secrets);
+    if let Some(clean) = clean.strip_prefix('?').filter(|clean| *clean != original) {
+        body[field] = Value::String(clean.to_owned());
+    }
+}
+
+/// Query and fragment of an address, as a redirect carries them.
+fn sanitize_address(url: &str, secrets: &mut MovedSecrets) -> String {
+    match url.split_once('#') {
+        Some((before, fragment)) if fragment.contains('=') => {
+            let fragment = sanitize_url(&format!("?{fragment}"), secrets);
+            format!(
+                "{}#{}",
+                sanitize_url(before, secrets),
+                fragment.trim_start_matches('?')
+            )
+        }
+        _ => sanitize_url(url, secrets),
+    }
+}
+
+fn sanitize_headers(rows: &mut Value, secrets: &mut MovedSecrets) {
+    sanitize_pairs(rows, secrets);
+    for row in rows.as_array_mut().into_iter().flatten() {
+        let key = text(row, "key").to_ascii_lowercase();
+        if ["location", "referer", "content-location"].contains(&key.as_str()) {
+            row["value"] = Value::String(sanitize_address(text(row, "value"), secrets));
+        }
+    }
+}
+
+/// Everything in a collection read from another tool's file: auth, variables, requests and
+/// their kept examples. A name made from an address is rewritten with the clean address.
+pub(crate) fn sanitize_collection(collection: &mut Value, secrets: &mut MovedSecrets) {
+    sanitize_auth(&mut collection["auth"], secrets);
+    for folder in collection["folders"].as_object_mut().into_iter().flatten() {
+        sanitize_auth(&mut folder.1["auth"], secrets);
+    }
+    for row in collection["variables"].as_array_mut().into_iter().flatten() {
+        let key = text(row, "key").to_owned();
+        if secret_name(&key) {
+            let value = text(row, "value").to_owned();
+            row["value"] = Value::String(move_secret(&key, &value, secrets));
+        } else {
+            sanitize_json_text(row, "value", secrets);
+        }
+    }
+    for (_, request) in collection["requests"].as_object_mut().into_iter().flatten() {
+        let written = text(request, "url").to_owned();
+        if request["url"].is_string() {
+            request["url"] = Value::String(sanitize_address(&written, secrets));
+        }
+        sanitize_request(request, secrets);
+        if !written.is_empty() && text(request, "name").contains(&written) {
+            let name = text(request, "name").replace(&written, text(request, "url"));
+            request["name"] = Value::String(name);
+        }
+        sanitize_headers(&mut request["headers"], secrets);
+        if request["body"]["type"] == "raw" {
+            sanitize_form_text(&mut request["body"], "text", secrets);
+        }
+        for example in request["examples"].as_array_mut().into_iter().flatten() {
+            sanitize_headers(&mut example["headers"], secrets);
+            sanitize_json_text(example, "body", secrets);
+            sanitize_form_text(example, "body", secrets);
+        }
+    }
+}
+
 /// A pasted or loaded cURL command as a request, with every credential moved out of it.
 pub fn import_curl(input: &str, allow_files: bool) -> Result<(Value, MovedSecrets), String> {
     let parsed = parse_curl(input, allow_files).map_err(|message| {

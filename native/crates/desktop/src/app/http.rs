@@ -240,19 +240,31 @@ pub mod agents;
 mod http_tabs;
 use http_tabs::*;
 
+/// Addresses a background answer to the project that asked for it.
+pub(super) fn for_project(owner: Option<String>, message: HttpMsg) -> super::Msg {
+    super::Msg::Http(HttpMsg::ForProject(owner, Box::new(message)))
+}
+
 fn switch_workspace(app: &mut super::App, folder: Option<String>) -> Task<super::Msg> {
-    let waiting = Task::batch([env_page::flush(app), http_websocket::drop_socket(app)]);
-    app.http.env_edit = None;
-    app.http.env_reveal = false;
     super::prefs::change_settings(app, |settings| settings.folder = folder);
-    app.http.workspace = None;
-    app.http.collection_id = None;
-    app.http.request_id = None;
-    app.http.open_requests.clear();
-    app.http.request_tabs.clear();
-    app.http.request_is_dirty = false;
     app.http.menu = None;
-    Task::batch([waiting, load(app)])
+    load(app)
+}
+
+/// Whether the page or the side tab must read again: nothing is read yet, or another project was
+/// chosen in the sidebar.
+pub(super) fn follows_elsewhere(app: &super::App) -> bool {
+    let panel = app.layout == super::Layout::Panel
+        && app.settings.sessions.panel_open
+        && app.settings.sessions.panel_tab == crate::sessions_prefs::SideTab::Http;
+    if app.layout != super::Layout::Http && !panel {
+        return false;
+    }
+    let unread = app.layout == super::Layout::Http
+        && app.http.workspace.is_none()
+        && !app.http.loading
+        && app.http.error.is_none();
+    unread || app.http.workspace.is_some() && app.http.owner != app.settings.folder
 }
 
 fn close_request(app: &mut super::App, id: &str) -> Task<super::Msg> {
@@ -291,6 +303,10 @@ mod run_records;
 
 #[path = "http_import.rs"]
 mod import;
+pub(crate) use import::is_curl;
+
+#[path = "http_detached.rs"]
+mod detached;
 
 #[path = "http_disk.rs"]
 pub mod disk;

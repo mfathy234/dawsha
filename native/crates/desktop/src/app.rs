@@ -2350,11 +2350,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
     files::review::settle(app);
     // The HTTP page reads its workspace whichever way it was opened.
-    let load = if app.layout == Layout::Http
-        && app.http.workspace.is_none()
-        && !app.http.loading
-        && app.http.error.is_none()
-    {
+    let load = if http::follows_elsewhere(app) {
         http::update(app, http::HttpMsg::Load)
     } else {
         Task::none()
