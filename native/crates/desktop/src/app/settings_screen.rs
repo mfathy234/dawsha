@@ -1,7 +1,7 @@
 //! The Settings screen's own state: the search, the row the keyboard is on, and its messages.
 
 use super::{update, App, Layout, Msg, SettingsSection};
-use crate::app::settings_typed::{MoreMsg, TypedRows};
+use crate::app::settings_typed::{LocalModels, MoreMsg, TypedRows};
 use crate::appearance::{Appearance, FrameStyle, PaneStyle};
 use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
@@ -31,6 +31,8 @@ pub struct SettingsScreen {
     pub http: HttpPage,
     /// The typed rows of General and Agents.
     pub typed: TypedRows,
+    /// What the local model servers hold, on the Agents page.
+    pub local_models: LocalModels,
 }
 
 /// The open menu and the typed numbers of Settings > HTTP.
@@ -297,6 +299,7 @@ pub(super) fn entered(app: &mut App) -> Task<Msg> {
             Task::none()
         }
         SettingsSection::General => super::recordings::read_recordings(app),
+        SettingsSection::Agents => super::settings_typed::check_local(app),
         SettingsSection::AgentStatus => super::skills::skills_read(app),
         // The trusted environments are shown by name, and Clear acts on the open workspace.
         SettingsSection::Http => super::http::update(app, super::http::HttpMsg::Load),

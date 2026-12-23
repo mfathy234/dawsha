@@ -20,6 +20,8 @@ const REFUSED: &[(&str, &str)] = &[
     ("presets", "presets"),
     ("agyPath", "program paths"),
     ("plantumlJarPath", "program paths"),
+    ("lmStudioAddress", "local model server addresses"),
+    ("ollamaAddress", "local model server addresses"),
     ("shell", "the shell program"),
     ("scheduledRuns", "scheduled runs"),
     ("queuedPrompts", "queued prompts"),

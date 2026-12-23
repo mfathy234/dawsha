@@ -79,6 +79,10 @@ pub struct More {
     pub agy_path: String,
     /// The PlantUML jar to draw with; empty uses the one already downloaded.
     pub plantuml_jar_path: String,
+    /// Where LM Studio listens on this PC; empty is its usual address.
+    pub lm_studio_address: String,
+    /// Where Ollama listens on this PC; empty is its usual address.
+    pub ollama_address: String,
     pub recording_limits: Limits,
 }
 
@@ -94,6 +98,8 @@ impl Default for More {
             shell_drawer_height: DRAWER_DEFAULT,
             agy_path: String::new(),
             plantuml_jar_path: String::new(),
+            lm_studio_address: String::new(),
+            ollama_address: String::new(),
             recording_limits: Limits::default(),
         }
     }
@@ -134,6 +140,7 @@ pub fn jar_path(text: &str) -> Result<String, &'static str> {
 pub(crate) fn parse(obj: &Map<String, Value>) -> More {
     let not_off = |key: &str| obj.get(key).and_then(Value::as_bool) != Some(false);
     let text = |key: &str| obj.get(key).and_then(Value::as_str).unwrap_or_default();
+    let address = |key: &str| dawsha_models::local_address(text(key)).unwrap_or_default();
     let view = |agent: &str| {
         obj.get("sessionViews")
             .and_then(|v| v.get(agent))
@@ -161,6 +168,8 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> More {
             .map_or(DRAWER_DEFAULT, drawer_height),
         agy_path: agy_path(text("agyPath")).unwrap_or_default(),
         plantuml_jar_path: jar_path(text("plantumlJarPath")).unwrap_or_default(),
+        lm_studio_address: address("lmStudioAddress"),
+        ollama_address: address("ollamaAddress"),
         recording_limits: Limits::parse(obj.get(dawsha_recordings::limits::KEY)),
     }
 }
@@ -198,6 +207,11 @@ pub(crate) fn write(more: &More, obj: &mut Map<String, Value>) {
         "plantumlJarPath".into(),
         more.plantuml_jar_path.clone().into(),
     );
+    obj.insert(
+        "lmStudioAddress".into(),
+        more.lm_studio_address.clone().into(),
+    );
+    obj.insert("ollamaAddress".into(), more.ollama_address.clone().into());
     obj.insert(
         dawsha_recordings::limits::KEY.into(),
         more.recording_limits.to_value(),
