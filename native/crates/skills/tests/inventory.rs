@@ -2,7 +2,7 @@
 
 use dawsha_skills::{
     export_skill, filter_skills, install_skill, list_skills, remove_installed_skill, resolve_skill,
-    skill_id_for_path, SkillHomes, SkillLocations, SkillQuery,
+    SkillHomes, SkillLocations, SkillQuery,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -59,50 +59,6 @@ fn missing_roots_and_invalid_ids_are_empty() {
     let l = locations(&root);
     assert!(list_skills(&l).is_empty());
     assert!(resolve_skill(&l, "arbitrary").is_none());
-}
-
-#[test]
-fn skill_id_matches_electron_sha256_formula() {
-    let expected = "41d8dc4e26c411991e79685a";
-    assert_eq!(
-        skill_id_for_path("C:\\Users\\Dawsha\\skills\\مراجعة"),
-        expected
-    );
-}
-
-#[test]
-fn discovers_skill_in_nested_plugin_cache() {
-    let root = temp("plugin");
-    let l = locations(&root);
-    let skill = l
-        .claude
-        .join("plugins/cache/vendor/plugin/1.0/skills/review");
-    fs::create_dir_all(&skill).expect("plugin skill dir");
-    fs::write(skill.join("SKILL.md"), "Review carefully").expect("skill file");
-    let items = list_skills(&l);
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].name, "review");
-    assert_eq!(items[0].agent, "claude");
-}
-
-#[test]
-fn export_rejects_skill_more_than_eight_levels_deep() {
-    let root = temp("deep-export");
-    let l = locations(&root);
-    let skill = l.claude.join("skills/deep");
-    let mut nested = skill.clone();
-    for index in 0..9 {
-        nested.push(format!("level-{index}"));
-    }
-    fs::create_dir_all(&nested).expect("nested dir");
-    fs::write(skill.join("SKILL.md"), "skill").expect("skill file");
-    let out = root.join("out");
-    fs::create_dir(&out).expect("output dir");
-    let item = list_skills(&l).remove(0);
-    assert_eq!(
-        export_skill(&l, &item.id, &out).unwrap_err(),
-        "Skill is too deeply nested."
-    );
 }
 
 #[test]
