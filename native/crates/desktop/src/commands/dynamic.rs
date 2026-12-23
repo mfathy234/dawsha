@@ -233,10 +233,13 @@ fn saved_layouts(app: &App) -> Vec<Command> {
                 Msg::Layouts(LayoutMsg::Open(id.to_string())),
             );
             command.keywords = Some("layout workspace".into());
-            command.hint = Some(format!(
-                "dawsha open {}",
-                crate::layouts::slug(crate::layouts::name(layout))
-            ));
+            command.hint = (app.cli_on_path == Some(true)).then(|| {
+                format!(
+                    "{} open {}",
+                    crate::cli_path::COMMAND,
+                    crate::layouts::slug(crate::layouts::name(layout))
+                )
+            });
             command
         })
         .collect()

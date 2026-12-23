@@ -104,12 +104,14 @@ pub fn visible(
     )
 }
 
-/// The sentence for the empty list: names the search when there is one, else the filter.
-pub fn empty_line(kind: SkillKind, search: &str) -> String {
-    let why = if search.trim().is_empty() {
+/// The sentence for the empty list: names the search or the filter that hides everything, if either does.
+pub fn empty_line(kind: SkillKind, filter: SkillFilter, search: &str) -> String {
+    let why = if !search.trim().is_empty() {
+        "this search"
+    } else if filter != SkillFilter::All {
         "this filter"
     } else {
-        "this search"
+        return format!("No {} installed yet.", kind.noun());
     };
     format!("No {} found for {why}.", kind.noun())
 }

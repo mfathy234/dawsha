@@ -56,7 +56,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         Some(entries) if entries.is_empty() => {
             body = body.push(ui::empty_line(
                 &look,
-                skills_view::empty_line(state.kind, &state.search),
+                skills_view::empty_line(state.kind, state.filter, &state.search),
             ))
         }
         Some(entries) => {

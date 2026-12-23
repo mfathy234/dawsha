@@ -14,7 +14,7 @@ use crate::ui::start_kit::cover;
 use crate::ui::tokens::{ICON_MD, SP1, SP2, SP3, SP4, SP6};
 use crate::ui::{self, icons, Ink, Look, Role, Size};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, opaque, row, Space};
+use iced::widget::{column, container, opaque, row, Column, Space};
 use iced::{Element, Length};
 
 const WIDTH: f32 = 560.0;
@@ -200,7 +200,12 @@ pub(super) fn setup_guide(app: &App, starter: Option<usize>, p: Palette) -> Elem
     };
     let tip = row![
         ui::line(&look, Role::Secondary, Ink::Text3, "Tip: run "),
-        ui::line(&look, Role::MonoSm, Ink::Accent, "dawsha ."),
+        ui::line(
+            &look,
+            Role::MonoSm,
+            Ink::Accent,
+            format!("{} .", crate::cli_path::COMMAND)
+        ),
         ui::line(
             &look,
             Role::Secondary,
@@ -209,6 +214,8 @@ pub(super) fn setup_guide(app: &App, starter: Option<usize>, p: Palette) -> Elem
         ),
     ]
     .align_y(Vertical::Center);
+    // Only where the command really answers in a terminal.
+    let tip = (app.cli_on_path == Some(true)).then_some(tip);
     let close = ui::btn(
         &look,
         if added {
@@ -255,16 +262,15 @@ pub(super) fn setup_guide(app: &App, starter: Option<usize>, p: Palette) -> Elem
         )
         .size(Size::Sm)
         .on_press(Msg::DataImport(Box::new(ImportMsg::Open))),
-        column![
-            tip,
-            ui::tc(
+        Column::new()
+            .push(tip)
+            .push(ui::tc(
                 &look,
                 Role::Secondary,
                 Ink::Text3,
                 "Everything stays on this computer. Nothing is sent anywhere."
-            ),
-        ]
-        .spacing(SP1),
+            ))
+            .spacing(SP1),
         row![Space::new().width(Length::Fill), close],
     ]
     .spacing(SP4);
