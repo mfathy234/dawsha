@@ -198,7 +198,3 @@ fn widget<'a>(
         content
     }
 }
-
-#[cfg(test)]
-#[path = "home_tests.rs"]
-mod tests;

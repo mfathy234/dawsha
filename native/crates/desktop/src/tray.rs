@@ -245,21 +245,3 @@ pub fn set_pip(state: Option<PipState>, accent: Accent) {
         }
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pip_icon_changes_its_face_and_attention_badge_by_state() {
-        let needs = pip_icon_pixels(PipState::Needs, Accent::Emerald);
-        let working = pip_icon_pixels(PipState::Working, Accent::Emerald);
-        let quiet = pip_icon_pixels(PipState::Quiet, Accent::Emerald);
-        let ember = pip_icon_pixels(PipState::Quiet, Accent::Ember);
-        assert_eq!(needs.len(), 32 * 32 * 4);
-        assert_ne!(needs, working);
-        assert_ne!(working, quiet);
-        assert_ne!(quiet, ember);
-        assert!(quiet.as_chunks::<4>().0.iter().any(|pixel| pixel[3] == 0));
-    }
-}

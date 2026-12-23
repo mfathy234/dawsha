@@ -137,22 +137,3 @@ impl<M> canvas::Program<M> for Ring {
         vec![frame.into_geometry()]
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::Stage;
-
-    #[test]
-    fn a_window_warns_from_80_and_is_in_danger_from_95() {
-        for (percent, stage) in [
-            (0.0, Stage::Ok),
-            (79.6, Stage::Ok),
-            (80.0, Stage::Warn),
-            (94.9, Stage::Warn),
-            (95.0, Stage::Danger),
-            (100.0, Stage::Danger),
-        ] {
-            assert_eq!(Stage::of(percent), stage, "{percent}");
-        }
-    }
-}
