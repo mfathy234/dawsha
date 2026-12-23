@@ -2,7 +2,7 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
+use crate::theme::{Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
@@ -100,6 +100,7 @@ mod pane_head;
 mod pane_words;
 mod panel;
 mod pr_watch;
+pub(crate) mod presets;
 mod recordings;
 mod replay;
 mod rewind;
@@ -132,6 +133,7 @@ pub mod tools;
 mod top_bar;
 mod turn_dialogs;
 mod usage;
+mod whats_new;
 mod work;
 mod work_rows;
 mod work_sessions;
@@ -163,7 +165,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 }
 
 fn main_view(app: &App) -> Element<'_, Msg> {
-    let p = palette(app.settings.theme, app.settings.accent);
+    let p = crate::theme::palette_of(&app.settings);
     let replaying = app.recording_replay.is_some();
     let mut body = if app.show_settings {
         row![sidebar(app, p), settings_page(app, p)].height(Length::Fill)
@@ -236,6 +238,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(dialog);
     }
     if let Some(dialog) = settings::highlight_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = whats_new::dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = presets::dialog(app, p) {
         layers = layers.push(dialog);
     }
     if let Some(dialog) = saved_prompts::dialog(app, p) {

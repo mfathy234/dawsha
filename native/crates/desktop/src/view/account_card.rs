@@ -53,8 +53,21 @@ pub(super) fn account_card(
         None if state.fetch_limits => "Fetching limits…".into(),
         None => "Limits show once this account has been active".into(),
     };
-    content = content.push(ui::tc(&look, Role::Caption, Ink::Text3, age));
-    content = content.push(actions(rows, index, state, look));
+    let age = ui::tc(&look, Role::Caption, Ink::Text3, age);
+    // With no button to show, the menu shares the line of the last reading.
+    if account.needs_login || !account.active {
+        content = content.push(age);
+        content = content.push(actions(rows, index, state, look));
+    } else {
+        content = content.push(
+            row![
+                container(age).width(Length::Fill),
+                more(rows, index, state, look)
+            ]
+            .spacing(ui::tokens::SP2)
+            .align_y(iced::Alignment::Center),
+        );
+    }
     ui::account_drop_target(
         ui::card(&look, content),
         Msg::AccountDragOver(account.id.clone()),
@@ -166,6 +179,19 @@ fn actions(
                 .on_press_maybe(ready.then_some(switch)),
         );
     }
+    actions.push(more(rows, index, state, look)).into()
+}
+
+/// The "…" button with its menu.
+fn more(
+    rows: &[AccountRow],
+    index: usize,
+    state: &CardState<'_>,
+    look: Look,
+) -> Element<'static, Msg> {
+    let Some(account) = rows.get(index) else {
+        return Space::new().into();
+    };
     let open = state.menu == Some(account.id.as_str());
     let more = ui::icon_btn(
         &look,
@@ -176,9 +202,7 @@ fn actions(
         Some(Msg::AccountMenu((!open).then(|| account.id.clone()))),
     );
     let menu = open.then(|| card_menu(rows, index, state.busy, look));
-    actions
-        .push(ui::anchored(more, menu, Msg::AccountMenu(None)))
-        .into()
+    ui::anchored(more, menu, Msg::AccountMenu(None)).into()
 }
 
 fn card_menu(rows: &[AccountRow], index: usize, busy: bool, look: Look) -> Element<'static, Msg> {
@@ -270,7 +294,6 @@ mod layout_tests {
     use crate::accounts_view::{AccountRow, AccountsView, LimitBar};
     use crate::app::App;
     use crate::settings::Settings;
-    use crate::theme::palette;
 
     fn row(name: &str, active: bool, needs_login: bool) -> AccountRow {
         AccountRow {
@@ -312,7 +335,7 @@ mod layout_tests {
             });
             app.panel.accounts.editing_id = editing.map(str::to_string);
             for width in [280.0, 320.0, 420.0, 600.0] {
-                let look = palette(app.settings.theme, app.settings.accent);
+                let look = crate::theme::palette_of(&app.settings);
                 let element = crate::view::accounts::accounts_body(&app, look);
                 for problem in crate::view::layout_check::problems(element, width, f32::INFINITY) {
                     found.push(format!("{editing:?} at {width}: {problem}"));

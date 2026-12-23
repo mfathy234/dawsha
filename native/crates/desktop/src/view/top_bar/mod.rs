@@ -245,7 +245,6 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
 mod tests {
     use super::*;
     use crate::settings::Settings;
-    use crate::theme::palette;
     use crate::ui::tokens::TOP_BAR;
     use iced::advanced::layout::{Limits, Node};
     use iced::advanced::renderer::Headless;
@@ -280,7 +279,7 @@ mod tests {
                 let app = app(layout, waiting);
                 for width in [1000.0, 1280.0, 1600.0, 2200.0] {
                     let node = lay_out(
-                        top_bar(&app, palette(app.settings.theme, app.settings.accent)),
+                        top_bar(&app, crate::theme::palette_of(&app.settings)),
                         width,
                     );
                     let at = format!("{layout:?}, {waiting} waiting, {width}");
@@ -317,7 +316,7 @@ mod tests {
     #[test]
     fn a_list_row_title_keeps_one_line_in_the_middle_of_the_row() {
         let settings = Settings::default();
-        let look = Look::new(palette(settings.theme, settings.accent));
+        let look = Look::new(crate::theme::palette_of(&settings));
         let long = "a very long session title that cannot fit in a narrow side panel";
         for title in ["build", long] {
             let row: Element<'_, Msg> = ui::list_row(&look, title).into();

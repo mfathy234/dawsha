@@ -1,6 +1,7 @@
 //! Settings > Updates.
 
-use super::{line, Block, Keys};
+use super::{action, line, toggle, Block, Keys};
+use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::services::now_millis;
 use crate::ui::{self, Kind, Look, Role};
@@ -38,6 +39,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         .on_press_maybe(check.clone()),
     );
     let now = u64::try_from(now_millis()).unwrap_or(0);
+    let automatic = app.settings.auto_update_check;
     vec![Block::Panel(vec![
         line(
             look,
@@ -46,12 +48,28 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             ui::t(look, Role::Mono, version),
             Keys::default(),
         ),
+        toggle(
+            look,
+            "Automatic checks",
+            Some("Check for new Dawsha versions in the background.".into()),
+            automatic,
+            Some(Msg::SettingsScreen(SettingsMsg::AutoUpdateCheck(
+                !automatic,
+            ))),
+        ),
         line(
             look,
             "Status",
             Some(status_line(state, now)),
             buttons,
             Keys::press(offer.map(|(_, message)| message).or(check)),
+        ),
+        action(
+            look,
+            "What's new",
+            Some("The notes for this version, with the older ones on request.".into()),
+            "Show what's new",
+            Some(Msg::WhatsNew(Some(false))),
         ),
     ])]
 }

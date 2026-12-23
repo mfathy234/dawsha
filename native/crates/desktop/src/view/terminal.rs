@@ -7,6 +7,7 @@ use crate::pane::Pane;
 use crate::selection::Point;
 use crate::theme::Palette;
 use dawsha_core::style::{is_plain, look_at, Look, Run};
+use iced::widget::text::Shaping;
 use iced::widget::text::Span;
 use iced::widget::{rich_text, span, text, Column};
 use iced::{Element, Length};
@@ -69,6 +70,11 @@ pub(super) fn terminal_snapshot<'a>(
     let size = app.settings.font_size;
     let dark = !app.settings.theme.is_light();
     let cursor = with_cursor.then_some(snapshot.cursor);
+    let shaping = if app.settings.terminal_text.ligatures {
+        Shaping::Advanced
+    } else {
+        Shaping::Auto
+    };
     let rows = snapshot.lines.iter().enumerate().map(|(r, raw)| {
         let line = crate::pane::display_line(raw, kind.prints_visual_order());
         let file_segments = links.and_then(|(_, folder)| {
@@ -114,6 +120,7 @@ pub(super) fn terminal_snapshot<'a>(
             && web_range.is_none()
         {
             let plain = text(line)
+                .shaping(shaping)
                 .font(crate::ui::fonts::terminal())
                 .size(size)
                 .line_height(iced::Pixels(cell_h));

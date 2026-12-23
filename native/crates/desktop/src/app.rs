@@ -72,6 +72,7 @@ mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
 pub mod highlights;
+pub mod presets;
 pub mod saved_prompts;
 mod services_pages_ui;
 mod services_ui;
@@ -787,6 +788,10 @@ pub struct App {
     todo_stalled: HashMap<SessionId, String>,
     /// The open dialog about a saved prompt.
     pub saved_dialog: Option<crate::saved_prompts::Dialog>,
+    /// The open release notes; true also shows the older versions.
+    pub whats_new: Option<bool>,
+    /// The open full-access or preset dialog.
+    pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
     /// Sessions observed working during this absence.
@@ -1520,6 +1525,10 @@ pub enum Msg {
     ChatPick(String),
     /// Saved prompts.
     Saved(saved_prompts::SavedMsg),
+    /// Opens the release notes (with the older ones when true), or closes them.
+    WhatsNew(Option<bool>),
+    /// Full access and session presets.
+    Preset(presets::PresetMsg),
     /// Highlight rules.
     Highlight(highlights::HighlightMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
@@ -1980,6 +1989,8 @@ impl App {
             window_visible: true,
             tray_ready: false,
             saved_dialog: None,
+            preset_dialog: None,
+            whats_new: None,
             highlights: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
@@ -2153,7 +2164,12 @@ impl App {
             h: (rect.h - PANE_HEADER).max(1.0),
             ..rect
         };
-        term_size(body, w, h, PANE_PAD)
+        let (cols, rows) = term_size(body, w, h, PANE_PAD);
+        if self.settings.terminal_text.limit_line_length && sessions::single(self.layout) {
+            (cols.min(crate::settings_terminal::COLUMN_CAP), rows)
+        } else {
+            (cols, rows)
+        }
     }
 
     fn send(&mut self, message: Message) {
@@ -3227,6 +3243,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatRemoveImage(path) => chat::remove_image(app, &path),
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::Saved(message) => return saved_prompts::apply(app, message),
+        Msg::Preset(message) => return presets::apply(app, message),
+        Msg::WhatsNew(open) => app.whats_new = open,
         Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),

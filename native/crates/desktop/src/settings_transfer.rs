@@ -10,6 +10,10 @@ use std::path::{Path, PathBuf};
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 const KEYS: &[&str] = &[
     "shell",
+    "limitLineLength",
+    "fontLigatures",
+    "appearance",
+    "autoUpdateCheck",
     "fontSize",
     "uiFont",
     "codeFont",

@@ -211,7 +211,7 @@ fn found(app: &App, item: &Item<'_>) -> bool {
 
 /// What the keyboard can act on in the open section, top to bottom.
 pub fn row_keys(app: &App) -> Vec<Keys> {
-    let p = crate::theme::palette(app.settings.theme, app.settings.accent);
+    let p = crate::theme::palette_of(&app.settings);
     let mut keys = Vec::new();
     for block in blocks(app, p) {
         if let Block::Panel(items) = block {
@@ -311,7 +311,6 @@ pub fn scroll_id() -> iced::widget::Id {
 mod layout_tests {
     use super::*;
     use crate::settings::Settings;
-    use crate::theme::palette;
 
     #[test]
     fn sections_follow_electron_names_order_and_introductions() {
@@ -356,7 +355,7 @@ mod layout_tests {
             for section in SettingsSection::ALL {
                 let mut app = App::new(None, String::new(), Settings::default());
                 app.settings_section = section;
-                let element = settings_page(&app, palette(app.settings.theme, app.settings.accent));
+                let element = settings_page(&app, crate::theme::palette_of(&app.settings));
                 for problem in crate::view::layout_check::problems(element, width, 780.0) {
                     found.push(format!("{section:?} at {width}: {problem}"));
                 }

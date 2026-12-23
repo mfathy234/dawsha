@@ -1,12 +1,86 @@
 //! Settings > Agents: the installed agent tools and their versions.
 
-use super::{action, line, Block, Keys};
+use super::{action, line, subhead, Block, Item, Keys};
+use crate::app::presets::PresetMsg;
 use crate::app::{App, Msg};
-use crate::ui::{self, Look, Role};
+use crate::pane::Kind;
+use crate::settings_start::{full_access_flag, preset_summary};
+use crate::ui::{self, Ink, Look, Role};
+use iced::widget::{container, row};
+
+fn access_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    [Kind::Claude, Kind::Codex, Kind::Antigravity]
+        .into_iter()
+        .filter_map(|kind| {
+            let flag = full_access_flag(kind)?;
+            let on = app.settings.full_access.on(kind);
+            let send = move |on| Msg::Preset(PresetMsg::FullAccess(kind, on));
+            Some(line(
+                look,
+                kind.label(),
+                Some(format!(
+                    "Runs without approval prompts ({flag}). Applies to new sessions."
+                )),
+                ui::check(look, "Start with full access", on, send),
+                Keys::press(Some(send(!on))),
+            ))
+        })
+        .collect()
+}
+
+fn note<'a>(look: &Look, words: &'static str) -> Item<'a> {
+    Item::new(
+        words,
+        container(ui::tc(look, Role::Secondary, Ink::Text2, words))
+            .padding([ui::tokens::SP3, ui::tokens::SP4]),
+        Keys::default(),
+    )
+}
+
+fn preset_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let mut items = vec![
+        subhead(look, "Session presets", None),
+        note(
+            look,
+            "Save one from New session. Presets start from New session and the command palette.",
+        ),
+    ];
+    if app.settings.presets.is_empty() {
+        items.push(note(look, "No presets yet."));
+    }
+    for preset in &app.settings.presets {
+        let project = app
+            .settings
+            .sidebar
+            .projects
+            .iter()
+            .find(|p| p.id == preset.project_id)
+            .map(|p| p.name.as_str());
+        let rename = Msg::Preset(PresetMsg::AskRename(preset.id.clone()));
+        let delete = Msg::Preset(PresetMsg::AskDelete(preset.id.clone()));
+        let buttons = row![
+            ui::btn(look, ui::Kind::Ghost, "Rename").on_press(rename.clone()),
+            ui::btn(look, ui::Kind::Ghost, "Delete").on_press(delete.clone()),
+        ]
+        .spacing(ui::tokens::SP2);
+        items.push(line(
+            look,
+            preset.name.clone(),
+            Some(preset_summary(preset, project)),
+            buttons,
+            Keys {
+                activate: Some(rename),
+                back: None,
+                next: Some(delete),
+            },
+        ));
+    }
+    items
+}
 
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let state = &app.agent_versions;
-    let mut items = Vec::new();
+    let mut items = access_rows(app, look);
     for tool in &state.rows {
         let installed = tool.installed.as_deref().unwrap_or("Not installed");
         let latest = if tool.name == "Antigravity CLI" {
@@ -51,5 +125,5 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         },
         (!state.checking).then_some(Msg::CheckAgentVersionsAgain),
     ));
-    vec![Block::Panel(items)]
+    vec![Block::Panel(items), Block::Panel(preset_rows(app, look))]
 }
