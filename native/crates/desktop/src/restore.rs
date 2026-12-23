@@ -167,6 +167,8 @@ fn folder_key(folder: &str) -> String {
         .to_lowercase()
 }
 
+type Rule = dyn Fn(&SavedPane, &Live) -> bool;
+
 /// Which saved panes are already running. Each running pane answers for one saved pane at most, and
 /// when in doubt a pane counts as running, so that nothing is ever started twice.
 pub fn running(panes: &[SavedPane], live: &[Live]) -> Vec<bool> {
@@ -188,8 +190,7 @@ pub fn running(panes: &[SavedPane], live: &[Live]) -> Vec<bool> {
                 .as_ref()
                 .is_none_or(|id| pane.conversation.as_ref() == Some(id))
     };
-    let rules: [&dyn Fn(&SavedPane, &Live) -> bool; 3] =
-        [&same_session, &same_conversation, &same_place];
+    let rules: [&Rule; 3] = [&same_session, &same_conversation, &same_place];
     for rule in rules {
         for (i, pane) in panes.iter().enumerate() {
             if held[i] {
