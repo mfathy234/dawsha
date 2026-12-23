@@ -107,6 +107,8 @@ pub const DEFS: &[Def] = &[
     grid(def("sidebar.filter", "Filter projects and sessions", "sidebar search find projects", &["Ctrl+Shift+O"])),
     def("view.files", "Open Files", "files tree editor code browse project explorer", &["Ctrl+Shift+E"]),
     def("files.branch", "Switch branch…", "files git branch switch checkout remote new", &[]),
+    def("files.copyDiagram", "Copy diagram as SVG", "files diagram plantuml mermaid export clipboard svg", &[]),
+    def("files.saveDiagram", "Save diagram as…", "files diagram plantuml mermaid export image png svg", &[]),
     def("files.definition", "Go to Definition", "files code jump declaration f12", &["F12"]),
     def("files.implementation", "Go to Implementation", "files code jump implements f12", &["Ctrl+F12"]),
     def("files.references", "Find All References", "files code usages peek f12", &["Shift+F12"]),

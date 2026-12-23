@@ -102,6 +102,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if let Some(task) = shortcut(app, event) {
         return task;
     }
+    if let Some(task) = crate::app::files::preview::key(app, event) {
+        return task;
+    }
     if let Some(task) = crate::app::files::editor::key(app, event) {
         crate::app::files::settle_preview(&mut app.files);
         return task;

@@ -44,6 +44,8 @@ mod files_explorer;
 mod files_menus;
 mod files_nav;
 mod files_pr_tab;
+mod files_preview;
+mod files_preview_diagram;
 mod files_profiler;
 mod files_profiler_chart;
 mod files_profiler_heap;
