@@ -15,8 +15,10 @@ pub enum Tone {
     Neutral,
     /// Quiet information.
     Muted,
-    /// Working, live, ok.
+    /// Live, ok.
     Accent,
+    /// A session at work, in the colour its state has everywhere.
+    Working,
     /// Needs the user.
     Needs,
     /// Finished.
@@ -46,6 +48,7 @@ pub fn tone_colors(look: &Look, tone: Tone) -> (Color, Color) {
         Tone::Neutral => (look.fill_neutral, look.p.text2),
         Tone::Muted => (look.fill_neutral, look.p.text3),
         Tone::Accent => (look.accent_soft, look.accent_ink),
+        Tone::Working => (alpha(look.p.working, 14.0), look.p.working),
         Tone::Needs => (look.needs_soft, look.needs_ink),
         Tone::Done => (look.done_soft, look.p.done),
         Tone::Error => (look.danger_soft, look.p.err),

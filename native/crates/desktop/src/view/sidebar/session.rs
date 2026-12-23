@@ -77,7 +77,7 @@ pub(super) fn session<'a>(
         Listing::Own | Listing::Pinned => {
             let tone = match session.state {
                 State::Needs => Tone::Needs,
-                State::Working => Tone::Accent,
+                State::Working => Tone::Working,
                 State::Done => Tone::Done,
                 State::Exited => Tone::Error,
                 State::Idle => Tone::Muted,

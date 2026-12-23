@@ -65,7 +65,7 @@ pub(super) fn gallery_view(p: Palette) -> Element<'static, Msg> {
     let chips = row![
         ui::chip(l, Tone::Neutral, "Neutral"),
         ui::chip(l, Tone::Muted, "Idle"),
-        ui::chip(l, Tone::Accent, "Working · 2 agents").icon(icons::BOLT),
+        ui::chip(l, Tone::Working, "Working · 2 agents").icon(icons::BOLT),
         ui::chip(l, Tone::Needs, "Needs you"),
         ui::chip(l, Tone::Done, "Done"),
         ui::chip(l, Tone::Error, "Exited"),
@@ -142,7 +142,7 @@ pub(super) fn gallery_view(p: Palette) -> Element<'static, Msg> {
         ui::list_row(l, "Refactor totals module")
             .lead(Lead::Icon(icons::TERMINAL))
             .secondary("acme-web · 2 agents")
-            .trailing(ui::chip(l, Tone::Accent, "Working"))
+            .trailing(ui::chip(l, Tone::Working, "Working"))
             .selected(true)
             .raised_selection()
             .on_press(noop()),
