@@ -42,6 +42,7 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> Task<Msg> {
         DbMsg::Answer(yes) => super::answers::answer(app, yes),
         DbMsg::Load => load(app),
         DbMsg::AskAgent => super::ask::ask(app),
+        DbMsg::AskError => crate::app::db_error(app),
         DbMsg::AskSession(index) => super::ask::into_session(app, index),
         DbMsg::AskNew(index) => super::ask::into_new(app, index),
         DbMsg::Context(on) => super::context::open(app, on, false),

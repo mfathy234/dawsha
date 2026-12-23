@@ -1,10 +1,12 @@
-//! The background picture: its Settings card (show, file, dim, blur, preview) and the picture that
+//! The background picture: its Settings rows (show, file, dim, blur, preview) and the picture that
 //! fills the session grid behind the panes.
 
+use super::settings::{line, toggle, Item, Keys};
 use crate::app::background::{can_remove, card_rows, shown_dim, CardRow};
+use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::background_image::{BLUR_MAX, DIM_MAX};
-use crate::ui::{self, Kind, Look, SegStyle, Severity};
+use crate::ui::{self, Kind, Look, Severity};
 use iced::widget::{container, row};
 use iced::Element;
 use std::path::Path;
@@ -12,37 +14,35 @@ use std::path::Path;
 const PREVIEW_WIDTH: f32 = 240.0;
 const PREVIEW_HEIGHT: f32 = 135.0;
 
-/// The Settings card for the background picture, its rows in Electron's order.
-pub(super) fn background_card(app: &App, look: Look) -> Element<'static, Msg> {
-    let rows = card_rows(app)
+/// The background picture's Settings rows, in Electron's order.
+pub(super) fn background_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    card_rows(app)
         .into_iter()
-        .filter_map(|item| card_row(app, &look, item))
-        .collect();
-    ui::card_headed(&look, "Background image", vec![], ui::panel(&look, rows)).into()
+        .filter_map(|item| card_row(app, look, item))
+        .collect()
 }
 
-fn card_row(app: &App, look: &Look, item: CardRow) -> Option<Element<'static, Msg>> {
+fn card_row<'a>(app: &App, look: &Look, item: CardRow) -> Option<Item<'a>> {
     let image = &app.settings.background_image;
-    let row: Element<'static, Msg> = match item {
-        CardRow::Show => {
-            let shown = ui::segmented(
-                look,
-                SegStyle::Accent,
-                true,
-                vec![
-                    ui::segment("On", image.enabled, Msg::SetBackgroundShown(true)),
-                    ui::segment("Off", !image.enabled, Msg::SetBackgroundShown(false)),
-                ],
-            );
-            ui::setting_row(look, "Show image behind terminals", None, shown)
-        }
-        CardRow::File => file_row(app, look),
-        CardRow::Error => padded(ui::callout(
+    let row = match item {
+        CardRow::Show => toggle(
             look,
-            Severity::Warning,
-            app.background_error.clone()?,
+            "Show image behind terminals",
             None,
-        )),
+            image.enabled,
+            Some(Msg::SetBackgroundShown(!image.enabled)),
+        ),
+        CardRow::File => file_row(app, look),
+        CardRow::Error => Item::new(
+            "background image error",
+            padded(ui::callout(
+                look,
+                Severity::Warning,
+                app.background_error.clone()?,
+                None,
+            )),
+            Keys::default(),
+        ),
         CardRow::Dim => {
             let track = ui::slider(
                 look,
@@ -52,7 +52,7 @@ fn card_row(app: &App, look: &Look, item: CardRow) -> Option<Element<'static, Ms
                 Msg::PreviewBackgroundDim,
                 Msg::ReleaseBackgroundDim,
             );
-            ui::setting_row(look, "Dim", None, track)
+            line(look, "Dim", None, track, nudge(SettingsMsg::NudgeDim))
         }
         CardRow::Blur => {
             let track = ui::slider(
@@ -63,19 +63,31 @@ fn card_row(app: &App, look: &Look, item: CardRow) -> Option<Element<'static, Ms
                 Msg::PreviewBackgroundBlur,
                 Msg::ReleaseBackgroundBlur,
             );
-            ui::setting_row(look, "Blur", None, track)
+            line(look, "Blur", None, track, nudge(SettingsMsg::NudgeBlur))
         }
         CardRow::Preview => {
             let picture = app.background.as_ref()?;
-            padded(ui::picture_preview(
-                look,
-                &picture.handle,
-                PREVIEW_WIDTH,
-                PREVIEW_HEIGHT,
-            ))
+            Item::new(
+                "background image preview",
+                padded(ui::picture_preview(
+                    look,
+                    &picture.handle,
+                    PREVIEW_WIDTH,
+                    PREVIEW_HEIGHT,
+                )),
+                Keys::default(),
+            )
         }
     };
     Some(row)
+}
+
+fn nudge(step: fn(bool) -> SettingsMsg) -> Keys {
+    Keys {
+        activate: None,
+        back: Some(Msg::SettingsScreen(step(false))),
+        next: Some(Msg::SettingsScreen(step(true))),
+    }
 }
 
 /// The inset of a setting row, for a row that is not one.
@@ -85,7 +97,7 @@ fn padded(item: Element<'static, Msg>) -> Element<'static, Msg> {
         .into()
 }
 
-fn file_row(app: &App, look: &Look) -> Element<'static, Msg> {
+fn file_row<'a>(app: &App, look: &Look) -> Item<'a> {
     let name = app
         .settings
         .background_image
@@ -98,7 +110,17 @@ fn file_row(app: &App, look: &Look) -> Element<'static, Msg> {
         buttons =
             buttons.push(ui::btn(look, Kind::Ghost, "Remove").on_press(Msg::RemoveBackground));
     }
-    ui::setting_row(look, name, None, buttons.spacing(ui::tokens::SP1).wrap())
+    line(
+        look,
+        name,
+        None,
+        buttons.spacing(ui::tokens::SP1),
+        Keys {
+            activate: Some(Msg::PickBackground),
+            back: None,
+            next: can_remove(app).then_some(Msg::RemoveBackground),
+        },
+    )
 }
 
 /// The picture behind the session panes, when it shows. Without it the grid keeps its plain background.

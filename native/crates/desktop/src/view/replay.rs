@@ -74,7 +74,7 @@ fn header<'a>(
         facts.push(when(entry.started_at, entry.ended_at));
     }
     let title = column![
-        ui::t(look, Role::SectionTitle, replay.title.clone()),
+        ui::line(look, Role::SectionTitle, Ink::Text, replay.title.clone()),
         ui::tc(look, Role::Secondary, Ink::Text2, facts.join(" · ")),
     ]
     .spacing(SP1)
@@ -120,7 +120,7 @@ fn stage<'a>(app: &'a App, replay: &'a Replay, look: &Look) -> Element<'a, Msg> 
         crate::pane::Kind::Shell,
         None,
         false,
-        None,
+        super::terminal::Links::default(),
         look.p,
     );
     ui::card(look, column![head, terminal].spacing(SP3))

@@ -238,61 +238,119 @@ pub struct FlameBox {
     pub depth: usize,
 }
 
-/// Layout for a compact flame chart, sorted into stable parent and child order.
+/// The call tree of a trace with the lookups a flame graph needs, children in name order.
 pub struct FlameLayout<'a> {
     data: &'a FlameData,
+    children: Vec<Vec<usize>>,
 }
 
 impl<'a> FlameLayout<'a> {
     /// Creates a layout over one trace.
     pub fn new(data: &'a FlameData) -> Self {
-        Self { data }
+        let mut children = vec![Vec::new(); data.rows.len()];
+        for (node, row) in data.rows.iter().enumerate().skip(1) {
+            if let Some(list) = usize::try_from(row.4)
+                .ok()
+                .filter(|parent| *parent < node)
+                .and_then(|parent| children.get_mut(parent))
+            {
+                list.push(node);
+            }
+        }
+        let mut layout = Self { data, children };
+        let mut children = std::mem::take(&mut layout.children);
+        for list in &mut children {
+            list.sort_by_key(|node| layout.name(*node));
+        }
+        layout.children = children;
+        layout
     }
 
-    /// Places each frame in a row, scaling widths by total time and nesting children within parents.
+    /// The frame's name.
+    pub fn name(&self, node: usize) -> &'a str {
+        self.data
+            .rows
+            .get(node)
+            .and_then(|row| self.data.names.get(row.0))
+            .map_or("", String::as_str)
+    }
+
+    fn total(&self, node: usize) -> f64 {
+        self.data.rows.get(node).map_or(0.0, |row| row.2)
+    }
+
+    /// How many levels the subtree under `root` has.
+    pub fn height(&self, root: usize) -> usize {
+        let mut deepest = 0;
+        let mut stack = vec![(root, 1)];
+        while let Some((node, depth)) = stack.pop() {
+            deepest = deepest.max(depth);
+            for child in self.children.get(node).into_iter().flatten() {
+                stack.push((*child, depth + 1));
+            }
+        }
+        deepest
+    }
+
+    /// The boxes of the whole trace.
     pub fn layout(&self, width: f32) -> Vec<FlameBox> {
-        if width <= 0.0 || self.data.rows.is_empty() || self.data.rows[0].2 <= 0.0 {
+        self.layout_from(0, width)
+    }
+
+    /// The boxes under `root`, scaled to `width`; a box narrower than a pixel is left out with its children.
+    pub fn layout_from(&self, root: usize, width: f32) -> Vec<FlameBox> {
+        let total = self.total(root);
+        if width <= 0.0 || total <= 0.0 {
             return Vec::new();
         }
-        let mut boxes = Vec::with_capacity(self.data.rows.len());
-        boxes.push(FlameBox {
-            row: 0,
+        let mut boxes = Vec::new();
+        let mut stack = vec![FlameBox {
+            row: root,
             x: 0.0,
             width,
             depth: 0,
-        });
-        for row in 1..self.data.rows.len() {
-            let parent = self.data.rows[row].4;
-            let Ok(parent_index) = usize::try_from(parent) else {
-                continue;
-            };
-            let Some(parent_box) = boxes.get(parent_index).cloned() else {
-                continue;
-            };
-            let x = boxes
-                .iter()
-                .filter(|item| {
-                    item.depth == parent_box.depth + 1
-                        && self
-                            .data
-                            .rows
-                            .get(item.row)
-                            .is_some_and(|entry| entry.4 == parent)
-                })
-                .map(|item| item.width)
-                .sum::<f32>()
-                + parent_box.x;
-            let parent_total = self.data.rows[parent_index].2;
-            if parent_total <= 0.0 {
-                continue;
+        }];
+        while let Some(found) = stack.pop() {
+            let mut x = found.x;
+            for child in self.children.get(found.row).into_iter().flatten() {
+                let size = width * (self.total(*child) / total) as f32;
+                if size >= 1.0 {
+                    stack.push(FlameBox {
+                        row: *child,
+                        x,
+                        width: size,
+                        depth: found.depth + 1,
+                    });
+                }
+                x += size;
             }
-            boxes.push(FlameBox {
-                row,
-                x,
-                width: parent_box.width * (self.data.rows[row].2 / parent_total) as f32,
-                depth: parent_box.depth + 1,
-            });
+            boxes.push(found);
         }
         boxes
+    }
+
+    /// The frame above, or none at the top.
+    pub fn parent(&self, node: usize) -> Option<usize> {
+        if node == 0 {
+            return None;
+        }
+        usize::try_from(self.data.rows.get(node)?.4).ok()
+    }
+
+    /// The frame beside this one, to the left (-1) or right (1).
+    pub fn sibling(&self, node: usize, forward: bool) -> Option<usize> {
+        let list = self.children.get(self.parent(node)?)?;
+        let at = list.iter().position(|item| *item == node)?;
+        let next = if forward { at + 1 } else { at.checked_sub(1)? };
+        list.get(next).copied()
+    }
+
+    /// The child that took the most time.
+    pub fn first_child(&self, node: usize) -> Option<usize> {
+        self.children
+            .get(node)?
+            .iter()
+            .copied()
+            .max_by(|a, b| self.total(*a).total_cmp(&self.total(*b)))
     }
 }

@@ -4,21 +4,22 @@
 use crate::app::{App, Msg, RemotePhase, RemoteUiMsg};
 use crate::ui::{self, Ink, Kind, Look, Role};
 use chrono::{Local, TimeZone};
-use iced::widget::{column, row, Space};
+use iced::widget::{column, container, row, Space};
 
 mod limits;
 
-use iced::{Element, Length};
+use iced::{alignment::Vertical, Element, Length};
 pub(super) use limits::dialog;
 use limits::{alerts, allowed};
 
 const SHOWN_ACTIVITY: usize = 10;
+const LINK_SHOWN: usize = 40;
 
 fn muted<'a>(look: &Look, text: impl Into<String>) -> Element<'a, Msg> {
     ui::tc(look, Role::Secondary, Ink::Text2, text.into()).into()
 }
 
-fn button<'a>(look: &Look, kind: Kind, label: &'static str, press: Msg) -> Element<'a, Msg> {
+fn act<'a>(look: &Look, kind: Kind, label: &'static str, press: Msg) -> Element<'a, Msg> {
     ui::btn(look, kind, label).on_press(press).into()
 }
 
@@ -37,22 +38,53 @@ fn moment(millis: i64, format: &str) -> String {
         .map_or_else(|| "—".into(), |time| time.format(format).to_string())
 }
 
+const MISSING: &str = "Cloudflare Tunnel is not installed";
+
+fn install_button<'a>(look: &Look) -> Element<'a, Msg> {
+    act(
+        look,
+        Kind::Default,
+        "Install cloudflared…",
+        Msg::Remote(RemoteUiMsg::AskInstall),
+    )
+}
+
+/// What the install is doing, or how it ended.
+fn install_words(app: &App) -> Option<String> {
+    let install = &app.remote_install;
+    if install.running.is_some() {
+        Some(format!(
+            "Installing with winget. Windows may ask for permission. {}",
+            install.progress
+        ))
+    } else if let Some(error) = &install.error {
+        Some(error.clone())
+    } else {
+        install
+            .installed
+            .then(|| "Cloudflare Tunnel is installed.".to_owned())
+    }
+}
+
 fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     let turn = |on| Msg::SetRemoteAccess(on);
-    let off = || button(look, Kind::Default, "Turn off", turn(false));
-    let reconnect = || {
-        button(
+    let off = || act(look, Kind::Default, "Turn off", turn(false));
+    let again = |label| {
+        act(
             look,
-            Kind::Primary,
-            "Reconnect",
+            Kind::Default,
+            label,
             Msg::Remote(RemoteUiMsg::Reconnect),
         )
     };
-    let (title, detail, actions) = match app.remote_phase {
+    let missing = app.remote_phase == RemotePhase::Failed
+        && app.remote_status.starts_with(MISSING)
+        && !app.remote_install.installed;
+    let (title, detail, mut actions) = match app.remote_phase {
         RemotePhase::Off => (
             "Remote Access is off",
-            "Turn it on to answer your agents from your phone.".to_owned(),
-            vec![button(look, Kind::Primary, "Turn on", turn(true))],
+            "Turn it on to answer your agents from your phone. It needs Cloudflare Tunnel (cloudflared) on this computer.".to_owned(),
+            vec![act(look, Kind::Primary, "Turn on", turn(true))],
         ),
         RemotePhase::Connecting => (
             "Opening the tunnel",
@@ -63,8 +95,8 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             "Your phone can reach this PC",
             "Quick Tunnel, checked on its own every minute.".to_owned(),
             vec![
-                button(look, Kind::Ghost, "Test from here", Msg::Remote(RemoteUiMsg::Test)),
-                button(look, Kind::Default, "Reconnect", Msg::Remote(RemoteUiMsg::Reconnect)),
+                act(look, Kind::Ghost, "Test from here", Msg::Remote(RemoteUiMsg::Test)),
+                again("Reconnect"),
                 off(),
             ],
         ),
@@ -77,18 +109,26 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             "The tunnel dropped",
             "Your phone cannot reach this PC. Reconnecting gives a new link, so re-scan the code."
                 .to_owned(),
-            vec![reconnect(), off()],
+            vec![again("Reconnect"), off()],
         ),
         RemotePhase::Failed => (
             "Remote Access could not start",
             app.remote_status.clone(),
-            vec![button(look, Kind::Primary, "Try again", turn(true))],
+            vec![act(look, Kind::Primary, "Try again", turn(true))],
         ),
     };
+    let installing = app.remote_install.running.is_some();
+    let offer = missing || app.remote_phase == RemotePhase::Off && !app.remote_install.installed;
+    if offer && !installing {
+        actions.insert(0, install_button(look));
+    }
     let actions = iced::widget::Row::with_children(actions).spacing(ui::tokens::SP2);
-    let line = ui::setting_row_flush(look, title, Some(detail), actions);
-    let line = column![line].padding([0.0, ui::tokens::SP4]);
-    ui::card(look, line).padding(0).width(Length::Fill).into()
+    let words = install_words(app).map_or(detail.clone(), |extra| format!("{detail} {extra}"));
+    let line =
+        column![ui::t(look, Role::Label, title), muted(look, words)].spacing(ui::tokens::SP1);
+    ui::card(look, column![line, actions].spacing(ui::tokens::SP3))
+        .width(Length::Fill)
+        .into()
 }
 
 fn connect<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
@@ -131,18 +171,18 @@ fn connect<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     } else {
         "Create code"
     };
-    words = words.push(muted(look, link)).push(
+    let short = ui::shorten(&link, LINK_SHOWN);
+    words = words.push(ui::tip_on(look, muted(look, short), link)).push(
         row![
-            button(
+            act(
                 look,
                 Kind::Default,
                 "Copy link",
                 Msg::Remote(RemoteUiMsg::CopyLink)
             ),
-            button(look, Kind::Ghost, new_code, Msg::CreateRemotePairingCode),
+            act(look, Kind::Ghost, new_code, Msg::CreateRemotePairingCode),
         ]
-        .spacing(ui::tokens::SP2)
-        .wrap(),
+        .spacing(ui::tokens::SP2),
     );
     card(
         look,
@@ -173,7 +213,13 @@ fn switch<'a>(
     on: bool,
     change: impl Fn(bool) -> Msg + 'a,
 ) -> Element<'a, Msg> {
-    ui::setting_row_flush(look, label, None, ui::toggle(look, on, change))
+    row![
+        container(ui::t(look, Role::Body, label)).width(Length::Fill),
+        ui::toggle(look, on, change)
+    ]
+    .spacing(ui::tokens::SP4)
+    .align_y(Vertical::Center)
+    .into()
 }
 
 fn active(last_seen: u64) -> bool {
@@ -265,13 +311,22 @@ fn phones<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     for device in &app.remote_devices {
         let paired =
             i64::try_from(device.paired_at).map_or_else(|_| "—".into(), |at| moment(at, "%-d %b"));
-        rows.push(ui::setting_row_flush(
-            look,
-            device.name.clone(),
-            Some(format!("{} · paired {paired}", seen(device.last_seen_at))),
-            ui::btn(look, Kind::DangerQuiet, "Remove…")
-                .on_press(Msg::AskRemoveRemoteDevice(device.id.clone())),
-        ));
+        let words = column![
+            ui::t(look, Role::Label, device.name.clone()),
+            muted(
+                look,
+                format!("{} · paired {paired}", seen(device.last_seen_at))
+            )
+        ]
+        .width(Length::Fill);
+        let remove = ui::btn(look, Kind::DangerQuiet, "Remove…")
+            .on_press(Msg::AskRemoveRemoteDevice(device.id.clone()));
+        rows.push(
+            row![words, remove]
+                .spacing(ui::tokens::SP3)
+                .align_y(Vertical::Center)
+                .into(),
+        );
     }
     if rows.is_empty() {
         rows.push(muted(look, "No phones are paired yet."));
@@ -307,21 +362,17 @@ fn recent<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     card(look, "Recent from your phones", rows)
 }
 
-/// The whole Remote access page.
+/// The whole Remote access page: one column, as the released grid is at this page width.
 pub(super) fn section<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
-    let pair = |left, right| row![left, right].spacing(ui::tokens::SP3).into();
-    let mut page = column![status(app, look)].spacing(ui::tokens::SP3);
-    if app.remote_phase == RemotePhase::Off {
-        page = page.push(muted(
-            look,
-            "Remote Access needs Cloudflare Tunnel (cloudflared) installed on this computer.",
-        ));
-    }
-    let top: Element<'a, Msg> = pair(connect(app, look), connection(app, look));
-    let bottom: Element<'a, Msg> = pair(phones(app, look), allowed(app, look));
-    page.push(top)
-        .push(bottom)
-        .push(alerts(app, look))
-        .push(recent(app, look))
-        .into()
+    column![
+        status(app, look),
+        connect(app, look),
+        connection(app, look),
+        phones(app, look),
+        allowed(app, look),
+        alerts(app, look),
+        recent(app, look),
+    ]
+    .spacing(ui::tokens::SP3)
+    .into()
 }

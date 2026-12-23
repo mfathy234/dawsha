@@ -73,7 +73,34 @@ pub fn request_args(name: &str, input: &Value) -> Result<Vec<String>, String> {
 }
 
 /// Serves MCP JSON-RPC requests over stdio and calls `send` only for validated mission tools.
-pub fn serve_stdio<R, W, F>(mut input: R, mut output: W, mut send: F) -> io::Result<()>
+pub fn serve_stdio<R, W, F>(input: R, output: W, send: F) -> io::Result<()>
+where
+    R: BufRead,
+    W: Write,
+    F: FnMut(Vec<String>) -> Result<crate::Reply, String>,
+{
+    serve(input, output, send, &SERVER)
+}
+
+/// One MCP server: its name, its tools and how a call becomes CLI words.
+pub(crate) struct Server {
+    pub name: &'static str,
+    pub tools: fn() -> Value,
+    pub request_args: fn(&str, &Value) -> Result<Vec<String>, String>,
+}
+
+const SERVER: Server = Server {
+    name: "dawsha-missions",
+    tools,
+    request_args,
+};
+
+pub(crate) fn serve<R, W, F>(
+    mut input: R,
+    mut output: W,
+    mut send: F,
+    server: &Server,
+) -> io::Result<()>
 where
     R: BufRead,
     W: Write,
@@ -92,7 +119,7 @@ where
         let response = if bytes.len() > super::MAX_REQUEST_BYTES {
             Some(error(Value::Null, -32602, "Request too large."))
         } else {
-            process_line(&bytes, &mut send)
+            process_line(&bytes, &mut send, server)
         };
         if let Some(response) = response {
             serde_json::to_writer(&mut output, &response).map_err(io::Error::other)?;
@@ -102,7 +129,7 @@ where
     }
 }
 
-fn process_line<F>(line: &[u8], send: &mut F) -> Option<Value>
+fn process_line<F>(line: &[u8], send: &mut F, server: &Server) -> Option<Value>
 where
     F: FnMut(Vec<String>) -> Result<crate::Reply, String>,
 {
@@ -121,10 +148,10 @@ where
         "initialize" => Ok(json!({
             "protocolVersion": params.and_then(|p| p.get("protocolVersion")).and_then(Value::as_str).unwrap_or("2024-11-05"),
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "dawsha-missions", "version": "1.0.0" }
+            "serverInfo": { "name": server.name, "version": "1.0.0" }
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/list" => Ok(json!({ "tools": (server.tools)() })),
         "tools/call" => {
             let name = params
                 .and_then(|p| p.get("name"))
@@ -134,7 +161,7 @@ where
                 .and_then(|p| p.get("arguments"))
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            request_args(name, &arguments).and_then(send).map(|reply| {
+            (server.request_args)(name, &arguments).and_then(send).map(|reply| {
                 json!({ "content": [{ "type": "text", "text": reply.out }], "isError": !reply.ok })
             })
         }

@@ -45,6 +45,20 @@ pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Elem
             ),
         ));
     }
+    if let Some((_, place)) = &state.panel.pending_delete {
+        return Some(ui::dialog_layer(
+            look,
+            ui::confirm(
+                look,
+                ui::Verb::Delete,
+                "comment",
+                place,
+                "This comment is removed from the review.",
+                scm(ScmUi::CommentDeleteConfirm(true)),
+                scm(ScmUi::CommentDeleteConfirm(false)),
+            ),
+        ));
+    }
     if let Some(commit) = &state.panel.commit {
         return Some(ui::dialog_layer(look, commit_dialog(look, state, commit)));
     }
@@ -178,7 +192,7 @@ fn details_dialog(look: &Look, detail: &FileCommitDetails) -> Element<'static, M
     let head = row![
         ui::btn(look, Kind::Ghost, "Activity")
             .icon(ui::icons::CHEVRON_LEFT)
-            .size(ui::button::Size::Sm)
+            .size(ui::Size::Sm)
             .on_press(scm(ScmUi::DetailClose)),
         container(ui::line(
             look,
@@ -233,7 +247,7 @@ fn details_dialog(look: &Look, detail: &FileCommitDetails) -> Element<'static, M
                 .width(Length::Fill)
                 .clip(true),
             ui::btn(look, Kind::Default, "Copy")
-                .size(ui::button::Size::Sm)
+                .size(ui::Size::Sm)
                 .on_press(scm(ScmUi::Copy(detail.hash.clone()))),
         ]
         .spacing(ui::tokens::SP2)

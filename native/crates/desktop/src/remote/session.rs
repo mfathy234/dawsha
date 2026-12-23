@@ -80,30 +80,34 @@ pub(super) fn saved_session_exists(folder: &str, agent: &str, id: &str) -> bool 
     }
 }
 
+/// The folders of the saved projects. A folder that was only opened once is not offered.
 pub(super) fn remote_projects(app: &crate::app::App) -> Vec<String> {
-    let mut folders = Vec::new();
-    for folder in app
-        .settings
-        .folder
-        .iter()
-        .chain(app.settings.recent_folders.iter())
-    {
-        if !folder.is_empty() && !folders.contains(folder) && folders.len() < MAX_REMOTE_PROJECTS {
-            folders.push(folder.clone());
-        }
-    }
-    folders
+    project_names(app)
+        .into_iter()
+        .map(|(folder, _)| folder.to_owned())
+        .collect()
 }
 
-/// The project folders with their public ids and names.
+fn project_names(app: &crate::app::App) -> Vec<(&str, &str)> {
+    let mut found: Vec<(&str, &str)> = Vec::new();
+    for project in &app.settings.sidebar.projects {
+        let folder = project.folder.as_str();
+        let new = !found.iter().any(|(known, _)| *known == folder);
+        if !folder.is_empty() && new && found.len() < MAX_REMOTE_PROJECTS {
+            found.push((folder, project.name.as_str()));
+        }
+    }
+    found
+}
+
+/// The project folders with their public ids and saved names.
 pub(super) fn project_folders(app: &crate::app::App) -> Vec<(String, Value)> {
-    remote_projects(app)
+    project_names(app)
         .into_iter()
-        .map(|folder| {
-            let name = crate::recent::label(&folder);
+        .map(|(folder, name)| {
             let project =
-                json!({"id":project_id(&folder),"name":name,"defaultAgent":"claude","sessions":[]});
-            (folder, project)
+                json!({"id":project_id(folder),"name":name,"defaultAgent":"claude","sessions":[]});
+            (folder.to_owned(), project)
         })
         .collect()
 }

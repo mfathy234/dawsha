@@ -112,7 +112,9 @@ fn hexa(rgb: u32, alpha: f32) -> Color {
 
 mod accents;
 mod data;
+pub(crate) mod tone;
 pub use accents::palette;
+pub use tone::palette_of;
 
 /// Corner radius of controls and panes.
 pub const RADIUS_CONTROL: f32 = 8.0;
@@ -132,6 +134,8 @@ pub const SIDEBAR: f32 = crate::ui::tokens::SIDEBAR;
 pub const RAIL: f32 = 64.0;
 /// Height of a pane's header.
 pub const PANE_HEADER: f32 = crate::ui::pane::PANE_HEADER;
+/// The height of an agent pane's footer.
+pub const PANE_FOOT: f32 = crate::ui::pane::PANE_FOOT;
 /// Gap between panes and around the grid.
 pub const GAP: f32 = 8.0;
 /// Padding inside a pane around the terminal text.

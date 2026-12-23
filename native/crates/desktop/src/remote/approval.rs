@@ -259,10 +259,11 @@ struct ApprovalHistoryDraft<'a> {
 
 fn record_approval_answer(app: &mut crate::app::App, draft: ApprovalHistoryDraft<'_>) {
     let time = now_ms();
+    app.remote_history_id = app.remote_history_id.saturating_add(1);
     app.remote_approval_history.insert(
         0,
         json!({
-            "id": format!("{}", app.remote_approval_history.len().saturating_add(1)),
+            "id": app.remote_history_id.to_string(),
             "time": time,
             "allowed": draft.allowed,
             "summary": draft.summary,

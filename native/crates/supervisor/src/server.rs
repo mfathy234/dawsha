@@ -1,6 +1,7 @@
 //! The supervisor loop: admits one window at a time and streams session screens to it.
 //! A newer window revokes the older one; sessions keep running while no window is connected.
 
+use crate::folder_checks::FolderChecks;
 use crate::pane_env::{control_environment, new_pane_token, pane_environment, Launch};
 use crate::recording;
 use crate::session::{Session, SpawnSpec};
@@ -15,10 +16,11 @@ use dawsha_recordings::Recorder;
 use dawsha_terminal::osc::OscEvent;
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// One end of a connection. Both ends share the stream: `&Stream` reads and writes, so the reader
@@ -126,8 +128,12 @@ fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event
 struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
+    terminal_progress: BTreeMap<SessionId, (u8, u8)>,
     launches: BTreeMap<SessionId, Launch>,
     tokens: BTreeMap<SessionId, PaneToken>,
+    /// The sessions that run a plain shell; only their folder is followed.
+    shells: BTreeSet<SessionId>,
+    folders: FolderChecks,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
     recorder: Recorder,
@@ -162,8 +168,11 @@ impl Supervisor {
         Self {
             sessions: BTreeMap::new(),
             commands: BTreeMap::new(),
+            terminal_progress: BTreeMap::new(),
             launches: BTreeMap::new(),
             tokens: BTreeMap::new(),
+            shells: BTreeSet::new(),
+            folders: FolderChecks::new(Arc::new(crate::paths::existing_folder)),
             ids: IdGenHolder::default(),
             client: None,
             recorder: recording::new_recorder(folder.clone()),
@@ -221,6 +230,19 @@ impl Supervisor {
         for (id, session) in &mut self.sessions {
             let bytes = session.pump();
             recording::note(self.recorder.output(&recording::key(*id), &bytes));
+            for event in session.take_osc_events() {
+                match event {
+                    OscEvent::Progress { state, percent } => {
+                        store_progress(&mut self.terminal_progress, *id, state, percent);
+                    }
+                    OscEvent::Directory(folder) => {
+                        if self.shells.contains(id) {
+                            self.folders.request(*id, folder);
+                        }
+                    }
+                    OscEvent::CommandFinished { .. } => {}
+                }
+            }
             let command = self.commands.get(id).cloned().unwrap_or_default();
             out.push(Message::Info {
                 session: *id,
@@ -236,6 +258,21 @@ impl Supervisor {
                 });
             }
             out.push(Message::Snapshot(session.snapshot(generation)));
+            if let Some((state, percent)) = self.terminal_progress.get(id) {
+                out.push(Message::TerminalEvent {
+                    session: *id,
+                    event: TerminalEventData::Progress {
+                        state: *state,
+                        percent: *percent,
+                    },
+                });
+            }
+            if let Some(links) = session.take_links() {
+                out.push(Message::Links {
+                    session: *id,
+                    links,
+                });
+            }
             out.push(Message::RecordingPaused {
                 session: *id,
                 paused: self.recorder.is_paused(&recording::key(*id)),
@@ -306,7 +343,25 @@ impl Supervisor {
                     cols,
                     rows,
                 };
-                self.spawn(generation, spec, &cwd);
+                self.spawn(generation, spec, &cwd, None);
+            }
+            Message::SpawnAsk {
+                request,
+                program,
+                args,
+                cols,
+                rows,
+                cwd,
+            } => {
+                let spec = SpawnSpec {
+                    program,
+                    args,
+                    cwd: None,
+                    env: vec![],
+                    cols,
+                    rows,
+                };
+                self.spawn(generation, spec, &cwd, Some(request));
             }
             Message::Kill { session } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -398,14 +453,21 @@ impl Supervisor {
         recording::list(Path::new(&self.recording_folder), &self.live_recordings())
     }
 
-    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str) {
+    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str, ask_request: Option<u64>) {
         let folder = (!cwd.is_empty()).then(|| std::path::PathBuf::from(cwd));
         if let Some(dir) = folder.as_ref().filter(|d| !d.is_dir()) {
             let text = format!(
                 "The folder {} does not exist, so nothing was started.",
                 dir.display()
             );
-            self.send_all(vec![Message::Notice { text }]);
+            let mut messages = vec![Message::Notice { text }];
+            if let Some(request) = ask_request {
+                messages.push(Message::SpawnAskResult {
+                    request,
+                    session: None,
+                });
+            }
+            self.send_all(messages);
             return;
         }
         let id = self.ids.0.next_id();
@@ -442,15 +504,25 @@ impl Supervisor {
                 };
                 let started = started_message(id, &launch);
                 self.sessions.insert(id, session);
+                if recording::agent_for(&spec.program) == "shell" {
+                    self.shells.insert(id);
+                }
                 self.commands.insert(id, command.clone());
                 self.launches.insert(id, launch);
-                let mut out = vec![
+                let mut out = Vec::new();
+                if let Some(request) = ask_request {
+                    out.push(Message::SpawnAskResult {
+                        request,
+                        session: Some(id),
+                    });
+                }
+                out.extend([
                     Message::Info {
                         session: id,
                         command,
                     },
                     started,
-                ];
+                ]);
                 if let Some(token) = token {
                     self.tokens.insert(id, token.clone());
                     out.push(Message::PaneToken { session: id, token });
@@ -464,7 +536,14 @@ impl Supervisor {
                     "Could not start {}. Check that it is installed, or pick another shell in Settings.",
                     spec.program
                 );
-                self.send_all(vec![Message::Notice { text }]);
+                let mut messages = vec![Message::Notice { text }];
+                if let Some(request) = ask_request {
+                    messages.push(Message::SpawnAskResult {
+                        request,
+                        session: None,
+                    });
+                }
+                self.send_all(messages);
             }
         }
     }
@@ -479,6 +558,7 @@ impl Supervisor {
             for event in session.take_osc_events() {
                 let event = match event {
                     OscEvent::Progress { state, percent } => {
+                        store_progress(&mut self.terminal_progress, *id, state, percent);
                         TerminalEventData::Progress { state, percent }
                     }
                     OscEvent::CommandFinished {
@@ -492,18 +572,31 @@ impl Supervisor {
                         command,
                         folder,
                     },
-                    OscEvent::Directory(folder) => TerminalEventData::Directory(folder),
+                    OscEvent::Directory(folder) => {
+                        if self.shells.contains(id) {
+                            self.folders.request(*id, folder);
+                        }
+                        continue;
+                    }
                 };
                 out.push(Message::TerminalEvent {
                     session: *id,
                     event,
                 });
             }
-            if let Some(delta) = session.take_delta(generation) {
-                out.push(Message::Delta(delta));
+            let delta = session.take_delta(generation);
+            // Links are read only after output or a redraw: walking every cell on every tick costs.
+            let redrawn = !bytes.is_empty() || delta.is_some();
+            out.extend(delta.map(Message::Delta));
+            if let Some(links) = redrawn.then(|| session.take_links()).flatten() {
+                out.push(Message::Links {
+                    session: *id,
+                    links,
+                });
             }
             if let Some(code) = session.exit_code() {
-                let bytes = session.pump();
+                let mut bytes = session.pump();
+                bytes.extend(session.take_held());
                 recording::note(self.recorder.output(&recording::key(*id), &bytes));
                 if let Some(delta) = session.take_delta(generation) {
                     out.push(Message::Delta(delta));
@@ -516,12 +609,28 @@ impl Supervisor {
                 ended.push(*id);
             }
         }
+        for (session, folder) in self.folders.answers() {
+            if let Some(launch) = self.launches.get_mut(&session) {
+                launch.cwd.clone_from(&folder);
+                out.push(Message::TerminalEvent {
+                    session,
+                    event: TerminalEventData::Directory(folder),
+                });
+            }
+        }
         recording::note(self.recorder.flush());
         for id in ended {
-            self.sessions.remove(&id);
+            if let Some(mut session) = self.sessions.remove(&id) {
+                if let Err(text) = session.cleanup_integration() {
+                    out.push(Message::Notice { text });
+                }
+            }
             self.commands.remove(&id);
             self.launches.remove(&id);
+            self.terminal_progress.remove(&id);
             self.tokens.remove(&id);
+            self.shells.remove(&id);
+            self.folders.forget(id);
         }
         if self.client.is_some() {
             self.send_all(out);
@@ -538,6 +647,19 @@ impl Supervisor {
                 return;
             }
         }
+    }
+}
+
+fn store_progress(
+    progress: &mut BTreeMap<SessionId, (u8, u8)>,
+    id: SessionId,
+    state: u8,
+    percent: u8,
+) {
+    if state == 0 {
+        progress.remove(&id);
+    } else {
+        progress.insert(id, (state, percent));
     }
 }
 

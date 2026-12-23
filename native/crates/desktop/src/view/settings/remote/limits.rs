@@ -1,9 +1,11 @@
 //! The phone's rights and alerts on the Remote access page, and the questions asked over it.
 
-use super::{button, card, muted};
+use super::{act, card, muted};
+
+const AWAY_MINUTES: [u8; 7] = [1, 3, 5, 10, 15, 30, 60];
 use crate::app::{App, Msg, RemoteUiMsg};
 use crate::remote_service::RemotePermission;
-use crate::ui::{self, Kind, Look};
+use crate::ui::{self, Ink, Kind, Look, Role};
 use iced::widget::{column, row};
 use iced::{alignment::Vertical, Element};
 
@@ -102,47 +104,95 @@ pub(super) fn allowed<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
 
 pub(super) fn alerts<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     let remote = app.settings.remote;
+    let choices = AWAY_MINUTES
+        .iter()
+        .map(|minutes| {
+            let unit = if *minutes == 1 { "minute" } else { "minutes" };
+            ui::Choice::new(minutes.to_string(), format!("{minutes} {unit}"))
+        })
+        .collect();
     let minutes = remote.approvals_away_minutes;
-    let step = |label: &'static str, next: u8| {
-        button(
+    let picker = ui::picker(look, choices, &minutes.to_string(), move |value| {
+        Msg::Remote(RemoteUiMsg::AwayMinutes(value.parse().unwrap_or(minutes)))
+    });
+    let away = row![
+        ui::check(
             look,
-            Kind::Ghost,
-            label,
-            Msg::Remote(RemoteUiMsg::AwayMinutes(next)),
-        )
-    };
-    let mut rows = vec![option(
-        look,
-        "Notify the phone when a session needs you",
-        "Uses browser notifications while the phone page is open in the background.",
-        remote.approvals_notify,
-        |on| Msg::Remote(RemoteUiMsg::Alerts(on)),
-    )];
-    rows.push(option(
-        look,
-        "Only when this PC has been idle for",
-        "",
-        remote.approvals_only_when_away,
-        |on| Msg::Remote(RemoteUiMsg::OnlyAway(on)),
-    ));
-    rows.push(
-        row![
-            muted(look, format!("{minutes} minutes")),
-            step("Less", minutes.saturating_sub(1)),
-            step("More", minutes.saturating_add(1)),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center)
-        .into(),
-    );
-    rows.push(option(
-        look,
-        "Phone can allow edits to CI and config files",
-        "Off by default. Detection reads the prompt text, so it is best effort.",
-        remote.approvals_allow_config_edits,
-        |on| Msg::Remote(RemoteUiMsg::ConfigEdits(on)),
-    ));
+            "Only when this PC has been idle for",
+            remote.approvals_only_when_away,
+            |on| Msg::Remote(RemoteUiMsg::OnlyAway(on)),
+        ),
+        picker
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(Vertical::Center);
+    let rows = vec![
+        option(
+            look,
+            "Notify the phone when a session needs you",
+            "Uses browser notifications while the phone page is open in the background.",
+            remote.approvals_notify,
+            |on| Msg::Remote(RemoteUiMsg::Alerts(on)),
+        ),
+        away.into(),
+        option(
+            look,
+            "Phone can allow edits to CI and config files",
+            "Off by default. Detection reads the prompt text, so it is best effort.",
+            remote.approvals_allow_config_edits,
+            |on| {
+                Msg::Remote(if on {
+                    RemoteUiMsg::AskConfigEdits
+                } else {
+                    RemoteUiMsg::ConfigEdits(false)
+                })
+            },
+        ),
+    ];
     card(look, "Phone alerts and limits", rows)
+}
+
+/// The question before a phone may allow edits to CI and config files, or before installing.
+fn question<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
+    let (title, body, label, yes) = if app.remote_confirm_config {
+        (
+            "Let phones allow edits to CI and config files?",
+            column![muted(
+                look,
+                "A paired phone will be able to allow changes to build pipelines and configuration files. Such a change can run commands later, on this computer or on a build server."
+            )],
+            "Allow config edits from phones",
+            Msg::Remote(RemoteUiMsg::ConfigEdits(true)),
+        )
+    } else if app.remote_install.asking {
+        (
+            "Install Cloudflare Tunnel?",
+            column![
+                muted(
+                    look,
+                    "Windows Package Manager (winget) will download cloudflared, published by Cloudflare, from the winget source; the installer comes from github.com/cloudflare/cloudflared. Windows may ask for permission. The command, run from your home folder, is:"
+                ),
+                ui::tc(look, Role::Mono, Ink::Text, crate::remote_install::command_line())
+            ],
+            "Install cloudflared",
+            Msg::Remote(RemoteUiMsg::Install),
+        )
+    } else {
+        return None;
+    };
+    let cancel = act(
+        look,
+        Kind::Default,
+        "Cancel",
+        Msg::Remote(RemoteUiMsg::CancelAsk),
+    );
+    let frame = ui::dialog_frame(
+        look,
+        title,
+        body.spacing(ui::tokens::SP2).into(),
+        vec![cancel, act(look, Kind::Primary, label, yes)],
+    );
+    Some(ui::dialog_layer(look, frame))
 }
 
 /// The question waiting over the page, if any.
@@ -159,7 +209,9 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
         );
         return Some(ui::dialog_layer(look, confirm));
     }
-    let wanted = app.remote_confirm_permission?;
+    let Some(wanted) = app.remote_confirm_permission else {
+        return question(app, look);
+    };
     let (title, body, label) = CHOICES
         .iter()
         .find(|choice| choice.permission == wanted)?
@@ -169,13 +221,13 @@ pub(in crate::view) fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'
         title.to_owned(),
         muted(look, body),
         vec![
-            button(
+            act(
                 look,
                 Kind::Default,
                 "Cancel",
                 Msg::Remote(RemoteUiMsg::CancelAsk),
             ),
-            button(
+            act(
                 look,
                 Kind::Primary,
                 label,

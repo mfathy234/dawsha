@@ -25,6 +25,7 @@ dawsha-missions = { path = "../missions" }
 dawsha-sessions = { path = "../sessions" }
 dawsha-skills = { path = "../skills" }
 dawsha-timeline = { path = "../timeline" }
+dawsha-turns = { path = "../turns" }
 dawsha-status = { path = "../status" }
 dawsha-git = { path = "../git" }
 dawsha-winsafe = { path = "../winsafe" }
@@ -39,6 +40,7 @@ dawsha-devtools = { path = "../devtools" }
 dawsha-remote = { path = "../remote" }
 dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
+dawsha-browser = { path = "../browser" }
 dawsha-mcp = { path = "../mcp" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced"] }
@@ -56,9 +58,11 @@ trash = "5"
 ureq = "2"
 regex = "1"
 qrcode = { version = "0.14", default-features = false }
+url = "2"
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 bytes = "1.12"
 encoding_rs = "0.8"
+pdf-extract = "0.12.1"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

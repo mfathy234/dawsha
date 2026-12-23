@@ -53,13 +53,14 @@ pub fn select<'a, M: Clone + 'a>(
     } else {
         super::icons::CHEVRON_DOWN
     };
-    let face = row![
-        super::typo::plain(Role::Label, displayed.to_string())
-            .font(super::fonts::named_font(family)),
-        super::icon_sized(chevron, ICON_SM, look.p.text3),
-    ]
-    .spacing(SP3)
-    .align_y(Vertical::Center);
+    let mut label = super::typo::plain(Role::Label, displayed.to_string());
+    // The bundled Arabic face has no Latin letters, so its own name is written in the interface face.
+    if family != "Dawsha Arabic" {
+        label = label.font(super::fonts::named_font(family));
+    }
+    let face = row![label, super::icon_sized(chevron, ICON_SM, look.p.text3),]
+        .spacing(SP3)
+        .align_y(Vertical::Center);
     let look = *look;
     super::press::press(
         container(face)

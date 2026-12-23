@@ -34,7 +34,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
-      - run: cargo fmt --all --check
+      # In batches: all files on one command line are too long for Windows.
+      - shell: bash
+        run: |
+          find crates -name "*.rs" \( -path "*/tests/*" -o -name lib.rs -o -name main.rs -o -path "*/src/bin/*" -o -name build.rs \) -print0 |
+            xargs -0 -n 60 rustfmt --check --edition 2021
       - run: cargo clippy --all-targets -- -D warnings
 
   # The desktop crate has most of the test programs, so it runs beside the others.

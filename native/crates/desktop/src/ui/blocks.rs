@@ -65,6 +65,35 @@ pub fn swatch<'a, M: 'a>(color: Color, width: f32, height: f32, radius: f32) -> 
         .into()
 }
 
+/// A round colour to pick, `side` wide; the chosen one has an accent ring.
+pub fn color_dot<'a, M: Clone + 'a>(
+    look: &Look,
+    color: Color,
+    side: f32,
+    chosen: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let ring = if chosen {
+        look.p.accent
+    } else {
+        Color::TRANSPARENT
+    };
+    iced::widget::button(Space::new())
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .on_press(on_press)
+        .style(move |_, _| iced::widget::button::Style {
+            background: Some(Background::Color(color)),
+            border: Border {
+                color: ring,
+                width: 2.0,
+                radius: (side / 2.0).into(),
+            },
+            ..iced::widget::button::Style::default()
+        })
+        .into()
+}
+
 /// A span on a timeline: a soft fill of `tone` with a matching edge and a caption, taking
 /// `portion` of its row. With a message it is pressable.
 pub fn span<'a, M: Clone + 'a>(
@@ -105,4 +134,65 @@ pub fn span<'a, M: Clone + 'a>(
             }
         })
         .into()
+}
+
+/// A row of code with a soft band of `color` behind it, or none.
+pub fn tint_row<'a, M: 'a>(
+    color: Option<Color>,
+    content: impl Into<iced::Element<'a, M>>,
+) -> iced::Element<'a, M> {
+    container(content)
+        .width(Length::Fill)
+        .padding(iced::Padding::from([0.0, 12.0]))
+        .clip(true)
+        .style(move |_| container::Style {
+            background: color.map(|color| Background::Color(super::look::alpha(color, 14.0))),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The fill behind a borderless inset: a diff, a command's output or a check's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsetFill {
+    /// The sunken well.
+    Well,
+    /// The pane surface.
+    Surface,
+}
+
+/// A borderless inset with the control radius.
+pub fn inset<'a, M: 'a>(
+    look: &Look,
+    fill: InsetFill,
+    content: impl Into<iced::Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let color = match fill {
+        InsetFill::Well => look.p.well,
+        InsetFill::Surface => look.p.surface,
+    };
+    filled(color, super::tokens::R_CONTROL, content)
+}
+
+/// The borderless raised card under a reply.
+pub fn reply_card<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<iced::Element<'a, M>>,
+) -> container::Container<'a, M> {
+    filled(look.p.raised, super::tokens::R_CARD, content)
+}
+
+fn filled<'a, M: 'a>(
+    color: Color,
+    radius: f32,
+    content: impl Into<iced::Element<'a, M>>,
+) -> container::Container<'a, M> {
+    container(content).style(move |_| container::Style {
+        background: Some(Background::Color(color)),
+        border: Border {
+            radius: radius.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    })
 }

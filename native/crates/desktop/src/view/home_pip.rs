@@ -12,7 +12,9 @@ use iced::{Element, Length, Padding};
 use std::time::Instant;
 
 /// Narrower than this, Pip is drawn smaller and the bubble goes under the counters.
-const ROOMY: f32 = 560.0;
+const ROOMY: f32 = 600.0;
+/// A narrow card shorter than this has no room for the bubble under the counters.
+const TALL: f32 = 272.0;
 
 fn mood_words(mood: Mood, working: usize) -> String {
     let word = match mood {
@@ -30,7 +32,7 @@ fn mood_words(mood: Mood, working: usize) -> String {
 
 /// What the bubble says, and the session it opens.
 fn line(groups: &CardGroups) -> (String, Option<usize>) {
-    let named = |title: &str| ui::fit_text(title, 28);
+    let named = |title: &str| ui::joined(&ui::fit_text(title, 28));
     match (
         groups.needs.as_slice(),
         groups.working.as_slice(),
@@ -62,9 +64,10 @@ fn line(groups: &CardGroups) -> (String, Option<usize>) {
 pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = Instant::now();
-    let mood = app.companion.mood(now);
-    let shown = app.settings.companion;
     let picture = pip_for(app, now);
+    let mood = picture.mood;
+    let coat = format!("{} · ", picture.coat.label());
+    let shown = app.settings.companion;
     let today = chrono::Local::now().date_naive();
     let stats = app.settings.pip_stats.on(today);
     let streak = app.settings.pip_stats.streak_on(today);
@@ -95,7 +98,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
         ]
         .spacing(ui::tokens::SP2);
         let foot = row![
-            ui::tc(&look, Role::Secondary, Ink::AnchorMuted, "Mint · "),
+            ui::tc(&look, Role::Secondary, Ink::AnchorMuted, coat.clone()),
             dash::glow_link(
                 &look,
                 "Customize Pip",
@@ -116,13 +119,14 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
             ui::tc(&look, Role::MetricXl, Ink::Anchor, stats.cheers.to_string()),
             Space::new().height(Length::Fixed(ui::tokens::SP2)),
             tiles,
+            Space::new().height(Length::Fixed(ui::tokens::SP2)),
             Space::new().height(Length::Fill),
             foot,
         ];
         let mut beside = None;
         if roomy {
             beside = Some(bubble);
-        } else {
+        } else if size.height >= TALL {
             left = left
                 .push(Space::new().height(Length::Fixed(ui::tokens::SP2)))
                 .push(bubble);
@@ -163,5 +167,5 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
         }
         layers.into()
     });
-    dash::glow_card(&look, body)
+    dash::glow_card(&look, !app.home.board.editing, body)
 }

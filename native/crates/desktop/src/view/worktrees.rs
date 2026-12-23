@@ -50,16 +50,24 @@ fn cleanup_row(entry: CleanupRow, look: &Look) -> Element<'static, Msg> {
             })
         })
     } else {
-        ui::chip(look, Tone::Muted, "In use").into()
+        let why = if entry.risky { "Kept" } else { "In use" };
+        ui::chip(look, Tone::Muted, why).into()
     };
     let mut item = ui::list_row(look, entry.branch.clone())
         .lead(ui::Lead::Element(lead))
-        .secondary(format!("{} · {}", entry.folder, entry.detail));
+        .secondary(format!(
+            // The mark keeps an Arabic folder name from pulling the size to its own side.
+            "{}\u{200E} · {}",
+            entry.folder, entry.detail
+        ));
     for badge in &entry.badges {
         item = item.trailing(badge_view(badge, look));
     }
     item.into()
 }
+
+/// The tallest the list of worktrees grows before it scrolls.
+const LIST_HEIGHT: f32 = 320.0;
 
 fn list_body(state: &CleanupState, now: i64, look: &Look) -> Element<'static, Msg> {
     let rows = state.rows(now);
@@ -75,7 +83,7 @@ fn list_body(state: &CleanupState, now: i64, look: &Look) -> Element<'static, Ms
     for entry in rows {
         list = list.push(cleanup_row(entry, look));
     }
-    ui::scroll(look, list)
+    ui::scroll_fit(look, list, LIST_HEIGHT)
 }
 
 /// The dialog itself: the list, the tools, the branch box and the removal action.
@@ -96,9 +104,17 @@ pub(super) fn cleanup_dialog(state: &CleanupState, now: i64, p: Palette) -> Elem
             .on_press_maybe((!state.busy).then(|| act(Dm::CleanupRefresh))),
     ]
     .spacing(ui::tokens::SP2)
-    .wrap();
+    .align_y(iced::Alignment::Center);
     let mut content = column![
-        ui::t(&look, Role::Body, wt::CLEANUP_INTRO),
+        ui::t(
+            &look,
+            Role::Body,
+            if state.keep_risky {
+                wt::KEEPING_INTRO
+            } else {
+                wt::CLEANUP_INTRO
+            }
+        ),
         tools,
         ui::tc(&look, Role::Secondary, Ink::Text2, state.status.clone()),
         list_body(state, now, &look),
@@ -120,8 +136,7 @@ pub(super) fn cleanup_dialog(state: &CleanupState, now: i64, p: Palette) -> Elem
             (!plan.items.is_empty() && !state.busy).then(|| act(Dm::CleanupPressed)),
         ),
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap();
+    .spacing(ui::tokens::SP2);
     ui::dialog_layer(
         &look,
         ui::dialog_card(
@@ -141,17 +156,7 @@ pub(super) fn cleanup_dialog(state: &CleanupState, now: i64, p: Palette) -> Elem
 pub(super) fn cleanup_ask(ask: &CleanupAsk, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let dialog = match ask {
-        CleanupAsk::Removal(plan) => {
-            let copy = wt::removal_copy(plan);
-            ui::confirm_many(
-                &look,
-                ui::Verb::Remove,
-                "worktrees",
-                &copy.folders,
-                act(Dm::CleanupConfirm),
-                act(Dm::CancelAsk),
-            )
-        }
+        CleanupAsk::Removal(plan) => removal_dialog(&look, &wt::removal_copy(plan)),
         CleanupAsk::Risks(plan) => match wt::risks_copy(plan) {
             Some(copy) => ui::confirm(
                 &look,
@@ -166,4 +171,35 @@ pub(super) fn cleanup_ask(ask: &CleanupAsk, p: Palette) -> Element<'static, Msg>
         },
     };
     ui::dialog_layer(&look, dialog)
+}
+
+/// Names every folder that will be deleted; one folder is named on the button too.
+fn removal_dialog(look: &Look, copy: &wt::RemovalCopy) -> Element<'static, Msg> {
+    let mut folders = Column::new().spacing(ui::tokens::SP1);
+    for folder in &copy.folders {
+        folders = folders.push(ui::tc(look, Role::Mono, Ink::Text, folder.clone()));
+    }
+    let listed = ui::scroll_fit(look, folders, 220.0);
+    let body = column![
+        ui::tc(look, Role::Body, Ink::Text2, copy.body.clone()),
+        listed
+    ]
+    .spacing(ui::tokens::SP3);
+    let button = match copy.folders.as_slice() {
+        [only] => format!("Remove {}", ui::fit_text(&wt::folder_name(only), 28)),
+        _ => copy.button.clone(),
+    };
+    ui::dialog_frame(
+        look,
+        copy.title.clone(),
+        body.into(),
+        vec![
+            ui::btn(look, Kind::Default, "Cancel")
+                .on_press(act(Dm::CancelAsk))
+                .into(),
+            ui::btn(look, Kind::Danger, button)
+                .on_press(act(Dm::CleanupConfirm))
+                .into(),
+        ],
+    )
 }

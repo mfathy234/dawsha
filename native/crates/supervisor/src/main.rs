@@ -2,6 +2,7 @@
 #![windows_subsystem = "windows"]
 
 use dawsha_supervisor::paths::{new_credential, pipe_name};
+use dawsha_supervisor::script_folder::remove_left_over;
 use dawsha_supervisor::server::serve;
 use std::time::Duration;
 
@@ -11,7 +12,16 @@ fn main() -> std::io::Result<()> {
     #[cfg(windows)]
     let _job = kill_children_on_exit();
     let credential = new_credential()?;
+    // Off the start-up path: the temp folder can be large.
+    std::thread::spawn(remove_old_shell_files);
     serve(&pipe_name(), credential, Duration::from_secs(30))
+}
+
+fn remove_old_shell_files() {
+    let running = dawsha_winsafe::process_exists;
+    if let Err(error) = remove_left_over(&std::env::temp_dir(), running) {
+        dawsha_supervisor::paths::log(&format!("could not look for old shell files: {error}"));
+    }
 }
 
 #[cfg(windows)]

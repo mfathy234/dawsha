@@ -46,6 +46,12 @@ pub enum RemoteUiMsg {
     AwayMinutes(u8),
     /// Let phones allow edits to CI and config files.
     ConfigEdits(bool),
+    /// Ask before phones may allow edits to CI and config files.
+    AskConfigEdits,
+    /// Ask before installing the tunnel program.
+    AskInstall,
+    /// Install it.
+    Install,
     /// Copy the public address.
     CopyLink,
     /// Check that the address answers.
@@ -76,7 +82,19 @@ pub(super) fn tick(app: &mut App) {
     for status in statuses {
         apply(app, status);
     }
+    app.remote_install.drain();
     renew_code(app);
+}
+
+/// Runs the install the person just agreed to; a second yes while it runs does nothing.
+fn install(app: &mut App) {
+    if !std::mem::take(&mut app.remote_install.asking) || app.remote_install.running.is_some() {
+        return;
+    }
+    app.remote_install = crate::remote_install::InstallState {
+        running: Some(crate::remote_install::start()),
+        ..Default::default()
+    };
 }
 
 fn apply(app: &mut App, status: RemoteStatus) {
@@ -283,7 +301,14 @@ pub(super) fn confirm_remove(app: &mut App) {
 pub(super) fn update(app: &mut App, message: RemoteUiMsg) -> Task<Msg> {
     match message {
         RemoteUiMsg::Ask(permission) => app.remote_confirm_permission = Some(permission),
-        RemoteUiMsg::CancelAsk => app.remote_confirm_permission = None,
+        RemoteUiMsg::CancelAsk => {
+            app.remote_confirm_permission = None;
+            app.remote_confirm_config = false;
+            app.remote_install.asking = false;
+        }
+        RemoteUiMsg::AskConfigEdits => app.remote_confirm_config = true,
+        RemoteUiMsg::AskInstall => app.remote_install.asking = true,
+        RemoteUiMsg::Install => install(app),
         RemoteUiMsg::NotifyLink(on) => {
             change_settings(app, |s| s.remote.notify_link_change = on);
         }
@@ -295,6 +320,7 @@ pub(super) fn update(app: &mut App, message: RemoteUiMsg) -> Task<Msg> {
             s.remote.approvals_away_minutes = minutes.clamp(1, 60);
         }),
         RemoteUiMsg::ConfigEdits(on) => {
+            app.remote_confirm_config = false;
             change_settings(app, |s| s.remote.approvals_allow_config_edits = on);
         }
         RemoteUiMsg::CopyLink => {

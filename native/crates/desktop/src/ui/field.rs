@@ -17,6 +17,7 @@ pub struct Field<'a, M> {
     on_paste: Option<Box<dyn Fn(String) -> M + 'a>>,
     on_submit: Option<M>,
     search: bool,
+    bare: bool,
     mono: bool,
     compact: bool,
     secure: bool,
@@ -25,6 +26,8 @@ pub struct Field<'a, M> {
     error: Option<String>,
     id: Option<Id>,
     width: Length,
+    height: Option<f32>,
+    on_pane: bool,
 }
 
 /// A field showing `value`, with `placeholder` when empty. Labels are never placeholders: add one with [`Field::label`].
@@ -41,6 +44,7 @@ pub fn field<'a, M>(
         on_paste: None,
         on_submit: None,
         search: false,
+        bare: false,
         mono: false,
         compact: false,
         secure: false,
@@ -49,6 +53,8 @@ pub fn field<'a, M>(
         error: None,
         id: None,
         width: Length::Fill,
+        height: None,
+        on_pane: false,
     }
 }
 
@@ -71,6 +77,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
     /// The round search or filter look, with a leading search icon.
     pub fn search(mut self) -> Self {
         self.search = true;
+        self
+    }
+    /// A borderless well, for a field inside a card; the focus ring stays.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
     /// Mono text: paths, commands and patterns.
@@ -108,6 +119,16 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
         self.id = Some(id);
         self
     }
+    /// A height of its own, in pixels.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+    /// The pane colour behind the text, for a field standing inside a well-coloured card.
+    pub fn on_pane(mut self) -> Self {
+        self.on_pane = true;
+        self
+    }
     /// Sets the width (fields fill their row by default).
     pub fn width(mut self, width: Length) -> Self {
         self.width = width;
@@ -120,7 +141,9 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         let look = f.look;
         let invalid = f.error.is_some();
         let search = f.search;
-        let height = if f.compact { H_MD } else { H_XL };
+        let height = f.height.unwrap_or(if f.compact { H_MD } else { H_XL });
+        let on_pane = f.on_pane;
+        let bare = f.bare;
         let (size, line_px, font) = if f.mono {
             Role::Mono.metrics()
         } else {
@@ -140,7 +163,17 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
                 right: if search { 14.0 } else { SP3 },
             })
             .width(Length::Fill)
-            .style(move |_, status| input_style(&look, status, search, invalid));
+            .style(move |_, status| {
+                let mut style = input_style(&look, status, search, invalid);
+                if on_pane {
+                    style.background = Background::Color(look.p.surface);
+                }
+                if bare && !matches!(status, text_input::Status::Focused { .. }) {
+                    style.border.width = 0.0;
+                    style.border.radius = R_CONTROL.into();
+                }
+                style
+            });
         if let Some(on_input) = f.on_input {
             input = input.on_input(on_input);
         }
@@ -297,28 +330,90 @@ pub fn code_editor<'a, M: Clone + 'a>(
     on_action: impl Fn(text_editor::Action) -> M + 'a,
     height: f32,
 ) -> Element<'a, M> {
+    editor(look, content, None, on_action, height, Role::Mono)
+}
+
+/// The same well for words rather than code, in the interface font.
+pub fn text_box<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    editor(look, content, None, on_action, height, Role::Body)
+}
+
+/// A multi-line code editor with a placeholder shown only while its content is empty.
+pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    placeholder: Option<&'a str>,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    editor(look, content, placeholder, on_action, height, Role::Mono)
+}
+
+/// A message to write: the same well in the interface font, with an id so it can take the keyboard.
+pub fn message_box<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    id: &'static str,
+    placeholder: &'a str,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
     let look = *look;
-    let (size, line_px, font) = Role::Mono.metrics();
+    let (size, _, font) = Role::Body.metrics();
     text_editor(content)
+        .id(id)
         .on_action(on_action)
+        .placeholder(placeholder)
+        .height(Length::Fixed(height))
+        .size(size)
+        .font(font)
+        .style(move |_, status| area_style(&look, status))
+        .into()
+}
+
+fn editor<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    placeholder: Option<&'a str>,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+    role: Role,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, line_px, font) = role.metrics();
+    let editor = text_editor(content).on_action(on_action);
+    let editor = if let Some(placeholder) = placeholder {
+        editor.placeholder(placeholder)
+    } else {
+        editor
+    };
+    editor
         .font(font)
         .size(size)
         .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
         .height(Length::Fixed(height))
         .padding(Padding::from([10.0, SP3]))
-        .style(move |_, status| {
-            let focused = matches!(status, text_editor::Status::Focused { .. });
-            text_editor::Style {
-                background: Background::Color(look.p.well),
-                border: Border {
-                    color: if focused { look.focus } else { look.field_ring },
-                    width: if focused { 2.0 } else { 1.0 },
-                    radius: R_TILE.into(),
-                },
-                placeholder: look.p.text3,
-                value: look.p.text,
-                selection: alpha(look.p.accent, 35.0),
-            }
-        })
+        .style(move |_, status| area_style(&look, status))
         .into()
+}
+
+/// The look of a multi-line field, for one that needs its own id.
+pub fn area_style(look: &Look, status: text_editor::Status) -> text_editor::Style {
+    let focused = matches!(status, text_editor::Status::Focused { .. });
+    text_editor::Style {
+        background: Background::Color(look.p.well),
+        border: Border {
+            color: if focused { look.focus } else { look.field_ring },
+            width: if focused { 2.0 } else { 1.0 },
+            radius: R_TILE.into(),
+        },
+        placeholder: look.p.text3,
+        value: look.p.text,
+        selection: alpha(look.p.accent, 35.0),
+    }
 }

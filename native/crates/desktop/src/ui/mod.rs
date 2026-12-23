@@ -12,9 +12,11 @@ pub mod board_meta;
 pub mod board_tabs;
 pub mod button;
 pub mod card;
+pub mod chart;
 pub mod chip;
 pub mod code_layout;
 pub mod code_view;
+pub mod columns;
 pub mod context_area;
 pub mod dash;
 mod dash_anchor;
@@ -22,6 +24,7 @@ mod dash_data;
 pub mod dialog;
 pub mod diff;
 pub mod doc_tabs;
+pub mod dropdown;
 pub mod enter;
 pub mod field;
 pub mod file_mark;
@@ -33,25 +36,37 @@ pub mod frame_icons;
 pub mod grid;
 mod grid_scroll;
 mod height_grip;
+pub mod highlight;
+pub mod hover;
+pub mod http_buttons;
+pub mod http_field;
+pub mod http_kit;
+mod hung_menu;
 pub mod icons;
 pub mod layout;
 pub mod list;
 pub mod look;
 pub mod markdown;
+pub mod marks;
 pub mod menu;
+pub mod mission;
 pub mod motion;
 pub mod nav;
 pub mod notice;
 pub mod overlay;
 pub mod palette;
 pub mod pane;
+pub mod pane_split;
 pub mod picker;
+pub mod pieces;
 pub mod pip;
+pub mod pip_wear;
 pub mod placed;
 pub mod popover;
 pub mod press;
 pub mod project_icon;
 pub mod qr_code;
+pub mod resize_grip;
 pub mod reveal;
 pub mod review;
 pub mod review_page;
@@ -59,27 +74,36 @@ pub mod rings;
 pub mod seek;
 pub mod segmented;
 pub mod select;
+pub mod sessions;
 pub mod slide;
 pub mod slider;
 pub mod spinner;
 pub mod splitter;
 pub mod sql;
 pub mod sql_highlight;
+mod stacked;
 pub mod states;
 mod surface;
 pub mod svg_path;
 pub mod switch;
+pub mod table;
 pub mod tabs;
+pub mod tags;
 pub mod theme_card;
 pub mod tokens;
 pub mod tree;
 pub mod typo;
 pub mod watch;
+pub mod well;
 pub mod wipe;
+pub mod wizard;
 
 pub use backdrop::{backdrop, preview as picture_preview};
-pub use bar::{bar, BarSize, Level};
-pub use blocks::{account_drag_handle, account_drop_target, account_tint, span, swatch};
+pub use bar::{bar, charge, BarSize, Level};
+pub use blocks::{
+    account_drag_handle, account_drop_target, account_tint, color_dot, inset, reply_card, span,
+    swatch, tint_row, InsetFill,
+};
 pub use board::{
     board_detail, board_face, board_item, board_row, board_skeleton, focus_ring, BoardItem,
     BoardRow, SideTone, BOARD_ROW,
@@ -91,38 +115,61 @@ pub use board_bar::{
 pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
-    btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker, split,
-    split_with_icon, tip_on, IconSize, Kind, Size,
+    block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
+    run_button, run_config_picker, split, split_with_icon, tip_on, IconSize, Kind, Size,
 };
 pub use card::{
-    anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
+    anchor, card, card_button, card_headed, card_rows, filled, floating_card, region, seam, seam_v,
+    slab, speech, tile, Tile,
 };
-pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
+pub use chart::{chart, Chart};
+pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
+pub use columns::{stacked, Stack};
 pub use context_area::context_area;
-pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
-pub use field::{check, check_maybe, code_editor, field, toggle, toggle_maybe};
+pub use dialog::{
+    confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, shorten, Verb,
+};
+pub use dropdown::{dropdown, dropdown_panel};
+pub use field::{
+    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
+    field, message_box, text_box, toggle, toggle_maybe,
+};
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
+pub use highlight::found_text;
+pub use hover::{hover_actions, hover_area};
+pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
-    hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, scroll_fit, scroll_watched, section, side_panel, sidebar, top_bar, view_switch, View,
+    hero_header, inline_views, logo, logo_button, page, page_fixed, page_head, page_header,
+    page_scroll, scroll, scroll_fit, scroll_fit_named, scroll_sized, scroll_watched, section,
+    settings_scroll, side_panel, sidebar, top_bar, view_switch, View, SIDE_SCROLL,
 };
 pub use list::{
-    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, panel, setting_row,
-    setting_row_flush, sticky_table, table_frame, Lead,
+    data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,
+    option_row, panel, pref_row, pref_stack, row_mark, setting_row, setting_row_flush, sort_head,
+    sticky_table, subhead, table_frame, tall_row, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{
-    image_full_handle, image_in_thread, image_preview, image_thumbnail, image_thumbnail_handle,
-    linked_text, markdown_table, markdown_text, svg_preview,
+    image_full_handle, image_in_thread, image_preview, image_preview_sized, image_thumbnail,
+    image_thumbnail_handle, linked_text, markdown_table, markdown_text, svg_preview,
 };
-pub use menu::{menu, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor};
+pub use marks::{agent_color, highlighted};
+pub use menu::{
+    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row, menu_separator,
+    popup_layer, press_row, toast, Anchor,
+};
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
-pub use picker::{picker, Choice};
+pub use pane_split::split_grid;
+pub use picker::{picker, select_field, Choice};
+pub use pieces::{
+    band, choice, flag, flat_card, framed, list_button, marked, mono_block, pill, surface_card,
+    well_card, ChoiceStyle, Tint,
+};
 pub use popover::{anchored, anchored_start};
 pub use project_icon::project_icon;
 pub use review::{
@@ -135,14 +182,19 @@ pub use segmented::{segment, segment_maybe, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
+pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};
 pub use states::{
-    callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
+    callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
+    Severity,
 };
-pub use tabs::{panel_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
+pub use table::{line_band, link, state_word, sunk, table_row, well};
+pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{
-    clamp_lines, fill_line, fit_text, fit_width, line, sample, t, tc, text_width, Role,
+    clamp_lines, fill_line, fit_text, fit_width, isolate, joined, line, ltr, sample, t, tc,
+    text_width, Role,
 };
-pub use watch::{on_escape, on_release_anywhere};
+pub use watch::{on_escape, on_escape_maybe, on_release_anywhere};
+pub use well::{area, json_area, Ground};
 
 use iced::widget::svg;
 use iced::{Color, Element, Length};

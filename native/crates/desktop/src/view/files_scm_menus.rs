@@ -226,6 +226,7 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
             ))),
         )],
         ScmMenu::Hunk(path, index) => hunk(app, &look, path, *index)?,
+        ScmMenu::Send => send(app, &look),
     };
     let height = items.len() as f32 * ROW;
     let x = at.x.min(app.window.width - WIDTH - 8.0).max(8.0);
@@ -242,7 +243,17 @@ fn more(app: &App, look: &Look, path: Option<&str>) -> Vec<Element<'static, Msg>
     let file = path.and_then(|path| {
         status.and_then(|status| status.info.files.iter().find(|file| file.path == path))
     });
-    let mut items = Vec::new();
+    let mut items = vec![
+        item(
+            look,
+            "Callers not updated\u{2026}",
+            app.files
+                .stale_callers_request
+                .is_none()
+                .then(|| pick(FilesMsg::StaleCallersRun)),
+        ),
+        ui::menu_separator(look),
+    ];
     if let Some(file) = file {
         let name = dawsha_files::name_of(&file.path).to_string();
         let action = |action| Some(choose(FilesMsg::ScmAction(action)));
@@ -279,6 +290,18 @@ fn more(app: &App, look: &Look, path: Option<&str>) -> Vec<Element<'static, Msg>
             look,
             label,
             enabled.then(|| choose(FilesMsg::ScmAction(action))),
+        ));
+    }
+    items
+}
+
+fn send(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
+    let mut items = vec![ui::menu_group(look, "Send to session")];
+    for session in crate::app::files::review::live_sessions(app) {
+        items.push(item(
+            look,
+            session.title,
+            Some(act(FilesMsg::Scm(ScmUi::Send(Some(session.session))))),
         ));
     }
     items

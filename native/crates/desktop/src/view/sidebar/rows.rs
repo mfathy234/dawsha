@@ -1,5 +1,6 @@
 //! The list's rows. Only those in view are built.
 
+use super::care_rows;
 use super::session::{session, Listing};
 use super::{data, menu_top, open, Data};
 use crate::app::sidebar::{Hover, Menu, SidebarMsg};
@@ -22,13 +23,24 @@ pub(super) fn list<'a>(app: &'a App, look: &Look, height: f32) -> Element<'a, Ms
     let mut list = column![Space::new().height(Length::Fixed(window.above))];
     for at in window.start..window.end {
         let item = &data.rows[at];
-        list = list.push(
-            column![
-                container(one(app, look, &data, at)).height(Length::Fixed(item.height())),
-                Space::new().height(Length::Fixed(GAP))
-            ]
-            .width(Length::Fill),
-        );
+        let shown = container(one(app, look, &data, at)).height(Length::Fixed(item.height()));
+        let gap = Space::new().height(Length::Fixed(GAP));
+        let waiting = |at: usize| matches!(data.rows.get(at), Some(Row::Waiting(_)));
+        // The waiting sessions and their heading sit on one tinted block.
+        list = list.push(if waiting(at) && !waiting(at + 1) {
+            column![ui::frame::needs_wash(look, shown, false, true), gap].width(Length::Fill)
+        } else if waiting(at) || matches!(item, Row::NeedsHead(_)) {
+            let first = matches!(item, Row::NeedsHead(_));
+            column![ui::frame::needs_wash(
+                look,
+                column![shown, gap],
+                first,
+                false
+            )]
+            .width(Length::Fill)
+        } else {
+            column![shown, gap].width(Length::Fill)
+        });
     }
     list = list.push(Space::new().height(Length::Fixed(window.below)));
     ui::scroll_watched(
@@ -53,7 +65,14 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
             };
             session(app, look, data, at, *s, listing)
         }
-        Row::NoSessions(id) => no_sessions(look, id, data.missing.contains(id)),
+        Row::PinnedHead(count) => head(look, "Pinned", Ink::Text3, Some(count.to_string())),
+        Row::Pinned(s) => session(app, look, data, at, *s, Listing::Pinned),
+        Row::SnoozedHead(count) => care_rows::snoozed_head(app, look, *count),
+        Row::Snoozed(s) => care_rows::snoozed(app, look, &data.snoozed[*s]),
+        Row::NoSessions(id) => match care_rows::pinned_above(app, data, id) {
+            Some(words) => care_rows::note(look, words),
+            None => no_sessions(look, id, data.missing.contains(id)),
+        },
         Row::QuietLabel => column![
             Space::new().height(Length::Fixed(ui::tokens::SP2)),
             ui::seam(look),
@@ -201,6 +220,7 @@ fn project<'a>(
         face,
         actions,
         RowSpec {
+            foot: ui::tokens::R_CONTROL,
             height: data.rows[at].height(),
             indent: if quiet {
                 ui::tokens::SP5

@@ -1,17 +1,23 @@
 //! The Chat view: the active agent's thread, slash suggestions and the composer.
 
+use super::chat_turns;
+use crate::app::saved_prompts::SavedMsg;
 use crate::app::{composer_id, App, Msg};
-use crate::chat::{suggestions, Row as Row2, RowKind};
+use crate::chat::{fuzzy_score, suggestions, Row as Row2, RowKind};
+use crate::saved_prompts::{one_line, text_to_save};
 use crate::theme::Palette;
+use crate::turn_cards::TurnSummary;
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Tile, Tone};
+use dawsha_core::ids::SessionId;
 use iced::alignment::Alignment;
 use iced::widget::{center_x, column, container, responsive, row, Column, Row, Space};
 use iced::{Element, Length, Size};
+use std::collections::HashMap;
 
 /// How many slash-command suggestions the list shows.
 const SUGGESTION_ROWS: usize = 8;
 /// The widest the thread and composer grow.
-const THREAD_WIDTH: f32 = 760.0;
+const THREAD_WIDTH: f32 = 720.0;
 const LARGE_WIDTH: f32 = 900.0;
 const LARGE_HEIGHT: f32 = 560.0;
 
@@ -149,12 +155,108 @@ fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if rows.is_empty() {
         lines = lines.push(ui::empty_line(look, empty_line(app)));
     }
-    for row in &rows {
-        lines = lines.push(row_view(row, look, folder.as_deref(), &app.file_link_cache));
+    let cards = cards_by_row(app);
+    let skipped = app.chat.row_count().saturating_sub(rows.len());
+    if let Some(line) = super::rewind::tried_line(app, look) {
+        lines = lines.push(line);
+    }
+    let turns = turns_by_row(app);
+    let session = app.chat.active_session();
+    let mark = app
+        .turns
+        .rewind
+        .mark
+        .as_ref()
+        .filter(|mark| Some(mark.session) == session);
+    // Everything from a rewound or edited message on is dimmed, until a newer message is sent.
+    let dim_id = mark
+        .map(|mark| mark.message.as_str())
+        .or_else(|| app.turns.rewind.edit.as_ref().map(|e| e.message.as_str()));
+    let dim_from = dim_id.and_then(|id| {
+        turns
+            .iter()
+            .position(|turn| turn.is_some_and(|turn| turn.role == "user" && turn.id == id))
+    });
+    let newer = mark.zip(dim_from).is_some_and(|(_, from)| {
+        turns
+            .iter()
+            .skip(from + 1)
+            .flatten()
+            .any(|turn| turn.role == "user" && turn.at > turns[from].and_then(|t| t.at))
+    });
+    let dim_from = dim_from.filter(|_| !newer);
+    for (at, row) in rows.iter().enumerate() {
+        let place = at + skipped;
+        let turn = turns.get(place).copied().flatten();
+        let dim = dim_from.is_some_and(|from| place >= from);
+        let edit =
+            app.turns.rewind.edit.as_ref().filter(|edit| {
+                turn.is_some_and(|turn| turn.role == "user" && turn.id == edit.message)
+            });
+        if let Some(mark) = mark.filter(|_| dim_from == Some(place)) {
+            lines = lines.push(super::rewind::mark_line(look, mark.at, mark.paths.len()));
+        }
+        lines = lines.push(match (&row.tool, row.kind, edit) {
+            (Some(call), RowKind::Tool, _) => chat_turns::tool_row(app, look, call),
+            (_, RowKind::User, Some(edit)) => super::rewind::edit_box(look, edit),
+            (_, RowKind::User, None) => {
+                let shown = row_view(row, look, folder.as_deref(), &app.file_link_cache, dim);
+                match turn {
+                    Some(turn) => ui::hover_actions(
+                        shown,
+                        super::rewind::actions(app, look, &turn.id, turn.at, &row.text),
+                    ),
+                    None => shown,
+                }
+            }
+            _ => row_view(row, look, folder.as_deref(), &app.file_link_cache, dim),
+        });
+        if let Some((session, summary)) = cards.get(&(at + skipped)) {
+            let folder = session_folder(app, *session).unwrap_or_default();
+            let key = (*session, summary.key.clone());
+            lines = lines.push(chat_turns::card(app, look, key, summary, &folder));
+        }
     }
     ui::scroll_watched(look, lines, |viewport| {
         Msg::ChatScrolled(viewport.relative_offset().y)
     })
+}
+
+/// The turn behind each row of the whole thread; None for a divider.
+fn turns_by_row(app: &App) -> Vec<Option<&dawsha_chat::Turn>> {
+    let mut turns = Vec::new();
+    for stretch in &app.chat.stretches {
+        if stretch.divider.is_some() {
+            turns.push(None);
+        }
+        turns.extend(stretch.turns.iter().map(Some));
+    }
+    turns
+}
+
+/// Each reply card by the place of its reply in the whole thread.
+fn cards_by_row(app: &App) -> HashMap<usize, (SessionId, &TurnSummary)> {
+    let mut cards = HashMap::new();
+    let mut before = 0;
+    for stretch in &app.chat.stretches {
+        before += usize::from(stretch.divider.is_some());
+        let list = app.turns.summaries.get(&(stretch.session, stretch.part));
+        for summary in list.into_iter().flatten() {
+            if summary.reply < stretch.turns.len() {
+                cards.insert(before + summary.reply, (stretch.session, summary));
+            }
+        }
+        before += stretch.turns.len();
+    }
+    cards
+}
+
+fn session_folder(app: &App, session: SessionId) -> Option<String> {
+    app.panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone())
 }
 
 fn empty_line(app: &App) -> &'static str {
@@ -170,35 +272,22 @@ fn row_view(
     look: &Look,
     folder: Option<&str>,
     cache: &crate::file_links::LinkSegmentCache,
+    dim: bool,
 ) -> Element<'static, Msg> {
     if row.kind == RowKind::Divider {
         return center_x(ui::t(look, Role::Caption, row.text.clone())).into();
     }
     let mine = row.kind == RowKind::User;
-    let linked = folder.and_then(|folder| {
-        let segments = crate::file_links::cached_segments(cache, folder, &row.text)?;
-        segments
-            .iter()
-            .any(|segment| segment.link.is_some())
-            .then(|| {
-                let folder = folder.to_string();
-                ui::linked_text(
-                    look,
-                    Role::Body,
-                    segments
-                        .iter()
-                        .map(|segment| (segment.text.clone(), segment.link.clone()))
-                        .collect(),
-                    move |file| Msg::FileLinkClick(folder.clone(), file),
-                )
-            })
-    });
+    let linked = super::chat_links::linked(look, folder, cache, &row.text);
     let text =
         |ink| linked.unwrap_or_else(|| ui::tc(look, Role::Body, ink, row.text.clone()).into());
     let message: Element<'static, Msg> = match row.kind {
-        RowKind::User => ui::tile(look, Tile::Raised, text(Ink::Text)).into(),
+        RowKind::User => {
+            let ink = if dim { Ink::Text3 } else { Ink::Text };
+            ui::tile(look, Tile::Raised, text(ink)).into()
+        }
         RowKind::Tool => text(Ink::Text3),
-        _ => text(Ink::Text),
+        _ => text(if dim { Ink::Text3 } else { Ink::Text }),
     };
     let mut body = column![message].spacing(ui::tokens::SP2).align_x(if mine {
         Alignment::End
@@ -243,8 +332,42 @@ fn row_view(
     }
 }
 
+fn saved_rows(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
+    let draft = &app.chat.draft;
+    let query = draft
+        .strip_prefix('/')
+        .filter(|q| !q.contains(char::is_whitespace));
+    let row = |label: String, message: SavedMsg| {
+        ui::btn(look, Kind::Ghost, label)
+            .fill()
+            .on_press(Msg::Saved(message))
+            .into()
+    };
+    let mut rows: Vec<Element<'static, Msg>> = app
+        .settings
+        .saved_prompts
+        .iter()
+        .filter(|p| query.is_some_and(|q| fuzzy_score(q, &p.name).is_some()))
+        .take(SUGGESTION_ROWS)
+        .map(|p| {
+            let label = format!("{} · {}", p.name, one_line(&p.text));
+            row(label, SavedMsg::Use(p.id.clone()))
+        })
+        .collect();
+    let saving = text_to_save(draft).is_some_and(|text| !text.is_empty());
+    if saving || query.is_some_and(|q| !q.is_empty() && "save".starts_with(q)) {
+        let label = "/save · Save the rest of this message as a prompt".to_string();
+        rows.push(row(label, SavedMsg::AskSave));
+    }
+    rows
+}
+
 fn suggestion_list(app: &App, look: &Look) -> Element<'static, Msg> {
     let mut list = Column::new().spacing(ui::tokens::SP1);
+    let saved = saved_rows(app, look);
+    if !saved.is_empty() {
+        list = list.push(ui::t(look, Role::Caption, "Saved")).extend(saved);
+    }
     for command in suggestions(&app.chat.draft, &app.chat.commands)
         .into_iter()
         .take(SUGGESTION_ROWS)

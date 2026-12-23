@@ -1,6 +1,6 @@
 //! Unix timestamp parsing and five-field UTC cron descriptions.
 
-use chrono::{DateTime, Local, NaiveDateTime, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, Utc};
 
 /// Parsed timestamp with milliseconds and ISO UTC text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,13 +61,8 @@ pub fn parse_timestamp(input: &str, now_ms: i64) -> Result<Timestamp, String> {
             )
         }
     } else {
-        let parsed = DateTime::parse_from_rfc3339(value)
-            .map(|date| date.timestamp_millis())
-            .or_else(|_| {
-                NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S")
-                    .map(|date| date.and_utc().timestamp_millis())
-            })
-            .map_err(|_| "Could not parse this timestamp or date string.".to_string())?;
+        let parsed = parse_date(value)
+            .ok_or_else(|| "Could not parse this timestamp or date string.".to_string())?;
         (parsed, "date")
     };
     let date = DateTime::<Utc>::from_timestamp_millis(ms)
@@ -77,11 +72,42 @@ pub fn parse_timestamp(input: &str, now_ms: i64) -> Result<Timestamp, String> {
         ms,
         seconds: ms.div_euclid(1000),
         iso: date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        utc: date.to_rfc2822(),
-        local: local.format("%Y-%m-%d %H:%M:%S").to_string(),
+        utc: date.format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
+        local: local_text(&local),
         relative: relative_time(ms, now_ms),
         detected: detected.into(),
     })
+}
+
+/// A local date and time the way the released app shows it: `12/22/2026, 3:04:05 PM`.
+pub fn local_text<Tz: chrono::TimeZone>(date: &DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    date.format("%-m/%-d/%Y, %-I:%M:%S %p").to_string()
+}
+
+/// The forms `Date.parse` reads most often: ISO with a zone, RFC 2822, a date alone (UTC) and a
+/// date with a time and no zone (local time).
+fn parse_date(value: &str) -> Option<i64> {
+    if let Ok(date) =
+        DateTime::parse_from_rfc3339(value).or_else(|_| DateTime::parse_from_rfc2822(value))
+    {
+        return Some(date.timestamp_millis());
+    }
+    if let Ok(day) = NaiveDate::parse_from_str(value, "%Y-%m-%d") {
+        return Some(day.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis());
+    }
+    [
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M",
+    ]
+    .iter()
+    .find_map(|format| NaiveDateTime::parse_from_str(value, format).ok())
+    .and_then(|naive| naive.and_local_timezone(Local).earliest())
+    .map(|date| date.timestamp_millis())
 }
 
 fn relative_time(ms: i64, now_ms: i64) -> String {
@@ -109,127 +135,3 @@ fn relative_time(ms: i64, now_ms: i64) -> String {
         format!("{wording} ago")
     }
 }
-
-/// Describes a five-field cron expression and returns upcoming UTC minute matches.
-pub fn describe_cron(
-    expression: &str,
-    from_ms: i64,
-    count: usize,
-) -> Result<CronDescription, String> {
-    let clean = expression.split_whitespace().collect::<Vec<_>>().join(" ");
-    let fields: Vec<&str> = clean.split(' ').collect();
-    if clean.is_empty() {
-        return Err("Enter a 5-field cron expression (min hour day month weekday).".into());
-    }
-    if fields.len() != 5 {
-        return Err(format!(
-            "Expected 5 cron fields (min hour dom month dow), got {}.",
-            fields.len()
-        ));
-    }
-    let ranges = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)];
-    let parsed: Vec<Vec<u32>> = fields
-        .iter()
-        .zip(ranges)
-        .map(|(field, (min, max))| parse_field(field, min, max))
-        .collect::<Result<_, _>>()?;
-    let start = DateTime::<Utc>::from_timestamp_millis(from_ms)
-        .ok_or_else(|| "Invalid start date.".to_string())?
-        .timestamp()
-        .div_euclid(60)
-        * 60
-        + 60;
-    let mut runs = Vec::new();
-    let end = start.saturating_add(28 * 366 * 24 * 60 * 60);
-    let mut cursor = start;
-    while cursor < end && runs.len() < count.min(50) {
-        let Some(date) = DateTime::<Utc>::from_timestamp(cursor, 0) else {
-            return Err("Invalid start date.".into());
-        };
-        let dom = parsed[2].contains(&date.day());
-        let dow = parsed[4].contains(&date.weekday().num_days_from_sunday());
-        let day_match = if fields[2] != "*" && fields[4] != "*" {
-            dom || dow
-        } else {
-            dom && dow
-        };
-        if parsed[3].contains(&date.month())
-            && day_match
-            && parsed[1].contains(&date.hour())
-            && parsed[0].contains(&date.minute())
-        {
-            runs.push(cursor.saturating_mul(1000));
-        }
-        cursor = cursor.saturating_add(60);
-    }
-    if !runs.is_empty() && fields.iter().all(|field| *field == "*") {
-        return Ok(CronDescription {
-            description: "Every minute (UTC)".into(),
-            runs_ms: runs,
-        });
-    }
-    if runs.is_empty() && count > 0 {
-        return Err("No matching run dates found within the next 28 years.".into());
-    }
-    Ok(CronDescription {
-        description: format!(
-            "At {} {} {} {} {} (UTC)",
-            fields[0], fields[1], fields[2], fields[3], fields[4]
-        ),
-        runs_ms: runs,
-    })
-}
-
-fn parse_field(field: &str, min: u32, max: u32) -> Result<Vec<u32>, String> {
-    let mut values = Vec::new();
-    for part in field.split(',') {
-        if part.is_empty() {
-            return Err("Cron fields cannot contain empty items.".into());
-        }
-        let pieces: Vec<&str> = part.split('/').collect();
-        if pieces.len() > 2 {
-            return Err("Invalid cron step syntax.".into());
-        }
-        let step = if pieces.len() == 2 {
-            pieces[1]
-                .parse::<u32>()
-                .ok()
-                .filter(|step| *step > 0)
-                .ok_or_else(|| "Cron steps must be positive whole numbers.".to_string())?
-        } else {
-            1
-        };
-        let base = pieces[0];
-        let (first, last) = if base == "*" {
-            (min, max)
-        } else if let Some((a, b)) = base.split_once('-') {
-            (
-                a.parse::<u32>()
-                    .map_err(|_| "Invalid cron range.".to_string())?,
-                b.parse::<u32>()
-                    .map_err(|_| "Invalid cron range.".to_string())?,
-            )
-        } else {
-            let one = base
-                .parse::<u32>()
-                .map_err(|_| "Invalid cron value.".to_string())?;
-            (one, if pieces.len() == 2 { max } else { one })
-        };
-        if first < min || last > max || first > last {
-            return Err(format!("Cron values must be between {min} and {max}."));
-        }
-        let mut value = first;
-        while value <= last {
-            values.push(if value == 7 && max == 7 { 0 } else { value });
-            match value.checked_add(step) {
-                Some(next) => value = next,
-                None => break,
-            }
-        }
-    }
-    values.sort_unstable();
-    values.dedup();
-    Ok(values)
-}
-
-use chrono::{Datelike, Timelike};

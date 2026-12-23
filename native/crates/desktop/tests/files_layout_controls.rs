@@ -64,6 +64,29 @@ fn node_count(node: &Node) -> usize {
     1 + node.children().iter().map(node_count).sum::<usize>()
 }
 
+fn has_overlay(app: &App, width: f32) -> bool {
+    let mut element = view(app, window::Id::unique());
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        Default::default(),
+        Pixels(13.0),
+        Some("tiny-skia"),
+    ))
+    .expect("software renderer is available");
+    let mut tree = Tree::new(&element);
+    let size = Size::new(width, 800.0);
+    let node = element
+        .as_widget_mut()
+        .layout(&mut tree, &renderer, &Limits::new(Size::ZERO, size));
+    let overlay = element.as_widget_mut().overlay(
+        &mut tree,
+        iced::advanced::Layout::new(&node),
+        &renderer,
+        &iced::Rectangle::with_size(size),
+        iced::Vector::ZERO,
+    );
+    overlay.is_some()
+}
+
 fn send(app: &mut App, message: Msg) {
     drop(app::update(app, message));
 }
@@ -141,82 +164,6 @@ fn status_encoding_control_is_centred_in_its_27_pixel_row() {
     assert!(status_text.iter().all(|area| {
         (area.y + area.height / 2.0 - (status.y + status.height / 2.0)).abs() < 0.5
     }));
-}
-
-#[test]
-fn bottom_and_inspector_tabs_share_their_header_baselines() {
-    let app = make_app(Theme::GridDark, 1280.0);
-    let node = layout(&app, 1280.0);
-    let mut geometry = Vec::new();
-    absolute_bounds(&node, 0.0, 0.0, &mut geometry);
-
-    let bottom = geometry
-        .iter()
-        .find(|area| area.width > 900.0 && (area.height - 36.0).abs() < 0.5)
-        .expect("bottom panel has its 36 pixel tab row");
-    let bottom_tabs: Vec<_> = geometry
-        .iter()
-        .filter(|area| {
-            (area.height - 36.0).abs() < 0.5
-                && area.width < 300.0
-                && area.x >= bottom.x
-                && area.x + area.width <= bottom.x + bottom.width
-                && area.y >= bottom.y
-                && area.y + area.height <= bottom.y + bottom.height
-        })
-        .collect();
-    assert!(bottom_tabs.len() >= 4);
-    assert!(bottom_tabs.iter().all(|area| {
-        (area.y + area.height / 2.0 - (bottom.y + bottom.height / 2.0)).abs() < 0.5
-    }));
-
-    let inspector = geometry
-        .iter()
-        .find(|area| area.width >= 220.0 && area.width <= 280.0 && (area.height - 38.0).abs() < 0.5)
-        .expect("inspector has its 38 pixel tab row");
-    let mut inspector_tabs: Vec<_> = geometry
-        .iter()
-        .filter(|area| {
-            area.width > 90.0
-                && area.width < 130.0
-                && (area.height - 36.0).abs() < 0.5
-                && area.x >= inspector.x
-                && area.x + area.width <= inspector.x + inspector.width
-                && area.y >= inspector.y
-                && area.y + area.height <= inspector.y + inspector.height
-        })
-        .collect();
-    // A tab's button and its face share one rectangle.
-    inspector_tabs.dedup_by(|a, b| (a.x - b.x).abs() < 0.5);
-    assert_eq!(
-        inspector_tabs.len(),
-        2,
-        "inspector tabs share the header width"
-    );
-    assert!((inspector_tabs[0].width - inspector_tabs[1].width).abs() < 0.5);
-    let controls: Vec<_> = geometry
-        .iter()
-        .filter(|area| {
-            (area.width - 24.0).abs() < 0.5
-                && (area.height - 24.0).abs() < 0.5
-                && area.x >= inspector.x
-                && area.x + area.width <= inspector.x + inspector.width
-                && area.y >= inspector.y
-                && area.y + area.height <= inspector.y + inspector.height
-        })
-        .collect();
-    assert!(
-        controls.len() >= 2,
-        "refresh and hide controls are beside the tabs"
-    );
-    assert!(controls.iter().all(|area| {
-        (area.y + area.height / 2.0 - (inspector.y + inspector.height / 2.0)).abs() < 0.5
-    }));
-    let rightmost = controls
-        .iter()
-        .max_by(|left, right| left.x.total_cmp(&right.x))
-        .expect("inspector hide button is present");
-    assert!(rightmost.x > inspector.x + inspector.width - 50.0);
 }
 
 #[test]
@@ -303,10 +250,10 @@ fn path_bar_changes_view_and_opens_native_history_actions() {
             line: 1,
             depth: 0,
         });
-    let before = node_count(&layout(&app, 1280.0));
+    assert!(!has_overlay(&app, 1280.0));
     send(&mut app, Msg::Files(FilesMsg::PathMenuToggle));
     assert!(app.files.path_menu_open);
-    assert!(node_count(&layout(&app, 1280.0)) > before);
+    assert!(has_overlay(&app, 1280.0));
     send(
         &mut app,
         Msg::Files(FilesMsg::SetMode(

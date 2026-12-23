@@ -73,6 +73,8 @@ pub fn find_field<'a, M: Clone + 'a>(
 /// A pressable list row of a fixed height. `indent` is the space before the content, `selected`
 /// raises it; `on_context` is the right click.
 pub struct RowSpec<M> {
+    /// The radius of the two bottom corners, round as the block's when the row ends a tinted one.
+    pub foot: f32,
     /// Height in pixels.
     pub height: f32,
     /// Space before the content.
@@ -98,6 +100,7 @@ pub fn row_shell<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let selected = spec.selected;
+    let foot = spec.foot;
     let face = super::press::press(
         container(content)
             .height(Length::Fill)
@@ -128,7 +131,7 @@ pub fn row_shell<'a, M: Clone + 'a>(
             border: Border {
                 color: edge,
                 width: 1.0,
-                radius: R_CONTROL.into(),
+                radius: iced::border::Radius::from(R_CONTROL).bottom(foot),
             },
             ..iced::widget::button::Style::default()
         }
@@ -327,4 +330,29 @@ pub fn column_surface<'a, M: 'a>(
         super::card::seam_v(look),
     ]
     .into()
+}
+
+/// One slice of the tinted block behind the sessions that wait for the person; its ends are round.
+pub fn needs_wash<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    first: bool,
+    last: bool,
+) -> Element<'a, M> {
+    let fill = super::look::mix(look.p.needs, look.p.chrome, 12.0);
+    let (top, bottom) = (
+        if first { super::tokens::R_CARD } else { 0.0 },
+        if last { super::tokens::R_CARD } else { 0.0 },
+    );
+    iced::widget::container(content)
+        .width(iced::Length::Fill)
+        .style(move |_| iced::widget::container::Style {
+            background: Some(iced::Background::Color(fill)),
+            border: iced::Border {
+                radius: iced::border::Radius::default().top(top).bottom(bottom),
+                ..iced::Border::default()
+            },
+            ..iced::widget::container::Style::default()
+        })
+        .into()
 }

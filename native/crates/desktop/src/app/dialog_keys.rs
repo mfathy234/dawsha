@@ -33,10 +33,101 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.settings.restore_ask {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }
+    if app.show_settings {
+        if app.remote_remove_device.is_some() {
+            return Some(Msg::CancelRemoveRemoteDevice);
+        }
+        if app.remote_confirm_permission.is_some()
+            || app.remote_confirm_config
+            || app.remote_install.asking
+        {
+            return Some(Msg::Remote(super::RemoteUiMsg::CancelAsk));
+        }
+    }
+    if app.highlights.ask.is_some() {
+        return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
+    }
+    if app.whats_new.is_some() {
+        return Some(Msg::WhatsNew(None));
+    }
+    if app.preset_dialog.is_some() {
+        return Some(Msg::Preset(super::presets::PresetMsg::Cancel));
+    }
+    if app.saved_dialog.is_some() {
+        return Some(Msg::Saved(super::saved_prompts::SavedMsg::Cancel));
+    }
+    if app.layout == super::Layout::Usage && app.pages.usage.asking {
+        return Some(Msg::Page(super::pages::PageMsg::Usage(
+            super::pages::UsageMsg::CancelExport,
+        )));
+    }
+    if app.layout == super::Layout::Projects {
+        if app.pages.projects.menu.is_some() {
+            return Some(Msg::Page(super::pages::PageMsg::Projects(
+                super::pages::ProjectsMsg::Menu(None),
+            )));
+        }
+        if app.pages.tasks.asking.is_some() || app.pages.tasks.deleting.is_some() {
+            return Some(Msg::Page(super::pages::PageMsg::Tasks(
+                super::pages::TasksMsg::Cancel,
+            )));
+        }
+        if app.instructions.confirm_overwrite {
+            return Some(Msg::CancelOverwriteInstruction);
+        }
+        if app.instructions.confirm_discard {
+            return Some(Msg::CancelDiscardInstruction);
+        }
+    }
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }
+    if app.layouts.dialog.is_some() {
+        return Some(Msg::Layouts(super::layouts::LayoutMsg::Close));
+    }
+    if app.agent_update.ask.is_some() {
+        return Some(Msg::AgentUpdate(
+            super::agent_update::AgentUpdateMsg::Cancel,
+        ));
+    }
+    if app.show_limits {
+        return Some(Msg::ToggleLimits);
+    }
+    if app.home.board.ask.is_some() {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::CancelAsk));
+    }
+    if app.home.board.pip_dialog.is_some() {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::ClosePip));
+    }
+    if app.automation_dialog_open() {
+        return Some(Msg::Automation(super::automation::AutomationMsg::Dismiss));
+    }
     let files = &app.files;
+    if let Some(merge) = &app.merge {
+        let close = match merge.removing {
+            Some(_) => super::merge_back::MergeMsg::RemoveCancel,
+            None => super::merge_back::MergeMsg::Close,
+        };
+        return Some(Msg::Merge(close));
+    }
+    if app.compare.ask.is_some() {
+        return Some(Msg::Compare(super::compare::CompareMsg::CancelAsk));
+    }
+    if app.compare.dialog.is_some() {
+        return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
+    }
+    let rewind = &app.turns.rewind;
+    let rewind_close = if rewind.ask.is_some() {
+        Some(super::turns::RewindMsg::Cancel)
+    } else if rewind.try_again.is_some() {
+        Some(super::turns::RewindMsg::TryCancel)
+    } else {
+        (rewind.edit.is_some() && app.layout == super::Layout::Chat)
+            .then_some(super::turns::RewindMsg::EditCancel)
+    };
+    if let Some(close) = rewind_close {
+        return Some(Msg::Turn(super::turns::TurnMsg::Rewind(close)));
+    }
     if app.panel.open
         && app.panel.tab == crate::panel::PanelTab::Accounts
         && app.panel.accounts.account_menu.is_some()
@@ -58,7 +149,17 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if files.dialog.is_some() {
         return Some(Msg::Files(FilesMsg::DialogCancel));
     }
-    if app.sidebar.menu.is_some() || app.sidebar.rename.is_some() || app.sidebar.remove.is_some() {
+    if app.sidebar.menu.is_some()
+        || app.sidebar.rename.is_some()
+        || app.sidebar.remove.is_some()
+        || app.sidebar.care.renaming.is_some()
+        || app.sidebar.care.dialog.is_some()
+        || app.sidebar.project_care.dialog.is_some()
+        || app.sidebar.broadcast.dialog.is_some()
+        || app.panel.session.ui.menu.is_some()
+        || app.panel.session.ui.next.is_some()
+        || app.panel.usage.replace.is_some()
+    {
         return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
     }
     if app.confirm_close.is_some() {
@@ -84,9 +185,6 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if app.control.asking_on {
         return Some(Msg::Agent(super::AgentMsg::CancelTurnOn));
-    }
-    if app.missions.pending_load.is_some() {
-        return Some(Msg::CancelLoadSaved);
     }
     if app.missions.ask.is_some() {
         return Some(Msg::CancelMissionAsk);

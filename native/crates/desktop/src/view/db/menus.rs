@@ -84,7 +84,7 @@ fn agents<'a>(look: &Look, app: &'a App) -> Vec<Element<'a, Msg>> {
     }
     for (index, (kind, _, _)) in crate::app::LAUNCHERS.iter().enumerate() {
         if kind.agent().is_some() {
-            let label = format!("New {} session", kind.label());
+            let label = format!("New {} session", crate::app::short_name(*kind));
             items.push(item(look, &label, false, DbMsg::AskNew(index)));
         }
     }

@@ -42,6 +42,18 @@ pub const DATABASE: Icon = Icon {
     body: r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>"#,
     stroke: 1.75,
 };
+/// `cpu` in the Services icon set.
+pub const CPU: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>"#,
+    stroke: 1.75,
+};
+/// `memory` in the Services icon set.
+pub const MEMORY: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="8" width="18" height="8" rx="1.5"/><path d="M7 16v3M12 16v3M17 16v3M7 11v2M12 11v2M17 11v2"/>"#,
+    stroke: 1.75,
+};
 /// `table` in the Services icon set.
 pub const TABLE: Icon = Icon {
     size: 16,
@@ -234,6 +246,36 @@ pub const SEARCH: Icon = Icon {
     body: r#"<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>"#,
     stroke: 1.75,
 };
+/// `key` icon used by the Electron JWT tool tab.
+pub const KEY_SMALL: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="8.4" cy="15.6" r="3.6"/><path d="M11.4 13.2L19.2 5.4M16.2 8.4l2.4 2.4M18 6.6l2.4 2.4"/>"#,
+    stroke: 1.8,
+};
+/// `braces` icon used by the Electron JSON tool tab.
+pub const BRACES: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M8.4 4.8c-2.4 0-2.4 1.2-2.4 3.6v1.2c0 1.2-1.2 2.4-3.6 2.4 2.4 0 3.6 1.2 3.6 2.4v1.2c0 2.4 0 3.6 2.4 3.6M15.6 4.8c2.4 0 2.4 1.2 2.4 3.6v1.2c0 1.2 1.2 2.4 3.6 2.4-2.4 0-3.6 1.2-3.6 2.4v1.2c0 2.4 0 3.6-2.4 3.6"/>"#,
+    stroke: 1.8,
+};
+/// `lock` icon used by the Electron encryption tool tab.
+pub const LOCK: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="5.4" y="10.8" width="13.2" height="9.6" rx="2.4"/><path d="M8.4 10.8V8.4a3.6 3.6 0 0 1 7.2 0v2.4"/>"#,
+    stroke: 1.8,
+};
+/// `swap` icon used by the Electron Text diff tool tab.
+pub const SWAP: Icon = Icon {
+    size: 14,
+    body: r#"<path d="M3.6 6.6h12M12.6 3.6l3 3-3 3M15.6 12.6h-12M6.6 9.6l-3 3 3 3"/>"#,
+    stroke: 1.8,
+};
+/// `term` icon used by the Electron converter tool tab.
+pub const TERM: Icon = Icon {
+    size: 14,
+    body: r#"<path d="M3.6 4.8l4.8 4.8-4.8 4.8M9.6 14.4h6"/>"#,
+    stroke: 1.8,
+};
 /// `prOpen` in the Electron icon set.
 pub const PR_OPEN: Icon = Icon {
     size: 14,
@@ -360,10 +402,47 @@ pub const COMPARE: Icon = Icon {
     body: r#"<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>"#,
     stroke: 1.75,
 };
+/// A hollow ring: a step not started.
+pub const CIRCLE: Icon = Icon {
+    size: 16,
+    body: r#"<circle cx="12" cy="12" r="8.5"/>"#,
+    stroke: 1.75,
+};
+
 /// `dim` in the Electron icon set.
 pub const DIM: Icon = Icon {
     size: 16,
     body: r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="white"/>"#,
+    stroke: 1.75,
+};
+/// `eye` icon for quick environment previews.
+pub const EYE: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/>"#,
+    stroke: 1.75,
+};
+/// The icon for environments.
+pub const ENV: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h10M7 14h7"/>"#,
+    stroke: 1.75,
+};
+/// The icon for mock servers.
+pub const SERVER: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>"#,
+    stroke: 1.75,
+};
+/// The icon for saving a request.
+pub const SAVE: Icon = Icon {
+    size: 16,
+    body: r#"<path d="M5 4h10l4 4v12H5z"/><path d="M8 4v5h7V4"/>"#,
+    stroke: 1.75,
+};
+/// The icon for the response below the request.
+pub const SPLIT_STACK: Icon = Icon {
+    size: 16,
+    body: r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18"/>"#,
     stroke: 1.75,
 };
 /// `bolt` in the Electron icon set.
@@ -579,6 +658,7 @@ pub const TOOL_QUESTION: Icon = Icon {
 
 /// Every icon with its Electron name, for the gallery and tests.
 pub const ALL: &[(&str, Icon)] = &[
+    ("circle", CIRCLE),
     ("code", CODE),
     ("solution", SOLUTION),
     ("terminal", TERMINAL),
@@ -608,6 +688,11 @@ pub const ALL: &[(&str, Icon)] = &[
     ("collapse", COLLAPSE),
     ("expand", EXPAND),
     ("search", SEARCH),
+    ("key", KEY),
+    ("braces", BRACES),
+    ("lock", LOCK),
+    ("swap", SWAP),
+    ("term", TERM),
     ("prOpen", PR_OPEN),
     ("prMerged", PR_MERGED),
     ("prClosed", PR_CLOSED),
@@ -630,6 +715,11 @@ pub const ALL: &[(&str, Icon)] = &[
     ("relay", RELAY),
     ("compare", COMPARE),
     ("dim", DIM),
+    ("eye", EYE),
+    ("env", ENV),
+    ("server", SERVER),
+    ("save", SAVE),
+    ("split-stack", SPLIT_STACK),
     ("bolt", BOLT),
     ("layout", LAYOUT),
     ("palette", PALETTE),

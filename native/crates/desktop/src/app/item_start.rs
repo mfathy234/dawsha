@@ -4,7 +4,7 @@ use iced::Task;
 use std::time::SystemTime;
 
 use super::worktree_flow::launch_in_worktree;
-use super::{App, Layout, Msg};
+use super::{App, Msg};
 use crate::delivery_load::{devops_remote_name, pull_request_worktree};
 use crate::delivery_start::{item_prompt, item_worktree};
 use crate::delivery_ui::{item_launcher, DeliveryItem, ItemAgent, ItemAgentChoice, PrAgentChoice};
@@ -116,7 +116,7 @@ pub(super) fn start_pull_request(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     if let Some(at) = app.pr_session(&pane.folder, view.number) {
-        let show = super::update(app, Msg::SetLayout(Layout::Grid));
+        let show = super::update(app, Msg::Sessions(crate::app::sessions::SessionsMsg::Show));
         return Task::batch([show, super::update(app, Msg::Focus(at))]);
     }
     let untrusted = [

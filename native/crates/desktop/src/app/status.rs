@@ -18,6 +18,8 @@ pub fn scan_status(app: &mut App) {
     for pane in &mut app.panes {
         pane.activity = crate::pane::read_activity(pane, &rules);
     }
+    super::highlights::scan(app);
+    super::taskbar::note_waiting(app);
     let waiting = crate::pane::waiting_count(&app.panes);
     if waiting != app.waiting {
         app.waiting = waiting;

@@ -215,6 +215,7 @@ pub struct Btn<'a, M> {
     hint: Option<String>,
     on_press: Option<M>,
     fill: bool,
+    pressed: bool,
     fill_start: bool,
     font: Option<iced::Font>,
     _life: std::marker::PhantomData<&'a ()>,
@@ -232,6 +233,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         hint: None,
         on_press: None,
         fill: false,
+        pressed: false,
         fill_start: false,
         font: None,
         _life: std::marker::PhantomData,
@@ -289,6 +291,11 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.fill = true;
         self
     }
+    /// Shows a switched-on state (soft accent fill), for a button that toggles an option.
+    pub fn pressed(mut self, pressed: bool) -> Self {
+        self.pressed = pressed;
+        self
+    }
     /// Stretches from the start edge and leaves the keyboard hint at the end.
     pub fn fill_start(mut self) -> Self {
         self.fill = true;
@@ -311,7 +318,12 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         } else {
             b.size.metrics()
         };
-        let ink_at_rest = paint(&look, kind, iced::widget::button::Status::Active).ink;
+        let pressed = b.pressed;
+        let ink_at_rest = if pressed {
+            look.accent_ink
+        } else {
+            paint(&look, kind, iced::widget::button::Status::Active).ink
+        };
         let icon_size = if matches!(b.size, Size::Xs | Size::Sm) {
             ICON_SM
         } else {
@@ -348,7 +360,17 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             .width(width)
             .padding(Padding::from([0.0, pad]))
             .on_press_maybe(b.on_press)
-            .style(move |_, status| button_style(&look, kind, status))
+            .style(move |_, status| {
+                if !pressed {
+                    return button_style(&look, kind, status);
+                }
+                let painted = Paint {
+                    bg: look.accent_soft,
+                    ink: look.accent_ink,
+                    border: Color::TRANSPARENT,
+                };
+                style(painted, corner(kind).into())
+            })
             .into()
     }
 }
@@ -412,6 +434,32 @@ pub fn icon_btn<'a, M: Clone + 'a>(
     tip_on(&look, button, tip)
 }
 
+/// A small [`icon_btn`] whose tooltip opens above it, for a bar with a native web page right under it.
+pub fn icon_btn_above<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: Icon,
+    tip: impl Into<String>,
+    on: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = match (&on_press, on) {
+        (None, _) => look.p.text3,
+        (Some(_), true) => look.accent_ink,
+        (Some(_), false) => look.p.text2,
+    };
+    let face = container(super::icon_sized(icon, ICON_SM, ink))
+        .center_x(Length::Fill)
+        .center_y(Length::Fill);
+    let button = super::press::press(face)
+        .width(Length::Fixed(H_SM))
+        .height(Length::Fixed(H_SM))
+        .padding(0)
+        .on_press_maybe(on_press)
+        .style(move |_, status| icon_style(&look, on, status));
+    tip_placed(&look, button, tip, tooltip::Position::Top)
+}
+
 /// An icon button with a small count badge in its top right corner.
 pub fn icon_btn_badged<'a, M: Clone + 'a>(
     look: &Look,
@@ -444,17 +492,95 @@ pub fn icon_btn_badged<'a, M: Clone + 'a>(
     iced::widget::stack![button, badge].into()
 }
 
+/// A list entry of two lines, each ending in "…" when it does not fit; `selected` raises it.
+pub fn block_row<'a, M: Clone + 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    detail: impl Into<String>,
+    selected: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let words = iced::widget::column![
+        super::list::fit_line(&look, Role::Label, Ink::Text, title.into()),
+        super::list::fit_line(&look, Role::Caption, Ink::Text3, detail.into()),
+    ]
+    .spacing(1);
+    super::press::press(container(words).width(Length::Fill))
+        .width(Length::Fill)
+        .padding(Padding::from([SP1, SP2]))
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut painted = paint(&look, Kind::Ghost, status);
+            if selected {
+                painted.bg = look.p.raised;
+            }
+            style(painted, R_CONTROL.into())
+        })
+        .into()
+}
+
+/// A full-width drop-down trigger: the choice on one line and, when there is any, its detail under it.
+pub fn detail_select<'a, M: Clone + 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    detail: Option<String>,
+    open: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let title = title.into();
+    let words = match detail {
+        Some(detail) => iced::widget::column![
+            super::list::fit_line(&look, Role::Body, Ink::Text, title),
+            super::list::fit_line(&look, Role::Caption, Ink::Text3, detail),
+        ],
+        None => iced::widget::column![super::typo::tc(&look, Role::Body, Ink::Text, title)],
+    }
+    .width(Length::Fill)
+    .spacing(1);
+    let face = row![
+        words,
+        super::icon_sized(
+            if open {
+                super::icons::CHEVRON_UP
+            } else {
+                super::icons::CHEVRON_DOWN
+            },
+            ICON_SM,
+            look.p.text2,
+        ),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    super::press::press(container(face).width(Length::Fill))
+        .width(Length::Fill)
+        .padding(Padding::from([7.0, SP3]))
+        .on_press(on_press)
+        .style(move |_, status| super::select::trigger_style(&look, status))
+        .into()
+}
+
 /// Shows `label` as a tooltip under `content`.
 pub fn tip_on<'a, M: 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
     label: impl Into<String>,
 ) -> Element<'a, M> {
+    tip_placed(look, content, label, tooltip::Position::Bottom)
+}
+
+fn tip_placed<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    label: impl Into<String>,
+    position: tooltip::Position,
+) -> Element<'a, M> {
     let look = *look;
     let bubble = container(line(&look, Role::Secondary, Ink::Text, label.into()))
         .padding(Padding::from([6.0, 8.0]))
         .style(move |_| super::card::overlay_style(&look, 8.0));
-    tooltip(content, bubble, tooltip::Position::Bottom)
+    tooltip(content, bubble, position)
         .gap(6)
         .padding(0)
         .delay(std::time::Duration::from_millis(500))

@@ -1,9 +1,7 @@
 //! The usage rings and the account button of the top bar, from what was last read.
 
-use crate::app::sidebar::SidebarMsg;
 use crate::app::{App, Msg};
 use crate::pane::Kind as Agent;
-use crate::panel::PanelTab;
 use crate::ui::rings::{Stage, RING, RING_SMALL};
 use crate::ui::tokens::{ICON_XL, SP1, SP2};
 use crate::ui::{self, Look, Role};
@@ -125,7 +123,7 @@ pub(super) fn width(all: &[Usage], compact: bool, marks: bool) -> f32 {
     groups + SP2 * all.len().saturating_sub(1) as f32
 }
 
-/// One pressable group of rings per agent; pressing opens the side panel's accounts.
+/// One pressable group of rings per agent; pressing opens "Limits by agent".
 pub(super) fn rings<'a>(
     app: &'a App,
     look: &Look,
@@ -165,7 +163,7 @@ pub(super) fn rings<'a>(
         }
         let face = ui::press::press(group.push(numbers))
             .padding(iced::Padding::from([2.0, 0.0]))
-            .on_press(Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Accounts)));
+            .on_press(Msg::ToggleLimits);
         strip = strip.push(ui::tip_on(look, face, tip));
     }
     strip.align_y(iced::Alignment::Center).into()

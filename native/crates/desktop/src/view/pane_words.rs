@@ -26,6 +26,20 @@ pub(super) fn git_line(app: &App, pane: &Pane) -> Option<(String, bool)> {
     }
 }
 
+/// The branch of the pane's folder, once Git has been read.
+pub(super) fn branch_of<'a>(app: &'a App, pane: &Pane) -> Option<&'a str> {
+    let launch = pane.launch.as_ref()?;
+    let status = app
+        .pane_git_roots
+        .get(&launch.cwd)
+        .and_then(|root| app.pane_git_status.get(root))
+        .or_else(|| app.pane_git_status.get(&launch.cwd))?;
+    match status {
+        PaneGitStatus::Ready(status) => status.info.branch.as_deref(),
+        _ => None,
+    }
+}
+
 pub(super) fn note(pane: &Pane, long: bool) -> Option<String> {
     if let Some(code) = pane.exit {
         return Some(match (long, code) {
