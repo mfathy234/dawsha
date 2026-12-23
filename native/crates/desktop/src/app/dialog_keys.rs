@@ -290,6 +290,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.update_confirm && app.update.version.is_some() {
         return Some(Msg::CancelRestartUpdate);
     }
+    if app.update_back_confirm {
+        return Some(Msg::CancelGoBack);
+    }
     if app.control.asking_on {
         return Some(Msg::Agent(super::AgentMsg::CancelTurnOn));
     }

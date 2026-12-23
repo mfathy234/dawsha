@@ -10,10 +10,13 @@ use std::sync::Mutex;
 pub fn workspace_root(project_dir: Option<&str>) -> PathBuf {
     match project_dir {
         Some(project) => Path::new(project).join(".dawsha").join("http"),
-        None => std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("Dawsha")
+        None => dawsha_core::portable::shared_data_dir()
+            .unwrap_or_else(|| {
+                std::env::var_os("APPDATA")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(std::env::temp_dir)
+                    .join("Dawsha")
+            })
             .join("http")
             .join("personal"),
     }

@@ -368,6 +368,8 @@ pub struct Settings {
     pub more: crate::settings_more::More,
     /// Whether installed builds look for new versions by themselves.
     pub auto_update_check: bool,
+    /// Which releases the update check offers.
+    pub update_channel: crate::update_check::Channel,
     /// The newest version whose release notes were offered.
     pub last_seen_version: Option<String>,
     /// The "Agents controlling Dawsha" switches.
@@ -520,6 +522,7 @@ impl Default for Settings {
             appearance: Default::default(),
             more: Default::default(),
             auto_update_check: true,
+            update_channel: crate::update_check::Channel::Stable,
             last_seen_version: None,
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
@@ -1057,6 +1060,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.appearance = crate::appearance::parse(obj);
     settings.more = crate::settings_more::parse(obj);
     (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
+    if obj.get("updateChannel").and_then(Value::as_str) == Some("preview") {
+        settings.update_channel = crate::update_check::Channel::Preview;
+    }
     if let Some(v) = obj.get("agentStatus") {
         match v.as_object() {
             Some(entries) => {
@@ -1365,6 +1371,11 @@ pub fn to_json(settings: &Settings) -> String {
             settings.last_seen_version.as_deref(),
             object,
         );
+        if settings.update_channel == crate::update_check::Channel::Preview {
+            object.insert("updateChannel".into(), "preview".into());
+        } else {
+            object.remove("updateChannel");
+        }
         crate::appearance::write(settings.appearance, settings.warm_tone, object);
         crate::settings_terminal::write(settings.terminal_text, object);
         crate::settings_start::write(settings.full_access, &settings.presets, object);

@@ -207,8 +207,8 @@ mod worktrees;
 use self::clips::{clip_dialog, clips_menu};
 use self::companion::floating;
 use self::dialogs::{
-    account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
-    recordings_all_dialog, update_dialog,
+    account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, go_back_dialog,
+    recording_dialog, recordings_all_dialog, update_dialog,
 };
 use self::menus::{folder_menu, shell_history_menu};
 use self::mini::mini_window;
@@ -532,15 +532,24 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     if let Some(version) = app.update.version.as_deref() {
         if app.update_confirm {
-            layers.push(update_dialog(version, p));
+            let running = app.panes.iter().filter(|pane| !pane.ended()).count();
+            layers.push(update_dialog(version, running, p));
         } else if app.update_offer_open {
             layers.push(dialogs_transfer::update_offer_dialog(
                 version,
                 &app.update.current_version,
                 app.update_offer.as_ref(),
+                app.update.mode == crate::updates::UpdateMode::Portable,
                 p,
             ));
         }
+    }
+    if let Some(back) = app.update_back.as_ref().filter(|_| app.update_back_confirm) {
+        layers.push(go_back_dialog(
+            &app.update.current_version,
+            &back.version,
+            p,
+        ));
     }
     if let Some(files) = app.confirm_quit.as_deref() {
         layers.push(dialogs::quit_dialog(

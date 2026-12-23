@@ -261,8 +261,8 @@ use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
 #[cfg(windows)]
 use self::tray::tray_actions;
 use self::update::{
-    ask_restart, cancel_restart, check, checked, confirm_restart, downloaded, first_check_at,
-    pill_pressed,
+    ask_go_back, ask_restart, cancel_go_back, cancel_restart, check, checked, confirm_go_back,
+    confirm_restart, downloaded, first_check_at, pill_pressed,
 };
 use self::windows::{toggle_mini, window_event};
 use self::worktree_flow::{
@@ -821,6 +821,14 @@ pub struct App {
     pub update_offer: Option<Offer>,
     /// Whether the update offer's Download, release-page and Dismiss actions are open.
     pub update_offer_open: bool,
+    /// The older stable version the person may go back to.
+    pub update_back: Option<Offer>,
+    /// The "go back" question is open.
+    pub update_back_confirm: bool,
+    /// The offered version is older because the person asked for it.
+    pub update_going_back: bool,
+    /// Whether `dawsha-native` is on PATH; `None` where it cannot be offered.
+    pub cli_on_path: Option<bool>,
     /// A validated settings file waiting for Apply or Cancel.
     pub settings_import: Option<crate::settings_transfer::ImportPreview>,
     /// When the next automatic update check is due; None while one is running or none is scheduled.
@@ -1556,7 +1564,7 @@ pub enum Msg {
     /// The check finished: a release to download, or nothing newer, or why it failed. `manual` is a check the user asked for.
     UpdateChecked {
         manual: bool,
-        result: Result<Option<Offer>, String>,
+        result: Result<crate::update_check::Found, String>,
     },
     /// The installer was downloaded and checked, or why it was not.
     UpdateDownloaded(Result<PathBuf, String>),
@@ -1590,6 +1598,10 @@ pub enum Msg {
     ExternalOpened(Result<(), String>),
     /// Ask the user to confirm restarting into the ready update.
     AskRestartUpdate,
+    /// Ask before going back to the older stable version.
+    AskGoBack,
+    ConfirmGoBack,
+    CancelGoBack,
     CancelRestartUpdate,
     ConfirmRestartUpdate,
     /// Show the installed skills or agents.
@@ -2254,6 +2266,10 @@ impl App {
             update: update::initial_state(),
             update_file: None,
             update_offer: None,
+            update_back: None,
+            update_back_confirm: false,
+            update_going_back: false,
+            cli_on_path: None,
             update_offer_open: false,
             settings_import: None,
             update_check_at: Some(first_check_at(std::time::Instant::now())),
@@ -3393,6 +3409,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ExternalOpened(Err(error)) => app.status = error,
         Msg::ExternalOpened(Ok(())) => {}
         Msg::AskRestartUpdate => ask_restart(app),
+        Msg::AskGoBack => ask_go_back(app),
+        Msg::ConfirmGoBack => return confirm_go_back(app),
+        Msg::CancelGoBack => cancel_go_back(app),
         Msg::CancelRestartUpdate => cancel_restart(app),
         Msg::ConfirmRestartUpdate => return confirm_restart(app),
         Msg::SetSkillKind(kind) => app.panel.skills.kind = kind,
@@ -4290,6 +4309,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
+                    app.cli_on_path = crate::cli_path::read();
                     return Task::batch([
                         startup_read(),
                         fonts,
@@ -4301,6 +4321,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         connected,
                     ]);
                 }
+                app.cli_on_path = crate::cli_path::read();
                 return Task::batch([
                     startup_read(),
                     mcp,

@@ -394,17 +394,36 @@ pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Eleme
     )
 }
 
-/// Confirms restarting into a ready update, naming its version on the message and on the button.
-pub(super) fn update_dialog<'a>(version: &str, p: Palette) -> Element<'a, Msg> {
+/// Confirms restarting into a ready update, naming its version on the message and on the button, with how
+/// many sessions the installer ends.
+pub(super) fn update_dialog<'a>(version: &str, running: usize, p: Palette) -> Element<'a, Msg> {
+    let sessions = match running {
+        0 => "The installer stops the background service.".to_string(),
+        1 => "1 running session ends; save any work in it first.".to_string(),
+        count => format!("{count} running sessions end; save any work in them first."),
+    };
     ask(
         p,
-        format!("Restart to update to {version}?"),
-        format!(
-            "Dawsha Native closes and installs {version}, then opens again. The installer stops the background service, so running sessions end; save any work in them first."
-        ),
+        format!("Restart to install {version}?"),
+        format!("Dawsha Native closes and installs {version}, then opens again. {sessions}"),
         format!("Install {version} and restart"),
         Kind::Primary,
         Msg::ConfirmRestartUpdate,
         Msg::CancelRestartUpdate,
+    )
+}
+
+/// Asks before an older version replaces this one, naming both.
+pub(super) fn go_back_dialog<'a>(current: &str, older: &str, p: Palette) -> Element<'a, Msg> {
+    ask(
+        p,
+        format!("Go back from {current} to {older}?"),
+        format!(
+            "{older} is the newest stable version and is older than {current}. It is downloaded now and installed when you restart or quit Dawsha Native."
+        ),
+        format!("Go back to {older}"),
+        Kind::Primary,
+        Msg::ConfirmGoBack,
+        Msg::CancelGoBack,
     )
 }

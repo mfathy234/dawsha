@@ -34,6 +34,7 @@ pub mod chat_thread;
 pub mod chat_view_state;
 pub mod chats;
 pub mod cli;
+pub mod cli_path;
 mod cli_sessions;
 pub mod clipboard_history;
 pub mod clipboard_image;

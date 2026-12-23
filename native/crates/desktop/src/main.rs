@@ -356,6 +356,19 @@ fn theme(app: &App, _window: window::Id) -> iced::Theme {
 
 fn main() -> iced::Result {
     let data_dir = dawsha_supervisor::paths::data_dir();
+    // A portable copy never falls back to another folder: it says so and stops before touching anything.
+    if dawsha_core::portable::root().is_some() {
+        if let Err(error) = dawsha_core::portable::check_writable(&data_dir) {
+            rfd::MessageDialog::new()
+                .set_title("Dawsha")
+                .set_description(format!(
+                    "Dawsha cannot write to its data folder:\n{}\n{error}\n\nMove the Dawsha folder somewhere you can write to, such as Documents, then start it again.",
+                    data_dir.display()
+                ))
+                .show();
+            return Ok(());
+        }
+    }
     let (sender, receiver) = mpsc::channel();
     let claim = single::claim(
         &single::pipe_name(&data_dir, &dawsha_supervisor::paths::pipe_name()),

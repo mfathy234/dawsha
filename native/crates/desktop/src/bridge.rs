@@ -15,6 +15,7 @@ pub enum BridgeAction {
 pub fn user_data_dir() -> Option<PathBuf> {
     std::env::var_os("DAWSHA_USER_DATA")
         .map(PathBuf::from)
+        .or_else(dawsha_core::portable::shared_data_dir)
         .or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Dawsha")))
 }
 

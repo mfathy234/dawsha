@@ -91,6 +91,22 @@ fn startup<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     }
 }
 
+fn command_line<'a>(app: &App, look: &Look) -> Item<'a> {
+    let title = "dawsha-native command in terminals";
+    let on = app.cli_on_path == Some(true);
+    let hint = match app.cli_on_path {
+        Some(_) => "Adds it to your PATH. New terminals see it. The dawsha command is not changed.",
+        None => "Available in the installed app.",
+    };
+    toggle(
+        look,
+        title,
+        Some(hint.into()),
+        on,
+        app.cli_on_path.map(|_| send(SettingsMsg::CliOnPath(!on))),
+    )
+}
+
 fn palette_shortcut<'a>(app: &App, look: &Look) -> Item<'a> {
     let state = &app.keyboard.settings;
     let recording = state.recording.as_deref() == Some(PALETTE_ID);
@@ -229,6 +245,7 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
     let s = &app.settings;
     let mut items = vec![closing(app, look)];
     items.extend(startup(app, look));
+    items.push(command_line(app, look));
     items.push(toggle(
         look,
         "Mini window",

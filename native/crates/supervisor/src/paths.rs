@@ -2,6 +2,7 @@
 
 use dawsha_core::handshake::Credential;
 use dawsha_core::local_path::is_local;
+use dawsha_core::portable;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
@@ -31,7 +32,8 @@ pub fn existing_folder(value: &str) -> Option<String> {
 }
 
 /// Per-user pipe name, so two Windows accounts never share a supervisor. `DAWSHA_NATIVE_PIPE`
-/// overrides it, so tests and a second copy never meet the installed supervisor.
+/// overrides it, so tests and a second copy never meet the installed supervisor. A portable copy adds
+/// its folder to the name, so it never meets an installed one either.
 pub fn pipe_name() -> String {
     if let Some(name) = std::env::var("DAWSHA_NATIVE_PIPE")
         .ok()
@@ -43,18 +45,21 @@ pub fn pipe_name() -> String {
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_else(|_| "user".into());
     let safe: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    format!(
-        "dawsha-native-{}",
-        if safe.is_empty() { "user" } else { &safe }
-    )
+    let user = if safe.is_empty() { "user" } else { &safe };
+    let copy = portable::root()
+        .map(portable::pipe_suffix)
+        .unwrap_or_default();
+    format!("dawsha-native-{user}{copy}")
 }
 
-/// Data folder of the native preview; separate from Electron Dawsha's profile.
+/// Data folder of the native preview; separate from Electron Dawsha's profile. A portable copy keeps
+/// it beside the program.
 pub fn data_dir() -> PathBuf {
-    std::env::var_os("DAWSHA_NATIVE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("DawshaNative")))
-        .unwrap_or_else(|| std::env::temp_dir().join("DawshaNative"))
+    portable::data_dir(
+        std::env::var_os("DAWSHA_NATIVE_HOME"),
+        portable::root(),
+        std::env::var_os("LOCALAPPDATA"),
+    )
 }
 
 fn key_path() -> PathBuf {
