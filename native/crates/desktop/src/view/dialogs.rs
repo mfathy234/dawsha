@@ -322,7 +322,7 @@ pub(super) fn account_dialog<'a>(
         );
         let dialog = ui::dialog_frame(
             &look,
-            format!("Switch to {}?", confirm.label),
+            format!("Switch to {}?", ui::dialog::shorten(&confirm.label, 28)),
             ui::tc(&look, Role::Body, Ink::Text2, body).into(),
             vec![
                 ui::btn(&look, Kind::Ghost, "Cancel")
@@ -339,17 +339,18 @@ pub(super) fn account_dialog<'a>(
         return ui::dialog_layer(&look, dialog);
     }
     let label = confirm.label.clone();
+    let short = ui::dialog::shorten(&label, 28);
     let (title, body, action, kind) = match confirm.op {
         AccountOp::Switch(_) => (
-            format!("Switch to {label}?"),
+            format!("Switch to {short}?"),
             format!("Claude Code will use the saved login for {label} from now on. Dawsha saves the login it uses now first."),
-            format!("Switch to {label}"),
+            format!("Switch to {short}"),
             Kind::Primary,
         ),
         AccountOp::Remove(_) => (
-            format!("Remove {label}?"),
+            format!("Remove {short}?"),
             format!("Dawsha forgets the saved login for {label}. Claude Code keeps the login it uses now. This cannot be undone."),
-            format!("Remove {label}"),
+            format!("Remove {short}"),
             Kind::Danger,
         ),
         AccountOp::Save => (
@@ -380,9 +381,9 @@ pub(super) fn account_dialog<'a>(
 pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Element<'static, Msg> {
     let (title, body, button) = match replacing {
         Some(name) => (
-            format!("Sign in again as {name}?"),
+            format!("Sign in again as {}?", ui::dialog::shorten(&name, 28)),
             format!("Dawsha keeps your current login, then opens a new Claude tab to renew {name}'s saved login. Nothing is revoked. You can cancel to restore the current login."),
-            format!("Sign in again as {name}"),
+            format!("Sign in again as {}", ui::dialog::shorten(&name, 28)),
         ),
         None => (
             "Add a Claude account?".to_string(),

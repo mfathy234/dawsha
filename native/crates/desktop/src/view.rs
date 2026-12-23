@@ -468,9 +468,9 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             let question = crate::ui::confirm(
                 &look,
                 crate::ui::Verb::Discard,
-                "edits",
+                "draft",
                 name.as_str(),
-                "will be lost.",
+                "has unsaved changes. Leaving now discards them.",
                 Msg::ConfirmDiscardInstruction,
                 Msg::CancelDiscardInstruction,
             );

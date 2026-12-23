@@ -57,7 +57,7 @@ fn startup<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             let mut rows = vec![toggle(
                 look,
                 title,
-                Some("Start Dawsha when you sign in.".into()),
+                None,
                 enabled,
                 Some(Msg::SetStartWithWindows(!enabled)),
             )];
@@ -164,8 +164,8 @@ fn saved<'a>(app: &'a App, look: &Look) -> Vec<Item<'a>> {
         };
         items.push(line(
             look,
-            ui::fit_text(&prompt.name, 34),
-            Some(ui::fit_text(&one_line(&prompt.text), 48)),
+            ui::fit_text(&prompt.name, 52),
+            Some(ui::fit_text(&one_line(&prompt.text), 64)),
             buttons,
             keys,
         ));

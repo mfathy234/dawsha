@@ -18,7 +18,7 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
         SettingsSection::Agents => ("Agents", "How new sessions start for each agent."),
         SettingsSection::AgentStatus => (
             "Agent status",
-            "Recognise activity, and what agents may do with Dawsha.",
+            "Recognise activity and approvals, protect sends and recover layouts.",
         ),
         SettingsSection::Http => (
             "HTTP",
