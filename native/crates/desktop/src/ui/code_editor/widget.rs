@@ -17,7 +17,7 @@ use std::sync::Arc;
 /// Above this a file gets no pinned headers, as in the released plain mode.
 const PLAIN_CHARS: usize = 2 * 1024 * 1024;
 /// The width of a scroll bar.
-pub(super) const BAR: f32 = 8.0;
+pub const BAR: f32 = 8.0;
 /// How much of the breakpoint column an embedded editor leaves out; it has no signs.
 pub const EMBED_INSET: f32 = 24.0;
 
@@ -137,6 +137,7 @@ impl<'a, M> CodeEditor<'a, M> {
                 size,
                 room: self.room,
                 plain: self.embedded || self.buffer.len_chars() > PLAIN_CHARS,
+                lane: if self.embedded { 0.0 } else { BAR },
             },
         );
         state

@@ -23,7 +23,7 @@ use std::sync::Arc;
 pub use document_view::{CaretAt, DocumentView};
 pub use rows::{follow, RowMap};
 pub use view_state::{Matches, MATCH_LIMIT};
-pub use widget::{code_editor, CodeEditor, EMBED_INSET};
+pub use widget::{code_editor, CodeEditor, BAR, EMBED_INSET};
 
 /// The sign of a breakpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,4 +151,21 @@ pub enum Event {
     Folded {
         line: usize,
     },
+}
+
+/// The editor's own background, for what is one surface with it.
+pub fn fill(dark: bool) -> iced::Color {
+    paint::rgb(dawsha_editor::editor_colors(dark).background)
+}
+
+/// A control floating over code, on the editor's colour so the text under it does not show through.
+pub fn code_plate<'a, M: 'a>(content: iced::Element<'a, M>, dark: bool) -> iced::Element<'a, M> {
+    let fill = fill(dark);
+    iced::widget::container(content)
+        .style(move |_| iced::widget::container::Style {
+            background: Some(fill.into()),
+            border: iced::border::rounded(crate::ui::tokens::R_CONTROL),
+            ..iced::widget::container::Style::default()
+        })
+        .into()
 }

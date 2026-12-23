@@ -45,7 +45,7 @@ pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Elem
                 ui::Verb::Discard,
                 "change",
                 &place,
-                "This reverts the selected change in the working file.",
+                "is reverted in the working file.",
                 Msg::Files(FilesMsg::ScmHunkConfirm(true)),
                 Msg::Files(FilesMsg::ScmHunkConfirm(false)),
             ),

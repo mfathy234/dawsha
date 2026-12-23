@@ -155,10 +155,10 @@ pub use field::{
     code_editor_with_placeholder, field, message_box, note_box, text_box, text_box_hinted, toggle,
     toggle_maybe,
 };
-pub use file_mark::{file_mark, folder_mark};
+pub use file_mark::{file_mark, folder_mark, MARK_WIDTH};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
-pub use highlight::found_text;
+pub use highlight::{found_text, hit_row};
 pub use hover::{hover_actions, hover_area};
 pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
@@ -208,7 +208,7 @@ pub use states::{
     loading, skeleton, Severity,
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
-pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
+pub use tabs::{file_tabs, panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use term_parts::{
     term_card, term_cover, term_flash, term_images, term_mark, term_pop, term_strip, ImagePiece,
 };

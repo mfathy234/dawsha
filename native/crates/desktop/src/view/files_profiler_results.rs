@@ -208,8 +208,7 @@ pub(super) fn flame<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> 
         .compact()
         .on_input(|words| act(FilesMsg::ProfilerSearch(words)));
     let mut tools = row![
-        legend,
-        Space::new().width(Length::Fill),
+        container(legend.wrap()).width(Length::Fill),
         container(search).width(Length::Fixed(200.0)),
     ]
     .spacing(ui::tokens::SP3)

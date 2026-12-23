@@ -6,7 +6,7 @@ use crate::app::files::editor_marks;
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, FilesState};
 use crate::theme::Palette;
-use crate::ui::code_editor::{code_editor, Event, MATCH_LIMIT};
+use crate::ui::code_editor::{self, code_editor, code_plate, Event, MATCH_LIMIT};
 use crate::ui::{self, Anchor, IconSize, Ink, Kind, Lead, Look, Role};
 use iced::widget::{column, container, row, stack, Space};
 use iced::{Element, Length};
@@ -64,17 +64,28 @@ pub(super) fn surface<'a>(
             .find_open
             .then_some((state.find_query.as_str(), state.editor_ui.find)),
     );
+    let edge = if document.view.limits().1 > 0.0 {
+        code_editor::BAR
+    } else {
+        0.0
+    };
     let corner: Element<'a, Msg> = if state.find_open {
         find_widget(state, document, &look)
     } else {
-        gear(state, &look, options)
+        // The plate reaches the edge, so no letters of the line show beside the gear.
+        let gear = container(gear(state, &look, options)).padding(iced::Padding {
+            left: ui::tokens::SP2,
+            right: 18.0 - edge,
+            ..iced::Padding::ZERO
+        });
+        code_plate(gear.into(), options.dark)
     };
     let corner = container(corner)
         .width(Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
         .padding(iced::Padding {
             top: ui::tokens::SP2,
-            right: 18.0,
+            right: if state.find_open { 18.0 } else { edge },
             ..iced::Padding::ZERO
         });
     let mut layers = stack![Element::from(editor), corner];

@@ -73,7 +73,7 @@ pub(super) fn view(state: &FilesState, palette: Palette) -> Element<'_, Msg> {
             ));
         }
     }
-    ui::scroll(&look, body)
+    ui::scroll(&look, body.padding([0.0, ui::tokens::SP2]))
 }
 
 fn project_scope(look: &Look, folder: &str, current_only: bool) -> Element<'static, Msg> {

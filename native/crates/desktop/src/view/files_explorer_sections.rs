@@ -86,15 +86,21 @@ pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     )
     .padding(ui::tokens::SP3)];
     if let Some(found) = &state.results {
+        let matcher = dawsha_files::matcher_for(&state.search.request());
         for file in &found.files {
             body = body.push(ui::group_header(&look, file.path.clone(), Vec::new()));
             for item in &file.matches {
-                body = body.push(
-                    ui::list_row(&look, item.text.clone())
-                        .light()
-                        .meta(item.line.to_string())
-                        .on_press(act(FilesMsg::Open(file.path.clone(), Some(item.line)))),
-                );
+                let text = item.text.trim().to_string();
+                let marks = matcher
+                    .as_ref()
+                    .map_or_else(Vec::new, |matcher| matcher.ranges(&text));
+                body = body.push(ui::hit_row(
+                    &look,
+                    item.line,
+                    text,
+                    marks,
+                    act(FilesMsg::Open(file.path.clone(), Some(item.line))),
+                ));
             }
         }
     }
@@ -103,7 +109,7 @@ pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
 
 /// The replacement text and its preview, under the search fields.
 fn replace_box(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    row![
+    column![
         ui::field(look, "Replace with", state.scm.replacement.clone())
             .id(crate::app::files::shell::replace_field_id())
             .on_input(|value| act(FilesMsg::ScmReplacement(value)))
@@ -114,9 +120,10 @@ fn replace_box(state: &FilesState, look: &Look) -> Element<'static, Msg> {
         ),
     ]
     .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center)
     .into()
 }
+
+const COMPARE_NAME: usize = 18;
 
 /// The active file's saved versions, selected contents, diff, and confirmed restore action.
 /// Draws the local history for the active project file.
@@ -210,10 +217,10 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             if version.id == selected {
                 continue;
             }
-            let label = version
-                .label
-                .clone()
-                .unwrap_or_else(|| "Saved version".to_string());
+            let label = ui::dialog::shorten(
+                version.label.as_deref().unwrap_or("Saved version"),
+                COMPARE_NAME,
+            );
             compare = compare.push(
                 ui::btn(&look, Kind::Ghost, format!("Compare with {label}"))
                     .on_press(act(FilesMsg::HistoryCompareWith(version.id.clone()))),
@@ -389,21 +396,20 @@ pub(super) fn config(state: &FilesState, p: Palette) -> Element<'_, Msg> {
                 .unwrap_or_default(),
             winner.line
         );
-        let mut row_view = ui::list_row(&look, format!("{}  {shown}", row.key))
+        let from = if overridden_text.is_empty() {
+            source.clone()
+        } else {
+            format!("{source} · {overridden_text}")
+        };
+        let mut row_view = ui::list_row(&look, row.key.clone())
             .light()
-            .meta(if overridden_text.is_empty() {
-                source.clone()
-            } else {
-                format!("{source} · {overridden_text}")
-            })
+            .secondary(format!("{shown} · {from}"))
             .on_press(act(FilesMsg::Open(winner.path.clone(), Some(winner.line))));
         if let Some(entry) = entry {
             if entry.masked && revealed.is_none() {
-                row_view = row_view.trailing(
-                    ui::btn(&look, Kind::Ghost, format!("Reveal {}", row.key)).on_press(act(
-                        FilesMsg::ConfigReveal(winner.path.clone(), entry.key.clone(), winner.line),
-                    )),
-                );
+                row_view = row_view.trailing(ui::btn(&look, Kind::Ghost, "Reveal").on_press(act(
+                    FilesMsg::ConfigReveal(winner.path.clone(), entry.key.clone(), winner.line),
+                )));
             }
         }
         body = body.push(row_view);

@@ -26,7 +26,8 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
         let edit = |label, message: FilesMsg| {
             ui::btn(&look, Kind::Default, label).on_press(Msg::Files(message))
         };
-        let apply = edit("Apply", FilesMsg::NavigationRenameApply);
+        let apply = ui::btn(&look, Kind::Primary, "Apply")
+            .on_press(Msg::Files(FilesMsg::NavigationRenameApply));
         let cancel = ui::btn(&look, Kind::Ghost, "Cancel")
             .on_press(Msg::Files(FilesMsg::NavigationRenameCancel));
         let mut body = column![].spacing(ui::tokens::SP3);
@@ -60,13 +61,18 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
             body = body.push(ui::t(
                 &look,
                 Role::Secondary,
-                format!("{} files will change", files.len()),
+                match files.len() {
+                    1 => "1 file will change".to_string(),
+                    count => format!("{count} files will change"),
+                },
             ));
             for file in files {
-                body = body.push(
-                    ui::list_row(&look, file.path.clone())
-                        .meta(format!("{} edits", file.edit_count)),
-                );
+                body = body.push(ui::list_row(&look, file.path.clone()).meta(
+                    match file.edit_count {
+                        1 => "1 edit".to_string(),
+                        count => format!("{count} edits"),
+                    },
+                ));
                 for change in
                     crate::app::files::nav_rename::changed_lines(&file.original, &file.text)
                 {
@@ -89,7 +95,9 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
                 }
             }
         }
-        let body = iced::widget::container(ui::scroll(&look, body)).max_height(420.0);
+        let body =
+            iced::widget::container(ui::scroll_sized(&look, body, Length::Fill, Length::Shrink))
+                .max_height(420.0);
         return Some(ui::card(&look, body).width(Length::Fill).into());
     }
     if let Some(panel) = &state.nav_panel {

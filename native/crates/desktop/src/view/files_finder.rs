@@ -58,7 +58,8 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
         body = body.push(chips(&look)).push(tabs(app, &look));
     }
     let list = list(app, &look, width);
-    let middle: Element<'_, Msg> = if quick && app.window.width >= PREVIEW_FROM {
+    let previews = !app.files.go_to_results.is_empty();
+    let middle: Element<'_, Msg> = if quick && previews && app.window.width >= PREVIEW_FROM {
         row![
             container(list).width(Length::FillPortion(46)),
             preview(app, &look)
@@ -237,7 +238,13 @@ fn line<'a>(
 }
 
 fn preview<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
-    let (path, text) = app.files.shell.finder.preview.clone().unwrap_or_default();
+    let (path, text) = app
+        .files
+        .shell
+        .finder
+        .preview
+        .clone()
+        .unwrap_or_else(|| (String::new(), "Loading preview\u{2026}".to_string()));
     ui::card::tile(
         look,
         ui::card::Tile::Well,

@@ -316,3 +316,88 @@ pub(super) fn testing_view(
         .push(summary(state, &look))
         .into()
 }
+
+/// The Test results panel: each failure of the last run as log lines under the totals.
+pub(super) fn results_view(state: &TestingState, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let (passed, failed, skipped) = state.summary();
+    let ms: u64 = state.results.values().map(|result| result.ms).sum();
+    let total = format!(
+        "{passed} passed, {failed} failed, {skipped} skipped in {:.2} s",
+        ms as f64 / 1000.0
+    );
+    let mut lines = column![ui::tc(&look, Role::Label, Ink::Text, total)].spacing(ui::tokens::SP1);
+    let mut any = false;
+    for test in &state.tests {
+        let Some(result) = state
+            .results
+            .get(&test.id)
+            .filter(|result| result.outcome == TestOutcome::Fail)
+        else {
+            continue;
+        };
+        any = true;
+        let header = row![
+            ui::tc(&look, Role::MonoSm, Ink::Danger, "Failed"),
+            ui::tc(
+                &look,
+                Role::MonoSm,
+                Ink::Text,
+                format!("{} [{} ms]", test.name, result.ms)
+            ),
+        ]
+        .spacing(ui::tokens::SP2);
+        let opens = result.file.clone().map(|file| {
+            let line = result.line.and_then(|line| usize::try_from(line).ok());
+            msg(FilesMsg::Open(file, Some(line.unwrap_or(1))))
+        });
+        let header: Element<'static, Msg> = match opens {
+            Some(open) => iced::widget::mouse_area(header)
+                .on_press(open)
+                .interaction(iced::mouse::Interaction::Pointer)
+                .into(),
+            None => header.into(),
+        };
+        lines = lines.push(header);
+        let message = result
+            .message
+            .as_ref()
+            .and_then(|held| held.lines().next())
+            .map(str::to_owned);
+        let expected = result
+            .expected
+            .as_ref()
+            .map(|value| format!("  Expected: {value}"));
+        let actual = result
+            .actual
+            .as_ref()
+            .map(|value| format!("  Actual:   {value}"));
+        let stack = result
+            .stack
+            .iter()
+            .flat_map(|stack| stack.lines().take(4).map(str::to_owned));
+        for text in message
+            .into_iter()
+            .chain(expected)
+            .chain(actual)
+            .chain(stack)
+            .filter(|text| !text.trim().is_empty())
+        {
+            lines = lines.push(ui::tc(&look, Role::MonoSm, Ink::Text3, text));
+        }
+    }
+    if !any {
+        let words = if passed + skipped > 0 {
+            "No failures in the last run."
+        } else {
+            "Run the tests to see their results here."
+        };
+        lines = lines.push(ui::tc(&look, Role::Secondary, Ink::Text3, words));
+    }
+    ui::scroll(
+        &look,
+        container(lines)
+            .width(Length::Fill)
+            .padding([ui::tokens::SP2, ui::tokens::SP3]),
+    )
+}
