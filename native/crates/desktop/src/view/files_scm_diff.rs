@@ -27,8 +27,7 @@ pub(in super::super) fn changes(app: &App, p: Palette) -> Option<Element<'_, Msg
             path,
             diff,
             false,
-            dark,
-            size,
+            (dark, size),
             state.side_by_side,
             None,
         ));
@@ -54,8 +53,7 @@ pub(in super::super) fn changes(app: &App, p: Palette) -> Option<Element<'_, Msg
         path,
         diff,
         true,
-        dark,
-        size,
+        (dark, size),
         state.side_by_side,
         extras,
     ))
@@ -85,8 +83,7 @@ fn text_diff<'a>(
     path: &str,
     diff: &ScmDiff,
     actions: bool,
-    dark: bool,
-    size: f32,
+    (dark, size): (bool, f32),
     split: bool,
     extras: Extras<Msg>,
 ) -> Element<'a, Msg> {
