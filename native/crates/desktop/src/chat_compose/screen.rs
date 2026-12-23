@@ -64,7 +64,11 @@ pub fn permission_of(tail: &str) -> Permission {
         let line = line.trim();
         line.starts_with('\u{256d}') || (line.len() > 8 && line.chars().all(|c| c == '\u{2500}'))
     });
-    let text = lines[top.map_or(0, |at| at + 1)..].join("\n");
+    let shown: Vec<&str> = lines[top.map_or(0, |at| at + 1)..]
+        .iter()
+        .filter_map(|line| inside_frame(line))
+        .collect();
+    let text = shown.join("\n").trim_matches('\n').to_string();
     let detail = parse_permission_detail(tail);
     let number = |kind| {
         detail
@@ -89,6 +93,23 @@ pub fn permission_of(tail: &str) -> Permission {
         tool: detail.tool,
         text,
     }
+}
+
+/// A row without the frame drawn round the question; nothing for a row that is only frame.
+fn inside_frame(line: &str) -> Option<&str> {
+    let row = line.trim();
+    if row.chars().count() > 1
+        && row
+            .chars()
+            .all(|c| "\u{256d}\u{256e}\u{2570}\u{256f}\u{2500}".contains(c))
+    {
+        return None;
+    }
+    let Some(inner) = row.strip_prefix('\u{2502}') else {
+        return Some(line);
+    };
+    let inner = inner.strip_suffix('\u{2502}').unwrap_or(inner);
+    Some(inner.strip_prefix(' ').unwrap_or(inner).trim_end())
 }
 
 /// The last `rows` non-empty lines.

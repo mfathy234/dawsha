@@ -75,6 +75,18 @@ const ASK_MAX: usize = 80;
 /// What a waiting session asks, in a few words ("Run npm test?"), or `None` when its screen shows
 /// no question.
 pub fn needs_ask(tail: &str) -> Option<String> {
+    ask_within(tail, ASK_MAX)
+}
+
+/// The longest question a card with an Allow button carries.
+const CARD_ASK_MAX: usize = 240;
+
+/// What a waiting session asks, for a card that can answer it: the command or file itself, never only its description.
+pub fn card_ask(tail: &str) -> String {
+    ask_within(tail, CARD_ASK_MAX).unwrap_or_else(|| prompt_line(tail))
+}
+
+fn ask_within(tail: &str, most: usize) -> Option<String> {
     let detail = dawsha_status::prompt::parse_permission_detail(tail);
     let target = detail
         .target
@@ -100,8 +112,8 @@ pub fn needs_ask(tail: &str) -> Option<String> {
     if text.is_empty() {
         return None;
     }
-    Some(if text.chars().count() > ASK_MAX {
-        let head: String = text.chars().take(ASK_MAX - 1).collect();
+    Some(if text.chars().count() > most {
+        let head: String = text.chars().take(most - 1).collect();
         format!("{head}…")
     } else {
         text
@@ -134,7 +146,7 @@ pub fn needs_items(rows: &[NeedsRow]) -> Vec<NeedsItem> {
             pane: row.pane,
             title: row.title.clone(),
             kind: row.kind,
-            prompt: prompt_line(&row.tail),
+            prompt: card_ask(&row.tail),
             replies: quick_replies(&row.tail),
         })
         .collect()

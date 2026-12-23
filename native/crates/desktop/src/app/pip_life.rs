@@ -279,8 +279,10 @@ fn ask(app: &mut App, now: Instant) {
     }
     let prefs = &app.settings.pip;
     // The question stays until it is answered, so it shows only where Pip floats and never covers another page.
-    let asking = waiting.filter(|_| {
-        prefs.walks
+    // A chat on screen already shows the question with its own buttons.
+    let asking = waiting.filter(|(session, _)| {
+        !app.chat_on_screen(dawsha_core::ids::SessionId(*session))
+            && prefs.walks
             && prefs.reacts
             && crate::view::pip_walks(app.layout)
             && app.pip_life.answered.is_none()
@@ -294,7 +296,7 @@ fn ask(app: &mut App, now: Instant) {
         return;
     };
     let tail = status_tail(&pane.reading_lines());
-    let prompt = crate::home_needs::prompt_line(&tail);
+    let prompt = crate::home_needs::card_ask(&tail);
     let mut actions = Vec::new();
     if quick_replies(&tail).contains(&QuickReply::Allow) {
         let screen = crate::inbox_page::question(&tail).screen;

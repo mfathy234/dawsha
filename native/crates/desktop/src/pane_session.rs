@@ -7,6 +7,7 @@ use dawsha_agents::agy;
 use dawsha_agents::codex;
 use dawsha_agents::scan::{agy_home, codex_home, list_files, read_range};
 use dawsha_core::ids::SessionId;
+use dawsha_winsafe::process_tree::ProcessEntry;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -130,7 +131,15 @@ pub fn resolve(terms: &[Term], homes: &Homes, now_ms: i64) -> Vec<(SessionId, St
         .as_deref()
         .map(read_claude_files)
         .unwrap_or_default();
-    let mut found = match_claude(&of_kind(Kind::Claude), &claude_files);
+    let claude_terms = of_kind(Kind::Claude);
+    let direct = |term: &Term| claude_files.iter().any(|file| file.pid == term.pid);
+    let claude_files = if claude_terms.iter().all(direct) {
+        claude_files
+    } else {
+        let processes = dawsha_winsafe::process_tree::process_snapshot().unwrap_or_default();
+        with_owners(&claude_terms, claude_files.clone(), &processes)
+    };
+    let mut found = match_claude(&claude_terms, &claude_files);
     let mut cache = std::mem::take(&mut *shared_cache().lock().unwrap_or_else(|e| e.into_inner()));
     if let Some(home) = homes.codex.as_deref() {
         let rollouts = read_codex_rollouts(home, now_ms, &mut cache);
@@ -142,6 +151,84 @@ pub fn resolve(terms: &[Term], homes: &Homes, now_ms: i64) -> Vec<(SessionId, St
     }
     *shared_cache().lock().unwrap_or_else(|e| e.into_inner()) = cache;
     found.into_iter().collect()
+}
+
+/// How many processes may stand between a pane's program and the Claude it started.
+const STARTERS_MAX: usize = 32;
+
+/// Claude often runs behind a small starter program, so its session file names a process below the pane's own. Such a
+/// file is given to the pane it descends from, and one that belongs to no pane at all is left out.
+pub fn with_owners(
+    terms: &[Term],
+    files: Vec<ClaudeFile>,
+    processes: &[ProcessEntry],
+) -> Vec<ClaudeFile> {
+    let by_pid: HashMap<u32, &ProcessEntry> = processes.iter().map(|p| (p.pid, p)).collect();
+    let all_known = terms.iter().all(|term| term.pid != 0);
+    let is_term = |pid: u32| pid != 0 && terms.iter().any(|term| term.pid == pid);
+    let taken: HashSet<u32> = files
+        .iter()
+        .map(|file| file.pid)
+        .filter(|pid| is_term(*pid))
+        .collect();
+    let placed: Vec<(ClaudeFile, Option<(u32, usize)>)> = files
+        .into_iter()
+        .filter_map(|file| {
+            if is_term(file.pid) {
+                return Some((file, None));
+            }
+            let above = parents(&by_pid, file.pid);
+            let owner = above.iter().position(|pid| is_term(*pid));
+            // An empty list means Windows told us nothing about this process.
+            let foreign = owner.is_none() && all_known && !above.is_empty();
+            (!foreign).then(|| {
+                let owner = owner.map(|depth| (above[depth], depth));
+                (file, owner)
+            })
+        })
+        .collect();
+    let nearest = |pid: u32| {
+        placed
+            .iter()
+            .filter(|(file, _)| file.interactive)
+            .filter_map(|(file, owner)| owner.map(|(of, depth)| (of, depth, file.pid)))
+            .filter(|(of, ..)| *of == pid)
+            .min_by_key(|(_, depth, file)| (*depth, *file))
+            .map(|(.., file)| file)
+    };
+    placed
+        .iter()
+        .filter_map(|(file, owner)| match owner {
+            None => Some(file.clone()),
+            Some((of, _)) if !taken.contains(of) && nearest(*of) == Some(file.pid) => {
+                Some(ClaudeFile {
+                    pid: *of,
+                    proc_start: None,
+                    ..file.clone()
+                })
+            }
+            Some(_) => None,
+        })
+        .collect()
+}
+
+/// The running processes above `pid`, nearest first. A parent younger than its child is another process that got the
+/// same number.
+fn parents(by_pid: &HashMap<u32, &ProcessEntry>, pid: u32) -> Vec<u32> {
+    let mut above = Vec::new();
+    let mut at = by_pid.get(&pid);
+    while let Some(entry) = at.filter(|_| above.len() < STARTERS_MAX) {
+        let parent = by_pid.get(&entry.parent_pid).filter(|parent| {
+            parent.pid != entry.pid
+                && match (parent.created, entry.created) {
+                    (Some(parent), Some(child)) => parent <= child,
+                    _ => true,
+                }
+        });
+        above.extend(parent.map(|parent| parent.pid));
+        at = parent;
+    }
+    above
 }
 
 /// Matches Claude panes: the session file of the pane's process first, then a session in the same folder that began

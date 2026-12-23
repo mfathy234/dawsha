@@ -1,6 +1,6 @@
 //! The Inbox's view-model: which sessions it lists, what one is asking and whether an answer may still be typed into it.
 
-use crate::home_needs::{prompt_line, quick_replies, QuickReply, CHOICES_MAX};
+use crate::home_needs::{card_ask, quick_replies, QuickReply, CHOICES_MAX};
 use dawsha_status::prompt::parse_menu_prompt;
 
 pub const EMPTY: &str = "Nothing needs you.";
@@ -28,7 +28,7 @@ pub fn question(tail: &str) -> Question {
             .collect()
     });
     Question {
-        text: prompt_line(tail),
+        text: card_ask(tail),
         replies: if menu.is_empty() {
             quick_replies(tail)
         } else {

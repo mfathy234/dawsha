@@ -78,7 +78,12 @@ struct Draw<'a> {
     relay: bool,
     /// Numbers the row's text blocks as they are drawn.
     selecting: Selecting,
+    /// The pane is low: the empty chat's words leave out their wide margin.
+    low: bool,
 }
+
+/// Below this height the empty chat's wide margin would make it scroll.
+const LOW: f32 = 200.0;
 
 pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let look = *look;
@@ -86,7 +91,10 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let under = responsive(move |size| {
         // Layout runs after every pane is built, so the chat is chosen again here.
         app.chat.select(Some(session));
-        let draw = Draw::new(app, look);
+        let draw = Draw {
+            low: size.height < LOW,
+            ..Draw::new(app, look)
+        };
         let lines = draw.lines();
         // A short thread sits at the foot of the pane.
         let body = row![
@@ -144,6 +152,7 @@ impl<'a> Draw<'a> {
             turns,
             skipped,
             folder,
+            low: false,
         }
     }
 
@@ -335,8 +344,9 @@ impl<'a> Draw<'a> {
             let words = format!("Working in {project}.");
             body = body.push(ui::tc(&self.look, Role::Body, Ink::Text2, words));
         }
+        let above = if self.low { 0.0 } else { ui::tokens::SP7 };
         iced::widget::center_x(body)
-            .padding([ui::tokens::SP7, ui::tokens::SP6])
+            .padding([above, ui::tokens::SP6])
             .into()
     }
 }
