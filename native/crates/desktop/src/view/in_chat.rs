@@ -4,13 +4,14 @@ pub(super) mod extra;
 mod files;
 mod helpers;
 mod lists;
+mod tiles;
 
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, SessionState};
 use crate::theme::Palette;
 use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
 use dawsha_agents::inventory::ConnectorUse;
-use iced::widget::{column, row, Column};
+use iced::widget::{column, container, mouse_area, row, Column};
 use iced::{Alignment, Element, Length};
 
 /// The body of the In this chat tab.
@@ -37,9 +38,13 @@ pub(in crate::view) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
         .and_then(|pane| pane.launch.as_ref())
         .map_or("", |launch| launch.cwd.as_str());
     let helpers = helpers::helpers(state);
-    body = body.push(tiles(&look, state, helpers.running));
+    body = body.push(tiles::tiles(&look, state, helpers.running));
     let mut helpers = Some(helpers);
-    for kind in &app.settings.sessions.chat_order {
+    let order = &app.settings.sessions.chat_order;
+    let drag = state.ui.drag;
+    let place = |wanted: ChatCard| order.iter().position(|each| *each == wanted);
+    let mut cards = Column::new();
+    for kind in order {
         let next = match kind {
             ChatCard::Todo => Some(todo_card(&look, state, todo)),
             ChatCard::Connectors => Some(connectors_card(&look, state)),
@@ -54,15 +59,28 @@ pub(in crate::view) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
             ChatCard::Ports => Some(extra::ports_card(app, &look)),
         };
         if let Some(next) = next {
-            body = body.push(next);
+            // The line shows the side of the card the dragged one will stand on.
+            let target = drag.filter(|(from, over)| over == kind && from != over);
+            let below = target.is_some_and(|(from, over)| place(from) < place(over));
+            let slot = |marked: bool| -> Element<'_, Msg> { ui::card::drop_slot(&look, marked) };
+            let card = column![
+                slot(target.is_some() && !below),
+                next,
+                slot(target.is_some() && below),
+            ]
+            .spacing(2);
+            cards = cards.push(mouse_area(card).on_enter(Msg::InChat(InChatMsg::DragOver(*kind))));
         }
     }
+    body = body.push(cards.spacing(ui::tokens::SP1));
     body = body.push(
         ui::btn(&look, ui::Kind::Default, "Continue in a new session")
             .size(ui::Size::Sm)
             .on_press(Msg::InChat(InChatMsg::Continue)),
     );
-    body.into()
+    let dragging = drag.is_some();
+    let body = ui::on_release_anywhere(body, dragging.then_some(Msg::InChat(InChatMsg::Drop)));
+    ui::on_escape_maybe(body, dragging.then_some(Msg::InChat(InChatMsg::DragCancel)))
 }
 
 fn supported(app: &App) -> bool {
@@ -146,6 +164,20 @@ fn card(
         ui::tokens::ICON_SM,
         Ink::Text3,
     ));
+    let grip = mouse_area(
+        container(ui::icon_ink(
+            look,
+            icons::GRIP,
+            ui::tokens::ICON_SM,
+            Ink::Text3,
+        ))
+        .padding([ui::tokens::SP1, 0.0]),
+    )
+    .on_press(Msg::InChat(InChatMsg::DragStart(kind)))
+    .interaction(iced::mouse::Interaction::Grab);
+    let head = row![grip, container(head).width(Length::Fill)]
+        .spacing(ui::tokens::SP1)
+        .align_y(Alignment::Center);
     let mut body = column![head].spacing(ui::tokens::SP1);
     if !folded {
         body = body.push(content);
@@ -158,61 +190,9 @@ fn card(
 
 /// A card's sentence when it has nothing to list.
 fn empty(look: &Look, sentence: &'static str) -> Element<'static, Msg> {
-    iced::widget::container(ui::empty_line(look, sentence))
+    container(ui::empty_line(look, sentence))
         .padding([ui::tokens::SP1, ui::tokens::SP3])
         .into()
-}
-
-/// The numbers at a glance.
-fn tiles(look: &Look, state: &SessionState, running: usize) -> Element<'static, Msg> {
-    let inventory = &state.inventory;
-    let done = inventory
-        .plan
-        .iter()
-        .filter(|step| step.status == "completed")
-        .count();
-    let calls: usize = inventory.connectors.iter().map(|entry| entry.calls).sum();
-    let todo = if inventory.plan.is_empty() {
-        "-".to_string()
-    } else {
-        format!("{done}/{}", inventory.plan.len())
-    };
-    let values = [
-        (todo, "done", inventory.plan.is_empty()),
-        (calls.to_string(), "calls", calls == 0),
-        number(inventory.files.len(), "files"),
-        number(inventory.skills.len(), "skills"),
-        number(inventory.artifacts.len(), "artifacts"),
-        number(inventory.pulls.len(), "pull requests"),
-        number(running, "running"),
-    ];
-    let mut grid = Column::new().spacing(ui::tokens::SP2);
-    for line in values.chunks(4) {
-        let mut cells = row![].spacing(ui::tokens::SP2);
-        for (value, label, muted) in line {
-            let ink = if *muted { Ink::Text3 } else { Ink::Text };
-            cells = cells.push(
-                column![
-                    ui::tc(look, Role::DialogTitle, ink, value.clone()),
-                    ui::tc(look, Role::Caption, Ink::Text3, *label)
-                ]
-                .align_x(Alignment::Center)
-                .width(Length::Fill),
-            );
-        }
-        for _ in line.len()..4 {
-            cells = cells.push(iced::widget::space().width(Length::Fill));
-        }
-        grid = grid.push(cells);
-    }
-    ui::card(look, grid)
-        .padding(ui::tokens::SP3)
-        .width(Length::Fill)
-        .into()
-}
-
-fn number(count: usize, label: &'static str) -> (String, &'static str, bool) {
-    (count.to_string(), label, count == 0)
 }
 
 fn todo_card(
@@ -242,7 +222,7 @@ fn todo_card(
         let part = u16::try_from(done).unwrap_or(u16::MAX);
         let whole = u16::try_from(plan.len()).unwrap_or(u16::MAX);
         content = content.push(
-            iced::widget::container(ui::bar(
+            container(ui::bar(
                 look,
                 Some(f32::from(part) / f32::from(whole.max(1))),
                 ui::BarSize::Sm,
@@ -265,7 +245,7 @@ fn todo_card(
             };
             let ink = if muted { Ink::Text3 } else { Ink::Text };
             content = content.push(
-                iced::widget::container(
+                container(
                     row![
                         mark,
                         ui::tc(look, Role::Body, ink, step.label.clone()).width(Length::Fill)
@@ -360,7 +340,7 @@ fn connector(
     if older > 0 {
         let line = format!("{older} older calls not kept");
         content = content.push(
-            iced::widget::container(ui::tc(look, Role::Secondary, Ink::Text3, line))
+            container(ui::tc(look, Role::Secondary, Ink::Text3, line))
                 .padding([0.0, ui::tokens::SP3]),
         );
     }

@@ -52,6 +52,9 @@ const fn focus(id: &'static str, title: &'static str, keys: &'static [&'static s
 pub const DEFS: &[Def] = &[
     def("session.new", "New session", "", &["Ctrl+N"]),
     def("session.resume", "Resume a session", "", &["Ctrl+Shift+R"]),
+    def("layout.restore-earlier", "Restore an earlier layout", "layout history snapshot restore recover", &[]),
+    def("layout.save", "Save current layout…", "layout workspace panes", &[]),
+    def("layout.manage", "Show saved layouts", "layout rename delete", &[]),
     def(
         "session.broadcast",
         "Send to several sessions…",

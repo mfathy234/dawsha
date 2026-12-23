@@ -234,6 +234,17 @@ impl AgentHost for WindowHost {
         lock(&self.hub.history).push((project.to_owned(), entry));
     }
 
+    fn record_run(&self, project: &str, record: Value) {
+        let (machine, store) = self.files(project);
+        if let Ok(_writer) = machine_state_lock() {
+            if let Ok(mut state) = dawsha_http::load_machine_state(&machine, &store) {
+                dawsha_http::keep_run(&mut state, record, &[], self.settings().history_limit);
+                // A run that cannot be kept must not fail the requests already sent.
+                let _ = dawsha_http::save_machine_state(&machine, &state, &store);
+            }
+        }
+    }
+
     fn mocks(&self, project: &str, workspace: &Value) -> Vec<Value> {
         let collections: Vec<&str> = workspace["collections"]
             .as_array()

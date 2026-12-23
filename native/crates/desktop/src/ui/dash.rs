@@ -71,8 +71,12 @@ pub fn panel_card<'a, M: 'a>(
         .into()
 }
 
-/// A bare surface card filling its cell, for one agent's limit.
-pub fn plain_card<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+/// A bare surface card filling its cell, for one agent's limit. Inside another card it is not `framed`.
+pub fn plain_card<'a, M: 'a>(
+    look: &Look,
+    framed: bool,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
     let look = *look;
     container(content)
         .width(Length::Fill)
@@ -80,7 +84,13 @@ pub fn plain_card<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) ->
         .padding(Padding::from([SP3, SP4]))
         .align_y(Vertical::Center)
         .clip(true)
-        .style(move |_| card_style(&look))
+        .style(move |_| {
+            if framed {
+                card_style(&look)
+            } else {
+                container::Style::default()
+            }
+        })
         .into()
 }
 
@@ -161,6 +171,23 @@ pub fn drag_handle<'a, M: Clone + 'a>(look: &Look, on_start: M, on_drop: M) -> E
         .on_press(on_start)
         .on_release(on_drop)
         .interaction(mouse::Interaction::Grab)
+        .into()
+}
+
+/// The outline of the card the keys move and resize.
+pub fn picked_ring<'a, M: 'a>(look: &Look) -> Element<'a, M> {
+    let color = look.p.accent;
+    container(Space::new())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            border: Border {
+                color,
+                width: 3.0,
+                radius: R_CARD.into(),
+            },
+            ..container::Style::default()
+        })
         .into()
 }
 

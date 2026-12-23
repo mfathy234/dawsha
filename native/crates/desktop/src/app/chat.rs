@@ -507,16 +507,25 @@ pub(super) fn submit_later(session: SessionId, kind: Kind) -> Task<Msg> {
 
 /// The Enter that sends what was typed.
 pub(super) fn submit(app: &mut App, session: SessionId) {
-    let live = app
+    let Some(pane) = app
         .panes
         .iter()
-        .any(|pane| pane.snapshot.session == session && !pane.ended());
-    if live {
-        app.send(Message::Input {
-            session,
-            bytes: SUBMIT.to_vec(),
-        });
+        .find(|pane| pane.snapshot.session == session && !pane.ended())
+    else {
+        return;
+    };
+    // A question may have come up since the text was typed, and this Enter would answer it.
+    if super::pr_watch::asks_now(pane) {
+        app.status = format!(
+            "{} is waiting for your approval. Your text is in its prompt, not sent.",
+            pane.name
+        );
+        return;
     }
+    app.send(Message::Input {
+        session,
+        bytes: SUBMIT.to_vec(),
+    });
 }
 
 /// Starts handing the chat over to another agent pane: its log is read first, to know which part of it is the new stretch.
@@ -637,6 +646,13 @@ fn complete_switch(
         kind,
         read.handovers,
         divider_text(kind.label(), &handover),
+    );
+    super::pip_life::happened(
+        app,
+        crate::pip_life::PipEvent::Handover {
+            name: "The chat".into(),
+            to: kind.label().into(),
+        },
     );
     app.chat.handover_file = path;
     app.focused = index;

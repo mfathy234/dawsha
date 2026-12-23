@@ -84,6 +84,8 @@ pub enum FilesBottomPanel {
     PullRequest,
     /// Discovered tests and their latest results.
     TestResults,
+    /// A local development server's page, in the built-in browser.
+    Browser,
 }
 
 /// The content shown in the Files inspector.

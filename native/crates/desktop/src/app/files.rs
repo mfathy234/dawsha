@@ -650,7 +650,14 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.bottom_panel_open = true;
             app.files.tabs_menu = None;
             save_panel_settings(app);
-            return side_tools::ensure(app);
+            let ready = side_tools::ensure(app);
+            if tab == crate::files_ui::FilesBottomPanel::Browser {
+                return Task::batch([
+                    ready,
+                    iced::widget::operation::focus(crate::browser_ui::address_id()),
+                ]);
+            }
+            return ready;
         }
         FilesMsg::BottomPanelToggle => {
             app.files.bottom_panel_open = !app.files.bottom_panel_open;

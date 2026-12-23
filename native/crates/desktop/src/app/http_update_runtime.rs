@@ -52,6 +52,9 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         }
         HttpMsg::Exchanged(done) => {
             if done.seq != app.http.send_seq || !app.http.sending {
+                if app.http.detached_sends.remove(&done.seq) {
+                    return super::detached::finish_send(app, *done);
+                }
                 return Task::none();
             }
             let SendDone {
@@ -124,45 +127,17 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                 }
             }
             if let Some(request) = request {
-                let url = response
-                    .get("sent")
-                    .and_then(|sent| sent.get("url"))
-                    .and_then(Value::as_str)
-                    .or_else(|| request.get("url").and_then(Value::as_str))
-                    .unwrap_or("");
-                let status = response.get("status").cloned().unwrap_or(Value::Null);
-                let total_ms = response
-                    .get("timing")
-                    .and_then(|timing| timing.get("totalMs"))
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let body_bytes = response.get("bodyBytes").cloned().unwrap_or(Value::Null);
-                let mut entry = json!({
-                    "id": fresh_id("history"),
-                    "at": now_millis(),
-                    "method": request.get("method").and_then(Value::as_str).unwrap_or("GET"),
-                    "url": dawsha_http::mask_text(url, &secrets),
-                    "status": status,
-                    "totalMs": total_ms,
-                    "bodyBytes": body_bytes,
-                    "caller": {"kind":"user"},
-                    "paneId": Value::Null,
-                    "requestId": request_id
-                        .or_else(|| app.http.request_id.clone())
-                        .or_else(|| request.get("id").and_then(Value::as_str).map(str::to_owned)),
-                    "collectionId": collection_id
-                });
-                // Masked before it is cut short, so no half of a secret is kept.
-                entry["response"] = kept_response(&dawsha_http::mask_secrets(&response, &secrets));
-                app.http.history.insert(0, entry);
-                // Only the newest calls keep their response, so the machine file stays small.
-                if let Some(old) = app.http.history.get_mut(KEPT_RESPONSES) {
-                    if let Some(old) = old.as_object_mut() {
-                        old.remove("response");
-                    }
-                }
-                app.http.history.truncate(app.settings.http.history_limit);
-                return Task::batch([persist_history(app), persist_tabs(app)]);
+                let request_id = request_id
+                    .or_else(|| app.http.request_id.clone())
+                    .or_else(|| request.get("id").and_then(Value::as_str).map(str::to_owned));
+                let entry = history_entry(
+                    &response,
+                    &request,
+                    &secrets,
+                    (request_id, collection_id),
+                    None,
+                );
+                return Task::batch([remember(app, entry), persist_tabs(app)]);
             }
             persist_tabs(app)
         }
@@ -224,6 +199,28 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::RunCollection => super::runs::run_collection(app),
+        HttpMsg::RunnerScope(collection, folder) => {
+            app.http.runner_collection = Some(collection);
+            app.http.runner_folder = folder;
+            app.http.runner_order.clear();
+            app.http.runner_skipped.clear();
+            app.http.progress = None;
+            app.http.viewing = None;
+            Task::none()
+        }
+        HttpMsg::RunnerSaveResponses(on) => {
+            app.http.runner_skip_responses = !on;
+            Task::none()
+        }
+        HttpMsg::RunnerKeepVariables(on) => {
+            app.http.runner_keep_variables = on;
+            Task::none()
+        }
+        HttpMsg::RunEffects(effects) => super::detached::keep_effects(app, *effects),
+        HttpMsg::RunKept(owner, entries, cookies) => {
+            super::detached::run_kept(app, owner, entries, cookies);
+            Task::none()
+        }
         message @ (HttpMsg::RunProgress(..)
         | HttpMsg::RunStepDone(..)
         | HttpMsg::RunFinished(..)
@@ -458,8 +455,61 @@ pub(super) fn kept_response(response: &Value) -> Value {
     kept
 }
 
+/// One line of the history: what was sent, how it went, and who sent it. `pane` is the session it was sent from.
+pub(super) fn history_entry(
+    response: &Value,
+    request: &Value,
+    secrets: &[String],
+    saved: (Option<String>, Option<String>),
+    pane: Option<&str>,
+) -> Value {
+    let url = response
+        .get("sent")
+        .and_then(|sent| sent.get("url"))
+        .and_then(Value::as_str)
+        .or_else(|| request.get("url").and_then(Value::as_str))
+        .unwrap_or("");
+    let mut caller = json!({"kind":"user"});
+    if let Some(pane) = pane {
+        caller["paneId"] = json!(pane);
+    }
+    let mut entry = json!({
+        "id": fresh_id("history"),
+        "at": now_millis(),
+        "method": request.get("method").and_then(Value::as_str).unwrap_or("GET"),
+        "url": dawsha_http::mask_text(url, secrets),
+        "status": response.get("status").cloned().unwrap_or(Value::Null),
+        "totalMs": response
+            .get("timing")
+            .and_then(|timing| timing.get("totalMs"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        "bodyBytes": response.get("bodyBytes").cloned().unwrap_or(Value::Null),
+        "caller": caller,
+        "paneId": pane,
+        "requestId": saved.0,
+        "collectionId": saved.1
+    });
+    // Masked before it is cut short, so no half of a secret is kept.
+    entry["response"] = kept_response(&dawsha_http::mask_secrets(response, secrets));
+    entry
+}
+
+/// Puts a call at the top of the history and writes it.
+pub(super) fn remember(app: &mut crate::app::App, entry: Value) -> Task<crate::app::Msg> {
+    app.http.history.insert(0, entry);
+    // Only the newest calls keep their response, so the machine file stays small.
+    if let Some(old) = app.http.history.get_mut(KEPT_RESPONSES) {
+        if let Some(old) = old.as_object_mut() {
+            old.remove("response");
+        }
+    }
+    app.http.history.truncate(app.settings.http.history_limit);
+    persist_history(app)
+}
+
 /// Writes what a send changed into the open workspace, keeping edits made meanwhile.
-fn apply_effects(app: &mut crate::app::App, effects: &Effects) -> Task<crate::app::Msg> {
+pub(super) fn apply_effects(app: &mut crate::app::App, effects: &Effects) -> Task<crate::app::Msg> {
     let Some(workspace) = app.http.workspace.as_mut() else {
         return Task::none();
     };

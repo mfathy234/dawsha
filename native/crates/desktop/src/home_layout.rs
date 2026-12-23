@@ -82,10 +82,41 @@ pub struct HomeLayout {
     pub open_on_start: bool,
 }
 
-impl Default for HomeLayout {
-    /// The Board preset.
-    fn default() -> Self {
-        let board = [
+/// A ready-made layout to start from.
+#[derive(Debug, Clone, Copy)]
+pub struct Preset {
+    pub id: &'static str,
+    pub title: &'static str,
+    cards: &'static [(&'static str, u16, u16)],
+}
+
+impl Preset {
+    pub fn widgets(&self) -> Vec<HomeWidget> {
+        self.cards
+            .iter()
+            .map(|&(id, w, h)| HomeWidget {
+                id: id.to_string(),
+                w,
+                h,
+            })
+            .collect()
+    }
+}
+
+const fn made(
+    id: &'static str,
+    title: &'static str,
+    cards: &'static [(&'static str, u16, u16)],
+) -> Preset {
+    Preset { id, title, cards }
+}
+
+/// The released app's five layouts, each made of the cards this window draws and filling its rows without holes.
+pub const PRESETS: [Preset; 5] = [
+    made(
+        "board",
+        "Board",
+        &[
             ("welcome", 7, 4),
             ("pip", 5, 4),
             ("limits", 3, 6),
@@ -94,16 +125,65 @@ impl Default for HomeLayout {
             ("pr", 3, 3),
             ("upnext", 3, 4),
             ("tokens", 9, 4),
-        ];
+        ],
+    ),
+    made(
+        "overview",
+        "Overview",
+        &[
+            ("day", 8, 5),
+            ("needs", 4, 5),
+            ("sessions", 4, 5),
+            ("week", 4, 5),
+            ("scheduled", 4, 5),
+            ("recap", 6, 6),
+            ("usage", 6, 6),
+            ("ports", 12, 4),
+        ],
+    ),
+    made(
+        "focus",
+        "Focus",
+        &[
+            ("needs", 6, 4),
+            ("sessions", 6, 4),
+            ("day", 8, 5),
+            ("upnext", 4, 5),
+        ],
+    ),
+    made(
+        "review",
+        "Review",
+        &[
+            ("pr", 7, 6),
+            ("needs", 5, 6),
+            ("recap", 7, 6),
+            ("sessions", 5, 6),
+        ],
+    ),
+    made(
+        "planning",
+        "Planning",
+        &[
+            ("day", 8, 7),
+            ("week", 4, 7),
+            ("usage", 8, 5),
+            ("scheduled", 4, 5),
+            ("tokens", 12, 4),
+        ],
+    ),
+];
+
+/// The layout called `id`.
+pub fn preset(id: &str) -> Option<&'static Preset> {
+    PRESETS.iter().find(|preset| preset.id == id)
+}
+
+impl Default for HomeLayout {
+    /// The Board preset.
+    fn default() -> Self {
         Self {
-            widgets: board
-                .iter()
-                .map(|&(id, w, h)| HomeWidget {
-                    id: id.to_string(),
-                    w,
-                    h,
-                })
-                .collect(),
+            widgets: PRESETS[0].widgets(),
             compact: false,
             open_on_start: true,
         }
@@ -153,6 +233,12 @@ impl HomeLayout {
             compact,
             open_on_start,
         }
+    }
+
+    /// Whether Home is the first thing shown: asked for, with a project, and not switched off by
+    /// `DAWSHA_HOME_ON_START=0`.
+    pub fn opens_at_start(&self, has_project: bool, switch: Option<&str>) -> bool {
+        self.open_on_start && has_project && switch != Some("0")
     }
 
     /// The value saved under `homeLayout`.
@@ -215,6 +301,35 @@ impl HomeLayout {
             item.h = fit(h, info.min_h, MAX_ROWS);
         }
         next
+    }
+
+    /// With the cards of the preset `id`; the density and "Open Home at start" stay.
+    pub fn with_preset(&self, id: &str) -> Self {
+        let mut next = self.clone();
+        if let Some(preset) = preset(id) {
+            next.widgets = preset.widgets();
+        }
+        next
+    }
+
+    /// With the card `id` this many places earlier or later among the cards this window draws.
+    pub fn stepped(&self, id: &str, by: i32) -> Self {
+        let known = self.known();
+        let Some(from) = known.iter().position(|item| *item == id) else {
+            return self.clone();
+        };
+        let to = (from as i32)
+            .saturating_add(by)
+            .clamp(0, known.len() as i32 - 1) as usize;
+        self.moved(id, known[to])
+    }
+
+    /// The ids of the cards this window draws, in order.
+    pub fn known(&self) -> Vec<&'static str> {
+        self.widgets
+            .iter()
+            .filter_map(|item| widget_info(&item.id).map(|info| info.id))
+            .collect()
     }
 
     /// The cards this window can add.

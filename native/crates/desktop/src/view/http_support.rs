@@ -100,13 +100,8 @@ pub(super) fn cookie_panel(
     state: &crate::app::http::HttpState,
     look: &Look,
 ) -> Element<'static, Msg> {
-    let mut rows = column![row![
-        ui::tc(look, Role::SectionTitle, Ink::Text, "Cookies"),
-        ui::btn(look, Kind::DangerQuiet, "Clear cookies…")
-            .on_press(Msg::Http(HttpMsg::AskClearCookies))
-    ]
-    .spacing(ui::tokens::SP2)
-    .wrap()]
+    let mut rows = column![ui::btn(look, Kind::DangerQuiet, "Clear cookies…")
+        .on_press(Msg::Http(HttpMsg::AskClearCookies))]
     .spacing(ui::tokens::SP2);
     if state.cookies.is_empty() {
         rows = rows.push(ui::empty_line(look, "No saved cookies."));

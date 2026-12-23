@@ -3,12 +3,14 @@
 
 use crate::app::{App, HomeBoardMsg, Msg};
 use crate::companion_prefs::{Accessory, Coat, PipChange, PipSize};
+use crate::home_data::HomeAsk;
+use crate::home_layout::{preset, widget_info};
 use crate::theme::Palette;
 use crate::ui::pip_wear::colors;
 use crate::ui::{self, tokens::*, Ink, Kind, Look, Role};
 use crate::view::companion::{pip, pip_for};
-use iced::widget::{button, column, container, row, Row, Space};
-use iced::{Alignment, Background, Border, Color, Element, Length};
+use iced::widget::{column, container, row, Row, Space};
+use iced::{Alignment, Element, Length};
 
 const WIDTH: f32 = 640.0;
 const STAGE: f32 = 140.0;
@@ -25,32 +27,18 @@ fn pick(change: PipChange) -> Msg {
 /// The dialog Home has open, if any.
 pub(super) fn home_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let look = Look::new(p);
-    if app.home.board.ask_reset {
-        return Some(ui::dialog_layer(
-            &look,
-            ui::confirm(
-                &look,
-                ui::Verb::Overwrite,
-                "arrangement",
-                "Your Home cards",
-                "go back to the Board layout. The order and sizes you chose are lost.",
-                send(HomeBoardMsg::ConfirmReset),
-                send(HomeBoardMsg::CancelReset),
-            ),
-        ));
+    if let Some(ask) = app.home.board.ask {
+        return Some(ui::dialog_layer(&look, question(&look, ask)));
     }
     let (from, to) = app.home.board.pip_dialog.as_ref()?;
     let done = ui::btn(&look, Kind::Primary, "Done").on_press(send(HomeBoardMsg::ClosePip));
-    let stage = container(pip(pip_for(app, std::time::Instant::now()), STAGE - 28.0))
-        .center(Length::Fixed(STAGE))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(look.accent_soft)),
-            border: Border {
-                radius: R_CARD.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
+    let stage = ui::filled(
+        look.accent_soft,
+        container(pip(pip_for(app, std::time::Instant::now()), STAGE - 28.0))
+            .center(Length::Fixed(STAGE)),
+        true,
+        true,
+    );
     let body = column![
         ui::t(&look, Role::DialogTitle, "Customize Pip"),
         row![stage, options(app, &look, from, to)].spacing(18),
@@ -60,30 +48,51 @@ pub(super) fn home_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>
     Some(ui::dialog_layer(&look, ui::dialog_card(&look, WIDTH, body)))
 }
 
+/// The question before Home's cards are removed or replaced.
+fn question(look: &Look, ask: HomeAsk) -> Element<'static, Msg> {
+    let (verb, kind, item, consequence) = match ask {
+        HomeAsk::Reset => (
+            ui::Verb::Overwrite,
+            "arrangement",
+            "Your Home cards",
+            "go back to the Board layout. You can undo it straight after.",
+        ),
+        HomeAsk::Remove(id) => (
+            ui::Verb::Remove,
+            "card",
+            widget_info(id).map_or(id, |info| info.title),
+            "leaves Home. Customize can add it again.",
+        ),
+        HomeAsk::Preset(id) => (
+            ui::Verb::Overwrite,
+            "arrangement",
+            preset(id).map_or(id, |preset| preset.title),
+            "replaces your cards, their order and their sizes. You can undo it straight after.",
+        ),
+    };
+    ui::confirm(
+        look,
+        verb,
+        kind,
+        item,
+        consequence,
+        send(HomeBoardMsg::ConfirmAsk),
+        send(HomeBoardMsg::CancelAsk),
+    )
+}
+
 fn head(look: &Look, text: &'static str) -> Element<'static, Msg> {
     ui::t(look, Role::CardTitle, text).into()
 }
 
 fn swatch(look: &Look, coat: Coat, on: bool) -> Element<'static, Msg> {
-    let ring = if on {
-        look.p.accent
-    } else {
-        Color::TRANSPARENT
-    };
-    let fill = colors(coat).body;
-    let dot = button(Space::new())
-        .width(Length::Fixed(SWATCH))
-        .height(Length::Fixed(SWATCH))
-        .on_press(pick(PipChange::Coat(coat)))
-        .style(move |_, _| button::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                color: ring,
-                width: 2.0,
-                radius: (SWATCH / 2.0).into(),
-            },
-            ..button::Style::default()
-        });
+    let dot = ui::color_dot(
+        look,
+        colors(coat).body,
+        SWATCH,
+        on,
+        pick(PipChange::Coat(coat)),
+    );
     ui::tip_on(look, dot, coat.label())
 }
 
@@ -149,9 +158,35 @@ fn options(app: &App, look: &Look, from: &str, to: &str) -> Element<'static, Msg
             PipChange::Accessory
         ),
         head(look, "Behaviour"),
-        ui::check(look, "Reacts to sessions", pip.reacts, |on| pick(
-            PipChange::Reacts(on)
-        )),
+        row![
+            column![
+                ui::check(look, "Walks to what needs you", pip.walks, |on| pick(
+                    PipChange::Walks(on)
+                )),
+                ui::check(look, "Away recap", pip.recap, |on| pick(PipChange::Recap(
+                    on
+                ))),
+                ui::check(
+                    look,
+                    "Celebrates merges and finished missions",
+                    pip.celebrates,
+                    |on| pick(PipChange::Celebrates(on))
+                ),
+            ]
+            .spacing(SP2)
+            .width(Length::Fill),
+            column![
+                ui::check(look, "Gentle nudges", pip.nudges, |on| pick(
+                    PipChange::Nudges(on)
+                )),
+                ui::check(look, "Sounds", pip.sound, |on| pick(PipChange::Sound(on))),
+                ui::check(look, "Reacts to sessions", pip.reacts, |on| pick(
+                    PipChange::Reacts(on)
+                )),
+            ]
+            .spacing(SP2),
+        ]
+        .spacing(SP4),
         head(look, "Quiet hours"),
         ui::check(
             look,
