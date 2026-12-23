@@ -1147,7 +1147,7 @@ fn nudge_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
 }
 
 /// The widest the empty Sessions page's sentence gets.
-const INVITATION: f32 = 420.0;
+const INVITATION: f32 = 320.0;
 
 /// The Sessions page with nothing open: what to do first, and the button for it.
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
