@@ -75,11 +75,12 @@ pub fn nav<'a, M: Clone + 'a>(
                     ..iced::widget::button::Style::default()
                 }
             });
-        strip = strip.push(if words {
+        let face = if words {
             Element::from(button)
         } else {
             super::tip_on(&look, button, entry.label)
-        });
+        };
+        strip = strip.push(super::spotlight::mark_view(entry.label, face));
     }
     let pill = super::slide::Mark::Pill {
         fill: look.p.accent,

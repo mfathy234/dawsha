@@ -22,6 +22,7 @@ fn app() -> App {
 fn a_saved_example_holds_no_secret() {
     let mut app = app();
     app.http.request_tab_id = Some("draft".into());
+    app.http.section_editor = text_editor::Content::with_text("{}");
     app.http.editor = text_editor::Content::with_text(
         &json!({"id": "draft", "name": "Login", "method": "GET", "url": "http://localhost/me",
             "headers": [{"key": "X-Token", "value": "{{token}}", "enabled": true}],

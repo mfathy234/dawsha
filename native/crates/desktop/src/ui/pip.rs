@@ -63,6 +63,8 @@ pub struct Pip {
     pub lift: f32,
     pub coat: Coat,
     pub accessory: Accessory,
+    /// How far the eyes are turned, across and down.
+    pub look: (f32, f32),
 }
 
 /// Pip's picture as a widget of `size` pixels square.
@@ -99,73 +101,74 @@ fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
     frame.translate(Vector::new(0.0, -(pip.breath + pip.lift)));
     let wear = colors(pip.coat);
     if asleep {
-        draw_sleeping(frame, eyes, mouth, wear);
+        draw_sleeping(frame, eyes, mouth, wear, pip.look);
         frame.translate(Vector::new(0.0, 26.0));
         frame.scale_nonuniform(Vector::new(1.0, 0.8));
     } else {
-        draw_sitting(frame, eyes, mouth, wear);
+        draw_sitting(frame, eyes, mouth, wear, pip.look);
     }
     pip_wear::draw(frame, pip.accessory, wear.ink, scale);
 }
 
-fn draw_sitting(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors) {
+fn draw_sitting(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, look: (f32, f32)) {
     fill_path(frame, TAIL_SIT, wear.accent);
     fill_path(frame, BODY_SIT, wear.body);
     ellipse(frame, (64.0, 108.0), (11.0, 10.0), white(0.32));
-    head(frame, eyes, mouth, wear);
+    head(frame, eyes, mouth, wear, look);
     ellipse(frame, (52.0, 119.0), (9.0, 6.0), wear.accent);
     ellipse(frame, (76.0, 119.0), (9.0, 6.0), wear.accent);
 }
 
-fn draw_sleeping(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors) {
+fn draw_sleeping(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, look: (f32, f32)) {
     fill_path(frame, TAIL_SLEEP, wear.accent);
     ellipse(frame, (64.0, 112.0), (34.0, 10.0), wear.body);
     frame.with_save(|f| {
         f.translate(Vector::new(0.0, 26.0));
         f.scale_nonuniform(Vector::new(1.0, 0.8));
-        head(f, eyes, mouth, wear);
+        head(f, eyes, mouth, wear, look);
     });
     ellipse(frame, (46.0, 118.0), (12.0, 6.0), wear.accent);
     ellipse(frame, (70.0, 119.0), (10.0, 5.0), wear.accent);
 }
 
-fn head(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors) {
+fn head(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors, look: (f32, f32)) {
     ellipse(frame, (64.0, 64.0), (50.0, 44.0), wear.body);
     ellipse(frame, (64.0, 85.0), (21.0, 14.0), white(0.2));
     fill_path(frame, EAR_LEFT, wear.accent);
     fill_path(frame, EAR_RIGHT, wear.accent);
     fill_path(frame, TUFT, wear.accent);
-    eyes_of(frame, eyes, wear.ink);
+    eyes_of(frame, eyes, wear.ink, look);
     ellipse(frame, (25.0, 82.0), (9.0, 5.2), wear.cheek);
     ellipse(frame, (103.0, 82.0), (9.0, 5.2), wear.cheek);
     fill_path(frame, NOSE, wear.ink);
     mouth_of(frame, mouth, wear);
 }
 
-fn eyes_of(frame: &mut Frame, eyes: Eyes, ink: Color) {
+fn eyes_of(frame: &mut Frame, eyes: Eyes, ink: Color, look: (f32, f32)) {
     match eyes {
         Eyes::Open => {
-            eye(frame, 46.0, 12.0, ink);
-            eye(frame, 82.0, 12.0, ink);
+            eye(frame, 46.0, 12.0, ink, look);
+            eye(frame, 82.0, 12.0, ink, look);
         }
         Eyes::Wide => {
-            eye(frame, 46.0, 13.0, ink);
-            eye(frame, 82.0, 13.0, ink);
+            eye(frame, 46.0, 13.0, ink, look);
+            eye(frame, 82.0, 13.0, ink, look);
         }
         Eyes::Down => {
-            eye(frame, 46.0, 11.5, ink);
-            eye(frame, 82.0, 11.5, ink);
+            eye(frame, 46.0, 11.5, ink, look);
+            eye(frame, 82.0, 11.5, ink, look);
         }
         Eyes::Closed => stroke_path(frame, EYES_CLOSED, 3.2, ink),
     }
 }
 
 /// One eye: the dark lens, its glints and the light spot.
-fn eye(frame: &mut Frame, cx: f32, ry: f32, ink: Color) {
-    ellipse(frame, (cx, 66.0), (10.5, ry), ink);
-    ellipse(frame, (cx, 71.0), (6.5, 4.5), white(0.13));
-    ellipse(frame, (cx - 3.8, 60.6), (4.6, 4.6), white(1.0));
-    ellipse(frame, (cx + 4.2, 71.6), (2.2, 2.2), white(1.0));
+fn eye(frame: &mut Frame, cx: f32, ry: f32, ink: Color, look: (f32, f32)) {
+    let (cx, cy) = (cx + look.0, 66.0 + look.1);
+    ellipse(frame, (cx, cy), (10.5, ry), ink);
+    ellipse(frame, (cx, cy + 5.0), (6.5, 4.5), white(0.13));
+    ellipse(frame, (cx - 3.8, cy - 5.4), (4.6, 4.6), white(1.0));
+    ellipse(frame, (cx + 4.2, cy + 5.6), (2.2, 2.2), white(1.0));
 }
 
 fn mouth_of(frame: &mut Frame, mouth: Mouth, wear: Colors) {
