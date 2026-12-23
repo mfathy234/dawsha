@@ -25,7 +25,7 @@ fn name(state: &HttpState) -> String {
 }
 
 pub(super) fn banner<'a>(state: &HttpState, look: &ui::Look) -> Option<Element<'a, Msg>> {
-    let button = |label: &'static str, message: HttpMsg| {
+    let choice = |label: &'static str, message: HttpMsg| {
         ui::btn(look, ui::Kind::Default, label).on_press(Msg::Http(message))
     };
     let (sentence, keep, keep_message) = if state.disk_state.held {
@@ -47,8 +47,8 @@ pub(super) fn banner<'a>(state: &HttpState, look: &ui::Look) -> Option<Element<'
         )
     };
     let actions = row![
-        button("Load disk version", HttpMsg::DiskAsk(Some(DiskAsk::Load))),
-        button(keep, keep_message),
+        choice("Load disk version", HttpMsg::DiskAsk(Some(DiskAsk::Load))),
+        choice(keep, keep_message),
     ]
     .spacing(ui::tokens::SP2);
     Some(
