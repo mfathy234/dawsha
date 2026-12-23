@@ -29,7 +29,7 @@ try {
     const comments = [
       '# أضف هذا المجلد وابدأ وكيله',
       '# ابدأ وكيلًا محددًا لمشروع',
-      '# استأنف أحدث جلسة'
+      '# استأنف أحدث جلسة لهذا المجلد'
     ]
     document.querySelectorAll('.code .c').forEach((element, index) => {
       if (comments[index]) element.textContent = comments[index]

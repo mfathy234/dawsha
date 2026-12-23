@@ -273,21 +273,13 @@ test('Earlier releases is one compact section that keeps the old release anchors
   await expect(page.locator('#features')).not.toContainText(/dictat/i)
 })
 
-test('the remote section keeps its phone screenshots and says Remote Control is beta in plain text', async ({ page }) => {
+test('the remote section says Remote Control is beta in plain text and shows no old phone pictures', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(url)
-  const phone = page.locator('#remote .phone img').first()
-  await expect(phone).toHaveAttribute('src', 'assets/remote-approvals.png')
-  await expect(phone).toHaveAttribute('width', '780')
-  await expect(phone).toHaveAttribute('height', '1688')
+  await expect(page.locator('#remote img')).toHaveCount(0)
   await expect(page.locator('#remote')).toContainText('Approve from your phone')
   await expect(page.locator('#remote')).toContainText('Only a plain Yes can be allowed from the phone')
   await expect(page.locator('#remote')).toContainText('Remote Control is a beta feature.')
-  for (const image of await page.locator('#remote .phone img').all()) {
-    await image.scrollIntoViewIfNeeded()
-    await expect(image).toHaveJSProperty('complete', true)
-    expect(await image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0)
-  }
 })
 
 test('the Arabic page translates the 2.0 section, the earlier releases and the demo, and neither page scrolls sideways at 375px', async ({ page }) => {
