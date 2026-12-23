@@ -362,15 +362,11 @@ pub(super) fn save_body(app: &App) -> Task<Msg> {
             let path = file.path().to_path_buf();
             std::thread::spawn(move || {
                 let written = match whole {
-                    Some(from) if dawsha_core::local_path::is_local(from.as_ref()) => {
-                        std::fs::copy(from, &path).map(|_| ())
-                    }
-                    Some(_) => return Err("That response file is not available.".to_owned()),
-                    None => std::fs::write(&path, text),
+                    Some(from) => super::body_file::save_copy(&from, &path),
+                    None => std::fs::write(&path, text)
+                        .map_err(|_| "The response body could not be saved.".to_owned()),
                 };
-                written
-                    .map(|()| Some("Response body saved.".to_owned()))
-                    .map_err(|_| "The response body could not be saved.".to_owned())
+                written.map(|()| Some("Response body saved.".to_owned()))
             })
             .join()
             .unwrap_or_else(|_| Err("The save worker stopped unexpectedly.".to_owned()))

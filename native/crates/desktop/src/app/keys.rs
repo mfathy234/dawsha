@@ -90,6 +90,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if super::drawer::is_toggle(event) && terminal_shown(app) {
         return super::drawer::update(app, super::drawer::DrawerMsg::Toggle(app.focused));
     }
+    if let Some(task) = crate::app::files::shell::key(app, event) {
+        return task;
+    }
     if let Some(task) = super::pane_menu::key(app, event) {
         return task;
     }
@@ -127,12 +130,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
             Msg::Agent(super::AgentMsg::Decide(request, Decision::Deny)),
         );
     }
-    if app.layout == Layout::Chat {
+    if app.chat_shown() {
         if let Some(task) = chat_key(app, event) {
             return task;
         }
         if is_paste(event) {
-            return super::chat::paste_image();
+            return super::chat_box::update(app, super::ComposeMsg::Paste);
         }
         return Task::none();
     }
@@ -206,7 +209,7 @@ pub(crate) fn escape_request(app: &App) -> Option<u64> {
         || app.keyboard.wants_all_keys()
         || app.term.find.is_some()
         || app.term.open.is_some()
-        || (app.layout == Layout::Chat && app.chat.view.find.is_some());
+        || (app.chat_shown() && app.chat.view.find.is_some());
     if elsewhere {
         return None;
     }

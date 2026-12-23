@@ -3,6 +3,7 @@
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::files::breakpoints::BreakpointMsg;
+use crate::app::files::editor_actions::EditorMsg;
 use crate::app::files::preview::PreviewMsg;
 use crate::app::layouts::LayoutMsg;
 use crate::app::project_care::ProjectMsg;
@@ -10,6 +11,9 @@ use crate::app::sessions::SessionsMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::MoreMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::start_flow::{PaneFolder, StartMsg};
+use crate::app::start_new::NewMsg;
+use crate::app::start_relay::RelayMsg;
 use crate::app::tabs::{Place, TabsMsg};
 use crate::app::term_find::FindMsg;
 use crate::app::term_tools::TermMsg;
@@ -17,7 +21,8 @@ use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus, SettingsSection};
 use crate::delivery_ui::DeliveryMsg;
-use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
+use crate::files_shell::{FinderMode, FinderTab, ShellMsg};
+use crate::files_ui::{FilesMode, FilesMsg, ScmAction, ScmQuickAction};
 use crate::frame::model::State;
 use crate::panel::PanelTab;
 use crate::sessions_prefs::GridStyle;
@@ -74,14 +79,25 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
             crate::app::tabs::fronts(app).len() > 1
         }
         "pane.next-attention" => next_attention(app).is_some(),
-        "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
-            folder(app).is_some()
-        }
+        "pane.diff" | "pane.vscode" | "pane.explorer" | "pane.terminal" | "git.switch"
+        | "git.stash" | "git.stash-pop" | "git.fetch" | "git.pull" => folder(app).is_some(),
         "pane.changes" => in_repository(app),
+        "relay.open" => !sidebar::projects(app).is_empty(),
         "layout.save" => app.panes.iter().any(|pane| !pane.ended()),
         "layout.manage" => !app.sessions.layouts_open,
         "view.sidebar" => app.layout != Layout::Files,
         "files.back" | "files.forward" | "files.replace" => files,
+        "files.goto" | "files.gotoFiles" | "files.gotoSymbols" | "files.explorer"
+        | "files.inspector" | "files.worktrees" | "files.follow" => files,
+        "files.symbol"
+        | "files.line"
+        | "files.toSide"
+        | "files.closeTab"
+        | "files.ask"
+        | "files.nextProblem"
+        | "files.previousProblem"
+        | "files.nextChange"
+        | "files.previousChange" => files && app.files.active.is_some(),
         "view.sessionSearch" => !files,
         _ if id.starts_with("debug.") => files && !app.show_settings && debug_enabled(app, id),
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
@@ -113,7 +129,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
                 )
         }
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
-        "terminal.reading" if app.layout == Layout::Chat => has_pane,
+        "terminal.reading" if app.chat_shown() => has_pane,
         _ if id.starts_with("terminal.") => {
             matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
                 && app.panes.get(app.focused).is_some()
@@ -191,6 +207,10 @@ fn in_git(app: &App, next: FilesMsg) -> Vec<Msg> {
     vec![Msg::OpenPaneGit(app.focused), Msg::Files(next)]
 }
 
+fn folder_action(action: PaneFolder) -> Vec<Msg> {
+    vec![Msg::StartUi(StartMsg::PaneFolder(action))]
+}
+
 fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
     let on = |message: fn(u64) -> SidebarMsg| {
         session(app)
@@ -199,7 +219,7 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
     };
     match id {
         // Over the terminal while one is shown, else over the chat.
-        "terminal.reading" if app.layout == Layout::Chat => {
+        "terminal.reading" if app.chat_shown() => {
             vec![Msg::ChatView(ChatViewMsg::SummaryOpen)]
         }
         "terminal.reading" => vec![Msg::Term(TermMsg::ToggleSummary)],
@@ -230,6 +250,10 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "git.stash" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Stash)),
         "git.stash-pop" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::StashPop)),
         "git.fetch" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Fetch)),
+        "git.pull" => in_git(app, FilesMsg::ScmAction(ScmAction::Pull)),
+        "pane.vscode" => folder_action(PaneFolder::VsCode),
+        "pane.explorer" => folder_action(PaneFolder::Explorer),
+        "pane.terminal" => folder_action(PaneFolder::Terminal),
         "pane.inventory" | "pane.details" => on(SidebarMsg::PaneInfo),
         "pane.close" => match app.panes.get(app.focused) {
             Some(pane) => vec![Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))],
@@ -306,23 +330,32 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
 /// The messages that run the command, in order.
 pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
+        "relay.open" => vec![Msg::StartUi(StartMsg::Relay(RelayMsg::Open))],
+        "timeline.search-all" => vec![
+            Msg::Timeline(crate::app::session_timeline::TimelineMsg::Open),
+            Msg::Timeline(crate::app::session_timeline::TimelineMsg::Scope(true)),
+        ],
+        "view.toggleTagColors" => vec![Msg::SettingsScreen(SettingsMsg::TagColours(
+            !app.settings.color_sessions_by_tag,
+        ))],
+        "view.brief" => vec![Msg::SetLayout(Layout::TeamBoard)],
+        "app.whats-new" => vec![Msg::WhatsNew(Some(false))],
         "session.broadcast" => vec![Msg::Sidebar(SidebarMsg::Broadcast(
             crate::app::broadcast::BroadcastMsg::Open(None),
         ))],
         "session.timeline" => vec![Msg::Timeline(
             crate::app::session_timeline::TimelineMsg::Open,
         )],
-        "session.new" if !app.show_new => vec![Msg::ToggleNew],
+        "session.new" if app.start.new.is_none() => {
+            vec![Msg::StartUi(StartMsg::New(NewMsg::Open))]
+        }
         "session.new-other" => (!app.show_new)
             .then_some(Msg::ToggleNew)
             .into_iter()
             .chain([Msg::NewOther])
             .collect(),
         "view.sessionSearch" => search_sessions(),
-        "view.quickopen" => vec![
-            Msg::SetLayout(Layout::Files),
-            Msg::Files(FilesMsg::FocusFileFilter),
-        ],
+        "view.quickopen" => vec![Msg::Files(FilesMsg::FocusFileFilter)],
         "session.when-done" => session(app)
             .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
             .unwrap_or_default(),
@@ -374,9 +407,40 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         {
             pane_messages(app, id)
         }
-        "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
-        _ if id.starts_with("files.") => files_messages(id),
+        "files.replace" => vec![Msg::Files(FilesMsg::Shell(ShellMsg::ReplaceFocus))],
+        _ if id.starts_with("files.") => {
+            shell_messages(app, id).unwrap_or_else(|| files_messages(id))
+        }
         _ if id.starts_with("debug.") => debug_messages(id),
         _ => view_messages(app, id),
     }
+}
+
+/// The finder, the side editor and the panels of the Files screen.
+fn shell_messages(app: &App, id: &str) -> Option<Vec<Msg>> {
+    let finder = |mode, tab, query: &str| {
+        FilesMsg::Shell(ShellMsg::FinderOpen(mode, tab, query.to_string()))
+    };
+    let goto = |query| finder(FinderMode::Goto, FinderTab::All, query);
+    let path = app.files.active_path().map(str::to_string);
+    let message = match id {
+        "files.goto" => goto(""),
+        "files.gotoFiles" => goto("/"),
+        "files.gotoSymbols" => goto("#"),
+        "files.symbol" => finder(FinderMode::FileSymbols, FinderTab::Symbols, ""),
+        "files.line" => goto(":"),
+        "files.toSide" => FilesMsg::Shell(ShellMsg::OpenSide(path?)),
+        "files.closeTab" => FilesMsg::Shell(ShellMsg::TabClose(path?)),
+        "files.explorer" => FilesMsg::Shell(ShellMsg::ExplorerToggle),
+        "files.inspector" => FilesMsg::InspectorToggle,
+        "files.worktrees" => FilesMsg::Shell(ShellMsg::Worktrees),
+        "files.follow" => FilesMsg::Shell(ShellMsg::FollowToggle),
+        "files.ask" => FilesMsg::AskAgent,
+        "files.nextProblem" => FilesMsg::Editor(EditorMsg::NextProblem(true)),
+        "files.previousProblem" => FilesMsg::Editor(EditorMsg::NextProblem(false)),
+        "files.nextChange" => FilesMsg::Editor(EditorMsg::NextChange(true)),
+        "files.previousChange" => FilesMsg::Editor(EditorMsg::NextChange(false)),
+        _ => return None,
+    };
+    Some(vec![Msg::Files(message)])
 }

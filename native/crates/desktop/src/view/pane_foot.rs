@@ -138,5 +138,6 @@ pub(super) fn pane_foot(
             bottom: 0.0,
             left: ui::tokens::SP3,
         });
-    Some(column![ui::seam(look), face].into())
+    let foot = column![ui::seam(look), face];
+    Some(ui::spotlight::mark("tour-usage", foot))
 }

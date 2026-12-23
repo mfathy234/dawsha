@@ -81,7 +81,7 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         ui::scroll(
             look,
             container(match &state.all_projects {
-                Some(all) => super::http_projects::tree(all, look),
+                Some(all) => super::http_projects::tree(all, &state.search, look),
                 None => super::http_tree::tree(state, look),
             })
             .padding(Padding {

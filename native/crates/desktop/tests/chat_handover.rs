@@ -197,7 +197,7 @@ fn a_written_handover_is_reachable_from_the_chat_view_and_can_be_revealed() {
     std::fs::write(&path, "transcript").expect("temporary transcript is written");
     let mut app = App::new(None, String::new(), Settings::default());
     app.layout = Layout::Chat;
-    app.chat = ChatState::default();
+    *app.chat = ChatState::default();
     app.chat.start(SessionId(1), Kind::Claude);
     app.chat.switching = true;
     let request = app.chat.switch_request;

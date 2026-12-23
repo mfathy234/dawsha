@@ -193,15 +193,30 @@ fn commit_dialog(look: &Look, state: &ScmState, commit: &CommitDraft) -> Element
         Space::new().width(Length::Fill),
         ui::btn(look, Kind::Ghost, close)
             .on_press_maybe((!commit.busy).then(|| scm(ScmUi::CommitClose))),
-        ui::btn(look, commit_only, commit_label)
-            .on_press_maybe(ready.then(|| scm(ScmUi::CommitRun))),
     ]
     .spacing(ui::tokens::SP2);
-    if upstream {
+    if commit.unpushed {
+        // The commit is made, so all that is left is the push.
+        let label = if commit.busy {
+            "Pushing\u{2026}"
+        } else {
+            "Push again"
+        };
         actions = actions.push(
-            ui::btn(look, Kind::Primary, "Commit and push")
-                .on_press_maybe(ready.then(|| scm(ScmUi::CommitPushRun))),
+            ui::btn(look, Kind::Primary, label)
+                .on_press_maybe((!commit.busy).then(|| scm(ScmUi::PushAgain))),
         );
+    } else {
+        actions = actions.push(
+            ui::btn(look, commit_only, commit_label)
+                .on_press_maybe(ready.then(|| scm(ScmUi::CommitRun))),
+        );
+        if upstream {
+            actions = actions.push(
+                ui::btn(look, Kind::Primary, "Commit and push")
+                    .on_press_maybe(ready.then(|| scm(ScmUi::CommitPushRun))),
+            );
+        }
     }
     body = body.push(actions);
     ui::dialog_card(look, 560.0, body)

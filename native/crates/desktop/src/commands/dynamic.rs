@@ -7,7 +7,7 @@ use crate::app::layouts::LayoutMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::tabs::TabsMsg;
 use crate::app::turns::TurnMsg;
-use crate::app::{App, Layout, Msg};
+use crate::app::{App, Msg};
 use crate::pane::Kind;
 use crate::panel::{Confirm, PanelTab};
 use crate::services::AccountOp;
@@ -186,7 +186,7 @@ fn next_account<'a>(app: &App, rows: &'a [AccountRow]) -> Option<&'a AccountRow>
 
 /// In the chat: move it to another agent's session.
 fn chat_switches(app: &App) -> Vec<Command> {
-    if app.layout != Layout::Chat {
+    if !app.chat_shown() {
         return Vec::new();
     }
     let active_kind = app.chat.active_kind();

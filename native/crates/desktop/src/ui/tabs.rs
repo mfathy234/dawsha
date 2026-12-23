@@ -24,6 +24,8 @@ pub struct Tab<'a, M> {
     pub on_press: Option<M>,
     /// Sent when the pointer enters and leaves the tab, for tabs that can be dragged.
     pub on_hover: Option<(M, M)>,
+    /// What a right click does.
+    pub on_right: Option<M>,
 }
 
 /// A tab saying `label`.
@@ -45,6 +47,7 @@ pub fn tab_maybe<'a, M>(
         selected,
         on_press,
         on_hover: None,
+        on_right: None,
     }
 }
 
@@ -153,6 +156,12 @@ fn tabs_with_width<'a, M: Clone + 'a>(
                 }
             })
             .into();
+        let button = match item.on_right {
+            Some(message) => iced::widget::mouse_area(button)
+                .on_right_press(message)
+                .into(),
+            None => button,
+        };
         strip = strip.push(match item.on_hover {
             Some((enter, exit)) => iced::widget::mouse_area(button)
                 .on_enter(enter)

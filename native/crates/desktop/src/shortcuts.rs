@@ -12,7 +12,7 @@ pub type Overrides = BTreeMap<String, String>;
 pub const DEFAULT_PALETTE_SHORTCUT: &str = "Ctrl+K";
 const MAX_OVERRIDES: usize = 400;
 const MAX_ID_LENGTH: usize = 120;
-const NAMED_KEYS: [&str; 9] = [
+const NAMED_KEYS: [&str; 11] = [
     "Enter",
     "ArrowLeft",
     "ArrowRight",
@@ -22,6 +22,8 @@ const NAMED_KEYS: [&str; 9] = [
     "Space",
     "Home",
     "End",
+    "PageUp",
+    "PageDown",
 ];
 const MODIFIER_KEYS: [&str; 7] = [
     "Control", "Shift", "Alt", "Meta", "AltGraph", "Super", "CapsLock",

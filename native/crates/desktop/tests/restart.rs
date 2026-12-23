@@ -16,6 +16,7 @@ fn folder(name: &str) -> PathBuf {
 
 fn pane(kind: Kind, session: u64, conversation: Option<&str>) -> SavedPane {
     SavedPane {
+        chat: false,
         kind,
         folder: "C:\\work".into(),
         session: Some((session, 100 + session)),

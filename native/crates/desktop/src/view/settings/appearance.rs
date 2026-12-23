@@ -273,6 +273,13 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             "Customize Pip…",
             Some(Msg::HomeBoard(crate::app::HomeBoardMsg::CustomizePip)),
         ),
+        action(
+            look,
+            "Introduction",
+            Some("Pip says hello again and shows what it does. It plays once, the first time it appears.".into()),
+            "Replay introduction",
+            Some(Msg::Pip(crate::app::PipMsg::ReplayIntro)),
+        ),
         choice(
             look,
             "Sessions grid",

@@ -89,7 +89,7 @@ pub(super) fn settings<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg
             container(
                 row![
                     column![
-                        ui::line(look, Role::Body, Ink::Text, title),
+                        ui::tc(look, Role::Body, Ink::Text, title),
                         ui::tc(look, Role::Caption, Ink::Text3, note)
                     ]
                     .spacing(ui::tokens::SP_H)
@@ -135,16 +135,16 @@ pub(super) fn settings<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg
         with(
             &verify_object,
             "verifySsl",
-            Value::String(if next { "on" } else { "auto" }.to_owned()),
+            Value::String(if next { "on" } else { "off" }.to_owned()),
         )
     });
     column![
         line(
             "Verify SSL certificates",
-            if verify {
-                "Always, for this request"
-            } else {
-                "Automatic: off for localhost, on everywhere else"
+            match settings["verifySsl"].as_str() {
+                Some("on") => "Always, for this request",
+                Some("off") => "Off for this request",
+                _ => "Automatic: off for localhost, on everywhere else",
             },
             verify_switch
         ),

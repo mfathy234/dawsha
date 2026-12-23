@@ -30,6 +30,11 @@ impl DocumentView {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether two handles are one view.
+    pub fn shares(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+
     /// Asks the next redraw to bring the caret into view even though it did not move.
     pub fn reveal(&self) {
         self.lock().reveal += 1;

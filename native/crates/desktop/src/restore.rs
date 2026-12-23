@@ -31,6 +31,8 @@ pub struct SavedPane {
     pub starred: bool,
     /// The grid place the pane is a tab of, and whether it is the one in front.
     pub tab: Option<(usize, bool)>,
+    /// The pane showed its chat.
+    pub chat: bool,
 }
 
 /// The saved panes in their order.
@@ -111,6 +113,7 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                     name: small(&pane["name"]),
                     tag: small(&pane["tag"]),
                     starred: pane["starred"].as_bool() == Some(true),
+                    chat: pane["chat"].as_bool() == Some(true),
                     tab: pane["place"]
                         .as_u64()
                         .and_then(|at| usize::try_from(at).ok())
@@ -145,6 +148,7 @@ pub fn encode(saved: &Saved) -> String {
                 "name": pane.name,
                 "tag": pane.tag,
                 "starred": pane.starred,
+                "chat": pane.chat,
                 "place": pane.tab.map(|(at, _)| at),
                 "front": pane.tab.map(|(_, front)| front),
             })

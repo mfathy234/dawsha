@@ -149,7 +149,7 @@ fn collect_outline_symbol(
     }
 }
 
-fn symbol_kind(kind: u64) -> &'static str {
+pub(super) fn symbol_kind(kind: u64) -> &'static str {
     match kind {
         1 => "file",
         2 => "module",

@@ -49,18 +49,14 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::GoToQuery(query) => {
             app.files.go_to_query = query;
             update_go_to_results(&mut app.files);
+            return Some(super::finder::typed(app));
         }
         FilesMsg::GoToChoose(path) => {
-            app.files.go_to_open = false;
-            app.files.go_to_query.clear();
-            app.files.go_to_results.clear();
+            super::finder::close(app);
+            app.layout = super::Layout::Files;
             return Some(open(app, &path, None));
         }
-        FilesMsg::GoToClose => {
-            app.files.go_to_open = false;
-            app.files.go_to_query.clear();
-            app.files.go_to_results.clear();
-        }
+        FilesMsg::GoToClose => super::finder::close(app),
         FilesMsg::ToggleFolder(path) => {
             app.files.select(&path);
             app.files.toggle_folder(&path);
@@ -96,9 +92,13 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::OpenAt(path, line, column) => return Some(open_at(app, &path, line, column)),
         FilesMsg::ToggleIgnored => {
             app.files.toggle_ignored();
+            super::shell::save(app);
             return Some(refresh(app));
         }
-        FilesMsg::AskNew(kind) => super::ops::ask_new(&mut app.files, kind),
+        FilesMsg::AskNew(kind) => {
+            super::ops::ask_new(&mut app.files, kind);
+            return Some(name_in_tree(app));
+        }
         FilesMsg::AskRename(path) => {
             let name = dawsha_files::name_of(&path).to_string();
             app.files.dialog = Some(Dialog::Rename {
@@ -106,6 +106,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 name,
                 error: None,
             });
+            return Some(name_in_tree(app));
         }
         FilesMsg::AskMove(path) => {
             app.files.dialog = Some(Dialog::Move {
@@ -125,20 +126,23 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
     Some(Task::none())
 }
 
+/// Shows the tree with the cursor in the box a name is typed into.
+fn name_in_tree(app: &mut App) -> Task<Msg> {
+    app.files.mode = crate::files_ui::FilesMode::Explorer;
+    app.files.project_section_open = Some(true);
+    app.files.shell.explorer_hidden = false;
+    app.files.editor_focus = false;
+    let id = iced::widget::Id::new("files-tree-name");
+    Task::batch([
+        iced::widget::operation::focus(id.clone()),
+        iced::widget::operation::select_all(id),
+    ])
+}
+
 pub(super) fn update_go_to_results(state: &mut FilesState) {
-    let query = state.go_to_query.trim().to_lowercase();
-    let mut results = Vec::new();
-    if let Some(listing) = &state.listing {
-        for path in &listing.files {
-            if query.is_empty() || path.to_lowercase().contains(&query) {
-                results.push(path.clone());
-                if results.len() >= 60 {
-                    break;
-                }
-            }
-        }
-    }
-    state.go_to_results = results;
+    state.go_to_results = state.listing.as_ref().map_or_else(Vec::new, |listing| {
+        super::finder::matching_files(&listing.files, state.go_to_query.trim(), 60)
+    });
 }
 
 #[derive(Clone)]

@@ -131,7 +131,7 @@ fn a_network_or_relative_project_folder_is_never_listed() {
     let path = folder.join("projects.json");
     fs::write(
         &path,
-        r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"projects":[{"id":"a","name":"Share","folder":"\\server\share"},{"id":"b","name":"Here","folder":"relative\place"}]}}"#,
+        r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"projects":[{"id":"a","name":"Share","folder":"\\\\server\\share"},{"id":"b","name":"Here","folder":"relative\\place"}]}}"#,
     )
     .expect("written");
     let preview = read_import(&path, &Settings::default()).expect("valid");
