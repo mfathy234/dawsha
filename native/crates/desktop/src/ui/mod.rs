@@ -118,8 +118,8 @@ pub mod wizard;
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
 pub use blocks::{
-    account_drag_handle, account_drop_target, account_tint, color_dot, inset, reply_card, span,
-    swatch, tint_row, InsetFill,
+    account_drag_handle, account_drop_target, account_tint, color_dot, inset, reply_card, ringed,
+    span, swatch, tint_row, InsetFill,
 };
 pub use board::{
     board_detail, board_face, board_item, board_row, board_skeleton, focus_ring, BoardItem,

@@ -45,7 +45,7 @@ pub enum PaneMenuMsg {
     Handoff(u64, usize),
     Timeline(u64),
     Run(u64, Box<Msg>),
-    HandoffReady(usize, String, String),
+    HandoffReady(usize, String, String, Option<std::path::PathBuf>),
     Exported(Result<Option<String>, String>),
 }
 
@@ -363,8 +363,8 @@ pub(super) fn update(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
         return Task::none();
     }
     match message {
-        PaneMenuMsg::HandoffReady(launcher, folder, text) => {
-            super::pane_menu_transcript::handoff_ready(app, launcher, folder, text)
+        PaneMenuMsg::HandoffReady(launcher, folder, text, saved) => {
+            super::pane_menu_transcript::handoff_ready(app, launcher, folder, text, saved)
         }
         PaneMenuMsg::Exported(done) => {
             match done {

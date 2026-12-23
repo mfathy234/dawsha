@@ -425,7 +425,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     layers.extend(dialogs::close_tabs_dialog(app, p));
     if let Some(action) = app.confirm_bridge {
-        layers.push(bridge_dialog(action, p));
+        layers.push(bridge_dialog(action, app.bridge_previous.as_deref(), p));
     }
     if let Some(confirm) = &app.panel.accounts.confirm {
         layers.push(account_dialog(
@@ -468,9 +468,9 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             let question = crate::ui::confirm(
                 &look,
                 crate::ui::Verb::Discard,
-                "edits",
+                "draft",
                 name.as_str(),
-                "will be lost.",
+                "has unsaved changes. Leaving now discards them.",
                 Msg::ConfirmDiscardInstruction,
                 Msg::CancelDiscardInstruction,
             );

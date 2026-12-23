@@ -245,7 +245,7 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if files.scm.conflict.is_some() {
         return Some(Msg::Files(FilesMsg::ScmCancelConflict));
     }
-    if files.scm.discard.is_some() {
+    if files.scm.discard.is_some() || files.scm.discard_many.is_some() {
         return Some(Msg::Files(FilesMsg::ScmDiscardConfirm(false)));
     }
     if files.disk_dialog.is_some() {

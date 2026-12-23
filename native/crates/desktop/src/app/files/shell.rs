@@ -97,6 +97,7 @@ pub(super) fn update(app: &mut App, message: ShellMsg) -> Task<Msg> {
         }
         ShellMsg::TreePress(path, folder) => return tree_press(app, path, folder),
         ShellMsg::TreeHover(into) => app.files.shell.drop_into = into,
+        ShellMsg::TreeDrag(path) => tree_drag(app, path),
         ShellMsg::AskDeleteMarked => ask_delete(&mut app.files),
         ShellMsg::Answer(false) => app.files.shell.question = None,
         ShellMsg::Answer(true) => return answer(app),
@@ -182,7 +183,6 @@ fn tree_press(app: &mut App, path: String, folder: bool) -> Task<Msg> {
     let modifiers = app.files.editor_modifiers;
     let rows = visible(&app.files);
     let selected = app.files.selected.clone();
-    let cursor = app.cursor_position;
     if modifiers.control() || modifiers.shift() {
         let state = &mut app.files.shell;
         if state.marked.is_empty() {
@@ -208,8 +208,6 @@ fn tree_press(app: &mut App, path: String, folder: bool) -> Task<Msg> {
         return Task::none();
     }
     let state = &mut app.files.shell;
-    state.drag = Some((path.clone(), cursor));
-    state.drop_into = None;
     if !state.marked.contains(&path) {
         state.marked.clear();
     }
@@ -220,6 +218,16 @@ fn tree_press(app: &mut App, path: String, folder: bool) -> Task<Msg> {
         FilesMsg::OpenPreview(path)
     };
     super::files_update(app, message)
+}
+
+/// A row is being carried: the drag widget has already seen the pointer move far enough.
+fn tree_drag(app: &mut App, path: String) {
+    let state = &mut app.files.shell;
+    if !state.marked.contains(&path) {
+        state.marked.clear();
+    }
+    state.drag = Some((path, iced::Point::new(-DRAG_DISTANCE, -DRAG_DISTANCE)));
+    state.drop_into = None;
 }
 
 /// What a drag or a bulk delete acts on: the marked rows, without those inside a marked folder.

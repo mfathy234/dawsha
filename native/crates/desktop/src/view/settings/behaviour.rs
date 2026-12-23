@@ -1,6 +1,6 @@
 //! The General and Agents rows with their own switches and typed values.
 
-use super::{action, line, toggle, Item, Keys};
+use super::{line, toggle, Item, Keys};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::{MoreMsg, Typed};
 use crate::app::{App, Msg};
@@ -13,7 +13,7 @@ use iced::widget::{column, container, row};
 use iced::{Element, Length};
 
 const NUMBER: f32 = 96.0;
-const PATH: f32 = 260.0;
+const PATH: f32 = 200.0;
 
 fn send(message: MoreMsg) -> Msg {
     Msg::SettingsScreen(SettingsMsg::More(message))
@@ -221,15 +221,25 @@ pub(super) fn limits<'a>(app: &App, look: &Look) -> [Item<'a>; 2] {
     ]
 }
 
-/// The released row that opens the theme picker.
+/// The last line of the theme group: it opens the picker over the page.
 pub(super) fn theme_button<'a>(look: &Look) -> Item<'a> {
-    action(
-        look,
-        "Theme",
-        None,
-        "Choose theme",
-        Some(send(MoreMsg::ThemePicker(true))),
-    )
+    let open = send(MoreMsg::ThemePicker(true));
+    let face = row![
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text2,
+            "Or pick one in a window over the page."
+        )
+        .width(Length::Fill),
+        ui::btn(look, Kind::Ghost, "Choose theme")
+            .size(ui::Size::Sm)
+            .on_press(open.clone()),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center)
+    .padding([ui::tokens::SP2, ui::tokens::SP4]);
+    Item::new("Theme Choose theme", face, Keys::press(Some(open)))
 }
 
 /// The theme picker over the page.

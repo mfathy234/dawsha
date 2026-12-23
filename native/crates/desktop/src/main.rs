@@ -152,6 +152,9 @@ fn boot() -> (App, Task<Msg>) {
             Box::<dawsha_desktop::tunnel::CloudflaredTunnel>::default(),
             app.remote_permissions.clone(),
         );
+    let _ = remote_command_sender.send(dawsha_desktop::remote_service::RemoteCommand::SetPinEmail(
+        app.settings.remote_pin_email.clone(),
+    ));
     if remote_command_sender
         .send(
             dawsha_desktop::remote_service::RemoteCommand::SetAutoReconnect(

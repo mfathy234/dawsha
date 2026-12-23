@@ -331,6 +331,7 @@ pub(super) fn worker(
                     ));
                 }
             },
+            RemoteCommand::SetPinEmail(email) => tunnel.set_allowed_email(email),
             RemoteCommand::SetAutoReconnect(enabled) => {
                 auto_reconnect = enabled;
                 if !enabled && retry_at.is_some() {
