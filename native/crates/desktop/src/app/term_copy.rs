@@ -15,7 +15,7 @@ pub(super) fn prompt_row(blocks: &[Block], top: usize, direction: i8) -> Option<
         .filter(|b| matches!(b.kind, BlockKind::Prompt | BlockKind::Command))
         .map(|b| b.start);
     if direction < 0 {
-        starts.filter(|row| *row < top).last()
+        starts.rfind(|row| *row < top)
     } else {
         starts.find(|row| *row > top)
     }
