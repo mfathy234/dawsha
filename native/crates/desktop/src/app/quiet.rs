@@ -26,6 +26,8 @@ pub use crate::ui::pane::{QUIET_HEADER, QUIET_MARGIN as BODY_MARGIN};
 pub struct Reply {
     pub summary: Option<TurnSummary>,
     read_at: Option<Instant>,
+    /// The agent was at work at the last read, so its finished reply is still to be read.
+    worked: bool,
     asked: Option<String>,
     reading: bool,
 }
@@ -191,8 +193,12 @@ fn read_replies(app: &mut App, now: Instant) -> Task<Msg> {
             continue;
         };
         let working = pane.activity == Some(dawsha_status::rules::RuleState::Working);
-        let every = if working { WORKING_EVERY } else { IDLE_EVERY };
         let held = app.quiet.replies.entry(session).or_default();
+        let every = if working || held.worked {
+            WORKING_EVERY
+        } else {
+            IDLE_EVERY
+        };
         if held.reading
             || held
                 .read_at
@@ -202,6 +208,7 @@ fn read_replies(app: &mut App, now: Instant) -> Task<Msg> {
         }
         held.reading = true;
         held.read_at = Some(now);
+        held.worked = working;
         let homes = app.locations.sessions.clone();
         tasks.push(crate::work::perform(
             async move { read(homes, request) },
