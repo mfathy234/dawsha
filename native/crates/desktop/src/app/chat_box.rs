@@ -220,6 +220,9 @@ pub(super) fn complete(app: &mut App) -> Task<Msg> {
                 return task;
             };
             refresh = task;
+            if app.models.catalog.is_none() {
+                refresh = Task::batch([refresh, read_models(app)]);
+            }
             let files = ranked(&listing, &token.query, &recent_files(app));
             with_models(app, &token.query, files)
         }

@@ -20,18 +20,27 @@ const METER: f32 = 48.0;
 const MENU_WIDTH: f32 = 300.0;
 
 pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let mut body = Column::new().spacing(ui::tokens::SP2);
+    // What comes and goes sits in one place of its own, so the box keeps the keyboard when it does.
+    let mut above = Column::new().spacing(ui::tokens::SP2);
+    let mut any = false;
     if let Some(note) = context_note(app, look) {
-        body = body.push(note);
+        above = above.push(note);
+        any = true;
     }
     if !app.chat.attachments.is_empty() {
-        body = body.push(chips(app, look));
+        above = above.push(chips(app, look));
+        any = true;
     }
     if let Some(list) = completion(app, look) {
-        body = body.push(list);
+        above = above.push(list);
+        any = true;
     }
     let input = ui::spotlight::mark("tour-chat-input", message_box(app, look));
-    body.push(input).into()
+    let gap = if any { ui::tokens::SP2 } else { 0.0 };
+    Column::new()
+        .push(above.padding(iced::Padding::ZERO.bottom(gap)))
+        .push(input)
+        .into()
 }
 
 /// "116k of 258k tokens" when the log gave both, else the share, as the released popover words it.
@@ -164,7 +173,7 @@ fn completion(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
         pushed += 1;
     }
     let mark = ui::slide::Mark::Row {
-        fill: look.accent_soft,
+        fill: look.press,
         inset: 0.0,
         radius: ui::tokens::R_TILE,
     };

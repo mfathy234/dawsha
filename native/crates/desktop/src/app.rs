@@ -3994,6 +3994,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Models(catalog) => {
             app.models.catalog = Some(catalog);
             app.models.loading = false;
+            if app.chat.compose.complete.is_some() {
+                return chat_box::complete(app);
+            }
         }
         Msg::ChatStretch(place, result) => chat_memory::stretch_read(app, place, result),
         Msg::ChatSwitched(to, request, result) => {
