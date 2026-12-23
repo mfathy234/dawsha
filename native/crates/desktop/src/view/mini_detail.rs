@@ -256,20 +256,30 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
         .spacing(ui::tokens::SP1);
         for step in plan {
             let (mark, ink, label) = match step.status.as_str() {
-                "completed" => ("✓", Ink::Text3, step.label.clone()),
+                "completed" => (
+                    ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
+                    Ink::Text3,
+                    step.label.clone(),
+                ),
                 "in_progress" => (
-                    "•",
+                    ui::spinner::spinner(look),
                     Ink::Text,
                     step.active.clone().unwrap_or_else(|| step.label.clone()),
                 ),
-                _ => ("○", Ink::Text2, step.label.clone()),
+                _ => (
+                    ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_MD, Ink::Text3),
+                    Ink::Text2,
+                    step.label.clone(),
+                ),
             };
-            list = list.push(ui::tc(
-                look,
-                Role::Secondary,
-                ink,
-                format!("{mark} {label}"),
-            ));
+            list = list.push(
+                row![
+                    mark,
+                    ui::tc(look, Role::Secondary, ink, label).width(Length::Fill)
+                ]
+                .spacing(ui::tokens::SP2)
+                .align_y(iced::Alignment::Center),
+            );
         }
         body = body.push(list);
     }
@@ -353,7 +363,14 @@ pub(super) fn composer(app: &App, look: &Look, session: SessionId) -> Element<'s
         .mini
         .sent
         .is_some_and(|(of, at)| of == session && at.elapsed() < SENT_FOR);
-    let note = if sent { Some("Sent") } else { blocked };
+    let held = app.mini.held == Some(session);
+    let note = if sent {
+        Some("Sent")
+    } else if held {
+        Some("Not sent: the session asked something. Your text is in its prompt.")
+    } else {
+        blocked
+    };
     let mut block = column![line].spacing(ui::tokens::SP1);
     if let Some(note) = note {
         block = block.push(ui::tc(look, Role::Caption, Ink::Text3, note));

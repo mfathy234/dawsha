@@ -302,6 +302,10 @@ pub struct Settings {
     pub pip_stats: crate::pip_stats::PipStats,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
+    /// Whether minimising Dawsha opens the Mini window (Electron's `miniWindow.showOnMinimize`).
+    pub mini_on_minimize: bool,
+    /// Whether the person has been told that closing left Dawsha in the tray.
+    pub tray_notice_shown: bool,
     /// Whether the Mini list is folded under its header.
     pub mini_folded: bool,
     /// Whether Mini rows show only one line.
@@ -470,6 +474,8 @@ impl Default for Settings {
             home_todos: Vec::new(),
             home_notes: BTreeMap::new(),
             mini_bounds: None,
+            mini_on_minimize: false,
+            tray_notice_shown: false,
             mini_folded: false,
             mini_compact: false,
             mini_idle_open: false,
@@ -839,6 +845,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("companionEnabled must be a boolean".into()),
         }
     }
+
+    settings.mini_on_minimize = obj
+        .get("miniWindow")
+        .and_then(|mini| mini.get("showOnMinimize"))
+        .and_then(Value::as_bool)
+        == Some(true);
+    settings.tray_notice_shown = obj.get("trayNoticeShown").and_then(Value::as_bool) == Some(true);
 
     if let Some(v) = obj.get("miniBounds") {
         match v {
@@ -1265,6 +1278,8 @@ pub fn to_json(settings: &Settings) -> String {
             "width": b.width,
             "height": b.height
         })),
+        "miniWindow": { "showOnMinimize": settings.mini_on_minimize },
+        "trayNoticeShown": settings.tray_notice_shown,
         "miniFolded": settings.mini_folded,
         "miniCompact": settings.mini_compact,
         "miniIdleOpen": settings.mini_idle_open,

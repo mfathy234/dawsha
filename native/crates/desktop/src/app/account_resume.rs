@@ -97,6 +97,48 @@ fn start(
     }
 }
 
+/// Starts an ended pane's program again in its place, on the same conversation where the agent can.
+pub(super) fn restart_pane(app: &mut App, i: usize) {
+    let pane = &app.panes[i];
+    let (session, kind) = (pane.snapshot.session, pane.kind);
+    let conversation = pane.agent_session.clone();
+    let cwd = pane
+        .launch
+        .as_ref()
+        .map(|launch| launch.cwd.clone())
+        .or_else(|| pane.folder.clone())
+        .unwrap_or_default();
+    let Some(index) = super::LAUNCHERS
+        .iter()
+        .position(|(each, _, _)| *each == kind)
+    else {
+        return;
+    };
+    let scan = dawsha_agents::scan::Agent::Claude;
+    let args = match (kind, &conversation) {
+        (Kind::Claude, Some(id)) => dawsha_agents::scan::resume_args(scan, id),
+        (Kind::Claude, None) => vec!["--continue".to_string()],
+        (Kind::Codex, Some(id)) => {
+            dawsha_agents::scan::resume_args(dawsha_agents::scan::Agent::Codex, id)
+        }
+        (Kind::Antigravity, Some(id)) => {
+            dawsha_agents::scan::resume_args(dawsha_agents::scan::Agent::Agy, id)
+        }
+        _ => Vec::new(),
+    };
+    app.send(Message::Kill { session });
+    if let Some(command) = super::launch::spawn_launcher(app, index, args.clone(), cwd.clone()) {
+        app.panel.accounts.resuming.push(PendingResume {
+            old: session,
+            cwd,
+            conversation,
+            args,
+            command,
+            since: Instant::now(),
+        });
+    }
+}
+
 /// Puts the pane just added for a restarted tab where the old one was. `focused` was in focus before it.
 /// Returns whether the pane was one of those.
 pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {

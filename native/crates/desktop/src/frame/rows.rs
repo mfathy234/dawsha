@@ -40,6 +40,8 @@ pub enum Row {
     PinnedHead(usize),
     /// A pinned session, listed above its project.
     Pinned(usize),
+    /// "2 closed" under a project.
+    Closed(String),
     /// "Snoozed (2)", which opens the list.
     SnoozedHead(usize),
     /// A snoozed session and Wake.
@@ -56,6 +58,7 @@ impl Row {
             Row::NeedsHead(_) | Row::PinnedHead(_) | Row::Head => 34.0,
             Row::Waiting(_) | Row::Pinned(_) | Row::Session { .. } => 52.0,
             Row::SnoozedHead(_) => 28.0,
+            Row::Closed(_) => 24.0,
             Row::Snoozed(_) => 32.0,
             Row::Project { quiet: false, .. } => 32.0,
             Row::Project { quiet: true, .. } => 30.0,

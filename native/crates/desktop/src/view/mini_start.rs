@@ -1,7 +1,7 @@
 //! The Mini window's New session form: a project, an agent and an optional first message.
 
 use crate::app::{mini_agents, App, MiniMsg, Msg, StartForm};
-use crate::ui::{self, icons, Ink, Kind, Look, Role};
+use crate::ui::{self, Ink, Kind, Look, Role};
 use iced::widget::{column, row, Column};
 use iced::Element;
 
@@ -22,10 +22,12 @@ pub(super) fn start_form(app: &App, look: &Look, form: &StartForm) -> Element<'s
         .as_deref()
         .map_or_else(|| "Choose a project".to_string(), name_of);
     let agents = mini_agents();
-    let project = ui::btn(look, Kind::Default, ui::fit_text(&chosen, 34))
-        .icon(icons::FOLDER)
-        .fill()
-        .on_press(send(MiniMsg::StartProjects));
+    let project = ui::chooser(
+        look,
+        chosen,
+        form.projects_open,
+        send(MiniMsg::StartProjects),
+    );
     let mut body = column![ui::tc(look, Role::Caption, Ink::Text3, "Project"), project]
         .spacing(ui::tokens::SP2);
     if form.projects_open {

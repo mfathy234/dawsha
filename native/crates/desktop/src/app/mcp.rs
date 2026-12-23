@@ -76,7 +76,7 @@ pub(super) fn mcp_loaded(app: &mut App, result: Result<McpSnapshot, String>) -> 
     }
 }
 
-fn status_task(app: &mut App) -> Task<Msg> {
+pub(super) fn status_task(app: &mut App) -> Task<Msg> {
     let Some(snapshot) = &app.panel.mcp.snapshot else {
         return Task::none();
     };
@@ -100,6 +100,8 @@ pub(super) fn mcp_status_loaded(app: &mut App, report: McpStatusReport) {
 fn apply(app: &mut App, result: Result<McpSnapshot, String>) -> Task<Msg> {
     match result {
         Ok(snapshot) => {
+            app.panel.mcp.details.shown = None;
+            app.panel.mcp.details.copied = None;
             app.panel.mcp.snapshot = Some(snapshot);
             app.panel.mcp.error = None;
             status_task(app)

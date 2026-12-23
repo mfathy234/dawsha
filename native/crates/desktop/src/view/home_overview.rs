@@ -6,10 +6,12 @@ use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::ui::{self, icons, BarSize, Ink, Kind, Level, Look, Role};
 use dawsha_recap::work_dashboard::active_ms;
-use iced::widget::{column, container, mouse_area, row, Column, Row, Space};
-use iced::{Element, Length};
+use iced::widget::{column, container, mouse_area, responsive, row, Column, Row, Space};
+use iced::{Element, Length, Padding};
 
 const PROJECTS_MAX: usize = 8;
+/// Under this width a Brief tile has no room for a note beside its number.
+const NOTE_BESIDE: f32 = 140.0;
 
 fn send(message: HomeCardMsg) -> Msg {
     Msg::HomeCard(message)
@@ -23,20 +25,36 @@ fn stat(
     note: Option<String>,
     open: Layout,
 ) -> Element<'static, Msg> {
-    let mut figure = row![ui::line(look, Role::PageTitle, ink, value)]
-        .spacing(ui::tokens::SP1)
-        .align_y(iced::Alignment::Center);
-    if let Some(note) = note {
-        figure = figure.push(ui::line(look, Role::Caption, Ink::Text3, note));
-    }
-    mouse_area(
-        column![figure, ui::line(look, Role::Secondary, Ink::Text3, label)]
-            .spacing(2)
-            .width(Length::Fill),
-    )
-    .on_press(Msg::SetLayout(open))
-    .interaction(iced::mouse::Interaction::Pointer)
-    .into()
+    let look = *look;
+    // A narrow tile puts what follows the number on a line of its own, so neither is cut.
+    let face = responsive(move |size| {
+        let mut figure = row![ui::line(&look, Role::PageTitle, ink, value.clone())]
+            .spacing(ui::tokens::SP1)
+            .align_y(iced::Alignment::Center);
+        let mut face = column![].spacing(2).width(Length::Fill);
+        let small = |note: &String| ui::line(&look, Role::Caption, Ink::Text3, note.clone());
+        let narrow = size.width < NOTE_BESIDE;
+        if let Some(note) = note.as_ref().filter(|_| !narrow) {
+            figure = figure.push(small(note));
+        }
+        face = face
+            .push(figure)
+            .push(ui::line(&look, Role::Secondary, Ink::Text3, label));
+        if let Some(note) = note.as_ref().filter(|_| narrow) {
+            face = face.push(small(note));
+        }
+        container(face)
+            .height(Length::Fill)
+            .align_y(iced::alignment::Vertical::Center)
+            .into()
+    });
+    let tile = ui::well_card(&look, face, ui::tokens::R_CONTROL)
+        .height(Length::Fill)
+        .padding([0.0, ui::tokens::SP3]);
+    mouse_area(tile)
+        .on_press(Msg::SetLayout(open))
+        .interaction(iced::mouse::Interaction::Pointer)
+        .into()
 }
 
 pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
@@ -63,7 +81,7 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         })
     });
     let none = || "—".to_string();
-    let stats = row![
+    let stats: Vec<Element<'static, Msg>> = vec![
         stat(
             &look,
             facts.needs.to_string(),
@@ -90,7 +108,7 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
             "Done, unseen",
             Ink::Done,
             None,
-            Layout::Inbox
+            Layout::Inbox,
         ),
         stat(
             &look,
@@ -126,9 +144,18 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
             (facts.files > 0).then(|| format!("+{} −{}", facts.added, facts.removed)),
             Layout::Delivery,
         ),
-    ]
-    .spacing(ui::tokens::SP3);
-    stats.into()
+    ];
+    container(
+        Row::with_children(stats)
+            .spacing(ui::tokens::SP2)
+            .height(Length::Fill),
+    )
+    .padding(Padding {
+        top: 0.0,
+        ..Padding::from(ui::tokens::SP3)
+    })
+    .height(Length::Fill)
+    .into()
 }
 
 pub(super) fn focus_body(app: &App, p: Palette) -> Element<'static, Msg> {

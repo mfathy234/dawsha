@@ -16,7 +16,12 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
     let mut tasks = Vec::new();
     let mut ended_sessions = std::collections::HashSet::new();
     let mut started_keys = std::collections::HashMap::new();
+    let mut full_answer = false;
     for message in messages {
+        full_answer |= matches!(
+            message,
+            Message::Welcome { generation } if generation & dawsha_core::message::FEATURES != 0
+        );
         let started = match &message {
             Message::Started {
                 session,
@@ -92,6 +97,10 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
     }
     prune_session_baselines(app, &ended_sessions, &started_keys);
     super::term_tools::sync(app);
+    let current = app.link.as_ref().is_some_and(|link| link.current_protocol);
+    if full_answer || !current {
+        tasks.push(super::restore::answered(app, current));
+    }
     Task::batch(tasks)
 }
 
@@ -166,9 +175,11 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 if printed {
                     super::ask::output(app, session);
                 }
+                super::tabs::appeared(app, session);
                 if !super::account_resume::adopt(app, focused) {
                     super::agent_open::pane_appeared(app, session, focused);
                 }
+                super::restore::appeared(app, session);
                 super::resume_picker::take_place(app, session);
                 return true;
             }
@@ -242,8 +253,11 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::SpawnAskResult { request, session } => {
-            super::ask::spawned(app, request, session);
-            super::automation::spawned(app, request, session);
+            if !super::restore::spawned(app, request, session) {
+                super::ask::spawned(app, request, session);
+                super::tabs::spawned(app, request, session);
+                super::automation::spawned(app, request, session);
+            }
         }
         Message::Scrolled { session, offset } => {
             if let Some(i) = position(app, session) {
@@ -255,7 +269,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             super::account_resume::start_refused(app, &text);
             app.status = text;
         }
-        Message::Recordings { entries } => super::recordings::set_entries(app, entries),
+        Message::Recordings { entries } => {
+            super::recordings::set_entries(app, entries);
+            super::palette::recordings_arrived(app);
+        }
         Message::Deleted { removed } => {
             if app.panel.recordings.delete_all_pending {
                 let Some(expected) = app.panel.recordings.delete_all_expected else {

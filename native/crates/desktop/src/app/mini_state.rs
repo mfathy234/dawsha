@@ -2,7 +2,8 @@
 
 use super::worktree_flow::start_agent;
 use super::{App, Msg};
-use crate::pane::Kind;
+use crate::chat_compose::{detect_terminal_menu, screen_tail, SCREEN_ROWS};
+use crate::pane::{Kind, Pane};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::Task;
@@ -48,6 +49,8 @@ pub struct MiniUi {
     /// When a reply was last sent, for the "Sent" note.
     pub sent: Option<(SessionId, Instant)>,
     pub start: Option<StartForm>,
+    /// The session whose typed reply was left unsent because it asked something.
+    pub held: Option<SessionId>,
 }
 
 impl MiniUi {
@@ -67,6 +70,8 @@ pub enum MiniMsg {
     StartAgent(Kind),
     StartText(String),
     StartSubmit,
+    /// Press Enter after a typed reply.
+    Enter(SessionId),
 }
 
 pub(super) fn select(app: &mut App, session: Option<SessionId>) -> Task<Msg> {
@@ -103,13 +108,10 @@ pub fn send_blocked(app: &App, session: SessionId) -> Option<&'static str> {
     };
     if pane.ended() {
         Some("This session has exited.")
-    } else if pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
-        || crate::mini::permission_prompt(pane).is_some()
-        || super::pr_watch::asks_now(pane)
-    {
-        Some("Answer the request above first.")
     } else if pane.kind.agent().is_none() {
         Some("Only an agent session takes a message here.")
+    } else if asks(pane) {
+        Some("Answer the request above first.")
     } else {
         None
     }
@@ -141,17 +143,39 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     super::when_done::typed(app, session, &bytes);
     app.send(Message::Input { session, bytes });
     if linked && app.link.is_none() {
-        // The reply stays in the box, so it must not also be typed when the connection returns.
-        if matches!(app.unsent.last(), Some(Message::Input { session: queued, .. }) if *queued == session)
-        {
-            app.unsent.pop();
-        }
         app.status = "The message was not sent. It is still in the box.".into();
         return Task::none();
     }
     app.mini.drafts.remove(&session);
     app.mini.sent = Some((session, Instant::now()));
-    super::chat::submit_later(session, kind)
+    app.mini.held = None;
+    super::chat::submit_later(session, kind).map(|message| match message {
+        Msg::ChatSubmit(session) => Msg::Mini(MiniMsg::Enter(session)),
+        other => other,
+    })
+}
+
+/// The Enter after a reply. A question or a menu that came up since the text was typed keeps it unsent.
+fn enter(app: &mut App, session: SessionId) {
+    let asked = app
+        .panes
+        .iter()
+        .find(|p| p.snapshot.session == session && !p.ended())
+        .is_some_and(asks);
+    if asked {
+        app.mini.sent = None;
+        app.mini.held = Some(session);
+        app.status = "Not sent: the session asked something. Your text is in its prompt.".into();
+        return;
+    }
+    super::chat::submit(app, session);
+}
+
+/// Whether the agent's screen shows a question, an approval or a menu that typing would answer.
+fn asks(pane: &Pane) -> bool {
+    super::pr_watch::refusal_of(pane).is_some()
+        || crate::mini::permission_prompt(pane).is_some()
+        || detect_terminal_menu(&screen_tail(&pane.reading_lines(), SCREEN_ROWS))
 }
 
 pub(super) fn update_mini(app: &mut App, message: MiniMsg) -> Task<Msg> {
@@ -185,6 +209,7 @@ pub(super) fn update_mini(app: &mut App, message: MiniMsg) -> Task<Msg> {
             }
         }
         MiniMsg::StartSubmit => submit(app),
+        MiniMsg::Enter(session) => enter(app, session),
     }
     Task::none()
 }

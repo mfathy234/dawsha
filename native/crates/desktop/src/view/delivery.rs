@@ -3,10 +3,11 @@
 use super::delivery_pr_tool;
 use super::delivery_review;
 use super::worktrees::{cleanup_ask, cleanup_dialog};
-use crate::app::Msg;
+use crate::app::{starts_with_full_access, Msg};
 use crate::delivery_ui::{
-    self as delivery, DeliveryMsg as Dm, DeliveryState, ItemAgent, ItemRow, PrRow,
+    self as delivery, item_launcher, DeliveryMsg as Dm, DeliveryState, ItemAgent, ItemRow, PrRow,
 };
+use crate::settings_start::FullAccess;
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Look, Role, Tone};
 use dawsha_devops::model::PipelineStatus;
@@ -200,113 +201,122 @@ fn merge_dialog(state: &DeliveryState, look: &Look) -> Option<Element<'static, M
     Some(ui::modal(look, Space::new(), content, act(Dm::CancelAsk)))
 }
 
-fn item_agent_dialog(state: &DeliveryState, look: &Look) -> Option<Element<'static, Msg>> {
+fn item_agent_dialog(
+    state: &DeliveryState,
+    access: FullAccess,
+    look: &Look,
+) -> Option<Element<'static, Msg>> {
     let choice = state.item_choice.as_ref()?;
-    let prompt = ui::card(look, ui::t(look, Role::MonoSm, choice.prompt.clone()));
     let choices = row![
-        agent_choice("Claude Code", ItemAgent::Claude, 1, choice.launcher, look),
-        agent_choice("Codex", ItemAgent::Codex, 2, choice.launcher, look),
-        agent_choice(
-            "Antigravity",
-            ItemAgent::Antigravity,
-            3,
-            choice.launcher,
-            look
-        ),
-        ui::btn(look, Kind::Default, "Cancel").on_press(act(Dm::CancelItemAgent)),
+        agent_choice(ItemAgent::Claude, access, choice.launcher, look)
+            .on_press(act(Dm::ChooseItemAgent(ItemAgent::Claude))),
+        agent_choice(ItemAgent::Codex, access, choice.launcher, look)
+            .on_press(act(Dm::ChooseItemAgent(ItemAgent::Codex))),
+        agent_choice(ItemAgent::Antigravity, access, choice.launcher, look)
+            .on_press(act(Dm::ChooseItemAgent(ItemAgent::Antigravity))),
     ]
-    .spacing(ui::tokens::SP2);
-    let content = column![
-        ui::t(look, Role::DialogTitle, choice.title.clone()),
+    .spacing(ui::tokens::SP2)
+    .wrap();
+    let body = column![
         ui::t(
             look,
             Role::Body,
             "The agent you select will receive this prompt."
         ),
-        prompt,
+        ui::tile(
+            look,
+            ui::Tile::Well,
+            ui::t(look, Role::MonoSm, choice.prompt.clone())
+        )
+        .width(Length::Fill),
         choices,
     ]
     .spacing(ui::tokens::SP3);
+    let dialog = ui::dialog_frame(
+        look,
+        choice.title.clone(),
+        body.into(),
+        vec![ui::btn(look, Kind::Default, "Cancel")
+            .on_press(act(Dm::CancelItemAgent))
+            .into()],
+    );
     Some(ui::modal(
         look,
         Space::new(),
-        content,
+        dialog,
         act(Dm::CancelItemAgent),
     ))
 }
 
+/// A button that starts `agent`, saying when it starts without its permission questions.
 fn agent_choice(
-    label: &'static str,
     agent: ItemAgent,
-    launcher: usize,
+    access: FullAccess,
     selected: usize,
     look: &Look,
-) -> Element<'static, Msg> {
-    ui::btn(
-        look,
-        if launcher == selected {
-            Kind::Primary
-        } else {
-            Kind::Default
-        },
-        label,
-    )
-    .on_press(act(Dm::ChooseItemAgent(agent)))
-    .into()
+) -> ui::Btn<'static, Msg> {
+    let launcher = item_launcher(agent);
+    let name = match agent {
+        ItemAgent::Claude => "Claude Code",
+        ItemAgent::Codex => "Codex",
+        ItemAgent::Antigravity => "Antigravity",
+    };
+    let note = if starts_with_full_access(access, launcher) {
+        " (full access)"
+    } else {
+        ""
+    };
+    let kind = if launcher == selected {
+        Kind::Primary
+    } else {
+        Kind::Default
+    };
+    ui::btn(look, kind, format!("{name}{note}"))
 }
 
-fn pr_agent_dialog(state: &DeliveryState, look: &Look) -> Option<Element<'static, Msg>> {
+fn pr_agent_dialog(
+    state: &DeliveryState,
+    access: FullAccess,
+    look: &Look,
+) -> Option<Element<'static, Msg>> {
     let choice = state.pr_choice.as_ref()?;
     let choices = row![
-        ui::btn(
-            look,
-            if choice.launcher == 1 {
-                Kind::Primary
-            } else {
-                Kind::Default
-            },
-            "Claude Code"
-        )
-        .on_press(act(Dm::ChoosePrAgent(ItemAgent::Claude))),
-        ui::btn(
-            look,
-            if choice.launcher == 2 {
-                Kind::Primary
-            } else {
-                Kind::Default
-            },
-            "Codex"
-        )
-        .on_press(act(Dm::ChoosePrAgent(ItemAgent::Codex))),
-        ui::btn(
-            look,
-            if choice.launcher == 3 {
-                Kind::Primary
-            } else {
-                Kind::Default
-            },
-            "Antigravity"
-        )
-        .on_press(act(Dm::ChoosePrAgent(ItemAgent::Antigravity))),
-        ui::btn(look, Kind::Default, "Cancel").on_press(act(Dm::CancelPrAgent)),
+        agent_choice(ItemAgent::Claude, access, choice.launcher, look)
+            .on_press(act(Dm::ChoosePrAgent(ItemAgent::Claude))),
+        agent_choice(ItemAgent::Codex, access, choice.launcher, look)
+            .on_press(act(Dm::ChoosePrAgent(ItemAgent::Codex))),
+        agent_choice(ItemAgent::Antigravity, access, choice.launcher, look)
+            .on_press(act(Dm::ChoosePrAgent(ItemAgent::Antigravity))),
     ]
     .spacing(ui::tokens::SP2)
     .wrap();
-    let content = column![
-        ui::t(look, Role::DialogTitle, choice.title.clone()),
+    let body = column![
         ui::t(
             look,
             Role::Body,
             "The selected agent will receive this prompt and open a pull request worktree."
         ),
-        ui::card(look, ui::t(look, Role::MonoSm, choice.prompt.clone())),
+        ui::tile(
+            look,
+            ui::Tile::Well,
+            ui::t(look, Role::MonoSm, choice.prompt.clone())
+        )
+        .width(Length::Fill),
         choices,
     ]
     .spacing(ui::tokens::SP3);
+    let dialog = ui::dialog_frame(
+        look,
+        choice.title.clone(),
+        body.into(),
+        vec![ui::btn(look, Kind::Default, "Cancel")
+            .on_press(act(Dm::CancelPrAgent))
+            .into()],
+    );
     Some(ui::modal(
         look,
         Space::new(),
-        content,
+        dialog,
         act(Dm::CancelPrAgent),
     ))
 }
@@ -314,6 +324,7 @@ fn pr_agent_dialog(state: &DeliveryState, look: &Look) -> Option<Element<'static
 /// The dialogs stacked over the Delivery page.
 pub(super) fn delivery_dialogs(
     state: &DeliveryState,
+    access: FullAccess,
     now: i64,
     p: Palette,
 ) -> Vec<Element<'_, Msg>> {
@@ -328,10 +339,10 @@ pub(super) fn delivery_dialogs(
     if let Some(dialog) = merge_dialog(state, &look) {
         layers.push(dialog);
     }
-    if let Some(dialog) = item_agent_dialog(state, &look) {
+    if let Some(dialog) = item_agent_dialog(state, access, &look) {
         layers.push(dialog);
     }
-    if let Some(dialog) = pr_agent_dialog(state, &look) {
+    if let Some(dialog) = pr_agent_dialog(state, access, &look) {
         layers.push(dialog);
     }
     if let Some(dialog) = delivery_review::confirm_dialog(state, p) {

@@ -144,6 +144,10 @@ fn toggle(app: &mut App, index: usize) {
         app.status = "A shell cannot start in this folder.".to_string();
         return;
     }
+    if super::restore::is_placeholder(owner) {
+        app.status = "A shell cannot start in this folder.".to_string();
+        return;
+    }
     blur(app);
     let started =
         app.drawers.by_pane.get(&owner).is_some_and(|d| {

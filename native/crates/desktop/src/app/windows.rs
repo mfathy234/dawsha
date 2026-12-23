@@ -86,6 +86,107 @@ pub fn show_main(main: Option<window::Id>) -> Task<Msg> {
     }
 }
 
+/// What a second start, a jump list entry or this start's own arguments asked for.
+pub(super) fn handover(app: &mut App, asks: Vec<crate::single::Ask>) -> Task<Msg> {
+    use crate::single::Ask;
+    let tasks: Vec<Task<Msg>> = asks
+        .into_iter()
+        .map(|ask| match ask {
+            Ask::Show => {
+                app.window_visible = true;
+                show_main(app.main_window)
+            }
+            Ask::MiniWindow if app.mini_window.is_none() => open_mini(app),
+            Ask::MiniWindow => Task::none(),
+            Ask::NewSession(None) => Task::done(Msg::ToggleNew),
+            // Only a folder the person already added as a project starts an agent unasked.
+            Ask::NewSession(Some(folder)) if known_project(app, &folder) => {
+                super::launch::spawn_launcher(app, 1, Vec::new(), folder);
+                Task::none()
+            }
+            Ask::NewSession(Some(folder)) | Ask::Folder(folder) => {
+                Task::done(Msg::UseFolder(folder))
+            }
+        })
+        .collect();
+    Task::batch(tasks)
+}
+
+fn known_project(app: &App, folder: &str) -> bool {
+    app.settings
+        .recent_folders
+        .iter()
+        .chain(app.settings.sidebar.projects.iter().map(|p| &p.folder))
+        .any(|known| crate::recent::same(known, folder))
+}
+
+/// Opens the Mini window when the main one was minimised and the person asked for that.
+pub(super) fn minimized(app: &mut App, minimized: bool) -> Task<Msg> {
+    if minimized && app.settings.mini_on_minimize && app.mini_window.is_none() {
+        return open_mini(app);
+    }
+    Task::none()
+}
+
+/// Says once that closing the window left Dawsha running.
+fn tray_notice(app: &mut App) {
+    if app.settings.tray_notice_shown {
+        return;
+    }
+    change_settings(app, |settings| settings.tray_notice_shown = true);
+    let text = dawsha_system::NotificationText {
+        title: "Dawsha is still running in the tray".to_string(),
+        body: "Choose Show Dawsha from the tray to return.".to_string(),
+        attribution: "Dawsha".to_string(),
+    };
+    if let Err(error) = crate::notify_toast::show(&text, !app.settings.notification_sound, 0, None)
+    {
+        app.status = error;
+    }
+}
+
+/// How many recent projects the jump list offers, as Electron's does.
+const JUMP_PROJECTS: usize = 5;
+
+/// Keeps the taskbar's right-click menu at "New session" and the recent projects.
+pub(super) fn refresh_jump_list(app: &mut App) {
+    let Some(written) = &app.jump_folders else {
+        return;
+    };
+    let folders: Vec<String> = app
+        .settings
+        .recent_folders
+        .iter()
+        .take(JUMP_PROJECTS)
+        .cloned()
+        .collect();
+    if *written == folders {
+        return;
+    }
+    let entry = |title: &str, arguments: String| dawsha_winsafe::JumpEntry {
+        title: title.to_string(),
+        arguments,
+    };
+    let projects: Vec<_> = folders
+        .iter()
+        .map(|folder| {
+            entry(
+                &crate::cli::project_name(app, folder),
+                format!("--new-session={}", crate::single::encode(folder)),
+            )
+        })
+        .collect();
+    let tasks = [
+        entry("New session", "--new-session".to_string()),
+        entry("Mini window", "--mini-window".to_string()),
+    ];
+    app.jump_folders = Some(folders);
+    std::thread::spawn(move || {
+        // Windows privacy settings may refuse custom jump lists; there is nothing to do about it.
+        let _ = dawsha_winsafe::set_jump_list("New Claude session", &projects, &tasks);
+    });
+}
+
 /// A window event. Closing the main window quits, as Electron does, even while the Mini window is
 /// open; the main window's size is kept; the Mini window's place is saved or it is forgotten when
 /// closed.
@@ -124,7 +225,13 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         }
         window::Event::Unfocused => {
             app.window_is_focused = false;
-            focus_changed(app, false)
+            let task = focus_changed(app, false);
+            if app.settings.mini_on_minimize && app.mini_window.is_none() {
+                let asked =
+                    window::is_minimized(id).map(|state| Msg::MainMinimized(state == Some(true)));
+                return Task::batch([task, asked]);
+            }
+            task
         }
         window::Event::Resized(size) => {
             app.window = size;
@@ -173,6 +280,7 @@ fn close_main(app: &mut App, id: window::Id) -> Task<Msg> {
     }
     app.window_visible = false;
     app.window_is_focused = false;
+    tray_notice(app);
     Task::batch([
         focus_changed(app, false),
         window::set_mode(id, window::Mode::Hidden),
@@ -404,6 +512,7 @@ pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
 /// Stops the Missions engine before the app exits.
 pub(super) fn quit(app: &mut App) -> Task<Msg> {
     super::drawer::close_all(app);
+    super::restore::flush(app);
     // A closing window answers every waiting agent request with Deny.
     app.http_agents.hub.close_all();
     super::files::review::keep_typed(app);
@@ -446,6 +555,7 @@ pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<M
     if let Some(sender) = &app.remote_command_sender {
         let _ = sender.send(crate::remote_service::RemoteCommand::Shutdown);
     }
+    super::update::install_on_quit(app);
     iced::exit()
 }
 

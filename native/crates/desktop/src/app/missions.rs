@@ -5,7 +5,7 @@
 use super::{missions_wizard, App, Layout, Msg};
 use crate::accounts_worker::AccountsJob;
 use crate::missions_ui::gate::{self, Effect, MissionAction};
-use crate::missions_ui::service::{load, missions_dir, record_merge};
+use crate::missions_ui::service::{has_saved, hold, load, missions_dir, record_merge};
 use crate::missions_ui::tasks::{self, ShownDiff};
 use crate::missions_ui::{Loaded, MissionTab, MissionsState, REFRESH_EVERY};
 use crate::panel::LIMITS_REFRESH;
@@ -13,7 +13,10 @@ use dawsha_missions::engine::Command;
 use dawsha_missions::merge::{diff_task, merge_task, TaskMerge, TaskRefs};
 use iced::widget::{operation, scrollable::AbsoluteOffset};
 use iced::Task;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How much longer than on the open screen the background waits between looks.
+const BACKGROUND_EXTRA: Duration = Duration::from_secs(26);
 
 /// The scroll area of the task's panel.
 pub const DETAILS: &str = "mission-details";
@@ -22,6 +25,26 @@ pub const DETAILS: &str = "mission-details";
 pub(super) fn missions_show(app: &mut App) -> Task<Msg> {
     app.missions.next_refresh = None;
     missions_read(app)
+}
+
+/// Starts the engine when the app starts, so saved missions run without the screen being opened. A
+/// mission the person paused or stopped stays so.
+pub fn missions_start(app: &mut App) -> Task<Msg> {
+    let root = missions_dir();
+    if !has_saved(&root) || !hold(&root) {
+        return Task::none();
+    }
+    missions_read(app)
+}
+
+/// Whether a running mission is due a look from the background, where a quota wait is retried.
+fn background_due(state: &MissionsState, now: Instant) -> bool {
+    state.engine.is_some()
+        && !state.busy
+        && state.missions.iter().any(|m| m.status == "running")
+        && state
+            .next_refresh
+            .is_none_or(|at| now >= at + BACKGROUND_EXTRA)
 }
 
 /// Reads the list again when the layout is open and the throttle has passed.
@@ -33,7 +56,14 @@ pub(super) fn missions_tick(app: &mut App, now: Instant) -> Task<Msg> {
             return missions_read(app);
         }
     }
-    if app.layout != Layout::Missions || !app.missions.refresh_due(now) {
+    if app.layout != Layout::Missions {
+        return if background_due(&app.missions, now) {
+            missions_read(app)
+        } else {
+            Task::none()
+        };
+    }
+    if !app.missions.refresh_due(now) {
         return Task::none();
     }
     missions_read(app)
@@ -104,7 +134,11 @@ pub(super) fn missions_loaded(app: &mut App, result: Result<Loaded, String>) {
             app.missions.error = None;
             app.missions.missions = loaded.missions;
             keep_selection(&mut app.missions);
-            if changed && app.missions.missions.is_empty() && app.missions.wizard.is_none() {
+            if app.layout == Layout::Missions
+                && changed
+                && app.missions.missions.is_empty()
+                && app.missions.wizard.is_none()
+            {
                 missions_wizard::open(app);
             }
         }

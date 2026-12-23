@@ -82,8 +82,6 @@ pub struct Control {
     pub(super) tails: BTreeMap<u64, String>,
     pub(super) next_poll: Option<Instant>,
     pub(super) last_bad_secret: Option<Instant>,
-    /// Names given with `--name`, by pane.
-    pub(super) names: BTreeMap<SessionId, String>,
     /// The pane an agent just opened, until the person dismisses the notice.
     pub notice: Option<agent_open::Opened>,
     /// Whether the question before turning agent control on is open.

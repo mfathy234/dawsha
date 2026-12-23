@@ -3,7 +3,7 @@
 
 use crate::app::{App, HomeBoardMsg, Msg};
 use crate::home::CardGroups;
-use crate::home_layout::{columns_for, place, widget_info, Cell, GRID_COLUMNS};
+use crate::home_layout::{columns_for, filled, place, widget_info, Cell, GRID_COLUMNS};
 use crate::theme::Palette;
 use crate::ui::resize_grip::resize_grip;
 use crate::ui::{self, dash, placed, Look};
@@ -76,7 +76,11 @@ fn board<'a>(
     let (row, gap) = ROWS[usize::from(layout.compact)];
     // One column and one row with their gap, and how many columns the grid has.
     let pitch = ((width + gap) / f32::from(columns), row + gap, columns);
-    let cards = place(layout, columns)
+    let mut cells = place(layout, columns);
+    if columns < GRID_COLUMNS && !app.home.board.editing {
+        cells = filled(cells, columns);
+    }
+    let cards = cells
         .into_iter()
         .map(|(id, cell)| (spot(cell), widget(app, groups, id, cell, pitch, p)))
         .collect::<Vec<_>>();
@@ -154,7 +158,7 @@ fn widget<'a>(
         "recap" => card(Vec::new(), list(recap_body(app, p))),
         "week" => card(Vec::new(), list(week_body(app, p))),
         "usage" => card(Vec::new(), list(usage_body(app, p))),
-        "brief" => card(Vec::new(), list(brief_body(app, p))),
+        "brief" => card(Vec::new(), brief_body(app, p)),
         "summary" => card(summary_tools(p), list(summary_body(app, p))),
         "focus" => card(Vec::new(), list(focus_body(app, p))),
         "projects" => card(Vec::new(), list(projects_body(app, p))),

@@ -3,7 +3,7 @@
 use crate::app::{App, HomeCardMsg, Msg, ResumeEntry};
 use crate::theme::Palette;
 use crate::ui::{self, icons, Ink, Kind, Look, Role, Tone};
-use iced::widget::{column, row, Column};
+use iced::widget::{column, mouse_area, row, Column};
 use iced::Element;
 
 use super::home_marks::agent_mark;
@@ -138,10 +138,11 @@ fn plans(app: &App, look: &Look, mut body: Column<'static, Msg>) -> Column<'stat
     if running.is_empty() {
         return body;
     }
-    body = body.push(ui::group_header(
+    body = body.push(ui::tc(
         look,
+        Role::Caption,
+        Ink::Text3,
         "Your agents are working on",
-        Vec::new(),
     ));
     for (index, pane, todo) in running {
         let current = if todo.current.is_empty() {
@@ -149,16 +150,26 @@ fn plans(app: &App, look: &Look, mut body: Column<'static, Msg>) -> Column<'stat
         } else {
             todo.current.clone()
         };
+        let line = row![
+            agent_mark(look, pane.kind, app.settings.theme),
+            column![
+                ui::fill_line(look, Role::Body, Ink::Text, pane.name.clone()),
+                ui::fill_line(look, Role::Caption, Ink::Text3, current),
+            ]
+            .width(iced::Length::Fill),
+            ui::line(
+                look,
+                Role::Caption,
+                Ink::Text3,
+                format!("{}/{}", todo.done, todo.total)
+            ),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
         body = body.push(
-            ui::list_row(look, pane.name.clone())
-                .lead(ui::Lead::Element(agent_mark(
-                    look,
-                    pane.kind,
-                    app.settings.theme,
-                )))
-                .secondary(current)
-                .meta(format!("{}/{}", todo.done, todo.total))
-                .on_press(Msg::HomeOpen(index)),
+            mouse_area(line)
+                .on_press(Msg::HomeOpen(index))
+                .interaction(iced::mouse::Interaction::Pointer),
         );
     }
     body

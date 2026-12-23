@@ -12,6 +12,7 @@ use iced::{Element, Length};
 use super::companion::{pip, pip_for};
 use super::home_marks::agent_mark;
 use super::mini_detail::{composer, detail};
+use super::mini_rows::{row_details, with_pull};
 use super::mini_start::start_form;
 
 /// Pip's size in the Mini window's header, in pixels.
@@ -238,14 +239,14 @@ fn session_list(app: &App, look: &Look, rows: Vec<Row>, hidden: usize) -> Elemen
             .map(Vec::as_slice);
         let prompt = pane.and_then(mini::permission_prompt);
         let session_id = pane.map(|pane| pane.snapshot.session.0);
+        let details = with_pull(app, &row, session_id, row_details(todo, plan));
         list = list.push(session_row(
             look,
             row,
-            row_details(todo, plan),
+            details,
             prompt,
             session_id,
             app.settings.theme,
-            app.settings.mini_compact,
         ));
     }
     if hidden > 0 {
@@ -270,7 +271,6 @@ fn session_row(
     prompt: Option<String>,
     session_id: Option<u64>,
     theme: Theme,
-    compact: bool,
 ) -> Element<'static, Msg> {
     let tone = match session.pill {
         Pill::NeedsYou => Tone::Needs,
@@ -328,10 +328,8 @@ fn session_row(
     if let Some(session_id) = session_id {
         row = row.on_press(Msg::MiniSelect(Some(SessionId(session_id))));
     }
-    if !compact {
-        if let Some(details) = details {
-            row = row.secondary(details);
-        }
+    if let Some(details) = details {
+        row = row.secondary(details);
     }
     let review =
         session_id.filter(|_| session.kind.agent().is_some() && session.pill != Pill::NeedsYou);
@@ -352,37 +350,4 @@ fn session_row(
     ]
     .spacing(2)
     .into()
-}
-
-fn row_details(
-    todo: Option<&dawsha_chat::todo::Progress>,
-    plan: Option<&[crate::chat_log::PlanLine]>,
-) -> Option<String> {
-    let progress = todo.map(crate::app::todo_feed::progress_line);
-    let plan = plan.filter(|plan| !plan.is_empty()).map(plan_lines);
-    match (progress, plan) {
-        (Some(progress), Some(plan)) => Some(format!("{progress}\n{plan}")),
-        (Some(progress), None) => Some(progress),
-        (None, Some(plan)) => Some(plan),
-        (None, None) => None,
-    }
-}
-
-fn plan_lines(plan: &[crate::chat_log::PlanLine]) -> String {
-    plan.iter()
-        .map(|step| {
-            let marker = match step.status.as_str() {
-                "completed" => "✓",
-                "in_progress" => "•",
-                _ => "○",
-            };
-            let label = if step.status == "in_progress" {
-                step.active.as_deref().unwrap_or(&step.label)
-            } else {
-                &step.label
-            };
-            format!("{marker} {label}")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }

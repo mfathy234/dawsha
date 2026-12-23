@@ -62,6 +62,8 @@ pub struct Everywhere {
     pub agent_menu: bool,
     /// Only the focused session's folder.
     pub this_project: bool,
+    /// The search is open as its own dialog over the window.
+    pub dialog: bool,
     generation: u64,
     cancel: Option<Arc<AtomicBool>>,
 }
@@ -161,6 +163,8 @@ impl Timeline {
 pub enum TimelineMsg {
     /// Open the Timeline of the focused session.
     Open,
+    /// Opens or closes "Search all sessions".
+    Dialog(bool),
     Loaded(u64, Loaded),
     Filter(Filter),
     Search(String),
@@ -651,7 +655,35 @@ pub(super) fn update(app: &mut App, message: TimelineMsg) -> Task<Msg> {
                 }
             }
         }
-        TimelineMsg::OpenResult(group, hit) => return open_result(app, group, hit),
+        TimelineMsg::OpenResult(group, hit) => {
+            if !app.panel.timeline.everywhere.dialog {
+                return open_result(app, group, hit);
+            }
+            app.panel.timeline.everywhere.dialog = false;
+            let shown = if super::sessions::is_sessions(app.layout) {
+                Task::none()
+            } else {
+                super::update(app, Msg::SetLayout(super::Layout::Grid))
+            };
+            let found = open_result(app, group, hit);
+            return Task::batch([shown, found, update(app, TimelineMsg::Open)]);
+        }
+        TimelineMsg::Dialog(open) => {
+            app.panel.timeline.everywhere.dialog = open;
+            if !open {
+                app.panel.timeline.all = false;
+                return Task::none();
+            }
+            if app.panel.timeline.past.is_some() {
+                leave_past(app);
+            }
+            app.panel.timeline.all = true;
+            app.panel.timeline.filter = Filter::All;
+            return Task::batch([
+                search(app, Duration::ZERO),
+                iced::widget::operation::focus(search_id()),
+            ]);
+        }
         TimelineMsg::LeavePast => leave_past(app),
         TimelineMsg::ResumePast => {
             if let Some(past) = &app.panel.timeline.past {
@@ -675,6 +707,10 @@ pub(super) fn update(app: &mut App, message: TimelineMsg) -> Task<Msg> {
         TimelineMsg::Exported(Err(error)) => app.status = error,
     }
     Task::none()
+}
+
+pub fn search_id() -> iced::widget::Id {
+    iced::widget::Id::new("search-all-sessions")
 }
 
 /// The widget id of the current match's row.

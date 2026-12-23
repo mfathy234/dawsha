@@ -48,9 +48,10 @@ fn offer_notes(app: &mut App) {
     {
         return;
     }
-    let older = app.settings.last_seen_version.as_deref();
-    if older.is_some_and(|seen| crate::update_check::is_newer(&current, seen)) {
+    let seen = app.settings.last_seen_version.clone();
+    if let Some(seen) = seen.filter(|seen| crate::update_check::is_newer(&current, seen)) {
         app.whats_new = Some(false);
+        app.whats_new_from = Some(seen);
     }
     super::change_settings(app, |s| s.last_seen_version = Some(current));
 }
@@ -202,7 +203,8 @@ pub(super) fn cancel_restart(app: &mut App) {
     app.update_confirm = false;
 }
 
-/// Starts the installer and quits the window. The supervisor keeps the sessions running.
+/// Starts the installer and quits the window. The installer stops the supervisor, so the sessions end;
+/// the saved panes are opened again afterwards.
 pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
     if !app.update_confirm {
         return Task::none();
@@ -233,9 +235,10 @@ pub(super) fn install_ready_update(app: &mut App) -> Task<Msg> {
 }
 
 fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
-    match start_installer(installer) {
+    match start_installer(installer, true) {
         Ok(()) => {
             app.services.runtime.stop_container_log();
+            super::restore::flush(app);
             super::missions::close_engine(app);
             iced::exit()
         }
@@ -246,10 +249,27 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
     }
 }
 
+/// A downloaded update is installed when Dawsha quits, without opening it again.
+pub(super) fn install_on_quit(app: &App) {
+    if !can_restart(app) {
+        return;
+    }
+    if let Some(installer) = app.update_file.as_deref() {
+        // The window is closing, so there is nowhere left to show a failure; the next start offers it again.
+        let _ = start_installer(installer, false);
+    }
+}
+
+/// Whether quitting now would install a downloaded update.
+pub(super) fn installs_on_quit(app: &App) -> bool {
+    can_restart(app) && app.update_file.is_some()
+}
+
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.
-fn start_installer(installer: &Path) -> Result<(), String> {
+fn start_installer(installer: &Path, reopen: bool) -> Result<(), String> {
     std::process::Command::new(installer)
         .arg("/S")
+        .args((!reopen).then_some("/NORUN"))
         .spawn()
         .map(|_| ())
         .map_err(|_| "The update could not be started. Try again later.".to_string())

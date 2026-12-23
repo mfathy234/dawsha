@@ -19,6 +19,51 @@ fn send(message: TimelineMsg) -> Msg {
     Msg::Timeline(message)
 }
 
+const DIALOG_WIDTH: f32 = 900.0;
+const DIALOG_HEIGHT: f32 = 640.0;
+
+/// "Search all sessions": the Timeline's search of every saved session, over the window.
+pub(super) fn search_dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    if !app.panel.timeline.everywhere.dialog {
+        return None;
+    }
+    let look = Look::new(p);
+    let close = send(TimelineMsg::Dialog(false));
+    let field = ui::palette::search_input(
+        &look,
+        "Search every past session",
+        &app.panel.timeline.search,
+        crate::app::session_timeline::search_id(),
+        |text| send(TimelineMsg::Search(text)),
+    );
+    let head = row![
+        ui::icon_ink(&look, icons::SEARCH, ui::tokens::ICON_MD, Ink::Text3),
+        ui::on_escape(field, close.clone()),
+        ui::icon_btn(
+            &look,
+            icons::CLOSE,
+            "Close (Esc)",
+            IconSize::Md,
+            false,
+            Some(close.clone())
+        ),
+    ]
+    .spacing(ui::tokens::SP3)
+    .align_y(Alignment::Center)
+    .padding([ui::tokens::SP2, ui::tokens::SP4]);
+    let results = container(search::results(app, &look)).padding(ui::tokens::SP4);
+    let height = DIALOG_HEIGHT.min(app.window.height - 120.0).max(240.0);
+    let body =
+        column![head, ui::seam(&look), ui::scroll(&look, results)].height(Length::Fixed(height));
+    let width = DIALOG_WIDTH.min(app.window.width - 2.0 * ui::tokens::SP4);
+    let panel = iced::widget::opaque(ui::palette::panel(&look, width, body));
+    let placed = container(panel)
+        .center_x(Length::Fill)
+        .height(Length::Fill)
+        .padding(iced::Padding::ZERO.top(72.0));
+    Some(ui::modal(&look, Space::new(), placed, close))
+}
+
 /// The folder the listed session works in, so paths are shown from it.
 fn folder(app: &App) -> String {
     match &app.panel.timeline.past {

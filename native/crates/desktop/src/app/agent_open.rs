@@ -182,13 +182,17 @@ pub(super) fn pane_appeared(app: &mut App, session: SessionId, focused: Option<S
     super::prefs::change_settings(app, |settings| {
         settings.agent_opened.insert(key, opened.clone());
     });
+    let short = match spec.agent.as_str() {
+        "claude" => "Claude",
+        other => agent_name(other),
+    };
     let title = spec
         .name
-        .clone()
-        .unwrap_or_else(|| format!("{} for {}", agent_name(&spec.agent), opened.name));
-    if spec.name.is_some() {
-        app.control.names.insert(session, title.clone());
-    }
+        .as_deref()
+        .and_then(crate::care::clean_name)
+        .or_else(|| crate::care::clean_name(&format!("{short} for {}", opened.name)))
+        .unwrap_or_else(|| short.to_string());
+    super::care::change(app, session.0, |mine| mine.name = Some(title.clone()));
     app.control.notice = Some(Opened {
         pane: session,
         message: format!(

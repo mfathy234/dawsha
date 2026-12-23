@@ -401,6 +401,29 @@ fn size_on(item: &HomeWidget, info: &WidgetInfo, columns: u16) -> (u16, u16) {
     (span, rows.max(1))
 }
 
+/// Widens cards into the empty columns to their right, so a narrower grid leaves no hole in a row.
+pub fn filled(mut cards: Vec<(&'static str, Cell)>, columns: u16) -> Vec<(&'static str, Cell)> {
+    let mut order: Vec<usize> = (0..cards.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(cards[i].1.col));
+    for i in order {
+        loop {
+            let cell = cards[i].1;
+            let next = cell.col + cell.span;
+            let taken = cards.iter().any(|(_, other)| {
+                next >= other.col
+                    && next < other.col + other.span
+                    && cell.row < other.row + other.rows
+                    && other.row < cell.row + cell.rows
+            });
+            if next >= columns || taken {
+                break;
+            }
+            cards[i].1.span += 1;
+        }
+    }
+    cards
+}
+
 /// Places the cards this window draws, in order, each at the first free place from the top (dense rows).
 pub fn place(layout: &HomeLayout, columns: u16) -> Vec<(&'static str, Cell)> {
     let columns = columns.max(1);

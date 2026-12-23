@@ -426,6 +426,7 @@ fn settings_import_preview_requires_an_apply_message() {
         provided: vec!["theme".into()],
         changed: vec!["theme".into()],
         lines: vec!["Theme: Dawsha → Nord".into()],
+        replacing: None,
     };
     let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
     assert_eq!(app.settings, Settings::default());
@@ -449,6 +450,7 @@ fn applying_an_import_preserves_settings_changed_after_the_preview_opened() {
         provided: vec!["theme".into()],
         changed: vec!["theme".into()],
         lines: vec!["Theme: Dawsha → Nord".into()],
+        replacing: None,
     };
     let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
     app.settings.theme = dawsha_desktop::settings::Theme::Paper;

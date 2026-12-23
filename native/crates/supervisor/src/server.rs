@@ -309,6 +309,12 @@ impl Supervisor {
         let generation = self.live().unwrap_or(0);
         match message {
             Message::Welcome { generation: asked } => self.features(asked),
+            Message::ClearHistory { session } => {
+                if let Some(kept) = self.sessions.get_mut(&session) {
+                    kept.clear_history();
+                    self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
+                }
+            }
             Message::ReadHistory { session, request } => {
                 let (rows, screen_top, offset) = self
                     .sessions
@@ -324,6 +330,11 @@ impl Supervisor {
             Message::Input { session, bytes } => self.type_into(session, &bytes),
             Message::PasteText { session, text } => {
                 if let Some(bytes) = self.sessions.get(&session).map(|s| s.insertion(&text)) {
+                    self.type_into(session, &bytes);
+                }
+            }
+            Message::Paste { session, text } => {
+                if let Some(bytes) = self.sessions.get(&session).map(|s| s.paste(&text)) {
                     self.type_into(session, &bytes);
                 }
             }
@@ -426,15 +437,15 @@ impl Supervisor {
             }
             Message::SetRecordingTitle { session, title } => {
                 let key = recording::key(session);
-                let result = if self.recorder.is_paused(&key).is_some() {
-                    self.recorder.set_title(&key, &title)
-                } else {
-                    Err(io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "This session is not being recorded.",
-                    ))
-                };
-                let error = result.err().map(|error| error.to_string());
+                // A renamed session that is not recorded has no title to keep.
+                if self.recorder.is_paused(&key).is_none() {
+                    return;
+                }
+                let error = self
+                    .recorder
+                    .set_title(&key, &title)
+                    .err()
+                    .map(|error| error.to_string());
                 self.send_all(vec![Message::RecordingTitleResult {
                     session,
                     title,
@@ -453,7 +464,9 @@ impl Supervisor {
         self.rich = true;
         self.cell_pixels = images.then_some((width, height));
         let mut out = vec![Message::Welcome {
-            generation: dawsha_core::message::FEATURES,
+            generation: dawsha_core::message::FEATURES
+                | dawsha_core::message::FEATURE_CLEAR_HISTORY
+                | dawsha_core::message::PASTES,
         }];
         for (id, session) in &mut self.sessions {
             session.set_images(self.cell_pixels);
@@ -551,7 +564,7 @@ impl Supervisor {
                 session.set_images(self.cell_pixels);
                 let snapshot = session.snapshot(generation);
                 let cwd_text = cwd.to_string();
-                recording::start(&mut self.recorder, id, &spec, &command, &cwd_text);
+                recording::start(&mut self.recorder, id, &spec, &cwd_text);
                 let launch = Launch {
                     pid: session.process_id().unwrap_or(0),
                     started_at: unix_millis(),

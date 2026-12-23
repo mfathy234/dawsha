@@ -6,6 +6,7 @@ use super::{change_settings, App, Msg};
 use crate::care::{clean_name, should_wake, snooze_for, Mine, SnoozeChoice, Tag};
 use crate::frame::model::State;
 use crate::pane::{name_panes, Kind};
+use dawsha_core::message::Message;
 use iced::Task;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -117,9 +118,17 @@ pub(super) fn restore(app: &mut App, i: usize) {
     let Some(key) = saved_key(app, i) else {
         return;
     };
+    let session = app.panes[i].snapshot.session;
+    let Some(i) = super::position(app, session) else {
+        return;
+    };
     match app.settings.care.mine(&key) {
         Some(mine) => {
+            let zoomed = mine.zoom.is_some();
             app.panes[i].mine = mine;
+            if zoomed {
+                super::panes::resize_all(app);
+            }
             name_panes(&mut app.panes);
             if app.focused == i && app.panes[i].mine.snooze.is_some() {
                 app.focused = awake(app).unwrap_or(i);
@@ -145,6 +154,7 @@ pub(super) fn matched(app: &mut App, i: usize) {
         app.panes[i].mine.name = name;
         app.panes[i].mine.tag = tag;
         name_panes(&mut app.panes);
+        title_recording(app, i);
     }
     persist(app, i);
 }
@@ -158,9 +168,24 @@ pub(super) fn forget(app: &mut App, i: usize) {
 
 pub(super) fn change(app: &mut App, session: u64, edit: impl FnOnce(&mut Mine)) {
     let Some(i) = at(app, session) else { return };
+    let before = app.panes[i].mine.name.clone();
     edit(&mut app.panes[i].mine);
     name_panes(&mut app.panes);
     persist(app, i);
+    if app.panes[i].mine.name != before {
+        title_recording(app, i);
+    }
+}
+
+/// A named agent session gives its recording the same title.
+fn title_recording(app: &mut App, i: usize) {
+    let Some(pane) = app.panes.get(i).filter(|p| agent_of(p.kind).is_some()) else {
+        return;
+    };
+    let session = pane.snapshot.session;
+    if let Some(title) = pane.mine.name.clone() {
+        app.send(Message::SetRecordingTitle { session, title });
+    }
 }
 
 /// Ends a rename in the row, keeping the name when `save` and it says something new.
