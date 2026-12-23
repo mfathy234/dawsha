@@ -6,8 +6,40 @@ use crate::ui::{self, icons, Anchor, Lead, Look};
 use iced::widget::Column;
 use iced::Element;
 
-/// Where these menus hang: under the New session button at the end of the top bar.
-const ANCHOR: Anchor = Anchor::TopEnd(ui::tokens::SP4);
+/// Where the New session menus hang: under their button at the end of the top bar or in the sidebar, and beside the
+/// folded sidebar.
+pub(super) fn new_anchor(app: &App) -> Anchor {
+    if !app.settings.appearance.framed() {
+        Anchor::TopEnd(ui::tokens::SP4)
+    } else if app.sidebar_folded() {
+        beside_rail()
+    } else {
+        Anchor::At(ui::tokens::SP2, 84.0)
+    }
+}
+
+fn beside_rail() -> Anchor {
+    Anchor::At(
+        crate::theme::RAIL + ui::tokens::SP1,
+        ui::tokens::TOP_BAR - ui::tokens::SP1,
+    )
+}
+
+/// Where the list of a button near the sidebar's top end edge hangs, `inset` from that edge; under the top bar's end
+/// without the Sidebar frame.
+pub(super) fn tool_anchor(app: &App, inset: f32) -> Anchor {
+    if !app.settings.appearance.framed() {
+        Anchor::TopEnd(ui::tokens::SP4)
+    } else if app.sidebar_folded() {
+        beside_rail()
+    } else {
+        Anchor::At(
+            app.sidebar_width() - inset,
+            ui::tokens::TOP_BAR - ui::tokens::SP1,
+        )
+    }
+}
+
 const LIST_HEIGHT: f32 = 420.0;
 
 /// Project shell commands, newest first; choosing one types it into the focused shell.
@@ -64,7 +96,7 @@ pub(super) fn shell_history_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     ));
     ui::popup_layer(
         ui::menu(&look, 520.0, items),
-        ANCHOR,
+        new_anchor(app),
         Msg::ToggleShellHistory,
     )
 }
@@ -118,5 +150,9 @@ pub(super) fn folder_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         false,
         Some(Msg::PickFolder),
     ));
-    ui::popup_layer(ui::menu(&look, 320.0, items), ANCHOR, Msg::ToggleFolders)
+    ui::popup_layer(
+        ui::menu(&look, 320.0, items),
+        new_anchor(app),
+        Msg::ToggleFolders,
+    )
 }

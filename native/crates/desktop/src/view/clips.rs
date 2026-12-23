@@ -4,7 +4,7 @@ use crate::app::clips::{ClipAsk, ClipsMsg, PANEL_ROWS};
 use crate::app::{App, Msg};
 use crate::clipboard_history::{clip_name, ClipItem, ClipPage};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Anchor, IconSize, Ink, Kind, Look, Role, SegStyle, Size, Verb};
+use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, SegStyle, Size, Verb};
 use crate::updates::format_ago;
 use iced::alignment::Vertical;
 use iced::widget::{column, container, row, Space};
@@ -92,7 +92,7 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     items.push(clear);
     ui::popup_layer(
         ui::menu(&look, 400.0, items),
-        Anchor::TopEnd(ui::tokens::SP4),
+        super::menus::tool_anchor(app, 2.0 * ui::tokens::H_MD + 3.0 * ui::tokens::SP1),
         Msg::Clips(ClipsMsg::Toggle),
     )
 }

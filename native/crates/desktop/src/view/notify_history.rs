@@ -5,7 +5,7 @@ use crate::app::clips::NotesMsg;
 use crate::app::{notice_action, App, Msg};
 use crate::notify_history::{self, HistoryRow};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Anchor, Ink, Kind, Lead, Look, SegStyle, Size, Tone};
+use crate::ui::{self, icons, Ink, Kind, Lead, Look, SegStyle, Size, Tone};
 use crate::updates::format_ago;
 
 use iced::Element;
@@ -90,7 +90,7 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     ui::popup_layer(
         ui::menu(&look, 380.0, items),
-        Anchor::TopEnd(ui::tokens::SP4),
+        super::menus::tool_anchor(app, ui::tokens::H_MD + 2.0 * ui::tokens::SP1),
         Msg::Notes(NotesMsg::Toggle),
     )
 }

@@ -2,7 +2,6 @@
 //! do not overlap, with the footer's counts and the legend.
 
 use crate::app::{App, HomeBoardMsg, HomeCardMsg, Msg};
-use crate::home::card_state;
 use crate::home::{CardGroups, CardState};
 use crate::home_day::{
     axis_labels, axis_percent, bar_fact, bar_label, day_axis, day_footer, day_sessions, day_start,
@@ -88,9 +87,18 @@ pub(super) fn day_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
 
 /// How many sessions today has; none before they were read.
 pub(super) fn day_count(app: &App) -> Option<usize> {
+    day_progress(app).map(|(_, total)| total)
+}
+
+/// How many of today's sessions are done, and how many there are; none before they were read.
+pub(super) fn day_progress(app: &App) -> Option<(usize, usize)> {
     let now = now_millis();
     let read = app.home.day_error.is_none() && app.home.recap.is_some();
-    read.then(|| day_sessions(&pane_days(app), &app.home.day, now, day_start(now)).len())
+    read.then(|| {
+        let sessions = day_sessions(&pane_days(app), &app.home.day, now, day_start(now));
+        let done = sessions.iter().filter(|s| s.state == CardState::Done);
+        (done.count(), sessions.len())
+    })
 }
 
 pub(super) fn day_body(
@@ -152,7 +160,7 @@ fn pane_days(app: &App) -> Vec<PaneDay> {
             pane: index,
             kind: pane.kind,
             title: pane.name.clone(),
-            state: card_state(pane.activity, pane.ended()),
+            state: app.card_state(pane),
             session_id: pane.agent_session.clone(),
             started: pane
                 .launch

@@ -97,9 +97,10 @@ pub(super) fn welcome_card(
     p: Palette,
 ) -> Element<'static, Msg> {
     let total = groups.len();
-    let done = groups.done.len();
-    let summary = (done, total, all_limits(app));
-    let told = total > 0 || summary.2.iter().any(|card| card.lead.is_some());
+    // Today's sessions, the closed ones too; the open ones until the day was read.
+    let (done, today) = super::home_day::day_progress(app).unwrap_or((groups.done.len(), total));
+    let summary = (done, today, all_limits(app));
+    let told = today > 0 || summary.2.iter().any(|card| card.lead.is_some());
     let look = Look::new(p);
     let live = if !groups.needs.is_empty() {
         let needs = match groups.needs.len() {
