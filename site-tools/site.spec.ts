@@ -191,7 +191,7 @@ test('with reduced motion the demo shows its poster and never starts', async ({ 
   for (const toggle of await page.locator('.demo-toggle').all()) await expect(toggle).toBeHidden()
 })
 
-const releaseRows = ['lighter', 'mcp', 'mishmish', 'switching', 'grid', 'home', 'files', 'missions', 'http', 'databases']
+const releaseRows = ['lighter', 'one-chat', 'mcp', 'mishmish', 'switching', 'grid', 'home', 'files', 'missions', 'http', 'databases']
 
 test('the hero is three text elements with a readable crop of the app and no pill or platform row', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
