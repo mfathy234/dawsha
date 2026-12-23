@@ -225,6 +225,16 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         theme_block(app, look),
         choice(
             look,
+            "Tone",
+            Some("Warm: neutral greys instead of blue greys. Your theme's accent stays.".into()),
+            vec![
+                ("Cool", !s.warm_tone, send(SettingsMsg::WarmTone(false))),
+                ("Warm", s.warm_tone, send(SettingsMsg::WarmTone(true))),
+            ],
+            true,
+        ),
+        choice(
+            look,
             "Accent",
             Some("Emerald keeps your theme's colour. Ember paints orange over any theme, in light and dark.".into()),
             vec![

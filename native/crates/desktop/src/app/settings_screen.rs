@@ -136,6 +136,14 @@ pub enum SettingsMsg {
     TodoStuck(bool),
     /// Whether pull requests of open sessions are checked.
     WatchPulls(bool),
+    /// Whether installed builds look for new versions by themselves.
+    AutoUpdateCheck(bool),
+    /// Warm greys or the theme's own.
+    WarmTone(bool),
+    /// Whether a full-screen terminal stops at 120 columns.
+    LimitLines(bool),
+    /// Whether programming symbols join in the terminal.
+    Ligatures(bool),
     /// Whether tag words take their tag's colour.
     TagColours(bool),
     /// Whether the sidebar is folded to its rail.
@@ -173,6 +181,17 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::TodoDone(on) => super::change_settings(app, |s| s.notify_todo_done = on),
         SettingsMsg::TodoStuck(on) => super::change_settings(app, |s| s.notify_todo_stuck = on),
         SettingsMsg::WatchPulls(on) => super::change_settings(app, |s| s.watch_pull_requests = on),
+        SettingsMsg::AutoUpdateCheck(on) => {
+            super::change_settings(app, |s| s.auto_update_check = on)
+        }
+        SettingsMsg::WarmTone(on) => super::change_settings(app, |s| s.warm_tone = on),
+        SettingsMsg::LimitLines(on) => {
+            super::change_settings(app, |s| s.terminal_text.limit_line_length = on);
+            super::panes::resize_all(app);
+        }
+        SettingsMsg::Ligatures(on) => {
+            super::change_settings(app, |s| s.terminal_text.ligatures = on)
+        }
         SettingsMsg::TagColours(on) => {
             super::change_settings(app, |s| s.color_sessions_by_tag = on)
         }

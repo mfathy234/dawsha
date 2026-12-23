@@ -149,16 +149,14 @@ fn menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
 fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
     let next = app.panel.session.ui.next.as_ref()?;
     let agent = crate::app::LAUNCHERS[next.launcher].0.label();
-    let editor = iced::widget::text_editor(&next.message)
-        .id(CONTINUE_ID)
-        .on_action(|action| chat(InChatMsg::ContinueEdit(action)))
-        .height(Length::Fixed(DIALOG_HEIGHT))
-        .size(Role::Body.metrics().0)
-        .font(Role::Body.metrics().2)
-        .style({
-            let look = *look;
-            move |_, status| ui::field_area_style(&look, status)
-        });
+    let editor = ui::message_box(
+        look,
+        &next.message,
+        CONTINUE_ID,
+        "",
+        |action| chat(InChatMsg::ContinueEdit(action)),
+        DIALOG_HEIGHT,
+    );
     let mut body = column![
         ui::tc(
             look,

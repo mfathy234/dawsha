@@ -79,6 +79,7 @@ pub(super) fn panel_name(tab: FilesBottomPanel) -> &'static str {
         FilesBottomPanel::TestResults => "Test results",
         FilesBottomPanel::Dependencies => "Dependencies",
         FilesBottomPanel::PullRequest => "Pull request",
+        FilesBottomPanel::Browser => "Browser",
     }
 }
 
@@ -95,6 +96,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         ),
         (FilesBottomPanel::Config, "Config", None),
         (FilesBottomPanel::TestResults, "Test results", None),
+        (FilesBottomPanel::Browser, "Browser", None),
         (FilesBottomPanel::Dependencies, "Dependencies", None),
         (FilesBottomPanel::PullRequest, "Pull request", None),
     ];
@@ -146,6 +148,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             FilesBottomPanel::TestResults => {
                 super::files_testing::testing_view(&app.files.testing, p)
             }
+            FilesBottomPanel::Browser => super::files_browser::view(app, p),
         };
         panel = panel.push(
             iced::widget::mouse_area(

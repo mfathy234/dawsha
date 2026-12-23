@@ -387,17 +387,7 @@ fn fly_session<'a>(
     let face = row![mark, container(lines).width(Length::Fill).clip(true)]
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
-    ui::press::press(
-        container(face)
-            .height(Length::Fill)
-            .align_y(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .height(Length::Fixed(ui::tokens::ROW_TALL))
-    .padding(iced::Padding::from([0.0, 10.0]))
-    .on_press(press)
-    .style(move |_, status| ui::menu::item_style(&look, false, status))
-    .into()
+    ui::menu_press(&look, face, press)
 }
 
 fn rename<'a>(look: &Look, name: &str) -> Element<'a, Msg> {

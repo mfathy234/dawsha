@@ -2,7 +2,7 @@
 //! project it was made in.
 
 use super::http_persistence::{machine_state_lock, persist_cookies};
-use super::http_update_runtime::{apply_effects, history_entry, KEPT_RESPONSES};
+use super::http_update_runtime::{apply_effects, history_entry, remember, KEPT_RESPONSES};
 use super::{Effects, HttpMsg, SendDone};
 use crate::app::{App, Msg};
 use crate::secrets::WindowsSecretStore;
@@ -23,22 +23,19 @@ pub(super) fn finish_send(app: &mut App, done: SendDone) -> Task<Msg> {
         .response
         .unwrap_or_else(|error| json!({"error": error}));
     let entry = history_entry(
-        &done.request,
         &response,
+        &done.request,
         &done.secrets,
-        done.request["id"].as_str().map(str::to_owned),
-        done.effects.collection_id.clone(),
+        (
+            done.request["id"].as_str().map(str::to_owned),
+            done.effects.collection_id.clone(),
+        ),
+        None,
     );
     if done.effects.owner == app.http.owner && app.http.workspace.is_some() {
         let saved = apply_effects(app, &done.effects);
         app.http.cookies = done.cookies;
-        app.http.history.insert(0, entry);
-        app.http.history.truncate(app.settings.http.history_limit);
-        return Task::batch([
-            saved,
-            persist_cookies(app),
-            super::http_persistence::persist_history(app),
-        ]);
+        return Task::batch([saved, persist_cookies(app), remember(app, entry)]);
     }
     write(app, done.effects, Some(entry), Some(done.cookies))
 }

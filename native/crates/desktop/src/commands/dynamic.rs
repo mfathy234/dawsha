@@ -2,6 +2,7 @@
 //! other agents a chat can move to.
 
 use super::Command;
+use crate::app::layouts::LayoutMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::turns::TurnMsg;
 use crate::app::{App, Layout, Msg};
@@ -73,6 +74,24 @@ fn projects(app: &App) -> Vec<Command> {
                 command.search_only = kind != Kind::Claude;
                 command
             })
+        })
+        .collect()
+}
+
+fn presets(app: &App) -> Vec<Command> {
+    app.settings
+        .presets
+        .iter()
+        .map(|preset| {
+            let start = crate::app::presets::PresetMsg::Start(preset.id.clone());
+            let mut command = entry(
+                format!("preset:{}", preset.id),
+                format!("Start preset: {}", preset.name),
+                "Projects",
+                Msg::Preset(start),
+            );
+            command.mark = Some(preset.agent).filter(|kind| *kind != Kind::Shell);
+            command
         })
         .collect()
 }
@@ -158,11 +177,31 @@ fn turn_checks(app: &App) -> Vec<Command> {
         .collect()
 }
 
+fn saved_layouts(app: &App) -> Vec<Command> {
+    app.settings
+        .layouts
+        .iter()
+        .map(|layout| {
+            let id = crate::layouts::id(layout);
+            let mut command = entry(
+                format!("layout:{id}"),
+                format!("Open \"{}\"", crate::layouts::name(layout)),
+                "Layouts",
+                Msg::Layouts(LayoutMsg::Open(id.to_string())),
+            );
+            command.keywords = Some("layout workspace".into());
+            command
+        })
+        .collect()
+}
+
 pub(super) fn commands(app: &App) -> Vec<Command> {
     let mut commands = sessions(app);
     commands.extend(projects(app));
+    commands.extend(presets(app));
     commands.extend(accounts(app));
     commands.extend(chat_switches(app));
     commands.extend(turn_checks(app));
+    commands.extend(saved_layouts(app));
     commands
 }

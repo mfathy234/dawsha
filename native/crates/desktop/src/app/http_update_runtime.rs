@@ -127,22 +127,17 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                 }
             }
             if let Some(request) = request {
+                let request_id = request_id
+                    .or_else(|| app.http.request_id.clone())
+                    .or_else(|| request.get("id").and_then(Value::as_str).map(str::to_owned));
                 let entry = history_entry(
-                    &request,
                     &response,
+                    &request,
                     &secrets,
-                    request_id.or_else(|| app.http.request_id.clone()),
-                    collection_id,
+                    (request_id, collection_id),
+                    None,
                 );
-                app.http.history.insert(0, entry);
-                // Only the newest calls keep their response, so the machine file stays small.
-                if let Some(old) = app.http.history.get_mut(KEPT_RESPONSES) {
-                    if let Some(old) = old.as_object_mut() {
-                        old.remove("response");
-                    }
-                }
-                app.http.history.truncate(app.settings.http.history_limit);
-                return Task::batch([persist_history(app), persist_tabs(app)]);
+                return Task::batch([remember(app, entry), persist_tabs(app)]);
             }
             persist_tabs(app)
         }
@@ -460,34 +455,57 @@ pub(super) fn kept_response(response: &Value) -> Value {
     kept
 }
 
-/// One send as History keeps it, masked.
+/// One line of the history: what was sent, how it went, and who sent it. `pane` is the session it was sent from.
 pub(super) fn history_entry(
-    request: &Value,
     response: &Value,
+    request: &Value,
     secrets: &[String],
-    request_id: Option<String>,
-    collection_id: Option<String>,
+    saved: (Option<String>, Option<String>),
+    pane: Option<&str>,
 ) -> Value {
-    let url = response["sent"]["url"]
-        .as_str()
-        .or_else(|| request["url"].as_str())
+    let url = response
+        .get("sent")
+        .and_then(|sent| sent.get("url"))
+        .and_then(Value::as_str)
+        .or_else(|| request.get("url").and_then(Value::as_str))
         .unwrap_or("");
+    let mut caller = json!({"kind":"user"});
+    if let Some(pane) = pane {
+        caller["paneId"] = json!(pane);
+    }
     let mut entry = json!({
         "id": fresh_id("history"),
         "at": now_millis(),
-        "method": request["method"].as_str().unwrap_or("GET"),
+        "method": request.get("method").and_then(Value::as_str).unwrap_or("GET"),
         "url": dawsha_http::mask_text(url, secrets),
-        "status": response["status"],
-        "totalMs": response["timing"]["totalMs"],
-        "bodyBytes": response["bodyBytes"],
-        "caller": {"kind":"user"},
-        "paneId": Value::Null,
-        "requestId": request_id.or_else(|| request["id"].as_str().map(str::to_owned)),
-        "collectionId": collection_id
+        "status": response.get("status").cloned().unwrap_or(Value::Null),
+        "totalMs": response
+            .get("timing")
+            .and_then(|timing| timing.get("totalMs"))
+            .cloned()
+            .unwrap_or(Value::Null),
+        "bodyBytes": response.get("bodyBytes").cloned().unwrap_or(Value::Null),
+        "caller": caller,
+        "paneId": pane,
+        "requestId": saved.0,
+        "collectionId": saved.1
     });
     // Masked before it is cut short, so no half of a secret is kept.
     entry["response"] = kept_response(&dawsha_http::mask_secrets(response, secrets));
     entry
+}
+
+/// Puts a call at the top of the history and writes it.
+pub(super) fn remember(app: &mut crate::app::App, entry: Value) -> Task<crate::app::Msg> {
+    app.http.history.insert(0, entry);
+    // Only the newest calls keep their response, so the machine file stays small.
+    if let Some(old) = app.http.history.get_mut(KEPT_RESPONSES) {
+        if let Some(old) = old.as_object_mut() {
+            old.remove("response");
+        }
+    }
+    app.http.history.truncate(app.settings.http.history_limit);
+    persist_history(app)
 }
 
 /// Writes what a send changed into the open workspace, keeping edits made meanwhile.

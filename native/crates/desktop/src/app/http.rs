@@ -334,3 +334,5 @@ pub mod env_page;
 pub mod folders;
 #[path = "http_update_params.rs"]
 mod http_update_params;
+#[path = "http_quick.rs"]
+pub mod quick;

@@ -5,8 +5,8 @@ use crate::app::Msg;
 use crate::panel::{ChatCard, FileFilter, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Lead, Look, Tone};
 use dawsha_agents::inventory::FileTouch;
-use iced::widget::{container, Column};
-use iced::{Element, Padding};
+use iced::widget::{container, responsive, Column};
+use iced::{Element, Length, Padding};
 use std::collections::BTreeMap;
 
 const SCRATCH: &str = "Session scratchpad";
@@ -90,29 +90,7 @@ pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Ele
         content = content.push(empty(look, "No files read or changed yet."));
         return card(look, state, ChatCard::Files, String::new(), false, content);
     }
-    let segment = |label: String, filter: FileFilter| {
-        ui::segment(
-            label,
-            state.ui.filter == filter,
-            Msg::InChat(InChatMsg::Filter(filter)),
-        )
-    };
-    content = content.push(
-        container(ui::segmented(
-            look,
-            ui::SegStyle::Quiet,
-            true,
-            vec![
-                segment(format!("All {}", all.len()), FileFilter::All),
-                segment(format!("Changed {changed}"), FileFilter::Changed),
-                segment(
-                    format!("Read only {}", all.len() - changed),
-                    FileFilter::Read,
-                ),
-            ],
-        ))
-        .padding(0),
-    );
+    content = content.push(filters(*look, state.ui.filter, all.len(), changed));
     let shown = all
         .iter()
         .filter(|file| match state.ui.filter {
@@ -133,6 +111,39 @@ pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Ele
     );
     let count = all.len().to_string();
     card(look, state, ChatCard::Files, count, false, content)
+}
+
+/// The narrowest card that holds "Read only" written out.
+const FILTER_FULL: f32 = 250.0;
+
+/// Which files are listed; a narrow panel says "Read" so the three stay inside the card.
+fn filters(look: Look, chosen: FileFilter, all: usize, changed: usize) -> Element<'static, Msg> {
+    container(responsive(move |size| {
+        let segment = |label: String, filter: FileFilter| {
+            ui::segment(
+                label,
+                chosen == filter,
+                Msg::InChat(InChatMsg::Filter(filter)),
+            )
+        };
+        let read = if size.width < FILTER_FULL {
+            "Read"
+        } else {
+            "Read only"
+        };
+        ui::segmented(
+            &look,
+            ui::SegStyle::Quiet,
+            true,
+            vec![
+                segment(format!("All {all}"), FileFilter::All),
+                segment(format!("Changed {changed}"), FileFilter::Changed),
+                segment(format!("{read} {}", all - changed), FileFilter::Read),
+            ],
+        )
+    }))
+    .height(Length::Fixed(ui::tokens::H_SM + 6.0))
+    .into()
 }
 
 fn indented(depth: u16, row: impl Into<Element<'static, Msg>>) -> Element<'static, Msg> {

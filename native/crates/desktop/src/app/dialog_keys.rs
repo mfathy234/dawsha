@@ -36,6 +36,12 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.highlights.ask.is_some() {
         return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
     }
+    if app.whats_new.is_some() {
+        return Some(Msg::WhatsNew(None));
+    }
+    if app.preset_dialog.is_some() {
+        return Some(Msg::Preset(super::presets::PresetMsg::Cancel));
+    }
     if app.saved_dialog.is_some() {
         return Some(Msg::Saved(super::saved_prompts::SavedMsg::Cancel));
     }
@@ -65,6 +71,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }
+    if app.layouts.dialog.is_some() {
+        return Some(Msg::Layouts(super::layouts::LayoutMsg::Close));
+    }
     if app.agent_update.ask.is_some() {
         return Some(Msg::AgentUpdate(
             super::agent_update::AgentUpdateMsg::Cancel,
@@ -73,8 +82,8 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.show_limits {
         return Some(Msg::ToggleLimits);
     }
-    if app.home.board.ask_reset {
-        return Some(Msg::HomeBoard(super::HomeBoardMsg::CancelReset));
+    if app.home.board.ask.is_some() {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::CancelAsk));
     }
     if app.home.board.pip_dialog.is_some() {
         return Some(Msg::HomeBoard(super::HomeBoardMsg::ClosePip));

@@ -74,7 +74,7 @@ fn header<'a>(
         facts.push(when(entry.started_at, entry.ended_at));
     }
     let title = column![
-        ui::t(look, Role::SectionTitle, replay.title.clone()),
+        ui::line(look, Role::SectionTitle, Ink::Text, replay.title.clone()),
         ui::tc(look, Role::Secondary, Ink::Text2, facts.join(" · ")),
     ]
     .spacing(SP1)

@@ -236,6 +236,7 @@ fn begin(app: &mut App, sides: Option<[CompareSide; 2]>) {
                     seen: None,
                     submit: true,
                     skip: skip.clone(),
+                    shell: false,
                 });
             }
         }

@@ -35,8 +35,8 @@ mod rewind;
 mod try_again;
 
 use checks::checks_read;
-pub use checks::finished;
 pub(super) use checks::tick;
+pub use checks::{finished, rerun_key};
 use checks::{pick, pick_read, pick_save, pick_toggle, plan_checks, send_failures, stop_watched};
 pub use commit::CommitRead;
 use commit::{commit_open, commit_ready, commit_run, committed, push_run};
@@ -81,6 +81,8 @@ pub enum TurnMsg {
     PickCancel,
     ChecksRead(CardKey, Result<Vec<PlannedCheck>, String>),
     ChecksStop(SessionId),
+    /// The person asks for the checks of this reply once more.
+    ChecksAgain(CardKey),
     SendFailures(CardKey),
     ShowOutput(Option<CardKey>),
     Snapshot(Result<(), String>),
@@ -354,6 +356,7 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         TurnMsg::PickSave => pick_save(app),
         TurnMsg::PickCancel => app.turns.picker = None,
         TurnMsg::ChecksRead(key, result) => return checks_read(app, key, result),
+        TurnMsg::ChecksAgain(key) => return plan_checks(app, key),
         TurnMsg::ChecksStop(session) => {
             if let Some(held) = app.turns.runner.as_ref() {
                 held.runner.stop(&session.0.to_string());

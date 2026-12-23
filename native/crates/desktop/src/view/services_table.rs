@@ -39,11 +39,11 @@ fn columns(width: f32) -> Columns {
     } else if width <= 1060.0 {
         shape(10.0, 85.0, 54.0, Some(76.0))
     } else if width < 1070.0 {
-        shape(18.0, 104.0, 82.0, Some(92.0))
+        shape(SIDE, 104.0, 82.0, Some(92.0))
     } else {
         Columns {
             origin: true,
-            ..shape(18.0, 100.0, 74.0, Some(90.0))
+            ..shape(SIDE, 100.0, 74.0, Some(90.0))
         }
     }
 }
@@ -60,6 +60,9 @@ pub(super) fn cell<'a>(content: impl Into<Element<'a, Msg>>, width: f32) -> Elem
         .clip(true)
         .into()
 }
+
+/// The room beside a table's cells: the page title and the Run panel start at the same place.
+pub(super) const SIDE: f32 = ui::tokens::SP4;
 
 /// A sticky head over its own scrolling rows.
 pub(super) fn table<'a>(

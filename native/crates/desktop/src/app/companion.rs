@@ -1,7 +1,7 @@
 //! Pip's state, kept up to date from the panes on every tick, and its counters for today.
 
 use super::prefs::change_settings;
-use super::App;
+use super::{pip_life, App};
 use crate::companion::{animates, Mood};
 use crate::mini::{pill_for, Pill};
 use crate::pip_stats::Stat;
@@ -17,12 +17,15 @@ pub(super) fn companion_tick(app: &mut App) {
     let was_working = app.companion.working > 0;
     let slept = app.companion.asleep;
     app.companion.observe(needs, working, now);
-    app.companion.advance(now, animates(app.reduced_motion));
     let shown = app.settings.pip.mood(
         app.companion.mood(now),
         crate::companion_prefs::minute_of_day(),
     );
+    let on_screen = app.window_visible || app.mini_window.is_some();
+    let animate = on_screen && animates(app.reduced_motion) && app.companion.moving(shown);
+    app.companion.advance(now, animate);
     app.companion.asleep = shown == Mood::Sleeping;
+    pip_life::tick(app, &pills, now);
     if !app.settings.companion {
         return;
     }
@@ -39,7 +42,7 @@ pub(super) fn pet_counted(app: &mut App) {
     count(app, Stat::Pet);
 }
 
-fn count(app: &mut App, stat: Stat) {
+pub(super) fn count(app: &mut App, stat: Stat) {
     let today = chrono::Local::now().date_naive();
     change_settings(app, |settings| {
         settings.pip_stats = settings.pip_stats.bumped(stat, today);

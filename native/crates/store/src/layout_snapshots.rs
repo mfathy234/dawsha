@@ -39,9 +39,14 @@ impl LayoutSnapshotStore {
 
     /// The saved snapshots, newest first. A missing file gives none. A damaged file is renamed to `<name>.corrupt-<time>` and gives none.
     pub fn list(&self) -> io::Result<Vec<LayoutSnapshot>> {
+        Ok(self.read()?.0)
+    }
+
+    /// Like [`Self::list`], and also says where a damaged file was kept, so the person can be told.
+    pub fn read(&self) -> io::Result<(Vec<LayoutSnapshot>, Option<PathBuf>)> {
         let bytes = match std::fs::read(&self.file) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), None)),
             Err(error) => return Err(error),
         };
         let parsed = serde_json::from_slice::<Value>(&bytes).ok();
@@ -50,31 +55,36 @@ impl LayoutSnapshotStore {
             .and_then(Value::as_array)
             .filter(|list| list.iter().all(valid_snapshot))
         else {
-            return self.backup();
+            return Ok((Vec::new(), Some(self.backup()?)));
         };
         let mut snapshots: Vec<LayoutSnapshot> =
             entries.iter().filter_map(snapshot_from_json).collect();
         snapshots.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.at));
         snapshots.truncate(LAYOUT_SNAPSHOT_LIMIT);
-        Ok(snapshots)
+        Ok((snapshots, None))
     }
 
-    /// Saves `workspace` as a snapshot taken at `now`, when snapshots are on, the layout has panes, and the newest saved snapshot is at least fifteen minutes old.
-    pub fn capture(&mut self, enabled: bool, workspace: &Value, now: i64) -> io::Result<()> {
+    /// Saves `workspace` as a snapshot taken at `now`, when snapshots are on, the layout has panes, and the newest saved snapshot is at least fifteen minutes old. Returns where a damaged file was kept, when one was found.
+    pub fn capture(
+        &mut self,
+        enabled: bool,
+        workspace: &Value,
+        now: i64,
+    ) -> io::Result<Option<PathBuf>> {
         if !enabled || panes(workspace).is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         if self
             .last_at
             .is_some_and(|last| now - last < LAYOUT_SNAPSHOT_INTERVAL_MS)
         {
-            return Ok(());
+            return Ok(None);
         }
-        let snapshots = self.list()?;
+        let (snapshots, set_aside) = self.read()?;
         let newest = snapshots.first().map(|snapshot| snapshot.at);
         self.last_at = newest;
         if newest.is_some_and(|at| now - at < LAYOUT_SNAPSHOT_INTERVAL_MS) {
-            return Ok(());
+            return Ok(set_aside);
         }
         let mut updated = vec![LayoutSnapshot {
             at: now,
@@ -84,7 +94,7 @@ impl LayoutSnapshotStore {
         updated.truncate(LAYOUT_SNAPSHOT_LIMIT);
         self.write(&updated)?;
         self.last_at = Some(now);
-        Ok(())
+        Ok(set_aside)
     }
 
     fn write(&self, snapshots: &[LayoutSnapshot]) -> io::Result<()> {
@@ -100,11 +110,12 @@ impl LayoutSnapshotStore {
         write_atomic(&self.file, body.to_string().as_bytes())
     }
 
-    fn backup(&self) -> io::Result<Vec<LayoutSnapshot>> {
+    fn backup(&self) -> io::Result<PathBuf> {
         let mut name = self.file.file_name().unwrap_or_default().to_os_string();
         name.push(format!(".corrupt-{}", now_millis()));
-        std::fs::rename(&self.file, self.file.with_file_name(name))?;
-        Ok(Vec::new())
+        let kept = self.file.with_file_name(name);
+        std::fs::rename(&self.file, &kept)?;
+        Ok(kept)
     }
 }
 

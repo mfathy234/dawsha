@@ -5,6 +5,7 @@ use crate::highlights::Highlights;
 use crate::saved_prompts::SavedPrompt;
 use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
 pub use crate::settings_agent::{AgentOpened, AgentStatus};
+use crate::settings_start::{FullAccess, SessionPreset};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use dawsha_system::CloseBehavior;
 use serde_json::{json, Map, Value};
@@ -279,6 +280,18 @@ pub struct Settings {
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Electron's `turnChecks`).
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+    /// Which agents start without their permission questions.
+    pub full_access: FullAccess,
+    /// Sessions kept under a name to start again.
+    pub presets: Vec<SessionPreset>,
+    /// Line length and ligatures.
+    pub terminal_text: crate::settings_terminal::TerminalText,
+    /// Electron's warm tone: neutral greys in place of blue greys.
+    pub warm_tone: bool,
+    /// Whether installed builds look for new versions by themselves.
+    pub auto_update_check: bool,
+    /// The newest version whose release notes were offered.
+    pub last_seen_version: Option<String>,
     /// The "Agents controlling Dawsha" switches.
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
@@ -309,6 +322,8 @@ pub struct Settings {
     pub care: crate::care::Store,
     /// The Sessions page: its layout, grid style, dimming and Side panel.
     pub sessions: crate::sessions_prefs::SessionsPrefs,
+    /// The saved named layouts (Electron's `layouts`), kept as they were written.
+    pub layouts: Vec<Value>,
     /// Scheduled runs and the prompt queue.
     pub automation: crate::automation::saved::Automation,
 }
@@ -407,6 +422,12 @@ impl Default for Settings {
             session_baselines: BTreeMap::new(),
             review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
+            full_access: Default::default(),
+            presets: Vec::new(),
+            terminal_text: Default::default(),
+            warm_tone: false,
+            auto_update_check: true,
+            last_seen_version: None,
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             http: Default::default(),
@@ -421,6 +442,7 @@ impl Default for Settings {
             background_image: BackgroundImage::default(),
             care: Default::default(),
             sessions: Default::default(),
+            layouts: Vec::new(),
             automation: Default::default(),
         }
     }
@@ -516,6 +538,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
 
     settings.sessions = crate::sessions_prefs::read(obj);
+    settings.layouts = crate::layouts::read_saved(obj.get("layouts"));
     settings.ui_font = optional_font(obj.get("uiFont"));
     settings.code_font = optional_font(obj.get("codeFont"));
     settings.arabic_font = optional_font(obj.get("arabicFont"));
@@ -890,6 +913,10 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         settings.folder.as_deref(),
         &mut warnings,
     );
+    (settings.full_access, settings.presets) = crate::settings_start::parse(obj);
+    settings.terminal_text = crate::settings_terminal::parse(obj);
+    settings.warm_tone = crate::theme::tone::parse(obj);
+    (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
     if let Some(v) = obj.get("agentStatus") {
         match v.as_object() {
             Some(entries) => {
@@ -1094,6 +1121,7 @@ pub fn to_json(settings: &Settings) -> String {
         .collect();
     let mut val = json!({
         "shell": settings.shell,
+        "layouts": settings.layouts,
         "tidyNotes": settings.tidy_notes,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
@@ -1176,6 +1204,14 @@ pub fn to_json(settings: &Settings) -> String {
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
+        crate::whats_new::write(
+            settings.auto_update_check,
+            settings.last_seen_version.as_deref(),
+            object,
+        );
+        crate::theme::tone::write(settings.warm_tone, object);
+        crate::settings_terminal::write(settings.terminal_text, object);
+        crate::settings_start::write(settings.full_access, &settings.presets, object);
         settings.care.write(object);
         crate::project_tasks::write(&settings.tasks, object);
         settings.automation.write(object);

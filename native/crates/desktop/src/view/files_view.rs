@@ -216,6 +216,22 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
 }
 
+/// Whether the Files screen draws a picker, a menu or a dialog of its own over itself.
+pub(super) fn overlaid(app: &App) -> bool {
+    let files = &app.files;
+    files.debug.picker_open
+        || files.encoding_menu_open
+        || (files.path_menu_open && files.active_path().is_some())
+        || files_view_ide::has_dialog(files)
+        || files.go_to_open
+        || files.history.confirm_restore.is_some()
+        || files.tabs_menu.is_some()
+        || files.pr_send_menu.is_some()
+        || files.pr.confirm_merge
+        || files.deps.ask.is_some()
+        || files.profiler.confirm.is_some()
+}
+
 fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
     let Some(path) = state.active_path() else {
         return Space::new().height(Length::Shrink).into();

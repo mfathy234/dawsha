@@ -216,6 +216,25 @@ pub fn tile<'a, M: 'a>(
         })
 }
 
+/// A filled row of a popup or dialog list: no edge, the fill is what sets it apart.
+pub fn slab<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let look = *look;
+    container(content)
+        .width(Length::Fill)
+        .padding(Padding::from([SP2, SP3]))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(look.p.well)),
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+}
+
 /// A whole card that is one target: theme cards, kanban cards, mission tasks.
 pub fn card_button<'a, M: Clone + 'a>(
     look: &Look,
@@ -266,6 +285,21 @@ pub fn card_button<'a, M: Clone + 'a>(
 /// A 1 px horizontal rule where two regions meet.
 pub fn seam<'a, M: 'a>(look: &Look) -> Element<'a, M> {
     rule(look.seam)
+}
+
+/// The gap above or below a draggable card, marked while the dragged one would land there.
+pub fn drop_slot<'a, M: 'a>(look: &Look, marked: bool) -> Element<'a, M> {
+    let color = if marked {
+        look.p.accent
+    } else {
+        Color::TRANSPARENT
+    };
+    container(Space::new().width(Length::Fill).height(Length::Fixed(2.0)))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            ..container::Style::default()
+        })
+        .into()
 }
 
 /// A 1 px horizontal line in `color`.

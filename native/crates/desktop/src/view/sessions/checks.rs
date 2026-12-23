@@ -6,7 +6,7 @@ use crate::pane::Pane;
 use crate::turns_state::{CardKey, Checks};
 use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_core::ids::SessionId;
-use iced::widget::{column, Column};
+use iced::widget::{column, Column, Row};
 use iced::Element;
 
 fn latest(app: &App, session: SessionId) -> Option<(&CardKey, &Checks)> {
@@ -20,7 +20,17 @@ pub(super) fn running(app: &App, session: SessionId) -> bool {
 }
 
 pub(super) fn checks<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
-    let Some((key, checks)) = latest(app, pane.snapshot.session) else {
+    let session = pane.snapshot.session;
+    let again = crate::app::turns::rerun_key(app, session).map(|key| {
+        ui::btn(look, Kind::Default, "Run again")
+            .size(ui::Size::Sm)
+            .on_press(Msg::Turn(TurnMsg::ChecksAgain(key)))
+    });
+    let mut actions = Row::new().spacing(ui::tokens::SP_H);
+    if let Some(again) = again {
+        actions = actions.push(again);
+    }
+    let Some((key, checks)) = latest(app, session) else {
         return column![
             ui::empty_line(look, "No checks ran after the last reply."),
             ui::tc(
@@ -29,6 +39,7 @@ pub(super) fn checks<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, 
                 Ink::Text3,
                 "Pick the checks to run in the settings for this project."
             ),
+            actions,
         ]
         .spacing(ui::tokens::SP1)
         .into();
@@ -45,11 +56,12 @@ pub(super) fn checks<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, 
         .iter()
         .any(|result| !result.output.is_empty());
     if has_output && crate::app::turns::finished(checks) {
-        body = body.push(
+        actions = actions.push(
             ui::btn(look, Kind::Default, "Show full output")
                 .size(ui::Size::Sm)
                 .on_press(Msg::Turn(TurnMsg::ShowOutput(Some(key.clone())))),
         );
     }
+    body = body.push(actions);
     body.into()
 }

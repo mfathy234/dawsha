@@ -354,6 +354,28 @@ pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
     editor(look, content, placeholder, on_action, height, Role::Mono)
 }
 
+/// A message to write: the same well in the interface font, with an id so it can take the keyboard.
+pub fn message_box<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    id: &'static str,
+    placeholder: &'a str,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, _, font) = Role::Body.metrics();
+    text_editor(content)
+        .id(id)
+        .on_action(on_action)
+        .placeholder(placeholder)
+        .height(Length::Fixed(height))
+        .size(size)
+        .font(font)
+        .style(move |_, status| area_style(&look, status))
+        .into()
+}
+
 fn editor<'a, M: Clone + 'a>(
     look: &Look,
     content: &'a text_editor::Content,
