@@ -40,28 +40,50 @@ impl Kind {
     }
 }
 
-/// The kind of program a session runs. Only the launched program counts (after `cmd.exe /k` or
-/// `/c`), not folder names in its path.
+/// The kind of program a session runs. Only the launched program counts (after `cmd.exe` and its switches), not folder
+/// names in its path. A `cmd.exe /d /k` tab stays open after its command, so it is a shell whatever it ran.
 pub fn kind_of(command: &str) -> Kind {
-    let stem = |t: &str| {
-        let name = t
-            .rsplit(['\\', '/'])
-            .next()
-            .unwrap_or(t)
-            .to_ascii_lowercase();
-        name.split('.').next().unwrap_or_default().to_string()
-    };
-    match command
-        .split_whitespace()
-        .find(|t| !t.starts_with('/') && stem(t) != "cmd")
-        .map(stem)
-        .as_deref()
-    {
-        Some("claude") => Kind::Claude,
-        Some("codex") => Kind::Codex,
-        Some("agy" | "antigravity") => Kind::Antigravity,
+    let command = command.trim().to_ascii_lowercase();
+    let mut program = program_of(&command);
+    if stem(program) == "cmd" {
+        let mut words = command[program.len()..].trim_start();
+        let mut switches = Vec::new();
+        while words.starts_with('/') || words.starts_with("call ") {
+            let (word, rest) = words.split_once(' ').unwrap_or((words, ""));
+            switches.push(word);
+            words = rest.trim_start();
+        }
+        if switches.contains(&"/d") && switches.contains(&"/k") {
+            return Kind::Shell;
+        }
+        program = program_of(words);
+    }
+    match stem(program) {
+        "claude" => Kind::Claude,
+        "codex" => Kind::Codex,
+        "agy" | "antigravity" => Kind::Antigravity,
         _ => Kind::Shell,
     }
+}
+
+/// The program a command begins with. A full path may hold spaces, so it ends at its extension.
+fn program_of(command: &str) -> &str {
+    let word = command.split(' ').next().unwrap_or(command);
+    if !command.get(1..).is_some_and(|rest| rest.starts_with(':')) {
+        return word;
+    }
+    [".exe", ".cmd", ".bat"]
+        .iter()
+        .flat_map(|extension| command.match_indices(extension))
+        .map(|(at, extension)| at + extension.len())
+        .filter(|end| command[*end..].is_empty() || command[*end..].starts_with(' '))
+        .min()
+        .map_or(word, |end| &command[..end])
+}
+
+fn stem(program: &str) -> &str {
+    let name = program.rsplit(['\\', '/']).next().unwrap_or(program);
+    name.split('.').next().unwrap_or_default()
 }
 
 /// A pane: the last screen received, plus the window's own state for it.

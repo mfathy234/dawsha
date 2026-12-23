@@ -3,7 +3,7 @@
 
 use dawsha_supervisor::paths::{new_credential, pipe_name};
 use dawsha_supervisor::script_folder::remove_left_over;
-use dawsha_supervisor::server::serve;
+use dawsha_supervisor::server::serve_and_save;
 use std::time::Duration;
 
 fn main() -> std::io::Result<()> {
@@ -14,7 +14,7 @@ fn main() -> std::io::Result<()> {
     let credential = new_credential()?;
     // Off the start-up path: the temp folder can be large.
     std::thread::spawn(remove_old_shell_files);
-    serve(&pipe_name(), credential, Duration::from_secs(30))
+    serve_and_save(&pipe_name(), credential, Duration::from_secs(30))
 }
 
 fn remove_old_shell_files() {

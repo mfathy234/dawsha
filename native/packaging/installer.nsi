@@ -4,7 +4,8 @@
 ; the installed version as it was. Only processes that run from the install folder are ever stopped.
 ; Switches: /S silent, /FROMAPP the app already asked about running sessions, /NORUN do not reopen.
 ; Dawsha 1 updates itself by running this file with "--updated /S", plus "--force-run" when the person pressed
-; Restart; without that word it is quitting, so no window is opened.
+; Restart. The window opens either way, or the person would keep opening Dawsha 1 without seeing the new one.
+; Once Dawsha 2 is there, such a run only opens it: it updates itself.
 Unicode true
 !ifndef VERSION
   !error "Pass /DVERSION (build.ps1 reads it from Cargo.toml)."
@@ -20,6 +21,7 @@ Unicode true
 !define APP "Dawsha"
 !define APP_BESIDE "Dawsha 2"
 !define OLD_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\c6cd1757-5d34-516a-8aec-6259feb82845"
+!define OLD_APP_KEY "Software\c6cd1757-5d34-516a-8aec-6259feb82845"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Dawsha2"
 !define POWERSHELL '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup-helper.ps1"'
 
@@ -46,6 +48,8 @@ UninstPage instfiles
 Var FromApp
 Var Reopen
 Var FirstFromOld
+Var Tell
+Var Repair
 Var ShownName
 
 ; Leaves the helper's exit code in $0 and what it printed in $1.
@@ -87,6 +91,9 @@ Function GiveUp
   RMDir /r "$INSTDIR\update-new"
   RMDir "$INSTDIR"
   SetErrorLevel 2
+  ${If} $Tell == 1
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Dawsha 2 could not be installed. Dawsha 1 is unchanged: open it from the Start menu."
+  ${EndIf}
   ${If} $FromApp == 1
     MessageBox MB_OK|MB_ICONEXCLAMATION "Dawsha could not be updated. The installed version is unchanged."
     ${If} $Reopen == 1
@@ -114,16 +121,22 @@ Section "Install"
     StrCpy $Reopen 1
   ${EndIf}
   StrCpy $FirstFromOld 0
+  StrCpy $Tell 0
   ClearErrors
   ${GetOptions} $R0 "--updated" $R1
   ${IfNot} ${Errors}
-    ${IfNot} ${FileExists} "$INSTDIR\dawsha-native.exe"
-      StrCpy $FirstFromOld 1
+    ${If} ${FileExists} "$INSTDIR\dawsha-native.exe"
+      SetOutPath "$INSTDIR"
+      Exec '"$INSTDIR\dawsha-native.exe"'
+      SetErrorLevel 0
+      Quit
     ${EndIf}
+    StrCpy $FirstFromOld 1
     ClearErrors
     ${GetOptions} $R0 "--force-run" $R1
-    ${If} ${Errors}
-      StrCpy $Reopen 0
+    ${IfNot} ${Errors}
+      ; The person pressed Restart and is waiting for a window.
+      StrCpy $Tell 1
     ${EndIf}
   ${EndIf}
 
@@ -133,8 +146,29 @@ Section "Install"
     Abort
   ${EndIf}
 
+  ; An installation of ours that lost its program (a virus scanner took it) is put right.
+  StrCpy $Repair 0
+  ReadRegStr $R2 HKCU "${UNINST_KEY}" "InstallLocation"
+  ${If} $R2 == $INSTDIR
+  ${AndIf} ${FileExists} "$INSTDIR\Uninstall.exe"
+    StrCpy $Repair 1
+  ${EndIf}
+
   ; A first installation never replaces anything: a file or folder of ours that is already there is someone else's.
   ${IfNot} ${FileExists} "$INSTDIR\dawsha-native.exe"
+  ${AndIf} $Repair == 0
+    ; Removing Dawsha 1 ends or deletes everything whose path begins with its folder's.
+    ReadRegStr $R2 HKCU "${OLD_APP_KEY}" "InstallLocation"
+    ${If} $R2 == ""
+      StrCpy $R2 "$LOCALAPPDATA\Programs\Dawsha"
+    ${EndIf}
+    StrLen $R3 $R2
+    StrCpy $R4 $INSTDIR $R3
+    ${If} $R4 == $R2
+      MessageBox MB_OK|MB_ICONEXCLAMATION "Removing Dawsha 1 later would also remove what is in this folder. Choose a folder whose path does not begin with $R2." /SD IDOK
+      SetErrorLevel 2
+      Abort
+    ${EndIf}
     ${If} ${FileExists} "$INSTDIR\dawsha-supervisor.exe"
     ${OrIf} ${FileExists} "$INSTDIR\dawsha.exe"
     ${OrIf} ${FileExists} "$INSTDIR\Uninstall.exe"
@@ -201,7 +235,11 @@ Section "Install"
   ${If} $0 != 0
     Call GiveUp
   ${EndIf}
-  !insertmacro Helper Swap
+  ${If} $Repair == 1
+    !insertmacro Helper Repair
+  ${Else}
+    !insertmacro Helper Swap
+  ${EndIf}
   ${If} $0 != 0
     Call GiveUp
   ${EndIf}

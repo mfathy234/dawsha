@@ -325,9 +325,11 @@ fn commit_part(root: &Path, hash: &str, path: &str, limit: usize) -> Result<Comm
 }
 
 fn git_text_bounded(root: &Path, args: &[&str], limit: usize) -> Result<(String, bool), String> {
+    dawsha_git::check_local(root)?;
     let mut command = Command::new("git");
     command
         .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+        .args(dawsha_git::READ_ONLY_SAFE)
         .args(args)
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")

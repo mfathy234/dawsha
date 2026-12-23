@@ -2,6 +2,7 @@
 
 use super::panes::next_size;
 use super::LAUNCHERS;
+use crate::agent_program;
 use crate::app::App;
 use crate::pane::Kind;
 use crate::worktree_setup::Opening;
@@ -28,7 +29,7 @@ pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
 }
 
 /// Starts launcher `index` in `cwd`, with `extra` arguments after the program.
-/// Returns the command as the supervisor names it, or None when there is no such launcher.
+/// Returns the command as the supervisor names it, or None when there is no such launcher or its program was not found.
 pub(super) fn spawn_launcher(
     app: &mut App,
     index: usize,
@@ -91,33 +92,36 @@ fn spawn(
     if super::starts_with_full_access(access, index) {
         crate::settings_start::add_full_access(&mut extra, kind, access);
     }
-    let program = match kind {
-        Kind::Shell => configured
-            .or_else(|| app.settings.shell.clone())
-            .unwrap_or_else(default_shell),
-        // The path from Settings, when it still names a program.
-        Kind::Antigravity => configured.unwrap_or_else(|| {
+    let (program, args) = match kind {
+        Kind::Shell => (
+            configured
+                .or_else(|| app.settings.shell.clone())
+                .unwrap_or_else(default_shell),
+            extra,
+        ),
+        // Nothing can start without the supervisor, so nothing is looked for.
+        _ if app.link.is_none() => (default.to_string(), extra),
+        _ => {
+            // The path from Settings, when it still names a program.
             let saved = &app.settings.more.agy_path;
-            if is_program(std::path::Path::new(saved)) {
-                saved.clone()
-            } else {
-                default.to_string()
+            let configured = configured.or_else(|| {
+                (kind == Kind::Antigravity && is_program(std::path::Path::new(saved)))
+                    .then(|| saved.clone())
+            });
+            let search = agent_program::this_pc();
+            match agent_program::find(kind, configured.as_deref(), &extra, &search) {
+                Ok(found) => {
+                    let args = found.before.into_iter().chain(extra).collect();
+                    (found.program, args)
+                }
+                Err(why) => {
+                    app.status = why;
+                    return None;
+                }
             }
-        }),
-        _ => configured.unwrap_or_else(|| default.to_string()),
+        }
     };
     let (cols, rows) = size.unwrap_or_else(|| next_size(app));
-    let (program, args) = match kind {
-        Kind::Shell => (program, extra),
-        // Agents are npm scripts or .cmd files on Windows; cmd.exe finds and runs either.
-        _ => (
-            "cmd.exe".to_string(),
-            ["/k".to_string(), program]
-                .into_iter()
-                .chain(extra)
-                .collect(),
-        ),
-    };
     let command = std::iter::once(program.as_str())
         .chain(args.iter().map(String::as_str))
         .collect::<Vec<_>>()
@@ -164,7 +168,7 @@ fn default_shell() -> String {
     }
 }
 
-/// A new shell tab that runs `words` and stays open. The words are Dawsha's own commands, never typed text.
+/// A new shell tab that runs `words` and stays open; `/d /k` is how [`crate::pane::kind_of`] knows it is no agent. The words are Dawsha's own commands, never typed text.
 /// It starts in the home folder: `cmd.exe` looks in its own folder first, so a project's `npm.cmd` could run instead.
 pub(super) fn spawn_shell_command(app: &mut App, words: Vec<String>) {
     let (cols, rows) = next_size(app);
@@ -174,7 +178,11 @@ pub(super) fn spawn_shell_command(app: &mut App, words: Vec<String>) {
     };
     app.send(Message::Spawn {
         program: "cmd.exe".to_string(),
-        args: std::iter::once("/k".to_string()).chain(words).collect(),
+        args: ["/d", "/k"]
+            .map(str::to_string)
+            .into_iter()
+            .chain(words)
+            .collect(),
         cols,
         rows,
         cwd,

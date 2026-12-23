@@ -10,6 +10,15 @@ fn kinds_come_from_the_launched_program_only() {
     assert_eq!(kind_of("C:\\Temp\\claude\\s\\shell.cmd"), Kind::Shell);
     assert_eq!(kind_of("cmd.exe /k claudette"), Kind::Shell);
     assert_eq!(kind_of(""), Kind::Shell);
+    let spaced =
+        "C:\\Users\\Ana Lee\\.local\\bin\\claude.exe --mcp-config=C:\\Users\\Ana Lee\\x.json";
+    assert_eq!(kind_of(spaced), Kind::Claude);
+    let script = "cmd.exe /d /c call C:\\Users\\Ana Lee\\npm\\codex.cmd resume 1";
+    assert_eq!(kind_of(script), Kind::Codex);
+    let pwsh = "C:\\Program Files\\PowerShell\\7\\pwsh.exe -NoLogo";
+    assert_eq!(kind_of(pwsh), Kind::Shell);
+    // What an agent is typed must never reach a live prompt, so a tab left open after an update is a shell.
+    assert_eq!(kind_of("cmd.exe /d /k claude update"), Kind::Shell);
 }
 
 #[test]

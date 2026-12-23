@@ -11,7 +11,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The response used for actions unavailable in the native preview.
 pub const PREVIEW_MESSAGE: &str = "This command is not in this preview yet.";
@@ -270,10 +270,42 @@ fn send_reply(mut stream: Stream, reply: &Reply) {
     let _ = stream.write_all(&line);
 }
 
-fn answer<F: Fn(Request) -> Reply>(mut stream: Stream, run: &F) {
+/// How long a client has to send its whole request; a silent one would keep its place for good.
+const REQUEST_TIME: Duration = Duration::from_secs(10);
+
+/// A client's request, given up at `until`.
+struct Timed<'a> {
+    stream: &'a Stream,
+    until: Instant,
+}
+
+impl Read for Timed<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        #[cfg(windows)]
+        {
+            let Stream::NamedPipe(pipe) = self.stream;
+            if !dawsha_winsafe::pipe::has_data_before(pipe, self.until) {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+        }
+        #[cfg(not(windows))]
+        self.stream.set_recv_timeout(Some(
+            self.until
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(1)),
+        ))?;
+        let mut stream = self.stream;
+        stream.read(buf)
+    }
+}
+
+fn answer<F: Fn(Request) -> Reply>(stream: Stream, run: &F) {
     let mut bytes = Vec::new();
     let read = {
-        let reader = BufReader::new(&mut stream);
+        let reader = BufReader::new(Timed {
+            stream: &stream,
+            until: Instant::now() + REQUEST_TIME,
+        });
         reader
             .take((MAX_REQUEST_BYTES + 1) as u64)
             .read_until(b'\n', &mut bytes)

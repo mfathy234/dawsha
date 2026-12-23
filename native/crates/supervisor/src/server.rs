@@ -69,6 +69,32 @@ pub fn serve(name: &str, credential: Credential, idle_exit: Duration) -> io::Res
     serve_with_protocol(name, credential, idle_exit, PROTOCOL)
 }
 
+/// Runs the supervisor and saves its credential once the pipe is its own, so a second one that cannot
+/// have the pipe never replaces the key of the one that runs.
+pub fn serve_and_save(name: &str, credential: Credential, idle_exit: Duration) -> io::Result<()> {
+    let listener = listen(name)?;
+    crate::paths::save_credential(&credential)?;
+    run(listener, credential, idle_exit, PROTOCOL);
+    Ok(())
+}
+
+fn listen(name: &str) -> io::Result<interprocess::local_socket::Listener> {
+    ListenerOptions::new()
+        .name(name.to_ns_name::<GenericNamespaced>()?)
+        .create_sync()
+}
+
+fn run(
+    listener: interprocess::local_socket::Listener,
+    credential: Credential,
+    idle_exit: Duration,
+    version: u16,
+) {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, version), tx));
+    Supervisor::new().run(rx, idle_exit);
+}
+
 /// Runs a supervisor using the supplied protocol version.
 pub fn serve_with_protocol(
     name: &str,
@@ -76,12 +102,7 @@ pub fn serve_with_protocol(
     idle_exit: Duration,
     version: u16,
 ) -> io::Result<()> {
-    let listener = ListenerOptions::new()
-        .name(name.to_ns_name::<GenericNamespaced>()?)
-        .create_sync()?;
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, version), tx));
-    Supervisor::new().run(rx, idle_exit);
+    run(listen(name)?, credential, idle_exit, version);
     Ok(())
 }
 
@@ -95,7 +116,18 @@ fn accept_loop(listener: interprocess::local_socket::Listener, gate: Gate, tx: S
     }
 }
 
+/// How long a client has to begin its hello.
+#[cfg(windows)]
+const HELLO_TIME: Duration = Duration::from_secs(10);
+
 fn handshake(stream: Stream, gate: &std::sync::Mutex<Gate>, tx: Sender<Event>) {
+    #[cfg(windows)]
+    {
+        let Stream::NamedPipe(pipe) = &stream;
+        if !dawsha_winsafe::pipe::has_data_before(pipe, Instant::now() + HELLO_TIME) {
+            return;
+        }
+    }
     let (recv, send) = halves(stream);
     let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
     let writer = Conn::new(io::empty(), send, MAX_FRAME);
@@ -596,7 +628,7 @@ impl Supervisor {
                 };
                 let started = started_message(id, &launch);
                 self.sessions.insert(id, session);
-                if recording::agent_for(&spec.program) == "shell" {
+                if recording::agent_for(&spec) == "shell" {
                     self.shells.insert(id);
                 }
                 self.commands.insert(id, command.clone());

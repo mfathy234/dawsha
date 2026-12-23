@@ -70,13 +70,25 @@ pub fn key(session: SessionId) -> String {
     session.0.to_string()
 }
 
-/// The agent a tab runs, named from its program as Electron names it: `claude`, `codex`, `agy` or `shell`.
-pub fn agent_for(program: &str) -> String {
-    let stem = Path::new(program)
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
+/// The agent a tab runs, named from its program as Electron names it: `claude`, `codex`, `agy` or `shell`. An agent
+/// installed as a script runs through `cmd.exe /c`; a `/k` tab stays open after its command, so it is a shell.
+pub fn agent_for(spec: &SpawnSpec) -> String {
+    let stem = |program: &str| {
+        Path::new(program)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    };
+    let mut stem_of_program = stem(&spec.program);
+    if stem_of_program == "cmd" && !spec.args.iter().any(|arg| arg.eq_ignore_ascii_case("/k")) {
+        stem_of_program = spec
+            .args
+            .iter()
+            .find(|arg| !arg.starts_with('/') && arg.as_str() != "call")
+            .map_or(stem_of_program, |script| stem(script));
+    }
+    let stem = stem_of_program;
     match stem.as_str() {
         "claude" | "codex" | "agy" => stem,
         _ => "shell".to_string(),
@@ -102,7 +114,7 @@ pub fn note(result: io::Result<()>) {
 
 /// Starts recording a session that was just spawned. Does nothing while recording is off.
 pub fn start(recorder: &mut Recorder, session: SessionId, spec: &SpawnSpec, cwd: &str) {
-    let agent = agent_for(&spec.program);
+    let agent = agent_for(spec);
     let settings = crate::paths::data_dir().join("settings.json");
     let project = dawsha_recordings::projects::holding(&settings, cwd);
     let (project_id, project_name) = project.map_or((None, String::new()), |p| (Some(p.0), p.1));

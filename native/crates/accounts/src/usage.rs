@@ -66,7 +66,7 @@ pub enum HttpMethod {
 }
 
 /// One request the window sends on the account's behalf.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct HttpRequest {
     /// Verb.
     pub method: HttpMethod,
@@ -78,6 +78,13 @@ pub struct HttpRequest {
     pub body: Option<String>,
     /// Give up after this many milliseconds.
     pub timeout_ms: u64,
+}
+
+/// Never shows what it holds: it has secrets.
+impl std::fmt::Debug for HttpRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HttpRequest(..)")
+    }
 }
 
 /// A response: its status and the JSON body when it parsed.
@@ -107,7 +114,7 @@ pub enum UsageOutcome {
 }
 
 /// Result of trading a saved login's refresh token for new tokens.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum RefreshOutcome {
     /// The whole credential JSON with the rotated tokens in place. The caller must store it at once.
     Ok(String),
@@ -115,6 +122,13 @@ pub enum RefreshOutcome {
     Dead,
     /// Anything else.
     Failed,
+}
+
+/// Never shows what it holds: it has secrets.
+impl std::fmt::Debug for RefreshOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RefreshOutcome(..)")
+    }
 }
 
 /// The usage request for one access token.
@@ -278,7 +292,7 @@ fn claude_oauth(credentials: &str) -> Option<(Map<String, Value>, Map<String, Va
 }
 
 /// The token fields of Claude Code's credential JSON (`claudeAiOauth`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct OauthFields {
     /// Usable access token, when present.
     pub access_token: Option<String>,
@@ -286,6 +300,13 @@ pub struct OauthFields {
     pub refresh_token: Option<String>,
     /// Expiry in Unix milliseconds, when present.
     pub expires_at: Option<i64>,
+}
+
+/// Never shows what it holds: it has secrets.
+impl std::fmt::Debug for OauthFields {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OauthFields(..)")
+    }
 }
 
 /// Reads the token fields from a credential JSON; anything unreadable gives empty fields.

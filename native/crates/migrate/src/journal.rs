@@ -206,11 +206,36 @@ pub struct Undone {
     pub notes: Vec<String>,
 }
 
+/// Whether every file an undo has to put back has a whole backup. Asked before anything is changed.
+fn check_backups(native: &Path, backup: &Path, journal: &Journal) -> Result<(), String> {
+    for step in &journal.steps {
+        let Some(before) = &step.before else { continue };
+        if files::sha_of(&native.join(&step.rel))?.as_ref() == Some(before) {
+            continue;
+        }
+        if files::sha_of(&backup.join(&step.rel))?.as_ref() != Some(before) {
+            return Err(format!(
+                "The backup of {} is missing or damaged, so nothing was changed.",
+                step.rel
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Puts the native files back as they were before the last import. A file that changed since is copied
 /// to `after-import` first, so nothing is lost.
 pub fn undo(native: &Path) -> Result<Undone, String> {
     let mut journal = load(native)?.ok_or("There is no import to undo.")?;
     let backup = backup_folder(native, &journal.stamp);
+    if let Err(why) = check_backups(native, &backup, &journal) {
+        // Nothing can finish this undo, so it must not be tried at every start or hold up a new import.
+        if journal.state != DONE {
+            journal.state = DONE.into();
+            save(native, &journal)?;
+        }
+        return Err(why);
+    }
     journal.state = UNDOING.into();
     save(native, &journal)?;
     let later = backup.join("after-import");

@@ -1,5 +1,6 @@
 //! Runs git as a child process the way the Electron main process does: literal pathspecs, no prompts, hidden window.
 
+use crate::locality::{check_local, READ_ONLY_SAFE};
 use std::io::{self, Read, Write};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -17,9 +18,11 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Runs `git` in `folder` with the given arguments and returns its output, or the first useful line of its error.
 pub fn run_git(folder: &Path, args: &[&str], timeout: Duration) -> Result<Output, String> {
+    check_local(folder)?;
     let mut command = Command::new("git");
     command
         .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+        .args(READ_ONLY_SAFE)
         .args(args)
         .current_dir(folder)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -57,9 +60,11 @@ pub fn run_git_input(
     input: &[u8],
     timeout: Duration,
 ) -> Result<Output, String> {
+    check_local(folder)?;
     let mut command = Command::new("git");
     command
         .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+        .args(READ_ONLY_SAFE)
         .args(args)
         .current_dir(folder)
         .env("GIT_TERMINAL_PROMPT", "0")

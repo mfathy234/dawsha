@@ -315,6 +315,11 @@ fn save(app: &mut App) -> Task<Msg> {
     let Some(folder) = app.files.folder.clone() else {
         return Task::none();
     };
+    // The form has no field for these, so an edit keeps what the configuration has.
+    let edited = state
+        .configs
+        .iter()
+        .find(|config| Some(&config.id) == state.editing.as_ref());
     let input = CustomConfigInput {
         id: state.editing.clone(),
         name: state.config_name.trim().to_string(),
@@ -325,8 +330,8 @@ fn save(app: &mut App) -> Task<Msg> {
         } else {
             state.config_cwd.trim().to_string()
         },
-        env: Vec::new(),
-        url: None,
+        env: edited.map(|config| config.env.clone()).unwrap_or_default(),
+        url: edited.and_then(|config| config.url.clone()),
     };
     let key = folder.clone();
     crate::work::perform(

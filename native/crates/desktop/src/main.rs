@@ -71,6 +71,7 @@ fn boot() -> (App, Task<Msg>) {
     });
     let resumed = dawsha_desktop::app::resume_data_import(&dawsha_supervisor::paths::data_dir());
     let (settings, warnings) = load_settings();
+    let may_save = !dawsha_desktop::app::settings_are_locked(&warnings);
     let (link, mut status) = match Link::open() {
         Ok(link) => (Some(link), String::new()),
         Err(e) => (None, format!("Could not reach the session supervisor: {e}")),
@@ -182,7 +183,7 @@ fn boot() -> (App, Task<Msg>) {
     app.window_visible = !start_hidden;
     app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);
-    app.settings_file = Some(dawsha_desktop::app::settings_path());
+    app.settings_file = may_save.then(dawsha_desktop::app::settings_path);
     app.layouts.store = Some(std::sync::Arc::new(std::sync::Mutex::new(
         dawsha_store::layout_snapshots::LayoutSnapshotStore::new(
             dawsha_supervisor::paths::data_dir().join("layout-snapshots.json"),
