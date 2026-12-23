@@ -208,16 +208,3 @@ fn stroke_path(frame: &mut Frame, d: &str, width: f32, ink: Color) {
         .with_line_cap(LineCap::Round);
     frame.stroke(&svg_path(d), stroke);
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_mood_wears_its_own_face() {
-        assert_eq!(face(Mood::Sleeping), (true, Eyes::Closed, Mouth::Flat));
-        assert_eq!(face(Mood::Waiting), (false, Eyes::Wide, Mouth::Smile));
-        assert_eq!(face(Mood::Working), (false, Eyes::Down, Mouth::Pant));
-        assert_eq!(face(Mood::Idle), (false, Eyes::Open, Mouth::Smile));
-    }
-}

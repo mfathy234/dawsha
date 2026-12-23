@@ -1,0 +1,242 @@
+use dawsha_desktop::app::{update, App, Msg};
+use dawsha_desktop::settings::Settings;
+use dawsha_desktop::update_check::{
+    download_offer, installer_name, parse_checksum, select_release, Download, Offer,
+};
+use dawsha_desktop::updates::{UpdateMode, UpdateStatus};
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const HELLO_SHA256: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+const DOWNLOAD_HOST: &str = "https://github.com/mfathy234/dawsha/releases/download/";
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("dawsha-desktop-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("temp folder");
+    dir
+}
+
+fn asset(name: &str, host: &str) -> Value {
+    json!({"name": name, "browser_download_url": format!("{host}{name}")})
+}
+
+fn native_release(version: &str) -> Value {
+    let installer = installer_name(version);
+    json!({
+        "tag_name": format!("native-v{version}"),
+        "assets": [
+            asset(&installer, DOWNLOAD_HOST),
+            asset(&format!("{installer}.sha256"), DOWNLOAD_HOST),
+        ],
+    })
+}
+
+fn release_list() -> Value {
+    let mut without_checksum = native_release("0.3.0");
+    without_checksum["assets"] = json!([asset(&installer_name("0.3.0"), DOWNLOAD_HOST)]);
+    let mut foreign_host = native_release("0.4.0");
+    foreign_host["assets"][0]["browser_download_url"] =
+        json!("https://example.com/Dawsha-Native-Preview-Setup-0.4.0.exe");
+    json!([
+        {"tag_name": "desktop-v9.9.9", "assets": []},
+        {"tag_name": "v2.0.0", "assets": []},
+        native_release("0.1.0"),
+        native_release("0.9.0"),
+        native_release("0.10.0"),
+        without_checksum,
+        foreign_host,
+    ])
+}
+
+struct FakeDownload {
+    checksum: Result<String, String>,
+    installer: Result<Vec<u8>, String>,
+}
+
+impl Download for FakeDownload {
+    fn text(&self, _url: &str) -> Result<String, String> {
+        self.checksum.clone()
+    }
+
+    fn file(&self, _url: &str, dest: &Path) -> Result<(), String> {
+        let bytes = self.installer.clone()?;
+        fs::write(dest, bytes).map_err(|error| error.to_string())
+    }
+}
+
+fn offer(version: &str) -> Offer {
+    Offer {
+        version: version.to_string(),
+        asset: installer_name(version),
+        installer_url: format!(
+            "{DOWNLOAD_HOST}native-v{version}/{}",
+            installer_name(version)
+        ),
+        checksum_url: format!(
+            "{DOWNLOAD_HOST}native-v{version}/{}.sha256",
+            installer_name(version)
+        ),
+        notes: String::new(),
+        released: None,
+    }
+}
+
+#[test]
+fn only_native_tags_newer_than_this_build_are_offered() {
+    let picked = select_release(&release_list(), "0.1.0").expect("a newer native build");
+    assert_eq!(
+        picked.version, "0.10.0",
+        "versions compare by number, not text"
+    );
+    assert_eq!(picked.asset, "Dawsha-Native-Preview-Setup-0.10.0.exe");
+    assert!(picked.installer_url.starts_with(DOWNLOAD_HOST));
+    assert!(picked.checksum_url.ends_with(".exe.sha256"));
+}
+
+#[test]
+fn a_release_without_its_checksum_or_from_another_host_is_skipped() {
+    let only_broken = json!([
+        {"tag_name": "native-v0.3.0", "assets": [asset(&installer_name("0.3.0"), DOWNLOAD_HOST)]},
+        {"tag_name": "native-v0.4.0", "assets": [
+            asset(&installer_name("0.4.0"), "https://example.com/"),
+            asset(&format!("{}.sha256", installer_name("0.4.0")), "https://example.com/")
+        ]},
+    ]);
+    assert!(select_release(&only_broken, "0.1.0").is_none());
+}
+
+#[test]
+fn a_checksum_for_another_file_or_a_broken_one_is_refused() {
+    let other = format!("{HELLO_SHA256}  Dawsha-Native-Preview-Setup-0.1.0.exe");
+    assert!(parse_checksum(&other, "Dawsha-Native-Preview-Setup-0.2.0.exe").is_none());
+    assert!(parse_checksum("not a digest", "Dawsha-Native-Preview-Setup-0.2.0.exe").is_none());
+    assert!(parse_checksum("", "Dawsha-Native-Preview-Setup-0.2.0.exe").is_none());
+}
+
+#[test]
+fn a_matching_installer_is_kept_in_the_updates_folder_even_with_an_arabic_name() {
+    let dir = scratch("keep").join("تحديثات");
+    let download = FakeDownload {
+        checksum: Ok(format!("{HELLO_SHA256}  {}", installer_name("0.2.0"))),
+        installer: Ok(b"hello".to_vec()),
+    };
+    let path = download_offer(&download, &offer("0.2.0"), &dir).expect("the download checks out");
+    assert_eq!(path, dir.join(installer_name("0.2.0")));
+    assert_eq!(fs::read(&path).expect("kept"), b"hello");
+}
+
+#[test]
+fn a_bad_hash_deletes_the_installer_and_says_so_plainly() {
+    let dir = scratch("bad-hash");
+    let download = FakeDownload {
+        checksum: Ok(format!("{EMPTY_SHA256}  {}", installer_name("0.2.0"))),
+        installer: Ok(b"hello".to_vec()),
+    };
+    let error =
+        download_offer(&download, &offer("0.2.0"), &dir).expect_err("the hash does not match");
+    assert!(error.contains("checksum"), "{error}");
+    assert!(
+        !dir.join(installer_name("0.2.0")).exists(),
+        "the bad installer is deleted"
+    );
+}
+
+#[test]
+fn an_unreadable_checksum_stops_before_anything_is_downloaded() {
+    let dir = scratch("no-checksum");
+    let download = FakeDownload {
+        checksum: Ok("nothing useful".to_string()),
+        installer: Ok(b"hello".to_vec()),
+    };
+    assert!(download_offer(&download, &offer("0.2.0"), &dir).is_err());
+    assert!(!dir.join(installer_name("0.2.0")).exists());
+}
+
+fn installed_window() -> App {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.update.mode = UpdateMode::Installed;
+    app
+}
+
+#[test]
+fn a_development_run_never_checks_for_updates() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    assert_eq!(
+        app.update.mode,
+        UpdateMode::Dev,
+        "tests run from a target folder"
+    );
+    let _ = update(&mut app, Msg::CheckUpdates);
+    assert_eq!(app.update.status, UpdateStatus::Idle);
+}
+
+#[test]
+fn restarting_asks_first_and_only_a_ready_installed_update_can_be_restarted_into() {
+    let mut app = installed_window();
+    let _ = update(&mut app, Msg::AskRestartUpdate);
+    assert!(
+        !app.update_confirm,
+        "nothing is ready, so there is nothing to ask about"
+    );
+
+    app.update.status = UpdateStatus::Ready;
+    app.update.version = Some("0.2.0".to_string());
+    let _ = update(&mut app, Msg::AskRestartUpdate);
+    assert!(app.update_confirm, "a ready update asks first");
+
+    let _ = update(&mut app, Msg::CancelRestartUpdate);
+    assert!(
+        !app.update_confirm,
+        "cancel is a no-op that closes the question"
+    );
+    assert_eq!(app.update.status, UpdateStatus::Ready);
+}
+
+#[test]
+fn restarting_into_an_update_asks_about_unsaved_files_and_cancel_keeps_update_ready() {
+    let mut app = installed_window();
+    let mut document =
+        dawsha_desktop::app::files::editor::EditorDocument::from_bytes(b"original", "src/draft.rs")
+            .expect("test document loads");
+    document
+        .editor
+        .insert_text("changed")
+        .expect("test edit applies");
+    app.files.editors.insert(document.path.clone(), document);
+    app.update.status = UpdateStatus::Ready;
+    app.update_file = Some(std::env::temp_dir().join("installer-not-started.exe"));
+    let _ = update(&mut app, Msg::AskRestartUpdate);
+
+    let _ = update(&mut app, Msg::ConfirmRestartUpdate);
+
+    assert_eq!(app.confirm_quit, Some(vec!["src/draft.rs".into()]));
+    assert_eq!(app.update.status, UpdateStatus::Ready);
+    assert!(!app.update_confirm);
+    let _ = update(&mut app, Msg::CancelQuit);
+    assert!(app.confirm_quit.is_none());
+    assert_eq!(app.update.status, UpdateStatus::Ready);
+}
+
+#[test]
+fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
+    let mut app = installed_window();
+    app.update.status = UpdateStatus::Available;
+    app.update.version = Some("0.3.0".into());
+    app.update_offer = Some(Offer {
+        version: "0.3.0".into(),
+        asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
+        installer_url: format!("{DOWNLOAD_HOST}installer"),
+        checksum_url: format!("{DOWNLOAD_HOST}checksum"),
+        notes: String::new(),
+        released: None,
+    });
+
+    let _ = update(&mut app, Msg::ShowUpdateOffer);
+    assert!(app.update_offer_open);
+    let _ = update(&mut app, Msg::DownloadUpdate);
+    assert!(!app.update_offer_open);
+    assert_eq!(app.update.status, UpdateStatus::Downloading);
+}

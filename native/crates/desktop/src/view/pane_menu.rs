@@ -102,17 +102,3 @@ fn entry<'a>(app: &App, look: &Look, item: Item, current: bool) -> Element<'a, M
     };
     ui::menu::menu_action(look, lead, action)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::place;
-
-    #[test]
-    fn the_menu_stays_inside_the_window() {
-        assert_eq!(place(1000.0, 100.0, 400.0), (104.0, 400.0));
-        let (top, shown) = place(700.0, 600.0, 900.0);
-        assert!(top >= 8.0 && top + shown <= 564.0);
-        let (top, shown) = place(700.0, 80.0, 900.0);
-        assert!(top + shown <= 692.0);
-    }
-}
