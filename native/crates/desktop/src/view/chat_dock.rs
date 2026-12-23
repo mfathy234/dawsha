@@ -131,10 +131,19 @@ fn to_terminal(look: &Look, sentence: String) -> Element<'static, Msg> {
     ui::callout(look, ui::Severity::Warning, sentence, Some(action.into()))
 }
 
+/// The time, with its day when that is not today: weekly limits reset days later.
 fn clock(at_ms: i64) -> String {
-    chrono::DateTime::from_timestamp_millis(at_ms)
-        .map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string())
-        .unwrap_or_default()
+    let Some(at) = chrono::DateTime::from_timestamp_millis(at_ms) else {
+        return String::new();
+    };
+    let at = at.with_timezone(&chrono::Local);
+    let days = (at.date_naive() - chrono::Local::now().date_naive()).num_days();
+    let form = match days {
+        0 => "%H:%M",
+        1..=6 => "%H:%M on %A",
+        _ => "%H:%M on %b %-d",
+    };
+    at.format(form).to_string()
 }
 
 fn reset_line(resets_at: Option<i64>, now: i64, stopped: bool) -> String {
@@ -147,7 +156,9 @@ fn reset_line(resets_at: Option<i64>, now: i64, stopped: bool) -> String {
         None => format!("The reset time was not reported.{tail}"),
         Some(at) => {
             let minutes = ((at - now) / 60_000).max(1);
-            let wait = if minutes >= 60 {
+            let wait = if minutes >= 48 * 60 {
+                format!("{} days", minutes / (24 * 60))
+            } else if minutes >= 60 {
                 format!("{} h {} min", minutes / 60, minutes % 60)
             } else {
                 format!("{minutes} min")
