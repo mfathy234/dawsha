@@ -1,20 +1,22 @@
-import { groupPullRequests, type PrLane } from '../../shared/prBoard'
-import { pipelineLabel, providerLabel, type BoardScope, type PullRequest, type ProjectDelivery, type WorkItem } from '../../shared/devops'
-import { choices, countPullRequests, countWorkItems, DEFAULT_ITEM_FILTER, DEFAULT_PR_FILTER, filterPullRequests, filterWorkItems, type ItemFilter, type PrFilter, type PrShow } from '../../shared/boardFilter'
-import { linkedItemLabel, linkedPullRequestText, mergePullRequestLinks } from '../../shared/boardLinks'
+import { groupPullRequests, prLane, type PrLane } from '../../shared/prBoard'
+import { providerLabel, type BoardScope, type PullRequest, type ProjectDelivery, type WorkItem } from '../../shared/devops'
+import { choices, countPullRequests, countWorkItems, DEFAULT_ITEM_FILTER, DEFAULT_PR_FILTER, filterPullRequests, filterWorkItems, readItemFilter, readPrFilter, type BuildFilter, type ItemFilter, type PrFilter, type PrShow } from '../../shared/boardFilter'
+import { mergePullRequestLinks } from '../../shared/boardLinks'
+import { BOARD_BUILD, firstName, linkedPrState, reviewerBrief, reviewRequestedOfMe, workShortLabel, workTone } from '../../shared/boardText'
 import { reviewerSentence } from '../../shared/reviewText'
-import { groupWorkItems, STAGE_ORDER, STAGE_TITLE, workTypeLabel } from '../../shared/workBoard'
+import { groupWorkItems, STAGE_ORDER, STAGE_TITLE, workStage, workTypeLabel } from '../../shared/workBoard'
 import { focusPane } from '../actions'
 import { api } from '../api'
 import { derivePanes } from '../derive'
-import { h } from '../dom'
+import { h, icon } from '../dom'
+import { ICONS } from '../icons'
 import { isOverlayOpen } from '../overlayOpen'
 import { store, type AppState } from '../state'
 import { devops, unwrap } from '../devops/client'
 import { DeliveryFeed, deliveryButton, deliveryNotice } from '../devops/deliveryFeed'
 import { openPullRequest } from '../devops/navigation'
 import { startFromWorkItem } from '../devops/sessions'
-import { loadBoardItems, paragraphs, picker, segmented, type ItemSet } from './boardParts'
+import { filterPill, loadBoardItems, paragraphs, segmented, type ItemSet } from './boardParts'
 import { backToSessionButton } from './backToSession'
 import { avatar } from './prReviewParts'
 import './briefView.css'
@@ -32,13 +34,14 @@ const LANES: readonly { lane: PrLane; title: string; empty: string }[] = [
 ]
 const SHOW: readonly (readonly [PrShow, string])[] = [['all', 'Everything'], ['review', 'Asked to review'], ['mine', 'Mine']]
 const SCOPES: readonly (readonly [BoardScope, string])[] = [['sprint', 'Current sprint'], ['open', 'All open']]
+const BUILDS: readonly (readonly [string, string])[] = [['', 'Any'], ['passed', 'Passed'], ['failed', 'Failed'], ['running', 'Running'], ['unknown', 'No build']]
 const TAB_KEY = 'dawsha.board.tab'
 const FILTER_KEY = 'dawsha.board.filters'
 
 function savedFilters(): { pr: PrFilter; item: ItemFilter; scope: BoardScope } {
   try {
     const raw = JSON.parse(localStorage.getItem(FILTER_KEY) ?? '{}') as Partial<{ pr: PrFilter; item: ItemFilter; scope: BoardScope }>
-    return { pr: { ...DEFAULT_PR_FILTER, ...raw.pr, query: '' }, item: { ...DEFAULT_ITEM_FILTER, ...raw.item, query: '' }, scope: raw.scope === 'open' ? 'open' : 'sprint' }
+    return { pr: readPrFilter(raw.pr), item: readItemFilter(raw.item), scope: raw.scope === 'open' ? 'open' : 'sprint' }
   } catch {
     return { pr: DEFAULT_PR_FILTER, item: DEFAULT_ITEM_FILTER, scope: 'sprint' }
   }
@@ -54,6 +57,7 @@ export class BriefViewComponent {
   private readonly tabs = h('div', { class: 'rp-tabs wb-tabs', role: 'tablist', 'aria-label': 'Board' })
   private readonly search = h('input', { type: 'search', class: 'wb-search', placeholder: 'Search', 'aria-label': 'Search the board',
     onInput: () => this.setQuery(this.search.value) }) as HTMLInputElement
+  private readonly searchBox = h('label', { class: 'wb-searchbox' }, icon(ICONS.search), this.search, h('kbd', { 'aria-hidden': 'true' }, '/'))
   private readonly controls = h('div', { class: 'wb-controls' })
   private readonly notice = h('div', { class: 'delivery-notice-slot' })
   private readonly body = h('div', { class: 'wb-body' })
@@ -71,8 +75,9 @@ export class BriefViewComponent {
 
   constructor() {
     this.el.append(h('header', { class: 'delivery-header wb-header' }, h('h1', {}, 'Board'), this.tabs, this.back, this.refresh),
-      h('div', { class: 'wb-toolbar' }, this.search, this.controls), this.notice, this.body)
+      h('div', { class: 'wb-toolbar' }, this.searchBox, this.controls), this.notice, this.body)
     this.el.addEventListener('keydown', event => this.keys(event))
+    document.addEventListener('keydown', event => this.jumpToSearch(event))
   }
 
   update(state: AppState): void {
@@ -129,9 +134,8 @@ export class BriefViewComponent {
     this.body.setAttribute('aria-busy', String(loading))
     this.search.placeholder = this.tab === 'prs' ? 'Search by title, number, person or branch' : 'Search by title, number or person'
     if (document.activeElement !== this.search) this.search.value = this.tab === 'prs' ? this.filters.pr.query : this.filters.item.query
-    const project = this.projectControl(projects)
-    this.controls.replaceChildren(...(this.tab === 'prs' ? this.prControls(prs) : this.itemControls(set)), ...(project ? [project] : []))
-    const notices = [deliveryNotice(this.feed, projects), ...(set?.notices.length ? [h('div', { class: 'delivery-notice', role: 'status' }, h('p', {}, set.notices.join(' ')))] : [])]
+    this.controls.replaceChildren(...(this.tab === 'prs' ? this.prControls(prs, projects) : this.itemControls(set, projects)))
+    const notices = [deliveryNotice(this.feed, projects, true), ...(set?.notices.length ? [h('div', { class: 'delivery-notice', role: 'status' }, h('p', {}, set.notices.join(' ')))] : [])]
     this.notice.replaceChildren(...notices.filter((notice): notice is HTMLElement => !!notice))
     if (loading) {
       this.rows = []
@@ -211,33 +215,48 @@ export class BriefViewComponent {
   }
 
   /** Narrows either tab to one project; only offered when more than one project is connected. */
-  private projectControl(projects: readonly ProjectDelivery[]): HTMLElement | null {
-    if (projects.length < 2) return null
+  private projectPill(projects: readonly ProjectDelivery[]): HTMLElement[] {
+    if (projects.length < 2) return []
     const value = this.tab === 'prs' ? this.filters.pr.project : this.filters.item.project
-    const options = [['', 'All projects'] as const, ...[...projects].sort((a, b) => a.name.localeCompare(b.name)).map(project => [project.id, project.name] as const)]
-    return picker('Project', options, [], value, project => {
+    const options = [['', 'All'] as const, ...[...projects].sort((a, b) => a.name.localeCompare(b.name)).map(project => [project.id, project.name] as const)]
+    return [filterPill('Project', options, [], value, '', project => {
       this.filters = this.tab === 'prs' ? { ...this.filters, pr: { ...this.filters.pr, project } } : { ...this.filters, item: { ...this.filters.item, project } }
       this.expanded = ''
       this.save()
-    })
+    })]
   }
 
-  private prControls(rows: PrRow[]): HTMLElement[] {
+  /** The shared tail of the filter row: a thin separator, the pills, and "Clear all" once any pill is set. */
+  private pillRow(pills: readonly HTMLElement[], anySet: boolean, clear: () => void): HTMLElement[] {
+    return [h('span', { class: 'wb-vsep', 'aria-hidden': 'true' }), ...pills,
+      anySet ? h('button', { type: 'button', class: 'wb-clear', onClick: clear }, 'Clear all') : null].filter((node): node is HTMLElement => !!node)
+  }
+
+  private prControls(rows: PrRow[], projects: readonly ProjectDelivery[]): HTMLElement[] {
     const pr = this.filters.pr
+    const set = (patch: Partial<PrFilter>): void => { this.filters = { ...this.filters, pr: { ...pr, ...patch } }; this.save() }
+    const asked = rows.filter(row => reviewRequestedOfMe(row.pr)).length
     return [
-      segmented('Show', SHOW, pr.show, show => { this.filters = { ...this.filters, pr: { ...pr, show } }; this.save() }),
-      picker('Author', [['', 'Any author']], choices(rows.map(row => row.pr.author)), pr.author, author => { this.filters = { ...this.filters, pr: { ...pr, author } }; this.save() })
+      segmented('Show', SHOW, pr.show, show => set({ show }), { review: asked }),
+      ...this.pillRow([
+        filterPill('Author', [['', 'Any']], choices(rows.map(row => row.pr.author)), pr.author, '', author => set({ author })),
+        ...this.projectPill(projects),
+        filterPill('Build', BUILDS, [], pr.build, '', build => set({ build: build as BuildFilter }))
+      ], !!(pr.author || pr.project || pr.build), () => set({ author: '', project: '', build: '' }))
     ]
   }
 
-  private itemControls(set: ItemSet | undefined): HTMLElement[] {
+  private itemControls(set: ItemSet | undefined, projects: readonly ProjectDelivery[]): HTMLElement[] {
     const item = this.filters.item
     const items = set?.items.map(row => row.item) ?? []
+    const change = (patch: Partial<ItemFilter>): void => { this.filters = { ...this.filters, item: { ...item, ...patch } }; this.save() }
     return [
       segmented('Sprint', SCOPES, this.filters.scope, scope => { this.filters = { ...this.filters, scope }; this.expanded = ''; this.save() }),
-      picker('Assigned to', [['me', 'Assigned to me'], ['everyone', 'Everyone'], ['unassigned', 'Nobody yet']], choices(items.map(entry => entry.assignedTo)), item.person,
-        person => { this.filters = { ...this.filters, item: { ...item, person } }; this.save() }),
-      picker('Type', [['', 'Every type']], choices(items.map(entry => entry.type)), item.type, type => { this.filters = { ...this.filters, item: { ...item, type } }; this.save() })
+      ...this.pillRow([
+        filterPill('Assigned to', [['me', 'Me'], ['everyone', 'Everyone'], ['unassigned', 'Nobody yet']], choices(items.map(entry => entry.assignedTo)), item.person, 'me', person => change({ person })),
+        filterPill('Type', [['', 'Any']], choices(items.map(entry => entry.type)), item.type, '', type => change({ type })),
+        ...this.projectPill(projects)
+      ], item.person !== 'me' || !!(item.type || item.project), () => change({ person: 'me', type: '', project: '' }))
     ]
   }
 
@@ -281,40 +300,73 @@ export class BriefViewComponent {
         if (collapsed) this.collapsed.delete(id)
         else this.collapsed.add(id)
         this.render(store.state)
-      } }, h('span', { class: `wb-chevron${collapsed ? ' closed' : ''}`, 'aria-hidden': 'true' }), h('h2', {}, title), h('span', { class: 'wb-count' }, String(count))),
-      collapsed ? null : rows.length ? h('div', { class: 'wb-rows', role: 'list' }, ...rows) : h('p', { class: 'wb-empty' }, empty))
+      } }, h('span', { class: `wb-chevron${collapsed ? ' closed' : ''}`, 'aria-hidden': 'true' }), h('h2', {}, title), h('span', { class: 'wb-count' }, String(count)),
+        !collapsed && !rows.length && empty ? h('span', { class: 'wb-empty' }, empty) : null),
+      collapsed || !rows.length ? null : h('div', { class: 'wb-rows', role: 'list' }, ...rows))
+  }
+
+  /** Details joined by a quiet dot; the chip and the provider icon sit directly against what follows. */
+  private metaLine(parts: readonly (HTMLElement | string | null | undefined | false)[], label: string): HTMLElement {
+    const nodes: HTMLElement[] = []
+    for (const part of parts) {
+      if (!part) continue
+      const node = typeof part === 'string' ? h('span', { class: 'wb-meta-text' }, part) : part
+      const last = nodes.at(-1)
+      if (last && !last.classList.contains('wb-chip') && !last.classList.contains('wb-prov')) nodes.push(h('span', { class: 'wb-dot', 'aria-hidden': 'true' }, '·'))
+      nodes.push(node)
+    }
+    return h('span', { class: 'wb-row-meta', dir: 'auto', title: label }, ...nodes)
+  }
+
+  private provider(project: ProjectDelivery): HTMLElement {
+    const github = project.provider === 'github'
+    return h('span', { class: `wb-prov ${github ? 'github' : 'azure'}`, title: providerLabel(project.provider!), 'aria-hidden': 'true' }, github ? 'G' : 'A')
+  }
+
+  /** "▪ Story 412": a small square coloured by type, then the short name once the item is known. */
+  private workTag(project: ProjectDelivery, id: number, item = this.itemIndex.get(`${project.id}-${id}`)): HTMLElement {
+    return h('span', { class: `wb-work ${workTone(item?.type)}` }, workShortLabel(item?.type, id))
   }
 
   private prRow(row: PrRow): HTMLElement {
     const { project, pr } = row
     const unread = pr.unreadSinceMine ?? 0
+    const build = BOARD_BUILD[pr.pipeline]
+    const yours = prLane(pr) === 'Inbox' && reviewRequestedOfMe(pr)
+    const sentence = pr.reviewers.length ? reviewerSentence(pr.reviewers) : ''
+    const meta = this.metaLine([this.provider(project), `#${pr.id}`, pr.isMine ? 'You' : firstName(pr.author), project.name,
+      yours ? h('span', { class: 'wb-chip' }, 'Your review') : null, ...reviewerBrief(pr.reviewers),
+      ...(pr.workItems ?? []).map(link => this.workTag(project, link.id))], sentence)
     return h('button', { type: 'button', role: 'listitem', class: 'wb-row', 'data-board-key': row.key,
-      'aria-label': `#${pr.id} ${pr.title}, ${project.name}`, onClick: () => { this.selected = row.key; this.openRow(row) } },
+      'aria-label': [`#${pr.id} ${pr.title}`, project.name, build.label, sentence].filter(Boolean).join(', '),
+      onClick: () => { this.selected = row.key; this.openRow(row) } },
     avatar(pr.author),
     h('span', { class: 'wb-row-text' },
       h('span', { class: 'wb-row-line' },
         h('strong', { class: 'wb-title', dir: 'auto' }, pr.title),
         unread > 0 ? h('span', { class: 'wb-new' }, `${unread} new`) : null,
-        h('span', { class: `wb-side delivery-${pr.pipeline}` }, pipelineLabel[pr.pipeline])),
-      h('span', { class: 'wb-row-meta', dir: 'auto' },
-        [`#${pr.id}`, pr.isMine ? 'You' : pr.author, project.name, providerLabel(project.provider!), pr.reviewers.length ? reviewerSentence(pr.reviewers) : '',
-          (pr.workItems ?? []).map(link => linkedItemLabel(link, this.itemIndex.get(`${project.id}-${link.id}`))).join(', ')].filter(Boolean).join(' · '))))
+        h('span', { class: `wb-side wb-build ${build.tone}` }, build.label)),
+      meta))
   }
 
   private itemRow(row: ItemRow): HTMLElement {
     const { project, item } = row
     const open = this.expanded === row.key
-    const who = item.mine ? 'You' : item.assignedTo || 'Nobody yet'
+    const stage = workStage(item.state)
+    const who = item.mine ? 'You' : firstName(item.assignedTo ?? '') || 'Nobody yet'
+    const links = item.pullRequests ?? []
+    const prText = links.length ? [this.provider(project), links.map(link => linkedPrState(link, this.prIndex.get(`${project.id}-${link.id}`))).join(', ')]
+      : stage === 'todo' ? [] : ['no pull request yet']
     const head = h('button', { type: 'button', class: 'wb-row', 'data-board-key': row.key, 'aria-expanded': String(open),
       'aria-label': `${workTypeLabel(item.type)} #${item.id} ${item.title}`, onClick: () => { this.selected = row.key; this.openRow(row) } },
     avatar(item.assignedTo || '?'),
     h('span', { class: 'wb-row-text' },
-      h('span', { class: 'wb-row-line' },
-        h('strong', { class: 'wb-title', dir: 'auto' }, item.title),
-        h('span', { class: 'wb-side' }, item.state)),
-      h('span', { class: 'wb-row-meta', dir: 'auto' }, [`${workTypeLabel(item.type)} #${item.id}`, who, project.name, item.iteration?.split('\\').at(-1),
-        (item.pullRequests ?? []).map(link => linkedPullRequestText(link, this.prIndex.get(`${project.id}-${link.id}`))).join(', ')].filter(Boolean).join(' · '))))
-    return h('div', { role: 'listitem', class: `wb-item${open ? ' open' : ''}` }, head, open ? this.itemDetail(row) : null)
+      h('span', { class: 'wb-row-line' }, h('strong', { class: 'wb-title', dir: 'auto' }, item.title)),
+      this.metaLine([this.workTag(project, item.id, item), who, project.name, item.iteration?.split('\\').at(-1), ...prText], '')))
+    const start = h('button', { type: 'button', class: 'btn ghost small wb-start', title: `Start a session on ${item.title}`,
+      onClick: () => void startFromWorkItem(project.id, item.id) }, 'Start a session')
+    const aside = h('span', { class: 'wb-aside' }, start, h('span', { class: `wb-side wb-state${stage === 'doing' ? ' ok' : ''}` }, item.state))
+    return h('div', { role: 'listitem', class: `wb-item${open ? ' open' : ''}` }, head, aside, open ? this.itemDetail(row) : null)
   }
 
   private itemDetail(row: ItemRow): HTMLElement {
@@ -364,14 +416,17 @@ export class BriefViewComponent {
 
   private focusSelected(): void { this.el.querySelector<HTMLElement>(`[data-board-key="${CSS.escape(this.selected)}"]`)?.focus() }
 
+  /** "/" goes to the search from anywhere on the Board, unless you are already typing somewhere. */
+  private jumpToSearch(event: KeyboardEvent): void {
+    if (event.key !== '/' || event.altKey || event.ctrlKey || event.metaKey || this.el.hidden || isOverlayOpen()) return
+    if ((event.target as Element | null)?.closest('input, select, textarea, [contenteditable]')) return
+    event.preventDefault()
+    this.search.focus()
+  }
+
   private keys(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || isOverlayOpen()) return
     const target = event.target as Element
-    if (event.key === '/' && !target.closest('input, select, textarea')) {
-      event.preventDefault()
-      this.search.focus()
-      return
-    }
     if (event.key === 'Escape' && target === this.search && this.search.value) {
       this.search.value = ''
       this.setQuery('')

@@ -56,6 +56,7 @@ pub use db::{
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
     COPY_FORMATS,
 };
+mod data_import;
 mod delivery;
 mod delivery_review;
 mod delivery_review_read;
@@ -191,6 +192,7 @@ pub use agent_state::Control;
 pub(crate) use agent_ui::missions_request;
 pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
+pub use data_import::resume_data_import;
 pub use launch::is_program;
 pub use missions::DETAILS as MISSION_DETAILS;
 pub use missions_wizard::{WizardMsg, BODY as MISSION_BODY};
@@ -823,6 +825,10 @@ pub struct App {
     pub update_offer_open: bool,
     /// A validated settings file waiting for Apply or Cancel.
     pub settings_import: Option<crate::settings_transfer::ImportPreview>,
+    /// The import from the released app, while its dialog is open.
+    pub data_import: Option<crate::data_import::Dialog>,
+    /// The released app's data folder; None finds it. Tests pass a temporary one.
+    pub released_folder: Option<PathBuf>,
     /// When the next automatic update check is due; None while one is running or none is scheduled.
     pub update_check_at: Option<std::time::Instant>,
     /// True while the restart question for the ready update is open.
@@ -1584,6 +1590,8 @@ pub enum Msg {
     SettingsImportReplace(bool),
     /// Cancel the settings import preview.
     CancelSettingsImport,
+    /// The import of everything from the released app.
+    DataImport(Box<crate::data_import::ImportMsg>),
     /// Open a validated HTTP or HTTPS link in the system browser.
     OpenExternal(String),
     /// The browser request finished or failed.
@@ -2256,6 +2264,8 @@ impl App {
             update_offer: None,
             update_offer_open: false,
             settings_import: None,
+            data_import: None,
+            released_folder: None,
             update_check_at: Some(first_check_at(std::time::Instant::now())),
             update_confirm: false,
             confirm_quit: None,
@@ -3380,6 +3390,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::CancelSettingsImport => app.settings_import = None,
+        Msg::DataImport(msg) => return data_import::update(app, *msg),
         Msg::OpenExternal(url) => {
             if !crate::external::is_web_url(&url) {
                 app.status = "Only HTTP and HTTPS links can be opened in the browser.".into();

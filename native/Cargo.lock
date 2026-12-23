@@ -1692,6 +1692,7 @@ dependencies = [
  "dawsha-http",
  "dawsha-lsp",
  "dawsha-mcp",
+ "dawsha-migrate",
  "dawsha-missions",
  "dawsha-profiler",
  "dawsha-recap",
@@ -1849,6 +1850,17 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "toml_edit 0.22.27",
+]
+
+[[package]]
+name = "dawsha-migrate"
+version = "0.1.0"
+dependencies = [
+ "dawsha-core",
+ "dawsha-missions",
+ "rusqlite",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

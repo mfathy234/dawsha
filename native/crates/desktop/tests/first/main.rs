@@ -30,6 +30,7 @@ mod cli;
 mod clipboard_history;
 mod companion;
 mod connected_accounts_window;
+mod data_import;
 mod databases;
 mod db_ask;
 mod db_keys;

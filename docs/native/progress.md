@@ -1,87 +1,71 @@
 # Native port progress
 
-What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md) (generated, not edited by hand). `wip` means the native app has it but not yet everything the Electron call does; `parity` means an equivalent acceptance test passes on native.
+Where Dawsha Native stands against the released app, version 1.16.6. Row by row: [feature-ledger.md](feature-ledger.md), made from `ledger-status.json` by `node scripts/native-ledger.cjs`.
 
-## Milestone 1: terminal core (done)
+Of 468 calls, commands, tools and routes: 428 done, 24 partly, 3 missing, 13 not needed (plumbing of the released app). These come from reading the code and finding how a person reaches each one, not from using the app.
 
-| Ledger feature | Status | Native code | Test |
-|---|---|---|---|
-| `spawn` | wip | supervisor `Spawn` message, `session.rs` | supervisor `tests/agents.rs` (real shell, Claude Code, Codex, Antigravity) |
-| `write` | wip | `Input` message | `tests/server.rs`, `tests/agents.rs` |
-| `resize` | wip | `Resize` message, `layout.rs` | `tests/layout.rs` |
-| `onData` | wip | `Snapshot` and `Delta` messages | `core/tests/diff.rs`, terminal `tests/parity.rs` |
-| `onExit` | wip | `Exit` message; ended panes stay until dismissed | `tests/session.rs` |
-| `listSessions` | wip | snapshots of every session on attach | `tests/server.rs` (reconnect) |
+## Milestones
 
-## Audit of 2026-12-21
-
-Milestones 2 to 4 were marked complete too early. Every Electron feature was then compared with the native code. A feature counts as done only when a person can use it in the window.
-
-| Milestone | Done | Partly done | Missing | Not needed | Unsure |
-|---|---|---|---|---|---|
-| 2: daily driver | 37 | 72 | 25 | 6 | 0 |
-| 3: workspace | 51 | 51 | 34 | 1 | 1 |
-| 4: Files and IDE | 43 | 23 | 21 | 0 | 0 |
-
-The counts are from the day of the audit; work since then has closed some of the gaps. Milestones 2 to 5 stay open until the rest are closed. A review of every screen's design comes after that, then milestone 6.
-
-## Milestone 2: daily driver (in progress)
-
-| Ledger feature | Status | Native code | Test |
-|---|---|---|---|
-| `kill` | wip | `Kill` message; close asks first, naming the session on the message and the button | desktop `tests/app.rs` |
-| `onCloseCheck` | wip | the same confirmation, turned off in Settings | desktop `tests/app.rs` |
-| `writeClipboard` | wip | selection copy (Ctrl+Shift+C, or Ctrl+C while text is selected), Claude rows copied in reading order | desktop `tests/selection.rs`, `tests/app.rs` |
-| `getSettings` / `updateSettings` | wip | `settings.json` in the data folder: theme, font size, shell, close confirmation | desktop `tests/settings.rs`, `tests/app.rs` |
-| scrollback (no ledger row: inside xterm) | wip | `Scroll` / `Scrolled` messages, mouse wheel, Shift+PageUp/PageDown | terminal `tests/screen.rs`, desktop `tests/app.rs` |
-| programs end with the supervisor (no ledger row) | done | kill-on-close job object | supervisor `tests/jobs.rs` |
-| colours and attributes (no ledger row: inside xterm) | wip | style runs in snapshots and deltas; 16-colour theme, xterm 256, true colour | core `tests/style.rs`, terminal `tests/screen.rs`, desktop `tests/paint.rs` |
-| `pickFolder` / `checkFolder` | wip | folder button: recent folders and the Windows picker; the supervisor refuses a missing folder | desktop `tests/recent.rs`, `tests/app.rs`, supervisor `tests/server.rs` |
-| layouts (Grid / Focus) | wip | Focus shows one session; Ctrl+Tab cycles | desktop `tests/app.rs` |
-| `listResumable` | wip | Resume menu: Claude Code and Codex sessions saved for the current folder, newest first, titles read the same way as the Electron app; a click resumes it in a new pane | agents `tests/claude.rs`, `tests/codex.rs`, `tests/scan.rs` |
-| `listAgySessions` | wip | Antigravity sessions in the Resume menu | agents `tests/agy.rs`, `tests/scan.rs` |
-| tray (no ledger row: inside miniWindow) | wip | tray icon: Show Dawsha, Quit; tooltip counts waiting sessions | desktop `tests/tray.rs` |
-| `bridgeInstall` / `bridgeStatus` / `bridgeUninstall` | wip | Settings row; same files as the Electron app; asks before editing settings.json | status `tests/bridge.rs`, desktop `tests/app.rs` |
-| Shell default (no ledger row) | done | PowerShell 7 only when a real `pwsh.exe` exists; the Microsoft Store placeholder is skipped | desktop `tests/app.rs` |
-| status pills, waiting count | wip | each agent pane's last 24 rows read every second with the agent rules: Working, Needs you, Idle; tray tooltip | status `tests/rules.rs`, desktop `tests/pane.rs` |
-| pane to agent session | wip | supervisor gives each pane `DAWSHA_PANE_ID` and reports pid, start and folder (`Started`); the window matches Claude Code by `sessions/<pid>.json` (live processes only), Codex and Antigravity by their rollouts | supervisor `tests/pane_env.rs`, desktop `tests/pane_session.rs` |
-| side panel: Accounts | wip | saved Claude accounts from the Electron vault; Save current, Switch and Remove (both ask, naming the account) | desktop `tests/panel.rs`, `tests/services.rs` |
-| side panel: Usage | wip | today and this week, by agent and by project (recent folders) | desktop `tests/services.rs`, usage tests |
-| side panel: Skills | wip | installed skills and agents, filters, search, export, Dawsha skill install / update / remove | desktop `tests/skills_tab.rs` |
-| side panel: Session | wip | context and the files the focused session wrote | desktop `tests/session_tab.rs` |
-| Relay chat | wip | Chat layout: the session as turns, composer to the active agent, slash suggestions, to-dos, handover with catch-up | desktop `tests/chat*.rs` |
-| notifications | wip | a toast per waiting prompt while the window is unfocused; click focuses the pane; history in the native data folder | desktop `tests/notify.rs` |
-| start with Windows | wip | own Run value `io.github.mfathy234.dawsha.native`, never the Electron entry | desktop `tests/startup.rs` |
-| recordings | wip | supervisor records in the Electron format when on (default off); Recordings tab with confirmed delete | supervisor `tests/recording.rs`, desktop `tests/recordings.rs` |
-| Mini window, Pip | wip | always-on-top Mini window from the tray; Pip with moods, 60 fps cap, still under reduced motion | desktop `tests/mini.rs`, `tests/companion.rs` |
-
-| live account limits | wip | one accounts service on its own thread; limits refreshed when the Accounts tab opens and every minute while open | desktop `tests/accounts_worker.rs` |
-| update download | wip | `native-v` releases only; installer and `.sha256` verified before the "Restart to update" pill; asks first, naming the version | desktop `tests/update_check.rs`, `tests/updates.rs` |
-
-Every row above is `wip` until it has an acceptance test matching the Electron one. The largest gaps: adding and renaming accounts, account limit warnings, editing instruction files, most notification types, Mini window actions, the full resume list, recording replay, and the "In this chat" tab.
-
-## Milestone 3: workspace (in progress)
-
-| Area | Status | Native code | Test |
-|---|---|---|---|
-| Home board | wip | Home layout: counts, session cards, Pip, recap, usage, Limits (Claude, Codex, Antigravity), Up next, Day, Needs you with quick replies, pull requests | desktop `tests/home*.rs` |
-| Missions | wip | Missions layout: list, board, New mission, Start / Pause / Resume / Stop / Retry / Recover / Handoff / Edit plan / Inspect diff / Merge (each asks first); workers start with quota from all three agents | desktop `tests/missions_*.rs`, missions crate tests |
-| Services | wip | Services layout: run commands, Start / Stop / Restart, CPU and memory history, logs, dev ports with Free this port, outdated packages | desktop `tests/services_ui.rs`, services crate tests |
-| Delivery | wip | Delivery layout: pull requests and work items, PR details, unread comments, merge when green; PR state and Fix CI on agent panes; Clean up worktrees; sessions in a new worktree | desktop `tests/delivery*.rs`, `tests/pr_watch_ui.rs`, `tests/worktree_launch.rs` |
-
-In progress: branch picker and setup command, start session from a work item, PR notifications, containers / environments / performance pages, run-to-port attribution, Home ports widget.
-
-Library crates behind these screens (each with tests ported from the Electron ones): `dawsha-workspace`, `dawsha-missions`, `dawsha-devops`, `dawsha-services`, `dawsha-git`, `dawsha-turns`, `dawsha-timeline`, `dawsha-recap`, `dawsha-sessions`. From milestone 2: `dawsha-store`, `dawsha-recordings`, `dawsha-skills`, `dawsha-status`, `dawsha-usage`, `dawsha-chat`, `dawsha-accounts`, `dawsha-system`, `dawsha-agents`.
-
-## Design system (in progress)
-
-Every screen is being rebuilt from one component library, `native/crates/desktop/src/ui/` (spec: `docs/native/design-system.md`), so the native app matches the current Electron design. `DAWSHA_NATIVE_LAYOUT=gallery` shows every component.
-
-| Piece | Status | Notes |
+| Milestone | What it covers | State |
 |---|---|---|
-| Foundations | done | Geist, JetBrains Mono and Arabic fonts bundled; 86 line icons; spacing, radius, size and type tokens; theme colours as the Electron app shows them at run time |
-| Components | done | buttons, split button, icon buttons, chips, counters, striped bars, segmented controls, tabs, fields, switch, checkbox, code editor, list rows, settings rows, cards, anchor cards, tiles, menus, toasts, dialogs with named confirmations, empty, loading and error states, page and sidebar layout, terminal pane frame |
-| Motion | done | hover and press ease (100 ms); one selection indicator slides for views, segments and tabs (160 ms); menus, dialogs and toasts rise in, dialog scrims fade (160-200 ms); the switch thumb slides; reduced motion makes all of it instant |
-| Screens on it | wip | top bar, session list, Home (all cards), terminal panes, Databases; Missions, Services, Work, Settings and the side panel in progress; Files, HTTP, Tools, chat and dialogs next |
+| 0. Reference | the released build, the feature ledger | ledger checked against 1.16.6 |
+| 1. Risk prototypes | terminal and reconnect, editor and text input, packaging, companion | built |
+| 2. Daily driver | terminals and sessions, resume, recordings, accounts, usage, status, notifications, layouts, chat and relay, Mini window, tray, Pip, settings | features in; ledger gaps below |
+| 3. Workspace | Git, worktrees, checkpoints, pull requests and work items, Missions, services, schedules, Docker, logs, Home | features in; ledger gaps below |
+| 4. Files and IDE | explorer, editor, search, local history, navigation, language servers, debugger, tests, profiler | features in; ledger gaps below |
+| 5. Connected tools | HTTP, databases, MCP servers, crypto and developer tools, browser, previews, diagrams, remote access, CLI | features in; ledger gaps below |
+| 6. Release parity | packaging, portable mode, update channels, accessibility, data import and going back, measurements, staged use | not finished |
+| 7. Other platforms | macOS and Linux | optional, not started |
 
-`tests/design_system.rs` fails if a rebuilt screen styles iced widgets itself; the list of screens not yet rebuilt may only shrink.
+"Features in" does not mean the milestone's exit condition is met: a week of real use, long soak runs and the planned measurements have no recorded result.
+
+## What is left
+
+Missing:
+- A pane does not show how much memory its session's processes use.
+- "Continue in another agent" does not show where the earlier conversation was saved (no Copy path, no Show in folder).
+- A debugger download cannot be cancelled.
+
+Partly, in the order a person would meet them:
+- `dawsha` is not put on PATH by the installer, so the 11 typed commands work only through the full path of `dawsha.exe`.
+- A chat message queued while the agent works gets no checkpoint, so it has no Undo or Rewind.
+- A terminal file path opens only in Files: no open in the default app or VS Code, no copy path.
+- "Continue in another agent" does not list the changed files.
+- The editor has no changes view against main, and a deleted file cannot be opened from it.
+- Discard works on one file at a time.
+- A commit's details show neither author email nor committer, and only the file you came from can be opened.
+- Files move through a dialog, not by dragging.
+- Merging an editor conflict does not keep both sides in Local History.
+- Worktree clean-up can miss branches that were merged on GitHub.
+- Remote access has no field for the email that receives the one-time PIN.
+- Turning on live session info does not name the status line command it replaces, or say first that the settings file cannot be read.
+- Unsure: CLI and remote notices may not appear as messages in the window.
+
+Also left for milestone 6, outside the ledger:
+- Bringing data over from the released app (today: settings only) and going back.
+- Installer safety, portable mode, Stable and Preview channels, a release workflow.
+- The screen by screen design review, and accessibility.
+- Measured size, memory and speed; the hardware matrix; staged use before it becomes the default.
+
+## Checked only in pictures, or only by tests
+
+Screens were compared with the released design as pictures drawn without a window. Tests run on GitHub. There is no record of a person confirming these in the running app, so try them before relying on them:
+- terminals with real Claude Code, Codex and Antigravity sessions over a working day, and a relay across all three
+- toasts and their Allow and Deny buttons, tray, taskbar badge, jump list, Mini window
+- file drop, clipboard, Arabic text in the terminal, chat and editor, keyboard only use, screen scaling
+- the built-in browser and HTML previews, PlantUML, debugger, language servers, profiler
+- database servers, remote access from a phone over the tunnel
+- the installer, the uninstaller and an in-app update
+
+## Different on purpose
+
+- A separate preview app, "Dawsha Native (preview)", installed beside the released one, with its own data folder, startup entry and command pipe.
+- Updates come only from `native-v` releases.
+- Terminals run in a separate supervisor program; the window talks to it.
+- The interface is drawn natively, so it can differ in small ways from the released screens.
+- The resume list covers the released list calls; the unused ones were not ported.
+- A phone's terminal size is accepted and the desktop size is kept, as in the released app.
+
+## Design system
+
+Screens are built from one component library, `native/crates/desktop/src/ui/` (spec: [design-system.md](design-system.md)). `DAWSHA_NATIVE_LAYOUT=gallery` shows every component, and `tests/design_system.rs` stops a rebuilt screen from styling widgets itself.

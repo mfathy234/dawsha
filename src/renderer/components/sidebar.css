@@ -66,8 +66,8 @@
 .kept-session-row:hover .sess-body,
 .kept-session-row:focus-within .sess-body,
 .kept-session-row:has(.sess-more[aria-expanded='true']) .sess-body {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent);
-  mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 84px), transparent calc(100% - 48px));
+  mask-image: linear-gradient(to right, #000 calc(100% - 84px), transparent calc(100% - 48px));
 }
 
 .sess-row.editing {
