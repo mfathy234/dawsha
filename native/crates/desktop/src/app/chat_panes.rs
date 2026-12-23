@@ -2,6 +2,7 @@
 
 use super::{position, App, Layout, Msg};
 use crate::app::{chat_box::ComposeMsg, chat_view::ChatViewMsg};
+use crate::chat_select::SelectMsg;
 use dawsha_core::ids::SessionId;
 use iced::widget::operation;
 use iced::widget::text_editor::Action;
@@ -108,6 +109,7 @@ fn takes_focus(message: &Msg) -> bool {
         message,
         Msg::ChatScrolled(_)
             | Msg::ChatView(ChatViewMsg::Scrolled { .. })
+            | Msg::ChatView(ChatViewMsg::Select(SelectMsg::Drag(_) | SelectMsg::Outside))
             | Msg::Compose(ComposeMsg::Edit(Action::Scroll { .. }))
     )
 }
@@ -169,10 +171,13 @@ pub(super) fn settle(app: &mut App, routed: Routed, task: Task<Msg>) -> Task<Msg
 /// Moving to another pane takes the caret along, so nothing typed stays with the pane left behind.
 fn keyboard_follows(app: &mut App, before: usize) -> Task<Msg> {
     let now = app.chat_shown().then(|| focused_session(app)).flatten();
+    // A press on the thread's text keeps the keys with the thread.
+    let held = now.and_then(|session| app.chat.of(session));
+    let held = held.is_some_and(|chat| chat.view.select.focused);
     let moved = app.focused != before || app.chat.typing != now;
     app.chat.typing = now;
     match now {
-        Some(session) if moved => operation::focus(super::chat::composer_id(session)),
+        Some(session) if moved && !held => operation::focus(super::chat::composer_id(session)),
         _ => Task::none(),
     }
 }
@@ -181,6 +186,7 @@ fn keyboard_follows(app: &mut App, before: usize) -> Task<Msg> {
 pub(super) fn show_terminal(app: &mut App, session: SessionId) {
     if let Some(chat) = app.chat.of_mut(session) {
         chat.shown = false;
+        chat.view.select.clear();
         chat.compose.menu = None;
         chat.lightbox = None;
         chat.switching = false;

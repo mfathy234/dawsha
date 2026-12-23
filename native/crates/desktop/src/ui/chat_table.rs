@@ -2,12 +2,12 @@
 
 use super::chat_text::{gather, Ctx, PLAIN};
 use super::look::Look;
+use super::select_text::{Selecting, Words};
 use super::{fonts, tokens, typo::Role};
 use dawsha_chat::markdown::{Align, Inline, Table};
 use iced::alignment::Horizontal;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::text::Wrapping;
-use iced::widget::{container, rich_text, scrollable, Column, Row};
+use iced::widget::{container, scrollable, Column, Row};
 use iced::{Element, Length};
 
 const CELL_MIN: f32 = 80.0;
@@ -103,9 +103,7 @@ fn line<M: Clone + 'static>(
             _ if right_to_left(&words(cell)) => Horizontal::Right,
             _ => Horizontal::Left,
         };
-        let text = rich_text(spans)
-            .on_link_click(|message: M| message)
-            .wrapping(Wrapping::WordOrGlyph);
+        let text = Words::new(spans, ctx.select.and_then(Selecting::take));
         let width = widths.get(column).copied().unwrap_or(CELL_MIN);
         out = out.push(
             container(text)
