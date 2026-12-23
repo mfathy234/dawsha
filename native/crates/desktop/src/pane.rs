@@ -188,6 +188,12 @@ pub fn name_panes(panes: &mut [Pane]) {
 /// Rows from the bottom of the screen the status rules look at (the same as the Electron app).
 pub const STATUS_TAIL_ROWS: usize = 24;
 
+/// The last rows with text. The empty rows under them don't count: a fresh agent draws at the top of a tall pane, and
+/// a question missed there would be answered by the next Enter.
+pub fn status_tail(lines: &[String]) -> String {
+    crate::chat_compose::screen_tail(lines, STATUS_TAIL_ROWS)
+}
+
 /// Reads what an agent pane is doing from the bottom of its screen. Shells and ended sessions
 /// have no activity.
 pub fn read_activity(
@@ -198,11 +204,7 @@ pub fn read_activity(
     if pane.exit.is_some() {
         return None;
     }
-    let lines = &pane.snapshot.lines;
-    let tail = lines
-        .iter()
-        .skip(lines.len().saturating_sub(STATUS_TAIL_ROWS));
-    let text = tail.map(String::as_str).collect::<Vec<_>>().join("\n");
+    let text = status_tail(&pane.snapshot.lines);
     let screen = dawsha_status::rules::Screen {
         text: &text,
         title: None,

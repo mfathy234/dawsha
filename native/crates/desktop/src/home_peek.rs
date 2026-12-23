@@ -8,8 +8,7 @@ pub const READ_ROWS: usize = PREVIEW_LINES * 6;
 
 /// The last non-empty lines at the bottom of a screen, in order, with trailing spaces removed.
 pub fn preview_lines(rows: &[String]) -> Vec<String> {
-    let start = rows.len().saturating_sub(READ_ROWS);
-    let mut lines: Vec<String> = rows[start..]
+    let mut lines: Vec<String> = crate::chat_compose::last_rows(rows, READ_ROWS)
         .iter()
         .map(|row| row.trim_end().to_string())
         .filter(|row| !row.trim().is_empty())

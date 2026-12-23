@@ -156,7 +156,8 @@ impl<'a> Draw<'a> {
                 bottom: ui::tokens::SP4,
                 ..iced::Padding::ZERO
             });
-        if self.rows.is_empty() {
+        let sent = self.sent();
+        if self.rows.is_empty() && sent.is_empty() {
             lines = lines.push(chat_rows::inset(self.empty()));
         }
         if self.skipped > 0 {
@@ -167,10 +168,22 @@ impl<'a> Draw<'a> {
             lines = lines.push(chat_rows::inset(line));
         }
         lines = self.entry_lines(lines);
+        for message in sent {
+            lines = lines.push(chat_rows::inset(message));
+        }
         if let Some(working) = overlay::working_line(self) {
             lines = lines.push(chat_rows::inset(working));
         }
         lines.into()
+    }
+
+    /// What was just typed into the agent and is not in its log yet.
+    fn sent(&self) -> Vec<Element<'a, Msg>> {
+        let session = self.app.chat.active_session();
+        let sent = self.app.chat.compose.sent.iter();
+        sent.filter(|item| Some(item.session) == session)
+            .map(|item| message::sending(&self.look, &item.text))
+            .collect()
     }
 
     /// The thread's entries, the runs of tool rows held tight together.

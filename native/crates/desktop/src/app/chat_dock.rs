@@ -289,6 +289,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     let now_ms = chrono::Utc::now().timestamp_millis();
     remind(app, now_ms);
     look(app, now_ms);
+    super::chat_sent::settle(app, now);
     super::chat_queue::release(app, now, now_ms)
 }
 

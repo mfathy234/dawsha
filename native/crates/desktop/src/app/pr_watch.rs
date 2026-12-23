@@ -8,7 +8,7 @@ use iced::Task;
 use super::pr_links;
 use super::{chat, pr_actions, pr_tidy, prefs::change_settings, App, Msg};
 use crate::notify_toast;
-use crate::pane::{Kind, Pane, STATUS_TAIL_ROWS};
+use crate::pane::{status_tail, Kind, Pane};
 use crate::pr_watch::{spawn, WatchCommand, WatchEvent, WatchWorker};
 use crate::pr_watch_ui::{self as pw, Armed, PrWatchMsg};
 use crate::prompt_guard;
@@ -55,8 +55,7 @@ fn last_segment(folder: &str) -> &str {
 /// The sentence for a session that the typed text cannot go into, or None when it may take the text.
 pub(super) fn refusal_of(pane: &Pane) -> Option<String> {
     let agent = pane.kind.agent().unwrap_or("shell");
-    let start = pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS);
-    let tail = pane.snapshot.lines[start..].join("\n");
+    let tail = status_tail(&pane.snapshot.lines);
     prompt_guard::refusal(
         &pane.name,
         agent,
@@ -71,12 +70,8 @@ pub(super) fn asks_now(pane: &Pane) -> bool {
     let Some(agent) = pane.kind.agent() else {
         return false;
     };
-    let start = pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS);
     pane.activity == Some(RuleState::Blocked)
-        || dawsha_status::rules::detect_permission_prompt(
-            &pane.snapshot.lines[start..].join("\n"),
-            agent,
-        )
+        || dawsha_status::rules::detect_permission_prompt(&status_tail(&pane.snapshot.lines), agent)
 }
 
 /// [`asks_now`] without the agent's state alone, which a picker that only asks a question also sets.
@@ -84,8 +79,7 @@ pub(super) fn asks_approval(pane: &Pane) -> bool {
     let Some(agent) = pane.kind.agent() else {
         return false;
     };
-    let start = pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS);
-    dawsha_status::rules::detect_permission_prompt(&pane.snapshot.lines[start..].join("\n"), agent)
+    dawsha_status::rules::detect_permission_prompt(&status_tail(&pane.snapshot.lines), agent)
 }
 
 /// Types text into the pane at `index` and submits it, the way the chat box does. A refused pane keeps the text and shows

@@ -64,12 +64,7 @@ pub fn permission_prompt(pane: &Pane) -> Option<String> {
         return None;
     }
     let lines = &pane.snapshot.lines;
-    let tail = lines
-        .iter()
-        .skip(lines.len().saturating_sub(crate::pane::STATUS_TAIL_ROWS))
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let tail = crate::pane::status_tail(lines);
     dawsha_status::rules::detect_permission_prompt(&tail, agent).then_some(tail)
 }
 

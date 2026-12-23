@@ -7,7 +7,7 @@ use crate::chat::{submit_delay, SUBMIT};
 use crate::frame::model::State;
 use crate::home_needs::QuickReply;
 use crate::inbox_page::{self, Entry, Question};
-use crate::pane::{Pane, STATUS_TAIL_ROWS};
+use crate::pane::{status_tail, Pane};
 use dawsha_core::message::Message;
 use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
@@ -63,9 +63,7 @@ fn index_of(app: &App, session: u64) -> Option<usize> {
 }
 
 fn question_of(pane: &Pane) -> Question {
-    let lines = pane.reading_lines();
-    let start = lines.len().saturating_sub(STATUS_TAIL_ROWS);
-    inbox_page::question(&lines[start..].join("\n"))
+    inbox_page::question(&status_tail(&pane.reading_lines()))
 }
 
 fn state_of(app: &App, pane: &Pane) -> Option<(State, u64)> {

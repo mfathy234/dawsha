@@ -93,6 +93,7 @@ pub(super) fn release(app: &mut App, now: Instant, now_ms: i64) -> Task<Msg> {
             app.status = refusal;
         } else if super::chat::type_message(app, session, &text).is_some() {
             app.chat.compose.pending.remove(index);
+            super::chat_sent::note(app, session, &text);
             if codex {
                 app.chat.view.confirm = Some(Confirm::new(session, text.clone()));
             }

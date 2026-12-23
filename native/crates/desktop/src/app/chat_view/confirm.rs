@@ -85,8 +85,7 @@ pub(super) fn check(app: &mut App, now: i64) {
     else {
         return;
     };
-    let lines = &pane.snapshot.lines;
-    let screen = &lines[lines.len().saturating_sub(SCREEN_ROWS)..];
+    let screen = crate::chat_compose::last_rows(&pane.snapshot.lines, SCREEN_ROWS);
     // Never a key while the agent asks for something: it would answer the question.
     if pr_watch::asks_now(pane) || !composer_holds(screen, &confirm.text) {
         return;

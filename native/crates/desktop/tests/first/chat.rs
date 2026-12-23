@@ -249,3 +249,13 @@ fn transcript_images_are_read_only_inside_the_canonical_project_or_paste_folder(
             .contains("outside its allowed folder")
     );
 }
+
+#[test]
+fn a_finished_read_lets_the_next_one_start() {
+    let session = dawsha_core::ids::SessionId(7);
+    let mut chat = dawsha_desktop::chat::ChatState::default();
+    chat.start(session, dawsha_desktop::pane::Kind::Claude);
+    chat.loading = true;
+    chat.apply_prepared_read(session, Vec::new(), None, Vec::new(), 0);
+    assert!(!chat.loading, "the chat would never show another message");
+}

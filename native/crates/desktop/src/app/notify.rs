@@ -4,7 +4,7 @@
 use super::{App, Msg};
 use crate::notify::{append_history, needs_entry, needs_text, NeedsEvents};
 use crate::notify_toast;
-use crate::pane::{Pane, STATUS_TAIL_ROWS};
+use crate::pane::{status_tail, Pane};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_status::rules::detect_permission_prompt;
@@ -101,12 +101,7 @@ fn alert(pane: &Pane, events: NeedsEvents) -> NeedsAlert {
         .as_ref()
         .and_then(|launch| folder_name(&launch.cwd));
     let lines = &pane.snapshot.lines;
-    let tail = lines
-        .iter()
-        .skip(lines.len().saturating_sub(STATUS_TAIL_ROWS))
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let tail = status_tail(lines);
     let agent = pane.kind.agent().unwrap_or("shell");
     let prompt = detect_permission_prompt(&tail, agent).then_some(tail.clone());
     NeedsAlert {
@@ -223,14 +218,7 @@ pub(super) fn activated(app: &mut App, activation: notify_toast::Activation) -> 
     if let (Some(answer), Some(prompt)) = (activation.answer, activation.prompt) {
         let pane = &app.panes[index];
         let agent = pane.kind.agent().unwrap_or("shell");
-        let tail = pane
-            .snapshot
-            .lines
-            .iter()
-            .skip(pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS))
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let tail = status_tail(&pane.snapshot.lines);
         let valid = tail == prompt && detect_permission_prompt(&tail, agent) && !pane.ended();
         if valid {
             app.send(Message::Input {

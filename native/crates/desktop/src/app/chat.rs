@@ -163,6 +163,7 @@ pub(super) fn read_done(
                 read.images,
                 read.image_start,
             );
+            super::chat_sent::settle(app, std::time::Instant::now());
             if app.chat.active_session() == Some(session) {
                 let turns = super::turns::read(app);
                 let diagrams = super::chat_view::draw_diagrams(app);
@@ -557,6 +558,7 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     let Some(bytes) = type_message(app, session, &text) else {
         return Task::none();
     };
+    super::chat_sent::note(app, session, &text);
     super::when_done::typed(app, session, &bytes);
     if kind == Kind::Codex {
         let confirm = super::chat_view::confirm::Confirm::new(session, text.clone());
