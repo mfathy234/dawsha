@@ -10,17 +10,59 @@ pub fn palette(theme: Theme, accent: Accent) -> Palette {
     foundation(&mut p, theme);
     if accent == Accent::Ember {
         p.accent = hex(if theme.is_light() { 0xd9622b } else { 0xe2713a });
-        p.on_accent = ink_on(p.accent);
-        if theme != Theme::DawshaCards {
-            p.done = p.accent;
-        }
         let term_light = luminance(p.terminal.background) > 0.4;
-        let cursor_base = hex(if term_light { 0xd9622b } else { 0xe2713a });
-        p.terminal.cursor = readable(cursor_base, term_light, &[p.terminal.background]);
-        p.selection = selection_for(p.terminal.cursor, p.terminal);
-        p.terminal.selection = p.selection;
+        let cursor = hex(if term_light { 0xd9622b } else { 0xe2713a });
+        paint_accent(&mut p, theme, cursor);
     }
     p
+}
+
+/// The released accent swatches: the id, the colour on dark themes and the one on light themes.
+const SWATCHES: [(&str, u32, u32); 6] = [
+    ("mint", 0x34d399, 0x007451),
+    ("sky", 0x74b6ff, 0x1266ac),
+    ("violet", 0xb59aff, 0x6947ae),
+    ("amber", 0xf9b765, 0x915500),
+    ("rose", 0xff859c, 0xac3452),
+    ("teal", 0x54d5dc, 0x00727b),
+];
+
+/// `id` when it names a swatch, otherwise empty: the theme's own accent.
+pub fn swatch_id(id: &str) -> &'static str {
+    SWATCHES
+        .iter()
+        .find(|swatch| swatch.0 == id)
+        .map_or("", |swatch| swatch.0)
+}
+
+/// `p` with the swatch `id` over the theme's accent, moved until it reads on every surface.
+pub fn swatched(mut p: Palette, theme: Theme, id: &str) -> Palette {
+    let Some(&(_, dark, light)) = SWATCHES.iter().find(|swatch| swatch.0 == id) else {
+        return p;
+    };
+    let is_light = theme.is_light();
+    let surfaces = [p.bg, p.chrome, p.surface, p.raised, p.pop, p.well];
+    p.accent = readable(
+        hex(if is_light { light } else { dark }),
+        is_light,
+        &surfaces,
+    );
+    let term_light = luminance(p.terminal.background) > 0.4;
+    let cursor = hex(if term_light { light } else { dark });
+    paint_accent(&mut p, theme, cursor);
+    p
+}
+
+/// Carries a changed accent to the label over it, the done state and the terminal.
+fn paint_accent(p: &mut Palette, theme: Theme, cursor: Color) {
+    p.on_accent = ink_on(p.accent);
+    if theme != Theme::DawshaCards {
+        p.done = p.accent;
+    }
+    let term_light = luminance(p.terminal.background) > 0.4;
+    p.terminal.cursor = readable(cursor, term_light, &[p.terminal.background]);
+    p.selection = selection_for(p.terminal.cursor, p.terminal);
+    p.terminal.selection = p.selection;
 }
 
 fn luminance(color: Color) -> f32 {

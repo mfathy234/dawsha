@@ -2,9 +2,20 @@
 
 use crate::app::{App, Msg};
 use crate::pane::Kind as Agent;
-use crate::ui::rings::{Stage, RING, RING_SMALL};
-use crate::ui::tokens::{ICON_XL, SP1, SP2};
+use crate::theme::mark;
+use crate::ui::account_pill::{AVATAR, CHEVRON, PILL_GAP, PILL_PAD};
+use crate::ui::rings::{Stage, RING};
+use crate::ui::tokens::{ICON_MD, SP1, SP3};
 use crate::ui::{self, Look, Role};
+use iced::widget::row;
+use iced::{Alignment, Padding};
+
+/// What stands beside each agent's mark. A narrow bar drops the numbers first, then every window but the fullest.
+#[derive(Clone, Copy)]
+pub(super) struct Parts {
+    pub percent: bool,
+    pub both: bool,
+}
 
 /// One limit window: the ring's letters, the window's name and the used share.
 pub(in crate::view) struct Window {
@@ -33,15 +44,15 @@ pub(in crate::view) struct Usage {
 
 impl Usage {
     /// The windows drawn: all of them, or only the fullest on a narrow bar.
-    fn shown(&self, compact: bool) -> Vec<&Window> {
-        if compact {
+    fn shown(&self, both: bool) -> Vec<&Window> {
+        if both {
+            self.windows.iter().collect()
+        } else {
             self.windows
                 .iter()
                 .max_by_key(|w| w.percent)
                 .into_iter()
                 .collect()
-        } else {
-            self.windows.iter().collect()
         }
     }
 }
@@ -102,81 +113,126 @@ pub(in crate::view) fn usage(app: &App) -> Vec<Usage> {
     all
 }
 
-/// The width the rings and their numbers take.
-pub(super) fn width(all: &[Usage], compact: bool, marks: bool) -> f32 {
-    let ring = if compact { RING_SMALL } else { RING };
+/// The width the marks, rings and numbers take.
+pub(super) fn width(all: &[Usage], parts: Parts) -> f32 {
     let groups: f32 = all
         .iter()
         .map(|usage| {
-            let windows: f32 = usage
-                .shown(compact)
+            let shown = usage.shown(parts.both);
+            let windows: f32 = shown
                 .iter()
                 .map(|w| {
                     let words = format!("{}%", w.percent);
-                    ring + SP1 + ui::text_width(&words, Role::Label, None) + 2.0 * SP1
+                    let number = if parts.percent {
+                        SP1 + ui::text_width(&words, Role::Label, None)
+                    } else {
+                        0.0
+                    };
+                    RING + number
                 })
                 .sum();
-            let mark = if marks { ICON_XL + SP1 } else { 0.0 };
-            mark + windows
+            ICON_MD + SP1 + windows + gap(parts) * shown.len().saturating_sub(1) as f32
         })
         .sum();
-    groups + SP2 * all.len().saturating_sub(1) as f32
+    groups + SP3 * all.len().saturating_sub(1) as f32
 }
 
-/// One pressable group of rings per agent; pressing opens "Limits by agent".
+/// The room between two windows of one agent; a number keeps a little more before the next ring.
+fn gap(parts: Parts) -> f32 {
+    if parts.percent {
+        2.0 * SP1
+    } else {
+        SP1
+    }
+}
+
+/// One pressable group per agent: its mark, then its rings; pressing opens "Limits by agent".
 pub(super) fn rings<'a>(
     app: &'a App,
     look: &Look,
     all: Vec<Usage>,
-    compact: bool,
-    marks: bool,
+    parts: Parts,
 ) -> iced::Element<'a, Msg> {
-    let mut strip = iced::widget::row![].spacing(SP2);
+    let mut strip = row![].spacing(SP3);
     for usage in all {
-        let mut group = iced::widget::row![]
-            .spacing(SP1)
-            .align_y(iced::Alignment::Center);
-        if marks {
-            group = group.push(super::super::home_marks::agent_mark(
+        let (letter, bg, fg) = mark(usage.agent, app.settings.theme);
+        let mut numbers = row![].spacing(gap(parts)).align_y(Alignment::Center);
+        for window in usage.shown(parts.both) {
+            let mut one = row![ui::rings::ring(
                 look,
-                usage.agent,
-                app.settings.theme,
-            ));
+                window.percent,
+                window.stage,
+                Some(window.letters)
+            )]
+            .spacing(SP1)
+            .align_y(Alignment::Center);
+            if parts.percent {
+                one = one.push(ui::rings::ring_percent(look, window.percent, window.stage));
+            }
+            numbers = numbers.push(one);
         }
-        let mut numbers = iced::widget::row![]
-            .spacing(SP2)
-            .align_y(iced::Alignment::Center);
-        for window in usage.shown(compact) {
-            let letters = (!compact).then_some(window.letters);
-            numbers = numbers.push(
-                iced::widget::row![
-                    ui::rings::ring(look, window.percent, window.stage, letters),
-                    ui::rings::ring_percent(look, window.percent, window.stage),
-                ]
-                .spacing(SP1)
-                .align_y(iced::Alignment::Center),
-            );
-        }
+        let group = row![ui::mark(look, letter, bg, fg, ICON_MD), numbers]
+            .spacing(SP1)
+            .align_y(Alignment::Center);
         let mut tip = usage.agent.label().to_string();
         for window in &usage.windows {
             tip.push_str(&format!(" · {} {}%", window.name, window.percent));
         }
-        let face = ui::press::press(group.push(numbers))
-            .padding(iced::Padding::from([2.0, 0.0]))
+        let face = ui::press::press(group)
+            .padding(Padding::from([2.0, 0.0]))
             .on_press(Msg::ToggleLimits);
         strip = strip.push(ui::tip_on(look, face, tip));
     }
-    strip.align_y(iced::Alignment::Center).into()
+    strip.align_y(Alignment::Center).into()
 }
 
-/// The active Claude account's name, when one is signed in and Settings show it on the main screen.
-pub(super) fn account(app: &App) -> Option<String> {
+/// The active Claude account as the bar shows it.
+pub(super) struct Face {
+    pub name: String,
+    color: String,
+}
+
+/// The active Claude account, when one is signed in and Settings show it on the main screen.
+pub(super) fn face(app: &App) -> Option<Face> {
     if !app.settings.account_settings.show_in_topbar {
         return None;
     }
     let view = app.panel.accounts.view.as_ref()?;
-    view.rows
-        .iter()
-        .find(|row| row.active)
-        .map(|row| ui::fit_text(&row.name, 14))
+    let row = view.rows.iter().find(|row| row.active)?;
+    let label = row.label.trim();
+    let name = if label.is_empty() {
+        row.email.split('@').next().unwrap_or_default()
+    } else {
+        label
+    };
+    let name = if name.is_empty() { &row.name } else { name };
+    Some(Face {
+        name: ui::fit_text(name, 22),
+        color: row.color.clone(),
+    })
+}
+
+/// The width of the account button, with or without its name.
+pub(super) fn face_width(face: &Face, named: bool) -> f32 {
+    let base = AVATAR + 2.0 * PILL_PAD;
+    if named {
+        base + ui::text_width(&face.name, Role::Body, None) + 2.0 * PILL_GAP + CHEVRON + PILL_PAD
+    } else {
+        base
+    }
+}
+
+/// The account's round initial, with its name and a chevron when there is room; pressing opens the limits.
+pub(super) fn account_button<'a>(
+    look: &Look,
+    face: Face,
+    named: bool,
+    open: bool,
+) -> iced::Element<'a, Msg> {
+    let tint = ui::account_tint(look, &face.color);
+    let initials = ui::chip::initials(&face.name);
+    let tip = format!("Claude account: {}", face.name);
+    let name = named.then_some(face.name);
+    let button = ui::account_pill(look, initials, tint, name, open, Msg::ToggleLimits);
+    ui::tip_on(look, button, tip)
 }

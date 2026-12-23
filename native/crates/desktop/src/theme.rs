@@ -113,7 +113,7 @@ fn hexa(rgb: u32, alpha: f32) -> Color {
 mod accents;
 mod data;
 pub(crate) mod tone;
-pub use accents::palette;
+pub use accents::{palette, swatch_id, swatched};
 pub use tone::palette_of;
 
 /// Corner radius of controls and panes.

@@ -9,7 +9,7 @@ use iced::widget::Canvas;
 use iced::{Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};
 
 /// The side of one ring.
-pub const RING: f32 = 24.0;
+pub const RING: f32 = 26.0;
 /// The side of the small, unlettered ring of a narrow top bar.
 pub const RING_SMALL: f32 = 18.0;
 
@@ -102,7 +102,7 @@ impl<M> canvas::Program<M> for Ring {
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let centre = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-        let radius = (bounds.width - self.stroke) / 2.0 - 0.5;
+        let radius = (bounds.width - self.stroke) / 2.0;
         let stroke = |color| {
             Stroke::default()
                 .with_width(self.stroke)

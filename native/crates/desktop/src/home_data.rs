@@ -151,6 +151,8 @@ pub struct HomeState {
     pub icon_paths: HashMap<String, Option<String>>,
     /// Why a project icon could not be inspected.
     pub icons_error: Option<String>,
+    /// A background read of project pictures is running.
+    pub icons_busy: bool,
     /// Project whose icon controls are open in the Home settings popover.
     pub project_settings: Option<String>,
     /// Home's focus timer; it runs while any page is shown.

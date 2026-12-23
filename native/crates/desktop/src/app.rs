@@ -79,6 +79,7 @@ mod http_editor;
 pub mod http_json;
 mod http_run;
 pub mod http_view_data;
+mod icons;
 pub mod in_chat;
 pub mod inventory_service;
 mod item_start;
@@ -2007,6 +2008,8 @@ pub enum Msg {
     ConfirmDeleteAllRecordings,
     /// Home's data was read (or failed to read).
     HomeLoaded(Box<HomeLoad>),
+    /// The pictures of projects not looked at before.
+    IconsRead(std::collections::HashMap<String, Option<String>>),
     /// Opens the picker for one recent project's icon.
     PickProjectIcon(String),
     /// Opens the project's Home settings.
@@ -2870,7 +2873,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
-    let task = Task::batch([task, load, taskbar::sync(app), page, preview, keys]);
+    let pictures = icons::follow(app);
+    let task = Task::batch([
+        task,
+        load,
+        taskbar::sync(app),
+        page,
+        preview,
+        keys,
+        pictures,
+    ]);
     Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
 
@@ -3219,6 +3231,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
+        Msg::IconsRead(found) => icons::read(app, found),
         Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
         Msg::OpenProjectSettings(folder) => {
             if app.settings.recent_folders.contains(&folder) {

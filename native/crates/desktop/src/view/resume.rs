@@ -10,7 +10,7 @@ use crate::app::resume_picker::{open_pane, title_of, visible, PickerMsg};
 use crate::app::{missing_project_notice, App, Msg, ResumeEntry};
 use crate::pane::Kind;
 use crate::theme::Palette;
-use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role};
+use crate::ui::{self, icons, IconSize, Ink, Look, Role};
 use dawsha_agents::scan::Agent;
 use iced::alignment::Alignment;
 use iced::widget::{column, container, responsive, row, Column, Space};
@@ -171,7 +171,7 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 .is_some_and(|c| crate::recent::same(c, folder));
             ui::menu_item(
                 look,
-                Lead::Icon(icons::FOLDER),
+                super::sidebar::folder_lead(app, folder),
                 crate::recent::label(folder),
                 None,
                 selected,

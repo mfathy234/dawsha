@@ -3,6 +3,7 @@
 //! so the whole app follows one design and a change here reaches every screen.
 //! The spec is `docs/native/design-system.md`.
 
+pub mod account_pill;
 pub mod backdrop;
 pub mod bar;
 pub mod blocks;
@@ -126,6 +127,7 @@ pub mod well;
 pub mod wipe;
 pub mod wizard;
 
+pub use account_pill::account_pill;
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
 pub use blocks::{
@@ -175,8 +177,9 @@ pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, named_scroll, page, page_fixed, page_head,
-    page_header, page_scroll, scroll, scroll_fit, scroll_fit_named, scroll_sized, scroll_watched,
-    section, settings_scroll, side_panel, sidebar, top_bar, view_switch, View, SIDE_SCROLL,
+    page_header, page_scroll, scroll, scroll_bare, scroll_fit, scroll_fit_named, scroll_sized,
+    scroll_watched, section, settings_scroll, side_panel, sidebar, top_bar, view_switch, View,
+    SIDE_SCROLL,
 };
 pub use list::{
     data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,
@@ -204,7 +207,7 @@ pub use pieces::{
 };
 pub use pip_seat::{seat_clear, seat_give_way, seat_mark, seat_take};
 pub use popover::{anchored, anchored_start};
-pub use project_icon::project_icon;
+pub use project_icon::{project_icon, project_icon_faded};
 pub use review::{
     diff_line, diff_pair, diff_side, draft_box, surface_band, thread_card, Code, Comment, DiffMark,
     Half,

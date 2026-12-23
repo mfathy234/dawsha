@@ -1,13 +1,13 @@
 //! The folded sidebar: a column of project tiles with their state marks and tooltips.
 
 use super::{data, open, Data};
-use crate::app::sidebar::{Menu, SidebarMsg};
+use crate::app::sidebar::{Hover, Menu, SidebarMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::{monogram, project_color, project_state, ProjectState, State};
 use crate::frame::project::Project;
 use crate::ui::frame::RailTile;
 use crate::ui::{self, icons, IconSize, Look};
-use iced::widget::{column, container, Space};
+use iced::widget::{column, container, mouse_area, Space};
 use iced::{Alignment, Element, Length};
 
 /// Tile height with the gap under it.
@@ -58,7 +58,7 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         super::frame::RAIL_TOP
     } else {
         ui::tokens::TOP_BAR + 60.0
-    };
+    } + ui::tokens::SP1;
     for (group, project) in ordered(&data) {
         if group == 2 && before.is_some_and(|b| b < 2) {
             tiles = tiles.push(divider(look));
@@ -81,9 +81,15 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             working: states.contains(&State::Working),
             selected: focused.as_deref() == Some(project.id.as_str()),
             needs,
+            unread: states.contains(&State::Done),
+            hovered: app.sidebar.hover.as_ref() == Some(&Hover::Project(project.id.clone())),
         };
         let menu = open(Menu::Flyout(project.id.clone(), y));
-        let tile = ui::frame::rail_tile(look, tile, menu);
+        let hover = Hover::Project(project.id.clone());
+        let tile: Element<'a, Msg> = mouse_area(ui::frame::rail_tile(look, tile, menu))
+            .on_enter(Msg::Sidebar(SidebarMsg::Enter(hover.clone())))
+            .on_exit(Msg::Sidebar(SidebarMsg::Leave(hover)))
+            .into();
         tiles = tiles.push(super::carried_project(
             app,
             look,
@@ -112,8 +118,12 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     content = content
         .push(divider(look))
         .push(
-            container(ui::scroll(look, container(tiles).center_x(Length::Fill)))
-                .height(Length::Fill),
+            container(ui::scroll_bare(
+                container(tiles)
+                    .center_x(Length::Fill)
+                    .padding([ui::tokens::SP1, 0.0]),
+            ))
+            .height(Length::Fill),
         )
         .push(divider(look))
         .push(tool(icons::PLUS, "Add project", Msg::PickFolder));

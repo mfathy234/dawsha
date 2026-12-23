@@ -74,7 +74,7 @@ fn is_current(app: &App, layout: Layout) -> bool {
 
 /// The active account's name, when Settings show it on the main screen.
 pub(super) fn account_name(app: &App) -> Option<String> {
-    limits::account(app)
+    limits::face(app).map(|face| face.name)
 }
 
 pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -195,21 +195,15 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     }
     let mut utilities: Vec<Element<'_, Msg>> = Vec::new();
     if plan.rings {
-        utilities.push(limits::rings(
-            app,
-            &look,
-            limits::usage(app),
-            plan.compact(),
-            plan.marks,
-        ));
+        utilities.push(limits::rings(app, &look, limits::usage(app), plan.limits));
     }
-    if let Some(name) = limits::account(app).filter(|_| plan.account) {
-        utilities.push(
-            ui::btn(&look, Kind::Ghost, name)
-                .size(Size::Sm)
-                .on_press(Msg::ToggleLimits)
-                .into(),
-        );
+    if let Some(face) = limits::face(app) {
+        utilities.push(limits::account_button(
+            &look,
+            face,
+            plan.account,
+            app.show_limits,
+        ));
     }
     let tool =
         |icon, tip, on, message| ui::icon_btn(&look, icon, tip, IconSize::Lg, on, Some(message));

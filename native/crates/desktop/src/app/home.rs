@@ -278,7 +278,7 @@ pub(super) fn home_loaded(app: &mut App, load: HomeLoad) {
         Err(error) => app.home.usage_error = Some(error),
     }
     app.home.project_groups = load.project_groups;
-    app.home.icon_paths = load.icon_paths;
+    app.home.icon_paths.extend(load.icon_paths);
     match load.detected_icons {
         Ok(icons) => {
             app.home.detected_icons = icons;

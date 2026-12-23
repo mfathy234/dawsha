@@ -92,7 +92,7 @@ pub(super) fn folder_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         let on = current.is_some_and(|c| crate::recent::same(c, folder));
         items.push(
             ui::list_row(&look, crate::recent::label(folder))
-                .lead(Lead::Icon(icons::FOLDER))
+                .lead(super::sidebar::folder_lead(app, folder))
                 .secondary(folder.clone())
                 .selected(on)
                 .on_press(Msg::UseFolder(folder.clone()))

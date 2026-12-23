@@ -311,6 +311,16 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// A vertical scroll area whose scrollbar is never drawn: the wheel moves it.
+pub fn scroll_bare<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    scrollable(content)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::hidden(),
+        ))
+        .height(Length::Fill)
+        .into()
+}
+
 /// Gives any scroll area the design's scrollbar colours.
 pub fn themed<'a, M: 'a>(
     look: &Look,
