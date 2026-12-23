@@ -1161,7 +1161,7 @@ fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
         .into();
     }
     let (title, words, label, go) = if app.settings.folder.is_some()
-        || !app.settings.projects.is_empty()
+        || !app.settings.sidebar.projects.is_empty()
     {
         (
             "No sessions yet",
