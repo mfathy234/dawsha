@@ -392,8 +392,7 @@ fn table_row<'a>(
     .spacing(ui::tokens::SP2)
     .align_y(Vertical::Center);
     ui::hover_area(
-        http_kit::ruled(
-            look,
+        http_kit::spaced(
             container(line)
                 .height(Length::Fixed(30.0))
                 .align_y(Vertical::Center),

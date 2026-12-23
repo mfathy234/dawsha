@@ -73,10 +73,11 @@ pub(super) fn headers<'a>(state: &'a HttpState, look: &Look, width: f32) -> Elem
         head_row(look, ["Key", "Value", "Source"])
     )];
     for (key, value, from) in auto_headers(&request) {
-        added = added.push(http_kit::ruled(
+        added = added.push(http_kit::spaced(read_row(
             look,
-            read_row(look, [key.to_owned(), value, from.to_owned()], Ink::Text2),
-        ));
+            [key.to_owned(), value, from.to_owned()],
+            Ink::Text2,
+        )));
     }
     column![
         table(state, look, &source, Table::Headers, slim),

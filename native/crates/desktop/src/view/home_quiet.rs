@@ -1,0 +1,147 @@
+//! What Home shows when little is going on: how few rows a quiet card needs, and the last sessions to go on with.
+
+use super::home_board::all_limits;
+use super::home_day::day_is_empty;
+use super::home_lists::past_row;
+use crate::app::{App, Msg, ResumeEntry};
+use crate::home::CardGroups;
+use crate::home_layout::Cell;
+use crate::theme::Palette;
+use crate::ui::{self, Ink, Look, Role};
+use iced::widget::Column;
+use iced::Element;
+
+/// The most past sessions a quiet card lists.
+const PAST: usize = 6;
+/// A card's head, its line of words and the space under its list.
+const AROUND: f32 = 96.0;
+/// One past session in a list, with the gap under it.
+const PAST_ROW: f32 = 46.0;
+/// One stacked limit card with the gap under it.
+const LIMIT_CARD: f32 = 158.0;
+
+/// Whether the arrangement holds the card `id`.
+fn holds(app: &App, id: &str) -> bool {
+    app.settings.home_layout.widgets.iter().any(|w| w.id == id)
+}
+
+/// The past sessions that are not open now, newest first.
+fn past(app: &App) -> impl Iterator<Item = &ResumeEntry> {
+    app.home
+        .cards
+        .resume
+        .iter()
+        .flatten()
+        .filter(|entry| {
+            !app.panes
+                .iter()
+                .any(|pane| pane.agent_session.as_deref() == Some(entry.session.id.as_str()))
+        })
+        .take(PAST)
+}
+
+/// The session the Welcome card offers to go on with, while nothing is open.
+pub(super) fn last_session<'a>(app: &'a App, groups: &CardGroups) -> Option<&'a ResumeEntry> {
+    groups.is_empty().then(|| past(app).next()).flatten()
+}
+
+/// The past sessions the card `id` lists in place of its own content; each is offered in one place only.
+fn offered<'a>(app: &'a App, groups: &CardGroups, id: &str) -> Vec<&'a ResumeEntry> {
+    let quiet_day = holds(app, "day") && day_is_empty(app);
+    let host = if quiet_day { "day" } else { "needs" };
+    if holds(app, "resume") || host != id {
+        return Vec::new();
+    }
+    let told = usize::from(holds(app, "welcome") && last_session(app, groups).is_some());
+    past(app).skip(told).collect()
+}
+
+/// `words`, then as many past sessions as the card's rows have room for.
+pub(super) fn with_past(
+    app: &App,
+    groups: &CardGroups,
+    id: &str,
+    words: &'static str,
+    height: f32,
+    p: Palette,
+) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let room = ((height - AROUND) / PAST_ROW).floor().max(0.0) as usize;
+    let entries = offered(app, groups, id);
+    let mut list = Column::new().spacing(ui::tokens::SP2);
+    if entries.is_empty() || room == 0 {
+        return list.push(ui::empty_line(&look, words)).into();
+    }
+    list = list.push(ui::tc(
+        &look,
+        Role::Body,
+        Ink::Text3,
+        format!("{words} Pick up where you left off:"),
+    ));
+    let now = std::time::SystemTime::now();
+    let rows = entries
+        .into_iter()
+        .take(room)
+        .fold(Column::new().spacing(2), |rows, entry| {
+            rows.push(past_row(app, &look, entry, now))
+        });
+    list.push(rows).into()
+}
+
+/// The rows the card `id` could do with while it has little to show; empty for a card that keeps its size.
+pub(super) fn rows_needed(
+    app: &App,
+    groups: &CardGroups,
+    id: &str,
+    cell: Cell,
+    (row, gap): (f32, f32),
+) -> Vec<u16> {
+    let rows_for = |height: f32| (((height + gap) / (row + gap)).ceil() as u16).max(2);
+    // From a line of words up to the whole list of past sessions.
+    let listing = |id: &str| {
+        let count = offered(app, groups, id).len();
+        if count == 0 {
+            return vec![2];
+        }
+        (1..=count)
+            .map(|shown| rows_for(AROUND + shown as f32 * PAST_ROW))
+            .collect()
+    };
+    let home = &app.home;
+    match id {
+        "day" if day_is_empty(app) => listing(id),
+        "needs" if groups.needs.is_empty() => {
+            let mut rows = listing(id);
+            rows.push(2);
+            rows
+        }
+        "pr" if home
+            .pr
+            .as_ref()
+            .is_some_and(|load| load.listed.is_empty() && load.error.is_none()) =>
+        {
+            vec![2]
+        }
+        "tokens"
+            if home.usage_error.is_none()
+                && home
+                    .usage
+                    .as_ref()
+                    .is_some_and(|usage| usage.hourly.iter().sum::<f64>() <= 0.0) =>
+        {
+            vec![2]
+        }
+        "upnext" if super::home_upnext::is_empty(app) => vec![2],
+        "sessions" if groups.is_empty() => vec![2],
+        "limits" if !super::home_limits::side_by_side(cell) => {
+            let cards = all_limits(app).len().max(1);
+            let rows = rows_for(cards as f32 * LIMIT_CARD - gap);
+            if rows < cell.rows {
+                vec![rows]
+            } else {
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
+    }
+}

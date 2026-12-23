@@ -3,7 +3,7 @@
 
 use crate::app::{App, HomeBoardMsg, HomeCardMsg, Msg};
 use crate::home::card_state;
-use crate::home::CardState;
+use crate::home::{CardGroups, CardState};
 use crate::home_day::{
     axis_labels, axis_percent, bar_fact, bar_label, day_axis, day_footer, day_sessions, day_start,
     footer_words, layout_lanes, DayAxis, DayLane, DaySession, PaneDay,
@@ -86,7 +86,20 @@ pub(super) fn day_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
     ]
 }
 
-pub(super) fn day_body(app: &App, p: Palette) -> Element<'static, Msg> {
+/// Whether today's sessions were read and there are none.
+pub(super) fn day_is_empty(app: &App) -> bool {
+    let now = now_millis();
+    app.home.day_error.is_none()
+        && app.home.recap.is_some()
+        && day_sessions(&pane_days(app), &app.home.day, now, day_start(now)).is_empty()
+}
+
+pub(super) fn day_body(
+    app: &App,
+    groups: &CardGroups,
+    height: f32,
+    p: Palette,
+) -> Element<'static, Msg> {
     let now = now_millis();
     let start = day_start(now);
     let panes = pane_days(app);
@@ -107,13 +120,19 @@ pub(super) fn day_body(app: &App, p: Palette) -> Element<'static, Msg> {
             body = body.push(if app.home.recap.is_none() {
                 ui::card_loading(&look, ui::Shape::Lines)
             } else {
-                ui::empty_line(
-                    &look,
-                    agent.map_or_else(
-                        || "No sessions yet today.".to_string(),
-                        |_| format!("No {} sessions today.", agent_words(agent)),
+                match agent {
+                    None => super::home_quiet::with_past(
+                        app,
+                        groups,
+                        "day",
+                        "No sessions yet today.",
+                        height,
+                        p,
                     ),
-                )
+                    Some(_) => {
+                        ui::empty_line(&look, format!("No {} sessions today.", agent_words(agent)))
+                    }
+                }
             });
         }
     } else {

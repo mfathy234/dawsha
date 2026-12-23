@@ -15,7 +15,7 @@ pub enum SegStyle {
     Accent,
     /// Selected segment is a surface chip: for bars that already hold an accent element.
     Quiet,
-    /// Outlined track; the selected segment has an accent line under its words.
+    /// Plain track; the selected segment has an accent line under its words.
     Underline,
 }
 
@@ -127,18 +127,17 @@ pub fn segmented<'a, M: Clone + 'a>(
         .into()
 }
 
-/// The track under the segments: outlined for the accent style, a bare fill for the quiet one.
+/// The track under the segments: a fill with no edge.
 pub fn track_style(look: &Look, style: SegStyle) -> container::Style {
-    let (fill, edge, width) = match style {
-        SegStyle::Accent | SegStyle::Underline => (look.p.surface, look.line, 1.0),
-        SegStyle::Quiet => (look.hover, Color::TRANSPARENT, 0.0),
+    let fill = match style {
+        SegStyle::Accent | SegStyle::Underline => look.p.surface,
+        SegStyle::Quiet => look.hover,
     };
     container::Style {
         background: Some(Background::Color(fill)),
         border: Border {
-            color: edge,
-            width,
             radius: R_PILL.into(),
+            ..Border::default()
         },
         ..container::Style::default()
     }

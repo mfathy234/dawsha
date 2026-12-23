@@ -11,10 +11,16 @@ use std::rc::Rc;
 /// How far down Pip's card its picture starts to show.
 const PIP_SHOWS: f32 = 48.0;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Role {
+    /// Forgets the notice before the window is drawn again.
+    NoNotice(Rc<Cell<f32>>),
+    /// Notes how far up from the window's bottom the notice reaches.
+    Notice(Rc<Cell<f32>>),
     Clear,
-    Mark { whole: bool },
+    Mark {
+        whole: bool,
+    },
     GiveWay,
     Take,
 }
@@ -52,6 +58,36 @@ pub fn seat_take<'a, M: 'a>(
     wrap(seat, Role::Take, content.into())
 }
 
+/// The whole window: forgets the last notice in its corner before drawing.
+pub fn notice_clear<'a, M: 'a>(
+    reach: &Rc<Cell<f32>>,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let role = Role::NoNotice(Rc::clone(reach));
+    wrap(&Rc::default(), role, content.into())
+}
+
+/// A notice in the window's bottom corner, whose height the floating Pip keeps clear of.
+pub fn notice_mark<'a, M: 'a>(
+    reach: &Rc<Cell<f32>>,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let role = Role::Notice(Rc::clone(reach));
+    wrap(&Rc::default(), role, content.into())
+}
+
+/// How far up from the bottom of `window` the card inside a layer over the whole window reaches.
+fn reach_of(layer: Layout<'_>, window: Rectangle) -> f32 {
+    let mut at = layer;
+    while at.bounds().height >= window.height - 1.0 {
+        let Some(inner) = at.children().next() else {
+            return 0.0;
+        };
+        at = inner;
+    }
+    (window.y + window.height - at.bounds().y).max(0.0)
+}
+
 fn wrap<'a, M: 'a>(seat: &Rc<Cell<bool>>, role: Role, content: Element<'a, M>) -> Element<'a, M> {
     Element::new(Seat {
         content,
@@ -71,7 +107,7 @@ impl<M> Seat<'_, M> {
         match self.role {
             Role::GiveWay => self.seat.get(),
             Role::Take => !self.seat.get(),
-            Role::Clear | Role::Mark { .. } => false,
+            Role::Clear | Role::Mark { .. } | Role::NoNotice(_) | Role::Notice(_) => false,
         }
     }
 }
@@ -142,11 +178,13 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Seat<'a, M> {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        match self.role {
+        match &self.role {
+            Role::NoNotice(reach) => reach.set(0.0),
+            Role::Notice(reach) => reach.set(reach.get().max(reach_of(layout, layout.bounds()))),
             Role::Clear => self.seat.set(false),
             Role::Mark { whole } => {
                 let bounds = layout.bounds();
-                let need = if whole {
+                let need = if *whole {
                     bounds.height - 0.5
                 } else {
                     PIP_SHOWS.min(bounds.height)

@@ -308,9 +308,60 @@ fn chosen_project(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
     )
 }
 
+/// Whether today is on screen, was read and holds nothing.
+fn empty_day(app: &App) -> bool {
+    let work = &app.work;
+    work.period == WorkPeriod::Today
+        && work.offset == 0
+        && work
+            .read
+            .as_ref()
+            .is_some_and(|read| read.report.items.is_empty())
+        && work
+            .recap
+            .as_ref()
+            .is_none_or(|recap| recap.rows.is_empty())
+}
+
+/// The room the empty page takes under the filters.
+const EMPTY_HEIGHT: f32 = 380.0;
+
+/// The page of a tab with nothing in it: what will be listed, and a way to it.
+pub(super) fn nothing_here<'a>(
+    app: &App,
+    look: &Look,
+    title: &'static str,
+    sentence: String,
+) -> Element<'a, Msg> {
+    let searched = !app.work.search.trim().is_empty();
+    let way = |kind, words, message| -> Element<'a, Msg> {
+        ui::btn(look, kind, words).on_press(message).into()
+    };
+    let (icon, actions) = if searched {
+        let clear = way(Kind::Default, "Clear search", act(Wm::ClearSearch));
+        (ui::icons::SEARCH, vec![clear])
+    } else if app.work.project.is_some() {
+        let all = way(Kind::Default, "All projects", act(Wm::Project(None)));
+        (ui::icons::HISTORY, vec![all])
+    } else {
+        let mut actions = vec![way(Kind::Default, "New session", Msg::ToggleNew)];
+        if app.work.period == WorkPeriod::Today {
+            let week = act(Wm::Period(WorkPeriod::Week));
+            actions.push(way(Kind::Ghost, "Show this week", week));
+        }
+        (ui::icons::HISTORY, actions)
+    };
+    container(ui::empty_page(look, icon, title, sentence, actions))
+        .height(Length::Fixed(EMPTY_HEIGHT))
+        .into()
+}
+
 fn report_page<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let mut page =
-        column![work_sessions::today(app, look), toolbar(app, look)].spacing(ui::tokens::SP4);
+    // An empty day is told once, by the page itself.
+    let mut page = column![]
+        .push((!empty_day(app)).then(|| work_sessions::today(app, look)))
+        .push(toolbar(app, look))
+        .spacing(ui::tokens::SP4);
     if let Some(chip) = chosen_project(app, look) {
         page = page.push(chip);
     }
@@ -370,14 +421,11 @@ pub(super) fn toast(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
             "Could not copy the summary. Try again.",
         )
     };
-    let toast = ui::toast(&look, severity, words, Vec::new(), act(Wm::DismissCopied));
-    Some(
-        container(container(toast).max_width(360.0))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(ui::tokens::SP4)
-            .align_x(Horizontal::Right)
-            .align_y(Vertical::Bottom)
-            .into(),
-    )
+    Some(ui::toast(
+        &look,
+        severity,
+        words,
+        Vec::new(),
+        act(Wm::DismissCopied),
+    ))
 }

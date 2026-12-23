@@ -25,6 +25,14 @@ pub(super) fn edge(color: Color, radius: f32) -> Border {
     }
 }
 
+/// A dot in the colour of a state, before large words.
+pub fn state_dot<'a, M: 'a>(color: Color) -> Element<'a, M> {
+    super::http_kit::fill(color, R_PILL, Space::new())
+        .width(Length::Fixed(10.0))
+        .height(Length::Fixed(10.0))
+        .into()
+}
+
 /// A card that fills its cell: the head with its title and tools, then the body.
 pub fn panel_card<'a, M: 'a>(
     look: &Look,

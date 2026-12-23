@@ -33,11 +33,22 @@ pub(super) fn board_header(
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = Local::now();
-    let mut trailing: Vec<Element<'static, Msg>> = vec![
-        dash::pulse_pill(&look, p.needs, groups.needs.len(), "need you", true),
-        dash::pulse_pill(&look, p.working, groups.working.len(), "working", false),
-        dash::pulse_pill(&look, p.done, groups.done.len(), "done", false),
-    ];
+    // The Welcome card tells the same; without it the header does, and only what there is.
+    let welcomed = app
+        .settings
+        .home_layout
+        .widgets
+        .iter()
+        .any(|widget| widget.id == "welcome");
+    let mut trailing: Vec<Element<'static, Msg>> = [
+        (p.needs, groups.needs.len(), "need you", true),
+        (p.working, groups.working.len(), "working", false),
+        (p.done, groups.done.len(), "done", false),
+    ]
+    .into_iter()
+    .filter(|(_, count, ..)| !welcomed && *count > 0)
+    .map(|(color, count, words, calls)| dash::pulse_pill(&look, color, count, words, calls))
+    .collect();
     if width >= 640.0 {
         trailing.push(
             container(ui::t(
@@ -78,7 +89,7 @@ pub(super) fn all_limits(app: &App) -> Vec<LimitCard> {
     with_installed(cards, installed().unwrap_or_default())
 }
 
-/// Welcome: the greeting, today's progress and what needs the person.
+/// Welcome: what is going on now, today's progress and the one thing to do next.
 pub(super) fn welcome_card(
     app: &App,
     groups: &CardGroups,
@@ -112,27 +123,37 @@ pub(super) fn welcome_card(
     } else {
         look.anchor_muted
     };
-    let needs = groups
+    let next = groups
         .needs
         .first()
-        .map(|card| (card.pane, card.title.clone()));
+        .map(|card| {
+            (
+                format!("Needs you: {}", ui::joined(&ui::fit_text(&card.title, 48))),
+                "Go there",
+                Msg::HomeOpen(card.pane),
+            )
+        })
+        .or_else(|| {
+            super::home_quiet::last_session(app, groups).map(|entry| {
+                (
+                    format!(
+                        "Last session: {}",
+                        ui::joined(&ui::fit_text(&entry.session.title, 48))
+                    ),
+                    "Resume",
+                    Msg::Resume(entry.clone()),
+                )
+            })
+        });
     let attention = !groups.needs.is_empty();
     let rows = cell.rows;
     let body = iced::widget::responsive(move |size| {
-        // Greeting, gap, the state pill with its dot and padding, gap, the field.
-        let needed = ui::text_width(greeting(Local::now().hour()), Role::Display, None)
-            + ui::text_width(&live, Role::Caption, None)
-            + 2.0 * ui::tokens::SP3
-            + 33.0
-            + SEARCH;
+        // The dot, the words, gap, the field.
+        let needed =
+            ui::text_width(&live, Role::Display, None) + 2.0 * ui::tokens::SP3 + 10.0 + SEARCH;
         let hello = row![
-            ui::tc(
-                &look,
-                Role::Display,
-                Ink::Anchor,
-                greeting(Local::now().hour())
-            ),
-            dash::glow_pill(&look, live.clone(), Some(dot), attention),
+            dash::state_dot(dot),
+            ui::tc(&look, Role::Display, Ink::Anchor, live.clone()),
         ]
         .spacing(ui::tokens::SP3)
         .align_y(Vertical::Center);
@@ -159,24 +180,20 @@ pub(super) fn welcome_card(
             .into()
         };
         // The pill gives up words before "Go there" loses any.
-        let button = ui::text_width("Go there", Role::Label, None) + 2.0 * ui::tokens::SP3;
+        let verb = next.as_ref().map_or("", |(_, verb, _)| *verb);
+        let button = ui::text_width(verb, Role::Label, None) + 2.0 * ui::tokens::SP3;
         let room = size.width - 2.0 * ui::tokens::SP5 - button - ui::tokens::SP3 - 40.0;
-        let bottom: Element<'static, Msg> = match &needs {
-            Some((pane, title)) => row![
+        let bottom: Element<'static, Msg> = match &next {
+            Some((words, verb, open)) => row![
                 dash::glow_pill(
                     &look,
-                    ui::fit_width(
-                        &format!("Needs you: {}", ui::joined(&ui::fit_text(title, 48))),
-                        room,
-                        Role::Caption,
-                        None
-                    ),
-                    Some(p.needs),
-                    true
+                    ui::fit_width(words, room, Role::Caption, None),
+                    attention.then_some(p.needs),
+                    attention
                 ),
-                ui::btn(&look, Kind::Inverse, "Go there")
+                ui::btn(&look, Kind::Inverse, *verb)
                     .size(ui::Size::Sm)
-                    .on_press(Msg::HomeOpen(*pane)),
+                    .on_press(open.clone()),
             ]
             .spacing(ui::tokens::SP3)
             .align_y(Vertical::Center)
@@ -207,26 +224,28 @@ fn stat_box(
     look: &Look,
     (done, total, limits): &(usize, usize, Vec<LimitCard>),
 ) -> Element<'static, Msg> {
-    let count = column![
-        row![
-            ui::tc(look, Role::MetricXl, Ink::Anchor, done.to_string()),
+    let count = (*total > 0).then(|| {
+        column![
+            row![
+                ui::tc(look, Role::MetricXl, Ink::Anchor, done.to_string()),
+                ui::tc(
+                    look,
+                    Role::Body,
+                    Ink::AnchorMuted,
+                    format!("/ {total} done today")
+                )
+            ]
+            .spacing(6)
+            .align_y(Vertical::Bottom),
             ui::tc(
                 look,
-                Role::Body,
+                Role::Secondary,
                 Ink::AnchorMuted,
-                format!("/ {total} done today")
-            )
+                format!("{total} session{}", if *total == 1 { "" } else { "s" })
+            ),
         ]
-        .spacing(6)
-        .align_y(Vertical::Bottom),
-        ui::tc(
-            look,
-            Role::Secondary,
-            Ink::AnchorMuted,
-            format!("{total} session{}", if *total == 1 { "" } else { "s" })
-        ),
-    ]
-    .spacing(ui::tokens::SP1);
+        .spacing(ui::tokens::SP1)
+    });
     let leads = limits
         .iter()
         .filter_map(|card| card.lead.as_ref().map(|lead| (card.name.as_str(), lead)));
@@ -285,7 +304,11 @@ fn stat_box(
     ui::tile(
         look,
         Tile::Anchor,
-        row![count, meter].spacing(18).align_y(Vertical::Center),
+        row![]
+            .push(count)
+            .push(meter)
+            .spacing(18)
+            .align_y(Vertical::Center),
     )
     .width(Length::Fill)
     .into()

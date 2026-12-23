@@ -255,7 +255,7 @@ pub(super) fn resume_body(app: &App, p: Palette) -> Element<'static, Msg> {
         .into()
 }
 
-fn past_row(
+pub(super) fn past_row(
     app: &App,
     look: &Look,
     entry: &ResumeEntry,
