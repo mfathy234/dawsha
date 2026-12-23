@@ -44,6 +44,8 @@ mod context_watch;
 pub(crate) mod db;
 pub mod gutters;
 pub(crate) mod pip_life;
+mod pip_play;
+mod pip_room;
 mod pip_ui;
 pub mod tabs;
 mod term_copy;
@@ -186,8 +188,10 @@ pub use self::mini_state::{
     agents as mini_agents, send_blocked as mini_send_blocked, Exchange, MiniMsg, MiniUi, StartForm,
     SENT_FOR,
 };
+pub(crate) use self::pip_play::may_move as pip_may_move;
+pub(crate) use self::pip_room::card_spot as pip_card_spot;
 pub(crate) use self::pip_ui::place as pip_place;
-pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS, INTRO};
+pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS};
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;

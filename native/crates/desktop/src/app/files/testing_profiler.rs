@@ -81,7 +81,16 @@ pub(super) fn update(app: &mut crate::app::App, message: FilesMsg) -> Option<Tas
         }
         FilesMsg::TestingEvent(event) => {
             let load_coverage = event.done.as_ref().is_some_and(|done| done.coverage);
+            let passed = app.files.testing.run_id.as_deref() == Some(event.run_id.as_str())
+                && event
+                    .done
+                    .as_ref()
+                    .is_some_and(|done| done.ok && !done.cancelled && done.error.is_none());
             app.files.testing.apply_event(event);
+            let testing = &app.files.testing;
+            if passed && !testing.results.is_empty() && testing.failed_ids().is_empty() {
+                crate::app::pip_life::happened(app, crate::pip_life::PipEvent::TestsPassed);
+            }
             if load_coverage {
                 let totals = testing_coverage(&mut app.files);
                 let lines = app

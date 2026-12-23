@@ -2,9 +2,12 @@
 //! that waits for the user. The art itself is `ui::pip`.
 
 use crate::app::{App, Msg, PipMsg};
-use crate::companion_prefs::minute_of_day;
+use crate::companion::Mood;
+use crate::companion_prefs::{minute_of_day, PipChange, Who};
+use crate::gesture::{self, Pose};
 use crate::settings::Accent;
 use crate::ui::pip::{art, Pip};
+use chrono::Timelike;
 use iced::widget::mouse_area;
 use iced::Element;
 
@@ -45,16 +48,44 @@ pub fn floating(app: &App, at: (f32, f32), now: std::time::Instant) -> Element<'
         .into()
 }
 
+/// The same picture with `who` in the companion's place, in the coat saved for it.
+pub fn pip_as(app: &App, who: Who, now: std::time::Instant) -> Pip {
+    let prefs = app.settings.pip.changed(PipChange::Who(who));
+    Pip {
+        who,
+        coat: prefs.worn(app.settings.accent == Accent::Ember),
+        ..pip_for(app, now)
+    }
+}
+
 /// Pip's picture for the window's companion, drawn at the moment it is asked for.
 pub fn pip_for(app: &App, now: std::time::Instant) -> Pip {
     let prefs = &app.settings.pip;
+    let mood = if app.pip_ui.napping {
+        crate::companion::Mood::Sleeping
+    } else {
+        prefs.mood(app.companion.mood(now), minute_of_day())
+    };
+    let gesture = app
+        .pip_life
+        .play
+        .at(now)
+        .filter(|_| crate::app::pip_may_move(app));
+    let mut pose = gesture.map_or_else(Pose::default, |(gesture, t)| {
+        gesture::pose(gesture, t, prefs.who)
+    });
+    let moves = app.companion.moving(mood);
+    if prefs.who == Who::Mishmish && moves && gesture.is_none() && !app.reduced_motion {
+        pose.tail = (app.companion.sway() + 1.0) * 0.06;
+    }
+    if mood == Mood::Idle && gesture.is_none() && gesture::late(chrono::Local::now().hour()) {
+        pose.lids = gesture::SLEEPY_LIDS;
+    }
     Pip {
-        mood: if app.pip_ui.napping {
-            crate::companion::Mood::Sleeping
-        } else {
-            prefs.mood(app.companion.mood(now), minute_of_day())
-        },
+        who: prefs.who,
+        mood,
         look: (0.0, 0.0),
+        pose,
         breath: app.companion.breath(),
         lift: if prefs.reacts {
             app.companion.lift()

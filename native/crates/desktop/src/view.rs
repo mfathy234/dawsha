@@ -916,7 +916,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 /// The focus countdown's width and the height it takes over Pip.
-pub(super) const FOCUS_CHIP: (f32, f32) = (124.0, 48.0);
+pub(crate) const FOCUS_CHIP: (f32, f32) = (124.0, 48.0);
 
 /// What flies above Pip, from where Pip stands now.
 fn companion_effects(app: &App) -> Element<'_, Msg> {

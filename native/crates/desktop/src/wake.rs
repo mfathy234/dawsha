@@ -12,6 +12,8 @@ use tokio::sync::Notify;
 const FRAME: Duration = Duration::from_millis(16);
 /// Pip's breathing while an agent works or waits.
 const BREATH: Duration = Duration::from_millis(66);
+/// One of the companion's short gestures.
+const GESTURE: Duration = Duration::from_millis(33);
 /// Clocks, timers and checks while the window shows.
 const SHOWN: Duration = Duration::from_millis(125);
 /// The same while the window is hidden.
@@ -48,6 +50,8 @@ pub fn pace(app: &App) -> Duration {
             || life.walk.is_some_and(|walk| walk.moving(Instant::now())));
     if replays || pip {
         FRAME
+    } else if !reduced() && life.play.running() {
+        GESTURE
     } else if app.settings.companion && !reduced() && app.companion.working + app.waiting > 0 {
         BREATH
     } else {

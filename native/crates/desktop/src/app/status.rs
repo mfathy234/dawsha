@@ -32,6 +32,7 @@ pub fn scan_status(app: &mut App) {
     crate::tray::set_pip(
         crate::tray::pip_state(&app.panes, app.settings.companion),
         app.settings.accent,
+        app.settings.pip.who,
     );
 }
 

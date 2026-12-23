@@ -2,6 +2,8 @@
 //! button, and Undo.
 
 use crate::app::{App, HomeBoardMsg, Msg};
+use crate::companion_prefs::Who;
+use crate::home_layout::widget_title;
 use crate::home_layout::PRESETS;
 use crate::theme::Palette;
 use crate::ui::{self, dash, icons, Ink, Kind, Look, Role};
@@ -22,10 +24,10 @@ pub(super) fn handle(id: &'static str, p: Palette) -> Element<'static, Msg> {
 }
 
 /// The remove button's tooltip, which names the card.
-fn remove_tip(id: &str) -> &'static str {
+fn remove_tip(id: &str, who: Who) -> &'static str {
     match id {
         "welcome" => "Remove Welcome",
-        "pip" => "Remove Pip",
+        "pip" => who.remove_label(),
         "limits" => "Remove Agent limits",
         "day" => "Remove Your day",
         "needs" => "Remove Needs you",
@@ -43,11 +45,11 @@ fn remove_tip(id: &str) -> &'static str {
 }
 
 /// The button that takes a card off Home.
-pub(super) fn remove_tool(id: &'static str, p: Palette) -> Element<'static, Msg> {
+pub(super) fn remove_tool(id: &'static str, who: Who, p: Palette) -> Element<'static, Msg> {
     ui::icon_btn(
         &Look::new(p),
         icons::CLOSE,
-        remove_tip(id),
+        remove_tip(id, who),
         ui::IconSize::Sm,
         false,
         Some(send(HomeBoardMsg::Remove(id))),
@@ -142,10 +144,14 @@ pub(super) fn edit_bar(app: &App, p: Palette) -> Element<'static, Msg> {
             .fold(Row::new().spacing(ui::tokens::SP2), |list, info| {
                 list.push(ui::tip_on(
                     &look,
-                    ui::btn(&look, Kind::Default, info.title)
-                        .icon(icons::PLUS)
-                        .size(ui::Size::Sm)
-                        .on_press(send(HomeBoardMsg::Add(info.id))),
+                    ui::btn(
+                        &look,
+                        Kind::Default,
+                        widget_title(info.id, app.settings.pip.who),
+                    )
+                    .icon(icons::PLUS)
+                    .size(ui::Size::Sm)
+                    .on_press(send(HomeBoardMsg::Add(info.id))),
                     info.description,
                 ))
             })

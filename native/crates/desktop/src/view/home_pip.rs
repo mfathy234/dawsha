@@ -1,7 +1,8 @@
-//! Pip's card on Home: what it is doing, its counters for today, the colour line and its one speech bubble.
+//! The companion's card on Home: what it is doing, its counters for today, the colour line and its one speech bubble.
 
 use crate::app::{App, HomeBoardMsg, Msg, PipMsg};
 use crate::companion::Mood;
+use crate::companion_prefs::Who;
 use crate::home::CardGroups;
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Look, Role};
@@ -18,9 +19,9 @@ const TALL: f32 = 272.0;
 /// The head, the foot and the space around them when a note stands on the card.
 const NOTE_AROUND: f32 = 120.0;
 
-fn mood_words(mood: Mood, working: usize) -> String {
+fn mood_words(who: Who, mood: Mood, working: usize) -> String {
     let word = match mood {
-        Mood::Working => "Watching",
+        Mood::Working => who.working_word(),
         Mood::Waiting => "Calling you",
         Mood::Sleeping => "Napping",
         Mood::Idle => "Resting",
@@ -33,7 +34,7 @@ fn mood_words(mood: Mood, working: usize) -> String {
 }
 
 /// What the bubble says, and the session it opens.
-fn line(groups: &CardGroups) -> (String, Option<usize>) {
+fn line(who: Who, groups: &CardGroups) -> (String, Option<usize>) {
     let named = |title: &str| ui::joined(&ui::fit_text(title, 28));
     match (
         groups.needs.as_slice(),
@@ -49,10 +50,7 @@ fn line(groups: &CardGroups) -> (String, Option<usize>) {
             format!("{} is moving along.", named(&one.title)),
             Some(one.pane),
         ),
-        ([], [first, ..], _) => (
-            format!("{} agents are on it. I am watching.", groups.working.len()),
-            Some(first.pane),
-        ),
+        ([], [first, ..], _) => (who.watching_line(groups.working.len()), Some(first.pane)),
         ([], [], [one]) => (format!("{} finished.", named(&one.title)), Some(one.pane)),
         ([], [], [first, ..]) => (
             format!("{} sessions finished.", groups.done.len()),
@@ -73,7 +71,8 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
     let today = chrono::Local::now().date_naive();
     let stats = app.settings.pip_stats.on(today);
     let streak = app.settings.pip_stats.streak_on(today);
-    let state = mood_words(mood, groups.working.len());
+    let who = app.settings.pip.who;
+    let state = mood_words(who, mood, groups.working.len());
     let needs = mood == Mood::Waiting;
     let focus_until = app.settings.pip.focus_until;
     let state = if focus_until > 0 {
@@ -88,12 +87,12 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
     // A card being dragged or introducing itself keeps the floating Pip; so does a card without Pip on it.
     let seated = shown && app.pip_ui.drag.is_none() && app.pip_ui.intro.is_none();
     let seat = app.pip_seated.clone();
-    let (words, target) = line(groups);
+    let (words, target) = line(who, groups);
     let body = iced::widget::responsive(move |size| {
         let roomy = size.width >= ROOMY;
         let head = row![
-            dash::glow_heart(&look, "Pet Pip", Msg::PetPressed),
-            ui::tc(&look, Role::DialogTitle, Ink::Anchor, "Pip"),
+            dash::glow_heart(&look, who.pet_label(), Msg::PetPressed),
+            ui::tc(&look, Role::DialogTitle, Ink::Anchor, who.name()),
             dash::glow_pill(&look, state.clone(), None, needs),
         ]
         .spacing(10)
@@ -116,7 +115,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
             ui::tc(&look, Role::Secondary, Ink::AnchorMuted, coat.clone()),
             dash::glow_link(
                 &look,
-                "Customize Pip",
+                who.customize_label(),
                 Msg::HomeBoard(HomeBoardMsg::CustomizePip)
             ),
         ];
@@ -168,7 +167,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
                 &look,
                 Role::Secondary,
                 Ink::AnchorMuted,
-                "Sessions Pip cheered today"
+                who.cheered_label()
             ),
             ui::tc(&look, Role::MetricXl, Ink::Anchor, stats.cheers.to_string()),
             Space::new().height(Length::Fixed(ui::tokens::SP2)),

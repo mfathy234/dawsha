@@ -1,6 +1,7 @@
 //! Home's arranged cards: which show, in what order and at what size, saved under `homeLayout` as the Electron
 //! app saves it, and where each card stands on a grid of twelve, six or one column. Pure.
 
+use crate::companion_prefs::Who;
 use serde_json::{json, Value};
 
 /// Columns of the widest grid.
@@ -65,13 +66,22 @@ pub const WIDGETS: [WidgetInfo; 22] = [
     info("day", "Your day", "Each session as a bar across the hours, coloured by state, with a line at now.", (6, 5), (4, 4), Some((6, 5))),
     info("pr", "Pull request", "Your open pull request, from checks to review to merge.", (3, 3), (3, 3), Some((3, 3))),
     info("upnext", "Up next", "When your limits reset.", (3, 3), (2, 3), Some((3, 3))),
-    info("pip", "Pip", "Pip, big: what it is doing with your sessions, and its day of cheers, pets and naps.", (5, 4), (4, 4), Some((6, 5))),
+    info("pip", "Pip", "Your companion, big: what it is doing with your sessions, and its day of cheers, pets and naps.", (5, 4), (4, 4), Some((6, 5))),
     info("tokens", "Tokens today", "Tokens by hour today, with the current hour highlighted.", (7, 5), (4, 3), Some((6, 4))),
 ];
 
 /// The card called `id`, when this window draws it.
 pub fn widget_info(id: &str) -> Option<&'static WidgetInfo> {
     WIDGETS.iter().find(|item| item.id == id)
+}
+
+/// The title of the card `id` as it reads to the person: the companion's card carries the companion's name.
+pub fn widget_title(id: &str, who: Who) -> &str {
+    if id == "pip" {
+        who.name()
+    } else {
+        widget_info(id).map_or(id, |info| info.title)
+    }
 }
 
 /// One placed card: its name and its size in columns and rows.
