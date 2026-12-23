@@ -313,8 +313,8 @@ pub(super) fn history_line<'a>(
         while end < chars.len() && looks[end] == looks[start] {
             end += 1;
         }
-        let look = paint(looks[start], &p, dark);
         let piece: String = chars[start..end].iter().collect();
+        let look = paint(looks[start], &p, dark, &piece);
         let face = crate::ui::fonts::with_family(look.font, font);
         for (part, font) in glyph_fonts::parts(&piece, face) {
             let mut s = span(part)
@@ -385,7 +385,7 @@ fn row_spans<'a>(
             let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
             crate::arabic_rows::unjoined(before.unwrap_or(' '), &piece).into_owned()
         };
-        let look = paint(kind.look, style.palette, style.dark);
+        let look = paint(kind.look, style.palette, style.dark, &piece);
         let font = crate::ui::fonts::with_family(look.font, style.font);
         for (part, font) in glyph_fonts::parts(&piece, font) {
             spans.push(cell_span(
@@ -410,7 +410,7 @@ pub(super) fn cell_span<'a>(
     dark: bool,
     font: iced::Font,
 ) -> Span<'a, crate::file_links::FileRef, iced::Font> {
-    let look = paint(cell.look, p, dark);
+    let look = paint(cell.look, p, dark, &piece);
     let mut s = span(piece)
         .font(font)
         .underline(look.underline || cell.web)

@@ -100,7 +100,8 @@ impl ArabicRow<'_> {
         // the word. A change of colour alone does not, and its letters stay joined.
         for i in 1..parts.len() {
             let (before, after) = (&parts[i - 1], &parts[i]);
-            let shape = |part: &Part| paint(part.kind.look, style.palette, style.dark).font;
+            let shape =
+                |part: &Part| paint(part.kind.look, style.palette, style.dark, &part.text).font;
             // A space already ends the word.
             let spaced = before.text.ends_with(' ') || after.text.starts_with(' ');
             if !spaced && (before.arabic != after.arabic || shape(before) != shape(after)) {
@@ -109,7 +110,7 @@ impl ArabicRow<'_> {
         }
         // Lit cells are one span each: the widget places a lit right-to-left span of several letters wrongly.
         let parts = parts.into_iter().flat_map(|part| {
-            let look = paint(part.kind.look, style.palette, style.dark);
+            let look = paint(part.kind.look, style.palette, style.dark, &part.text);
             let lit = part.kind.selected
                 || part.kind.cursor
                 || part.kind.web
@@ -148,7 +149,7 @@ impl ArabicRow<'_> {
                 } else {
                     style.font
                 };
-                let look = paint(part.kind.look, style.palette, style.dark);
+                let look = paint(part.kind.look, style.palette, style.dark, &text);
                 let font = settled(crate::ui::fonts::with_family(look.font, font));
                 cell_span(text, part.kind, None, style.palette, style.dark, font)
             })
