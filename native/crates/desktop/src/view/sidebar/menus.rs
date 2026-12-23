@@ -384,7 +384,7 @@ fn fly_session<'a>(
     let look = *look;
     let ink = match state {
         State::Needs => Ink::Needs,
-        State::Working => Ink::Accent,
+        State::Working => Ink::Working,
         State::Done => Ink::Done,
         State::Exited => Ink::Danger,
         State::Idle => Ink::Text3,
