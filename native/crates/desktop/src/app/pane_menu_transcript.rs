@@ -138,7 +138,11 @@ fn changed_files(folder: &str) -> Vec<String> {
     let folder = Path::new(folder);
     let read = |args: &[&str]| {
         let outcome = git(folder, args, QUICK, false);
-        outcome.ok.then_some(outcome.stdout).unwrap_or_default()
+        if outcome.ok {
+            outcome.stdout
+        } else {
+            Default::default()
+        }
     };
     let tracked = read(&["diff", "HEAD", "--numstat"]);
     let untracked = read(&["ls-files", "--others", "--exclude-standard"]);

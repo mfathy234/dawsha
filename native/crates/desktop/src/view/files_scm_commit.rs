@@ -272,7 +272,7 @@ fn file_view<'a>(look: &Look, detail: &FileCommitDetails, panel: &Panel) -> Elem
     let size = Role::MonoSm.metrics().0;
     let text = detail.text.as_ref().filter(|_| panel.commit_text);
     let body: Element<'a, Msg> = if let Some(text) = text {
-        ui::scroll(look, ui::tc(look, Role::MonoSm, Ink::Text, text.clone())).into()
+        ui::scroll(look, ui::tc(look, Role::MonoSm, Ink::Text, text.clone()))
     } else if detail.binary {
         note(look, "Binary file; no text diff is available.")
     } else if rows.is_empty() {
