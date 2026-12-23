@@ -52,7 +52,7 @@ fn open_lines(view: &ResponseView, folds: Option<&HashSet<usize>>) -> Vec<usize>
     while at < view.lines.len() {
         open.push(at);
         let closed = block_end(view, at).filter(|_| folds.is_some_and(|f| f.contains(&at)));
-        at = closed.map_or(at, |end| end) + 1;
+        at = closed.unwrap_or(at) + 1;
     }
     open
 }
@@ -329,7 +329,7 @@ pub(in crate::view::http_response) fn body<'a>(
         .compact()
         .on_input(|text| Msg::Http(HttpMsg::ResponseSearch(text)));
     // A search opens every block, so no match stays out of sight.
-    let folds = Some(&state.tools.folds).filter(|_| search.is_empty() || search.starts_with('$'));
+    let folds = (search.is_empty() || search.starts_with('$')).then_some(&state.tools.folds);
     let lines: Element<'a, Msg> = if state.results.show_all {
         windowed(look, view, folds, state.results.scroll)
     } else {
