@@ -4,6 +4,7 @@ use super::palette::CommandMsg;
 use super::panes::{remove_pane, resize_all};
 use super::pointer::scroll_focused;
 use super::review_nav::review_key;
+use super::term_find::FindMsg;
 use super::{Layout, Msg};
 use crate::app::App;
 use crate::commands;
@@ -29,6 +30,20 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
             }
         }
         return Task::none();
+    }
+    if app.panel.timeline.everywhere.dialog {
+        return match event {
+            keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            } => super::update(app, search_dialog(false)),
+            _ => Task::none(),
+        };
+    }
+    if app.show_new && enter_pressed(event) {
+        if let Some(index) = app.new_other {
+            return super::update(app, Msg::Start(index));
+        }
     }
     if let Some(replay) = app.recording_replay.as_ref() {
         let (playing, position, total) = (replay.playing, replay.position_ms, replay.total_ms);
@@ -102,6 +117,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if !terminal_shown(app) {
         return Task::none();
     }
+    if let Some(step) = find_step(app, event) {
+        return super::term_find::update(app, FindMsg::Step(step));
+    }
+    if let Some(step) = zoom_step(event) {
+        return super::zoom::zoom(app, app.focused, step);
+    }
     if is_copy(app, event) {
         return copy_selection(app);
     }
@@ -119,6 +140,54 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return send_input(app, bytes);
     }
     Task::none()
+}
+
+fn search_dialog(open: bool) -> Msg {
+    Msg::Timeline(super::session_timeline::TimelineMsg::Dialog(open))
+}
+
+fn enter_pressed(event: &keyboard::Event) -> bool {
+    matches!(
+        event,
+        keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Enter),
+            ..
+        }
+    )
+}
+
+/// F3 and Shift+F3 while the find bar is over the focused terminal.
+fn find_step(app: &App, event: &keyboard::Event) -> Option<i8> {
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(Named::F3),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let session = app.panes.get(app.focused)?.snapshot.session;
+    let open = app.term.find.as_ref().is_some_and(|(s, _)| *s == session);
+    open.then_some(if modifiers.shift() { -1 } else { 1 })
+}
+
+/// Ctrl+= and Ctrl+- change the focused pane's text size, Ctrl+0 resets it.
+fn zoom_step(event: &keyboard::Event) -> Option<i8> {
+    let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    let Key::Character(c) = key else {
+        return None;
+    };
+    if !modifiers.control() || modifiers.alt() {
+        return None;
+    }
+    match c.as_str() {
+        "=" | "+" => Some(1),
+        "-" | "_" => Some(-1),
+        "0" => Some(0),
+        _ => None,
+    }
 }
 
 /// Ctrl+F finds in the chat; Esc closes find, and otherwise stops a working agent.

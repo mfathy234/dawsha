@@ -161,6 +161,12 @@ pub enum Message {
         session: SessionId,
         text: String,
     },
+    /// Window to supervisor: paste clipboard text into a session, bracketed when its program asked for that and
+    /// with its line breaks as Enter when it did not. Only a supervisor that answered with [`PASTES`] reads it.
+    Paste {
+        session: SessionId,
+        text: String,
+    },
     /// Supervisor to window: the hyperlinks now on a session's screen, sent when they change.
     Links {
         session: SessionId,
@@ -228,6 +234,8 @@ impl fmt::Debug for Picture {
 /// one answers with a `Welcome` carrying the same bit, and only then may either side use messages 33 and up.
 pub const FEATURES: u64 = 1 << 63;
 const FEATURE_IMAGES: u64 = 1 << 62;
+/// Set in a supervisor's answer when it reads [`Message::Paste`].
+pub const PASTES: u64 = 1;
 /// The largest image data one message carries.
 pub const IMAGE_BYTE_LIMIT: usize = 8_000_000;
 /// The most rows one history answer carries.
@@ -536,6 +544,11 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u64(session.0);
             w.str(text);
         }
+        Message::Paste { session, text } => {
+            w.u8(36);
+            w.u64(session.0);
+            w.str(text);
+        }
         Message::Links { session, links } => {
             w.u8(32);
             w.u64(session.0);
@@ -819,6 +832,10 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             text: r.str()?.to_string(),
         },
         31 => Message::PasteText {
+            session: SessionId(r.u64()?),
+            text: r.str()?.to_string(),
+        },
+        36 => Message::Paste {
             session: SessionId(r.u64()?),
             text: r.str()?.to_string(),
         },

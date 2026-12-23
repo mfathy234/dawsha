@@ -203,15 +203,40 @@ pub fn find_bar<'a, M: Clone + 'a>(
     count: String,
     (previous, next, close): (M, M, M),
 ) -> Element<'a, M> {
+    find_bar_with(
+        look,
+        input,
+        count,
+        56.0,
+        Vec::new(),
+        (previous, next, close),
+    )
+}
+
+/// The same bar with controls of its own between the count and the arrows.
+pub fn find_bar_with<'a, M: Clone + 'a>(
+    look: &Look,
+    input: impl Into<Element<'a, M>>,
+    count: String,
+    count_width: f32,
+    toggles: Vec<Element<'a, M>>,
+    (previous, next, close): (M, M, M),
+) -> Element<'a, M> {
     let look = *look;
     let step = |icon, tip, message| {
         super::icon_btn(&look, icon, tip, super::IconSize::Sm, false, Some(message))
     };
-    let bar = row![
+    let counted = row![
         container(input).width(Length::Fixed(180.0)),
         container(super::line(&look, Role::Caption, Ink::Text3, count))
-            .width(Length::Fixed(56.0))
-            .center_x(Length::Fixed(56.0)),
+            .width(Length::Fixed(count_width))
+            .center_x(Length::Fixed(count_width)),
+    ]
+    .spacing(tokens::SP1)
+    .align_y(Alignment::Center);
+    let bar = row![
+        counted,
+        Row::with_children(toggles).spacing(tokens::SP1),
         step(
             super::icons::CHEVRON_UP,
             "Previous match (Shift+Enter)",

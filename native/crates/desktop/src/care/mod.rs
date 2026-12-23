@@ -177,6 +177,8 @@ pub fn note_stamp(at: i64, now: i64) -> String {
 /// What is remembered about one open session.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Mine {
+    /// The pane's own text size; None follows the setting.
+    pub zoom: Option<u8>,
     /// The name the owner gave, shown instead of the agent's.
     pub name: Option<String>,
     pub tag: Option<Tag>,

@@ -9,9 +9,14 @@ use iced::{Element, Length};
 
 /// Draws the project file picker.
 pub(super) fn go_to_picker(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    let input = ui::field(look, "Search project files", &state.go_to_query)
+    let mut input = ui::field(look, "Search project files", &state.go_to_query)
+        .id(crate::app::files::go_to_id())
         .search()
         .on_input(|query| Msg::Files(FilesMsg::GoToQuery(query)));
+    if let Some(first) = state.go_to_results.first() {
+        input = input.on_submit(Msg::Files(FilesMsg::GoToChoose(first.clone())));
+    }
+    let input = ui::on_escape(input, Msg::Files(FilesMsg::GoToClose));
     let mut rows = column![].spacing(ui::tokens::SP1);
     for path in &state.go_to_results {
         rows = rows.push(
@@ -24,7 +29,9 @@ pub(super) fn go_to_picker(state: &FilesState, look: &Look) -> Element<'static, 
     let results: Element<'static, Msg> = if state.go_to_results.is_empty() {
         ui::empty_line(look, "No matching files.")
     } else {
-        ui::scroll(look, rows.width(Length::Fill).height(Length::Fixed(320.0)))
+        iced::widget::container(ui::scroll(look, rows.width(Length::Fill)))
+            .height(Length::Fixed(320.0))
+            .into()
     };
     ui::dialog_card(
         look,

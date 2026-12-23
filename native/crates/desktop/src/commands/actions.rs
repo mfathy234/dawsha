@@ -5,6 +5,7 @@ use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::term_find::FindMsg;
 use crate::app::term_tools::TermMsg;
 use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
@@ -69,7 +70,8 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "layout.save" => app.panes.iter().any(|pane| !pane.ended()),
         "layout.manage" => !app.sessions.layouts_open,
         "view.sidebar" => app.layout != Layout::Files,
-        "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
+        "files.back" | "files.forward" | "files.replace" => files,
+        "view.sessionSearch" => !files,
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
         "files.definition"
         | "files.implementation"
@@ -96,6 +98,18 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         }
         _ => true,
     }
+}
+
+fn terminal_open(app: &App) -> bool {
+    matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
+        && !app.show_settings
+        && app.panes.get(app.focused).is_some()
+}
+
+fn search_sessions() -> Vec<Msg> {
+    vec![Msg::Timeline(
+        crate::app::session_timeline::TimelineMsg::Dialog(true),
+    )]
 }
 
 fn tool(page: ToolPage) -> Vec<Msg> {
@@ -126,6 +140,10 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "terminal.outline" => vec![Msg::Term(TermMsg::ToggleOutline)],
         "terminal.previous-block" => vec![Msg::Term(TermMsg::JumpBlock(-1))],
         "terminal.next-block" => vec![Msg::Term(TermMsg::JumpBlock(1))],
+        "terminal.previous-prompt" => vec![Msg::Term(TermMsg::JumpPrompt(-1))],
+        "terminal.next-prompt" => vec![Msg::Term(TermMsg::JumpPrompt(1))],
+        "terminal.copy-reply" => vec![Msg::Term(TermMsg::CopyReply)],
+        "terminal.copy-prompt" => vec![Msg::Term(TermMsg::CopyPrompt)],
         "pane.maximize" if app.layout == Layout::Focus => {
             vec![Msg::Sidebar(SidebarMsg::Restore)]
         }
@@ -135,9 +153,11 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "pane.next-attention" => next_attention(app)
             .map(|s| vec![Msg::Sidebar(SidebarMsg::Open(s))])
             .unwrap_or_default(),
-        "pane.find" => {
+        "pane.find" if app.layout == Layout::Files => {
             vec![Msg::Files(FilesMsg::SetMode(FilesMode::Search))]
         }
+        "pane.find" if terminal_open(app) => vec![Msg::Term(TermMsg::Find(FindMsg::Open))],
+        "pane.find" => search_sessions(),
         "pane.diff" | "pane.changes" => vec![Msg::OpenPaneGit(app.focused)],
         "git.switch" => in_git(app, FilesMsg::ScmBranches),
         "git.stash" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Stash)),
@@ -212,6 +232,16 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
             crate::app::session_timeline::TimelineMsg::Open,
         )],
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
+        "session.new-other" => (!app.show_new)
+            .then_some(Msg::ToggleNew)
+            .into_iter()
+            .chain([Msg::NewOther])
+            .collect(),
+        "view.sessionSearch" => search_sessions(),
+        "view.quickopen" => vec![
+            Msg::SetLayout(Layout::Files),
+            Msg::Files(FilesMsg::FocusFileFilter),
+        ],
         "session.when-done" => session(app)
             .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
             .unwrap_or_default(),
@@ -245,7 +275,12 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "clipboard.open" if !app.clips.open => vec![Msg::Clips(ClipsMsg::Toggle)],
         "settings.export" => vec![Msg::ExportSettings],
         "settings.import" => vec![Msg::ImportSettings],
-        _ if id.starts_with("pane.") || id.starts_with("git.") => pane_messages(app, id),
+        _ if ["pane.", "git.", "terminal."]
+            .iter()
+            .any(|p| id.starts_with(p)) =>
+        {
+            pane_messages(app, id)
+        }
         "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
         _ if id.starts_with("files.") => files_messages(id),
         _ => view_messages(app, id),

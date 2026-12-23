@@ -150,6 +150,7 @@ pub(crate) mod team_board_filters;
 mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
+mod term_find_bar;
 mod term_panels;
 mod term_tools;
 mod terminal;
@@ -432,6 +433,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(layer);
     }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = session_timeline::search_dialog(app, p) {
         layers.push(dialog);
     }
     if app.panel.skills.confirm_remove {

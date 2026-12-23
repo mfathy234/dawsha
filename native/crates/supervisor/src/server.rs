@@ -327,6 +327,11 @@ impl Supervisor {
                     self.type_into(session, &bytes);
                 }
             }
+            Message::Paste { session, text } => {
+                if let Some(bytes) = self.sessions.get(&session).map(|s| s.paste(&text)) {
+                    self.type_into(session, &bytes);
+                }
+            }
             Message::Scroll { session, lines } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
                     s.scroll(lines);
@@ -453,7 +458,7 @@ impl Supervisor {
         self.rich = true;
         self.cell_pixels = images.then_some((width, height));
         let mut out = vec![Message::Welcome {
-            generation: dawsha_core::message::FEATURES,
+            generation: dawsha_core::message::FEATURES | dawsha_core::message::PASTES,
         }];
         for (id, session) in &mut self.sessions {
             session.set_images(self.cell_pixels);

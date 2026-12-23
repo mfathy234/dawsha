@@ -33,9 +33,12 @@ pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
 pub(crate) mod pip_life;
+mod term_copy;
 pub mod term_decode;
+pub mod term_find;
 mod term_keys;
 pub mod term_tools;
+mod zoom;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
@@ -77,6 +80,7 @@ pub mod palette;
 mod pane_sessions;
 mod panel;
 mod panes;
+mod paste;
 mod pointer;
 mod pr_actions;
 mod pr_tidy;
@@ -165,7 +169,7 @@ use self::files::{files_tick, files_update};
 use self::folders::{add_project, pick_folder, use_folder};
 use self::home::{home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
-use self::keys::{cycle, key, send_input};
+use self::keys::{cycle, key};
 use self::launch::start;
 use self::mcp::{
     ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
@@ -223,7 +227,6 @@ use crate::chat_log::LogRead;
 use crate::companion::Companion;
 use crate::home_data::{HomeLoad, HomeState};
 use crate::http::UreqSend;
-use crate::input::paste_bytes;
 use crate::layout::{term_size, Rect};
 use crate::limits_worker::OtherLimitsState;
 use crate::link::Link;
@@ -583,6 +586,8 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    /// The launcher Enter starts while the New session menu is open for the next agent.
+    pub new_other: Option<usize>,
     /// The "Ask agent" question on its way to a session.
     pub ask: AskState,
     /// Whether the top bar's More menu of folded views is open.
@@ -1053,6 +1058,10 @@ pub enum Msg {
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     Commands(palette::CommandMsg),
     Paste(Option<String>),
+    /// The clipboard's image, saved for a paste into a terminal.
+    PastedImage(SessionId, Result<Option<std::path::PathBuf>, String>),
+    /// Marks the next agent in the open New session menu, so Enter starts it.
+    NewOther,
     /// A window event (moved, resized, close requested...) for the main or the Mini window.
     Window(window::Id, window::Event),
     /// Quit the app after stopping the Missions engine.
@@ -1996,6 +2005,7 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            new_other: None,
             ask: AskState::default(),
             show_more: false,
             show_limits: false,
@@ -2220,6 +2230,20 @@ impl App {
 
     /// Width and height of one terminal cell for the current font size.
     pub fn cell(&self) -> (f32, f32) {
+        self.cell_sized(self.settings.font_size)
+    }
+
+    /// The text size of a pane: its own when it was zoomed, else the setting.
+    pub fn font_of(&self, pane: &Pane) -> f32 {
+        pane.mine.zoom.map_or(self.settings.font_size, f32::from)
+    }
+
+    /// The cell of a pane at its own text size.
+    pub fn pane_cell(&self, pane: &Pane) -> (f32, f32) {
+        self.cell_sized(self.font_of(pane))
+    }
+
+    fn cell_sized(&self, size: f32) -> (f32, f32) {
         let width_em = self
             .settings
             .code_font
@@ -2232,10 +2256,7 @@ impl App {
                     .advance_em
             })
             .unwrap_or(0.6);
-        (
-            self.settings.font_size * width_em,
-            (self.settings.font_size * 1.3).round(),
-        )
+        (size * width_em, (size * 1.3).round())
     }
 
     /// The width the sessions and the Side panel share.
@@ -2363,7 +2384,10 @@ impl App {
 
     /// Terminal columns and rows that fit a pane rectangle.
     pub fn cells_for(&self, rect: Rect) -> (u16, u16) {
-        let (w, h) = self.cell();
+        self.cells_at(self.cell(), rect)
+    }
+
+    pub(crate) fn cells_at(&self, (w, h): (f32, f32), rect: Rect) -> (u16, u16) {
         let body = Rect {
             h: (rect.h - PANE_HEADER).max(1.0),
             ..rect
@@ -2380,7 +2404,9 @@ impl App {
         // Text an agent types counts too, so a tidy-up never ends a session under a half-typed message.
         let typed = match &message {
             Message::Input { session, bytes } => Some((*session, bytes.as_slice())),
-            Message::PasteText { session, text } => Some((*session, text.as_bytes())),
+            Message::PasteText { session, text } | Message::Paste { session, text } => {
+                Some((*session, text.as_bytes()))
+            }
             _ => None,
         };
         if let Some((session, bytes)) = typed {
@@ -2679,11 +2705,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             match result {
                 Ok(text) if chat => app.chat.draft.push_str(&text),
-                Ok(text) => {
-                    let bytes = paste_bytes(&text);
-                    when_done::typed(app, session, &bytes);
-                    app.send(dawsha_core::message::Message::Input { session, bytes });
-                }
+                Ok(text) => paste::into(app, session, text),
                 Err(error) => app.status = format!("Files could not be dropped: {error}"),
             }
         }
@@ -3775,6 +3797,15 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelMissionAsk => cancel_ask(app),
         Msg::ConfirmMissionAsk => return confirm_ask(app),
         Msg::MissionCommanded(result) => return command_done(app, result),
+        Msg::NewOther => {
+            app.new_other = Some(
+                match app.panes.get(app.focused).and_then(|p| p.kind.agent()) {
+                    Some("codex") => 3,
+                    Some("agy") => 1,
+                    _ => 2,
+                },
+            );
+        }
         Msg::Start(i) => {
             app.show_new = false;
             app.resume_request = app.resume_request.saturating_add(1);
@@ -3865,9 +3896,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(Some(text)) if app.layout == Layout::Chat => {
             app.chat.draft.push_str(&text);
         }
-        Msg::Paste(Some(text)) => return send_input(app, paste_bytes(&text)),
-        Msg::Paste(None) if app.layout == Layout::Chat => return chat::paste_image(),
-        Msg::Paste(None) => {}
+        Msg::Paste(Some(text)) if !text.is_empty() => return paste::focused(app, text),
+        Msg::Paste(_) if app.layout == Layout::Chat => return chat::paste_image(),
+        Msg::Paste(_) => return paste::image(app),
+        Msg::PastedImage(session, saved) => paste::image_saved(app, session, saved),
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
             if visible && !app.window_visible {
@@ -4299,6 +4331,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.shell_history.request = app.shell_history.request.saturating_add(1);
             app.shell_history.open = false;
             app.show_new = !app.show_new;
+            app.new_other = None;
             app.show_folders = false;
             app.show_resume = false;
             app.show_more = false;

@@ -112,6 +112,7 @@ impl ArabicRow<'_> {
             let lit = part.kind.selected
                 || part.kind.cursor
                 || part.kind.web
+                || part.kind.found.is_some()
                 || look.bg.is_some()
                 || look.underline
                 || look.strike;
