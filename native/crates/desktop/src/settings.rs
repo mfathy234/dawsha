@@ -239,6 +239,8 @@ pub struct Settings {
     pub background_image: BackgroundImage,
     /// The Sessions page: its layout, grid style, dimming and Side panel.
     pub sessions: crate::sessions_prefs::SessionsPrefs,
+    /// The saved named layouts (Electron's `layouts`), kept as they were written.
+    pub layouts: Vec<Value>,
 }
 
 /// The background picture: the file it comes from, whether it shows, and how much the panes dim it.
@@ -332,6 +334,7 @@ impl Default for Settings {
             palette_recent: Vec::new(),
             background_image: BackgroundImage::default(),
             sessions: Default::default(),
+            layouts: Vec::new(),
         }
     }
 }
@@ -426,6 +429,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
 
     settings.sessions = crate::sessions_prefs::read(obj);
+    settings.layouts = crate::layouts::read_saved(obj.get("layouts"));
     settings.ui_font = optional_font(obj.get("uiFont"));
     settings.code_font = optional_font(obj.get("codeFont"));
     settings.arabic_font = optional_font(obj.get("arabicFont"));
@@ -943,6 +947,7 @@ pub fn to_json(settings: &Settings) -> String {
         .collect();
     let mut val = json!({
         "shell": settings.shell,
+        "layouts": settings.layouts,
         "tidyNotes": settings.tidy_notes,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,

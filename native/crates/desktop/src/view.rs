@@ -58,6 +58,7 @@ mod home_upnext;
 mod http;
 #[cfg(test)]
 mod layout_check;
+pub(crate) mod layouts;
 mod mcp;
 mod mcp_form;
 mod menus;
@@ -220,6 +221,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
+    }
+    if let Some(dialog) = layouts::dialog(app, p) {
+        layers = layers.push(dialog);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));

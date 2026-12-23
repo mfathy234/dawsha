@@ -39,6 +39,9 @@ mod http_run;
 mod item_start;
 mod keys;
 mod launch;
+mod layout_snapshots;
+pub use layout_snapshots::{snapshot_name, when};
+pub mod layouts;
 pub mod live_info;
 mod mcp;
 mod missions;
@@ -54,7 +57,7 @@ mod pr_tidy;
 mod pr_watch;
 mod prefs;
 mod recordings;
-mod resume;
+pub(crate) mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
 mod services_pages_ui;
@@ -519,6 +522,8 @@ pub struct App {
     pub sidebar: sidebar::SidebarState,
     /// The Sessions layouts: the board, the Side panel and the View menu's popups.
     pub sessions: sessions::SessionsState,
+    /// Layout snapshots and the dialogs of named layouts.
+    pub layouts: self::layouts::LayoutsState,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
     pub clips: clips::ClipsState,
@@ -1106,6 +1111,8 @@ pub enum Msg {
     OpenAccountSwitcher,
     /// A message of the project sidebar.
     Sidebar(sidebar::SidebarMsg),
+    /// A message of layouts and snapshots.
+    Layouts(self::layouts::LayoutMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
     /// Show this tab of the side panel.
@@ -1705,6 +1712,7 @@ impl App {
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             sessions: sessions::SessionsState::default(),
+            layouts: self::layouts::LayoutsState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
@@ -2324,6 +2332,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             let supervisor = drain(app);
+            cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
             run_autostart(app);
@@ -2446,6 +2455,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
+        Msg::Layouts(message) => return layouts::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),

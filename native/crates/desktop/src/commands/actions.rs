@@ -1,6 +1,7 @@
 //! When each command of the table can run, and the messages that run it.
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::tools::{ToolPage, ToolsMsg};
@@ -61,6 +62,8 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
             folder(app).is_some()
         }
         "pane.changes" => in_repository(app),
+        "layout.save" => app.panes.iter().any(|pane| !pane.ended()),
+        "layout.manage" => !app.sessions.layouts_open,
         "view.sidebar" => app.layout != Layout::Files,
         "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
@@ -183,6 +186,9 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
+        "layout.restore-earlier" => vec![Msg::Layouts(LayoutMsg::RestoreEarlier)],
+        "layout.save" => vec![Msg::Layouts(LayoutMsg::Save)],
+        "layout.manage" if !app.sessions.layouts_open => vec![Msg::Sessions(SessionsMsg::Layouts)],
         "files.branch" => vec![
             Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
             Msg::Files(FilesMsg::ScmBranches),

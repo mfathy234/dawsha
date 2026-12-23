@@ -98,7 +98,8 @@ pub use button::{
     split_with_icon, tip_on, IconSize, Kind, Size,
 };
 pub use card::{
-    anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
+    anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, slab, speech, tile,
+    Tile,
 };
 pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};

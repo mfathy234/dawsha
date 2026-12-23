@@ -36,6 +36,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }
+    if app.layouts.dialog.is_some() {
+        return Some(Msg::Layouts(super::layouts::LayoutMsg::Close));
+    }
     let files = &app.files;
     if app.panel.open
         && app.panel.tab == crate::panel::PanelTab::Accounts

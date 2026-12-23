@@ -875,7 +875,12 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         .spacing(ui::tokens::SP4)
         .into(),
         SettingsSection::ProjectSetup => setup_rows(app, look),
-        SettingsSection::AgentStatus => super::agent_control::settings_card(app, &look),
+        SettingsSection::AgentStatus => column![
+            super::layouts::settings_card(app, &look),
+            super::agent_control::settings_card(app, &look),
+        ]
+        .spacing(ui::tokens::SP4)
+        .into(),
         SettingsSection::Accounts => {
             super::accounts::account_preferences(&app.settings.account_settings, look)
         }

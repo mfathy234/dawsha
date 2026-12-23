@@ -174,3 +174,17 @@ fn describes_long_layouts_with_an_ellipsis_and_arabic_names() {
     };
     assert_eq!(describe_snapshot(&snapshot), "5 panes: مشروع, b, c, d, …");
 }
+
+#[test]
+fn a_broken_file_is_kept_aside_and_never_replaced() {
+    let folder = std::env::temp_dir().join(format!("dawsha-snapshots-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let file = folder.join("layout-snapshots.json");
+    std::fs::write(&file, "not json").expect("write");
+    let workspace = serde_json::json!({"panes": [{"tabs": []}]});
+    let kept = LayoutSnapshotStore::new(file.clone())
+        .capture(true, &workspace, 1_000_000_000)
+        .expect("capture")
+        .expect("the broken file was kept");
+    assert_eq!(std::fs::read_to_string(kept).expect("read"), "not json");
+}

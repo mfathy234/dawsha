@@ -104,6 +104,11 @@ fn boot() -> (App, Task<Msg>) {
     app.window_visible = !start_hidden;
     app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
+    app.layouts.store = Some(std::sync::Arc::new(std::sync::Mutex::new(
+        dawsha_store::layout_snapshots::LayoutSnapshotStore::new(
+            dawsha_supervisor::paths::data_dir().join("layout-snapshots.json"),
+        ),
+    )));
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);
