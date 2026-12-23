@@ -46,7 +46,8 @@ pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a str> {
 
 /// Groups the projects and sessions into rows.
 pub(super) fn data(app: &App) -> Data {
-    let sessions = sessions(app);
+    let (snoozed, sessions): (Vec<Session>, Vec<Session>) =
+        sessions(app).into_iter().partition(|s| app.snoozed(s.pane));
     let prefs = &app.settings.sidebar;
     let projects = projects(app);
     let sorted = sort_projects(&projects, prefs.sort, &sessions);
@@ -57,7 +58,7 @@ pub(super) fn data(app: &App) -> Data {
         .filter(|p| app.sidebar.missing.contains(&p.folder))
         .map(|p| p.id.clone())
         .collect();
-    let rows = list::rows(&Input {
+    let mut rows = list::rows(&Input {
         zones: &zones,
         sessions: &sessions,
         folded: &prefs.folded,
@@ -66,6 +67,12 @@ pub(super) fn data(app: &App) -> Data {
         filtering: !filter.trim().is_empty(),
         any_project: !projects.is_empty(),
     });
+    if !snoozed.is_empty() {
+        rows.push(Row::SnoozedHead(snoozed.len()));
+        if app.care.snoozed_open {
+            rows.extend(snoozed.iter().map(|s| Row::Snoozed(s.pane)));
+        }
+    }
     Data {
         projects,
         sessions,

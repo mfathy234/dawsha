@@ -217,6 +217,14 @@ fn session_items<'a>(look: &Look, data: &Data, id: u64) -> Vec<Element<'a, Msg>>
         ui::menu_separator(look),
         item(look, "Close", send(SidebarMsg::Close(id))),
     ]
+    .into_iter()
+    .enumerate()
+    .flat_map(|(at, row)| {
+        // The care entries follow the copy entry, as in the released app.
+        let care = (at == 0).then(|| crate::view::care::menu_items(look, id));
+        std::iter::once(row).chain(care.into_iter().flatten())
+    })
+    .collect()
 }
 
 fn flyout_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Element<'a, Msg>> {
@@ -284,7 +292,11 @@ fn rename<'a>(look: &Look, name: &str) -> Element<'a, Msg> {
 fn remove_dialog<'a>(app: &App, look: &Look, id: &str) -> Option<Element<'a, Msg>> {
     let data = data(app);
     let project = data.projects.iter().find(|p| p.id == id)?;
-    let open = data.sessions.iter().filter(|s| s.project == id).count();
+    // Snoozed sessions are stopped too, so they count.
+    let open = crate::app::sidebar::sessions(app)
+        .iter()
+        .filter(|s| s.project == id)
+        .count();
     let consequence = match open {
         0 => "will be removed from Dawsha. The folder stays on disk.".to_string(),
         1 => "will be removed from Dawsha and its open session stopped. The folder stays on disk."

@@ -168,11 +168,14 @@ pub(super) fn cycle(app: &mut App, forward: bool) {
     if n < 2 {
         return;
     }
-    app.focused = if forward {
-        (app.focused + 1) % n
-    } else {
-        (app.focused + n - 1) % n
+    let step = if forward { 1 } else { n - 1 };
+    let Some(next) = (1..=n)
+        .map(|turn| (app.focused + step * turn) % n)
+        .find(|&i| !app.snoozed(i))
+    else {
+        return;
     };
+    app.focused = next;
     if super::sessions::single(app.layout) {
         resize_all(app);
     }
@@ -215,6 +218,10 @@ pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
         if bytes == b"\r" || bytes == b"\x1b" {
             remove_pane(app, app.focused);
         }
+        return Task::none();
+    }
+    // A snoozed pane is off the screen: nothing typed may reach it unseen.
+    if app.snoozed(app.focused) {
         return Task::none();
     }
     if let Some(pane) = app.panes.get(app.focused) {

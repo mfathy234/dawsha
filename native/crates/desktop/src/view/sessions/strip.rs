@@ -88,21 +88,23 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         face = face.push(ui::line(look, Role::Caption, Ink::Text3, plan));
     }
     let press = Msg::Focus(i);
-    Some(ui::sessions::strip_tab(
-        look,
-        selected,
-        width,
-        face.into(),
-        close,
-        press,
-    ))
+    let tab = ui::sessions::strip_tab(look, selected, width, face.into(), close, press);
+    Some(match crate::view::care::note_line(app, i) {
+        Some(note) => ui::tip_on(look, tab, note),
+        None => tab,
+    })
 }
 
 /// The strip, `room` wide.
 pub(in crate::view) fn strip<'a>(app: &'a App, p: Palette, room: f32) -> Element<'a, Msg> {
     let look = Look::new(p);
-    let tabs = shown(app.panes.len(), app.focused, room);
-    let hidden = app.panes.len() - tabs.len();
+    let open = app.shown_panes();
+    let at = open.iter().position(|&i| i == app.focused).unwrap_or(0);
+    let tabs: Vec<usize> = shown(open.len(), at, room)
+        .into_iter()
+        .filter_map(|i| open.get(i).copied())
+        .collect();
+    let hidden = open.len() - tabs.len();
     let space = room - if hidden > 0 { MORE } else { 0.0 };
     let width = (space / tabs.len().max(1) as f32 - GAP).clamp(NARROWEST.min(space), WIDEST);
     let mut strip = row![].spacing(GAP).align_y(Alignment::Center);
@@ -143,6 +145,7 @@ pub(in crate::view) fn strip<'a>(app: &'a App, p: Palette, room: f32) -> Element
 pub(super) fn more_list<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
     sidebar::sessions(app)
         .iter()
+        .filter(|session| !app.snoozed(session.pane))
         .map(|session| {
             ui::menu_item(
                 look,

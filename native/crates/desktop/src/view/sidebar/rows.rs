@@ -62,6 +62,8 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
         ]
         .into(),
         Row::Empty => empty(app, look, data),
+        Row::SnoozedHead(count) => crate::view::care::snoozed_head(look, *count),
+        Row::Snoozed(pane) => crate::view::care::snoozed_row(app, look, *pane),
         Row::Hidden(count) => {
             let plural = if *count == 1 { "" } else { "s" };
             ui::btn(

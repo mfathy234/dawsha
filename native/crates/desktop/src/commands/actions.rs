@@ -1,5 +1,6 @@
 //! When each command of the table can run, and the messages that run it.
 
+use crate::app::care::CareMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
@@ -11,6 +12,7 @@ use crate::frame::model::State;
 use crate::panel::PanelTab;
 use crate::sessions_prefs::GridStyle;
 use crate::updates::{UpdateMode, UpdateStatus};
+use dawsha_core::ids::SessionId;
 use dawsha_lsp::nav_client::NavQuery;
 use dawsha_lsp::nav_extras::CallDirection;
 
@@ -32,7 +34,7 @@ fn in_repository(app: &App) -> bool {
 fn next_attention(app: &App) -> Option<u64> {
     let waiting = sidebar::sessions(app)
         .into_iter()
-        .filter(|s| matches!(s.state, State::Needs | State::Done))
+        .filter(|s| matches!(s.state, State::Needs | State::Done) && !app.snoozed(s.pane))
         .collect::<Vec<_>>();
     waiting
         .iter()
@@ -55,7 +57,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
     }
     match id {
         "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
-        | "pane.close" => has_pane,
+        | "pane.close" | "session.note" | "session.snooze" | "session.when-done" => has_pane,
         "pane.next-attention" => next_attention(app).is_some(),
         "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
             folder(app).is_some()
@@ -84,6 +86,12 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
         _ => true,
     }
+}
+
+fn care(app: &App, message: fn(SessionId) -> CareMsg) -> Vec<Msg> {
+    session(app)
+        .map(|id| vec![Msg::Care(message(SessionId(id)))])
+        .unwrap_or_default()
 }
 
 fn tool(page: ToolPage) -> Vec<Msg> {
@@ -183,6 +191,9 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
+        "session.note" => care(app, CareMsg::Note),
+        "session.snooze" => care(app, CareMsg::Snooze),
+        "session.when-done" => care(app, CareMsg::Rule),
         "files.branch" => vec![
             Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
             Msg::Files(FilesMsg::ScmBranches),

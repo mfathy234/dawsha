@@ -36,6 +36,10 @@ pub enum Row {
     Empty,
     /// "2 projects without sessions hidden. Show".
     Hidden(usize),
+    /// "Snoozed (2)", which opens and closes the fold.
+    SnoozedHead(usize),
+    /// A snoozed session, by its pane.
+    Snoozed(usize),
 }
 
 /// The space under each row.
@@ -53,6 +57,8 @@ impl Row {
             Row::NoSessions(_) | Row::Hidden(_) => 28.0,
             Row::QuietLabel => 36.0,
             Row::Empty => 108.0,
+            Row::SnoozedHead(_) => 28.0,
+            Row::Snoozed(_) => 32.0,
         }
     }
 }

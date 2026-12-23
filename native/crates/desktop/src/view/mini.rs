@@ -19,7 +19,9 @@ const PIP_SIZE: f32 = 36.0;
 pub fn mini_window(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
     let look = Look::new(p);
-    let rows = mini::visible_rows(&app.panes, &app.mini_hidden)
+    let mut all = mini::visible_rows(&app.panes, &app.mini_hidden);
+    all.retain(|row| !app.snoozed(row.pane));
+    let rows = all
         .into_iter()
         .filter(|row| {
             app.settings.mini_idle_open || matches!(row.pill, Pill::NeedsYou | Pill::Working)

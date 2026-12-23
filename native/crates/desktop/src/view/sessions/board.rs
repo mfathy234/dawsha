@@ -110,7 +110,8 @@ fn head<'a>(app: &'a App, look: &Look, projects: &[Project], room: f32) -> Eleme
 
 fn shown(app: &App, session: &Session) -> bool {
     let state = &app.sessions;
-    (state.project.is_empty() || state.project == session.project)
+    !app.snoozed(session.pane)
+        && (state.project.is_empty() || state.project == session.project)
         && (state.agent.is_empty()
             || app
                 .panes

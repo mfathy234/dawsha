@@ -12,6 +12,7 @@ mod accounts;
 mod agent_control;
 mod background;
 mod branch_picker;
+mod care;
 mod chat;
 mod chat_commit;
 mod chat_links;
@@ -220,6 +221,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
+    }
+    if let Some(dialog) = care::layer(app, &crate::ui::Look::new(p)) {
+        layers = layers.push(dialog);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
@@ -571,6 +575,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    } else if app.layout == Layout::Grid && app.shown_panes().is_empty() {
+        layer = layer.push(snoozed_state(app, p));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
         layer = layer.push(container(sessions::strip::strip(app, p, room)).width(room));
@@ -610,6 +616,29 @@ fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
         "Not connected to the session supervisor."
     };
     center(text(message).size(14).color(p.text2)).into()
+}
+
+fn snoozed_state(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = crate::ui::Look::new(p);
+    let start = crate::ui::btn(&look, crate::ui::Kind::Primary, "New session")
+        .on_press_maybe(app.link.is_some().then_some(Msg::ToggleNew));
+    center(
+        iced::widget::column![
+            crate::ui::t(
+                &look,
+                crate::ui::Role::SectionTitle,
+                "Every session is snoozed"
+            ),
+            crate::ui::empty_line(
+                &look,
+                "Wake one from Snoozed in the sidebar, or start a new session."
+            ),
+            start,
+        ]
+        .spacing(crate::ui::tokens::SP3)
+        .align_x(iced::Alignment::Center),
+    )
+    .into()
 }
 
 /// A pane's live terminal with its mouse input, used by the pane and by the board's peek.

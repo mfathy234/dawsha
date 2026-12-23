@@ -221,6 +221,8 @@ pub struct Settings {
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Electron's `turnChecks`).
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+    /// Notes, snoozes and "when done" rules, by session.
+    pub session_care: BTreeMap<String, crate::care::SessionCare>,
     /// The "Agents controlling Dawsha" switches.
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
@@ -323,6 +325,7 @@ impl Default for Settings {
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
             turn_checks: BTreeMap::new(),
+            session_care: BTreeMap::new(),
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             agent_opened: BTreeMap::new(),
@@ -782,6 +785,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("sessionCare") {
+        match v.as_object() {
+            Some(entries) => settings.session_care = crate::care::parse(entries),
+            None => warnings.push("sessionCare must be an object".into()),
+        }
+    }
+
     (settings, warnings)
 }
 
@@ -1003,6 +1013,7 @@ pub fn to_json(settings: &Settings) -> String {
         }
     });
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
+    val["sessionCare"] = crate::care::to_json(&settings.session_care);
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);

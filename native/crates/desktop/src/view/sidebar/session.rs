@@ -134,6 +134,10 @@ pub(super) fn session<'a>(
             on_context: Some(menu),
         },
     );
+    let card = match crate::view::care::note_line(app, session.pane) {
+        Some(note) => ui::tip_on(look, card, note),
+        None => card,
+    };
     container(card)
         .padding(Padding {
             left: inset,

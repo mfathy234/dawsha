@@ -15,6 +15,7 @@ mod agent_ui;
 mod apply;
 pub mod background;
 mod bridge;
+pub mod care;
 pub mod chat;
 pub mod clips;
 mod companion;
@@ -735,6 +736,8 @@ pub struct App {
     pub needs: NeedsWatch,
     /// Active turns that may notify once they settle while unseen.
     pub done: crate::notify::DoneWatch,
+    /// Notes, snoozes and "when done" rules while the window runs.
+    pub care: care::CareState,
     /// Latest to-do progress read for each open agent session.
     pub todo_feed: HashMap<SessionId, dawsha_chat::todo::Progress>,
     todo_cache: HashMap<SessionId, todo_feed::CachedLog>,
@@ -1442,6 +1445,8 @@ pub enum Msg {
     LiveStatusRead(live_info::StatusRead),
     /// A reply card, its checks or the Session tab's context actions.
     Turn(turns::TurnMsg),
+    /// Notes, snoozes and "when done" rules.
+    Care(care::CareMsg),
     /// A Windows notification was opened or one of its approval buttons was pressed.
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
@@ -1839,6 +1844,7 @@ impl App {
             terminal_progress: HashMap::new(),
             needs: NeedsWatch::new(),
             done: crate::notify::DoneWatch::default(),
+            care: care::CareState::default(),
             todo_feed: HashMap::new(),
             todo_cache: HashMap::new(),
             todo_plans: HashMap::new(),
@@ -1940,11 +1946,11 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => self
-                .grid_rects(self.panes.len())
-                .into_iter()
-                .enumerate()
-                .collect(),
+            Layout::Grid => {
+                let shown = self.shown_panes();
+                let rects = self.grid_rects(shown.len());
+                shown.into_iter().zip(rects).collect()
+            }
             Layout::Board => self
                 .peeked()
                 .map(|i| (i, self.peek_rect()))
@@ -1961,7 +1967,12 @@ impl App {
             | Layout::Http
             | Layout::Gallery
             | Layout::Databases => Vec::new(),
-            Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
+            Layout::Focus | Layout::Panel
+                if self.panes.is_empty()
+                    || self.snoozed(self.focused.min(self.panes.len() - 1)) =>
+            {
+                Vec::new()
+            }
             Layout::Focus | Layout::Panel => {
                 vec![(self.focused.min(self.panes.len() - 1), self.grid_area())]
             }
@@ -2000,6 +2011,7 @@ impl App {
         };
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
+            self.care.typed(session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
@@ -2326,6 +2338,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let supervisor = drain(app);
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
+            cli_tasks.push(care::tick(app, std::time::Instant::now()));
             run_autostart(app);
             scan_status(app);
             windows::track_away_work(app, std::time::Instant::now());
@@ -2998,6 +3011,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::LiveStatusRead(read) => live_info::read(app, read),
         Msg::Turn(message) => return turns::update(app, message),
+        Msg::Care(message) => return care::update(app, message),
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, request, result) => {
             return chat::finish_switch(app, to, request, result)
@@ -3291,6 +3305,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Focus(i) if i < app.panes.len() => {
             let before = app.focused;
             app.focused = i;
+            care::focusing(app, i);
             return sessions::focused(app, before);
         }
         Msg::Focus(_) => {}

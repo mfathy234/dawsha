@@ -490,6 +490,11 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     super::turns::snapshot_then_submit(app, session, kind)
 }
 
+/// The pause between typing a message into this kind of agent and pressing Enter.
+pub(super) fn submit_delay_of(kind: Kind) -> std::time::Duration {
+    submit_delay(kind)
+}
+
 /// Presses Enter in the agent's terminal after its delay; the delay lets the agent take the text as one message.
 pub(super) fn submit_later(session: SessionId, kind: Kind) -> Task<Msg> {
     let delay = submit_delay(kind);

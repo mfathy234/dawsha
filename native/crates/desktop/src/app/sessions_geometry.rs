@@ -37,6 +37,8 @@ impl App {
         let (min_w, min_h) = (self.min_pane_width(), self.min_pane_height());
         if self.settings.sessions.grid_style == GridStyle::Focus {
             let large = self.large_pane();
+            let large = self.shown_panes().iter().position(|&i| i == large);
+            let large = large.unwrap_or(0);
             let calm = crate::calm_layout::calm(count, large, self.grid_area(), GAP, min_w, min_h);
             if let Some(rects) = calm {
                 return rects;
