@@ -209,15 +209,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         app.clips.open,
         Msg::Clips(ClipsMsg::Toggle),
     ));
-    utilities.push(ui::spotlight::mark(
-        "tour-notifications",
-        tool(
-            icons::BELL,
-            "Notifications",
-            app.notes.open,
-            Msg::Notes(NotesMsg::Toggle),
-        ),
-    ));
+    utilities.push(ui::spotlight::mark("tour-notifications", bell(app, &look)));
     utilities.push(tool(
         icons::SETTINGS,
         "Settings",
@@ -250,6 +242,30 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         any.then(|| middle.into()),
         utilities,
         ui::spotlight::mark("tour-new-session", new_session),
+    )
+}
+
+/// The bell; while something is unread its count stands beside it and in its name.
+fn bell<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+    let toggle = Msg::Notes(NotesMsg::Toggle);
+    let unread = crate::notify_history::unread_count(&app.notes.rows);
+    if unread == 0 {
+        return ui::icon_btn(
+            look,
+            icons::BELL,
+            "Notifications",
+            IconSize::Md,
+            app.notes.open,
+            Some(toggle),
+        );
+    }
+    ui::icon_btn_counted(
+        look,
+        icons::BELL,
+        format!("Notifications, {unread} unread"),
+        app.notes.open,
+        Some(toggle),
+        unread,
     )
 }
 

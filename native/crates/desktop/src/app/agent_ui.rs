@@ -83,8 +83,13 @@ pub(super) fn agent_update(app: &mut App, message: AgentMsg) -> Task<Msg> {
             change_settings(app, |s| s.mission_agent_access = on);
             return prepare_mcp(app);
         }
-        AgentMsg::McpReady(Ok(entry)) => app.mcp_entry = Some(entry),
-        AgentMsg::McpReady(Err(error)) => app.status = error,
+        AgentMsg::McpReady(result) => {
+            app.restore.mcp_settled = true;
+            match result {
+                Ok(entry) => app.mcp_entry = Some(entry),
+                Err(error) => app.status = error,
+            }
+        }
         AgentMsg::MissionsAnswered(reply, answer) => {
             // A command whose terminal is gone has nobody to tell.
             let _ = reply.send(answer);

@@ -4,6 +4,7 @@ use super::panes::next_size;
 use super::LAUNCHERS;
 use crate::app::App;
 use crate::pane::Kind;
+use crate::worktree_setup::Opening;
 use dawsha_core::message::Message;
 
 pub(super) fn start(app: &mut App, index: usize) {
@@ -45,7 +46,12 @@ pub(super) fn spawn_request(
     cwd: String,
     request: Option<u64>,
 ) -> Option<String> {
-    spawn(app, index, extra, cwd, request, None)
+    spawn(app, index, extra, cwd, request, None, Opening::default())
+}
+
+/// Starts launcher `index` in `cwd` the way one dialog asked, for this launch only.
+pub(super) fn spawn_opening(app: &mut App, index: usize, cwd: String, opening: Opening) {
+    spawn(app, index, Vec::new(), cwd, None, None, opening);
 }
 
 /// Starts a launcher at the size a phone asked for.
@@ -56,7 +62,7 @@ pub(super) fn spawn_launcher_sized(
     cwd: String,
     size: Option<(u16, u16)>,
 ) -> Option<String> {
-    spawn(app, index, extra, cwd, None, size)
+    spawn(app, index, extra, cwd, None, size, Opening::default())
 }
 
 fn spawn(
@@ -66,6 +72,7 @@ fn spawn(
     cwd: String,
     request: Option<u64>,
     size: Option<(u16, u16)>,
+    opening: Opening,
 ) -> Option<String> {
     let (kind, var, default) = LAUNCHERS.get(index).copied()?;
     if app.settings.mission_agent_access {
@@ -75,13 +82,12 @@ fn spawn(
     }
     extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
-    let over = super::start_flow::take_override(app, &cwd, kind);
     let mut access = app.settings.full_access;
-    if over.as_ref().is_some_and(|over| over.full_access) {
+    if opening.full_access {
         access.set(kind, true);
     }
     // A command put in place of the agent gets no flags of ours, as in Electron.
-    if configured.is_none() {
+    if super::starts_with_full_access(access, index) {
         crate::settings_start::add_full_access(&mut extra, kind, access);
     }
     let program = match kind {
@@ -116,7 +122,7 @@ fn spawn(
         .collect::<Vec<_>>()
         .join(" ");
     if request.is_none() {
-        super::quiet::starting(app, kind, over.and_then(|over| over.chat));
+        super::quiet::starting(app, kind, opening.chat);
     }
     app.send(match request {
         Some(request) => Message::SpawnAsk {
@@ -172,4 +178,28 @@ pub(super) fn spawn_shell_command(app: &mut App, words: Vec<String>) {
         rows,
         cwd,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    #[test]
+    fn full_access_ticked_for_one_launch_does_not_reach_the_next_in_that_folder() {
+        let mut app = App::new(None, String::new(), Settings::default());
+        let claude = LAUNCHERS
+            .iter()
+            .position(|(kind, ..)| *kind == Kind::Claude)
+            .unwrap();
+        let cwd = String::from("C:/work/app");
+        let once = Opening {
+            chat: None,
+            full_access: true,
+        };
+        let ticked = spawn(&mut app, claude, Vec::new(), cwd.clone(), None, None, once);
+        let next = spawn_launcher(&mut app, claude, Vec::new(), cwd);
+        assert!(ticked.unwrap().contains("--dangerously-skip-permissions"));
+        assert!(!next.unwrap().contains("--dangerously-skip-permissions"));
+    }
 }

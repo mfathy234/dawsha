@@ -6,7 +6,7 @@ use super::{fonts, tokens};
 use crate::chat_thread::matches;
 use dawsha_chat::markdown::{is_web_link, Block, Inline, List};
 use iced::font::{Style, Weight};
-use iced::widget::text::{Alignment, LineHeight, Span, Wrapping};
+use iced::widget::text::{LineHeight, Span, Wrapping};
 use iced::widget::{column, container, rich_text, row, Column, Space};
 use iced::{Element, Font, Length, Pixels};
 use std::cell::Cell;
@@ -65,6 +65,8 @@ pub struct Ctx<'a, M> {
     pub links: &'a Linker<'a, M>,
     /// The message a web address sends.
     pub web: &'a dyn Fn(String) -> M,
+    /// The message a link that is not a web address sends, when it can be opened.
+    pub local: &'a dyn Fn(&str) -> Option<M>,
     /// The message that puts a text on the clipboard.
     pub copy: &'a dyn Fn(String) -> M,
     /// The picture of a diagram block, when it has one.
@@ -266,9 +268,14 @@ fn paragraph<M: Clone + 'static>(
     let mut words = rich_text(out)
         .on_link_click(|message: M| message)
         .wrapping(Wrapping::WordOrGlyph);
-    let right = rtl(inline);
-    if right {
-        words = words.align_x(Alignment::Right);
+    // Asking iced for right alignment shifts a one-line Arabic paragraph twice, so the block is moved instead.
+    if rtl(inline) {
+        let block = container(words);
+        return if ctx.fill {
+            block.align_right(Length::Fill).into()
+        } else {
+            block.into()
+        };
     }
     if ctx.fill {
         words = words.width(Length::Fill);
@@ -303,7 +310,11 @@ pub(super) fn gather<M: Clone + 'static>(
                 out.extend(spans(ctx, small));
             }
             Inline::Link { text, url } => {
-                let link = is_web_link(url).then(|| (ctx.web)(url.clone()));
+                let link = if is_web_link(url) {
+                    Some((ctx.web)(url.clone()))
+                } else {
+                    (ctx.local)(url)
+                };
                 let plain = link.is_none();
                 out.extend(spans(ctx, piece(text, font, false, link, plain)));
             }

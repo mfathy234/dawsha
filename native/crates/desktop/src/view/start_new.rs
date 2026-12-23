@@ -252,8 +252,8 @@ fn head<'a>(look: &Look, dialog: &NewDialog) -> Element<'a, Msg> {
         SegStyle::Quiet,
         true,
         vec![
-            ui::segment("New", true, act(NewMsg::Hover(dialog.selected))),
-            ui::segment("Resume", false, act(NewMsg::Resume)),
+            ui::segment("New", true, act(NewMsg::Hover(dialog.selected))).lead(icons::PLUS),
+            ui::segment("Resume", false, act(NewMsg::Resume)).lead(icons::HISTORY),
         ],
     );
     let top = row![
@@ -290,6 +290,13 @@ fn card<'a>(app: &App, look: &Look, dialog: &NewDialog, narrow: bool) -> Element
             .width(Length::FillPortion(100))
             .padding(SP4),
     ];
+    // The line stands over the columns, so it takes their height and adds none.
+    let line = row![
+        Space::new().width(Length::FillPortion(115)),
+        ui::seam_v(look),
+        Space::new().width(Length::FillPortion(100)),
+    ];
+    let columns = stack![columns, line];
     let setup = project.map(|_| act(NewMsg::SetupOpen));
     let worktree = row![
         container(ui::check(

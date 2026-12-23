@@ -1,6 +1,7 @@
 //! The sidebar's state and messages: filtering, hovering, menus, projects and their folders. The
 //! folders are checked off the window's thread.
 
+use super::unseen_done::Unseen;
 use super::{App, Msg};
 use crate::frame::model::State;
 use crate::frame::project::Sort;
@@ -11,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) use super::sidebar_actions::update;
-pub use super::sidebar_data::{projects, sessions};
+pub use super::sidebar_data::{displayed, projects, sessions};
 
 /// The id of the rename field, for focusing it.
 pub const RENAME_ID: &str = "sidebar-rename";
@@ -92,6 +93,8 @@ pub struct SidebarState {
     pub remove: Option<String>,
     /// Each session's state and when it began.
     pub clocks: HashMap<u64, Clock>,
+    /// The finished, unseen sessions as saved, read on the first look.
+    unseen: Option<Vec<Unseen>>,
     clock_due: Option<Instant>,
     /// Renaming, noting and snoozing sessions.
     pub care: super::care::CareState,
@@ -245,15 +248,28 @@ pub fn time_states(app: &mut App, now: Instant) {
     let unix = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
+    let folder = app.notification_folder.clone();
+    let saved = app.sidebar.unseen.take().unwrap_or_else(|| {
+        folder
+            .as_deref()
+            .map(super::unseen_done::load)
+            .unwrap_or_default()
+    });
+    let mut kept = saved.clone();
     let mut next = HashMap::with_capacity(app.panes.len());
     for (i, pane) in app.panes.iter().enumerate() {
         let id = pane.snapshot.session.0;
         let seen = app.window_focused && i == app.focused;
         let old = app.sidebar.clocks.get(&id).copied();
         let mut state = pane_state(pane);
+        let started = pane.launch.as_ref().map(|launch| launch.started_at);
+        let before = saved
+            .iter()
+            .find(|unseen| unseen.session == id && Some(unseen.started) == started);
         if state == State::Idle
             && !seen
-            && old.is_some_and(|c| matches!(c.state, State::Working | State::Done))
+            && (before.is_some()
+                || old.is_some_and(|c| matches!(c.state, State::Working | State::Done)))
         {
             state = State::Done;
         }
@@ -263,12 +279,35 @@ pub fn time_states(app: &mut App, now: Instant) {
                 state,
                 since: now,
                 at: match (old, pane.launch.as_ref()) {
+                    _ if state == State::Done && before.is_some() => {
+                        before.map_or(unix, |unseen| unseen.since)
+                    }
                     (None, Some(launch)) => launch.started_at / 1000,
                     _ => unix,
                 },
             },
         };
+        if let Some(started) = started {
+            kept.retain(|unseen| unseen.session != id);
+            if clock.state == State::Done {
+                kept.insert(
+                    0,
+                    Unseen {
+                        session: id,
+                        started,
+                        since: clock.at,
+                    },
+                );
+            }
+        }
         next.insert(id, clock);
     }
     app.sidebar.clocks = next;
+    kept.sort_by_key(|unseen| std::cmp::Reverse((unseen.since, unseen.session)));
+    if let Some(folder) = folder.filter(|_| kept != saved) {
+        if let Err(error) = super::unseen_done::save(&folder, &kept) {
+            app.status = format!("Could not keep the finished sessions: {error}");
+        }
+    }
+    app.sidebar.unseen = Some(kept);
 }

@@ -36,6 +36,7 @@ mod delivery_review;
 mod delivery_review_body;
 mod delivery_review_diff;
 mod dialogs;
+mod dialogs_transfer;
 mod files_bottom_panel;
 mod files_browser;
 mod files_debug;
@@ -43,6 +44,8 @@ mod files_explorer;
 mod files_menus;
 mod files_nav;
 mod files_pr_tab;
+mod files_preview;
+mod files_preview_diagram;
 mod files_profiler;
 mod files_profiler_chart;
 mod files_profiler_heap;
@@ -97,6 +100,7 @@ mod layout_check;
 pub(crate) mod layouts;
 mod limits_menu;
 mod mcp;
+mod mcp_details;
 mod mcp_form;
 mod menus;
 mod merge_back;
@@ -114,7 +118,9 @@ pub(crate) mod palette;
 mod pane_drawer;
 mod pane_foot;
 mod pane_head;
+mod pane_menu;
 mod pane_quiet;
+mod pane_tabs;
 mod pane_words;
 mod panel;
 mod pip_dialog;
@@ -122,7 +128,9 @@ mod pip_note;
 mod pr_watch;
 pub(crate) mod presets;
 mod recordings;
+mod release_notes;
 mod replay;
+mod restore;
 mod resume;
 mod resume_preview;
 mod rewind;
@@ -163,6 +171,7 @@ pub(crate) mod team_board_filters;
 mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
+mod term_find_bar;
 mod term_panels;
 mod term_tools;
 mod terminal;
@@ -319,7 +328,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(toast);
     }
     let now = crate::services_ui::now_millis();
-    for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
+    for layer in delivery::delivery_dialogs(&app.delivery, app.settings.full_access, now, p) {
         layers.push(layer);
     }
     for layer in scheduled_dialogs::layers(app, p) {
@@ -380,6 +389,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(name) = confirm_name(app) {
         layers.push(confirm_dialog(name, p));
     }
+    layers.extend(dialogs::close_tabs_dialog(app, p));
     if let Some(action) = app.confirm_bridge {
         layers.push(bridge_dialog(action, p));
     }
@@ -456,10 +466,17 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(toast) = nudge_toast(app, p) {
         layers.push(toast);
     }
+    layers.extend(reopen_toast(app, p));
+    if app.restore.skipped {
+        layers.push(restore::skipped_notice(p));
+    }
     for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
         layers.push(layer);
     }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = session_timeline::search_dialog(app, p) {
         layers.push(dialog);
     }
     if app.panel.skills.confirm_remove {
@@ -484,7 +501,12 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         if app.update_confirm {
             layers.push(update_dialog(version, p));
         } else if app.update_offer_open {
-            layers.push(dialogs::update_offer_dialog(version, p));
+            layers.push(dialogs_transfer::update_offer_dialog(
+                version,
+                &app.update.current_version,
+                app.update_offer.as_ref(),
+                p,
+            ));
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
@@ -497,7 +519,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         ));
     }
     if let Some(preview) = &app.settings_import {
-        layers.push(dialogs::settings_import_dialog(preview, p));
+        layers.push(dialogs_transfer::settings_import_dialog(preview, p));
     }
     if let Some(catch_up) = &app.catch_up {
         layers.push(dialogs::catch_up_dialog(catch_up, p));
@@ -837,7 +859,7 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let Some(pane) = app.panes.get(i) else {
             continue;
         };
-        let placed = container(pane_view(
+        let shown = pane_view(
             app,
             pane,
             i,
@@ -846,8 +868,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
                 iced::Size::new(rect.w, rect.h),
             ),
             p,
-        ))
-        .padding(Padding {
+        );
+        let placed = container(landing_place(app, pane, p, shown)).padding(Padding {
             top: rect.y,
             left: rect.x,
             right: 0.0,
@@ -880,6 +902,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let side = sessions::panel::panel(app, p, beside - GAP);
         layer = layer.push(container(side).padding(Padding::ZERO.left(start)));
     }
+    for strip in gutter_layers(app, p) {
+        layer = layer.push(strip);
+    }
     if let Some(menu) = pr_watch::menu(app, p) {
         layer = layer.push(menu);
     }
@@ -895,6 +920,71 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .into(),
         None => panes,
     }
+}
+
+/// "Closed NAME" with a way back, for a few seconds after closing an agent session.
+fn reopen_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    use crate::app::tabs::TabsMsg;
+    let offer = app.tabs.offer.as_ref()?;
+    let look = crate::ui::Look::new(p);
+    let reopen = crate::ui::btn(&look, crate::ui::Kind::Ghost, "Reopen")
+        .size(crate::ui::Size::Sm)
+        .on_press(Msg::Tabs(TabsMsg::Reopen));
+    Some(crate::ui::toast(
+        &look,
+        crate::ui::Severity::Info,
+        format!("Closed {}", crate::ui::fit_text(&offer.name, 40)),
+        vec![reopen.into()],
+        Msg::Tabs(TabsMsg::DismissOffer),
+    ))
+}
+
+/// A grid pane as a place to drop a carried pane on, marked while the pointer holds one over it.
+fn landing_place<'a>(
+    app: &'a App,
+    pane: &Pane,
+    p: Palette,
+    shown: Element<'a, Msg>,
+) -> Element<'a, Msg> {
+    use crate::app::carry::{CarryMsg, Thing};
+    let look = crate::ui::Look::new(p);
+    let thing = Thing::Pane(pane.snapshot.session.0);
+    let landing = app.carry.landing() == Some(&thing);
+    let held = app.carry.held.as_ref() == Some(&thing);
+    crate::ui::drag::drag(shown)
+        .target(move |over| Msg::Carry(CarryMsg::Over(thing.clone(), over)))
+        .mark(landing.then_some((crate::ui::drag::Mark::Ring, look.p.accent)))
+        .veil(held.then(|| crate::ui::look::alpha(look.p.well, 45.0)))
+        .into()
+}
+
+fn gutter_layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
+    use crate::app::gutters::{gutters, GutterMsg};
+    let look = crate::ui::Look::new(p);
+    gutters(app)
+        .into_iter()
+        .map(|g| {
+            let (axis, boundary) = (g.axis, g.boundary);
+            let strip = crate::ui::gutter::gutter(
+                &look,
+                iced::Vector::new(g.area.w, g.area.h),
+                axis == crate::splits::Axis::Cols,
+                app.gutters.focused == Some((axis, boundary)),
+                Msg::Gutter(GutterMsg::Start(axis, boundary)),
+                |delta| Msg::Gutter(GutterMsg::Drag(delta)),
+                Msg::Gutter(GutterMsg::End),
+                Msg::Gutter(GutterMsg::Reset(axis, boundary)),
+            );
+            container(strip)
+                .padding(Padding {
+                    top: g.area.y,
+                    left: g.area.x,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into()
+        })
+        .collect()
 }
 
 /// The one notice about worktrees left from closed sessions.
@@ -949,6 +1039,9 @@ fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
 
 /// A pane's live terminal with its mouse input, used by the pane and by the board's peek.
 fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
+    if let Some(folder) = pane.missing.as_deref() {
+        return restore::missing_folder(pane.snapshot.session, i, folder, p);
+    }
     let focused = i == app.focused;
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))
@@ -989,9 +1082,16 @@ fn pane_view<'a>(
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
     let mut body = pane_body(app, pane, i, p);
+    if let Some(bar) = pane_tabs::bar(app, i, rect, &look) {
+        body = column![bar, body].into();
+    }
     if let Some(drawer) = pane_drawer::view(app, pane, i, rect.height, &look, p) {
         body = column![body, drawer].into();
     }
     let frame = pane_quiet::frame(app, pane, i, focused, rect, &look, header, body);
     crate::ui::spotlight::mark("tour-pane", frame)
+}
+
+pub(crate) fn pane_menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {
+    pane_head::menu_extras(app, i)
 }

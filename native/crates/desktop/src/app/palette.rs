@@ -1,6 +1,8 @@
 //! The command palette and the shortcut sheet: their state, their messages and the keys they take
 //! while open.
 
+mod recordings;
+
 use super::shortcut_settings::{self, SettingsKeys};
 use super::{App, Msg};
 use crate::commands::{self, Command};
@@ -48,6 +50,8 @@ pub struct Palette {
     previous: Option<Id>,
     /// Whether the Files editor had the keyboard.
     editor_focus: bool,
+    /// Lists the recordings to replay instead of the commands.
+    pub recordings: bool,
 }
 
 /// One line of the list, with where it stands.
@@ -166,6 +170,8 @@ impl CommandsState {
 pub enum CommandMsg {
     /// Open the palette.
     Open,
+    /// Open it as the picker of a recording to replay.
+    OpenRecordings,
     /// Close it and give the keyboard back.
     Close,
     /// The typed text changed.
@@ -214,18 +220,44 @@ fn close_menus(app: &mut App) {
     app.font_menu = None;
 }
 
-fn list(app: &App, query: &str) -> (Vec<Command>, Vec<Group>) {
-    let items = commands::list(app);
-    let groups = build_groups(&items, query, &app.settings.palette_recent);
+fn list(app: &App, query: &str, recordings: bool) -> (Vec<Command>, Vec<Group>) {
+    let (items, recents) = if recordings {
+        (recordings::items(app), &[][..])
+    } else {
+        (commands::list(app), app.settings.palette_recent.as_slice())
+    };
+    let groups = build_groups(&items, query, recents);
     (items, groups)
 }
 
-fn open(app: &mut App) -> Task<Msg> {
+/// The list of recordings arrived while the picker is open.
+pub(super) fn recordings_arrived(app: &mut App) {
+    let Some(query) = app
+        .keyboard
+        .palette
+        .as_ref()
+        .filter(|p| p.recordings)
+        .map(|p| p.query.clone())
+    else {
+        return;
+    };
+    let (items, groups) = list(app, &query, true);
+    if let Some(palette) = app.keyboard.palette.as_mut() {
+        palette.items = items;
+        palette.groups = groups;
+        palette.selected = palette.selected.min(palette.len().saturating_sub(1));
+    }
+}
+
+fn open(app: &mut App, recordings: bool) -> Task<Msg> {
     if app.keyboard.palette.is_some() {
         return Task::none();
     }
     close_menus(app);
-    let (items, groups) = list(app, "");
+    if recordings {
+        app.send(dawsha_core::message::Message::ListRecordings);
+    }
+    let (items, groups) = list(app, "", recordings);
     app.keyboard.openings += 1;
     let opening = app.keyboard.openings;
     app.keyboard.sheet = None;
@@ -237,6 +269,7 @@ fn open(app: &mut App) -> Task<Msg> {
         items,
         groups,
         previous: None,
+        recordings,
         editor_focus: std::mem::take(&mut app.files.editor_focus),
     });
     let find = iced::advanced::widget::operate(
@@ -280,16 +313,17 @@ fn select(app: &mut App, choose: impl FnOnce(&Palette) -> usize) -> Task<Msg> {
 
 /// Runs a row. The command is looked up again, so a session that has since gone does nothing.
 fn run(app: &mut App, number: usize) -> Task<Msg> {
-    let Some(id) = app
-        .keyboard
-        .palette
-        .as_ref()
-        .and_then(|p| p.command(number))
-        .map(|c| c.id.clone())
-    else {
+    let Some((command, recording)) = app.keyboard.palette.as_ref().and_then(|p| {
+        p.command(number)
+            .map(|command| (command.clone(), p.recordings))
+    }) else {
         return Task::none();
     };
     let closed = close(app);
+    if recording {
+        return closed.chain(commands::run(app, command));
+    }
+    let id = command.id;
     let recents = push_recent(&app.settings.palette_recent, &id, RECENT_LIMIT * 2);
     super::change_settings(app, |s| s.palette_recent = recents);
     let ran = commands::list(app)
@@ -345,13 +379,14 @@ pub(super) fn key_first(app: &mut App, event: &keyboard::Event) -> Option<Task<M
 /// Applies one message of the palette, the sheet and the Shortcuts settings.
 pub(super) fn update(app: &mut App, message: CommandMsg) -> Task<Msg> {
     match message {
-        CommandMsg::Open => return open(app),
+        CommandMsg::Open => return open(app, false),
+        CommandMsg::OpenRecordings => return open(app, true),
         CommandMsg::Close => return close(app),
         CommandMsg::Query(query) => {
-            if app.keyboard.palette.is_none() {
+            let Some(recordings) = app.keyboard.palette.as_ref().map(|p| p.recordings) else {
                 return Task::none();
-            }
-            let (items, groups) = list(app, &query);
+            };
+            let (items, groups) = list(app, &query, recordings);
             if let Some(palette) = app.keyboard.palette.as_mut() {
                 palette.query = query;
                 palette.items = items;

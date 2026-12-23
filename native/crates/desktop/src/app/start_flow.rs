@@ -7,25 +7,16 @@ use super::{change_settings, App, Msg};
 use crate::file_actions::{run_file_action, FileAction};
 use crate::pane::Kind;
 use crate::settings::Settings;
+use crate::worktree_setup::Opening;
 use dawsha_workspace::SessionWorktree;
 use iced::Task;
 use std::path::Path;
-
-/// How one launch differs from the settings. It is kept until a launch in its folder takes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LaunchOverride {
-    pub cwd: String,
-    pub kind: Kind,
-    pub chat: Option<bool>,
-    pub full_access: bool,
-}
 
 #[derive(Default)]
 pub struct StartState {
     pub new: Option<NewDialog>,
     pub relay: Option<RelayDialog>,
     pub tour: Option<Tour>,
-    pub overrides: Vec<LaunchOverride>,
 }
 
 /// A worktree asked for by one of the dialogs, and what to start in it.
@@ -136,45 +127,23 @@ fn pane_folder(app: &mut App, action: PaneFolder) -> Task<Msg> {
     Task::none()
 }
 
-/// Keeps `over` for its launch, in place of one an abandoned launch left for the same folder.
-fn wait(waiting: &mut Vec<LaunchOverride>, over: LaunchOverride) {
-    waiting.retain(|old| old.kind != over.kind || old.cwd != over.cwd);
-    waiting.push(over);
-}
-
-/// The override waiting for a launch of `kind` in `cwd`.
-pub(super) fn take_override(app: &mut App, cwd: &str, kind: Kind) -> Option<LaunchOverride> {
-    take(&mut app.start.overrides, cwd, kind)
-}
-
-fn take(waiting: &mut Vec<LaunchOverride>, cwd: &str, kind: Kind) -> Option<LaunchOverride> {
-    let at = waiting
-        .iter()
-        .position(|over| over.kind == kind && over.cwd == cwd)?;
-    Some(waiting.remove(at))
-}
-
 /// Starts what a dialog asked for in `cwd`, with its first prompt.
 pub(super) fn launch(app: &mut App, launch: Launch, cwd: String, worktree: bool) {
-    wait(
-        &mut app.start.overrides,
-        LaunchOverride {
-            cwd: cwd.clone(),
-            kind: launch.kind,
-            chat: launch.chat,
-            full_access: launch.full_access,
-        },
-    );
+    let opening = Opening {
+        chat: launch.chat,
+        full_access: launch.full_access,
+    };
     if worktree {
-        super::worktree_flow::launch_in_worktree(
+        super::worktree_flow::launch_in_worktree_as(
             app,
             launch.index,
             &launch.folder,
             cwd,
             launch.prompt,
+            opening,
         );
     } else {
-        super::worktree_flow::start_agent(app, launch.index, cwd, launch.prompt);
+        super::worktree_flow::start_agent_as(app, launch.index, cwd, launch.prompt, opening);
     }
 }
 
@@ -206,28 +175,5 @@ fn made(app: &mut App, launch_of: Launch, result: Result<SessionWorktree, String
             }
             Task::none()
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn full_access_reaches_only_the_launch_it_was_ticked_for_and_only_once() {
-        let over = |full_access| LaunchOverride {
-            cwd: "C:/work/app".into(),
-            kind: Kind::Claude,
-            chat: None,
-            full_access,
-        };
-        let mut waiting = Vec::new();
-        wait(&mut waiting, over(true));
-        assert!(take(&mut waiting, "C:/work/other", Kind::Claude).is_none());
-        assert!(take(&mut waiting, "C:/work/app", Kind::Codex).is_none());
-        wait(&mut waiting, over(false));
-        let taken = take(&mut waiting, "C:/work/app", Kind::Claude);
-        assert_eq!(taken.map(|over| over.full_access), Some(false));
-        assert!(waiting.is_empty());
     }
 }

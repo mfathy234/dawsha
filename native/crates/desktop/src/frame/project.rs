@@ -193,6 +193,34 @@ impl SidebarPrefs {
         self.folded.retain(|f| f != id);
     }
 
+    /// A drag in any sort: the manual order starts from what is shown, then the project takes
+    /// the target's place among those pinned like it.
+    pub fn reorder_from_display(&mut self, displayed: &[String], id: &str, target: &str) {
+        let mut ordered: Vec<Project> = displayed
+            .iter()
+            .filter_map(|shown| self.projects.iter().find(|p| &p.id == shown))
+            .cloned()
+            .collect();
+        ordered.extend(
+            self.projects
+                .iter()
+                .filter(|p| !displayed.contains(&p.id))
+                .cloned(),
+        );
+        ordered.sort_by_key(|p| !p.pinned);
+        let at = |id: &str| ordered.iter().position(|p| p.id == id);
+        let (Some(from), Some(to)) = (at(id), at(target)) else {
+            return;
+        };
+        if from == to || ordered[from].pinned != ordered[to].pinned {
+            return;
+        }
+        let moved = ordered.remove(from);
+        ordered.insert(to, moved);
+        self.projects = ordered;
+        self.sort = Sort::Manual;
+    }
+
     /// Starts the manual order from the listed one, then swaps `id` with its neighbour in the same
     /// pinned or unpinned group. `up` moves towards the start.
     pub fn move_from_display(&mut self, displayed: &[String], id: &str, up: bool) {

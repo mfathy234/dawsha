@@ -7,7 +7,7 @@ pub mod store;
 
 use chrono::{Datelike, Local, TimeZone, Timelike};
 
-pub use store::Store;
+pub use store::{Kept, Store};
 
 /// The longest name a session may be given, in characters.
 pub const NAME_MAX: usize = 160;
@@ -177,11 +177,15 @@ pub fn note_stamp(at: i64, now: i64) -> String {
 /// What is remembered about one open session.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Mine {
+    /// The pane's own text size; None follows the setting.
+    pub zoom: Option<u8>,
     /// The name the owner gave, shown instead of the agent's.
     pub name: Option<String>,
     pub tag: Option<Tag>,
     /// Pinned to the top of the sidebar.
     pub starred: bool,
+    /// Kept on screen beside a maximised pane.
+    pub pinned: bool,
     pub note: Option<Note>,
     pub snooze: Option<Snooze>,
     /// What runs when a turn finishes.

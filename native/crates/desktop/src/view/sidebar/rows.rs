@@ -69,6 +69,7 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
         Row::Pinned(s) => session(app, look, data, at, *s, Listing::Pinned),
         Row::SnoozedHead(count) => care_rows::snoozed_head(app, look, *count),
         Row::Snoozed(s) => care_rows::snoozed(app, look, &data.snoozed[*s]),
+        Row::Closed(id) => closed_line(app, look, id),
         Row::NoSessions(id) => match care_rows::pinned_above(app, data, id) {
             Some(words) => care_rows::note(look, words),
             None => no_sessions(look, id, data.missing.contains(id)),
@@ -93,6 +94,32 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
             .into()
         }
     }
+}
+
+/// Closed sessions fold into one line that opens the Resume list of the project.
+fn closed_line<'a>(app: &App, look: &Look, id: &str) -> Element<'a, Msg> {
+    let today = chrono::Local::now().date_naive();
+    let day = |at: i64| {
+        chrono::DateTime::from_timestamp_millis(at)
+            .map(|at| at.with_timezone(&chrono::Local).date_naive())
+    };
+    let closed: Vec<_> = crate::app::tabs::closed_sessions(app)
+        .into_iter()
+        .filter(|k| k.project == id)
+        .collect();
+    let now = closed.iter().all(|k| day(k.closed_at) == Some(today));
+    let words = format!("{} closed{}", closed.len(), if now { " today" } else { "" });
+    let line = ui::btn(look, ui::Kind::Ghost, words)
+        .size(ui::Size::Sm)
+        .on_press(send(SidebarMsg::Resume(id.to_string())));
+    container(line)
+        .height(Length::Fill)
+        .padding(Padding {
+            left: ui::tokens::SP6,
+            ..Padding::ZERO
+        })
+        .align_y(iced::alignment::Vertical::Center)
+        .into()
 }
 
 fn head<'a>(look: &Look, label: &'static str, ink: Ink, count: Option<String>) -> Element<'a, Msg> {
@@ -215,7 +242,7 @@ fn project<'a>(
     } else {
         SidebarMsg::Fold(id.to_string())
     };
-    row_shell(
+    let shell = row_shell(
         look,
         face,
         actions,
@@ -233,7 +260,14 @@ fn project<'a>(
             on_exit: send(SidebarMsg::Leave(hover)),
             on_context: Some(menu),
         },
-    )
+    );
+    // The row's own buttons stand at its right while the pointer is on it.
+    let buttons = if hovered {
+        2.0 * ui::tokens::H_SM + ui::tokens::SP2
+    } else {
+        0.0
+    };
+    super::carried_project(app, look, id, shell, buttons, false)
 }
 
 fn missing<'a>(look: &Look, id: &str) -> Element<'a, Msg> {

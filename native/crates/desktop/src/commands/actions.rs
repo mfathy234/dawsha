@@ -2,17 +2,22 @@
 
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::files::preview::PreviewMsg;
 use crate::app::layouts::LayoutMsg;
+use crate::app::project_care::ProjectMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::settings_screen::SettingsMsg;
+use crate::app::settings_typed::MoreMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::start_flow::{PaneFolder, StartMsg};
 use crate::app::start_new::NewMsg;
 use crate::app::start_relay::RelayMsg;
+use crate::app::tabs::{Place, TabsMsg};
+use crate::app::term_find::FindMsg;
 use crate::app::term_tools::TermMsg;
 use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
-use crate::app::{App, Layout, Msg, PaneGitStatus};
+use crate::app::{App, Layout, Msg, PaneGitStatus, SettingsSection};
 use crate::delivery_ui::DeliveryMsg;
 use crate::files_ui::{FilesMode, FilesMsg, ScmAction, ScmQuickAction};
 use crate::frame::model::State;
@@ -60,11 +65,15 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
     let has_pane = app.panes.get(app.focused).is_some();
     let files = app.layout == Layout::Files;
     if let Some(index) = pane_number(id) {
-        return index < app.panes.len();
+        return index < crate::app::tabs::fronts(app).len();
     }
     match id {
         "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
         | "pane.close" | "session.when-done" => has_pane,
+        "tab.next" | "tab.previous" => crate::app::tabs::bar_height(app, app.focused) > 0.0,
+        "pane.move-left" | "pane.move-right" | "pane.move-first" | "pane.move-last" => {
+            crate::app::tabs::fronts(app).len() > 1
+        }
         "pane.next-attention" => next_attention(app).is_some(),
         "pane.diff" | "pane.vscode" | "pane.explorer" | "pane.terminal" | "git.switch"
         | "git.stash" | "git.stash-pop" | "git.fetch" | "git.pull" => folder(app).is_some(),
@@ -73,8 +82,19 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "layout.save" => app.panes.iter().any(|pane| !pane.ended()),
         "layout.manage" => !app.sessions.layouts_open,
         "view.sidebar" => app.layout != Layout::Files,
-        "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
+        "files.back" | "files.forward" | "files.replace" => files,
+        "view.sessionSearch" => !files,
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
+        "files.copyDiagram" | "files.saveDiagram" => {
+            files
+                && app.files.active_path().is_some_and(|path| {
+                    app.files
+                        .previews
+                        .pages
+                        .get(path)
+                        .is_some_and(|page| !page.diagrams.is_empty())
+                })
+        }
         "files.definition"
         | "files.implementation"
         | "files.references"
@@ -93,6 +113,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
                 )
         }
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
+        "terminal.reading" if app.layout == Layout::Chat => has_pane,
         _ if id.starts_with("terminal.") => {
             matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
                 && app.panes.get(app.focused).is_some()
@@ -100,6 +121,18 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         }
         _ => true,
     }
+}
+
+fn terminal_open(app: &App) -> bool {
+    matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
+        && !app.show_settings
+        && app.panes.get(app.focused).is_some()
+}
+
+fn search_sessions() -> Vec<Msg> {
+    vec![Msg::Timeline(
+        crate::app::session_timeline::TimelineMsg::Dialog(true),
+    )]
 }
 
 fn tool(page: ToolPage) -> Vec<Msg> {
@@ -134,6 +167,10 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "terminal.outline" => vec![Msg::Term(TermMsg::ToggleOutline)],
         "terminal.previous-block" => vec![Msg::Term(TermMsg::JumpBlock(-1))],
         "terminal.next-block" => vec![Msg::Term(TermMsg::JumpBlock(1))],
+        "terminal.previous-prompt" => vec![Msg::Term(TermMsg::JumpPrompt(-1))],
+        "terminal.next-prompt" => vec![Msg::Term(TermMsg::JumpPrompt(1))],
+        "terminal.copy-reply" => vec![Msg::Term(TermMsg::CopyReply)],
+        "terminal.copy-prompt" => vec![Msg::Term(TermMsg::CopyPrompt)],
         "pane.maximize" if app.layout == Layout::Focus => {
             vec![Msg::Sidebar(SidebarMsg::Restore)]
         }
@@ -143,9 +180,11 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "pane.next-attention" => next_attention(app)
             .map(|s| vec![Msg::Sidebar(SidebarMsg::Open(s))])
             .unwrap_or_default(),
-        "pane.find" => {
+        "pane.find" if app.layout == Layout::Files => {
             vec![Msg::Files(FilesMsg::SetMode(FilesMode::Search))]
         }
+        "pane.find" if terminal_open(app) => vec![Msg::Term(TermMsg::Find(FindMsg::Open))],
+        "pane.find" => search_sessions(),
         "pane.diff" | "pane.changes" => vec![Msg::OpenPaneGit(app.focused)],
         "git.switch" => in_git(app, FilesMsg::ScmBranches),
         "git.stash" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Stash)),
@@ -156,8 +195,16 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "pane.explorer" => folder_action(PaneFolder::Explorer),
         "pane.terminal" => folder_action(PaneFolder::Terminal),
         "pane.inventory" | "pane.details" => on(SidebarMsg::PaneInfo),
-        "pane.close" => vec![Msg::AskClose(app.focused)],
+        "pane.close" => match app.panes.get(app.focused) {
+            Some(pane) => vec![Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))],
+            None => Vec::new(),
+        },
+        "pane.move-left" => vec![Msg::Tabs(TabsMsg::Move(Place::Back))],
+        "pane.move-right" => vec![Msg::Tabs(TabsMsg::Move(Place::Forward))],
+        "pane.move-first" => vec![Msg::Tabs(TabsMsg::Move(Place::First))],
+        "pane.move-last" => vec![Msg::Tabs(TabsMsg::Move(Place::Last))],
         _ => pane_number(id)
+            .and_then(|at| crate::app::tabs::fronts(app).get(at).copied())
             .map(|index| vec![Msg::Focus(index)])
             .unwrap_or_default(),
     }
@@ -173,6 +220,8 @@ fn files_messages(id: &str) -> Vec<Msg> {
         "files.rename" => FilesMsg::NavigationRenameStart,
         "files.calls" => FilesMsg::NavigationCalls(CallDirection::Incoming),
         "files.stale" => FilesMsg::StaleCallersRun,
+        "files.copyDiagram" => FilesMsg::Preview(PreviewMsg::CopyDiagram),
+        "files.saveDiagram" => FilesMsg::Preview(PreviewMsg::SaveDiagram),
         _ => return Vec::new(),
     };
     vec![Msg::Files(message)]
@@ -186,6 +235,10 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.sidebar" => vec![Msg::Sidebar(SidebarMsg::Collapse)],
         "sidebar.filter" => vec![Msg::Sidebar(SidebarMsg::Find)],
         "view.files" => layout(Layout::Files),
+        "view.agents" => settings()
+            .into_iter()
+            .chain([Msg::SettingsSectionChanged(SettingsSection::Agents)])
+            .collect(),
         "view.missions" => layout(Layout::Missions),
         "view.work" => layout(Layout::Delivery),
         "view.home" => layout(Layout::Home),
@@ -236,6 +289,16 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "session.new" if app.start.new.is_none() => {
             vec![Msg::StartUi(StartMsg::New(NewMsg::Open))]
         }
+        "session.new-other" => (!app.show_new)
+            .then_some(Msg::ToggleNew)
+            .into_iter()
+            .chain([Msg::NewOther])
+            .collect(),
+        "view.sessionSearch" => search_sessions(),
+        "view.quickopen" => vec![
+            Msg::SetLayout(Layout::Files),
+            Msg::Files(FilesMsg::FocusFileFilter),
+        ],
         "session.when-done" => session(app)
             .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
             .unwrap_or_default(),
@@ -264,6 +327,13 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         ],
         "app.shortcuts" => vec![Msg::Commands(crate::app::palette::CommandMsg::OpenSheet)],
         "app.updates" => vec![Msg::CheckUpdates],
+        "app.setup" => vec![Msg::SettingsScreen(SettingsMsg::More(MoreMsg::Guide(
+            Some(None),
+        )))],
+        "replay.open" => vec![Msg::Commands(
+            crate::app::palette::CommandMsg::OpenRecordings,
+        )],
+        "agents.pause-all" => vec![Msg::Sidebar(SidebarMsg::Project(ProjectMsg::AskPauseAll))],
         "project.cleanup-worktrees" => vec![
             Msg::SetLayout(Layout::Delivery),
             Msg::Delivery(DeliveryMsg::OpenCleanup),
@@ -272,7 +342,14 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "clipboard.open" if !app.clips.open => vec![Msg::Clips(ClipsMsg::Toggle)],
         "settings.export" => vec![Msg::ExportSettings],
         "settings.import" => vec![Msg::ImportSettings],
-        _ if id.starts_with("pane.") || id.starts_with("git.") => pane_messages(app, id),
+        "tab.next" => vec![Msg::Tabs(TabsMsg::Cycle(true))],
+        "tab.previous" => vec![Msg::Tabs(TabsMsg::Cycle(false))],
+        _ if ["pane.", "git.", "terminal."]
+            .iter()
+            .any(|group| id.starts_with(group)) =>
+        {
+            pane_messages(app, id)
+        }
         "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
         _ if id.starts_with("files.") => files_messages(id),
         _ => view_messages(app, id),

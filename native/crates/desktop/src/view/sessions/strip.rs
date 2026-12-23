@@ -3,6 +3,7 @@
 use super::send;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar;
+use crate::app::tabs::TabsMsg;
 use crate::app::{App, Msg};
 use crate::frame::model::State;
 use crate::theme::Palette;
@@ -37,7 +38,7 @@ fn shown(count: usize, selected: usize, room: f32) -> Vec<usize> {
 /// The sessions with a tab: pinned ones first, snoozed ones none.
 fn order(app: &App) -> Vec<usize> {
     let (pinned, others): (Vec<usize>, Vec<usize>) = (0..app.panes.len())
-        .filter(|&i| app.awake(i))
+        .filter(|&i| app.awake(i) && !app.panes[i].behind)
         .partition(|&i| app.panes[i].mine.starred);
     [pinned, others].concat()
 }
@@ -62,7 +63,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
             "Close pane",
             IconSize::Sm,
             false,
-            Some(Msg::AskClose(i)),
+            Some(Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))),
         )
     });
     let word = match state {
@@ -72,7 +73,12 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     };
     let ink = if selected { Ink::Text } else { Ink::Text2 };
     let mut face = row![
-        ui::line(look, Role::Caption, Ink::Text3, (i + 1).to_string()),
+        ui::line(
+            look,
+            Role::Caption,
+            Ink::Text3,
+            crate::app::tabs::number(app, i).to_string()
+        ),
         crate::view::pane_head::mark_box(look, app, pane.kind),
     ]
     .spacing(ui::tokens::SP1)
@@ -159,12 +165,19 @@ pub(in crate::view) fn strip<'a>(app: &'a App, p: Palette, room: f32) -> Element
 pub(super) fn more_list<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
     sidebar::sessions(app)
         .iter()
-        .filter(|session| app.awake(session.pane))
+        .filter(|session| app.awake(session.pane) && !app.panes[session.pane].behind)
         .map(|session| {
             ui::menu_item(
                 look,
                 ui::Lead::None,
-                ui::fit_text(&format!("{} · {}", session.pane + 1, session.title), 34),
+                ui::fit_text(
+                    &format!(
+                        "{} · {}",
+                        crate::app::tabs::number(app, session.pane),
+                        session.title
+                    ),
+                    34,
+                ),
                 Some(session.state.label().to_string()),
                 session.pane == app.focused,
                 Some(send(SessionsMsg::PickTab(session.pane))),

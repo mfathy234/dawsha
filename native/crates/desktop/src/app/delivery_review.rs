@@ -423,11 +423,12 @@ fn fix_thread(app: &mut App, id: &str) {
         view.target,
         crate::delivery_start::quoted_data(&said)
     );
+    let launcher = super::item_start::preferred_launcher(app, &pane.folder);
     app.delivery.pr_choice = Some(PrAgentChoice {
         folder: pane.folder.clone(),
         number: view.number,
         title: view.title.clone(),
-        launcher: app.delivery.last_item_launcher,
+        launcher,
         prompt,
         branch: view.branch.clone(),
         target: view.target.clone(),

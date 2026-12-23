@@ -42,13 +42,12 @@ pub fn pane_title<'a>(
 }
 
 /// A pane header: `lead` items (mark, title, chips), flexible space, then `trailing` buttons.
-/// Pressing the header sends `on_focus`.
+/// The caller makes it pressable.
 pub fn pane_header<'a, M: Clone + 'a>(
     look: &Look,
     focused: bool,
     lead: Vec<Element<'a, M>>,
     trailing: Vec<Element<'a, M>>,
-    on_focus: M,
 ) -> Element<'a, M> {
     let mut bar = row![].spacing(SP2).align_y(iced::Alignment::Center);
     for item in lead {
@@ -91,10 +90,21 @@ pub fn pane_header<'a, M: Clone + 'a>(
                 ..container::Style::default()
             }
         });
-    super::press::press(face)
-        .padding(0)
-        .width(Length::Fill)
-        .on_press(on_focus)
+    face.into()
+}
+
+/// The line under a pane's tab, accent under the one in front.
+pub fn tab_line<'a, M: 'a>(look: &Look, active: bool) -> Element<'a, M> {
+    let accent = look.p.accent;
+    container(Space::new().width(Length::Fill).height(Length::Fixed(2.0)))
+        .style(move |_| container::Style {
+            background: active.then_some(Background::Color(accent)),
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
         .into()
 }
 
@@ -102,7 +112,6 @@ pub fn pane_header<'a, M: Clone + 'a>(
 pub fn quiet_header<'a, M: Clone + 'a>(
     lead: Vec<Element<'a, M>>,
     trailing: Vec<Element<'a, M>>,
-    on_focus: M,
 ) -> Element<'a, M> {
     let mut bar = row![].spacing(SP2).align_y(iced::Alignment::Center);
     for item in lead {
@@ -122,11 +131,7 @@ pub fn quiet_header<'a, M: Clone + 'a>(
             bottom: 0.0,
             left: 12.0,
         });
-    super::press::press(face)
-        .padding(0)
-        .width(Length::Fill)
-        .on_press(on_focus)
-        .into()
+    face.into()
 }
 
 /// A quiet pane's frame: round, on the surface, with a ring only where it says something. The terminal sits inside it

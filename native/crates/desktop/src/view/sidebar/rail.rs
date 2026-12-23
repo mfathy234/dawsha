@@ -83,7 +83,15 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             needs,
         };
         let menu = open(Menu::Flyout(project.id.clone(), y));
-        tiles = tiles.push(ui::frame::rail_tile(look, tile, menu));
+        let tile = ui::frame::rail_tile(look, tile, menu);
+        tiles = tiles.push(super::carried_project(
+            app,
+            look,
+            &project.id,
+            tile,
+            0.0,
+            true,
+        ));
         y += STEP;
     }
     let tool =

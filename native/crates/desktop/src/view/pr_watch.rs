@@ -6,7 +6,7 @@ use crate::pr_watch_ui::{self as pw, MenuState, PrWatchMsg, FIX_CI_LABEL, MERGE_
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use dawsha_devops::watch_text::pr_line;
-use iced::widget::{container, mouse_area, Space};
+use iced::widget::{column, container, mouse_area, Space};
 use iced::{Element, Length, Padding};
 
 const MENU_WIDTH: f32 = 300.0;
@@ -15,6 +15,17 @@ const MENU_HEIGHT: f32 = 360.0;
 
 fn act(message: PrWatchMsg) -> Msg {
     Msg::PrWatch(message)
+}
+
+fn link_note(look: &Look, label: String, note: String) -> Element<'static, Msg> {
+    let words = column![
+        ui::tc(look, Role::Body, Ink::Text3, label),
+        ui::tc(look, Role::Caption, Ink::Text3, note),
+    ];
+    container(words)
+        .width(Length::Fill)
+        .padding([6.0, 10.0])
+        .into()
 }
 
 /// The pull request line of a pane and its chip, which opens the pull request menu.
@@ -102,10 +113,17 @@ pub(super) fn menu(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         project,
     };
     let look = Look::new(p);
+    let link_only = state.phase == "link";
     let items = pw::menu_rows(key, state, &menu_state)
         .into_iter()
         .map(|row| match row {
             pw::MenuRow::Separator => ui::menu_separator(&look),
+            pw::MenuRow::Entry {
+                label,
+                detail: Some(note),
+                press: None,
+                ..
+            } if link_only => link_note(&look, label, note),
             pw::MenuRow::Entry {
                 label,
                 detail,

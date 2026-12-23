@@ -86,3 +86,14 @@ fn resolve(color: Term, p: &Palette) -> Option<Color> {
     };
     Some(Color::from_rgb8(rgb.0, rgb.1, rgb.2))
 }
+
+/// The ground behind a find hit; the one being stepped on is the stronger.
+pub fn found(dark: bool, current: bool) -> Color {
+    let (r, g, b) = match (dark, current) {
+        (true, false) => (0x4a, 0x3f, 0x1c),
+        (true, true) => (0x9a, 0x7b, 0x1f),
+        (false, false) => (0xf5, 0xe6, 0xb0),
+        (false, true) => (0xf2, 0xc9, 0x4c),
+    };
+    Color::from_rgb8(r, g, b)
+}

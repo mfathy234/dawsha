@@ -14,6 +14,8 @@ pub struct AgentStatus {
     pub ask_prompt: bool,
     /// Whether the open panes are saved every fifteen minutes (Electron's `layoutSnapshots`).
     pub layout_snapshots: bool,
+    /// Whether a restored pane whose folder is gone stays, with a warning (Electron's `keepMissingFolders`).
+    pub keep_missing_folders: bool,
 }
 
 impl Default for AgentStatus {
@@ -26,6 +28,7 @@ impl Default for AgentStatus {
             ask_open: true,
             ask_prompt: true,
             layout_snapshots: true,
+            keep_missing_folders: true,
         }
     }
 }
@@ -48,6 +51,7 @@ pub(crate) fn parse_status(value: &Value) -> AgentStatus {
         ask_open: on("agentControlAskOpen"),
         ask_prompt: on("agentControlAskPrompt"),
         layout_snapshots: on("layoutSnapshots"),
+        keep_missing_folders: on("keepMissingFolders"),
     }
 }
 
@@ -59,7 +63,8 @@ pub(crate) fn status_json(status: &AgentStatus) -> Value {
         "agentControlAgy": status.agy,
         "agentControlAskOpen": status.ask_open,
         "agentControlAskPrompt": status.ask_prompt,
-        "layoutSnapshots": status.layout_snapshots
+        "layoutSnapshots": status.layout_snapshots,
+        "keepMissingFolders": status.keep_missing_folders
     })
 }
 

@@ -549,6 +549,7 @@ pub(super) fn navigation_history_step(app: &mut App, forward: bool) -> Task<Msg>
         let position = document.editor.buffer().position_of(offset);
         app.files.tabs[target_index].line = Some(position.line.saturating_add(1));
     }
+    app.files.previews.choice.insert(target.path.clone(), false);
     app.files.editor_focus = true;
     super::editor_tabs::scroll_to_line(&app.files, target_index)
 }

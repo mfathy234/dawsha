@@ -227,6 +227,7 @@ impl Replay {
         let mut markers = Vec::new();
         let mut recorded = 0.0_f64;
         let mut playback = 0.0_f64;
+        let mut permissions = crate::replay_text::Permissions::default();
         for line in lines {
             let Ok(Value::Array(parts)) = serde_json::from_str::<Value>(line) else {
                 continue;
@@ -268,11 +269,23 @@ impl Replay {
                 }
                 _ => continue,
             };
+            let asked = matches!(&data, EventData::Output(text) if permissions.asked(at_ms, text));
             events.push(Event {
                 recorded_ms: at_ms,
                 playback_ms: playback,
                 data,
             });
+            if asked {
+                markers.push(ReplayMarker {
+                    at_ms: playback,
+                    kind: "permission".into(),
+                });
+                events.push(Event {
+                    recorded_ms: at_ms,
+                    playback_ms: playback,
+                    data: EventData::Marker("permission".into()),
+                });
+            }
         }
         Ok(ParsedReplay {
             id,
@@ -513,25 +526,13 @@ impl ParsedReplay {
 }
 
 fn search_events(events: &[Event], query: &str) -> Vec<ReplaySearchHit> {
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        return Vec::new();
-    }
-    events
-        .iter()
-        .flat_map(|event| {
-            let EventData::Output(text) = &event.data else {
-                return Vec::new();
-            };
-            text.lines()
-                .filter(|line| line.to_lowercase().contains(&query))
-                .map(|line| ReplaySearchHit {
-                    at_ms: event.playback_ms,
-                    line: line.to_string(),
-                })
-                .collect::<Vec<_>>()
-        })
-        .take(200)
+    let outputs = events.iter().filter_map(|event| match &event.data {
+        EventData::Output(text) => Some((event.playback_ms, text.as_str())),
+        _ => None,
+    });
+    crate::replay_text::search(outputs, query)
+        .into_iter()
+        .map(|(at_ms, line)| ReplaySearchHit { at_ms, line })
         .collect()
 }
 
