@@ -132,18 +132,29 @@ pub fn resolve(terms: &[Term], homes: &Homes, now_ms: i64) -> Vec<(SessionId, St
         .map(read_claude_files)
         .unwrap_or_default();
     let claude_terms = of_kind(Kind::Claude);
-    let direct = |term: &Term| claude_files.iter().any(|file| file.pid == term.pid);
+    let direct = |term: &Term| {
+        claude_files
+            .iter()
+            .any(|file| file.pid == term.pid && pid_hit_is_valid(file, term))
+    };
+    let mut processes: Option<Vec<ProcessEntry>> = None;
     let claude_files = if claude_terms.iter().all(direct) {
         claude_files
     } else {
-        let processes = dawsha_winsafe::process_tree::process_snapshot().unwrap_or_default();
-        with_owners(&claude_terms, claude_files.clone(), &processes)
+        with_owners(&claude_terms, claude_files.clone(), listed(&mut processes))
     };
     let mut found = match_claude(&claude_terms, &claude_files);
     let mut cache = std::mem::take(&mut *shared_cache().lock().unwrap_or_else(|e| e.into_inner()));
     if let Some(home) = homes.codex.as_deref() {
         let rollouts = read_codex_rollouts(home, now_ms, &mut cache);
-        found.extend(match_rollouts(&of_kind(Kind::Codex), &rollouts));
+        let codex_terms = of_kind(Kind::Codex);
+        let holders = holders_of(&codex_terms, &rollouts, &cache);
+        let (codex_terms, rollouts) = if holders.is_empty() {
+            (codex_terms, rollouts)
+        } else {
+            with_holders(codex_terms, rollouts, &holders, listed(&mut processes))
+        };
+        found.extend(match_rollouts(&codex_terms, &rollouts));
     }
     if let Some(home) = homes.agy.as_deref() {
         let rollouts = read_agy_rollouts(home, now_ms, &mut cache);
@@ -151,6 +162,102 @@ pub fn resolve(terms: &[Term], homes: &Homes, now_ms: i64) -> Vec<(SessionId, St
     }
     *shared_cache().lock().unwrap_or_else(|e| e.into_inner()) = cache;
     found.into_iter().collect()
+}
+
+/// The running processes, listed once per match and only when something needs them.
+fn listed(processes: &mut Option<Vec<ProcessEntry>>) -> &[ProcessEntry] {
+    processes
+        .get_or_insert_with(|| dawsha_winsafe::process_tree::process_snapshot().unwrap_or_default())
+        .as_slice()
+}
+
+/// How many logs one match asks Windows about, newest first.
+const HOLDERS_ASKED: usize = 4;
+
+/// Who holds the Codex logs that began since the oldest open pane did. A log keeps the holder it was first seen with, so
+/// each one costs one question.
+fn holders_of(
+    terms: &[Term],
+    rollouts: &[Rollout],
+    paths: &RolloutCache,
+) -> HashMap<String, Vec<u32>> {
+    static KNOWN: OnceLock<Mutex<HashMap<String, Vec<u32>>>> = OnceLock::new();
+    let Some(oldest) = terms.iter().map(|term| term.started_at).min() else {
+        return HashMap::new();
+    };
+    let mut recent: Vec<&Rollout> = rollouts
+        .iter()
+        .filter(|one| !one.headless && one.started_at >= oldest - FALLBACK_GRACE_MS)
+        .collect();
+    recent.sort_by_key(|one| std::cmp::Reverse(one.started_at));
+    let known = KNOWN.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut known = known.lock().unwrap_or_else(|e| e.into_inner());
+    known.retain(|id, _| recent.iter().any(|one| &one.id == id));
+    let unknown = recent.iter().filter(|one| !known.contains_key(&one.id));
+    let asked: Vec<(String, Vec<u32>)> = unknown
+        .take(HOLDERS_ASKED)
+        .filter_map(|one| {
+            let (path, _) = paths.iter().find(|(_, kept)| kept.id == one.id)?;
+            let pids = dawsha_winsafe::file_holders(path)?;
+            (!pids.is_empty()).then(|| (one.id.clone(), pids))
+        })
+        .collect();
+    known.extend(asked);
+    known.clone()
+}
+
+/// Gives each pane the newest Codex log its own process holds open. A log another program holds is left out, and a pane
+/// that kept a log now known to be another pane's gives it up.
+pub fn with_holders(
+    terms: Vec<Term>,
+    rollouts: Vec<Rollout>,
+    holders: &HashMap<String, Vec<u32>>,
+    processes: &[ProcessEntry],
+) -> (Vec<Term>, Vec<Rollout>) {
+    let by_pid: HashMap<u32, &ProcessEntry> = processes.iter().map(|p| (p.pid, p)).collect();
+    let owner = |id: &str| -> Option<SessionId> {
+        holders.get(id)?.iter().find_map(|pid| {
+            std::iter::once(*pid)
+                .chain(parents(&by_pid, *pid))
+                .find_map(|pid| terms.iter().find(|term| pid != 0 && term.pid == pid))
+                .map(|term| term.id)
+        })
+    };
+    let owned: HashMap<&str, SessionId> = rollouts
+        .iter()
+        .filter_map(|one| Some((one.id.as_str(), owner(&one.id)?)))
+        .collect();
+    let settled = terms
+        .iter()
+        .map(|term| {
+            let own = rollouts
+                .iter()
+                .filter(|one| !one.headless && owned.get(one.id.as_str()) == Some(&term.id))
+                .max_by_key(|one| one.started_at)
+                .map(|one| one.id.clone());
+            let kept = term
+                .session
+                .clone()
+                .filter(|id| owned.get(id.as_str()).is_none_or(|of| *of == term.id));
+            Term {
+                session: own.or(kept),
+                ..term.clone()
+            }
+        })
+        .collect();
+    let all_known = terms.iter().all(|term| term.pid != 0);
+    let foreign = |one: &Rollout| {
+        let running = holders
+            .get(&one.id)
+            .is_some_and(|pids| pids.iter().any(|pid| by_pid.contains_key(pid)));
+        all_known && running && !owned.contains_key(one.id.as_str())
+    };
+    let left = rollouts
+        .iter()
+        .filter(|one| !foreign(one))
+        .cloned()
+        .collect();
+    (settled, left)
 }
 
 /// How many processes may stand between a pane's program and the Claude it started.
@@ -179,8 +286,8 @@ pub fn with_owners(
             }
             let above = parents(&by_pid, file.pid);
             let owner = above.iter().position(|pid| is_term(*pid));
-            // An empty list means Windows told us nothing about this process.
-            let foreign = owner.is_none() && all_known && !above.is_empty();
+            // A process Windows did not list may still be the pane's.
+            let foreign = owner.is_none() && all_known && by_pid.contains_key(&file.pid);
             (!foreign).then(|| {
                 let owner = owner.map(|depth| (above[depth], depth));
                 (file, owner)

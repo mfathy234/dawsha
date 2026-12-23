@@ -602,9 +602,14 @@ impl InChatUi {
     }
 }
 
+/// The pane a panel tells about, with the agent session it runs.
+pub type PanelOf = (dawsha_core::ids::SessionId, Option<String>);
+
 /// What the Session tab has loaded for the focused pane.
 #[derive(Debug, Default)]
 pub struct SessionState {
+    /// Whose log everything below came from.
+    pub of: Option<PanelOf>,
     /// The files the session wrote, newest first, as last read.
     pub outputs: Vec<SessionOutput>,
     /// True once a read has finished, so an empty list can say it has nothing to show.

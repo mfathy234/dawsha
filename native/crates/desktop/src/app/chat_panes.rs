@@ -89,7 +89,7 @@ fn prune(app: &mut App) {
 /// The chat an answer names, however it arrives.
 fn addressed(app: &App, message: &Msg) -> Option<SessionId> {
     match message {
-        Msg::ChatRead(session, _)
+        Msg::ChatRead(session, ..)
         | Msg::ChatImagePicked(session, ..)
         | Msg::ChatLightboxOpen(session, ..) => app.chat.of(*session).map(|_| *session),
         Msg::ChatSwitched(_, request, _) | Msg::HandoverWritten(_, request, ..) => {

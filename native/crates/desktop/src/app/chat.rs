@@ -82,6 +82,7 @@ pub(super) fn read_active(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let request = request_for(pane);
+    let of = pane.agent_session.clone();
     app.chat.read_seq = pane.snapshot.seq;
     app.chat.loading = true;
     let homes = app.locations.sessions.clone();
@@ -97,7 +98,7 @@ pub(super) fn read_active(app: &mut App) -> Task<Msg> {
                 image_start,
             )
         },
-        move |result| Msg::ChatRead(session, result),
+        move |result| Msg::ChatRead(session, of.clone(), result),
     )
 }
 
@@ -147,8 +148,16 @@ pub(super) fn commands_for_active(app: &App) -> Task<Msg> {
 pub(super) fn read_done(
     app: &mut App,
     session: SessionId,
+    of: Option<&str>,
     result: Result<LogRead, String>,
 ) -> Task<Msg> {
+    let now = position(app, session).map(|at| app.panes[at].agent_session.as_deref());
+    if now.is_some_and(|now| now != of) {
+        // The pane was matched to another session while its old log was read.
+        app.chat.loading = false;
+        app.chat.loaded_at = None;
+        return read_active(app);
+    }
     match result {
         Ok(read) => {
             if app.chat.active_session() == Some(session) {

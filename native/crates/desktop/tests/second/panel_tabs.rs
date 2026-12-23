@@ -138,3 +138,42 @@ fn inventory_result_updates_the_focused_session_and_tab_switch_drops_late_answer
     );
     assert_eq!(app.panel.session.inventory.pulls.len(), 1);
 }
+
+fn claude_pane(session: u64, conversation: &str) -> dawsha_desktop::pane::Pane {
+    let snapshot = dawsha_core::snapshot::Snapshot {
+        session: dawsha_core::ids::SessionId(session),
+        generation: 1,
+        seq: 0,
+        cols: 10,
+        rows: 1,
+        lines: vec![String::new()],
+        styles: vec![],
+        cursor: dawsha_core::snapshot::Cursor { row: 0, col: 0 },
+    };
+    let mut pane = dawsha_desktop::pane::Pane::new(snapshot, dawsha_desktop::pane::Kind::Claude);
+    pane.agent_session = Some(conversation.into());
+    pane
+}
+
+#[test]
+fn a_press_in_another_pane_takes_the_last_sessions_chat_off_the_panel() {
+    let mut app = window();
+    app.panes.push(claude_pane(1, "one"));
+    app.panes.push(claude_pane(2, "two"));
+    let _ = update(&mut app, Msg::Tick);
+    let pull = dawsha_agents::inventory::PullRequest {
+        url: "https://github.com/org/app/pull/2".into(),
+        title: "Fix parser".into(),
+        state: "merged".into(),
+        last_at_ms: 100,
+    };
+    app.panel.session.inventory.pulls.push(pull);
+    let _ = update(&mut app, Msg::Press(1));
+    assert_eq!(app.focused, 1);
+    assert!(app.panel.session.inventory.pulls.is_empty());
+
+    // An answer that was still on its way for the pane left behind changes nothing.
+    let of = Some((dawsha_core::ids::SessionId(1), Some("one".to_string())));
+    let _ = update(&mut app, Msg::SessionLoaded(of, Err("late".into())));
+    assert_eq!(app.panel.session.error, None);
+}

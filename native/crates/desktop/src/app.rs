@@ -1775,7 +1775,10 @@ pub enum Msg {
     /// Copy a skill's folder path to the clipboard.
     CopySkillPath(String),
     /// The focused session's log was read: the files it wrote, or why it could not be read.
-    SessionLoaded(Result<Vec<SessionOutput>, String>),
+    SessionLoaded(
+        Option<crate::panel::PanelOf>,
+        Result<Vec<SessionOutput>, String>,
+    ),
     /// The focused session's linked worker transcripts.
     WorkersLoaded {
         generation: u64,
@@ -1854,7 +1857,7 @@ pub enum Msg {
     /// Highlight rules.
     Highlight(highlights::HighlightMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
-    ChatRead(SessionId, Result<LogRead, String>),
+    ChatRead(SessionId, Option<String>, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
     ChatCommands(Vec<Command>),
     /// Hand the chat over to this agent pane.
@@ -2874,8 +2877,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Task::none()
     };
     let pictures = icons::follow(app);
+    let panel = session::follow_focus(app);
     let task = Task::batch([
         task,
+        panel,
         load,
         taskbar::sync(app),
         page,
@@ -3825,7 +3830,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillOpened(result) => self::skills::skill_opened(app, result),
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
-        Msg::SessionLoaded(result) => session_loaded(app, result),
+        Msg::SessionLoaded(of, result) => session_loaded(app, of.as_ref(), result),
         Msg::WorkersLoaded {
             generation,
             agent,
@@ -3886,7 +3891,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
-        Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
+        Msg::ChatRead(session, of, result) => {
+            return chat::read_done(app, session, of.as_deref(), result)
+        }
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::MemoryRead(totals) => memory::read(app, totals),
         Msg::LiveStatusRead(read) => live_info::read(app, read),
@@ -4215,20 +4222,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Focus(i) if i < app.panes.len() => {
             care::finish_rename(app, true);
             let before = app.focused;
-            if app.focused != i {
-                app.panel.session.workers_generation =
-                    app.panel.session.workers_generation.wrapping_add(1);
-                app.panel.session.workers_loading = false;
-                app.panel.session.workers_loaded_at = None;
-                app.panel.session.workers.clear();
-                app.panel.session.open_worker = None;
-                app.panel.session.ui.leave_session();
-                app.panel.session.inventory_generation =
-                    app.panel.session.inventory_generation.wrapping_add(1);
-                app.panel.session.inventory_loading = false;
-                app.panel.session.inventory_loaded_at = None;
-                app.panel.session.inventory = Default::default();
-            }
             app.focused = i;
             care::wake(app, app.panes[i].snapshot.session.0);
             return sessions::focused(app, before);
