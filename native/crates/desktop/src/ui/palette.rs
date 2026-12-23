@@ -89,8 +89,10 @@ pub fn matched<'a, M: Clone + 'a>(look: &Look, title: &str, indexes: &[usize]) -
             _ => parts.push((character.to_string(), hit)),
         }
     }
-    let spans: Vec<iced::widget::text::Span<'a, ()>> = parts
-        .into_iter()
+    // A title stays left to right when an Arabic name follows its number.
+    let mark = std::iter::once(("\u{200E}".to_string(), false));
+    let spans: Vec<iced::widget::text::Span<'a, ()>> = mark
+        .chain(parts)
         .map(|(part, hit)| {
             let color = if hit { look.accent_ink } else { look.p.text };
             span(part)

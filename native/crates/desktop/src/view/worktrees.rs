@@ -50,8 +50,8 @@ fn cleanup_row(entry: CleanupRow, look: &Look) -> Element<'static, Msg> {
             })
         })
     } else {
-        let why = if entry.risky { "Kept" } else { "In use" };
-        ui::chip(look, Tone::Muted, why).into()
+        // A disabled box, so every name starts on one edge; the badge at the end says why.
+        ui::check_maybe(look, "", false, None)
     };
     let mut item = ui::list_row(look, entry.branch.clone())
         .lead(ui::Lead::Element(lead))

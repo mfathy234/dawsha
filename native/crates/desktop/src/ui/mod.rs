@@ -36,6 +36,7 @@ pub mod field;
 pub mod file_mark;
 pub mod file_row;
 pub mod files_icons;
+pub mod fit_row;
 pub mod fonts;
 pub mod frame;
 pub mod frame_icons;

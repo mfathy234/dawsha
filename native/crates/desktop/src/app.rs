@@ -107,6 +107,7 @@ mod pane_menu_transcript;
 mod pane_sessions;
 mod panel;
 mod panes;
+pub(crate) use panes::rows_window;
 mod paste;
 mod pointer;
 mod pr_actions;
@@ -2450,11 +2451,35 @@ impl App {
 
     /// The width of the project sidebar: the list, or the rail when folded.
     pub fn sidebar_width(&self) -> f32 {
-        if self.settings.sidebar.collapsed {
+        if self.sidebar_folded() {
             RAIL
         } else {
             SIDEBAR
         }
+    }
+
+    /// Whether the projects list stands as its rail: the person folded it, or the terminal beside the
+    /// open Side panel would be narrower than it can be read.
+    pub fn sidebar_folded(&self) -> bool {
+        self.settings.sidebar.collapsed || (!self.sidebar.keep_open && self.sidebar_crowds())
+    }
+
+    fn sidebar_crowds(&self) -> bool {
+        const TERMINAL_MIN: f32 = 420.0;
+        if !sessions::is_sessions(self.layout) || !(self.panel.open || self.layout == Layout::Panel)
+        {
+            return false;
+        }
+        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
+        let room = self.window.width - SIDEBAR - panel - 2.0 * GAP;
+        room - self.beside_width(room) < TERMINAL_MIN
+    }
+
+    /// Folds or unfolds the projects list, as the person asks; their choice wins over the narrow fold.
+    pub(crate) fn toggle_sidebar(&mut self) {
+        let unfold = self.sidebar_folded();
+        self.sidebar.keep_open = unfold;
+        change_settings(self, |s| s.sidebar.collapsed = !unfold);
     }
 
     /// The pane working on pull request `number` of the project in `folder`: a session in one of its worktrees, on the

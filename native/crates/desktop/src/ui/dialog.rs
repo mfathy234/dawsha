@@ -195,6 +195,17 @@ pub fn dialog_frame<'a, M: 'a>(
     body: Element<'a, M>,
     actions: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
+    dialog_frame_sized(look, title, body, actions, DIALOG)
+}
+
+/// A [`dialog_frame`] of another width, for a dialog whose rows need more room.
+pub fn dialog_frame_sized<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    body: Element<'a, M>,
+    actions: Vec<Element<'a, M>>,
+    width: f32,
+) -> Element<'a, M> {
     let look = *look;
     let mut buttons = row![Space::new().width(Length::Fill)].spacing(SP2);
     for action in actions {
@@ -208,7 +219,7 @@ pub fn dialog_frame<'a, M: 'a>(
         ]
         .spacing(SP3),
     )
-    .width(Length::Fixed(DIALOG))
+    .width(Length::Fixed(width))
     .padding(SP6)
     .style(move |_| super::card::dialog_style(&look))
     .into()

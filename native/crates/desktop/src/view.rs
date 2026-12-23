@@ -1158,6 +1158,7 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
         .padding(PANE_PAD)
         .width(Length::Fill)
         .height(Length::Fill)
+        .clip(true)
         .into();
     if let Some(banner) = agent_control::request_for(app, pane.snapshot.session, p) {
         let banner = container(banner)

@@ -11,6 +11,10 @@ use iced::{Alignment, Element, Length};
 const MESSAGE_HEIGHT: f32 = 72.0;
 const LIST_HEIGHT: f32 = 280.0;
 const ROW: f32 = 34.0;
+/// The released app's width: the picks and their count need one line.
+const WIDTH: f32 = 560.0;
+/// The state words at the end of a row, so the columns before them line up.
+const STATE: f32 = 170.0;
 /// Projects offered as quick picks; more would not fit on the line.
 const PICKS: usize = 2;
 
@@ -37,12 +41,13 @@ fn target_row<'a>(look: &Look, target: Target, picked: bool) -> Element<'a, Msg>
         ))
         .width(Length::FillPortion(2))
         .clip(true),
-        ui::line(
+        container(ui::line(
             look,
             Role::Caption,
             Ink::Text3,
             note_for(target.kind, target.state)
-        ),
+        ))
+        .align_right(Length::Fixed(STATE)),
     ]
     .spacing(ui::tokens::SP2)
     .height(Length::Fixed(ROW))
@@ -126,6 +131,12 @@ pub(super) fn layer<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
             .on_press_maybe(ready.then(|| msg(BroadcastMsg::Send)))
             .into(),
     ];
-    let frame = ui::dialog_frame(look, "Send to several sessions", body.into(), actions);
+    let frame = ui::dialog::dialog_frame_sized(
+        look,
+        "Send to several sessions",
+        body.into(),
+        actions,
+        WIDTH,
+    );
     Some(ui::dialog::dialog_layer(look, frame))
 }

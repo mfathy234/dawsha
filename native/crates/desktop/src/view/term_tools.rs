@@ -55,7 +55,7 @@ pub(super) fn over<'a>(
     let session = pane.snapshot.session;
     let cache = app.term.cache.get(&session);
     let mut layers = stack![body];
-    if let Some(images) = images(app, pane) {
+    if let Some(images) = images(app, pane, crate::app::rows_window(app, i).0) {
         layers = layers.push(images);
     }
     if let Some(cache) = cache {
@@ -70,7 +70,7 @@ pub(super) fn over<'a>(
             }
         }
         if pane.offset > 0 {
-            for layer in bars(app, pane, cache, &look) {
+            for layer in bars(app, pane, i, cache, &look) {
                 layers = layers.push(layer);
             }
         }
@@ -122,7 +122,7 @@ pub(super) fn over<'a>(
 }
 
 /// The images whose cells are on screen, each cut to those cells.
-fn images<'a>(app: &App, pane: &Pane) -> Option<Element<'a, Msg>> {
+fn images<'a>(app: &App, pane: &Pane, skip: usize) -> Option<Element<'a, Msg>> {
     let kept = app.term.pictures.get(&pane.snapshot.session)?;
     let (w, h) = app.pane_cell(pane);
     let pieces: Vec<_> = pane
@@ -136,7 +136,7 @@ fn images<'a>(app: &App, pane: &Pane) -> Option<Element<'a, Msg>> {
             let picture = kept.get(parts.next()?.parse().ok()?)?;
             let row: u16 = parts.next()?.parse().ok()?;
             let col: u16 = parts.next()?.parse().ok()?;
-            let y = PANE_PAD + f32::from(run.row) * h;
+            let y = PANE_PAD + (f32::from(run.row) - skip as f32) * h;
             Some(ui::ImagePiece {
                 handle: picture.handle.clone(),
                 image: Rectangle {
@@ -158,8 +158,15 @@ fn images<'a>(app: &App, pane: &Pane) -> Option<Element<'a, Msg>> {
 }
 
 /// The prompt being answered, the long block the view is inside, its gutter line and the ticks.
-fn bars<'a>(app: &App, pane: &Pane, cache: &'a Cache, look: &Look) -> Vec<Element<'a, Msg>> {
-    let (top, rows) = (cache.top(pane.offset), usize::from(pane.snapshot.rows));
+fn bars<'a>(
+    app: &App,
+    pane: &Pane,
+    i: usize,
+    cache: &'a Cache,
+    look: &Look,
+) -> Vec<Element<'a, Msg>> {
+    let (skip, rows) = crate::app::rows_window(app, i);
+    let top = cache.top(pane.offset) + skip;
     let h = app.pane_cell(pane).1;
     let blocks = &cache.blocks;
     let mut out = Vec::new();
@@ -210,13 +217,13 @@ fn bars<'a>(app: &App, pane: &Pane, cache: &'a Cache, look: &Look) -> Vec<Elemen
         let mark = ui::term_mark(look, Ink::Text3, 2.0, to.saturating_sub(from) as f32 * h);
         out.push(at(4.0, PANE_PAD + from as f32 * h, mark));
     }
-    out.push(ticks(app, pane, cache, look));
+    out.push(ticks(app, pane, i, cache, look));
     out
 }
 
 /// One tick per slot of the pane's right edge; errors and questions win over commands.
-fn ticks<'a>(app: &App, pane: &Pane, cache: &Cache, look: &Look) -> Element<'a, Msg> {
-    let height = f32::from(pane.snapshot.rows) * app.pane_cell(pane).1;
+fn ticks<'a>(app: &App, pane: &Pane, i: usize, cache: &Cache, look: &Look) -> Element<'a, Msg> {
+    let height = crate::app::rows_window(app, i).1 as f32 * app.pane_cell(pane).1;
     let length = cache.rows.len().max(1);
     let mut slots = std::collections::BTreeMap::new();
     for block in &cache.blocks {
@@ -283,7 +290,8 @@ fn line_time<'a>(
         term_blocks::line_time(stamp, now),
     );
     let pop = ui::term_pop(look, container(words).padding(Padding::from([0.0, 6.0])));
-    Some(at(14.0, PANE_PAD + cell.row as f32 * h, pop))
+    let row = cell.row.saturating_sub(crate::app::rows_window(app, i).0);
+    Some(at(14.0, PANE_PAD + row as f32 * h, pop))
 }
 
 fn selection_bar<'a>(app: &App, pane: &Pane, i: usize, look: &Look) -> Option<Element<'a, Msg>> {
@@ -305,13 +313,14 @@ fn selection_bar<'a>(app: &App, pane: &Pane, i: usize, look: &Look) -> Option<El
         .push(small(look, "Search in Files", TermMsg::SearchFiles))
         .push(small(look, "Copy", TermMsg::Copy));
     let h = app.pane_cell(pane).1;
-    let rows = usize::from(pane.snapshot.rows);
+    let (skip, rows) = crate::app::rows_window(app, i);
+    let below = (end.row + 1).saturating_sub(skip);
     // Under the selection; above it when there is no room.
-    let y = if end.row + 3 <= rows {
-        PANE_PAD + (end.row + 1) as f32 * h + 4.0
+    let y = if below + 2 <= rows {
+        PANE_PAD + below as f32 * h + 4.0
     } else {
         let (start, _) = pane.selection?.ordered();
-        PANE_PAD + start.row as f32 * h - 36.0
+        PANE_PAD + start.row.saturating_sub(skip) as f32 * h - 36.0
     };
     Some(at(PANE_PAD, y, ui::term_pop(look, buttons)))
 }

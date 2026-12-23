@@ -311,6 +311,15 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// Gives any scroll area the design's scrollbar colours.
+pub fn themed<'a, M: 'a>(
+    look: &Look,
+    area: scrollable::Scrollable<'a, M>,
+) -> scrollable::Scrollable<'a, M> {
+    let look = *look;
+    area.style(move |theme, status| scroll_style(&look, theme, status))
+}
+
 /// The widget id of the right side panel's scroll area.
 pub const SIDE_SCROLL: &str = "side-panel-body";
 

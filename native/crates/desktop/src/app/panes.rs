@@ -17,6 +17,50 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
     rects.last().map_or((80, 24), |r| app.cells_for(*r))
 }
 
+/// The columns and rows that fit pane `i`'s terminal when the pane stands at `rect`.
+pub(crate) fn screen_cells(app: &App, i: usize, rect: Rect) -> (u16, u16) {
+    let front = super::tabs::front_of(app, i);
+    let chrome = super::quiet::chrome(app, front);
+    let foot = if app.live.footers.contains(&front) {
+        PANE_FOOT
+    } else {
+        0.0
+    };
+    let drawn = super::drawer::height(app, front, rect.h);
+    let bar = super::tabs::bar_height(app, i);
+    app.cells_at(
+        app.pane_cell(&app.panes[i]),
+        Rect {
+            w: (rect.w - 2.0 * chrome.margin).max(1.0),
+            h: (rect.h - foot - chrome.extra_height() - drawn - bar).max(1.0),
+            ..rect
+        },
+    )
+}
+
+/// The screen rows pane `i` shows: how many are left out above, and how many fit. A screen taller
+/// than the pane keeps its newest rows, down to the cursor or the last one with words.
+pub(crate) fn rows_window(app: &App, i: usize) -> (usize, usize) {
+    let Some(pane) = app.panes.get(i) else {
+        return (0, 0);
+    };
+    let lines = &pane.snapshot.lines;
+    let shown = app.visible().into_iter().find(|&(shown, _)| shown == i);
+    let Some((_, rect)) = shown else {
+        return (0, lines.len());
+    };
+    let fit = usize::from(screen_cells(app, i, rect).1);
+    if lines.len() <= fit {
+        return (0, fit);
+    }
+    let written = lines
+        .iter()
+        .rposition(|line| !line.trim().is_empty())
+        .map_or(0, |row| row + 1);
+    let newest = written.max(usize::from(pane.snapshot.cursor.row) + 1);
+    (newest.min(lines.len()).saturating_sub(fit), fit)
+}
+
 pub(super) fn resize_all(app: &mut App) {
     app.live.footers = super::live_info::footers(app, &app.visible());
     // Hidden panes (focus layout) keep their size until they are shown again.
@@ -37,24 +81,7 @@ pub(super) fn resize_all(app: &mut App) {
         .filter(|(_, pane, _)| !pane.ended())
         .filter_map(|(i, pane, rect)| {
             let session = pane.snapshot.session;
-            let front = super::tabs::front_of(app, i);
-            let chrome = super::quiet::chrome(app, front);
-            let foot = if app.live.footers.contains(&front) {
-                PANE_FOOT
-            } else {
-                0.0
-            };
-            let drawn = super::drawer::height(app, front, rect.h);
-            let bar = super::tabs::bar_height(app, i);
-            let cell = app.pane_cell(pane);
-            let (cols, rows) = app.cells_at(
-                cell,
-                Rect {
-                    w: (rect.w - 2.0 * chrome.margin).max(1.0),
-                    h: (rect.h - foot - chrome.extra_height() - drawn - bar).max(1.0),
-                    ..rect
-                },
-            );
+            let (cols, rows) = screen_cells(app, i, rect);
             let changed = (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows);
             changed.then_some(Message::Resize {
                 session,

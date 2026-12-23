@@ -107,7 +107,13 @@ pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Ele
                     .to_string_lossy()
             ),
         ))
-        .push(container(scrollable(lines.width(Length::Fill))).max_height(IMPORT_LINES_HEIGHT));
+        .push(
+            container(crate::ui::layout::themed(
+                &look,
+                scrollable(lines.width(Length::Fill)),
+            ))
+            .max_height(IMPORT_LINES_HEIGHT),
+        );
     if let Some(replacing) = replacing {
         body = body.push(ui::segmented(
             &look,
