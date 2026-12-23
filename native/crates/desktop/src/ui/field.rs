@@ -458,6 +458,24 @@ fn editor<'a, M: Clone + 'a>(
         .into()
 }
 
+/// A multi-line field over content the caller keeps.
+pub fn note_box<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    placeholder: &'a str,
+    height: f32,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    text_editor(content)
+        .placeholder(placeholder)
+        .on_action(on_action)
+        .height(Length::Fixed(height))
+        .padding(Padding::from([10.0, SP3]))
+        .style(move |_, status| area_style(&look, status))
+        .into()
+}
+
 /// The look of a multi-line field, for one that needs its own id.
 pub fn area_style(look: &Look, status: text_editor::Status) -> text_editor::Style {
     let focused = matches!(status, text_editor::Status::Focused { .. });

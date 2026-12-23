@@ -2,7 +2,7 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{Palette, GAP, PANEL_WIDTH, PANE_PAD};
+use crate::theme::{Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
@@ -62,10 +62,13 @@ mod gallery;
 mod home;
 mod home_board;
 mod home_day;
+mod home_digest;
 mod home_edit;
 mod home_limits;
+mod home_lists;
 mod home_marks;
 mod home_needs;
+mod home_overview;
 mod home_pip;
 mod home_ports;
 mod home_pr;
@@ -101,6 +104,8 @@ mod mcp_form;
 mod menus;
 mod merge_back;
 pub mod mini;
+mod mini_detail;
+mod mini_start;
 mod missions;
 mod missions_details;
 mod missions_lanes;
@@ -119,6 +124,7 @@ mod pane_words;
 mod panel;
 mod pip_dialog;
 mod pip_note;
+mod pip_over;
 mod pr_watch;
 pub(crate) mod presets;
 mod recordings;
@@ -176,7 +182,7 @@ mod work_tickets;
 mod worktrees;
 
 use self::clips::{clip_dialog, clips_menu};
-use self::companion::{pip, pip_for};
+use self::companion::floating;
 use self::dialogs::{
     account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
     recordings_all_dialog, update_dialog,
@@ -216,6 +222,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     let mut layers: Vec<Element<'_, Msg>> = Vec::new();
     let covered = app.recording_replay.is_some() || app.show_settings;
     if app.settings.companion && !covered {
+        layers.extend(pip_over::layers(app, p));
         layers.extend(pip_note::layer(app, p));
     }
     if app.layout == Layout::Home && !app.show_settings {
@@ -545,9 +552,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .width(Length::Fill)
         .height(Length::Fill);
     let mut layers = stack![page];
-    // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
-    // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
+    // Pip floats over every page. Pushed first so menus and dialogs sit above it.
+    if app.settings.companion && !replaying && !app.show_settings {
         layers = layers.push(companion_layer(app));
         if !app.pip_life.fx.particles.is_empty() {
             layers = layers.push(companion_effects(app));
@@ -683,13 +689,10 @@ fn unseen_request(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     )
 }
 
-/// Whether Pip floats in the bottom-right corner for this layout.
-pub fn pip_floats(layout: Layout) -> bool {
+/// Whether Pip walks to a waiting pane in this layout: only where the panes are.
+pub fn pip_walks(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus)
 }
-
-/// The room between Pip and the edges of the panes.
-const PIP_GAP: f32 = 16.0;
 
 /// The height Pip keeps clear while a pane on screen has a footer.
 pub(crate) fn footer_room(app: &App) -> f32 {
@@ -705,53 +708,57 @@ pub(crate) fn footer_room(app: &App) -> f32 {
     }
 }
 
-/// Pip, in the bottom-right corner over the panes, or walking to the one that waits.
+/// Pip where it stands: its corner, where it was left, on a walk or in the hand. The focus countdown sits over it.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
-    let picture = pip(
-        pip_for(app, std::time::Instant::now()),
-        app.settings.pip.size.pixels(),
-    );
     let now = std::time::Instant::now();
-    let walked = app
-        .pip_life
-        .walk
-        .map(|walk| walk.at(now, app.reduced_motion));
-    if let Some((left, top)) = walked {
-        return container(picture)
-            .padding(Padding {
-                left,
-                top,
-                ..Padding::ZERO
-            })
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into();
+    let size = app.settings.pip.size.pixels();
+    let (mut left, mut top) = crate::app::pip_place(app, now);
+    let mut body = column![floating(app, (left, top), now)].align_x(iced::Alignment::Center);
+    let until = app.settings.pip.focus_until;
+    if until > 0 {
+        let look = crate::ui::Look::new(crate::theme::palette_of(&app.settings));
+        let left_ms = (until - crate::services::now_millis()).max(0);
+        let share = 1.0 - left_ms as f32 / crate::app::PIP_FOCUS_MS as f32;
+        let chip = column![
+            crate::ui::line(
+                &look,
+                crate::ui::Role::Caption,
+                crate::ui::Ink::Text2,
+                format!("Focus · {}", crate::focus_timer::clock(left_ms))
+            ),
+            crate::ui::bar(
+                &look,
+                Some(share.clamp(0.0, 1.0)),
+                crate::ui::BarSize::Sm,
+                crate::ui::Level::Normal,
+                false
+            ),
+        ]
+        .width(FOCUS_CHIP.0);
+        body = column![chip, body].align_x(iced::Alignment::Center);
+        left = (left - (FOCUS_CHIP.0 - size).max(0.0) / 2.0)
+            .min(app.window.width - FOCUS_CHIP.0 - 8.0)
+            .max(0.0);
+        top = (top - FOCUS_CHIP.1).max(0.0);
     }
-    container(picture)
+    container(body)
         .padding(Padding {
-            // Pip stays over the terminals, not over the side panel.
-            right: if app.panel.open {
-                PANEL_WIDTH + PIP_GAP
-            } else {
-                PIP_GAP
-            },
-            bottom: PIP_GAP + footer_room(app),
-            ..Padding::from(PIP_GAP)
+            left,
+            top,
+            ..Padding::ZERO
         })
         .width(Length::Fill)
         .height(Length::Fill)
-        .align_x(iced::alignment::Horizontal::Right)
-        .align_y(iced::alignment::Vertical::Bottom)
         .into()
 }
+
+/// The focus countdown's width and the height it takes over Pip.
+pub(super) const FOCUS_CHIP: (f32, f32) = (96.0, 26.0);
 
 /// What flies above Pip, from where Pip stands now.
 fn companion_effects(app: &App) -> Element<'_, Msg> {
     let now = std::time::Instant::now();
-    let (x, y) = app.pip_life.walk.map_or_else(
-        || crate::app::pip_life::corner(app),
-        |walk| walk.at(now, app.reduced_motion),
-    );
+    let (x, y) = crate::app::pip_place(app, now);
     crate::ui::pip_fx::effects(
         app.pip_life.fx.particles.clone(),
         iced::Point::new(x, y),

@@ -282,7 +282,7 @@ fn mini_controls_toggle_fold_compact_and_idle_visibility() {
     let _ = update(&mut app, Msg::MiniToggleSound);
     assert!(app.settings.notification_sound);
     let _ = update(&mut app, Msg::MiniNew);
-    assert!(app.show_new);
+    assert!(app.mini.start.is_some());
 }
 
 #[test]
@@ -725,11 +725,11 @@ fn tools_layout_switches_without_creating_terminal_panes() {
 }
 
 #[test]
-fn pip_floats_over_the_terminals_only() {
+fn pip_walks_to_panes_over_the_terminals_only() {
     use dawsha_desktop::app::Layout;
-    use dawsha_desktop::view::pip_floats;
-    assert!(pip_floats(Layout::Grid));
-    assert!(pip_floats(Layout::Focus));
+    use dawsha_desktop::view::pip_walks;
+    assert!(pip_walks(Layout::Grid));
+    assert!(pip_walks(Layout::Focus));
     for layout in [
         Layout::Home,
         Layout::Missions,
@@ -737,7 +737,7 @@ fn pip_floats_over_the_terminals_only() {
         Layout::Delivery,
         Layout::Chat,
     ] {
-        assert!(!pip_floats(layout));
+        assert!(!pip_walks(layout));
     }
 }
 

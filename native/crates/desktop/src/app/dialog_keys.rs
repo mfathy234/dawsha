@@ -13,7 +13,17 @@ use iced::Task;
 
 /// Returns the task for a key while a dialog is open, or None when no dialog is open.
 pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
-    let dismiss = dismiss_message(app)?;
+    let skips_intro = app.pip_ui.intro.is_some()
+        && matches!(
+            event,
+            keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            }
+        );
+    let Some(dismiss) = dismiss_message(app) else {
+        return skips_intro.then(|| update(app, Msg::Pip(super::PipMsg::IntroSkip)));
+    };
     let escape = matches!(
         event,
         keyboard::Event::KeyPressed {
@@ -37,6 +47,9 @@ impl App {
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.pip_ui.menu.is_some() {
+        return Some(Msg::Pip(super::PipMsg::CloseMenu));
+    }
     if app.settings_screen.typed.ask.is_some() {
         return Some(Msg::SettingsScreen(
             super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::CancelLimit),

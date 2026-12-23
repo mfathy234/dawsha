@@ -12,10 +12,13 @@ use iced::{Element, Length, Padding};
 
 use super::home_board::{board_header, welcome_card};
 use super::home_day::{day_body, day_tools};
+use super::home_digest::{summary_body, summary_tools};
 pub(super) use super::home_edit::undo_toast;
 use super::home_edit::{edit_bar, handle, remove_tool};
 use super::home_limits::limits_column;
+use super::home_lists::{prs_body, prs_tools, resume_body, resume_tools, todo_body, todo_tools};
 use super::home_needs::{needs_body, needs_tools};
+use super::home_overview::{actions_body, brief_body, focus_body, projects_body};
 use super::home_pip::pip_card;
 use super::home_ports::ports_body;
 use super::home_pr::{pr_body, pr_tools};
@@ -62,13 +65,13 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
 }
 
 /// The cards, each on its cells.
-fn board(
-    app: &App,
+fn board<'a>(
+    app: &'a App,
     groups: &CardGroups,
     columns: u16,
     width: f32,
     p: Palette,
-) -> Element<'static, Msg> {
+) -> Element<'a, Msg> {
     let layout = &app.settings.home_layout;
     let (row, gap) = ROWS[usize::from(layout.compact)];
     // One column and one row with their gap, and how many columns the grid has.
@@ -94,18 +97,18 @@ fn spot(cell: Cell) -> placed::GridSpot {
 }
 
 /// One card, with its handle and remove button while Home is customized.
-fn widget(
-    app: &App,
+fn widget<'a>(
+    app: &'a App,
     groups: &CardGroups,
     id: &'static str,
     cell: Cell,
     pitch: (f32, f32, u16),
     p: Palette,
-) -> Element<'static, Msg> {
+) -> Element<'a, Msg> {
     let look = Look::new(p);
     let editing = app.home.board.editing;
     let title = widget_info(id).map_or(id, |info| info.title);
-    let bare = |content: Element<'static, Msg>| {
+    let bare = |content: Element<'a, Msg>| {
         if editing {
             dash::panel_card(
                 &look,
@@ -119,14 +122,14 @@ fn widget(
             content
         }
     };
-    let card = |mut tools: Vec<Element<'static, Msg>>, body: Element<'static, Msg>| {
+    let card = |mut tools: Vec<Element<'a, Msg>>, body: Element<'a, Msg>| {
         let lead = editing.then(|| handle(id, p));
         if editing {
             tools = vec![remove_tool(id, p)];
         }
         dash::panel_card(&look, lead, title, tools, body, editing)
     };
-    let list = |body: Element<'static, Msg>| {
+    let list = |body: Element<'a, Msg>| {
         ui::scroll(
             &look,
             container(body).width(Length::Fill).padding(Padding {
@@ -151,6 +154,14 @@ fn widget(
         "recap" => card(Vec::new(), list(recap_body(app, p))),
         "week" => card(Vec::new(), list(week_body(app, p))),
         "usage" => card(Vec::new(), list(usage_body(app, p))),
+        "brief" => card(Vec::new(), list(brief_body(app, p))),
+        "summary" => card(summary_tools(p), list(summary_body(app, p))),
+        "focus" => card(Vec::new(), list(focus_body(app, p))),
+        "projects" => card(Vec::new(), list(projects_body(app, p))),
+        "actions" => card(Vec::new(), list(actions_body(p))),
+        "todo" => card(todo_tools(app, p), list(todo_body(app, p))),
+        "prs" => card(prs_tools(p), list(prs_body(app, p))),
+        "resume" => card(resume_tools(p), list(resume_body(app, p))),
         _ => card(Vec::new(), list(ports_body(app, p))),
     };
     if editing {

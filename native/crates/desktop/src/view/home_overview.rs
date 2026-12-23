@@ -1,0 +1,317 @@
+//! The Brief, Focus timer, Quick actions and Projects cards of Home.
+
+use crate::app::{day_facts, App, HomeCardMsg, Layout, Msg};
+use crate::home::{card_state, span_text, CardState};
+use crate::services::now_millis;
+use crate::theme::Palette;
+use crate::ui::{self, icons, BarSize, Ink, Kind, Level, Look, Role};
+use dawsha_recap::work_dashboard::active_ms;
+use iced::widget::{column, container, mouse_area, row, Column, Row, Space};
+use iced::{Element, Length};
+
+const PROJECTS_MAX: usize = 8;
+
+fn send(message: HomeCardMsg) -> Msg {
+    Msg::HomeCard(message)
+}
+
+fn stat(
+    look: &Look,
+    value: String,
+    label: &'static str,
+    ink: Ink,
+    note: Option<String>,
+    open: Layout,
+) -> Element<'static, Msg> {
+    let mut figure = row![ui::line(look, Role::PageTitle, ink, value)]
+        .spacing(ui::tokens::SP1)
+        .align_y(iced::Alignment::Center);
+    if let Some(note) = note {
+        figure = figure.push(ui::line(look, Role::Caption, Ink::Text3, note));
+    }
+    mouse_area(
+        column![figure, ui::line(look, Role::Secondary, Ink::Text3, label)]
+            .spacing(2)
+            .width(Length::Fill),
+    )
+    .on_press(Msg::SetLayout(open))
+    .interaction(iced::mouse::Interaction::Pointer)
+    .into()
+}
+
+pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let facts = day_facts(app);
+    let done = app
+        .panes
+        .iter()
+        .filter(|pane| pane.kind.agent().is_some())
+        .filter(|pane| card_state(pane.activity, pane.ended()) == CardState::Done)
+        .count();
+    let trend = app.home.reports.as_ref().and_then(|reports| {
+        let now = now_millis();
+        let elapsed = now - crate::home_day::day_start(now);
+        let start = reports[0].start;
+        let before: i64 = reports[0]
+            .items
+            .iter()
+            .map(|item| active_ms(item, start, (start + elapsed).min(reports[0].end)))
+            .sum();
+        (before > 0).then(|| {
+            let change = (facts.total_ms - before) * 100 / before;
+            format!("{}{change}%", if change >= 0 { "+" } else { "" })
+        })
+    });
+    let none = || "—".to_string();
+    let stats = row![
+        stat(
+            &look,
+            facts.needs.to_string(),
+            "Need you",
+            if facts.needs > 0 {
+                Ink::Needs
+            } else {
+                Ink::Text
+            },
+            None,
+            Layout::Inbox,
+        ),
+        stat(
+            &look,
+            facts.working.to_string(),
+            "Working",
+            Ink::Working,
+            None,
+            Layout::Grid,
+        ),
+        stat(
+            &look,
+            done.to_string(),
+            "Done, unseen",
+            Ink::Done,
+            None,
+            Layout::Inbox
+        ),
+        stat(
+            &look,
+            if facts.total_ms > 0 {
+                span_text(facts.total_ms)
+            } else {
+                none()
+            },
+            "Time today",
+            Ink::Text,
+            trend,
+            Layout::Delivery,
+        ),
+        stat(
+            &look,
+            facts
+                .cost_usd
+                .map_or_else(none, |cost| format!("${cost:.2}")),
+            "Spend today",
+            Ink::Text,
+            None,
+            Layout::Usage,
+        ),
+        stat(
+            &look,
+            if facts.files > 0 {
+                (facts.added + facts.removed).to_string()
+            } else {
+                none()
+            },
+            "Lines committed",
+            Ink::Text,
+            (facts.files > 0).then(|| format!("+{} −{}", facts.added, facts.removed)),
+            Layout::Delivery,
+        ),
+    ]
+    .spacing(ui::tokens::SP3);
+    stats.into()
+}
+
+pub(super) fn focus_body(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let timer = app.home.focus;
+    let left = timer.remaining(now_millis());
+    let share = 1.0 - left as f32 / timer.length() as f32;
+    let action = if timer.ends_at.is_some() {
+        "Pause"
+    } else if left < timer.length() {
+        "Resume"
+    } else {
+        "Start"
+    };
+    let count = if timer.done > 0 {
+        format!(
+            "{} done this session",
+            crate::home_summary::many(timer.done as usize, "focus block")
+        )
+    } else {
+        "Work in 25-minute blocks with 5-minute breaks.".to_string()
+    };
+    let buttons = row![
+        ui::btn(&look, Kind::Primary, action)
+            .size(ui::Size::Sm)
+            .on_press(send(HomeCardMsg::FocusToggle)),
+        ui::btn(&look, Kind::Ghost, "Reset")
+            .size(ui::Size::Sm)
+            .on_press(send(HomeCardMsg::FocusReset)),
+        ui::btn(&look, Kind::Ghost, "Skip")
+            .size(ui::Size::Sm)
+            .on_press(send(HomeCardMsg::FocusSkip)),
+    ]
+    .spacing(ui::tokens::SP1);
+    column![
+        ui::tc(
+            &look,
+            Role::MetricXl,
+            Ink::Text,
+            crate::focus_timer::clock(left)
+        ),
+        ui::tc(
+            &look,
+            Role::Secondary,
+            Ink::Text3,
+            if timer.on_break { "Break" } else { "Focus" }
+        ),
+        ui::bar(&look, Some(share), BarSize::Md, Level::Normal, false),
+        buttons,
+        ui::tc(&look, Role::Caption, Ink::Text3, count),
+    ]
+    .spacing(ui::tokens::SP2)
+    .width(Length::Fill)
+    .align_x(iced::Alignment::Center)
+    .into()
+}
+
+pub(super) fn actions_body(p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let action = |label: &'static str, icon, message: Msg| {
+        ui::btn(&look, Kind::Default, label)
+            .icon(icon)
+            .fill()
+            .on_press(message)
+    };
+    column![
+        action("New session", icons::PLUS, Msg::ToggleNew),
+        action("Resume", icons::TERMINAL, Msg::ToggleResume),
+        action("Board", icons::NAV_BRIEF, Msg::SetLayout(Layout::TeamBoard)),
+        action("Work", icons::NAV_WORK, Msg::SetLayout(Layout::Delivery)),
+        action("Files", icons::FOLDER, Msg::SetLayout(Layout::Files)),
+        action(
+            "Commands",
+            icons::NAV_VIEWS,
+            Msg::Commands(crate::app::palette::CommandMsg::Open)
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .into()
+}
+
+pub(super) fn projects_body(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let folders = app
+        .settings
+        .recent_folders
+        .iter()
+        .take(PROJECTS_MAX)
+        .collect::<Vec<_>>();
+    if folders.is_empty() {
+        return ui::empty_line(&look, "Add a project to get started.");
+    }
+    let name_of = |folder: &str| {
+        app.settings
+            .project_names
+            .get(folder)
+            .cloned()
+            .unwrap_or_else(|| crate::recent::label(folder))
+    };
+    let time_of = |name: &str| -> i64 {
+        app.home
+            .recap
+            .iter()
+            .flat_map(|recap| &recap.rows)
+            .filter(|row| row.project == name)
+            .map(|row| row.active_ms)
+            .sum()
+    };
+    let most = folders
+        .iter()
+        .map(|folder| time_of(&crate::recent::label(folder)))
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let mut list = Column::new().spacing(ui::tokens::SP2);
+    for folder in folders {
+        let open = app
+            .panes
+            .iter()
+            .enumerate()
+            .filter(|(_, pane)| pane.kind.agent().is_some())
+            .filter(|(_, pane)| {
+                pane.launch
+                    .as_ref()
+                    .is_some_and(|launch| crate::recent::same(&launch.cwd, folder))
+            })
+            .collect::<Vec<_>>();
+        let needs = open
+            .iter()
+            .filter(|(_, pane)| card_state(pane.activity, pane.ended()) == CardState::Needs)
+            .count();
+        let time = time_of(&crate::recent::label(folder));
+        let mut meta = vec![if open.is_empty() {
+            "Nothing open".to_string()
+        } else {
+            format!("{} open", open.len())
+        }];
+        if needs > 0 {
+            meta.push(format!("{needs} need you"));
+        }
+        if time > 0 {
+            meta.push(format!("{} today", span_text(time)));
+        }
+        let press = open.first().map_or_else(
+            || send(HomeCardMsg::StartIn(folder.clone())),
+            |(index, _)| Msg::HomeOpen(*index),
+        );
+        let name = name_of(folder);
+        let row = ui::list_row(&look, name.clone())
+            .lead(ui::Lead::Element(ui::avatar(&look, &name)))
+            .secondary(meta.join(" · "))
+            .trailing(ui::icon_btn(
+                &look,
+                icons::PLUS,
+                "New session in this project",
+                ui::IconSize::Sm,
+                false,
+                Some(send(HomeCardMsg::StartIn(folder.clone()))),
+            ))
+            .trailing(
+                ui::btn(&look, Kind::Ghost, "Resume")
+                    .size(ui::Size::Sm)
+                    .on_press(send(HomeCardMsg::ResumeIn(folder.clone()))),
+            )
+            .on_press(press);
+        let mut item = column![row].spacing(2);
+        if time > 0 {
+            item = item.push(
+                container(
+                    Row::new()
+                        .push(ui::bar(
+                            &look,
+                            Some(time as f32 / most as f32),
+                            BarSize::Sm,
+                            Level::Normal,
+                            false,
+                        ))
+                        .push(Space::new().width(Length::Fixed(0.0))),
+                )
+                .padding([0.0, ui::tokens::SP2]),
+            );
+        }
+        list = list.push(item);
+    }
+    list.into()
+}

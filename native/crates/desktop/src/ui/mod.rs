@@ -140,7 +140,7 @@ pub use dialog::{
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
     area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_id,
-    code_editor_with_placeholder, field, message_box, text_box, toggle, toggle_maybe,
+    code_editor_with_placeholder, field, message_box, note_box, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
