@@ -1,9 +1,9 @@
-//! Go to file, diagnostics, and find controls in the Files editor.
+//! Go to file and diagnostics in the Files editor.
 
 use crate::app::files::editor::DiskNotice;
 use crate::app::Msg;
 use crate::files_ui::{DiagnosticSeverity, FilesMsg, FilesState};
-use crate::ui::{self, IconSize, Ink, Kind, Look, Role, Tone};
+use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use iced::widget::{column, row};
 use iced::{Element, Length};
 
@@ -149,31 +149,4 @@ pub(super) fn problems(
             .width(Length::Fill)
             .padding([ui::tokens::SP2, ui::tokens::SP3]),
     )
-}
-
-/// Draws find and replace controls for the active editor.
-pub(super) fn find_bar(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    row![
-        ui::field(look, "Find", &state.find_query)
-            .compact()
-            .on_input(|value| Msg::Files(FilesMsg::FindQuery(value)))
-            .on_submit(Msg::Files(FilesMsg::FindNext)),
-        ui::field(look, "Replace", &state.find_replacement)
-            .compact()
-            .on_input(|value| Msg::Files(FilesMsg::FindReplacement(value))),
-        ui::btn(look, Kind::Default, "Next").on_press(Msg::Files(FilesMsg::FindNext)),
-        ui::btn(look, Kind::Default, "Replace").on_press(Msg::Files(FilesMsg::FindReplace)),
-        ui::btn(look, Kind::Default, "Replace all").on_press(Msg::Files(FilesMsg::FindReplaceAll)),
-        ui::icon_btn(
-            look,
-            ui::icons::CLOSE_SMALL,
-            "Close find",
-            IconSize::Sm,
-            false,
-            Some(Msg::Files(FilesMsg::FindClose))
-        ),
-    ]
-    .spacing(ui::tokens::SP2)
-    .wrap()
-    .into()
 }

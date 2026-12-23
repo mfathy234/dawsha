@@ -131,7 +131,11 @@ fn typed_into(app: &App, index: usize) -> bool {
     let session = app.panes[index].snapshot.session;
     app.pr_watch.typed.contains(&session)
         || (app.chat.active_session() == Some(session) && !app.chat.draft.trim().is_empty())
-        || (app.mini_composer == Some(session) && !app.mini_draft.trim().is_empty())
+        || app
+            .mini
+            .drafts
+            .get(&session)
+            .is_some_and(|draft| !draft.trim().is_empty())
 }
 
 /// Whether another session or an unsaved file sits inside the worktree that would be removed.

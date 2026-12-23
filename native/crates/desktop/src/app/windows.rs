@@ -8,7 +8,6 @@ use crate::mini;
 use crate::settings::{MiniBounds, Settings};
 use crate::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::Message;
 use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
 use iced::{Point, Task};
@@ -22,41 +21,6 @@ pub(super) fn toggle_mini(app: &mut App) -> Task<Msg> {
         }
         None => open_mini(app),
     }
-}
-
-/// Sends the Mini composer text to its selected live agent, then presses Enter after the agent's paste delay.
-pub(super) fn mini_send(app: &mut App) -> Task<Msg> {
-    let Some(session) = app.mini_composer else {
-        return Task::none();
-    };
-    let Some(pane) = app
-        .panes
-        .iter()
-        .find(|pane| pane.snapshot.session == session)
-    else {
-        app.mini_composer = None;
-        app.mini_draft.clear();
-        app.status = "That session is no longer open.".into();
-        return Task::none();
-    };
-    if pane.kind.agent().is_none()
-        || pane.ended()
-        || pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
-        || crate::mini::permission_prompt(pane).is_some()
-    {
-        app.status = "This session can't receive a message right now.".into();
-        return Task::none();
-    }
-    let Some(bytes) = crate::chat::composer_bytes(&app.mini_draft) else {
-        return Task::none();
-    };
-    let kind = pane.kind;
-    app.mini_draft.clear();
-    app.mini_composer = None;
-    app.status.clear();
-    super::when_done::typed(app, session, &bytes);
-    app.send(Message::Input { session, bytes });
-    super::chat::submit_later(session, kind)
 }
 
 /// Opens the selected session's project in Source Control so the user can review its changed files.

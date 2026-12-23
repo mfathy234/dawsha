@@ -158,6 +158,39 @@ fn ask_save(app: &mut App) {
     });
 }
 
+/// "Save as preset…" of the New session dialog, filled in from what is picked there.
+pub(super) fn ask_save_of(
+    app: &mut App,
+    project: &crate::frame::project::Project,
+    agent: Kind,
+    worktree: bool,
+) {
+    if app.settings.presets.len() >= MAX_PRESETS {
+        app.status = format!("At most {MAX_PRESETS} presets can be saved.");
+        return;
+    }
+    if !app
+        .settings
+        .sidebar
+        .projects
+        .iter()
+        .any(|p| p.id == project.id)
+    {
+        change_settings(app, |s| s.sidebar.projects.push(project.clone()));
+    }
+    app.preset_dialog = Some(PresetDialog::Save {
+        draft: SessionPreset {
+            id: String::new(),
+            name: String::new(),
+            agent,
+            project_id: project.id.clone(),
+            worktree,
+            prompt: String::new(),
+        },
+        error: None,
+    });
+}
+
 fn new_id(presets: &[SessionPreset]) -> String {
     let now = std::time::UNIX_EPOCH
         .elapsed()

@@ -10,8 +10,7 @@ use iced::Element;
 pub(super) fn viewer<'a>(
     state: &'a FilesState,
     p: Palette,
-    dark: bool,
-    font_size: f32,
+    options: super::files_editor::Options,
 ) -> Element<'a, Msg> {
     let look = Look::new(p);
     let Some(tab) = state.active.and_then(|index| state.tabs.get(index)) else {
@@ -38,7 +37,7 @@ pub(super) fn viewer<'a>(
         return preview;
     }
     if let Some(document) = state.editors.get(&tab.path) {
-        return ui::code_editor_view(document, state.editor_focus, dark, font_size);
+        return super::files_editor::surface(state, &tab.path, document, p, options);
     }
     match &tab.body {
         TabBody::Loading => iced::widget::container(ui::loading(&look, "Opening file…"))

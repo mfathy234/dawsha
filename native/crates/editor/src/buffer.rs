@@ -2,6 +2,20 @@
 
 use ropey::Rope;
 use std::borrow::Cow;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const SPLICE_LOG: usize = 256;
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Lines `first..first + removed` of the revision before became `first..first + added`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Splice {
+    pub revision: u64,
+    pub first: usize,
+    pub removed: usize,
+    pub added: usize,
+}
 
 /// A line and a character column within it, both counted from zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -50,6 +64,9 @@ pub fn normalise_inserted(text: &str) -> Cow<'_, str> {
 pub struct Buffer {
     rope: Rope,
     starts: Vec<usize>,
+    id: u64,
+    revision: u64,
+    log: VecDeque<Splice>,
 }
 
 impl Buffer {
@@ -57,7 +74,13 @@ impl Buffer {
     pub fn new(text: &str) -> Self {
         let rope = Rope::from_str(&normalise_inserted(text));
         let starts = line_starts(&rope);
-        Self { rope, starts }
+        Self {
+            rope,
+            starts,
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            revision: 0,
+            log: VecDeque::new(),
+        }
     }
 
     /// The whole text, with `\n` breaks.
@@ -171,10 +194,50 @@ impl Buffer {
         }
         let inserted = normalise_inserted(text);
         let removed = self.slice(start, end);
+        let first = self.position_of(start).line;
+        self.record(Splice {
+            revision: self.revision + 1,
+            first,
+            removed: self.position_of(end).line - first + 1,
+            added: inserted.matches('\n').count() + 1,
+        });
         self.rope.remove(start..end);
         self.rope.insert(start, &inserted);
         self.update_starts(start, end, &inserted);
         Ok(removed)
+    }
+
+    /// Which buffer this is; a clone keeps it.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Goes up by one with every replacement.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The line splices after `revision`, oldest first, or None when they are no longer all kept.
+    pub fn splices_since(&self, revision: u64) -> Option<Vec<Splice>> {
+        if revision == self.revision {
+            return Some(Vec::new());
+        }
+        let oldest = self.log.front()?.revision;
+        (revision < self.revision && oldest <= revision + 1).then(|| {
+            self.log
+                .iter()
+                .filter(|splice| splice.revision > revision)
+                .copied()
+                .collect()
+        })
+    }
+
+    fn record(&mut self, splice: Splice) {
+        self.revision = splice.revision;
+        if self.log.len() == SPLICE_LOG {
+            self.log.pop_front();
+        }
+        self.log.push_back(splice);
     }
 
     /// Applies changes given in the coordinates of the buffer before them. They must not overlap; they are applied last first.

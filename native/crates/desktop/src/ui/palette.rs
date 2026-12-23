@@ -197,7 +197,7 @@ pub fn key_button<'a, M: Clone + 'a>(
         .center_x(Length::Fill)
         .align_y(Vertical::Center);
     super::press::press(face)
-        .width(Length::Fixed(200.0))
+        .width(Length::Fixed(224.0))
         .height(Length::Fixed(H_MD))
         .padding(Padding::from([0.0, SP2]))
         .on_press(on_press)

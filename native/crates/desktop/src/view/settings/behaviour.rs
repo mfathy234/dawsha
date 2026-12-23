@@ -167,6 +167,17 @@ pub(super) fn recap<'a>(app: &App, look: &Look) -> Item<'a> {
     )
 }
 
+pub(super) fn relay_in_menu<'a>(app: &App, look: &Look) -> Item<'a> {
+    let on = app.settings.more.relay_in_menu;
+    toggle(
+        look,
+        "Relay chat",
+        Some("Show Relay chat in the New session menu. One chat that several agents take turns in; Ctrl+Shift+M and the command palette still start one when this is off.".into()),
+        on,
+        Some(send(MoreMsg::RelayInMenu(!on))),
+    )
+}
+
 /// The two recording limits. Nothing is deleted until a number is set here.
 pub(super) fn limits<'a>(app: &App, look: &Look) -> [Item<'a>; 2] {
     let Limits {
