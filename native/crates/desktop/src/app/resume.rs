@@ -23,6 +23,8 @@ pub(super) fn resume(app: &mut App, entry: &ResumeEntry) -> Task<Msg> {
     if let Some(task) = super::resume_picker::focus_open(app, &entry.session.id) {
         return task;
     }
+    // Only the call that asked to replace a pane marks it again.
+    app.resume_ui.replacing = None;
     let entry = entry.clone();
     app.resume_check_request = app.resume_check_request.saturating_add(1);
     let request = app.resume_check_request;
@@ -72,6 +74,7 @@ pub(super) fn resume_checked(
         return;
     };
     app.show_resume = false;
+    super::resume_picker::close_replaced(app);
     let index = match entry.session.agent {
         Agent::Claude => 1,
         Agent::Codex => 2,

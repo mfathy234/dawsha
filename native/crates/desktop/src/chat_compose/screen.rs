@@ -1,20 +1,11 @@
 //! What the agent's screen and status line ask of the chat: a question, a menu, an approval or a usage limit.
 
-use dawsha_status::prompt::{parse_menu_prompt, MenuPrompt};
+use super::ask::{Ask, Pick};
 use dawsha_status::StatusInfo;
 
 /// The last rows of the screen a question is read from.
 pub const SCREEN_ROWS: usize = 28;
 const MENU_ROWS: usize = 24;
-const KEY_GAP_MS: u64 = 70;
-const DOWN: &[u8] = b"\x1b[B";
-
-/// A question on screen, with the key that tells it from any other.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ask {
-    pub key: String,
-    pub prompt: MenuPrompt,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limit {
@@ -34,12 +25,10 @@ pub struct Screen {
     pub limit: Option<Limit>,
     /// The question already answered, so it is not answered twice.
     pub answered: Option<String>,
-    /// The words typed into the question's "Something else" row.
-    pub other: String,
+    /// What is chosen so far, one for each question.
+    pub picks: Vec<Pick>,
     /// When to tell the person a usage limit has reset.
     pub reminder: Option<i64>,
-    /// When a kept message was last typed in.
-    pub released_at: Option<std::time::Instant>,
 }
 
 impl Screen {
@@ -56,47 +45,6 @@ pub fn screen_tail(lines: &[String], rows: usize) -> String {
         .rposition(|line| !line.trim().is_empty())
         .map_or(0, |at| at + 1);
     lines[end.saturating_sub(rows)..end].join("\n")
-}
-
-/// The question and its choices, which tell one question from another.
-pub fn ask_key(prompt: &MenuPrompt) -> String {
-    let labels: Vec<&str> = prompt
-        .options
-        .iter()
-        .map(|option| option.label.as_str())
-        .collect();
-    format!("{}|{}", prompt.question, labels.join("|"))
-}
-
-pub fn read_ask(tail: &str) -> Option<Ask> {
-    parse_menu_prompt(tail).map(|prompt| Ask {
-        key: ask_key(&prompt),
-        prompt,
-    })
-}
-
-/// The keys that answer a question: the row's number, or for typed words the "something else" row, the words and Enter.
-/// Each comes with how long to wait before the next.
-pub fn ask_steps(number: u32, other: Option<&str>) -> Vec<(Vec<u8>, u64)> {
-    let mut steps = Vec::new();
-    if number <= 9 {
-        steps.push((number.to_string().into_bytes(), KEY_GAP_MS));
-    } else {
-        steps.extend((1..number).map(|_| (DOWN.to_vec(), 20)));
-        steps.push((b"\r".to_vec(), KEY_GAP_MS));
-    }
-    if let Some(words) = other {
-        let words = words
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .filter(|c| !c.is_control())
-            .collect::<String>();
-        steps.push((words.into_bytes(), KEY_GAP_MS));
-        steps.push((b"\r".to_vec(), KEY_GAP_MS));
-    }
-    steps
 }
 
 /// True when the screen shows a picker (a model list, a settings screen) the chat has no way to draw.

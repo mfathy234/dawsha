@@ -159,6 +159,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         if app.chat.compose.clearing.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::CancelClear));
         }
+        if app.chat.compose.viewing.is_some() {
+            return Some(Msg::Compose(super::ComposeMsg::View(None)));
+        }
         if app.chat.compose.preview.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::ClosePreview));
         }

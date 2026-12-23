@@ -2,16 +2,15 @@
 //! kept message under it.
 
 use crate::app::{App, ComposeMsg, DockMsg, Msg};
-use crate::chat_compose::{Ask, Limit, Pending};
+use crate::chat_compose::{limit_of, Limit, Pending};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role};
 use dawsha_core::ids::SessionId;
 use iced::alignment::Alignment;
-use iced::widget::{column, container, row, Column, Row, Space};
+use iced::widget::{column, container, row, Column, Row};
 use iced::{Element, Length};
 
 const PLAN_METER: f32 = 80.0;
 const PLAN_HEIGHT: f32 = 180.0;
-const ASK_HEIGHT: f32 = 260.0;
 
 /// The agent's checklist as one line; it hides when it is empty or all done.
 pub(super) fn plan(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
@@ -103,7 +102,7 @@ pub(super) fn cards<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 format!("{name} is asking for approval. Answer it in the terminal."),
             ));
         } else if let Some(ask) = &screen.ask {
-            body = body.push(question(app, look, session, ask));
+            body = body.push(super::chat_ask::card(app, look, session, ask));
         } else if screen.menu {
             body = body.push(to_terminal(
                 look,
@@ -125,80 +124,6 @@ fn to_terminal(look: &Look, sentence: String) -> Element<'static, Msg> {
         .size(ui::Size::Sm)
         .on_press(Msg::Dock(DockMsg::ShowTerminal));
     ui::callout(look, ui::Severity::Warning, sentence, Some(action.into()))
-}
-
-fn question<'a>(app: &'a App, look: &Look, session: SessionId, ask: &'a Ask) -> Element<'a, Msg> {
-    let screen = &app.chat.compose.screen;
-    let sent = screen.answered.as_deref() == Some(ask.key.as_str());
-    let mut choices = Column::new().spacing(ui::tokens::SP_H);
-    for option in &ask.prompt.options {
-        let mut words = column![ui::t(look, Role::Label, ui::isolate(&option.label))];
-        if !option.description.is_empty() {
-            words = words.push(ui::tc(
-                look,
-                Role::Secondary,
-                Ink::Text3,
-                ui::isolate(&option.description),
-            ));
-        }
-        let face = row![
-            container(ui::tc(
-                look,
-                Role::MonoSm,
-                Ink::Text3,
-                option.number.to_string()
-            ))
-            .width(Length::Fixed(ui::tokens::SP5)),
-            words.width(Length::Fill),
-        ]
-        .spacing(ui::tokens::SP2);
-        let face = container(face).padding(ui::tokens::SP1);
-        choices = choices.push(if sent {
-            Element::from(face)
-        } else {
-            ui::press_row(
-                look,
-                face,
-                false,
-                Msg::Dock(DockMsg::Answer(session, ask.key.clone(), option.number)),
-            )
-        });
-    }
-    let mut body = column![
-        ui::t(look, Role::CardTitle, ui::isolate(&ask.prompt.question)),
-        ui::scroll_fit(look, choices, ASK_HEIGHT),
-    ]
-    .spacing(ui::tokens::SP2);
-    if ask.prompt.other_number.is_some() && !sent {
-        body = body.push(other_row(app, look, session, ask));
-    }
-    let mut footer = Row::new()
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
-    if sent {
-        footer = footer.push(ui::tc(look, Role::Secondary, Ink::Text3, "Answer sent."));
-    }
-    footer = footer.push(Space::new().width(Length::Fill)).push(
-        ui::btn(look, ui::Kind::Ghost, "Or answer in the terminal")
-            .size(ui::Size::Sm)
-            .on_press(Msg::Dock(DockMsg::ShowTerminal)),
-    );
-    ui::card(look, body.push(footer)).width(Length::Fill).into()
-}
-
-fn other_row<'a>(app: &'a App, look: &Look, session: SessionId, ask: &'a Ask) -> Element<'a, Msg> {
-    let words = &app.chat.compose.screen.other;
-    let send = Msg::Dock(DockMsg::SendOther(session, ask.key.clone()));
-    row![
-        ui::field(look, "Type your own answer", words.clone())
-            .on_input(|text| Msg::Dock(DockMsg::Other(text)))
-            .on_submit(send.clone()),
-        ui::btn(look, ui::Kind::Primary, "Send")
-            .on_press_maybe((!words.trim().is_empty()).then_some(send)),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(Alignment::Center)
-    .into()
 }
 
 fn clock(at_ms: i64) -> String {
@@ -246,16 +171,37 @@ fn limit_card<'a>(
     for pane in app.panes.iter().filter(|pane| {
         pane.kind.agent().is_some() && !pane.ended() && pane.snapshot.session != session
     }) {
-        let kind = if first {
-            ui::Kind::Primary
-        } else {
-            ui::Kind::Default
+        let status = pane
+            .agent_session
+            .as_ref()
+            .and_then(|id| app.live.statuses.get(id));
+        let label = format!("Continue in {}", pane.kind.label());
+        let (kind, label, press) = match limit_of(status, now) {
+            Some(own) => {
+                let back = own
+                    .resets_at
+                    .map(|at| format!(", back {}", clock(at)))
+                    .unwrap_or_default();
+                (
+                    ui::Kind::Default,
+                    format!("{label} · limit reached{back}"),
+                    None,
+                )
+            }
+            None => {
+                let kind = if first {
+                    ui::Kind::Primary
+                } else {
+                    ui::Kind::Default
+                };
+                first = false;
+                (kind, label, Some(Msg::ChatSwitch(pane.snapshot.session)))
+            }
         };
-        first = false;
         actions = actions.push(
-            ui::btn(look, kind, format!("Continue in {}", pane.kind.label()))
+            ui::btn(look, kind, label)
                 .size(ui::Size::Sm)
-                .on_press(Msg::ChatSwitch(pane.snapshot.session)),
+                .on_press_maybe(press),
         );
     }
     if let Some(at) = limit.resets_at {

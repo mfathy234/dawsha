@@ -1,16 +1,21 @@
 //! The state and rules of the chat's message box: completion, history, queued messages, menus and the docked cards.
 //! Nothing here draws or touches the window.
 
+mod ask;
+mod ask_log;
+mod background;
 mod complete;
 mod screen;
 
+pub use ask::{
+    ask_key, gate, plan, read_ask, shows, Ask, Gate, Need, Pick, Question, Step, RETRY_MS,
+};
+pub use ask_log::{pending_ask, LoggedAsk};
+pub use background::{background_work, elapsed, summary, Work, WorkStatus};
 pub use complete::{
     completion_token, ranked, walk_files, Complete, Row, RowAction, Token, TokenKind,
 };
-pub use screen::{
-    ask_key, ask_steps, detect_terminal_menu, limit_of, read_ask, screen_tail, Ask, Limit, Screen,
-    SCREEN_ROWS,
-};
+pub use screen::{detect_terminal_menu, limit_of, screen_tail, Limit, Screen, SCREEN_ROWS};
 
 use crate::chat_log::PlanLine;
 use dawsha_core::ids::SessionId;
@@ -79,6 +84,17 @@ pub struct Compose {
     pub watched: HashSet<SessionId>,
     pub screen: Screen,
     pub checked_at: Option<Instant>,
+    /// When a kept message was last typed into each session.
+    pub released_at: HashMap<SessionId, Instant>,
+    /// The logged question the active session still waits on.
+    pub logged: Option<(SessionId, LoggedAsk)>,
+    pub background: Vec<Work>,
+    pub background_open: bool,
+    pub background_shown: HashSet<String>,
+    /// The agents whose command was not found.
+    pub missing: Vec<crate::pane::Kind>,
+    /// The attached picture shown large.
+    pub viewing: Option<String>,
 }
 
 impl Compose {
@@ -167,6 +183,17 @@ impl Compose {
             text,
             send_at,
         });
+    }
+
+    /// Puts a kept message back in the box, ahead of what is typed there, and gives the joined text.
+    pub fn take_back(&mut self, id: u64, draft: &str) -> Option<String> {
+        let at = self.pending.iter().position(|item| item.id == id)?;
+        let held = self.pending.remove(at).text;
+        Some(if draft.trim().is_empty() {
+            held
+        } else {
+            format!("{held}\n\n{draft}")
+        })
     }
 
     /// The first kept message that is due for `session`.

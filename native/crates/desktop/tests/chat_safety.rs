@@ -4,6 +4,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::{apply, look_at_chat_screen, update, App, DockMsg, Layout, Msg};
+use dawsha_desktop::chat_compose::{gate, plan, read_ask, Gate, Pick};
 use dawsha_desktop::settings::Settings;
 
 const SESSION: SessionId = SessionId(1);
@@ -82,4 +83,35 @@ fn the_box_types_nothing_while_the_agent_asks_for_approval() {
     let _ = update(&mut app, Msg::ChatSend);
     assert!(!typed(&app));
     assert_eq!(app.chat.draft, "carry on");
+}
+
+#[test]
+fn a_typed_answer_gets_no_enter_once_another_question_shows() {
+    let first =
+        "Which name?\n❯ 1. Alpha\n  2. Beta\n  3. Type something\nEnter to select · Esc to cancel";
+    let ask = read_ask(first).expect("a question");
+    let pick = Pick {
+        numbers: Vec::new(),
+        other: "gamma".into(),
+    };
+    let steps = plan(&ask.questions, &[pick]);
+    let enter = steps.last().expect("steps");
+    let typed = first.replace("3. Type something", "3. gamma");
+    let next =
+        "Delete the branch?\n❯ 1. Keep\n  2. Delete\n  3. gamma\nEnter to select · Esc to cancel";
+    assert_eq!(
+        gate(enter, &ask.questions, true, &typed),
+        Gate::Go(b"\r".to_vec())
+    );
+    assert_eq!(gate(enter, &ask.questions, true, first), Gate::Wait);
+    assert_eq!(gate(enter, &ask.questions, true, next), Gate::Stop);
+}
+
+#[test]
+fn taking_a_queued_message_back_keeps_what_is_typed() {
+    let mut app = chat(&["> "]);
+    app.chat.compose.queue(SESSION, "queued words".into(), None);
+    let text = app.chat.compose.take_back(1, "typed words");
+    assert_eq!(text.as_deref(), Some("queued words\n\ntyped words"));
+    assert!(app.chat.compose.pending.is_empty());
 }

@@ -46,6 +46,10 @@ pub enum ComposeMsg {
     TogglePlan,
     EditPending(u64),
     CancelPending(u64),
+    /// Shows an attached picture large, or closes it.
+    View(Option<String>),
+    /// The agents whose command was not found.
+    Missing(Vec<Kind>),
 }
 
 pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
@@ -62,6 +66,11 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
         ComposeMsg::Menu(menu) => {
             let open = app.chat.compose.menu;
             app.chat.compose.menu = if open == menu { None } else { menu };
+            if app.chat.compose.menu == Some(ChatMenu::Agents) {
+                return Task::perform(async { crate::agent_versions::missing() }, |agents| {
+                    Msg::Compose(ComposeMsg::Missing(agents))
+                });
+            }
         }
         ComposeMsg::Model(id) => return model(app, id),
         ComposeMsg::Effort(level) => return effort(app, level),
@@ -86,11 +95,13 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
         ComposeMsg::ClosePreview => app.chat.compose.preview = None,
         ComposeMsg::TogglePlan => app.chat.compose.plan_open ^= true,
         ComposeMsg::EditPending(id) => {
-            if let Some(at) = app.chat.compose.pending.iter().position(|p| p.id == id) {
-                let held = app.chat.compose.pending.remove(at);
-                app.chat.set_draft(&held.text);
+            let draft = app.chat.draft.clone();
+            if let Some(text) = app.chat.compose.take_back(id, &draft) {
+                app.chat.set_draft(&text);
             }
         }
+        ComposeMsg::View(path) => app.chat.compose.viewing = path,
+        ComposeMsg::Missing(agents) => app.chat.compose.missing = agents,
         ComposeMsg::CancelPending(id) => app.chat.compose.pending.retain(|p| p.id != id),
     }
     Task::none()

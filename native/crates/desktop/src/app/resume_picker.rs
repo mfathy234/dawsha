@@ -2,6 +2,8 @@
 
 use super::{position, App, Layout, Msg, ResumeEntry};
 use dawsha_agents::scan::Agent;
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::Message;
 use dawsha_sessions::{Project, ResumeQuery, ResumeSession, SessionHomes};
 use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
@@ -27,6 +29,10 @@ pub struct ResumeUi {
     pub request: u64,
     /// Show the sessions other tools started.
     pub automatic: bool,
+    /// The running pane that is asked about before a session takes its place.
+    pub confirm: Option<(SessionId, ResumeEntry)>,
+    /// The pane the session being checked will take the place of.
+    pub replacing: Option<SessionId>,
 }
 
 #[derive(Debug, Clone)]
@@ -38,6 +44,10 @@ pub enum PickerMsg {
     Automatic(bool),
     Details(u64, Vec<ResumeSession>),
     New,
+    /// Resumes the session in the focused pane's place.
+    Here(ResumeEntry),
+    ConfirmReplace,
+    CancelReplace,
 }
 
 /// The sessions the filters and the search leave, in the order they are listed.
@@ -142,12 +152,67 @@ pub(super) fn update(app: &mut App, message: PickerMsg) -> Task<Msg> {
                 }
             }
         }
+        PickerMsg::Here(entry) => return here(app, entry),
+        PickerMsg::ConfirmReplace => {
+            if let Some((old, entry)) = app.resume_ui.confirm.take() {
+                return replace(app, old, entry);
+            }
+        }
+        PickerMsg::CancelReplace => app.resume_ui.confirm = None,
         PickerMsg::New => {
             app.show_resume = false;
             return super::update(app, Msg::ToggleNew);
         }
     }
     Task::none()
+}
+
+/// The session takes the focused pane's place, after asking when something still runs there. An open session is
+/// gone to instead, and a pane of another project is left alone.
+fn here(app: &mut App, entry: ResumeEntry) -> Task<Msg> {
+    if let Some(task) = focus_open(app, &entry.session.id) {
+        return task;
+    }
+    let Some(pane) = app.panes.get(app.focused) else {
+        return super::update(app, Msg::Resume(entry));
+    };
+    let folder = pane
+        .launch
+        .as_ref()
+        .map(|launch| launch.cwd.as_str())
+        .or(pane.folder.as_deref());
+    if !folder.is_some_and(|folder| crate::recent::same(folder, &entry.folder)) {
+        app.status =
+            "The focused pane belongs to another project, so the session opened in a new pane."
+                .into();
+        return super::update(app, Msg::Resume(entry));
+    }
+    let old = pane.snapshot.session;
+    if pane.ended() {
+        return replace(app, old, entry);
+    }
+    app.resume_ui.confirm = Some((old, entry));
+    Task::none()
+}
+
+fn replace(app: &mut App, old: SessionId, entry: ResumeEntry) -> Task<Msg> {
+    let task = super::resume::resume(app, &entry);
+    app.resume_ui.replacing = Some(old);
+    task
+}
+
+/// Stops and removes the pane a resumed session takes the place of, once that session is sure to start.
+pub(super) fn close_replaced(app: &mut App) {
+    let Some(old) = app.resume_ui.replacing.take() else {
+        return;
+    };
+    let Some(at) = position(app, old) else {
+        return;
+    };
+    if !app.panes[at].ended() {
+        app.send(Message::Kill { session: old });
+    }
+    super::panes::remove_pane(app, at);
 }
 
 /// Reads the previews, and searches the logs' text for the typed words, after a short pause.
@@ -200,19 +265,42 @@ pub(super) fn load_details(app: &mut App) -> Task<Msg> {
 
 /// The keys of the open list; None leaves the key to the search field.
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    let tab_key = modifiers.control()
+        && !modifiers.shift()
+        && !modifiers.alt()
+        && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("r"));
+    if app.show_new && tab_key {
+        return Some(super::update(app, Msg::ToggleResume));
+    }
     if !app.show_resume {
         return None;
     }
-    let keyboard::Event::KeyPressed {
-        key: Key::Named(named),
-        ..
-    } = event
-    else {
+    if app.resume_ui.confirm.is_some() {
+        // The question owns the keys until it is answered.
+        let escape = matches!(key, Key::Named(Named::Escape));
+        return Some(match escape {
+            true => update(app, PickerMsg::CancelReplace),
+            false => Task::none(),
+        });
+    }
+    if tab_key {
+        return Some(update(app, PickerMsg::New));
+    }
+    let Key::Named(named) = key else {
         return None;
     };
     let message = match named {
         Named::ArrowDown => Msg::Picker(PickerMsg::Move(1)),
         Named::ArrowUp => Msg::Picker(PickerMsg::Move(-1)),
+        Named::Enter if modifiers.shift() => {
+            let entry = visible(app)
+                .get(app.resume_ui.selected)
+                .map(|entry| (*entry).clone())?;
+            Msg::Picker(PickerMsg::Here(entry))
+        }
         Named::Enter => Msg::Picker(PickerMsg::ChooseSelected),
         Named::Tab => Msg::Picker(PickerMsg::NextAgent),
         Named::Escape => Msg::ToggleResume,

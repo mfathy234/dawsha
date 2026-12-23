@@ -1,10 +1,11 @@
 //! The line above the thread: which agent takes the box, handing the chat over, and the dialogs the chat asks with.
 
+use super::home_marks::agent_mark;
 use crate::app::{App, ComposeMsg, DockMsg, Msg};
 use crate::chat_compose::{limit_of, ChatMenu};
 use crate::pane::{Kind, Pane};
 use crate::theme::Palette;
-use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role, Tone};
+use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role};
 use iced::alignment::Alignment;
 use iced::widget::{column, container, row, Row, Space};
 use iced::{Element, Length};
@@ -21,14 +22,18 @@ pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     for pane in app.panes.iter().filter(|pane| pane.kind.agent().is_some()) {
         let session = pane.snapshot.session;
         let active = app.chat.active_session() == Some(session);
-        chips = chips.push(
-            ui::chip(
-                look,
-                if active { Tone::Accent } else { Tone::Neutral },
-                ui::fit_text(&pane.name, 28),
-            )
-            .on_press_maybe((!active).then_some(Msg::ChatSwitch(session))),
-        );
+        let face = row![
+            agent_mark(look, pane.kind, app.settings.theme),
+            ui::t(look, Role::Label, ui::fit_text(&pane.name, 24)),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center);
+        chips = chips.push(ui::press_row(
+            look,
+            container(face).padding(ui::tokens::SP1),
+            active,
+            Msg::ChatSwitch(session),
+        ));
     }
     let mut tools = Row::new()
         .spacing(ui::tokens::SP2)
@@ -59,6 +64,15 @@ pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         }
         tools = tools.push(handover(app, look));
     }
+    tools = tools.push(ui::segmented(
+        look,
+        ui::SegStyle::Quiet,
+        true,
+        vec![
+            ui::segment("Terminal", false, Msg::Dock(DockMsg::ShowTerminal)),
+            ui::segment("Chat", true, Msg::SetLayout(crate::app::Layout::Chat)),
+        ],
+    ));
     row![container(chips).width(Length::Fill).clip(true), tools]
         .spacing(ui::tokens::SP3)
         .align_y(Alignment::Center)
@@ -77,9 +91,10 @@ fn pane_of(app: &App, kind: Kind) -> Option<&Pane> {
         .or_else(|| open().next())
 }
 
-fn hint_of(app: &App, pane: Option<&Pane>, active: bool) -> String {
+fn hint_of(app: &App, kind: Kind, pane: Option<&Pane>, active: bool) -> String {
     let Some(pane) = pane else {
-        return "not running".into();
+        let missing = app.chat.compose.missing.contains(&kind);
+        return if missing { "not installed" } else { "not open" }.into();
     };
     if active {
         return "active".into();
@@ -110,13 +125,13 @@ fn handover<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             let pane = pane_of(app, kind);
             let active =
                 pane.is_some_and(|p| app.chat.active_session() == Some(p.snapshot.session));
-            let hint = hint_of(app, pane, active);
+            let hint = hint_of(app, kind, pane, active);
             let target = pane
                 .filter(|_| hint == "switch")
                 .map(|p| p.snapshot.session);
             items.push(ui::menu_item(
                 look,
-                Lead::None,
+                Lead::Element(agent_mark(look, kind, app.settings.theme)),
                 kind.label(),
                 Some(hint),
                 active,
@@ -147,6 +162,23 @@ pub(super) fn dialogs(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     let look = Look::new(p);
     if app.layout != crate::app::Layout::Chat {
         return None;
+    }
+    if let Some(path) = &app.chat.compose.viewing {
+        let handle = app
+            .chat
+            .attachments
+            .iter()
+            .find(|attachment| &attachment.path == path)
+            .and_then(|attachment| attachment.image.as_ref())?;
+        let close = ui::btn(&look, ui::Kind::Default, "Close")
+            .on_press(Msg::Compose(ComposeMsg::View(None)));
+        let body = column![
+            ui::image_full_handle(handle.clone(), PREVIEW_HEIGHT),
+            row![Space::new().width(Length::Fill), close]
+        ]
+        .spacing(ui::tokens::SP3);
+        let card = ui::dialog_card(&look, PREVIEW_WIDTH, body);
+        return Some(ui::dialog_layer(&look, card));
     }
     if let Some(session) = app.chat.compose.clearing {
         let pane = app.panes.iter().find(|x| x.snapshot.session == session)?;

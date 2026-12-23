@@ -78,20 +78,36 @@ fn chips<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             .rsplit(['/', '\\'])
             .next()
             .unwrap_or(&attachment.path);
-        let chip = row![
-            ui::image_preview_sized(attachment.image.clone(), THUMB, THUMB),
-            ui::t(look, Role::Secondary, ui::fit_text(name, 28)),
-            ui::icon_btn(
-                look,
-                icons::CLOSE_SMALL,
-                "Remove",
-                IconSize::Sm,
-                false,
-                Some(Msg::ChatRemoveImage(attachment.path.clone()))
-            ),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
+        let name = ui::tc(look, Role::Secondary, Ink::Text2, ui::fit_text(name, 28));
+        let remove = ui::icon_btn(
+            look,
+            icons::CLOSE_SMALL,
+            "Remove this file",
+            IconSize::Sm,
+            false,
+            Some(Msg::ChatRemoveImage(attachment.path.clone())),
+        );
+        let face: Element<'a, Msg> = match &attachment.image {
+            Some(handle) => {
+                let face = row![ui::image_preview_sized(handle.clone(), THUMB, THUMB), name]
+                    .spacing(ui::tokens::SP2)
+                    .align_y(Alignment::Center);
+                ui::content_button(
+                    look,
+                    ui::Kind::Ghost,
+                    face,
+                    Msg::Compose(ComposeMsg::View(Some(attachment.path.clone()))),
+                )
+                .into()
+            }
+            None => row![ui::icon(icons::FILE, look.p.text3), name]
+                .spacing(ui::tokens::SP2)
+                .align_y(Alignment::Center)
+                .into(),
+        };
+        let chip = row![face, remove]
+            .spacing(ui::tokens::SP2)
+            .align_y(Alignment::Center);
         chips = chips.push(ui::tile(look, ui::Tile::Raised, chip).padding(ui::tokens::SP1));
     }
     chips.wrap().into()

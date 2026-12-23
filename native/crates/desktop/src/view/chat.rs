@@ -32,6 +32,7 @@ pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
     body = body
         .push(thread(app, &look))
         .push(super::chat_dock::cards(app, &look))
+        .push(super::chat_strip::strip(app, &look))
         .push(super::chat_box::area(app, &look));
     ui::page_fixed(container(body).center_x(Length::Fill))
 }

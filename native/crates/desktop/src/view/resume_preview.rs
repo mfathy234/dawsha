@@ -2,7 +2,7 @@
 
 use super::home_marks::agent_mark;
 use super::resume::{age_group, kind_of, message_word, start_of_today};
-use crate::app::resume_picker::{open_pane, title_of};
+use crate::app::resume_picker::{open_pane, title_of, PickerMsg};
 use crate::app::{App, Msg, ResumeEntry};
 use crate::ui::{self, Ink, Look, Role};
 use dawsha_sessions::ResumeSession;
@@ -120,10 +120,19 @@ pub(super) fn preview<'a>(
         Some(pane) => format!("Go to pane {pane}"),
         None => "Resume in new pane".into(),
     };
-    let actions = ui::btn(look, ui::Kind::Primary, label)
+    let mut actions = column![ui::btn(look, ui::Kind::Primary, label)
         .hint("Enter")
         .fill()
-        .on_press(Msg::Resume(entry.clone()));
+        .on_press(Msg::Resume(entry.clone()))]
+    .spacing(ui::tokens::SP2);
+    if open_pane(app, &entry.session.id).is_none() {
+        actions = actions.push(
+            ui::btn(look, ui::Kind::Ghost, "Resume in this pane")
+                .hint("Shift+Enter")
+                .fill()
+                .on_press(Msg::Picker(PickerMsg::Here(entry.clone()))),
+        );
+    }
     column![
         container(ui::scroll(look, body)).height(Length::Fill),
         actions

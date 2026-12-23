@@ -9,8 +9,9 @@ use crate::pane::Kind;
 use crate::theme::Palette;
 use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role};
 use dawsha_agents::scan::Agent;
+use dawsha_core::ids::SessionId;
 use iced::alignment::Alignment;
-use iced::widget::{column, container, responsive, row, Column, Row, Space};
+use iced::widget::{column, container, responsive, row, Column, Space};
 use iced::{Element, Length};
 
 const WIDTH: f32 = 680.0;
@@ -27,17 +28,22 @@ pub(super) fn picker<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
         let shown = visible(app);
         let selected = app.resume_ui.selected.min(shown.len().saturating_sub(1));
         let entry = shown.get(selected).copied();
-        let body = row![
-            container(list(app, &look, &shown, selected))
-                .width(Length::Fixed(LIST_WIDTH.min(width * 0.55))),
-            ui::seam_v(&look),
-            container(preview(app, &look, entry)).width(Length::Fill),
-        ]
-        .height(Length::Fill);
+        // With nothing to list, what is said about it takes the whole card.
+        let body: Element<'a, Msg> = if shown.is_empty() {
+            list(app, &look, &shown, selected)
+        } else {
+            row![
+                container(list(app, &look, &shown, selected))
+                    .width(Length::Fixed(LIST_WIDTH.min(width * 0.55))),
+                ui::seam_v(&look),
+                container(preview(app, &look, entry)).width(Length::Fill),
+            ]
+            .into()
+        };
         let card = column![
             head(app, &look),
             ui::seam(&look),
-            body,
+            container(body).width(Length::Fill).height(Length::Fill),
             ui::seam(&look),
             foot(&look, &shown),
         ];
@@ -46,9 +52,37 @@ pub(super) fn picker<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
             width,
             vec![container(card).height(Length::Fixed(height)).into()],
         );
-        ui::popup_centered(popup, TOP, Msg::ToggleResume)
+        let popup = ui::popup_centered(popup, TOP, Msg::ToggleResume);
+        match &app.resume_ui.confirm {
+            Some((old, entry)) => {
+                iced::widget::stack![popup, question(app, &look, *old, entry)].into()
+            }
+            None => popup,
+        }
     })
     .into()
+}
+
+fn question<'a>(app: &App, look: &Look, old: SessionId, entry: &ResumeEntry) -> Element<'a, Msg> {
+    let name = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == old)
+        .map_or_else(|| "this pane".to_string(), |pane| pane.name.clone());
+    let consequence = format!(
+        "will be stopped, and ‘{}’ resumed in its place. Its files stay on disk.",
+        ui::isolate(&title_of(app, entry))
+    );
+    let question = ui::confirm(
+        look,
+        ui::Verb::Replace,
+        "session",
+        &name,
+        &consequence,
+        Msg::Picker(PickerMsg::ConfirmReplace),
+        Msg::Picker(PickerMsg::CancelReplace),
+    );
+    ui::dialog_layer(look, question)
 }
 
 fn folders(app: &App) -> Vec<String> {
@@ -83,20 +117,26 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 .on_press(Msg::ToggleResumeProjects),
         );
     }
-    let mut agents = Row::new().spacing(ui::tokens::SP1);
+    let mut kinds = vec![ui::tab(
+        "All",
+        app.resume_agent.is_none(),
+        Msg::ResumeAgent(None),
+    )];
     for (agent, label) in [
-        (None, "All"),
-        (Some(Agent::Claude), "Claude"),
-        (Some(Agent::Codex), "Codex"),
-        (Some(Agent::Agy), "Antigravity"),
+        (Agent::Claude, "Claude Code"),
+        (Agent::Codex, "Codex"),
+        (Agent::Agy, "Antigravity"),
     ] {
-        agents = agents.push(
-            ui::btn(look, ui::Kind::Ghost, label)
-                .size(ui::Size::Sm)
-                .pressed(app.resume_agent == agent)
-                .on_press(Msg::ResumeAgent(agent)),
+        kinds.push(
+            ui::tab(
+                label,
+                app.resume_agent == Some(agent),
+                Msg::ResumeAgent(Some(agent)),
+            )
+            .lead(agent_mark(look, kind_of(agent), app.settings.theme)),
         );
     }
+    let agents = ui::tabs(look, false, kinds);
     let scopes = row![
         agents,
         Space::new().width(Length::Fill),
@@ -110,9 +150,22 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     .spacing(ui::tokens::SP3)
     .align_y(Alignment::Center);
     let top = row![
-        ui::t(look, Role::CardTitle, "Resume a session"),
+        ui::segmented(
+            look,
+            ui::SegStyle::Quiet,
+            false,
+            vec![
+                ui::segment("New", false, Msg::Picker(PickerMsg::New)).lead(icons::PLUS),
+                ui::segment("Resume", true, Msg::Picker(PickerMsg::Select(0))).lead(icons::HISTORY),
+            ],
+        ),
         Space::new().width(Length::Fill),
-        ui::tc(look, Role::Secondary, Ink::Text3, "Tab switches agent"),
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            "Tab switches agent · Ctrl+R toggles New/Resume"
+        ),
         ui::icon_btn(
             look,
             icons::CLOSE,
@@ -260,6 +313,18 @@ fn session_row<'a>(
     }
     if let Some(note) = app.settings.tidy_notes.get(id) {
         meta.push(note.clone());
+    }
+    let agent = match entry.session.agent {
+        Agent::Claude => "claude",
+        Agent::Codex => "codex",
+        Agent::Agy => "agy",
+    };
+    if let Some((_, Some(tag))) = app.settings.care.kept(agent, id) {
+        meta.push(tag.label().to_lowercase());
+    }
+    let cost = app.live.statuses.get(id).and_then(|status| status.cost_usd);
+    if let Some(cost) = cost.filter(|cost| *cost > 0.0) {
+        meta.push(crate::format::format_usd(cost));
     }
     if let Some(pane) = open_pane(app, id) {
         meta.push(format!("open in pane {pane}"));

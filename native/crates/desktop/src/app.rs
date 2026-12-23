@@ -26,6 +26,7 @@ pub mod care;
 pub mod chat;
 mod chat_box;
 mod chat_dock;
+mod chat_queue;
 pub(crate) mod chat_reader;
 pub mod cleanup_nudge;
 pub mod clips;

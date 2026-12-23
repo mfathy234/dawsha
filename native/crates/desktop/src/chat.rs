@@ -108,13 +108,13 @@ pub struct Stretch {
     pub divider: Option<String>,
 }
 
-/// A validated image waiting to be typed into the active agent's composer.
+/// A checked file waiting to be typed into the active agent's composer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatAttachment {
     /// The resolved file path the agent receives.
     pub path: String,
-    /// Decoded image handle retained so drawing does not copy the image on each frame.
-    pub image: iced::widget::image::Handle,
+    /// The picture, for an image; decoded once so drawing does not copy it on each frame.
+    pub image: Option<iced::widget::image::Handle>,
 }
 
 /// Everything the Chat view knows.
