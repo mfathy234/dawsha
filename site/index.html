@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dawsha - Every AI coding agent, one readable window</title>
-<meta name="description" content="Dawsha puts Claude Code and Codex CLI side by side in readable terminals on Windows. Free, local, no account.">
+<meta name="description" content="Dawsha puts Claude Code, Codex and Antigravity side by side in readable terminals on Windows. Free, local, no account.">
 <link rel="canonical" href="https://dawsha.pages.dev/">
 <link rel="alternate" hreflang="en" href="https://dawsha.pages.dev/">
 <link rel="alternate" hreflang="ar" href="https://dawsha.pages.dev/ar/">
@@ -15,15 +15,15 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Dawsha">
 <meta property="og:title" content="Dawsha - Every AI coding agent, one readable window">
-<meta property="og:description" content="Claude Code and Codex CLI side by side in one grid of readable terminals. Windows, free and local.">
+<meta property="og:description" content="Claude Code, Codex and Antigravity side by side in one window. A native Windows app, free and local.">
 <meta property="og:url" content="https://dawsha.pages.dev/">
 <meta property="og:image" content="https://dawsha.pages.dev/assets/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Dawsha showing four agent sessions in a 2 by 2 grid">
+<meta property="og:image:alt" content="Dawsha showing four agent sessions side by side">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Dawsha - Every AI coding agent, one readable window">
-<meta name="twitter:description" content="Claude Code and Codex CLI side by side in one grid of readable terminals. Windows, free and local.">
+<meta name="twitter:description" content="Claude Code, Codex and Antigravity side by side in one window. A native Windows app, free and local.">
 <meta name="twitter:image" content="https://dawsha.pages.dev/assets/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -42,7 +42,7 @@
       <span>Dawsha</span>
     </a>
     <nav aria-label="Primary">
-      <a href="#new">New in 1.16</a>
+      <a href="#new">New in 2.0</a>
       <a href="#showcase">Screens</a>
       <a href="#remote">Remote</a>
       <a href="#features">Features</a>
@@ -59,14 +59,14 @@
     <div class="wrap hero-grid">
       <div class="hero-copy">
         <h1>Every AI coding agent, one readable window.</h1>
-        <p class="lead">Run Claude Code and Codex side by side in large, readable terminals, one session per task.</p>
+        <p class="lead">Run Claude Code, Codex and Antigravity side by side in large, readable terminals, one session per task. Dawsha 2.0 is rewritten in Rust and much lighter.</p>
         <div class="cta">
           <a class="btn primary lg download-action" href="https://github.com/mfathy234/dawsha/releases/latest" target="_blank" rel="noopener noreferrer" data-dl="setup" data-main-download><svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5.1 10.7 4v7H2zm9.8-1.2L22 2.5V11h-10.2zM2 13h8.7v7L2 18.8zm9.8 0H22v8.5l-10.2-1.4z"/></svg><span class="download-label"><span class="download-title">Download for Windows</span><span class="download-meta"><span class="download-tag" data-version-tag></span><span class="download-meta-text">Windows 10/11 · 64-bit installer</span></span></span></a>
           <a class="btn secondary lg" href="#download">Download options</a>
         </div>
       </div>
       <figure class="shot framed hero-shot">
-        <img src="assets/hero-pane.png" width="920" height="445" alt="Dawsha with the Projects sidebar on the left and a Claude Code session on the right, working on a dark mode toggle in a sample project">
+        <img src="assets/hero-pane.png" width="920" height="445" alt="Dawsha with its sidebar on the left and a Claude Code session beside it, in a sample project">
       </figure>
     </div>
   </section>
@@ -75,7 +75,7 @@
     <div class="wrap">
       <h2 id="demo-h" class="quiet-h">See it in 20 seconds</h2>
       <figure class="shot demo-shot">
-        <video class="demo-video" muted loop playsinline preload="none" poster="assets/demo-poster.jpg" data-poster-ar="assets/demo-poster-ar.jpg" width="1920" height="1080" aria-label="A 20 second tour: four agent windows become one Dawsha grid, an amber border marks the session that needs you, Ctrl+K opens the palette, and Remote Control answers from a phone">
+        <video class="demo-video" muted loop playsinline preload="none" poster="assets/demo-poster.jpg" data-poster-ar="assets/demo-poster-ar.jpg" width="1920" height="1080" aria-label="A short silent tour of Dawsha 2.0: a session asks for permission, agents work side by side, the request is allowed from the alert, a change is reviewed, an HTTP response and a database table are shown, and memory use is compared with 1.16.6">
           <source src="assets/demo.mp4" type="video/mp4">
         </video>
         <button class="demo-toggle" type="button" hidden aria-label="Pause the demo"><svg class="demo-pause" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg><svg class="demo-play" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11a.8.8 0 0 0 1.2.7l9-5.5a.8.8 0 0 0 0-1.4l-9-5.5A.8.8 0 0 0 4 2.5Z"/></svg></button>
@@ -89,358 +89,114 @@
       <ul class="badges">
         <li><span class="mark brand claude" aria-hidden="true"><svg width="15" height="15" aria-hidden="true" focusable="false" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></svg></span> <bdi>Claude Code</bdi></li>
         <li><span class="mark brand codex" aria-hidden="true"><svg width="15" height="15" aria-hidden="true" focusable="false" role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></svg></span> <bdi>Codex CLI</bdi></li>
+        <li><span class="mark" aria-hidden="true">A</span> <bdi>Antigravity</bdi></li>
               </ul>
-      <p class="muted">Your own installs and sign-ins. Dawsha never handles credentials.</p>
+      <p class="muted">Dawsha runs the agent CLIs you installed, with your own sign-ins.</p>
     </div>
   </section>
 
   <section id="new" aria-labelledby="new-h">
     <div class="wrap">
-      <h2 id="new-h">New in 1.16</h2>
-      <p class="section-lead">Files adds code editing, debugging, tests and profiling. In 1.16.1, open Agents → Missions to turn a plan into tasks for your crew. Find JWT, JSON and encryption in Tools on the main navigation bar.</p>
-      <div class="feat-wide" id="home">
+      <h2 id="new-h">New in 2.0</h2>
+      <p class="section-lead">The same Dawsha, rewritten in Rust. It is a native Windows app now, with no browser inside for its interface.</p>
+      <div class="feat-wide" id="lighter">
         <div class="feat-copy">
-          <h3>Home: your day on one page</h3>
-          <p>Home opens when Dawsha starts. It shows what needs you, what you worked on today, and how the day and week are going.</p>
+          <h3>Much lighter</h3>
+          <p>Measured against 1.16.6 on the same PC. Memory and processor were read with nine agents printing at once, counting Dawsha's own processes and not the agents.</p>
+        </div>
+        <table class="gains">
+          <thead><tr><td></td><th scope="col">1.16.6</th><th scope="col">2.0.0</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Memory</th><td>1,040 MiB</td><td>312 MiB</td></tr>
+            <tr><th scope="row">Processor</th><td>77.7% of one core</td><td>22% of one core</td></tr>
+            <tr><th scope="row">Download</th><td>145.8 MiB</td><td>25.1 MiB</td></tr>
+            <tr><th scope="row">On disk</th><td>About 530 MiB</td><td>92.7 MiB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="feat-wide" id="mcp">
+        <div class="feat-copy">
+          <h3>MCP: Dawsha's servers and yours</h3>
+          <p>One page lists the tools your agents can use inside Dawsha and the servers they bring themselves.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/home.png" width="1008" height="681" alt="Home with the Brief, the Day summary with an hour by hour chart, and the Needs you card">
+          <img loading="lazy" src="assets/mcp.png" width="1600" height="1000" alt="The MCP page listing the Missions, HTTP, Plan and to-dos, and Checks servers, each with a switch">
         </figure>
-        <ul class="feat-cols"><li>Drag cards to move them and drag a corner to resize them.</li><li>Copy a day summary or a standup in one click.</li><li>Keep your own to-dos next to the plans your agents are working through.</li></ul>
+        <ul class="feat-cols"><li>Plan lets an agent keep its session's plan and add or tick your to-dos.</li><li>Checks lets it run the checks you picked for the project.</li><li>Turn any Dawsha server off and it stops at once.</li></ul>
       </div>
-      <div class="feat-row" id="board">
+      <div class="feat-row" id="mishmish">
         <div class="feat-copy">
-          <h3>The Board: what needs you, in one list</h3>
-          <p>Your GitHub and Azure DevOps pull requests, grouped by what they need: Needs you, Waiting on others, and Ready to merge.</p>
-          <ul><li>Stories and tasks for the current sprint or everything open, for you, a teammate or the whole team.</li><li>Search by title, number, person or branch.</li><li>Start an agent on a story or a pull request in its own worktree.</li></ul>
+          <h3>Meet Mishmish</h3>
+          <p>A second companion: an apricot cat with coats of its own. Pick Pip or Mishmish in Settings.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/board.png" width="1382" height="773" alt="The Board listing pull requests under Needs you, Waiting on others and Ready to merge">
+          <img loading="lazy" src="assets/mishmish.png" width="1302" height="350" alt="Mishmish, an apricot cat, telling you that a session needs you">
         </figure>
       </div>
-      <div class="feat-wide" id="pr-review">
+      <div class="feat-row flip" id="switching">
         <div class="feat-copy">
-          <h3>Review pull requests without leaving</h3>
-          <p>Read the change unified or side by side, with the changed words marked, and comment on any line.</p>
+          <h3>Coming from Dawsha 1</h3>
+          <p>Bring everything over lists your projects, layouts, prompts, preferences, missions and history, and copies what you tick.</p>
+          <ul><li>Dawsha 1's files are only read, and you can undo.</li><li>Passwords are not copied.</li><li>Dawsha 2 installs beside Dawsha 1. Remove the old one when you no longer need it.</li><li>A session is named after your first request. A name you type always wins.</li></ul>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/pr-review.png" width="1382" height="773" alt="A pull request open in a side-by-side diff, with a review comment under a changed line">
+          <img loading="lazy" src="assets/import.png" width="490" height="401" alt="The Bring everything over from Dawsha 1 dialog listing projects, saved prompts and preferences to tick">
         </figure>
-        <ul class="feat-cols"><li>Collect comments as a draft and send them as one review.</li><li>Rerun a failed pipeline, or ask an agent to fix a thread.</li><li>Start a session on the pull request's branch.</li></ul>
       </div>
-      <div class="feat-row" id="reading-view">
+      <div class="feat-wide" id="grid">
         <div class="feat-copy">
-          <h3>Read a long session like a page</h3>
-          <p>Ctrl+Alt+R turns the terminal into a calm page you can search, select and copy from.</p>
-          <ul><li>Jump between prompts with Alt+Up and Alt+Down, or open the outline with Ctrl+Shift+O.</li><li>Copy a whole reply as Markdown, or send a failure to the agent.</li><li>The terminal no longer flickers when a card or recap appears.</li></ul>
+          <h3>Every agent in one window</h3>
+          <p>Claude Code, Codex, Antigravity and plain shells run in real terminals side by side, or as a chat.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/reading-view.png" width="1168" height="668" alt="A session's terminal in Reading view, with each command folded into one row">
+          <img loading="lazy" src="assets/grid.png" width="1600" height="1000" alt="Four agent sessions side by side, one of them asking to run a build">
         </figure>
+        <ul class="feat-cols"><li>A session that needs you is marked in amber and sends an alert.</li><li>Allow or open it straight from the alert.</li><li>Sessions are grouped by project in the sidebar.</li></ul>
       </div>
-      <div class="feat-row flip" id="inbox">
+      <div class="feat-row" id="home">
         <div class="feat-copy">
-          <h3>An Inbox for every answer waiting</h3>
-          <p>Sessions that replied while you were elsewhere are marked, and Ctrl+I lists them all.</p>
-          <ul><li>Read, reply and move to the next one from the keyboard.</li><li>Tabs show the project's initials and how long ago a session went idle.</li><li>Dawsha warns you when two sessions edit the same file.</li></ul>
+          <h3>Home and the Board</h3>
+          <p>Home shows what needs you and what you worked on today. The board view in Sessions sorts them into Needs you, Working, Done and Reviewed.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/inbox.png" width="1168" height="668" alt="The Inbox listing three sessions with answers waiting, beside the sidebar rail">
+          <img loading="lazy" src="assets/board.png" width="1600" height="1000" alt="The Board with session cards under Needs you, Working, Done to review and Reviewed">
         </figure>
       </div>
-      <div class="feat-wide" id="shell-drawer">
+      <div class="feat-wide" id="files">
         <div class="feat-copy">
-          <h3>Shells that know their commands</h3>
-          <p>Each command shows a check or cross and how long it took, and Ctrl+` opens a shell drawer under any session.</p>
+          <h3>Files: edit, review, debug</h3>
+          <p>Open files ready to edit, read every change before you commit, and run or debug your project.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/shell-drawer.png" width="1168" height="668" alt="A session with a shell drawer open below it, showing commands with checks and times">
+          <img loading="lazy" src="assets/files-review.png" width="1600" height="1000" alt="A changed TypeScript file with the old and new lines marked">
         </figure>
-        <ul class="feat-cols"><li>Rerun a command, copy its output or send it to a session.</li><li>Long commands tell you when they finish.</li><li>Ctrl+Alt+R in a shell lists the project's command history.</li></ul>
       </div>
-      <div class="feat-row" id="review-loop">
+      <div class="feat-row" id="missions">
         <div class="feat-copy">
-          <h3>Review the work, line by line</h3>
-          <p>Comment on any line of a session's diff and send all your comments back to the agent in one message.</p>
-          <ul><li>A second agent can review the session in read-only mode, and its findings appear on their lines.</li><li>Comments follow their line when the code moves.</li><li>One list shows what every session changed.</li></ul>
+          <h3>Missions</h3>
+          <p>Turn a plan into tasks with owned files and acceptance tests, then follow the agents that work through them.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/review-comments.png" width="1168" height="668" alt="A session's diff in Review with two comments on its lines and a button to send them to Claude">
+          <img loading="lazy" src="assets/missions.png" width="1600" height="1000" alt="The Missions page with a loyalty card mission split into tasks">
         </figure>
       </div>
-      <div class="feat-row flip" id="worktree-setup">
+      <div class="feat-wide" id="http">
         <div class="feat-copy">
-          <h3>Worktrees that are ready to run</h3>
-          <p>A session in its own worktree gets the local files it needs and runs your setup command before the agent starts.</p>
-          <ul><li>Works for any stack: npm, dotnet, uv, bundler, cargo, go and more.</li><li>Dawsha suggests which git-ignored files to copy, and never key files.</li><li>If setup fails, retry it or start the agent anyway.</li></ul>
+          <h3>HTTP client</h3>
+          <p>Keep collections and environments per project, send requests, run them in order and start a mock server.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/worktree-setup.png" width="1168" height="668" alt="A new session's terminal running npm ci in its worktree before the agent starts">
+          <img loading="lazy" src="assets/http.png" width="1600" height="1000" alt="A saved request with a 200 OK JSON response">
         </figure>
       </div>
-      <div class="feat-wide" id="pr-watch">
+      <div class="feat-row" id="databases">
         <div class="feat-copy">
-          <h3>Pull requests that look after themselves</h3>
-          <p>A session's pull request shows its checks where the session's status shows, and Fix CI sends the failing log to the agent.</p>
+          <h3>Databases</h3>
+          <p>Browse tables, run queries and change a cell in place. Changes are held until you save.</p>
         </div>
         <figure class="shot framed">
-          <img loading="lazy" src="assets/pr-watch.png" width="1168" height="668" alt="A session showing its pull request with failed checks and a menu with Fix CI and Merge when green">
+          <img loading="lazy" src="assets/databases.png" width="1600" height="1000" alt="A table of sample orders in the Databases workspace">
         </figure>
-        <ul class="feat-cols"><li>Merge when green, with your own merge command.</li><li>Tidy up after a merge: the session closes and its worktree is removed.</li><li>PlantUML and Mermaid diagrams show in Files, drawn on your computer.</li></ul>
-      </div>
-      <div class="feat-row" id="tray-mini">
-        <div class="feat-copy">
-          <h3>Keeps watching from the tray</h3>
-          <p>Close the window and Dawsha can keep running in the tray, so your agents keep working and the Mini window keeps you posted.</p>
-          <ul><li>Start a new session from the Mini window without bringing Dawsha to the front.</li><li>A warning at 80% and 95% of a usage limit, with when it resets.</li><li>Dawsha can start when you sign in, hidden in the tray.</li></ul>
-        </div>
-        <figure class="shot framed narrow">
-          <img loading="lazy" src="assets/mini-start.png" width="376" height="304" alt="The Mini window's start form with a project, an agent and a first message">
-        </figure>
-      </div>
-      <div class="feat-wide" id="pins-today">
-        <div class="feat-copy">
-          <h3>Pinned sessions and your day in one card</h3>
-          <p>Pin the sessions you care about to the top, and see what every session did today in Work.</p>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/work-today.png" width="1168" height="668" alt="The Today card in Work listing three sessions with how long each worked, the files it committed and its cost, above a total">
-        </figure>
-        <ul class="feat-cols"><li>Pinned sessions get their own group in the sidebar and come first in the tabs.</li><li>Copy the Today card as text for your standup.</li><li>Terminal sessions offer Compact before their context runs out.</li></ul>
-      </div>
-      <div class="feat-row" id="mini-detail">
-        <div class="feat-copy">
-          <h3>Know what a session is doing, from anywhere</h3>
-          <p>Click a session in the Mini window to see what it is doing now, what you asked it and how its last reply began.</p>
-          <ul><li>The files it changed, its plan, and how full its context is, with Review one click away.</li><li>Reply to it from the Mini window without switching to Dawsha.</li><li>When a session finishes, its card says how long it took and how many files changed.</li></ul>
-        </div>
-        <figure class="shot framed narrow">
-          <img loading="lazy" src="assets/mini-detail.png" width="376" height="648" alt="The Mini window showing one session: what it is doing now, what you asked, its last reply, three changed files, its plan and a message box">
-        </figure>
-      </div>
-      <div class="feat-row flip" id="short-names">
-        <div class="feat-copy">
-          <h3>Short names for every session</h3>
-          <p>A session you have not named is called by a few words from your first message, without paths, links or code.</p>
-          <ul><li>The whole message is still in the tooltip and in Rename.</li><li>A name you give a session always wins.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/short-names.png" width="1168" height="668" alt="The sidebar and session tabs with short session names such as Fix every security report finding, taken from long first messages">
-        </figure>
-      </div>
-      <div class="feat-wide" id="context-window">
-        <div class="feat-copy">
-          <h3>See how full the context is</h3>
-          <p>Each Claude and Codex session shows how full its context is beside its name. Click it for the numbers, Compact and Clear.</p>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/context-window.png" width="1168" height="668" alt="A session header with its context ring opened into a small window showing 41 percent of the context used, with Compact and Clear">
-        </figure>
-        <ul class="feat-cols"><li>Allow or Deny from a Windows notification, while the session still waits on that request.</li><li>Find any option in Settings by typing in the box at the top.</li><li>In Desktop app style the usage limits sit above the panes.</li></ul>
-      </div>
-      <div class="feat-row" id="desktop-style">
-        <div class="feat-copy">
-          <h3>A desktop app style, when you want it</h3>
-          <p>Three new choices in Settings change how Dawsha looks, in the terminal and in chat. One button turns them all on.</p>
-          <ul><li>Quiet panes sum up the last reply under the terminal, with Review, Commit this reply and Undo.</li><li>The Sidebar frame moves the tabs into the sidebar and drops the top bar.</li><li>The Warm tone swaps blue greys for neutral ones and keeps your accent.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/desktop-style.png" width="1168" height="668" alt="Dawsha in the desktop app style: the tabs in the sidebar, rounded quiet panes in warm grey, and one session asking to run a command">
-        </figure>
-      </div>
-      <div class="feat-row flip" id="mini-window">
-        <div class="feat-copy">
-          <h3>A Mini window that stays on top</h3>
-          <p>Watch every session while you work in another app, and answer the one that needs you without switching.</p>
-          <ul><li>Each session shows what it is doing and how far along its plan is.</li><li>Allow or Deny right in the window, or open the session in Dawsha.</li><li>Open it from the tray, the View menu or the taskbar, or have it open when you minimize Dawsha.</li></ul>
-        </div>
-        <figure class="shot framed narrow">
-          <img loading="lazy" src="assets/mini-window.png" width="376" height="482" alt="The Mini window listing sessions with their plan progress, one asking to run a command with Allow and Deny buttons">
-        </figure>
-      </div>
-      <div class="feat-wide" id="side-panel">
-        <div class="feat-copy">
-          <h3>One session, with its changes beside it</h3>
-          <p>The Side panel layout shows one session with Changes, Plan and Checks next to it.</p>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/side-panel.png" width="1168" height="668" alt="The Side panel layout: one Claude session with the session tabs above it and the files its last reply changed in a panel on the right">
-        </figure>
-        <ul class="feat-cols"><li>Drag the session tabs to put them in the order you want.</li><li>Calm focus keeps the other sessions tall enough to read.</li><li>Sessions reopen as you left them, each in its own conversation.</li></ul>
-      </div>
-      <div class="feat-row" id="rewind-retry">
-        <div class="feat-copy">
-          <h3>Rewind and try again</h3>
-          <p>Rewind a chat to any message and the files go back to how they were, after a confirm that lists each one.</p>
-          <ul><li>Edit a message you sent and send it again. Dawsha puts the files back first, then sends your new text.</li><li>Or try another way in a second session, so the first one stays as it is.</li><li>Files you changed yourself after that point are left alone, and Redo brings the rewound work back.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/rewind-confirm.png" width="1168" height="668" alt="The Rewind confirm in chat naming the message and listing three files that go back, two changed files with line counts and one new file that will be deleted">
-        </figure>
-      </div>
-      <div class="feat-wide" id="reply-checks">
-        <div class="feat-copy">
-          <h3>Know what a reply did</h3>
-          <p>Each reply's summary opens its diffs in place, so you can read a change without leaving chat.</p>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/reply-summary.png" width="1168" height="668" alt="A reply summary in chat with one file's diff open, a passed build check, a failed test check with its output, and the Send failures to Claude and Commit buttons">
-        </figure>
-        <ul class="feat-cols"><li>Commit just that reply's files. Other changes in the project stay uncommitted.</li><li>Run your tests after every reply, with a row for each check and how it went.</li><li>Failures can go back to the agent with one click, or automatically.</li></ul>
-      </div>
-      <div class="feat-row flip" id="calmer-sidebar">
-        <div class="feat-copy">
-          <h3>A calmer sidebar</h3>
-          <p>The sidebar is roomier, and each session says what it is doing.</p>
-          <ul><li>The agent's plan stays pinned above the chat, with how far along it is.</li><li>The chat box shows how full the context is.</li><li>Model and effort are a click away in the chat box.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/sidebar-plan-context.png" width="1168" height="668" alt="The sidebar with a session saying 3 of 6 and Working, and a chat with the plan pinned above it, a to do list and a context meter at 62 percent beside the model name">
-        </figure>
-      </div>
-      <div class="feat-row" id="chat-composer">
-        <div class="feat-copy">
-          <h3>A chat box that keeps up</h3>
-          <p>Type / for the agent's commands and your own, or @ for a file in the project.</p>
-          <ul><li>Up and Down bring back what you sent, and Stop interrupts the agent.</li><li>Messages waiting in the queue can be edited or removed before they go.</li><li>Runs of reads and searches fold into one line, and each turn says how long it took.</li><li>Ctrl+F finds text in the conversation, and a bell can ring when the agent finishes.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/chat-autocomplete.png" width="1168" height="668" alt="Chat view with the message box suggesting slash commands, a project command and a built in one, above a finished reply">
-        </figure>
-      </div>
-      <div class="feat-wide" id="undo-reply">
-        <div class="feat-copy">
-          <h3>See what a reply changed, and undo it</h3>
-          <p>After each reply a card lists the files it changed with their added and removed lines, how long it worked, and Review changes.</p>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/chat-summary.png" width="1168" height="668" alt="A finished Claude reply in chat with a card listing three changed files, their line counts, Review changes and how long it worked">
-        </figure>
-        <ul class="feat-cols"><li>Dawsha takes a snapshot just before each message you send from chat.</li><li>Undo this reply puts back only the files that reply changed, after a confirm that names them.</li><li>Your branch, your staged files and other edits are left alone, and Redo is one click away.</li></ul>
-      </div>
-      <div class="feat-wide" id="work-budget">
-        <div class="feat-copy">
-          <h3>Work that runs on its own, within a budget</h3>
-          <p>In Work, schedule a Claude or Codex prompt for a time or for chosen days, or queue several prompts to run one after another.</p>
-        </div>
-        <figure class="shot framed narrow">
-          <img loading="lazy" src="assets/new-session-menu.png" width="400" height="300" alt="The New session menu with Claude and Codex sessions above Resume a session, Ask two agents and Hand a job to an agent">
-        </figure>
-        <ul class="feat-cols four"><li>Save a project, agent and first message as a preset, and start it from the New session menu.</li><li>Give a project a daily or weekly spending limit. Dawsha warns at 80% and at 100%.</li><li>Ctrl+Shift+. pauses every working agent after one confirm.</li><li>Desktop notifications say what the agent wants to run or edit, and the project it is in.</li></ul>
-      </div>
-      <div class="feat-row" id="redesign">
-        <div class="feat-copy">
-          <h3>A new look, one style</h3>
-          <p>Buttons, tabs, menus, dialogs, toggles and dropdowns share one style, set in Geist and JetBrains Mono, which are bundled with the app so text looks the same on every computer.</p>
-          <ul><li>The top bar holds Sessions, Agents, Files, Work and Skills, with the page you are on highlighted, next to one usage strip.</li><li>New session sits at the right end with its agent menu and its Ctrl+N hint.</li><li>The light theme is readable: terminal text is at least 4.5:1 against its background.</li></ul>
-          <h3>An approval card that says what it wants</h3>
-          <p>A session that needs you gets an orange edge and a card with the tool, the command and the project, so you can decide without reading the whole terminal.</p>
-          <ul><li>Allow, Allow always (when the agent offers it) and Deny are on the card, with Enter and Esc shown on the buttons.</li><li>Each pane's menu is grouped into 13 items. The other actions are in the command palette.</li><li>Panes show a footer only when it has something to show.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/calm-focus.png" width="1600" height="1000" alt="Calm focus: one large focused Claude Code session with an approval card asking to run a migration, and three smaller sessions beside it">
-        </figure>
-      </div>
-      <div class="feat-row flip" id="grid-styles">
-        <div class="feat-copy">
-          <h3>Two ways to see your sessions</h3>
-          <p>Calm focus, the default, gives one large session the room while the others wait beside it. Mission control gives every session an equal tile.</p>
-          <ul><li>Switch in Settings, under Appearance, or from the Layouts button beside Grid and Board.</li><li>Both styles keep the same approval cards, status and edges, so nothing that needs you is hidden.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/mission-control.png" width="1600" height="1000" alt="Mission control: four equal session tiles with an approval card on one of them that needs you">
-        </figure>
-      </div>
-      <div class="feat-wide" id="settings-sections">
-        <div class="feat-copy">
-          <h3>Settings in sections</h3>
-          <p>Settings is split into sections with a search box, and Import opens a file picker at your Desktop.</p>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/settings-appearance.png" width="1600" height="1000" alt="Settings open on Appearance, with the theme and the sessions grid style, Calm focus or Mission control, and a search box for settings">
-        </figure>
-        <ul class="feat-cols"><li>Linked skills are marked Linked in Skills, and every skill shows its description.</li><li>Projects can Locate a folder that has moved, and the sidebar resizes reliably.</li><li>Files shows one diff look, with Discard kept apart from Commit. What's new lists each release by section.</li></ul>
-      </div>
-      <div class="feat-row" id="agent-roster">
-        <div class="feat-copy">
-          <h3>Agents, each on its own page</h3>
-          <p>Maya's goal box sits on top, and every agent is a card with its purpose, model, last run and a Run button.</p>
-          <ul><li>Open an agent to see it on its own page, with a Live tab while it runs.</li><li>Maya the Lead is shown on her own, so the counter at the top matches the sections.</li></ul>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/agents-roster.png" width="1600" height="1000" alt="The Agents page with Maya's goal box on top, then the built-in agent cards, each with its purpose, model, last run and a Run button">
-        </figure>
-      </div>
-      <h2 class="quiet-h" id="from-1-7-6-h">From 1.7.6 and 1.7.5</h2>
-      <div class="feat-row" id="agents-crew">
-        <div class="feat-copy">
-          <h3>Agents you keep</h3>
-          <p>The Agents tab is now your crew. Each agent has a name, a role, its own instructions, prompt fields, a model, permissions and the projects it may work in.</p>
-          <ul><li>Eight built-in agents ship with Dawsha: Maya the Lead, Sami, Tarek, Omar, Hana, Lina, Nour and Yara. Duplicate one to change it, or make your own.</li><li>Run an agent in any project and pick the model for that run: Claude Fable, Opus, Sonnet or Haiku, or Codex. Each run opens as a normal session titled with the agent's name, like "Sami · PR 8841".</li><li>Runs start lean, without your MCP servers. That was about 40% cheaper in our tests than running the same instructions as a skill.</li><li>In Skills, Make an agent turns a skill into an agent and says why for every choice. You can also import your Claude agents and Codex prompts.</li><li>Paste a correlation id with "on dev", a pull request link or a build link into New session, and Dawsha suggests the agent with its fields filled in.</li></ul>
-        </div>
-        <div class="shot-stack">
-          <figure class="shot framed">
-            <img loading="lazy" src="assets/agents.png" width="1352" height="952" alt="The Agents tab with eight built-in agents, one agent of your own called Zed, and the setup of Sami the code reviewer on the right">
-          </figure>
-          <figure class="shot framed">
-            <img loading="lazy" src="assets/agents-run.png" width="648" height="565" alt="The Run Sami dialog with a target field, the project, a choice of model for this run and a preview of the command">
-          </figure>
-        </div>
-      </div>
-      <div class="feat-wide" id="agent-states">
-        <div class="feat-copy">
-          <h3>See who is working</h3>
-          <p>An agent's avatar breathes while it works, flashes when it needs you, flashes once when it's done and shows ✕ when it fails, always with a word too.</p>
-        </div>
-        <figure class="shot framed">
-          <img loading="lazy" src="assets/agent-panes.png" width="1600" height="1000" alt="Four sessions titled with agent names, such as Sami · PR 8841, each with its avatar, and a strip in the top bar showing who is working and who needs you">
-        </figure>
-        <ul class="feat-cols"><li>The top bar shows who is on a job. Sessions, the sidebar, Waiting on you and notifications show the agent's name and avatar.</li><li>Every run is a normal session, so it sits in the grid, the board and Resume like any other.</li><li>The dawsha crew command lists your agents and runs them from a terminal, with status and result.</li></ul>
-      </div>
-      <div class="feat-row flip" id="lead-maya">
-        <div class="feat-copy">
-          <h3>Maya, the Lead</h3>
-          <p>Give Maya a goal and a project. She plans, you approve, and she runs the agents as normal sessions.</p>
-          <ul><li>She proposes a plan first: who does what, on which model, at what estimated cost. Nothing starts until you approve it.</li><li>Approved jobs show as lanes on a board, each with the agent's live state.</li><li>She asks you before pushing, merging, posting comments or deleting. The question waits on the board for your answer.</li><li>Dawsha enforces her limits, not Maya: how many agents run at once (2 by default), a budget per goal ($3 by default) and which agents she may use. Change them under How she leads.</li></ul>
-        </div>
-        <div class="shot-stack">
-          <figure class="shot framed">
-            <img loading="lazy" src="assets/lead-plan.png" width="1321" height="366" alt="Maya's plan with three jobs for Omar, Hana and Sami, each with a model and an estimated cost, and the buttons Cancel, Change the plan and Approve and start">
-          </figure>
-          <figure class="shot framed">
-            <img loading="lazy" src="assets/lead-board.png" width="1321" height="307" alt="The board with three lanes, Omar needing you, Hana working and Sami waiting, and a question from Maya about pushing the branch with two answer buttons">
-          </figure>
-        </div>
-      </div>
-      <div class="feat-row" id="phone-agents">
-        <div class="feat-copy">
-          <h3>Agents and Remote Access on your phone</h3>
-          <p>Remote Access has an Agents tab. Run one of your agents on your PC from the phone, and follow what is on a job and the goal Maya is working on.</p>
-          <ul><li>Running agents from the phone is behind a new Run agents permission, which is off by default.</li><li>Remote Access says plainly whether your phone can reach this PC. It notices a dropped tunnel in about ten seconds, offers Reconnect, and can reconnect on its own.</li><li>The Remote Access page is rebuilt: connect a phone, your phones (Remove asks first and names the phone), what a phone can do, now enforced on the PC, and a recent activity log.</li><li>The phone app has real agent logos, filled cards, big buttons and a light theme.</li></ul>
-        </div>
-        <div class="shot-pair">
-          <figure class="phone">
-            <img loading="lazy" src="assets/phone-agents.png" width="780" height="1400" alt="The Agents tab of Dawsha Remote on a phone, with eight agents, three of them working, needing you or done, and the jobs running now">
-          </figure>
-          <figure class="shot framed">
-            <img loading="lazy" src="assets/remote-access.png" width="836" height="944" alt="The Remote Access page on the PC, reporting that your phone can reach this PC, with a pairing code, the connection details and your phones">
-          </figure>
-        </div>
-      </div>
-      <div class="feat-wide" id="from-1-7-5">
-        <div class="feat-copy">
-          <h3>From 1.7.5</h3>
-          <p>Shipped just before 1.7.6, and worth a second look.</p>
-        </div>
-        <div class="shot-pair zones">
-          <figure class="shot framed narrow">
-            <img loading="lazy" src="assets/sidebar-zones.png" width="248" height="806" alt="The Projects sidebar in zones: an Active section of project cards, a pinned project, and a quiet list headed No sessions with the number of projects">
-          </figure>
-          <figure class="shot framed">
-            <img loading="lazy" src="assets/files-problems.png" width="1600" height="952" alt="Files with the Problems tab open under the editor, listing two TypeScript errors and a warning grouped by file">
-          </figure>
-        </div>
-        <ul class="feat-cols four"><li><strong>A much smaller app.</strong> The Windows installer went from 199 MB to 114 MB.</li><li><strong>A clearer sidebar.</strong> Active projects sit on cards, pinned projects come first, and projects with no sessions fold into one quiet list.</li><li><strong>Codex limits.</strong> The limits popover shows Codex next to Claude, and the account you are signed in with.</li><li><strong>A Problems tab.</strong> Files lists the errors and warnings from a run, by file, and opens each at its line.</li></ul>
       </div>
     </div>
   </section>
@@ -449,6 +205,21 @@
     <div class="wrap">
       <h2 id="earlier-h">Earlier releases</h2>
       <div class="earlier">
+        <div id="new-1-16">
+          <h3>1.16</h3>
+          <p>A code editor with a debugger in Files, Missions, the Databases workspace, Tools, the companion Pip, Antigravity as a third agent and Relay chat.</p>
+          <a href="https://github.com/mfathy234/dawsha/releases/tag/v1.16.6" target="_blank" rel="noopener noreferrer">Notes for 1.16</a>
+        </div>
+        <div id="new-1-11">
+          <h3>1.11 to 1.15</h3>
+          <p>Home, the Board for pull requests and stories, pull request review, the HTTP client and Services.</p>
+          <a href="https://github.com/mfathy234/dawsha/releases/tag/v1.15.2" target="_blank" rel="noopener noreferrer">Notes for 1.15</a>
+        </div>
+        <div id="new-1-8">
+          <h3>1.8 to 1.10</h3>
+          <p>A new design, the side panel, the mini window, rewind and retry, and a chat view.</p>
+          <a href="https://github.com/mfathy234/dawsha/releases/tag/v1.10.0" target="_blank" rel="noopener noreferrer">Notes for 1.10</a>
+        </div>
         <div id="new-1-7-4">
           <h3>1.7.4</h3>
           <p>Search and Review in Files, with comments you send to the agent. A details pane for background agents, since replaced by your own agents. A Projects sidebar built around what needs you, and refined Dawsha Cards.</p>
@@ -485,64 +256,40 @@
       <p class="section-lead">Real screenshots from the app, with sample projects.</p>
       <div class="showcase">
         <figure class="shot">
-          <img loading="lazy" src="assets/new-session.png" width="1600" height="1000" alt="The New session dialog with project cards on the left and Claude and Codex cards with versions and limit bars on the right">
-          <figcaption><strong>New session.</strong> Pick a project and an agent, see each agent's version and how much of your limits is left.</figcaption>
+          <img loading="lazy" src="assets/side-panel.png" width="1600" height="1000" alt="A session with its to-do list and changed files in a side panel">
+          <figcaption><strong>Side panel.</strong> To-dos, changed files and commands for the session beside its terminal.</figcaption>
         </figure>
         <figure class="shot">
-          <img loading="lazy" src="assets/other-sessions.png" width="1600" height="1000" alt="A maximized session with the Other sessions panel on the right showing live previews of three more sessions">
-          <figcaption><strong>Other sessions.</strong> Maximize one pane and the rest stay in view with live previews. Collapse the panel to a strip when you need the room.</figcaption>
+          <img loading="lazy" src="assets/home.png" width="1600" height="1000" alt="Home with the day timeline, the Needs you card and Pip">
+          <figcaption><strong>Home.</strong> What needs you, what you did today and your limits, on one page.</figcaption>
         </figure>
         <figure class="shot">
-          <img loading="lazy" src="assets/resume-picker.png" width="1600" height="1000" alt="The resume picker listing earlier sessions of all three agents with a preview of the selected one">
-          <figcaption><strong>Resume anything.</strong> One list of earlier sessions across all three agents, with search and a preview.</figcaption>
-        </figure>
-        <figure class="shot">
-          <img loading="lazy" src="assets/palette.png" width="1600" height="1000" alt="The command palette filtered by a short query, listing sessions, actions and projects">
-          <figcaption><strong>Command palette.</strong> Ctrl+K reaches sessions, projects and layouts from the keyboard.</figcaption>
-        </figure>
-        <figure class="shot">
-          <img loading="lazy" src="assets/compare.png" width="1600" height="1000" alt="Two agents answering the same prompt side by side, each in its own worktree, with Keep A, Keep B and Diff buttons">
-          <figcaption><strong>Ask two agents.</strong> Same prompt, two answers, each in its own git worktree. Keep one, both, or diff.</figcaption>
-        </figure>
-        <figure class="shot">
-          <img loading="lazy" src="assets/usage.png" width="1600" height="1000" alt="The Usage view with tokens per day by agent, limit history and tables by project and by agent">
+          <img loading="lazy" src="assets/usage.png" width="1600" height="1000" alt="The Usage view with tokens per day and tables by project and by agent">
           <figcaption><strong>Usage.</strong> Tokens per day, cost where an agent reports one, and your 5 hour and weekly limits.</figcaption>
         </figure>
         <figure class="shot">
-          <img loading="lazy" src="assets/skills.png" width="1600" height="1000" alt="Dawsha Skills tab showing installed Claude, Codex and shared skills with their locations">
-          <figcaption><strong>Skills.</strong> Find, open, copy and export skills installed for each agent.</figcaption>
-        </figure>
-        <figure class="shot">
-          <img loading="lazy" src="assets/installed-agents.png" width="1600" height="1000" alt="Dawsha Skills tab showing installed agent definitions with their locations">
-          <figcaption><strong>Installed agents.</strong> Browse and export your agent definitions, including project agents.</figcaption>
+          <img loading="lazy" src="assets/skills.png" width="1600" height="1000" alt="The Skills page listing installed skills with their locations">
+          <figcaption><strong>Skills.</strong> Find, open, copy and export the skills installed for each agent.</figcaption>
         </figure>
       </div>
     </div>
   </section>
 
   <section id="remote" aria-labelledby="remote-h">
-    <div class="wrap remote-row">
+    <div class="wrap">
       <div class="remote-copy">
         <h2 id="remote-h">Your agents, in your pocket.</h2>
         <p class="section-lead">Step away from your desk and keep going. Turn on Remote Access in Settings, open the link on your phone and enter the pairing code. Your sessions keep running on your computer.</p>
         <ul class="remote-points">
-          <li><strong>The real terminal</strong><span>Claude Code and Codex redraw at your phone's size, so tables, code and prompts line up.</span></li>
-          <li><strong>Approve from your phone</strong><span>The Approvals tab lists every session waiting on you. Allow once, or Deny with a reason the agent reads. Notifications arrive while the page is open.</span></li>
-          <li><strong>Safe by default</strong><span>Only a plain Yes can be allowed from the phone. Edits to CI, config, .git and .claude files can only be denied; open Dawsha to allow them.</span></li>
-          <li><strong>Reply from anywhere</strong><span>Type a message and send it. Esc, the arrow keys, Tab, Enter and Ctrl+C are one tap away for menus and approvals.</span></li>
+          <li><strong>The real terminal</strong><span>See your PC's terminal on your phone, scaled to fit, once you allow full output.</span></li>
+          <li><strong>Approve from your phone</strong><span>The Needs you tab lists the permission prompts your phone is allowed to answer. Allow once, or Deny with a reason the agent reads. Notifications arrive while the page is open.</span></li>
+          <li><strong>Safe by default</strong><span>Only a plain Yes can be allowed from the phone. By default, edits to CI, config, .git and .claude files can only be denied there.</span></li>
+          <li><strong>Reply from anywhere</strong><span>Type a message and send it. Esc, Up, Down, Tab, Enter and Ctrl+C are one tap away for menus and approvals.</span></li>
           <li><strong>Start or resume sessions</strong><span>Open a new session in any project, or pick up a recent one.</span></li>
-          <li><strong>You set the limits</strong><span>Paired browsers start read only. Allow typing and session control separately, and revoke a browser at any time.</span></li>
+          <li><strong>You set the limits</strong><span>Phones are read only until you allow more, and you can remove any phone.</span></li>
           <li><strong>Private link</strong><span>Traffic goes through a temporary Cloudflare Quick Tunnel. Add an email PIN for a second gate.</span></li>
         </ul>
         <p class="muted remote-note">Remote Control is a beta feature.</p>
-      </div>
-      <div class="phones">
-        <figure class="phone">
-          <img loading="lazy" src="assets/remote-approvals.png" width="780" height="1688" alt="Dawsha Remote on a phone showing the Approvals tab with three agents waiting, each with Allow once and Deny buttons, and a file edit that can only be denied">
-        </figure>
-        <figure class="phone phone-raised">
-          <img loading="lazy" src="assets/remote-terminal.png" width="780" height="1688" alt="Dawsha Remote on a phone showing a Claude Code reply with numbered steps and a code block, above a message box">
-        </figure>
       </div>
     </div>
   </section>
@@ -551,9 +298,9 @@
     <div class="wrap">
       <h2 id="features-h">Built for running several agents at once</h2>
       <div class="fgroups">
-        <div class="fgroup"><h3>Run</h3><ul><li><strong>Two agents in one grid</strong><span>Up to 6 real terminals. Resize, drag, pin or maximize any session, Ctrl+Tab between them.</span></li><li><strong>The dawsha command</strong><span>Start, resume and open layouts from the terminal you already use.</span></li><li><strong>Commit and push</strong><span>Review the changed files, commit the ones you pick or commit and push. Pull, switch branch and stash in a click.</span></li><li><strong>Layouts and instructions</strong><span>Restore a setup by name, and keep CLAUDE.md and AGENTS.md in sync.</span></li><li><strong>Arabic support</strong><span>Joined, right-to-left Arabic in every session, with copy and find in reading order.</span></li><li><strong>Import existing settings</strong><span>Bring in projects and preferences from an earlier setup, with a backup of your current Dawsha settings.</span></li><li><strong>Back up and move</strong><span>Export your settings to one JSON file without remote-access secrets, then import it on another computer with Merge or Replace.</span></li><li><strong>Themes</strong><span>Seven themes, including card-style light and dark themes, with contrast checks and an optional background image.</span></li><li><strong>Installed skills</strong><span>Browse, open, copy and export skills for every agent, including project skills.</span></li></ul></div>
-        <div class="fgroup"><h3>Switch<img class="ill ill-hop brand-logo" src="favicon.svg?v=0.2.0-2" width="38" height="38" alt="Dawsha logo"></h3><ul><li><strong>Remote Control (Beta)</strong><span>Pair a browser with your running Dawsha app. Input and session controls stay off until you enable them.</span></li><li><strong>Resizable Projects panel</strong><span>Drag the sidebar edge to set a width that suits your projects; Dawsha remembers it.</span></li><li><strong>Find and resume sessions</strong><span>Ctrl+Shift+R searches prompts and replies. Choose the current project or include all projects.</span></li><li><strong>Keep closed sessions</strong><span>Closed tabs stay under their project until you remove them there. Resume one whenever you need it.</span></li><li><strong>Project tasks</strong><span>Keep a task timeline with notes, commit references and linked sessions.</span></li><li><strong>Command palette</strong><span>Ctrl+K finds sessions, projects and layouts.</span></li><li><strong>Find and copy</strong><span>Search any terminal, open files in their matching apps, and copy the last reply or the prompt you are typing.</span></li><li><strong>Ask two agents</strong><span>One prompt, two worktrees, two answers to compare.</span></li><li><strong>Continue in another agent</strong><span>Hand a session over with an editable summary, or export it as Markdown.</span></li></ul></div>
-        <div class="fgroup"><h3>Stay informed</h3><ul><li><strong>Needs-you alerts</strong><span>An amber border and a notification when a session needs your input.</span></li><li><strong>Close confirmation</strong><span>Dawsha asks before closing a session only while it is working. Idle, done and exited sessions close straight away.</span></li><li><strong>Highlights and context</strong><span>Errors stand out, and a nearly full session warns you before it runs out.</span></li><li><strong>Reset countdowns</strong><span>Claude sessions show the 5-hour and weekly reset countdowns when Claude reports them.</span></li><li><strong>Cost and usage</strong><span>Time, tokens and cost for every session, plus a full usage view.</span></li><li><strong>In-app updates</strong><span>The installed build updates itself while sessions keep running.</span></li><li class="has-ill"><strong>Local by default</strong><span>No account or telemetry. Remote Control is optional and routes traffic through Cloudflare.</span><svg class="ill ill-lock" width="56" height="42" viewBox="0 0 64 48" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" style="--dd:0ms" d="M9 5 Q9 3 11 3 L53 3.3 Q55 3.5 55 6 L54.6 33 Q54.5 35 52.5 35 L11 34.8 Q9 34.5 9 32.5Z"/><path class="dr" pathLength="1" style="--dd:200ms" d="M3 40 Q3 38 6 38 L58 38.4 Q61 38.5 61 40.5 Q61 43 58 43 L6 43 Q3 42.8 3 40Z"/><path class="dr" pathLength="1" style="--dd:400ms" d="M27 38.5 Q32 41 37 38.5"/><path class="fd" d="M25.5 20.5 Q25.5 19 27 19 L37 19.2 Q38.5 19.4 38.5 21 L38.3 28 Q38.2 29.6 36.7 29.6 L27 29.5 Q25.5 29.4 25.5 28Z" fill="#34d399" fill-opacity=".25" stroke="#34d399"/><circle class="fd" cx="32" cy="24" r="1.2" fill="#34d399" stroke="none"/><path class="shk" stroke="#34d399" d="M28.5 19 L28.4 15.5 Q28.5 11.5 32 11.5 Q35.5 11.5 35.6 15.5 L35.5 19"/></svg></li></ul></div>
+        <div class="fgroup"><h3>Run</h3><ul><li><strong>Agents in one grid</strong><span>Real terminals side by side. Resize, drag, pin or maximize any session, Ctrl+Tab between them.</span></li><li><strong>The dawsha-native command</strong><span>Start, resume and open layouts from the terminal you already use.</span></li><li><strong>Commit and push</strong><span>Review the changed files, commit the ones you pick or commit and push. Pull, switch branch and stash in a click.</span></li><li><strong>Layouts and instructions</strong><span>Restore a setup by name, and keep CLAUDE.md and AGENTS.md in sync.</span></li><li><strong>Arabic support</strong><span>Joined, right-to-left Arabic in every session.</span></li><li><strong>Bring over from Dawsha 1</strong><span>Copy projects, layouts, prompts, preferences, missions and history. You can undo.</span></li><li><strong>Back up and move</strong><span>Export your settings to one JSON file without remote-access secrets, then import it on another computer with Merge or Replace.</span></li><li><strong>Themes</strong><span>Eleven themes, including card-style light and dark themes, and an optional background image.</span></li><li><strong>Installed skills</strong><span>Browse, open and export skills for every agent, including project skills, or copy their paths.</span></li></ul></div>
+        <div class="fgroup"><h3>Switch<img class="ill ill-hop brand-logo" src="favicon.svg?v=0.2.0-2" width="38" height="38" alt="Dawsha logo"></h3><ul><li><strong>Remote Control (Beta)</strong><span>Pair a browser with your running Dawsha app. Input and session controls stay off until you enable them.</span></li><li><strong>Foldable sidebar</strong><span>Fold the projects list to a narrow rail when the terminals need the room.</span></li><li><strong>Find and resume sessions</strong><span>Ctrl+Shift+R searches prompts and replies. Choose the current project or include all projects.</span></li><li><strong>Keep closed sessions</strong><span>Closed tabs stay under their project until you remove them there. Resume one whenever you need it.</span></li><li><strong>Project tasks</strong><span>Keep a task timeline with notes, commit references and linked sessions.</span></li><li><strong>Command palette</strong><span>Ctrl+K finds sessions, projects and layouts.</span></li><li><strong>Find and copy</strong><span>Search any terminal, open files in their matching apps, and copy the last reply or the prompt you are typing.</span></li><li><strong>Ask two agents</strong><span>One prompt, two worktrees, two answers to compare.</span></li><li><strong>Continue in another agent</strong><span>Hand a session over with an editable summary, or export it as Markdown.</span></li></ul></div>
+        <div class="fgroup"><h3>Stay informed</h3><ul><li><strong>Needs-you alerts</strong><span>An amber mark and a notification when a session needs your input.</span></li><li><strong>Close confirmation</strong><span>Dawsha asks before closing a session that is still running. Exited sessions close straight away.</span></li><li><strong>Highlights and context</strong><span>Errors stand out, and a nearly full session warns you before it runs out.</span></li><li><strong>Reset countdowns</strong><span>See your 5-hour and weekly limits in the top bar, and when they reset.</span></li><li><strong>Cost and usage</strong><span>Time, context and cost on each session where the agent reports it, plus a usage view.</span></li><li><strong>In-app updates</strong><span>Dawsha tells you about a new version. Installing it ends running sessions, so it asks first.</span></li><li class="has-ill"><strong>Local by default</strong><span>No account or telemetry. Remote Control is optional and routes traffic through Cloudflare.</span><svg class="ill ill-lock" width="56" height="42" viewBox="0 0 64 48" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" style="--dd:0ms" d="M9 5 Q9 3 11 3 L53 3.3 Q55 3.5 55 6 L54.6 33 Q54.5 35 52.5 35 L11 34.8 Q9 34.5 9 32.5Z"/><path class="dr" pathLength="1" style="--dd:200ms" d="M3 40 Q3 38 6 38 L58 38.4 Q61 38.5 61 40.5 Q61 43 58 43 L6 43 Q3 42.8 3 40Z"/><path class="dr" pathLength="1" style="--dd:400ms" d="M27 38.5 Q32 41 37 38.5"/><path class="fd" d="M25.5 20.5 Q25.5 19 27 19 L37 19.2 Q38.5 19.4 38.5 21 L38.3 28 Q38.2 29.6 36.7 29.6 L27 29.5 Q25.5 29.4 25.5 28Z" fill="#34d399" fill-opacity=".25" stroke="#34d399"/><circle class="fd" cx="32" cy="24" r="1.2" fill="#34d399" stroke="none"/><path class="shk" stroke="#34d399" d="M28.5 19 L28.4 15.5 Q28.5 11.5 32 11.5 Q35.5 11.5 35.6 15.5 L35.5 19"/></svg></li></ul></div>
       </div>
     </div>
   </section>
@@ -562,9 +309,9 @@
     <div class="wrap">
       <h2 id="how-h">How it works</h2>
       <ol class="steps">
-        <li><span class="num" aria-hidden="true">1</span><svg class="sico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" d="M5 14 L5 22 Q5 24 7 24 L21 24 Q23 24 23 22 L23 14"/><path class="dr" pathLength="1" style="--dd:150ms" d="M14 3 L14.2 16 M9 11 L14 16 L19 11"/></svg><h3>Install</h3><p>Run the installer or the portable exe. Sign in once to each agent CLI you use, in any terminal.</p></li>
-        <li><span class="num" aria-hidden="true">2</span><svg class="sico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" d="M4 9 Q4 7 6 7 L11 7.2 L14 10.5 L22 10.4 Q24 10.5 24 12.5 L23.8 21 Q23.8 23 21.8 23 L6 23.2 Q4 23 4 21Z"/><path class="dr" pathLength="1" style="--dd:150ms" d="M14 14.5 L14 19.5 M11.5 17 L16.5 17"/></svg><h3>Add projects</h3><p>Pick a folder and a default agent. A short first-run setup shows which CLIs it found.</p></li>
-        <li><span class="num" aria-hidden="true">3</span><svg class="sico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" d="M4 6 L24 6.2 Q26 6.5 26 8.5 L25.8 20 Q25.8 22 23.8 22 L4.2 21.8 Q2 21.5 2 19.5 L2.2 8 Q2.3 6 4 6Z"/><path class="dr" pathLength="1" style="--dd:150ms" d="M7 11 L11 14 L7 17 M14 18 L19.5 18.2"/></svg><h3>Start sessions</h3><p>Press Ctrl+N, or run <code>dawsha .</code> in a folder. Each agent runs in its own terminal.</p></li>
+        <li><span class="num" aria-hidden="true">1</span><svg class="sico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" d="M5 14 L5 22 Q5 24 7 24 L21 24 Q23 24 23 22 L23 14"/><path class="dr" pathLength="1" style="--dd:150ms" d="M14 3 L14.2 16 M9 11 L14 16 L19 11"/></svg><h3>Install</h3><p>Run the installer, or unzip the portable zip. Sign in once to each agent CLI you use, in any terminal.</p></li>
+        <li><span class="num" aria-hidden="true">2</span><svg class="sico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" d="M4 9 Q4 7 6 7 L11 7.2 L14 10.5 L22 10.4 Q24 10.5 24 12.5 L23.8 21 Q23.8 23 21.8 23 L6 23.2 Q4 23 4 21Z"/><path class="dr" pathLength="1" style="--dd:150ms" d="M14 14.5 L14 19.5 M11.5 17 L16.5 17"/></svg><h3>Add projects</h3><p>Pick a folder. A short first-run setup shows which CLIs it found.</p></li>
+        <li><span class="num" aria-hidden="true">3</span><svg class="sico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" d="M4 6 L24 6.2 Q26 6.5 26 8.5 L25.8 20 Q25.8 22 23.8 22 L4.2 21.8 Q2 21.5 2 19.5 L2.2 8 Q2.3 6 4 6Z"/><path class="dr" pathLength="1" style="--dd:150ms" d="M7 11 L11 14 L7 17 M14 18 L19.5 18.2"/></svg><h3>Start sessions</h3><p>Press Ctrl+N, or run <code>dawsha-native .</code> in a folder. Each agent runs in its own terminal.</p></li>
         <li><span class="num" aria-hidden="true">4</span><svg class="sico" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false"><path class="dr" pathLength="1" d="M14 4 Q8 5 8 12 L8.2 17 L6 20.5 L22 20.6 L19.8 17 L20 12 Q20 5 14 4Z"/><path class="dr" pathLength="1" style="--dd:150ms" d="M11 23.5 Q14 26.5 17 23.5"/><circle class="fd" cx="22" cy="6" r="2.6" fill="#34d399" stroke="none"/></svg><h3>Stay on top</h3><p>Glance at status, plans and context. Come back when a session needs your input.</p></li>
       </ol>
     </div>
@@ -573,17 +320,17 @@
   <section id="cli" aria-labelledby="cli-h">
     <div class="wrap cli-row">
       <div>
-        <h2 id="cli-h">The <code>dawsha</code> command</h2>
-        <p class="section-lead">The installer adds it to your PATH. Open a new terminal and drive Dawsha from where you already work.</p>
+        <h2 id="cli-h">The <code>dawsha-native</code> command</h2>
+        <p class="section-lead">Turn it on in Settings, General. Then open a new terminal and drive Dawsha from where you already work.</p>
       </div>
-      <pre class="code" tabindex="0" aria-label="dawsha command examples"><code><span class="c"># add this folder and start its agent</span>
-dawsha .
+      <pre class="code" tabindex="0" aria-label="dawsha-native command examples"><code><span class="c"># add this folder and start its agent</span>
+dawsha-native .
 
 <span class="c"># start a specific agent on a project</span>
-dawsha start billing-api --agent codex
+dawsha-native start billing-api --agent codex
 
-<span class="c"># pick up the newest session</span>
-dawsha resume --last</code></pre>
+<span class="c"># pick up the newest session for this folder</span>
+dawsha-native resume --last</code></pre>
     </div>
   </section>
 
@@ -595,11 +342,12 @@ dawsha resume --last</code></pre>
         <article class="platform-card" id="windows-download">
           <div class="platform-heading"><svg class="platform-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5.1 10.7 4v7H2zm9.8-1.2L22 2.5V11h-10.2zM2 13h8.7v7L2 18.8zm9.8 0H22v8.5l-10.2-1.4z"/></svg><h3>Windows</h3></div>
           <p>Windows 10 or 11 · x64</p>
-          <div class="platform-downloads"><a class="platform-download" href="https://github.com/mfathy234/dawsha/releases/latest" data-dl="setup" target="_blank" rel="noopener noreferrer">Download installer <span>.exe · Recommended</span></a><a class="platform-download" href="https://github.com/mfathy234/dawsha/releases/latest" data-dl="portable" target="_blank" rel="noopener noreferrer">Download portable <span>.exe</span></a></div>
+          <div class="platform-downloads"><a class="platform-download" href="https://github.com/mfathy234/dawsha/releases/latest" data-dl="setup" target="_blank" rel="noopener noreferrer">Download installer <span>.exe · Recommended</span></a><a class="platform-download" href="https://github.com/mfathy234/dawsha/releases/latest" data-dl="portable" target="_blank" rel="noopener noreferrer">Download portable <span data-portable-type>.zip</span></a></div>
         </article>
       </div>
+      <p class="note"><strong>Coming from Dawsha 1.16?</strong> Its update button offers 2.0.0. Dawsha 2 installs beside it, with a Start menu entry named Dawsha 2.</p>
       <p class="note"><strong>SmartScreen.</strong> The builds are not code signed, so Windows may show "Windows protected your PC". Choose <strong>More info</strong>, then <strong>Run anyway</strong>.</p>
-      <p class="note"><strong>Requirements.</strong> Windows 10 or 11 (x64). Install the agent CLIs you want to use: Claude Code and Codex CLI. Node.js 20+ is only needed to install Codex from inside Dawsha.</p>
+      <p class="note"><strong>Requirements.</strong> Windows 10 or 11 (x64). Install the agent CLIs you want to use: Claude Code, Codex CLI and Antigravity. Node.js 20+ is only needed to install Codex from inside Dawsha.</p>
     </div>
   </section>
 
