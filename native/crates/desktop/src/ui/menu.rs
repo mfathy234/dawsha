@@ -246,6 +246,103 @@ pub fn menu_separator<'a, M: 'a>(look: &Look) -> Element<'a, M> {
         .into()
 }
 
+/// A small bar that floats over content.
+pub fn float<'a, M: 'a>(look: &Look, content: Element<'a, M>) -> Element<'a, M> {
+    let look = *look;
+    container(content)
+        .padding(SP1)
+        .style(move |_| super::card::overlay_style(&look, R_POP))
+        .into()
+}
+
+/// The menu surface around `items`, `height` tall, scrolling what does not fit.
+pub fn menu_scroll<'a, M: 'a>(
+    look: &Look,
+    (width, height): (f32, f32),
+    id: &'static str,
+    items: Element<'a, M>,
+) -> Element<'a, M> {
+    let look = *look;
+    container(super::layout::named_scroll(
+        &look,
+        id,
+        container(items).padding(SP1),
+    ))
+    .width(Length::Fixed(width))
+    .height(Length::Fixed(height))
+    .style(move |_| super::card::overlay_style(&look, R_POP))
+    .into()
+}
+
+/// One row of a menu that the keyboard walks: its lead, words, shortcut and state.
+pub struct Action<M> {
+    pub label: String,
+    pub hint: Option<String>,
+    pub danger: bool,
+    pub checked: bool,
+    /// The keyboard stands on it.
+    pub current: bool,
+    /// Why it cannot be pressed, shown as a tooltip.
+    pub reason: Option<&'static str>,
+    /// None when it cannot be pressed.
+    pub press: Option<M>,
+}
+
+pub fn menu_action<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Option<Element<'a, M>>,
+    action: Action<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = match (action.press.is_none(), action.danger) {
+        (true, _) => Ink::Text3,
+        (false, true) => Ink::Danger,
+        (false, false) => Ink::Text,
+    };
+    let mut content = row![].spacing(SP2).align_y(Vertical::Center);
+    if let Some(lead) = lead {
+        content = content.push(container(lead).center_x(Length::Fixed(ICON_MD)));
+    }
+    content = content.push(
+        container(super::fit_line(&look, Role::Body, ink, action.label))
+            .width(Length::Fill)
+            .clip(true),
+    );
+    if let Some(hint) = action.hint {
+        content =
+            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
+    }
+    if action.checked {
+        content = content.push(super::icon_sized(
+            super::icons::CHECK,
+            ICON_MD,
+            look.accent_ink,
+        ));
+    }
+    let (checked, current) = (action.checked, action.current);
+    let button = super::press::press(
+        container(content)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, SP2]))
+    .on_press_maybe(action.press)
+    .style(move |_, status| {
+        use iced::widget::button::Status;
+        let status = match status {
+            Status::Active if current => Status::Hovered,
+            other => other,
+        };
+        item_style(&look, checked, status)
+    });
+    match action.reason {
+        Some(reason) => super::tip_on(&look, button, reason.to_string()),
+        None => button.into(),
+    }
+}
+
 /// The menu surface around `items`, `width` wide.
 pub fn menu<'a, M: 'a>(look: &Look, width: f32, items: Vec<Element<'a, M>>) -> Element<'a, M> {
     let look = *look;
@@ -412,4 +509,27 @@ pub fn toast<'a, M: Clone + 'a>(
         .align_x(Horizontal::Right)
         .align_y(Vertical::Bottom)
         .into()
+}
+
+/// A popup in the middle of the window, `top` from its top; a click outside it sends `on_close`.
+pub fn popup_centered<'a, M: Clone + 'a>(
+    popup: Element<'a, M>,
+    top: f32,
+    on_close: M,
+) -> Element<'a, M> {
+    let backdrop = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(on_close);
+    let placed = container(iced::widget::opaque(popup))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top,
+            ..Padding::ZERO
+        })
+        .align_x(Horizontal::Center);
+    iced::widget::stack![backdrop, placed].into()
 }

@@ -7,7 +7,9 @@ use iced::alignment::Vertical;
 use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 
-const SHORTCUTS: [(&str, &str); 8] = [
+const SHORTCUTS: [(&str, &str); 10] = [
+    ("Find request", "Ctrl P"),
+    ("Next tab", "Ctrl Tab"),
     ("Send", "Ctrl Enter"),
     ("Save", "Ctrl S"),
     ("New request tab", "Ctrl T"),
@@ -63,10 +65,15 @@ fn shortcuts_menu<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
 /// The one line bar under the work area.
 pub(super) fn status_bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let state = &app.http;
-    let mock = state.mock_server.as_ref().map_or_else(
-        || "Mock: off".to_owned(),
-        |server| format!("localhost:{}", server.port),
-    );
+    let mock = state
+        .mocks
+        .panels
+        .iter()
+        .find_map(|panel| panel.live)
+        .map_or_else(
+            || "Mock: off".to_owned(),
+            |port| format!("localhost:{port}"),
+        );
     let look_copy = *look;
     let summary = super::http_side::workspace_summary(app);
     let console_open = state.console_open;

@@ -32,6 +32,18 @@ pub enum Outcome {
     },
 }
 
+/// Draws text that belongs to no file; `folder` is all it may include from.
+pub fn draw_in(saved: &str, folder: &Path, text: &str) -> Result<Vec<u8>, String> {
+    match draw(saved, &folder.to_string_lossy(), "chat.puml", text) {
+        Outcome::Drawn(bytes) => Ok(bytes),
+        Outcome::NoJava => Err("Install Java to see this diagram.".into()),
+        Outcome::NoJar { why, .. } => Err(why.unwrap_or_else(|| {
+            "Open a PlantUML file in Files to download PlantUML, or name a jar in Settings.".into()
+        })),
+        Outcome::Failed { error, .. } => Err(error),
+    }
+}
+
 /// Draws one source of a project file.
 pub fn draw(saved: &str, folder: &str, relative: &str, text: &str) -> Outcome {
     if text.len() > MAX_SOURCE {

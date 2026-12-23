@@ -10,6 +10,8 @@ use iced::{Element, Length};
 
 const TOOL_HEIGHT: f32 = 26.0;
 const BUBBLE_WIDTH: f32 = 547.0;
+const COLUMN_WIDTH: f32 = 720.0;
+const MARK_SIDE: f32 = 18.0;
 
 /// What a tool row reads.
 pub struct ToolLine {
@@ -203,15 +205,40 @@ pub fn find_bar<'a, M: Clone + 'a>(
     count: String,
     (previous, next, close): (M, M, M),
 ) -> Element<'a, M> {
+    find_bar_with(
+        look,
+        input,
+        count,
+        56.0,
+        Vec::new(),
+        (previous, next, close),
+    )
+}
+
+/// The same bar with controls of its own between the count and the arrows.
+pub fn find_bar_with<'a, M: Clone + 'a>(
+    look: &Look,
+    input: impl Into<Element<'a, M>>,
+    count: String,
+    count_width: f32,
+    toggles: Vec<Element<'a, M>>,
+    (previous, next, close): (M, M, M),
+) -> Element<'a, M> {
     let look = *look;
     let step = |icon, tip, message| {
         super::icon_btn(&look, icon, tip, super::IconSize::Sm, false, Some(message))
     };
-    let bar = row![
+    let counted = row![
         container(input).width(Length::Fixed(180.0)),
         container(super::line(&look, Role::Caption, Ink::Text3, count))
-            .width(Length::Fixed(56.0))
-            .center_x(Length::Fixed(56.0)),
+            .width(Length::Fixed(count_width))
+            .center_x(Length::Fixed(count_width)),
+    ]
+    .spacing(tokens::SP1)
+    .align_y(Alignment::Center);
+    let bar = row![
+        counted,
+        Row::with_children(toggles).spacing(tokens::SP1),
         step(
             super::icons::CHEVRON_UP,
             "Previous match (Shift+Enter)",
@@ -257,5 +284,36 @@ pub fn picture<'a, M: 'a>(handle: iced::widget::svg::Handle, width: f32) -> Elem
     iced::widget::svg(handle)
         .width(Length::Fixed(width))
         .height(Length::Shrink)
+        .into()
+}
+
+/// The thread's column: at most 720 px wide, centred, clear of the pane's edges.
+pub fn column<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(container(content).max_width(COLUMN_WIDTH))
+        .center_x(Length::Fill)
+        .padding([0.0, tokens::SP6])
+        .into()
+}
+
+/// An agent's lettered mark and name, over its message.
+pub fn who<'a, M: 'a>(
+    look: &Look,
+    letter: &'a str,
+    (bg, fg): (iced::Color, iced::Color),
+    name: String,
+) -> Element<'a, M> {
+    row![
+        super::mark(look, letter, bg, fg, MARK_SIDE),
+        super::line(look, Role::Secondary, Ink::Text2, name),
+    ]
+    .spacing(tokens::SP2)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// The same column for what stands above and below the thread, whose scrollbar takes room at the edge.
+pub fn column_beside_bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(column(content))
+        .padding(iced::Padding::ZERO.right(super::layout::LIST_BAR_ROOM))
         .into()
 }

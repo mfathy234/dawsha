@@ -43,10 +43,28 @@ fn stopping_work(app: &App) -> Vec<String> {
 
 /// Opens the leaving question when something would be lost or stopped; false when quitting is safe.
 pub(super) fn must_ask(app: &mut App) -> bool {
+    ask_about(app, Vec::new())
+}
+
+/// As [`must_ask`], for a plain quit: one that installs an update also ends the running sessions.
+pub(super) fn must_ask_to_quit(app: &mut App) -> bool {
+    let running = app.panes.iter().filter(|pane| !pane.ended()).count();
+    let mut ends = Vec::new();
+    if running > 0 && super::update::installs_on_quit(app) {
+        let word = if running == 1 { "session" } else { "sessions" };
+        ends.push(format!(
+            "{running} running {word}: the downloaded update installs on quit"
+        ));
+    }
+    ask_about(app, ends)
+}
+
+fn ask_about(app: &mut App, ends: Vec<String>) -> bool {
     app.db.hold_cells();
     let files = app.files.dirty_paths().len();
     let items = unsaved_work(app);
-    let stops = stopping_work(app);
+    let mut stops = stopping_work(app);
+    stops.extend(ends);
     if items.is_empty() && stops.is_empty() && app.db.pending_changes() == 0 {
         return false;
     }

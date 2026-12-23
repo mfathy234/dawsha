@@ -9,8 +9,14 @@ use iced::mouse::ScrollDelta;
 /// Lines moved per mouse-wheel notch.
 const WHEEL_LINES: f32 = 3.0;
 
-fn cell_at(app: &App, point: iced::Point) -> Point {
-    let (w, h) = app.cell();
+fn cell_of(app: &App, i: usize) -> (f32, f32) {
+    app.panes
+        .get(i)
+        .map_or_else(|| app.cell(), |p| app.pane_cell(p))
+}
+
+fn cell_at(app: &App, i: usize, point: iced::Point) -> Point {
+    let (w, h) = cell_of(app, i);
     let col = ((point.x - PANE_PAD) / w).floor().max(0.0);
     let row = ((point.y - PANE_PAD) / h).floor().max(0.0);
     // Both are small non-negative whole numbers here.
@@ -21,10 +27,10 @@ fn cell_at(app: &App, point: iced::Point) -> Point {
 }
 
 pub(super) fn hover(app: &mut App, i: usize, point: iced::Point) {
-    let cell = cell_at(app, point);
+    let cell = cell_at(app, i, point);
     app.hover = Some((i, cell));
     app.term.pointer = point;
-    if point.x < PANE_PAD + app.cell().0 {
+    if point.x < PANE_PAD + cell_of(app, i).0 {
         if let Some(session) = app.panes.get(i).map(|p| p.snapshot.session) {
             super::term_tools::hover_left_edge(app, session);
         }
@@ -90,7 +96,17 @@ pub(super) fn select_word(app: &mut App, i: usize) {
 }
 
 pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
-    let (_, cell_h) = app.cell();
+    if app.modifiers.control() {
+        let turn = match delta {
+            ScrollDelta::Lines { y, .. } | ScrollDelta::Pixels { y, .. } => y,
+        };
+        if turn != 0.0 {
+            app.focused = i.min(app.panes.len().saturating_sub(1));
+            let _ = super::zoom::zoom(app, app.focused, if turn > 0.0 { 1 } else { -1 });
+        }
+        return;
+    }
+    let (_, cell_h) = cell_of(app, i);
     let lines = match delta {
         ScrollDelta::Lines { y, .. } => y * WHEEL_LINES,
         ScrollDelta::Pixels { y, .. } => y / cell_h,

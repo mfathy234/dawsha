@@ -231,8 +231,6 @@ pub struct DeliveryState {
     pub read_at: Option<std::time::Instant>,
     /// The work item and agent waiting for the user's choice.
     pub item_choice: Option<ItemAgentChoice>,
-    /// The last agent chosen for a work item in this window.
-    pub last_item_launcher: usize,
     /// Monotonic id for review requests, kept across close and reopen of the same pull request.
     pub review_request: u64,
     /// Current-branch PR overview and create form.
@@ -431,7 +429,6 @@ impl Default for DeliveryState {
             detail: None,
             read_at: None,
             item_choice: None,
-            last_item_launcher: DEFAULT_ITEM_LAUNCHER,
             review_request: 0,
             pr_tool: PrToolState::default(),
             pr_choice: None,

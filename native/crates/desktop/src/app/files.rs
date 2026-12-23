@@ -103,6 +103,10 @@ pub(super) fn file_link_resolved(
     explorer::open_at(app, &file.path, file.line, file.column)
 }
 
+pub fn go_to_id() -> iced::widget::Id {
+    iced::widget::Id::new("files-go-to")
+}
+
 /// Inserts the paths of one native drop gesture through the same route as clipboard text.
 pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<Msg> {
     let chat = app.layout == Layout::Chat;
@@ -140,7 +144,7 @@ pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<
     )
 }
 
-fn shell_syntax(command: Option<&str>) -> crate::file_drop::ShellSyntax {
+pub(super) fn shell_syntax(command: Option<&str>) -> crate::file_drop::ShellSyntax {
     let name = command
         .unwrap_or_default()
         .rsplit(['\\', '/'])
@@ -660,7 +664,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.go_to_open = true;
             app.files.go_to_query.clear();
             explorer::update_go_to_results(&mut app.files);
-            return Task::none();
+            return iced::widget::operation::focus(go_to_id());
         }
         FilesMsg::BottomPanelSelect(tab) => {
             app.files.bottom_panel = tab;

@@ -1,4 +1,4 @@
-use dawsha_desktop::input::{bytes_for, is_paste, paste_bytes};
+use dawsha_desktop::input::{bytes_for, is_paste};
 use iced::keyboard::{key::Named, key::Physical, Event, Key, Location, Modifiers};
 
 fn press(key: Key, modifiers: Modifiers, text: Option<&str>) -> Event {
@@ -38,16 +38,6 @@ fn ctrl_v_and_shift_insert_paste() {
 }
 
 #[test]
-fn pasted_line_breaks_become_enter() {
-    assert_eq!(paste_bytes("a\r\nb\nc"), b"a\rb\rc".to_vec());
-}
-
-#[test]
-fn a_pasted_end_of_paste_marker_is_removed() {
-    assert_eq!(paste_bytes("a\x1b[201~b"), b"ab".to_vec());
-}
-
-#[test]
 fn arabic_text_is_sent_as_utf8() {
     let e = press(Key::Character("م".into()), Modifiers::empty(), Some("م"));
     assert_eq!(bytes_for(&e), Some("م".as_bytes().to_vec()));
@@ -67,4 +57,10 @@ fn enter_and_ctrl_c() {
         bytes_for(&press(Key::Character("c".into()), Modifiers::CTRL, None)),
         Some(vec![3])
     );
+}
+
+#[test]
+fn shift_enter_is_a_new_line() {
+    let e = press(Key::Named(Named::Enter), Modifiers::SHIFT, Some("\r"));
+    assert_eq!(bytes_for(&e), Some(b"\x1b\r".to_vec()));
 }

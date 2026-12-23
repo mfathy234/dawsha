@@ -61,8 +61,16 @@ fn rules<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
 
 fn layout<'a>(app: &App, look: &Look) -> Block<'a> {
     let on = app.settings.agent_status.layout_snapshots;
+    let keep = app.settings.agent_status.keep_missing_folders;
     Block::Panel(vec![
         subhead(look, "Your layout", None),
+        toggle(
+            look,
+            "Keep panes whose folder is gone, with a warning",
+            Some("A pane stays in your layout with a warning when its project folder was moved or deleted, instead of disappearing.".into()),
+            keep,
+            Some(Msg::SetKeepMissingFolders(!keep)),
+        ),
         toggle(
             look,
             "Keep layout snapshots",

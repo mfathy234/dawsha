@@ -3,6 +3,8 @@
 mod comments;
 mod diff;
 
+pub(in crate::view) use diff::marked_line;
+
 use crate::app::turns::{finished, TurnMsg};
 use crate::app::{App, Msg};
 use crate::turn_cards::{FileChange, TurnSummary};
@@ -18,6 +20,9 @@ const CARD_WIDTH: f32 = 640.0;
 /// A card of file names alone stops at 76% of the 720 px thread.
 const PLAIN_CARD_WIDTH: f32 = 547.0;
 const TARGET_CHARS: usize = 64;
+/// The most characters of a file's name, and of its folder and name together, that a card's row has room for.
+const NAME_CHARS: usize = 40;
+const PATH_CHARS: usize = 54;
 const OUTPUT_LINES: usize = 24;
 /// Keeps a path that starts with right-to-left letters in left-to-right order.
 const LTR: &str = "\u{200E}";
@@ -195,6 +200,8 @@ fn file_row(
         icons::CHEVRON_RIGHT
     };
     let (parent, name) = shown_path(&file.path, folder);
+    let name = ui::fit_text(&name, NAME_CHARS);
+    let room = PATH_CHARS.saturating_sub(name.chars().count()).max(8);
     let status = match file.status {
         'A' => Ink::Done,
         'D' => Ink::Danger,
@@ -204,13 +211,8 @@ fn file_row(
         ui::icon_ink(look, chevron, ui::tokens::ICON_SM, Ink::Text3),
         ui::line(look, Role::MonoSm, status, file.status.to_string()),
         row![
-            ui::line(look, Role::MonoSm, Ink::Text3, ui::fit_text(&parent, 40)),
-            ui::line(
-                look,
-                Role::MonoSm,
-                Ink::Text,
-                format!("{LTR}{}", ui::fit_text(&name, 48))
-            ),
+            ui::line(look, Role::MonoSm, Ink::Text3, ui::fit_text(&parent, room)),
+            ui::line(look, Role::MonoSm, Ink::Text, format!("{LTR}{name}")),
         ],
         counts(look, file.added, file.removed),
     ]

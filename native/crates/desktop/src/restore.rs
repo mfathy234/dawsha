@@ -1,0 +1,254 @@
+//! The list of open panes kept across restarts (Electron's saved workspace): the file, and what of it
+//! may be started again. It holds no tokens, environment values, typed text or screen text.
+
+use crate::layouts::safe_id;
+use crate::pane::Kind;
+use crate::settings_start::{agent_id, agent_of};
+use dawsha_agents::scan::{resume_args, Agent};
+use dawsha_core::local_path::is_local;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
+
+const FILE_MAX: u64 = 1024 * 1024;
+const PANES_MAX: usize = 64;
+const TEXT_MAX: usize = 4096;
+/// After this many restores in a row that did not last, the next start does not restore.
+pub const FAILURES_MAX: u32 = 2;
+
+/// One open pane.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedPane {
+    pub kind: Kind,
+    pub folder: String,
+    /// The supervisor's session and when it started, which together name a session still running.
+    pub session: Option<(u64, u64)>,
+    /// The agent's own session id.
+    pub conversation: Option<String>,
+    pub name: Option<String>,
+    pub tag: Option<String>,
+    pub starred: bool,
+}
+
+/// The saved panes in their order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Saved {
+    pub panes: Vec<SavedPane>,
+    pub focus: usize,
+    /// "focus" for one maximised pane, "chat" for the chat of the focused one.
+    pub view: Option<String>,
+    pub failures: u32,
+}
+
+/// What reading the file found.
+#[derive(Debug)]
+pub enum Loaded {
+    Saved(Saved),
+    Nothing,
+    /// The file could not be understood and was renamed to this.
+    SetAside(PathBuf),
+    /// The file is still there and must not be written over.
+    Unreadable(io::Error),
+}
+
+pub fn load(file: &Path) -> Loaded {
+    let length = match std::fs::metadata(file) {
+        Ok(found) => found.len(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Loaded::Nothing,
+        Err(error) => return Loaded::Unreadable(error),
+    };
+    let parsed = if length > FILE_MAX {
+        None
+    } else {
+        match std::fs::read(file) {
+            Ok(bytes) => parse(&bytes),
+            Err(error) => return Loaded::Unreadable(error),
+        }
+    };
+    if let Some(saved) = parsed {
+        return Loaded::Saved(saved);
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis());
+    let mut kept = file.as_os_str().to_owned();
+    kept.push(format!(".unreadable-{stamp}"));
+    let kept = PathBuf::from(kept);
+    match std::fs::rename(file, &kept) {
+        Ok(()) => Loaded::SetAside(kept),
+        Err(error) => Loaded::Unreadable(error),
+    }
+}
+
+fn parse(bytes: &[u8]) -> Option<Saved> {
+    let value: Value = serde_json::from_slice(bytes).ok()?;
+    if value["version"].as_u64() != Some(1) {
+        return None;
+    }
+    let panes = value["panes"].as_array()?;
+    let small = |value: &Value| {
+        value
+            .as_str()
+            .filter(|text| text.len() <= TEXT_MAX)
+            .map(str::to_string)
+    };
+    Some(Saved {
+        panes: panes
+            .iter()
+            .take(PANES_MAX)
+            .filter_map(|pane| {
+                let kind = agent_of(pane["agent"].as_str()?)?;
+                Some(SavedPane {
+                    kind,
+                    folder: small(&pane["folder"])?,
+                    session: pane["session"].as_u64().zip(pane["startedAt"].as_u64()),
+                    conversation: small(&pane["conversation"])
+                        .filter(|id| kind != Kind::Shell && safe_id(id)),
+                    name: small(&pane["name"]),
+                    tag: small(&pane["tag"]),
+                    starred: pane["starred"].as_bool() == Some(true),
+                })
+            })
+            .collect(),
+        focus: value["focus"]
+            .as_u64()
+            .and_then(|at| usize::try_from(at).ok())
+            .unwrap_or(0),
+        view: small(&value["view"]),
+        failures: value["failures"]
+            .as_u64()
+            .and_then(|count| u32::try_from(count).ok())
+            .unwrap_or(0),
+    })
+}
+
+pub fn encode(saved: &Saved) -> String {
+    let panes: Vec<Value> = saved
+        .panes
+        .iter()
+        .take(PANES_MAX)
+        .map(|pane| {
+            json!({
+                "agent": agent_id(pane.kind),
+                "folder": pane.folder,
+                "session": pane.session.map(|(id, _)| id),
+                "startedAt": pane.session.map(|(_, at)| at),
+                "conversation": pane.conversation,
+                "name": pane.name,
+                "tag": pane.tag,
+                "starred": pane.starred,
+            })
+        })
+        .collect();
+    json!({
+        "version": 1,
+        "focus": saved.focus,
+        "view": saved.view,
+        "failures": saved.failures,
+        "panes": panes,
+    })
+    .to_string()
+}
+
+/// A pane the supervisor holds now.
+#[derive(Debug, Clone)]
+pub struct Live {
+    pub kind: Kind,
+    pub folder: String,
+    pub session: Option<(u64, u64)>,
+    pub conversation: Option<String>,
+    pub command: String,
+}
+
+fn folder_key(folder: &str) -> String {
+    crate::recent::clean(folder)
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+type Rule = dyn Fn(&SavedPane, &Live) -> bool;
+
+/// Which saved panes are already running. Each running pane answers for one saved pane at most, and
+/// when in doubt a pane counts as running, so that nothing is ever started twice.
+pub fn running(panes: &[SavedPane], live: &[Live]) -> Vec<bool> {
+    let mut used = vec![false; live.len()];
+    let mut held = vec![false; panes.len()];
+    let same_session =
+        |pane: &SavedPane, other: &Live| pane.session.is_some() && pane.session == other.session;
+    let same_conversation = |pane: &SavedPane, other: &Live| {
+        pane.conversation.as_deref().is_some_and(|id| {
+            other.conversation.as_deref() == Some(id)
+                || other.command.split_whitespace().any(|word| word == id)
+        })
+    };
+    let same_place = |pane: &SavedPane, other: &Live| {
+        pane.kind == other.kind
+            && folder_key(&pane.folder) == folder_key(&other.folder)
+            && other
+                .conversation
+                .as_ref()
+                .is_none_or(|id| pane.conversation.as_ref() == Some(id))
+    };
+    let rules: [&Rule; 3] = [&same_session, &same_conversation, &same_place];
+    for rule in rules {
+        for (i, pane) in panes.iter().enumerate() {
+            if held[i] {
+                continue;
+            }
+            let found = (0..live.len()).find(|&at| !used[at] && rule(pane, &live[at]));
+            if let Some(at) = found {
+                used[at] = true;
+                held[i] = true;
+            }
+        }
+    }
+    held
+}
+
+/// The arguments each pane to start gets, as Electron restores them: a known conversation is resumed
+/// once; without one, at most one Claude pane per folder continues the latest, and none where another
+/// pane already has a conversation by id. Everything else starts fresh.
+pub fn arguments(panes: &[SavedPane], live: &[Live]) -> Vec<Vec<String>> {
+    let mut continued: HashSet<String> = panes
+        .iter()
+        .filter(|pane| pane.kind == Kind::Claude && pane.conversation.is_some())
+        .map(|pane| folder_key(&pane.folder))
+        .chain(
+            live.iter()
+                .filter(|pane| pane.kind == Kind::Claude)
+                .map(|pane| folder_key(&pane.folder)),
+        )
+        .collect();
+    let mut resumed = HashSet::new();
+    panes
+        .iter()
+        .map(|pane| match (pane.kind, pane.conversation.as_deref()) {
+            (Kind::Shell, _) => Vec::new(),
+            (kind, Some(id)) if safe_id(id) && resumed.insert(id.to_string()) => {
+                let agent = match kind {
+                    Kind::Codex => Agent::Codex,
+                    Kind::Antigravity => Agent::Agy,
+                    _ => Agent::Claude,
+                };
+                resume_args(agent, id)
+            }
+            (Kind::Claude, None) if continued.insert(folder_key(&pane.folder)) => {
+                vec!["--continue".into()]
+            }
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// The folder a pane may start in: on this PC and there. An empty one is the supervisor's own.
+pub fn usable_folder(folder: &str) -> Option<String> {
+    if folder.is_empty() {
+        return Some(String::new());
+    }
+    if !is_local(Path::new(folder)) {
+        return None;
+    }
+    let resolved = crate::app::resume::checked_folder(folder).ok()?;
+    is_local(Path::new(&resolved)).then_some(resolved)
+}

@@ -182,3 +182,32 @@ fn the_screen_says_whether_the_program_asked_for_bracketed_paste() {
     s.feed(b"\x1b[?2004l");
     assert!(!s.bracketed_paste());
 }
+
+#[test]
+fn clearing_the_history_keeps_the_screen() {
+    let mut s = Screen::new(10, 3);
+    s.feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+    let (before, top, _) = s.history();
+    assert_eq!(top, 2);
+    s.clear_history();
+    let (rows, top, offset) = s.history();
+    assert_eq!((top, offset), (0, 0));
+    let text = |rows: &[dawsha_core::message::HistoryRow]| {
+        rows.iter().map(|row| row.text.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(text(&rows), text(&before[2..]));
+}
+
+#[test]
+fn a_bracketed_paste_is_one_paste_that_its_text_cannot_close() {
+    use dawsha_terminal::screen::paste_bytes;
+    assert_eq!(
+        paste_bytes("one\r\ntwo\nthree", true),
+        b"\x1b[200~one\rtwo\rthree\x1b[201~"
+    );
+    assert_eq!(
+        paste_bytes("a\x1b[20\x1b[201~1~\u{9b}201~b", true),
+        b"\x1b[200~a[20[201~1~201~b\x1b[201~"
+    );
+    assert_eq!(paste_bytes("one\ntwo", false), b"one\rtwo");
+}

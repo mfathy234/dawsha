@@ -48,7 +48,7 @@ pub(super) fn add_request(app: &mut crate::app::App) -> Task<crate::app::Msg> {
         })
         .is_some();
     if !collection_exists {
-        return Task::none();
+        app.http.collection_id = None;
     }
     let request = json!({"id":"draft","name":"New request","method":"GET","url":"","params":[],"headers":[],"auth":{"type":"inherit"},"body":{"type":"none","raw":""},"settings":{}});
     let draft_id = fresh_id("draft");

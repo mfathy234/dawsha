@@ -158,6 +158,7 @@ fn notice(pane: Option<&str>) -> HistoryRow {
         read: true,
         group: None,
         pane_id: pane.map(str::to_string),
+        view: None,
     }
 }
 

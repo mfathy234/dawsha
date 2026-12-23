@@ -20,6 +20,7 @@ pub mod chip;
 pub mod code_layout;
 pub mod code_view;
 pub mod columns;
+mod composer;
 pub mod context_area;
 pub mod dash;
 mod dash_anchor;
@@ -121,7 +122,8 @@ pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
-    run_button, run_config_picker, split, split_with_icon, tip_on, IconSize, Kind, Size,
+    icon_btn_counted, run_button, run_config_picker, split, split_with_icon, tip_on, Btn, IconSize,
+    Kind, Size,
 };
 pub use card::{
     anchor, card, card_button, card_headed, card_rows, filled, floating_card, region, seam, seam_v,
@@ -131,6 +133,7 @@ pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use columns::{stacked, Stack};
+pub use composer::composer;
 pub use context_area::context_area;
 pub use dialog::{
     confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, shorten, Verb,
@@ -165,7 +168,7 @@ pub use markdown::{
 pub use marks::{agent_color, highlighted};
 pub use menu::{
     menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row, menu_separator,
-    popup_layer, press_row, toast, Anchor,
+    popup_centered, popup_layer, press_row, toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
@@ -219,6 +222,37 @@ pub fn icon_sized<'a, M: 'a>(icon: icons::Icon, size: f32, color: Color) -> Elem
         .height(Length::Fixed(size))
         .style(move |_, _| svg::Style { color: Some(color) })
         .into()
+}
+
+/// A 16 px icon with a small accent dot at its corner while what it marks is new.
+pub fn marked_icon<'a, M: 'a>(
+    look: &Look,
+    icon: icons::Icon,
+    ink: Ink,
+    new: bool,
+) -> Element<'a, M> {
+    let mark = icon_ink(look, icon, tokens::ICON_MD, ink);
+    if !new {
+        return mark;
+    }
+    let color = look.ink(Ink::Accent);
+    let dot = iced::widget::container(iced::widget::Space::new())
+        .width(iced::Length::Fixed(7.0))
+        .height(iced::Length::Fixed(7.0))
+        .style(move |_| iced::widget::container::Style {
+            background: Some(color.into()),
+            border: iced::border::rounded(3.5),
+            ..iced::widget::container::Style::default()
+        });
+    let corner = iced::widget::container(dot)
+        .width(iced::Length::Fill)
+        .align_x(iced::alignment::Horizontal::Right);
+    iced::widget::stack![
+        iced::widget::container(mark).padding(iced::Padding::from([2.0, 3.0])),
+        corner
+    ]
+    .width(iced::Length::Fixed(tokens::ICON_MD + 6.0))
+    .into()
 }
 
 /// An icon in an ink colour of the theme.

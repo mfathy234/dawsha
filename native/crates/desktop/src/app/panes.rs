@@ -3,7 +3,7 @@
 use super::{position, App};
 use crate::layout::Rect;
 use crate::pane::name_panes;
-use crate::theme::PANE_FOOT;
+use crate::theme::{GAP, PANE_FOOT};
 use dawsha_core::message::Message;
 
 pub(super) fn next_size(app: &App) -> (u16, u16) {
@@ -32,11 +32,15 @@ pub(super) fn resize_all(app: &mut App) {
                 0.0
             };
             let drawn = super::drawer::height(app, session, rect.h);
-            let (cols, rows) = app.cells_for(Rect {
-                w: (rect.w - 2.0 * chrome.margin).max(1.0),
-                h: (rect.h - foot - chrome.extra_height() - drawn).max(1.0),
-                ..rect
-            });
+            let cell = app.pane_cell(pane);
+            let (cols, rows) = app.cells_at(
+                cell,
+                Rect {
+                    w: (rect.w - 2.0 * chrome.margin).max(1.0),
+                    h: (rect.h - foot - chrome.extra_height() - drawn).max(1.0),
+                    ..rect
+                },
+            );
             let changed = (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows);
             changed.then_some(Message::Resize {
                 session: pane.snapshot.session,
@@ -97,6 +101,7 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
         name_panes(&mut app.panes);
         resize_all(app);
+        super::restore::write(app);
     }
 }
 
@@ -104,4 +109,34 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
 pub fn confirm_name(app: &App) -> Option<String> {
     let session = app.confirm_close?;
     position(app, session).map(|i| app.panes[i].name.clone())
+}
+
+/// The share of a maximised view a pinned pane takes, as in the released app.
+const SIDE_SHARE: f32 = 0.32;
+
+impl App {
+    /// The pinned pane that stands beside the maximised one.
+    pub(super) fn side_pane(&self) -> Option<usize> {
+        let shown = self.focused.min(self.panes.len().checked_sub(1)?);
+        (0..self.panes.len()).find(|&i| i != shown && self.awake(i) && self.panes[i].mine.pinned)
+    }
+
+    pub(super) fn with_side_pane(&self) -> Vec<(usize, Rect)> {
+        let area = self.grid_area();
+        let shown = self.focused.min(self.panes.len() - 1);
+        let Some(side) = self.side_pane().filter(|_| self.awake(shown)) else {
+            return Vec::new();
+        };
+        let width = (area.w * SIDE_SHARE).floor();
+        let main = Rect {
+            w: area.w - width - GAP,
+            ..area
+        };
+        let beside = Rect {
+            x: area.x + main.w + GAP,
+            w: width,
+            ..area
+        };
+        vec![(shown, main), (side, beside)]
+    }
 }
