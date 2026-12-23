@@ -177,6 +177,16 @@ fn button_room(app: &App) -> f32 {
     match app.layout {
         Layout::Chat => 96.0,
         Layout::Missions if app.missions.wizard.is_some() => 64.0,
+        Layout::Inbox => 128.0,
+        Layout::Delivery
+            if app
+                .delivery
+                .detail
+                .as_ref()
+                .is_some_and(|pane| !pane.drafts.is_empty()) =>
+        {
+            64.0
+        }
         _ => 0.0,
     }
 }

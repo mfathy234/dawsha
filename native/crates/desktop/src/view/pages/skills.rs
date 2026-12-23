@@ -14,6 +14,8 @@ use iced::{Element, Length, Padding};
 
 const LIST: f32 = 1050.0;
 const SEARCH: f32 = 360.0;
+/// Under this width the search takes a line under the filters.
+const SEARCH_UNDER: f32 = 700.0;
 
 pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
@@ -30,8 +32,16 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         .entries
         .as_deref()
         .map(|entries| skills_view::visible(entries, state.kind, state.filter, &state.search));
-    let mut body =
-        column![kinds(state, &look), toolbar(state, &look, shown.as_deref())].spacing(SP3);
+    let mut body = column![
+        kinds(state, &look),
+        toolbar(
+            state,
+            &look,
+            shown.as_deref(),
+            app.grid_area().w - 2.0 * SP7
+        )
+    ]
+    .spacing(SP3);
     if let Some(error) = &state.error {
         body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
     }
@@ -79,6 +89,7 @@ fn toolbar(
     state: &SkillsState,
     look: &Look,
     shown: Option<&[SkillEntry]>,
+    width: f32,
 ) -> Element<'static, Msg> {
     let mut filters = row![].spacing(SP1);
     for filter in SkillFilter::ALL {
@@ -110,6 +121,14 @@ fn toolbar(
         skills_view::export_label(ids.len(), state.kind, state.filter),
     )
     .on_press_maybe((!state.busy && !ids.is_empty()).then_some(Msg::ExportSkills(ids)));
+    if width < SEARCH_UNDER {
+        return column![
+            row![filters, export].spacing(SP3).align_y(Vertical::Center),
+            search
+        ]
+        .spacing(SP3)
+        .into();
+    }
     row![filters, search, export]
         .spacing(SP3)
         .align_y(Vertical::Center)
@@ -117,17 +136,16 @@ fn toolbar(
 }
 
 fn card(entry: &SkillEntry, busy: bool, look: &Look) -> Element<'static, Msg> {
-    let mut name = row![ui::line(
-        look,
-        Role::CardTitle,
-        Ink::Text,
-        ui::ltr(&entry.name)
-    )]
+    let mut name = row![
+        ui::tc(look, Role::CardTitle, Ink::Text, ui::ltr(&entry.name))
+            .wrapping(Wrapping::WordOrGlyph)
+    ]
     .spacing(SP3)
     .align_y(Vertical::Center);
     if entry.linked {
         name = name.push(ui::chip(look, Tone::Accent, "Linked"));
     }
+    let name = name.wrap();
     let path = entry.path.display().to_string();
     let shown_path = match &entry.link_target {
         Some(target) => format!("{path} → {}", target.display()),

@@ -36,18 +36,18 @@ pub(super) fn review<'a>(
         page::hint(
             look,
             format!(
-                "{} tasks · {minutes} estimated minutes · {} concurrent jobs",
-                plan.tasks.len(),
-                plan.parallel
+                "{} · {minutes} estimated minutes · {}",
+                counted(plan.tasks.len(), "task", "tasks"),
+                counted(plan.parallel, "concurrent job", "concurrent jobs")
             ),
         ),
         page::hint(
             look,
             format!(
-                "{} · {}% reserve · {} retries",
+                "{} · {}% reserve · {}",
                 workers.join(", "),
                 plan.reserve,
-                plan.retries
+                counted(plan.retries, "retry", "retries")
             ),
         ),
         page::hint(look, format!("{mode} · {switching}")),
@@ -120,4 +120,9 @@ fn card<'a>(task: &MissionTask, look: &Look) -> Element<'a, Msg> {
             ..iced::Padding::ZERO
         })
         .into()
+}
+
+fn counted<N: std::fmt::Display + PartialEq + From<u8>>(count: N, one: &str, many: &str) -> String {
+    let word = if count == N::from(1) { one } else { many };
+    format!("{count} {word}")
 }
