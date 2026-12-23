@@ -102,6 +102,8 @@ pub struct HttpState {
     pub history_who: String,
     /// Open tab of the past call.
     pub history_tab: usize,
+    /// The quick request line of the Side panel.
+    pub quick: super::quick::Quick,
     /// The clear-history question is open.
     pub confirm_clear_history: bool,
     /// A WebSocket handshake is under way.

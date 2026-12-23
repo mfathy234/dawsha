@@ -77,6 +77,21 @@ pub(super) fn missions_loaded(app: &mut App, result: Result<Loaded, String>) {
     match result {
         Ok(loaded) => {
             let changed = !app.missions.loaded || app.missions.missions != loaded.missions;
+            let done: Vec<String> =
+                loaded
+                    .missions
+                    .iter()
+                    .filter(|mission| {
+                        mission.status == "complete"
+                            && app.missions.missions.iter().any(|before| {
+                                before.id == mission.id && before.status != "complete"
+                            })
+                    })
+                    .map(|mission| mission.plan.title.clone())
+                    .collect();
+            for name in done {
+                super::pip_life::happened(app, crate::pip_life::PipEvent::Mission { name });
+            }
             app.missions.engine = Some(loaded.engine);
             app.missions.loaded = true;
             app.missions.error = None;

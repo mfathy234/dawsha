@@ -179,6 +179,8 @@ pub enum HttpMsg {
     Folder(crate::app::http::folders::FolderMsg),
     /// An action of the Environments page.
     Env(crate::app::http::env_page::EnvMsg),
+    /// An action of the quick request line in the Side panel.
+    Quick(crate::app::http::quick::QuickMsg),
     /// Asks before removing one cookie.
     CancelDeleteCookie,
     /// Removes the cookie that was asked about.

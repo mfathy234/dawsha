@@ -85,6 +85,7 @@ mod http_tree;
 mod in_chat;
 #[cfg(test)]
 mod layout_check;
+pub(crate) mod layouts;
 mod limits_menu;
 mod mcp;
 mod mcp_form;
@@ -106,6 +107,7 @@ mod pane_head;
 mod pane_words;
 mod panel;
 mod pip_dialog;
+mod pip_note;
 mod pr_watch;
 pub(crate) mod presets;
 mod recordings;
@@ -123,6 +125,7 @@ mod services_perf_parts;
 mod services_ports;
 mod services_runs;
 mod services_table;
+mod services_toolbar;
 mod session;
 mod session_timeline;
 mod sessions;
@@ -179,6 +182,13 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
 fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     let mut layers: Vec<Element<'_, Msg>> = Vec::new();
+    let covered = app.recording_replay.is_some() || app.show_settings;
+    if app.settings.companion && !covered {
+        layers.extend(pip_note::layer(app, p));
+    }
+    if app.layout == Layout::Home && !app.show_settings {
+        layers.extend(home::undo_toast(app, p));
+    }
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers.push(dialog);
     }
@@ -300,6 +310,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             ),
         ));
     }
+    if let Some(dialog) = layouts::dialog(app, p) {
+        layers.push(dialog);
+    }
     if let Some(name) = confirm_name(app) {
         layers.push(confirm_dialog(name, p));
     }
@@ -329,7 +342,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if app.instructions.confirm_overwrite {
         if let Some(name) = app.instructions.editing {
             let look = crate::ui::Look::new(p);
-            layers.push(crate::ui::confirm(
+            let question = crate::ui::confirm(
                 &look,
                 crate::ui::Verb::Overwrite,
                 "file",
@@ -337,13 +350,14 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
                 "will replace the version on disk with your edits.",
                 Msg::ConfirmOverwriteInstruction,
                 Msg::CancelOverwriteInstruction,
-            ));
+            );
+            layers.push(crate::ui::dialog_layer(&look, question));
         }
     }
     if app.instructions.confirm_discard {
         if let Some(name) = app.instructions.editing {
             let look = crate::ui::Look::new(p);
-            layers.push(crate::ui::confirm(
+            let question = crate::ui::confirm(
                 &look,
                 crate::ui::Verb::Discard,
                 "edits",
@@ -351,7 +365,8 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
                 "will be lost.",
                 Msg::ConfirmDiscardInstruction,
                 Msg::CancelDiscardInstruction,
-            ));
+            );
+            layers.push(crate::ui::dialog_layer(&look, question));
         }
     }
     if app.layout == Layout::Files {
@@ -619,7 +634,7 @@ pub fn pip_floats(layout: Layout) -> bool {
 const PIP_GAP: f32 = 16.0;
 
 /// The height Pip keeps clear while a pane on screen has a footer.
-fn footer_room(app: &App) -> f32 {
+pub(crate) fn footer_room(app: &App) -> f32 {
     let footed = app.visible().iter().any(|(index, _)| {
         app.panes
             .get(*index)
@@ -632,12 +647,28 @@ fn footer_room(app: &App) -> f32 {
     }
 }
 
-/// Pip, in the bottom-right corner over the panes.
+/// Pip, in the bottom-right corner over the panes, or walking to the one that waits.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let picture = pip(
         pip_for(app, std::time::Instant::now()),
         app.settings.pip.size.pixels(),
     );
+    let now = std::time::Instant::now();
+    let walked = app
+        .pip_life
+        .walk
+        .map(|walk| walk.at(now, app.reduced_motion));
+    if let Some((left, top)) = walked {
+        return container(picture)
+            .padding(Padding {
+                left,
+                top,
+                ..Padding::ZERO
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
+    }
     container(picture)
         .padding(Padding {
             // Pip stays over the terminals, not over the side panel.
@@ -746,7 +777,7 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Panel {
         let area = app.grid_area();
         let beside = app.beside_width(app.sessions_room());
-        let start = if app.settings.sessions.panel_open {
+        let start = if app.side_shown(app.sessions_room()) {
             area.w
         } else {
             area.w + GAP

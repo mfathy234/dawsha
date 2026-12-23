@@ -115,6 +115,16 @@ impl Companion {
         true
     }
 
+    /// A hop of joy.
+    pub fn hop(&mut self) {
+        self.lift_speed = HOP_SPEED;
+    }
+
+    /// Whether anything moves in this mood: a resting or sleeping Pip is still, so it costs no redraws.
+    pub fn moving(&self, mood: Mood) -> bool {
+        matches!(mood, Mood::Working | Mood::Waiting) || self.lift > 0.0 || self.lift_speed > 0.0
+    }
+
     /// How far the body is raised by the breath, in art units.
     pub fn breath(&self) -> f32 {
         let phase = self.clock * std::f32::consts::TAU / BREATH_SECS;

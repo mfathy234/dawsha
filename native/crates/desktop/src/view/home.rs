@@ -12,6 +12,7 @@ use iced::{Element, Length, Padding};
 
 use super::home_board::{board_header, welcome_card};
 use super::home_day::{day_body, day_tools};
+pub(super) use super::home_edit::undo_toast;
 use super::home_edit::{edit_bar, handle, remove_tool};
 use super::home_limits::limits_column;
 use super::home_needs::{needs_body, needs_tools};
@@ -110,7 +111,7 @@ fn widget(
                 &look,
                 Some(handle(id, p)),
                 title,
-                vec![remove_tool(id, title, p)],
+                vec![remove_tool(id, p)],
                 content,
                 true,
             )
@@ -121,7 +122,7 @@ fn widget(
     let card = |mut tools: Vec<Element<'static, Msg>>, body: Element<'static, Msg>| {
         let lead = editing.then(|| handle(id, p));
         if editing {
-            tools = vec![remove_tool(id, title, p)];
+            tools = vec![remove_tool(id, p)];
         }
         dash::panel_card(&look, lead, title, tools, body, editing)
     };
@@ -153,6 +154,7 @@ fn widget(
         _ => card(Vec::new(), list(ports_body(app, p))),
     };
     if editing {
+        let picked = app.home.board.selected == Some(id);
         let content = stack![
             content,
             container(resize_grip(
@@ -170,6 +172,7 @@ fn widget(
             .align_right(Length::Fill)
             .align_bottom(Length::Fill),
         ]
+        .push(picked.then(|| dash::picked_ring(&look)))
         .into();
         dash::drop_zone(
             content,

@@ -273,7 +273,6 @@ pub(super) fn update(app: &mut App, message: ViewMsg) -> Task<Msg> {
             app.services.view.manager = manager;
             return rediscover(app);
         }
-        ViewMsg::RefreshRuns => return rediscover(app),
         ViewMsg::AddCommand => open_form(app, false),
         ViewMsg::EditCommand => open_form(app, true),
         ViewMsg::CancelEdit => {
@@ -359,7 +358,7 @@ pub(super) fn update(app: &mut App, message: ViewMsg) -> Task<Msg> {
     Task::none()
 }
 
-fn rediscover(app: &mut App) -> Task<Msg> {
+pub(super) fn rediscover(app: &mut App) -> Task<Msg> {
     let Some(folder) = app.services.folder.clone() else {
         return Task::none();
     };

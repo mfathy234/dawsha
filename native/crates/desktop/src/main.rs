@@ -93,6 +93,12 @@ fn boot() -> (App, Task<Msg>) {
             starts.push(Msg::UseFolder(folder));
         }
     }
+    if settings.home_layout.opens_at_start(
+        !settings.recent_folders.is_empty(),
+        std::env::var("DAWSHA_HOME_ON_START").ok().as_deref(),
+    ) {
+        starts.push(Msg::SetLayout(dawsha_desktop::app::Layout::Home));
+    }
     // DAWSHA_NATIVE_LAYOUT=home|missions|services|delivery|chat|focus|grid|files opens that layout at start.
     if let Some(layout) = std::env::var("DAWSHA_NATIVE_LAYOUT")
         .ok()
@@ -114,6 +120,11 @@ fn boot() -> (App, Task<Msg>) {
     app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
+    app.layouts.store = Some(std::sync::Arc::new(std::sync::Mutex::new(
+        dawsha_store::layout_snapshots::LayoutSnapshotStore::new(
+            dawsha_supervisor::paths::data_dir().join("layout-snapshots.json"),
+        ),
+    )));
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);

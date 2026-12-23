@@ -647,6 +647,13 @@ fn complete_switch(
         read.handovers,
         divider_text(kind.label(), &handover),
     );
+    super::pip_life::happened(
+        app,
+        crate::pip_life::PipEvent::Handover {
+            name: "The chat".into(),
+            to: kind.label().into(),
+        },
+    );
     app.chat.handover_file = path;
     app.focused = index;
     app.chat.error = None;

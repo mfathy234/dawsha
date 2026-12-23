@@ -392,6 +392,7 @@ fn forget(state: &mut HttpState) {
     }
     state.send_seq = state.send_seq.wrapping_add(1);
     state.send_cancel = None;
+    state.quick.forget();
     state.sending = false;
     state.run_cancel = None;
     state.running = false;

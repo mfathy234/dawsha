@@ -205,6 +205,9 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
             }
         }
         WatchEvent::Merged { key: _, result } => {
+            if result.is_ok() {
+                super::pip_life::happened(app, crate::pip_life::PipEvent::Merged { number: None });
+            }
             app.status = match result {
                 Ok(message) | Err(message) => message,
             };

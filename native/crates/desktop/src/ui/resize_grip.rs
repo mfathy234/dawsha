@@ -1,4 +1,4 @@
-//! The corner a card is resized by: two short edges, dragged like a window's corner. It reports how far the
+//! The corner a card is resized by: two short diagonal strokes, dragged like a window's corner. It reports how far the
 //! pointer went since it was taken, also while the pointer is outside it.
 
 use super::look::Look;
@@ -6,6 +6,9 @@ use iced::widget::canvas::{self, Action, Frame, LineCap, Path, Stroke};
 use iced::{mouse, Color, Element, Event, Length, Point, Rectangle, Renderer, Theme, Vector};
 
 const SIZE: f32 = 22.0;
+const INSET: f32 = 8.0;
+const LONG: f32 = 10.0;
+const SHORT: f32 = 5.0;
 
 struct Grip<'a, M> {
     color: Color,
@@ -68,10 +71,13 @@ impl<M: Clone> canvas::Program<M> for Grip<'_, M> {
         } else {
             self.color
         };
+        // Both strokes keep `INSET` from the corner, clear of the card's round border.
+        let far = SIZE - INSET;
         let edge = Path::new(|path| {
-            path.move_to(Point::new(16.0, 7.0));
-            path.line_to(Point::new(16.0, 16.0));
-            path.line_to(Point::new(7.0, 16.0));
+            for length in [LONG, SHORT] {
+                path.move_to(Point::new(far, far - length));
+                path.line_to(Point::new(far - length, far));
+            }
         });
         let stroke = Stroke::default()
             .with_color(color)

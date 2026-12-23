@@ -60,7 +60,7 @@ fn index(section: SettingsSection) -> &'static str {
         S::Appearance => "Theme Accent Emerald Ember Layout when Dawsha opens Grid Board Side panel Companion puppy Pip Sessions grid Calm focus Mission control Large session Font size Interface font Code and terminal font Arabic font Background image dim blur",
         S::Notifications => "Session info live status line Notifications done or needs you Long shell commands Warn me before a usage limit Catch-up away Sound",
         S::Agents => "Claude Codex Antigravity installed versions update check",
-        S::AgentStatus => "Detection rules agent-rules.json Agents controlling Dawsha allowed agents ask before opens pane types skill",
+        S::AgentStatus => "Detection rules agent-rules.json Your layout keep snapshots restore an earlier layout Agents controlling Dawsha allowed agents ask before opens pane types skill",
         S::Http => "Agent access Off Ask for writes Ask for every request Never ask Trusted environments History size Body cap megabytes Clear history Clear cookies",
         S::Accounts => "Claude accounts switch login add save rename colour remove near a limit suggest automatically threshold 5-hour weekly open tabs",
         S::ConnectedAccounts => "GitHub Azure DevOps token projects Board refresh",
