@@ -82,6 +82,16 @@ jobs:
       - name: Build the preview installer
         shell: pwsh
         run: pwsh packaging/build.ps1
+      - name: Try the update from Dawsha 1 with the real programs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.16.6 -R ${{ github.repository }} -p Dawsha-Setup-1.16.6.exe -D $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "could not download Dawsha 1.16.6" }
+          $setup = Get-ChildItem target/dist/Dawsha-Setup-*.exe | Select-Object -First 1
+          pwsh packaging/try-update.ps1 -Old "$env:RUNNER_TEMP/Dawsha-Setup-1.16.6.exe" -New $setup.FullName
+          if ($LASTEXITCODE -ne 0) { throw "the update did not go as it should" }
       - uses: actions/upload-artifact@v4
         with:
           name: dawsha-native-preview
