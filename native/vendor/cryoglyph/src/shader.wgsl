@@ -51,7 +51,7 @@ fn coverage_exponent(color: u32) -> f32 {
         f32(color & 0x000000ffu),
     ) / 255.0;
     let light = dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
-    return 1.08 - 0.81 * pow(light, 1.84);
+    return max(1.08 - 0.81 * pow(light, 1.84), 0.39);
 }
 
 @vertex
