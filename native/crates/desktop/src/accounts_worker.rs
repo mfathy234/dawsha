@@ -10,8 +10,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The sentence shown when the worker thread is gone and cannot take more work.
-const WORKER_STOPPED: &str =
-    "The accounts worker stopped. Reopen Dawsha Native to use accounts again.";
+const WORKER_STOPPED: &str = "The accounts worker stopped. Reopen Dawsha to use accounts again.";
 
 /// One piece of account work.
 #[derive(Clone, Debug, PartialEq, Eq)]

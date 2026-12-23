@@ -27,7 +27,7 @@ fn asset(name: &str, host: &str) -> Value {
 fn native_release(version: &str) -> Value {
     let installer = installer_name(version);
     json!({
-        "tag_name": format!("native-v{version}"),
+        "tag_name": format!("v{version}"),
         "assets": [
             asset(&installer, DOWNLOAD_HOST),
             asset(&format!("{installer}.sha256"), DOWNLOAD_HOST),
@@ -36,17 +36,17 @@ fn native_release(version: &str) -> Value {
 }
 
 fn release_list() -> Value {
-    let mut without_checksum = native_release("0.3.0");
-    without_checksum["assets"] = json!([asset(&installer_name("0.3.0"), DOWNLOAD_HOST)]);
-    let mut foreign_host = native_release("0.4.0");
+    let mut without_checksum = native_release("2.3.0");
+    without_checksum["assets"] = json!([asset(&installer_name("2.3.0"), DOWNLOAD_HOST)]);
+    let mut foreign_host = native_release("2.4.0");
     foreign_host["assets"][0]["browser_download_url"] =
-        json!("https://example.com/Dawsha-Native-Preview-Setup-0.4.0.exe");
+        json!("https://example.com/Dawsha-Setup-2.4.0.exe");
     json!([
         {"tag_name": "desktop-v9.9.9", "assets": []},
         {"tag_name": "v2.0.0", "assets": []},
-        native_release("0.1.0"),
-        native_release("0.9.0"),
-        native_release("0.10.0"),
+        native_release("2.1.0"),
+        native_release("2.9.0"),
+        native_release("2.10.0"),
         without_checksum,
         foreign_host,
     ])
@@ -72,12 +72,9 @@ fn offer(version: &str) -> Offer {
     Offer {
         version: version.to_string(),
         asset: installer_name(version),
-        installer_url: format!(
-            "{DOWNLOAD_HOST}native-v{version}/{}",
-            installer_name(version)
-        ),
+        installer_url: format!("{DOWNLOAD_HOST}v{version}/{}", installer_name(version)),
         checksum_url: format!(
-            "{DOWNLOAD_HOST}native-v{version}/{}.sha256",
+            "{DOWNLOAD_HOST}v{version}/{}.sha256",
             installer_name(version)
         ),
         notes: String::new(),
@@ -86,13 +83,13 @@ fn offer(version: &str) -> Offer {
 }
 
 #[test]
-fn only_native_tags_newer_than_this_build_are_offered() {
-    let picked = select_release(&release_list(), "0.1.0").expect("a newer native build");
+fn only_releases_newer_than_this_build_are_offered() {
+    let picked = select_release(&release_list(), "2.1.0").expect("a newer build");
     assert_eq!(
-        picked.version, "0.10.0",
+        picked.version, "2.10.0",
         "versions compare by number, not text"
     );
-    assert_eq!(picked.asset, "Dawsha-Native-Preview-Setup-0.10.0.exe");
+    assert_eq!(picked.asset, "Dawsha-Setup-2.10.0.exe");
     assert!(picked.installer_url.starts_with(DOWNLOAD_HOST));
     assert!(picked.checksum_url.ends_with(".exe.sha256"));
 }
@@ -100,32 +97,32 @@ fn only_native_tags_newer_than_this_build_are_offered() {
 #[test]
 fn a_release_without_its_checksum_or_from_another_host_is_skipped() {
     let only_broken = json!([
-        {"tag_name": "native-v0.3.0", "assets": [asset(&installer_name("0.3.0"), DOWNLOAD_HOST)]},
-        {"tag_name": "native-v0.4.0", "assets": [
-            asset(&installer_name("0.4.0"), "https://example.com/"),
-            asset(&format!("{}.sha256", installer_name("0.4.0")), "https://example.com/")
+        {"tag_name": "v0.3.0", "assets": [asset(&installer_name("2.3.0"), DOWNLOAD_HOST)]},
+        {"tag_name": "v0.4.0", "assets": [
+            asset(&installer_name("2.4.0"), "https://example.com/"),
+            asset(&format!("{}.sha256", installer_name("2.4.0")), "https://example.com/")
         ]},
     ]);
-    assert!(select_release(&only_broken, "0.1.0").is_none());
+    assert!(select_release(&only_broken, "2.1.0").is_none());
 }
 
 #[test]
 fn a_checksum_for_another_file_or_a_broken_one_is_refused() {
-    let other = format!("{HELLO_SHA256}  Dawsha-Native-Preview-Setup-0.1.0.exe");
-    assert!(parse_checksum(&other, "Dawsha-Native-Preview-Setup-0.2.0.exe").is_none());
-    assert!(parse_checksum("not a digest", "Dawsha-Native-Preview-Setup-0.2.0.exe").is_none());
-    assert!(parse_checksum("", "Dawsha-Native-Preview-Setup-0.2.0.exe").is_none());
+    let other = format!("{HELLO_SHA256}  Dawsha-Setup-2.1.0.exe");
+    assert!(parse_checksum(&other, "Dawsha-Setup-2.2.0.exe").is_none());
+    assert!(parse_checksum("not a digest", "Dawsha-Setup-2.2.0.exe").is_none());
+    assert!(parse_checksum("", "Dawsha-Setup-2.2.0.exe").is_none());
 }
 
 #[test]
 fn a_matching_installer_is_kept_in_the_updates_folder_even_with_an_arabic_name() {
     let dir = scratch("keep").join("تحديثات");
     let download = FakeDownload {
-        checksum: Ok(format!("{HELLO_SHA256}  {}", installer_name("0.2.0"))),
+        checksum: Ok(format!("{HELLO_SHA256}  {}", installer_name("2.2.0"))),
         installer: Ok(b"hello".to_vec()),
     };
-    let path = download_offer(&download, &offer("0.2.0"), &dir).expect("the download checks out");
-    assert_eq!(path, dir.join(installer_name("0.2.0")));
+    let path = download_offer(&download, &offer("2.2.0"), &dir).expect("the download checks out");
+    assert_eq!(path, dir.join(installer_name("2.2.0")));
     assert_eq!(fs::read(&path).expect("kept"), b"hello");
 }
 
@@ -133,14 +130,14 @@ fn a_matching_installer_is_kept_in_the_updates_folder_even_with_an_arabic_name()
 fn a_bad_hash_deletes_the_installer_and_says_so_plainly() {
     let dir = scratch("bad-hash");
     let download = FakeDownload {
-        checksum: Ok(format!("{EMPTY_SHA256}  {}", installer_name("0.2.0"))),
+        checksum: Ok(format!("{EMPTY_SHA256}  {}", installer_name("2.2.0"))),
         installer: Ok(b"hello".to_vec()),
     };
     let error =
-        download_offer(&download, &offer("0.2.0"), &dir).expect_err("the hash does not match");
+        download_offer(&download, &offer("2.2.0"), &dir).expect_err("the hash does not match");
     assert!(error.contains("checksum"), "{error}");
     assert!(
-        !dir.join(installer_name("0.2.0")).exists(),
+        !dir.join(installer_name("2.2.0")).exists(),
         "the bad installer is deleted"
     );
 }
@@ -152,8 +149,8 @@ fn an_unreadable_checksum_stops_before_anything_is_downloaded() {
         checksum: Ok("nothing useful".to_string()),
         installer: Ok(b"hello".to_vec()),
     };
-    assert!(download_offer(&download, &offer("0.2.0"), &dir).is_err());
-    assert!(!dir.join(installer_name("0.2.0")).exists());
+    assert!(download_offer(&download, &offer("2.2.0"), &dir).is_err());
+    assert!(!dir.join(installer_name("2.2.0")).exists());
 }
 
 fn installed_window() -> App {
@@ -184,7 +181,7 @@ fn restarting_asks_first_and_only_a_ready_installed_update_can_be_restarted_into
     );
 
     app.update.status = UpdateStatus::Ready;
-    app.update.version = Some("0.2.0".to_string());
+    app.update.version = Some("2.2.0".to_string());
     let _ = update(&mut app, Msg::AskRestartUpdate);
     assert!(app.update_confirm, "a ready update asks first");
 
@@ -228,7 +225,7 @@ fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
     app.update.version = Some("99.0.0".into());
     app.update_offer = Some(Offer {
         version: "99.0.0".into(),
-        asset: "Dawsha-Native-Preview-Setup-99.0.0.exe".into(),
+        asset: "Dawsha-Setup-99.0.0.exe".into(),
         installer_url: format!("{DOWNLOAD_HOST}installer"),
         checksum_url: format!("{DOWNLOAD_HOST}checksum"),
         notes: String::new(),
@@ -244,29 +241,34 @@ fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
 
 #[test]
 fn stable_skips_previews_preview_takes_the_newest_of_both_and_going_back_is_older_stable() {
-    let mut flagged = native_release("0.12.0");
+    let mut flagged = native_release("2.12.0");
     flagged["prerelease"] = json!(true);
     let releases = json!([
-        native_release("0.9.0"),
-        native_release("0.10.0-preview.2"),
-        native_release("0.10.0-preview.10"),
+        native_release("2.9.0"),
+        native_release("2.10.0-preview.2"),
+        native_release("2.10.0-preview.10"),
         flagged,
     ]);
-    assert!(select_release(&releases, "0.9.0").is_none());
-    let preview = select_from(&releases, "0.10.0-preview.2", Channel::Preview).expect("newer");
-    assert_eq!(preview.version, "0.12.0");
-    let older = select_back(&releases, "0.10.0-preview.10").expect("an older stable");
-    assert_eq!(older.version, "0.9.0");
+    assert!(select_release(&releases, "2.9.0").is_none());
+    let preview = select_from(&releases, "2.10.0-preview.2", Channel::Preview).expect("newer");
+    assert_eq!(preview.version, "2.12.0");
+    let older = select_back(&releases, "2.10.0-preview.10").expect("an older stable");
+    assert_eq!(older.version, "2.9.0");
+    let earlier_app = json!([native_release("1.16.6")]);
+    assert!(
+        select_back(&earlier_app, "2.10.0-preview.10").is_none(),
+        "the earlier Dawsha's installer is never run"
+    );
     assert!(dawsha_desktop::update_check::is_newer(
-        "0.10.0",
-        "0.10.0-preview.10"
+        "2.10.0",
+        "2.10.0-preview.10"
     ));
 }
 
 #[test]
 fn only_this_projects_releases_and_githubs_download_hosts_are_followed() {
     assert!(allowed_download_url(&format!(
-        "{DOWNLOAD_HOST}native-v1.0.0/a.exe"
+        "{DOWNLOAD_HOST}v1.0.0/a.exe"
     )));
     assert!(allowed_download_url(
         "https://objects.githubusercontent.com/a"
@@ -283,8 +285,8 @@ fn only_this_projects_releases_and_githubs_download_hosts_are_followed() {
 #[test]
 fn an_older_version_is_not_downloaded_unless_the_person_asked_to_go_back() {
     let mut app = installed_window();
-    app.update.current_version = "0.10.0".into();
-    app.update_offer = Some(offer("0.9.0"));
+    app.update.current_version = "2.10.0".into();
+    app.update_offer = Some(offer("2.9.0"));
     let _ = update(&mut app, Msg::DownloadUpdate);
     assert_eq!(app.update.status, UpdateStatus::Error);
 }

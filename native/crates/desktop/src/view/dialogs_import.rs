@@ -1,4 +1,4 @@
-//! The "Bring everything over from Dawsha" dialog, in the frame of the settings import.
+//! The "Bring everything over from Dawsha 1" dialog, in the frame of the settings import.
 
 use crate::app::Msg;
 use crate::data_import::{count_words, Dialog, ImportMsg};
@@ -93,7 +93,7 @@ pub(super) fn data_import_dialog(dialog: &Dialog, p: Palette) -> Element<'static
     let (title, body, actions): (&str, Element<'static, Msg>, Vec<Element<'static, Msg>>) =
         match dialog {
             Dialog::Looking => (
-                "Bring everything over from Dawsha",
+                "Bring everything over from Dawsha 1",
                 words("Looking at what Dawsha has…"),
                 vec![close("Cancel")],
             ),
@@ -113,8 +113,8 @@ pub(super) fn data_import_dialog(dialog: &Dialog, p: Palette) -> Element<'static
                 }
                 if scan.is_empty() {
                     (
-                        "Bring everything over from Dawsha",
-                        words("Nothing from Dawsha was found on this PC."),
+                        "Bring everything over from Dawsha 1",
+                        words("Nothing from Dawsha 1 was found on this PC."),
                         if *can_undo {
                             actions
                         } else {
@@ -128,14 +128,14 @@ pub(super) fn data_import_dialog(dialog: &Dialog, p: Palette) -> Element<'static
                             .into(),
                     );
                     (
-                        "Bring everything over from Dawsha",
+                        "Bring everything over from Dawsha 1",
                         found(&look, scan, ticked),
                         actions,
                     )
                 }
             }
             Dialog::Copying => (
-                "Bring everything over from Dawsha",
+                "Bring everything over from Dawsha 1",
                 words("Copying and checking…"),
                 Vec::new(),
             ),
@@ -158,7 +158,7 @@ pub(super) fn data_import_dialog(dialog: &Dialog, p: Palette) -> Element<'static
                         &look,
                         Role::Secondary,
                         Ink::Text3,
-                        "Changed files were copied to the backups folder first. Close and open Dawsha Native again to see breakpoints and file history.",
+                        "Changed files were copied to the backups folder first. Close and open Dawsha again to see breakpoints and file history.",
                     ));
                     actions.push(act(&look, Kind::Default, "Undo import", ImportMsg::AskUndo));
                 }

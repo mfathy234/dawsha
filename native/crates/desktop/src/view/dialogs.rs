@@ -416,7 +416,7 @@ pub(super) fn update_dialog<'a>(version: &str, running: usize, p: Palette) -> El
     ask(
         p,
         format!("Restart to install {version}?"),
-        format!("Dawsha Native closes and installs {version}, then opens again. {sessions}"),
+        format!("Dawsha closes and installs {version}, then opens again. {sessions}"),
         format!("Install {version} and restart"),
         Kind::Primary,
         Msg::ConfirmRestartUpdate,
@@ -430,7 +430,7 @@ pub(super) fn go_back_dialog<'a>(current: &str, older: &str, p: Palette) -> Elem
         p,
         format!("Go back from {current} to {older}?"),
         format!(
-            "{older} is the newest stable version and is older than {current}. It is downloaded now and installed when you restart or quit Dawsha Native."
+            "{older} is the newest stable version and is older than {current}. It is downloaded now and installed when you restart or quit Dawsha."
         ),
         format!("Go back to {older}"),
         Kind::Primary,

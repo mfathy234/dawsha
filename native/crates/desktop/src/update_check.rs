@@ -1,4 +1,4 @@
-//! The native preview's updates: finds the newest `native-v` release on GitHub, downloads its installer, and checks it
+//! The app's updates: finds the newest release from 2.0.0 on on GitHub, downloads its installer, and checks it
 //! against the published SHA-256 before the window offers to install it.
 
 use dawsha_accounts::{HttpMethod, HttpRequest, HttpSend};
@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 
 /// The GitHub API address that lists the repository's releases.
 pub const RELEASES_URL: &str = "https://api.github.com/repos/mfathy234/dawsha/releases";
-/// Only releases whose tag starts with this belong to the native preview.
-pub const TAG_PREFIX: &str = "native-v";
+/// What every release's tag starts with.
+pub const TAG_PREFIX: &str = "v";
+/// The first version of this app. Older releases are the earlier Dawsha, whose installers this one never runs.
+const FIRST_MAJOR: u64 = 2;
 /// The User-Agent GitHub expects from API clients.
 pub const USER_AGENT: &str = "dawsha-native";
 /// The folder inside the native data folder where downloaded installers wait.
@@ -75,7 +77,7 @@ pub struct Found {
 pub struct Offer {
     /// The release's version, without the tag prefix.
     pub version: String,
-    /// The installer's file name, `Dawsha-Native-Preview-Setup-<version>.exe`.
+    /// The installer's file name, `Dawsha-Setup-<version>.exe`.
     pub asset: String,
     /// Where the installer is downloaded from.
     pub installer_url: String,
@@ -149,7 +151,7 @@ fn get(url: &str) -> Result<ureq::Response, String> {
 
 /// The installer's file name for a version.
 pub fn installer_name(version: &str) -> String {
-    format!("Dawsha-Native-Preview-Setup-{version}.exe")
+    format!("Dawsha-Setup-{version}.exe")
 }
 
 /// The request for the release list, without a token.
@@ -185,17 +187,17 @@ pub fn find_offer(http: &dyn HttpSend, current: &str, channel: Channel) -> Resul
     Ok(Found { newer, back })
 }
 
-/// The newest stable native release newer than `current` that publishes both its installer and its checksum.
+/// The newest stable release newer than `current` that publishes both its installer and its checksum.
 pub fn select_release(releases: &Value, current: &str) -> Option<Offer> {
     select_from(releases, current, Channel::Stable)
 }
 
-/// The newest native release on `channel` that is newer than `current`.
+/// The newest release on `channel` that is newer than `current`.
 pub fn select_from(releases: &Value, current: &str, channel: Channel) -> Option<Offer> {
     newest(releases, channel, |version| is_newer(version, current))
 }
 
-/// The newest stable native release older than `current`, for the person's own "go back".
+/// The newest stable release older than `current`, for the person's own "go back".
 pub fn select_back(releases: &Value, current: &str) -> Option<Offer> {
     newest(releases, Channel::Stable, |version| {
         is_newer(current, version)
@@ -215,7 +217,8 @@ fn offer_from(release: &Value, channel: Channel, wanted: &impl Fn(&str) -> bool)
     let version = tag.strip_prefix(TAG_PREFIX)?;
     let flag = |name: &str| release.get(name).and_then(Value::as_bool) == Some(true);
     let held_back = channel == Channel::Stable && (flag("prerelease") || is_prerelease(version));
-    if flag("draft") || held_back || parse_version(version).is_none() || !wanted(version) {
+    let earlier_app = parse_version(version).is_none_or(|v| v.core.first() < Some(&FIRST_MAJOR));
+    if flag("draft") || held_back || earlier_app || !wanted(version) {
         return None;
     }
     let asset = installer_name(version);

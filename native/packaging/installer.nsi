@@ -1,8 +1,10 @@
-; Dawsha Native (preview) per-user installer. Built by build.ps1; installs beside Electron Dawsha
+; Dawsha 2 per-user installer. Built by build.ps1; installs beside Dawsha 1
 ; without touching its files or profile. Data lives in %LOCALAPPDATA%\DawshaNative.
 ; New files are unpacked into update-new and swapped in by setup-helper.ps1, so a failed update leaves
 ; the installed version as it was. Only processes that run from the install folder are ever stopped.
 ; Switches: /S silent, /FROMAPP the app already asked about running sessions, /NORUN do not reopen.
+; Dawsha 1 updates itself by running this file with "--updated /S", plus "--force-run" when the person pressed
+; Restart; without that word it is quitting, so no window is opened.
 Unicode true
 !ifndef VERSION
   !error "Pass /DVERSION (build.ps1 reads it from Cargo.toml)."
@@ -13,16 +15,17 @@ Unicode true
 !ifndef OUTDIR
   !define OUTDIR "${TARGET}\dist"
 !endif
-!define APP "Dawsha Native (preview)"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DawshaNativePreview"
+; The Start menu and the list of installed apps say 2, so nobody mixes it up with Dawsha 1 beside it.
+!define APP "Dawsha 2"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Dawsha2"
 !define POWERSHELL '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup-helper.ps1"'
 
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "WinMessages.nsh"
 
-Name "${APP}"
-OutFile "${OUTDIR}\Dawsha-Native-Preview-Setup-${VERSION}.exe"
+Name "Dawsha"
+OutFile "${OUTDIR}\Dawsha-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\DawshaNative"
 ; An update goes where the person installed it.
 InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
@@ -52,7 +55,7 @@ Function GiveUp
   RMDir "$INSTDIR"
   SetErrorLevel 2
   ${If} $FromApp == 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Dawsha Native could not be updated. The installed version is unchanged."
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Dawsha could not be updated. The installed version is unchanged."
     ${If} $Reopen == 1
     ${AndIf} ${FileExists} "$INSTDIR\dawsha-native.exe"
       Exec '"$INSTDIR\dawsha-native.exe"'
@@ -77,9 +80,18 @@ Section "Install"
   ${If} ${Errors}
     StrCpy $Reopen 1
   ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "--updated" $R1
+  ${IfNot} ${Errors}
+    ClearErrors
+    ${GetOptions} $R0 "--force-run" $R1
+    ${If} ${Errors}
+      StrCpy $Reopen 0
+    ${EndIf}
+  ${EndIf}
 
   ${If} ${FileExists} "$INSTDIR\portable.txt"
-    MessageBox MB_OK|MB_ICONEXCLAMATION "This folder holds a portable copy of Dawsha Native. Choose another folder." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "This folder holds a portable copy of Dawsha. Choose another folder." /SD IDOK
     SetErrorLevel 2
     Abort
   ${EndIf}
@@ -91,7 +103,7 @@ Section "Install"
     ${OrIf} ${FileExists} "$INSTDIR\Uninstall.exe"
     ${OrIf} ${FileExists} "$INSTDIR\request-feed\*.*"
     ${OrIf} ${FileExists} "$INSTDIR\bin\dawsha-native.cmd"
-      MessageBox MB_OK|MB_ICONEXCLAMATION "This folder already holds files with the same names as Dawsha Native. Choose another folder." /SD IDOK
+      MessageBox MB_OK|MB_ICONEXCLAMATION "This folder already holds files with the same names as Dawsha. Choose another folder." /SD IDOK
       SetErrorLevel 2
       Abort
     ${EndIf}
@@ -125,7 +137,7 @@ Section "Install"
       Goto window_check
     ${EndIf}
     ${IfNot} ${Silent}
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Dawsha Native is open. Close it, then press Retry." IDRETRY window_check
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Dawsha is open. Close it, then press Retry." IDRETRY window_check
     ${EndIf}
     ; It is still open, so there is nothing to reopen.
     StrCpy $Reopen 0
@@ -192,7 +204,7 @@ Section "Uninstall"
   !insertmacro Helper Window
   ${If} $0 == 0
   ${AndIf} $1 != "0"
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Dawsha Native is open. Close it, then press Retry." /SD IDCANCEL IDRETRY un_window_check
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Dawsha is open. Close it, then press Retry." /SD IDCANCEL IDRETRY un_window_check
     Abort
   ${EndIf}
 
@@ -210,5 +222,5 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
-  MessageBox MB_OK|MB_ICONINFORMATION "Your Dawsha Native data stays in $LOCALAPPDATA\DawshaNative. Delete that folder yourself if you no longer want it." /SD IDOK
+  MessageBox MB_OK|MB_ICONINFORMATION "Your Dawsha data stays in $LOCALAPPDATA\DawshaNative. Delete that folder yourself if you no longer want it." /SD IDOK
 SectionEnd

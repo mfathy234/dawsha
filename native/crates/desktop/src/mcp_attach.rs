@@ -62,7 +62,7 @@ fn write(
 ) -> Result<McpEntry, String> {
     if !program.is_file() {
         return Err(format!(
-            "The dawsha program is not beside Dawsha Native, so agents cannot use {feature}."
+            "The dawsha program is not beside Dawsha, so agents cannot use {feature}."
         ));
     }
     let config = json!({ "mcpServers": { name: {

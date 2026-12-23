@@ -30,7 +30,7 @@ pub fn stage(scan: &Scan, kinds: &[Kind], native: &Path) -> Result<Staged, Strin
         return Err("The native data folder is inside Dawsha's folder.".into());
     }
     if crate::journal::load(native)?.is_some_and(|j| j.state != crate::journal::DONE) {
-        return Err("An earlier import stopped. Start Dawsha Native again to finish it.".into());
+        return Err("An earlier import stopped. Start Dawsha again to finish it.".into());
     }
     let folder = staging(native);
     if folder.exists() {

@@ -1,12 +1,11 @@
-name: Native release
+name: Release (Dawsha 2)
 
 # Started by hand only. It makes a DRAFT release and never publishes one.
 # Protect the "native-release" environment in Settings, Environments (required reviewers) so that a run waits
 # for approval.
 #
-# The released Dawsha app is not touched: its workflow runs on tags that start with "v", and these start with
-# "native-v"; and these releases are never marked "latest", which is what its updater reads. When publishing
-# the draft by hand, keep "Set as the latest release" OFF (or use the gh command in the run's summary).
+# Dawsha 1 reads latest.yml from the newest release, so publishing a stable draft as "latest" is what offers
+# this version to everyone who has Dawsha 1. A preview is never marked latest.
 on:
   workflow_dispatch:
     inputs:
@@ -59,22 +58,38 @@ jobs:
         shell: pwsh
         working-directory: native
         run: pwsh packaging/build.ps1
+      # The way Dawsha 1 runs it when it updates itself while quitting: silent, and no window afterwards.
+      - name: Install it silently, look at it and remove it
+        shell: pwsh
+        run: |
+          $dist = "native/target/dist"
+          $home2 = "$env:LOCALAPPDATA\Programs\DawshaNative"
+          $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Dawsha 2.lnk"
+          Start-Process "$dist/Dawsha-Setup-$env:VERSION.exe" -ArgumentList '--updated', '/S' -Wait
+          foreach ($file in "$home2\dawsha-native.exe", "$home2\dawsha-supervisor.exe", "$home2\Uninstall.exe", $shortcut) {
+            if (-not (Test-Path $file)) { throw "missing after the installation: $file" }
+          }
+          if (Get-Process dawsha-native -ErrorAction SilentlyContinue) { throw "a window was opened while quitting" }
+          Start-Process "$home2\Uninstall.exe" -ArgumentList '/S', "_?=$home2" -Wait
+          if (Test-Path "$home2\dawsha-native.exe") { throw "the uninstaller left the program behind" }
       - name: Create the draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "native-v$env:VERSION"
+          $tag = "v$env:VERSION"
           $dist = "native/target/dist"
           $files = @(
-            "$dist/Dawsha-Native-Preview-Setup-$env:VERSION.exe",
-            "$dist/Dawsha-Native-Preview-Setup-$env:VERSION.exe.sha256",
-            "$dist/Dawsha-Native-Preview-$env:VERSION-portable.zip",
-            "$dist/Dawsha-Native-Preview-$env:VERSION-portable.zip.sha256"
+            "$dist/Dawsha-Setup-$env:VERSION.exe",
+            "$dist/Dawsha-Setup-$env:VERSION.exe.sha256",
+            "$dist/Dawsha-Portable-$env:VERSION.zip",
+            "$dist/Dawsha-Portable-$env:VERSION.zip.sha256",
+            "$dist/latest.yml"
           )
           foreach ($file in $files) { if (-not (Test-Path $file)) { throw "missing $file" } }
           $extra = @()
-          if ($env:CHANNEL -eq 'preview') { $extra += '--prerelease' }
-          gh release create $tag @files --draft --latest=false --target $env:GITHUB_SHA --title "Dawsha Native $env:VERSION" --notes-file "$env:RUNNER_TEMP\notes.md" @extra
+          $latest = 'true'
+          if ($env:CHANNEL -eq 'preview') { $extra += '--prerelease'; $latest = 'false' }
+          gh release create $tag @files --draft --latest=false --target $env:GITHUB_SHA --title "Dawsha $env:VERSION" --notes-file "$env:RUNNER_TEMP\notes.md" @extra
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
-          "Draft created. Publish it with: ``gh release edit $tag --draft=false --latest=false``" >> $env:GITHUB_STEP_SUMMARY
+          "Draft created. Publish it with: ``gh release edit $tag --draft=false --latest=$latest``" >> $env:GITHUB_STEP_SUMMARY

@@ -378,7 +378,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         },
         Message::Bye => {
             app.link = None;
-            app.status = "This window was replaced by a newer Dawsha Native window.".into();
+            app.status = "This window was replaced by a newer Dawsha window.".into();
         }
         _ => {}
     }
