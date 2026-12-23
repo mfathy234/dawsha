@@ -1,13 +1,16 @@
-import type { PullRequest, WorkItem } from './devops'
+import type { PipelineStatus, PullRequest, WorkItem } from './devops'
 
 /** Which pull requests the Board shows. */
 export type PrShow = 'all' | 'mine' | 'review'
 /** `project` is a project id; empty means every project. */
-export interface PrFilter { query: string; show: PrShow; author: string; project: string }
+export interface PrFilter { query: string; show: PrShow; author: string; project: string; build: BuildFilter }
+/** A pipeline state, or empty for any build. */
+export type BuildFilter = '' | PipelineStatus
+export const BUILD_FILTERS: readonly PipelineStatus[] = ['passed', 'failed', 'running', 'unknown']
 /** `me`, `everyone`, `unassigned`, or one person's display name. */
 export interface ItemFilter { query: string; person: string; type: string; project: string }
 
-export const DEFAULT_PR_FILTER: PrFilter = { query: '', show: 'all', author: '', project: '' }
+export const DEFAULT_PR_FILTER: PrFilter = { query: '', show: 'all', author: '', project: '', build: '' }
 export const DEFAULT_ITEM_FILTER: ItemFilter = { query: '', person: 'me', type: '', project: '' }
 
 const fold = (text: string): string => text.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
@@ -26,6 +29,7 @@ export function filterPullRequests<T extends PullRequest>(prs: readonly T[], fil
     if (filter.show === 'mine' && !pr.isMine) return false
     if (filter.show === 'review' && !pr.reviewers.some(reviewer => reviewer.isMe) && !pr.waitingOnMe) return false
     if (filter.author && pr.author !== filter.author) return false
+    if (filter.build && pr.pipeline !== filter.build) return false
     return matchesQuery(filter.query, pr.id, [pr.title, pr.author, pr.branch, projectName(pr)], (pr.workItems ?? []).map(link => link.id))
   })
 }
@@ -51,3 +55,18 @@ export const countPullRequests = <T extends PullRequest>(prs: readonly T[], filt
 
 export const countWorkItems = <T extends WorkItem>(items: readonly T[], filter: ItemFilter, projectId?: (item: T) => string): number =>
   filterWorkItems(items, filter, projectId).length
+
+const text = (value: unknown, fallback: string): string => typeof value === 'string' ? value : fallback
+
+/** Reads a saved pull request filter, dropping anything an older version or a hand edit left that no longer fits. */
+export function readPrFilter(raw: unknown): PrFilter {
+  const saved = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const show = saved.show === 'mine' || saved.show === 'review' ? saved.show : 'all'
+  const build = BUILD_FILTERS.find(status => status === saved.build) ?? ''
+  return { query: '', show, author: text(saved.author, ''), project: text(saved.project, ''), build }
+}
+
+export function readItemFilter(raw: unknown): ItemFilter {
+  const saved = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return { query: '', person: text(saved.person, DEFAULT_ITEM_FILTER.person) || DEFAULT_ITEM_FILTER.person, type: text(saved.type, ''), project: text(saved.project, '') }
+}
