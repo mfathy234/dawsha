@@ -7,6 +7,7 @@ use crate::turn_cards::{DiffRow, RowKind, DIFF_FOLD};
 use crate::turns_state::{CardKey, Diff};
 use crate::ui::{self, Ink, Look, Role};
 use iced::alignment::Alignment;
+use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
 
@@ -155,8 +156,10 @@ pub(in crate::view) fn marked_line(
     for number in numbers {
         line = line.push(words(Ink::Text3, number.clone()));
     }
-    let line = line
-        .push(words(sign, mark.to_string()))
-        .push(words(ink, text));
+    let line = line.push(words(sign, mark.to_string())).push(
+        ui::tc(look, Role::MonoSm, ink, ui::ltr(&text))
+            .wrapping(Wrapping::WordOrGlyph)
+            .width(Length::Fill),
+    );
     ui::tint_row(color, line)
 }

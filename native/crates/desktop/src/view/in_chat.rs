@@ -170,7 +170,7 @@ fn section(kind: ChatCard) -> (&'static str, icons::Icon, Ink) {
     }
 }
 
-const THREE_ACROSS: f32 = 340.0;
+const THREE_ACROSS: f32 = 360.0;
 const COUNT_COVER: f32 = 48.0;
 const CHEVRON_ROOM: f32 = 32.0;
 

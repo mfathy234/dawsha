@@ -124,5 +124,6 @@ pub(super) fn send_button(app: &App, look: &Look, folder: &str) -> Option<Elemen
     let plural = if count == 1 { "" } else { "s" };
     let label = format!("Send {count} comment{plural} to {}", kind.label());
     let send = msg(CommentMsg::Send(folder.to_string()));
-    (count > 0).then(|| chat_rows::text_link(look, label, send))
+    let button = ui::btn(look, ui::Kind::Primary, label).size(ui::Size::Sm);
+    (count > 0).then(|| button.on_press(send).into())
 }

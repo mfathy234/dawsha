@@ -54,14 +54,24 @@ fn counts(look: &Look, added: u64, removed: u64) -> Element<'static, Msg> {
 
 /// A quiet link under a card or a diff: 28 px high, its label 8 px in, as the released app's.
 fn link(look: &Look, label: impl Into<String>, message: TurnMsg) -> Element<'static, Msg> {
-    quiet(look, Ink::Text2, label.into(), message)
-}
-
-fn quiet(look: &Look, ink: Ink, label: String, message: TurnMsg) -> Element<'static, Msg> {
-    let words = container(ui::line(look, Role::Secondary, ink, label))
+    let line = ui::line(look, Role::Secondary, Ink::Text2, label.into());
+    let words = container(line)
         .padding([0.0, ui::tokens::SP2])
         .center_y(Length::Fixed(ui::tokens::H_MD));
     ui::content_button(look, Kind::Ghost, words, turn(message))
+}
+
+/// A button on the card's foot.
+fn action(
+    look: &Look,
+    kind: Kind,
+    label: impl Into<String>,
+    message: TurnMsg,
+) -> Element<'static, Msg> {
+    ui::btn(look, kind, label.into())
+        .size(ui::Size::Sm)
+        .on_press(turn(message))
+        .into()
 }
 
 /// Everything in a card but its buttons starts here; a button's own padding puts its label on the same edge.
@@ -76,7 +86,6 @@ pub(super) fn card(
     key: CardKey,
     summary: &TurnSummary,
     folder: &str,
-    took: Option<&String>,
 ) -> Element<'static, Msg> {
     let state = app.turns.cards.get(&key);
     let commit = state.map(|card| &card.commit);
@@ -116,13 +125,6 @@ pub(super) fn card(
             Role::Caption,
             "To take this back, use Revert in Files.",
         )));
-    }
-    if let Some(took) = took {
-        let took = ui::line(look, Role::Secondary, ui::Ink::Text3, took.clone());
-        body = body.push(inset_text(took));
-    }
-    if let Some(send) = comments::send_button(app, look, folder) {
-        body = body.push(inset_text(send));
     }
     let card = ui::reply_card(look, body).padding([ui::tokens::SP2, ui::tokens::SP1]);
     if wide {
@@ -185,6 +187,48 @@ fn shown_path(path: &str, folder: &str) -> (String, String) {
     }
 }
 
+/// A file's mark, path and counts, the path shortened to what the card's width holds.
+fn file_line(
+    look: &Look,
+    chevron: icons::Icon,
+    file: &FileChange,
+    (parent, name): (String, String),
+) -> Element<'static, Msg> {
+    let look = *look;
+    let (letter, added, removed) = (file.status, file.added, file.removed);
+    let status = match letter {
+        'A' => Ink::Done,
+        'D' => Ink::Danger,
+        _ => Ink::Working,
+    };
+    iced::widget::responsive(move |size| {
+        let width = |words: &str| ui::text_width(words, Role::MonoSm, None);
+        let fixed = ui::tokens::ICON_SM
+            + ui::tokens::SP2 * 3.0
+            + ui::tokens::SP1
+            + width(&format!("{letter}+{added}−{removed}"));
+        let fits = ((size.width - fixed) / width("0")).max(0.0) as usize;
+        let chars = fits.min(PATH_CHARS);
+        let kept = chars.saturating_sub(parent.chars().count().min(8));
+        let name = ui::fit_text(&name, kept.clamp(8, NAME_CHARS));
+        let room = chars.saturating_sub(name.chars().count()).max(8);
+        row![
+            ui::icon_ink(&look, chevron, ui::tokens::ICON_SM, Ink::Text3),
+            ui::line(&look, Role::MonoSm, status, letter.to_string()),
+            row![
+                ui::line(&look, Role::MonoSm, Ink::Text3, ui::fit_text(&parent, room)),
+                ui::line(&look, Role::MonoSm, Ink::Text, format!("{LTR}{name}")),
+            ],
+            counts(&look, added, removed),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center)
+        .into()
+    })
+    .height(Length::Fixed(Role::MonoSm.metrics().1))
+    .into()
+}
+
 fn file_row(
     app: &App,
     look: &Look,
@@ -199,25 +243,7 @@ fn file_row(
     } else {
         icons::CHEVRON_RIGHT
     };
-    let (parent, name) = shown_path(&file.path, folder);
-    let name = ui::fit_text(&name, NAME_CHARS);
-    let room = PATH_CHARS.saturating_sub(name.chars().count()).max(8);
-    let status = match file.status {
-        'A' => Ink::Done,
-        'D' => Ink::Danger,
-        _ => Ink::Working,
-    };
-    let line = row![
-        ui::icon_ink(look, chevron, ui::tokens::ICON_SM, Ink::Text3),
-        ui::line(look, Role::MonoSm, status, file.status.to_string()),
-        row![
-            ui::line(look, Role::MonoSm, Ink::Text3, ui::fit_text(&parent, room)),
-            ui::line(look, Role::MonoSm, Ink::Text, format!("{LTR}{name}")),
-        ],
-        counts(look, file.added, file.removed),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(Alignment::Center);
+    let line = file_line(look, chevron, file, shown_path(&file.path, folder));
     let message = turn(TurnMsg::File(key.clone(), file.path.clone()));
     let mut body = column![ui::content_button(look, Kind::Ghost, line, message)];
     if open {
@@ -276,28 +302,45 @@ fn actions(
     state: Option<&Card>,
     folder: &str,
 ) -> Element<'static, Msg> {
-    let mut bar = row![].spacing(ui::tokens::SP3).align_y(Alignment::Center);
+    let mut bar = row![].spacing(ui::tokens::SP2).align_y(Alignment::Center);
+    let send = comments::send_button(app, look, folder);
+    let comments = send.is_some();
+    if let Some(send) = send {
+        bar = bar.push(send);
+    }
     if let Some(checks) = state.and_then(|card| card.checks.as_ref()) {
-        bar = check_actions(app, look, key, checks, bar);
+        bar = check_actions(app, look, key, checks, comments, bar);
     }
     let commit = state.map(|card| &card.commit);
     if let Some(Commit::Done { .. }) = commit {
-        bar = bar.push(link(look, "Push", TurnMsg::PushAsk(key.clone())));
+        let push = TurnMsg::PushAsk(key.clone());
+        bar = bar.push(action(look, Kind::Default, "Push", push));
         let pull = TurnMsg::PullRequest(folder.into());
-        bar = bar.push(link(look, "Open pull request", pull));
+        bar = bar.push(action(look, Kind::Default, "Open pull request", pull));
     }
+    let mut undo = None;
     if app.turns.rewind.refs.contains_key(&key.1) {
-        bar = bar.push(link(
-            look,
-            "Undo this reply",
-            TurnMsg::Rewind(crate::app::turns::RewindMsg::Undo(key.clone())),
-        ));
+        undo = Some(TurnMsg::Rewind(crate::app::turns::RewindMsg::Undo(
+            key.clone(),
+        )));
     }
-    bar = bar.push(link(look, "Review changes", TurnMsg::Review(folder.into())));
+    let review = TurnMsg::Review(folder.into());
+    bar = bar.push(action(look, Kind::Default, "Review changes", review));
     if matches!(commit, None | Some(Commit::Closed)) {
-        bar = bar.push(link(look, "Commit", TurnMsg::CommitOpen(key.clone())));
+        let open = TurnMsg::CommitOpen(key.clone());
+        bar = bar.push(action(look, Kind::Default, "Commit", open));
     }
-    bar.wrap().into()
+    if let Some(undo) = undo {
+        bar = bar.push(action(look, Kind::Ghost, "Undo this reply", undo));
+    }
+    container(bar.wrap().vertical_spacing(ui::tokens::SP1))
+        .padding(iced::Padding {
+            top: ui::tokens::SP1,
+            right: ui::tokens::SP2,
+            bottom: 0.0,
+            left: ui::tokens::SP2,
+        })
+        .into()
 }
 
 fn check_actions<'a>(
@@ -305,10 +348,12 @@ fn check_actions<'a>(
     look: &Look,
     key: &CardKey,
     checks: &Checks,
+    comments: bool,
     mut bar: iced::widget::Row<'a, Msg>,
 ) -> iced::widget::Row<'a, Msg> {
     if !finished(checks) {
-        return bar.push(link(look, "Stop checks", TurnMsg::ChecksStop(key.0)));
+        let stop = TurnMsg::ChecksStop(key.0);
+        return bar.push(action(look, Kind::Default, "Stop checks", stop));
     }
     let failed = checks
         .results
@@ -320,16 +365,19 @@ fn check_actions<'a>(
             .iter()
             .find(|pane| pane.snapshot.session == key.0)
             .map_or("the agent", |pane| pane.kind.label());
-        bar = bar.push(quiet(
+        let kind = if comments {
+            Kind::Default
+        } else {
+            Kind::Primary
+        };
+        let send = TurnMsg::SendFailures(key.clone());
+        bar = bar.push(action(
             look,
-            Ink::Text,
+            kind,
             format!("Send failures to {agent}"),
-            TurnMsg::SendFailures(key.clone()),
+            send,
         ));
     }
-    bar.push(link(
-        look,
-        "Show full output",
-        TurnMsg::ShowOutput(Some(key.clone())),
-    ))
+    let show = TurnMsg::ShowOutput(Some(key.clone()));
+    bar.push(action(look, Kind::Default, "Show full output", show))
 }

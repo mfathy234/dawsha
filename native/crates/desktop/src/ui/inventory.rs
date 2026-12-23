@@ -47,7 +47,8 @@ pub fn section_mark<'a, M: 'a>(
         .into()
 }
 
-fn tile<'a, M: Clone + 'a>(look: &Look, stat: Stat, on_press: M) -> Element<'a, M> {
+/// `height` is `Fill` for a tile that stands beside a taller one, so the row's tiles end on one line.
+fn tile<'a, M: Clone + 'a>(look: &Look, stat: Stat, on_press: M, height: Length) -> Element<'a, M> {
     let ink = if stat.empty { Ink::Text3 } else { Ink::Text };
     let text = column![
         line(look, Role::DialogTitle, ink, stat.value),
@@ -62,10 +63,10 @@ fn tile<'a, M: Clone + 'a>(look: &Look, stat: Stat, on_press: M) -> Element<'a, 
     }
     let empty = stat.empty;
     let look = *look;
-    button(content)
+    button(container(content).center_y(height))
         .on_press(on_press)
         .width(Length::Fill)
-        .height(Length::Shrink)
+        .height(height)
         .padding(Padding::from(SP2))
         .style(move |_, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -96,19 +97,23 @@ pub fn stat_grid<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let across = across.max(1);
     let mut grid = iced::widget::Column::new().spacing(SP2);
-    let mut cells = row![].spacing(SP2).height(Length::Shrink);
-    let mut filled = 0;
-    for (stat, on_press) in stats {
-        cells = cells.push(tile(look, stat, on_press));
-        filled += 1;
-        if filled == across {
-            grid = grid.push(cells);
-            cells = row![].spacing(SP2);
-            filled = 0;
+    let mut stats = stats.into_iter();
+    loop {
+        let line: Vec<(Stat, M)> = stats.by_ref().take(across).collect();
+        if line.is_empty() {
+            break;
         }
-    }
-    if filled > 0 {
-        grid = grid.push(cells);
+        let tall = line.iter().any(|(stat, _)| stat.pill.is_some());
+        let mut cells = row![].spacing(SP2);
+        for (stat, on_press) in line {
+            let height = if tall && stat.pill.is_none() {
+                Length::Fill
+            } else {
+                Length::Shrink
+            };
+            cells = cells.push(tile(look, stat, on_press, height));
+        }
+        grid = grid.push(cells.height(Length::Shrink));
     }
     grid.into()
 }

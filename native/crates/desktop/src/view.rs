@@ -6,6 +6,8 @@ use crate::theme::{Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+pub(crate) use chat::under_corner as chat_under_corner;
+
 /// The height of a compared pair's header and footer, as the released app's.
 pub(crate) const COMPARE_HEAD: f32 = 40.0;
 pub(crate) const COMPARE_FOOT: f32 = 48.0;
@@ -681,7 +683,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .height(Length::Fill);
     let mut layers = stack![page];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && !app.show_settings {
+    if app.settings.companion && !replaying && !app.show_settings && !chat::hides_pip(app) {
         layers = layers.push(companion_layer(app));
         if !app.pip_life.fx.particles.is_empty() {
             layers = layers.push(companion_effects(app));
