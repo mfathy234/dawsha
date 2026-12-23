@@ -212,6 +212,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                         .get(&super::files::scm::baseline_key(session, started_at))
                         .and_then(dawsha_git::sanitize_baseline);
                     super::care::restore(app, i);
+                    super::account_resume::started(app, session, started_at);
                 }
                 None => {
                     app.launches.insert(session, launch);

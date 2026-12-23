@@ -117,3 +117,20 @@ fn default_shell() -> String {
         "powershell.exe".into()
     }
 }
+
+/// A new shell tab that runs `words` and stays open. The words are Dawsha's own commands, never typed text.
+/// It starts in the home folder: `cmd.exe` looks in its own folder first, so a project's `npm.cmd` could run instead.
+pub(super) fn spawn_shell_command(app: &mut App, words: Vec<String>) {
+    let (cols, rows) = next_size(app);
+    let Some(cwd) = std::env::var_os("USERPROFILE").and_then(|home| home.into_string().ok()) else {
+        app.status = "Could not find the home folder, so nothing was run.".to_string();
+        return;
+    };
+    app.send(Message::Spawn {
+        program: "cmd.exe".to_string(),
+        args: std::iter::once("/k".to_string()).chain(words).collect(),
+        cols,
+        rows,
+        cwd,
+    });
+}

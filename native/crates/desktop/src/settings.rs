@@ -232,6 +232,12 @@ pub struct Settings {
     pub record_sessions: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
+    /// Whether system and background ports are listed with the dev ports.
+    pub show_all_ports: bool,
+    /// The Board's tab and filters.
+    pub board_filters: crate::team_board_saved::BoardFilters,
+    /// How Pip looks and behaves.
+    pub pip: crate::companion_prefs::PipPrefs,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// Pip's counters for today and its streak.
@@ -292,6 +298,8 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Electron's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
+    /// Review comments on changed lines (Electron's `reviewDrafts`).
+    pub review_drafts: Vec<crate::review_drafts::ReviewDraft>,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
@@ -387,6 +395,9 @@ impl Default for Settings {
             clipboard_history: true,
             record_sessions: false,
             companion: true,
+            pip: Default::default(),
+            show_all_ports: false,
+            board_filters: Default::default(),
             home_layout: Default::default(),
             pip_stats: Default::default(),
             mini_bounds: None,
@@ -407,6 +418,7 @@ impl Default for Settings {
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
             full_access: Default::default(),
             presets: Vec::new(),
@@ -717,6 +729,15 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("homeLayout") {
         settings.home_layout = crate::home_layout::HomeLayout::from_value(v);
     }
+    if let Some(v) = obj.get("showAllPorts") {
+        settings.show_all_ports = v.as_bool().unwrap_or(false);
+    }
+    if let Some(v) = obj.get("boardFilters") {
+        settings.board_filters = crate::team_board_saved::BoardFilters::from_value(v);
+    }
+    if let Some(v) = obj.get("companion") {
+        settings.pip = crate::companion_prefs::PipPrefs::from_value(v);
+    }
     if let Some(v) = obj.get("pipStats") {
         settings.pip_stats = crate::pip_stats::PipStats::from_value(v);
     }
@@ -878,6 +899,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
     settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
+    settings.review_drafts = crate::review_drafts::parse(obj.get("reviewDrafts"));
     settings.care = crate::care::Store::parse(obj, &mut warnings);
     settings.tasks = crate::project_tasks::parse(obj);
 
@@ -1131,6 +1153,9 @@ pub fn to_json(settings: &Settings) -> String {
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
+        "companion": settings.pip.to_value(),
+        "showAllPorts": settings.show_all_ports,
+        "boardFilters": settings.board_filters.to_value(),
         "homeLayout": settings.home_layout.to_value(),
         "pipStats": settings.pip_stats.to_value(),
         "miniBounds": settings.mini_bounds.map(|b| json!({
@@ -1144,6 +1169,7 @@ pub fn to_json(settings: &Settings) -> String {
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
+        "reviewDrafts": crate::review_drafts::to_json(&settings.review_drafts),
         "keybindings": settings.keybindings,
         "paletteShortcut": settings.palette_shortcut,
         "paletteRecent": settings.palette_recent,

@@ -62,15 +62,9 @@ pub(super) fn session<'a>(
     }
     let second: Element<'a, Msg> = match listing {
         Listing::Waiting => {
-            let ask = crate::mini::permission_prompt(pane)
-                .map(|screen| crate::home_needs::prompt_line(&screen))
-                .and_then(|words| {
-                    words
-                        .lines()
-                        .map(str::trim)
-                        .find(|l| !l.is_empty())
-                        .map(String::from)
-                })
+            let lines = pane.reading_lines();
+            let from = lines.len().saturating_sub(crate::pane::STATUS_TAIL_ROWS);
+            let ask = crate::home_needs::needs_ask(&lines[from..].join("\n"))
                 .unwrap_or_else(|| "Needs you".into());
             let project = data
                 .projects

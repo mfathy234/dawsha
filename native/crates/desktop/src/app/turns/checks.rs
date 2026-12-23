@@ -127,6 +127,7 @@ pub(super) fn checks_read(
     let started = result.and_then(|planned| runner(app).start(&key.0 .0.to_string(), planned));
     match started {
         Ok(run) => {
+            app.turns.latest_checks.insert(key.0, key.clone());
             app.turns.cards.entry(key).or_default().checks = Some(Checks {
                 run,
                 ..Checks::default()

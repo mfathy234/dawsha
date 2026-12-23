@@ -3,11 +3,13 @@
 use super::{action, choice, line, toggle, Item, Keys};
 use crate::app::highlights::{Ask, HighlightMsg};
 use crate::app::{App, Msg};
-use crate::highlights::{default_rules, first_match, problem, Color, Rule, Trigger, SAMPLE_LINES};
+use crate::highlights::{
+    default_rules, first_match, problem, Color as Tint, Rule, Trigger, SAMPLE_LINES,
+};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Verb};
-use iced::widget::{column, container, row, stack, Space};
-use iced::{Background, Element, Length};
+use iced::widget::{column, container, row};
+use iced::{Element, Length};
 
 fn send(message: HighlightMsg) -> Msg {
     Msg::Highlight(message)
@@ -26,24 +28,11 @@ fn note(rule: &Rule) -> String {
     words
 }
 
-fn swatch<'a>(color: Color) -> Element<'a, Msg> {
-    container(Space::new().width(10.0).height(10.0))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(color.tint())),
-            border: iced::Border {
-                radius: 3.0.into(),
-                ..Default::default()
-            },
-            ..Default::default()
-        })
-        .into()
-}
-
 fn rule_row<'a>(look: &Look, index: usize, rule: &Rule) -> Item<'a> {
     let edit = send(HighlightMsg::Edit(index));
     let remove = send(HighlightMsg::AskRemove(index));
     let buttons = row![
-        swatch(rule.color),
+        ui::swatch(rule.color.tint(), 10.0, 10.0, 3.0),
         ui::btn(look, Kind::Ghost, "Edit").on_press(edit.clone()),
         ui::btn(look, Kind::Ghost, "Remove").on_press(remove.clone()),
     ]
@@ -73,7 +62,7 @@ fn preview<'a>(app: &App, look: &Look) -> Item<'a> {
         regex: state.regex,
         trigger: state.trigger,
     });
-    let mut lines: Vec<(String, Option<Color>)> = SAMPLE_LINES
+    let mut lines: Vec<(String, Option<Tint>)> = SAMPLE_LINES
         .iter()
         .map(|text| {
             let color = first_match(&settings.rules, text).map(|r| r.color);
@@ -89,24 +78,15 @@ fn preview<'a>(app: &App, look: &Look) -> Item<'a> {
         let color = first_match(std::slice::from_ref(&rule), &sample).map(|r| r.color);
         lines.push((ui::fit_text(&sample, 60), color));
     }
-    let alpha = if look.light { 0.2 } else { 0.14 };
+    let light = look.light;
     let enabled = settings.enabled;
     let rows = lines.into_iter().map(|(text, color)| {
         let color = color.filter(|_| enabled);
         let words = container(ui::line(look, Role::MonoSm, Ink::Text, text))
             .width(Length::Fill)
-            .padding([2.0, ui::tokens::SP2])
-            .style(move |_| container::Style {
-                background: color.map(|c| Background::Color(c.tint().scale_alpha(alpha))),
-                ..Default::default()
-            });
-        let bar = container(Space::new().width(3.0).height(Length::Fill)).style(move |_| {
-            container::Style {
-                background: color.map(|c| Background::Color(c.tint())),
-                ..Default::default()
-            }
-        });
-        stack![words, bar].into()
+            .padding([2.0, ui::tokens::SP2]);
+        let tint = color.map(|c| c.tint());
+        ui::highlighted(words.into(), tint, light, Length::Fill)
     });
     let face = container(iced::widget::Column::with_children(rows))
         .padding([ui::tokens::SP2, ui::tokens::SP4]);
@@ -129,7 +109,7 @@ fn form<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     }
     let editing = state.editing.is_some();
     let title = if editing { "Edit rule" } else { "New rule" };
-    let colors = Color::ALL
+    let colors = Tint::ALL
         .into_iter()
         .map(|c| (c.label(), state.color == c, send(HighlightMsg::Color(c))))
         .collect();

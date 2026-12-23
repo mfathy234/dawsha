@@ -378,7 +378,7 @@ fn diff_line(look: &Look, item: &DiffRow, digits: usize) -> Element<'static, Msg
     ui::tint_row(color, line)
 }
 
-fn check_row(look: &Look, result: &CheckResult) -> Element<'static, Msg> {
+pub(super) fn check_row(look: &Look, result: &CheckResult) -> Element<'static, Msg> {
     let (color, ink) = match result.status {
         CheckStatus::Queued => (look.p.text3, Ink::Text3),
         CheckStatus::Running => (look.p.accent, Ink::Text3),
@@ -419,6 +419,8 @@ fn actions(
     let commit = state.map(|card| &card.commit);
     if let Some(Commit::Done { .. }) = commit {
         bar = bar.push(link(look, "Push", TurnMsg::PushAsk(key.clone())));
+        let pull = TurnMsg::PullRequest(folder.into());
+        bar = bar.push(link(look, "Open pull request", pull));
     }
     if app.turns.rewind.refs.contains_key(&key.1) {
         bar = bar.push(link(

@@ -57,6 +57,20 @@ pub fn save_tabs(state: &mut Value, tabs: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Adds a finished run and its history entries, each once, newest first.
+pub fn keep_run(state: &mut Value, record: Value, entries: &[Value], history_limit: usize) {
+    if let Some(history) = state["history"].as_array_mut() {
+        history.retain(|old| entries.iter().all(|entry| entry["id"] != old["id"]));
+        history.splice(0..0, entries.iter().cloned());
+        history.truncate(history_limit);
+    }
+    if let Some(runs) = state["runs"].as_array_mut() {
+        runs.retain(|old| old["runId"] != record["runId"]);
+        runs.insert(0, record);
+        runs.truncate(MACHINE_RUN_LIMIT);
+    }
+}
+
 /// Encrypts and decrypts machine-local JSON through the host application's secure store.
 pub trait MachineCipher {
     /// Encrypts serialized state bytes.

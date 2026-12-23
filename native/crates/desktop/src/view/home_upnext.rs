@@ -1,15 +1,34 @@
 //! The Up next card on Home: the limit resets coming up, soonest first.
 
+use super::home_scheduled::project_name;
 use crate::app::{App, Msg};
-use crate::home_upnext::{count_text, up_next, when_text, Slot, SHOWN};
+use crate::automation::schedules::agent_label;
+use crate::home_scheduled::coming;
+use crate::home_upnext::{count_text, up_next, when_text, with_runs, Slot, SHOWN};
 use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Look, Role, Tone};
 use iced::widget::{column, row, Row};
 use iced::{Element, Length};
 
+fn slots(app: &App, now: i64) -> Vec<Slot> {
+    let runs = coming(&app.settings.automation, now, &chrono::Local)
+        .into_iter()
+        .map(|(at, schedule)| Slot {
+            at,
+            title: schedule.name.clone(),
+            sub: format!(
+                "{} · {}",
+                project_name(app, &schedule.project),
+                agent_label(schedule.agent)
+            ),
+        })
+        .collect();
+    with_runs(up_next(app.panel.accounts.view.as_ref(), now), runs)
+}
+
 pub(super) fn upnext_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
-    let count = up_next(app.panel.accounts.view.as_ref(), now_millis()).len();
+    let count = slots(app, now_millis()).len();
     let tone = if count == 0 {
         Tone::Muted
     } else {
@@ -21,7 +40,7 @@ pub(super) fn upnext_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> 
 pub(super) fn upnext_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = now_millis();
-    let slots = up_next(app.panel.accounts.view.as_ref(), now);
+    let slots = slots(app, now);
     if slots.is_empty() {
         return ui::empty_line(&look, "No scheduled runs or limit resets.");
     }

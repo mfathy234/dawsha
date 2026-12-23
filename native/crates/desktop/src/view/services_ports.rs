@@ -36,7 +36,7 @@ pub(super) fn ports<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
         }
         return filled(body.into());
     };
-    let all = state.view.all_ports;
+    let all = app.settings.show_all_ports;
     let shown = visible_ports(&snapshot.ports, all);
     let hidden = snapshot.ports.len().saturating_sub(shown.len());
     let mut body = Column::new().spacing(ui::tokens::SP2);

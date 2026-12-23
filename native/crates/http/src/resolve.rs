@@ -16,6 +16,7 @@ pub struct Resolved {
 
 const MASK: &str = "\u{2022}\u{2022}\u{2022}\u{2022}";
 const MIN_MASK_LENGTH: usize = 6;
+const EXPANSION_MAX: usize = 4 * 1024 * 1024;
 
 /// Fills `request` from globals, collection, environment and `overrides`, later scopes winning.
 pub fn resolve_request(
@@ -99,6 +100,7 @@ pub fn request_secrets(request: &Value) -> Vec<String> {
         "secretKey",
         "clientSecret",
         "sessionToken",
+        "accessKey",
         "value",
     ] {
         secrets.push(text(auth, key).to_owned());
@@ -373,6 +375,10 @@ fn replace(
                 next.push_str(whole);
             }
             rest = &after[length + 2..];
+            // A runaway expansion stops here; the send then fails on its size.
+            if next.len() > EXPANSION_MAX {
+                break;
+            }
         }
         next.push_str(rest);
         if next == output {

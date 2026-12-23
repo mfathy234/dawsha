@@ -321,7 +321,7 @@ pub(super) fn update(app: &mut App, message: InboxMsg) -> Task<Msg> {
 /// The Inbox's keys; a focused field keeps its own.
 pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if app.layout != Layout::Inbox
-        || app.pages.limits_open
+        || app.show_limits
         // Typing a name or a note in the sidebar sends every key here too; a digit must not answer an agent.
         || app.sidebar.care.renaming.is_some()
         || app.sidebar.care.dialog.is_some()

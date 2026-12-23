@@ -11,7 +11,7 @@ use iced::widget::{column, container, row, text::Wrapping, Space};
 use iced::{Alignment, Element, Length};
 
 const PLOT_MIN: f32 = 260.0;
-const HOT_ROWS: usize = 200;
+const HOT_ROWS: usize = dawsha_profiler::speedscope::MAX_HOT_SPOTS;
 
 pub(super) fn act(message: FilesMsg) -> Msg {
     Msg::Files(message)
@@ -203,23 +203,92 @@ pub(super) fn flame<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> 
             .align_y(Alignment::Center),
         );
     }
-    let mut body = column![legend.wrap()].spacing(ui::tokens::SP2);
+    let search = ui::field(look, "Search frames", state.flame_search.clone())
+        .search()
+        .compact()
+        .on_input(|words| act(FilesMsg::ProfilerSearch(words)));
+    let mut tools = row![
+        legend,
+        Space::new().width(Length::Fill),
+        container(search).width(Length::Fixed(200.0)),
+    ]
+    .spacing(ui::tokens::SP3)
+    .align_y(Alignment::Center);
+    if state.flame_root != 0 {
+        tools = tools.push(
+            ui::btn(look, Kind::Default, "Reset zoom")
+                .size(Size::Sm)
+                .on_press(act(FilesMsg::ProfilerZoom(0))),
+        );
+    }
+    let mut body = column![tools].spacing(ui::tokens::SP2);
     if data.truncated {
         body = body.push(muted(
             look,
             "Small branches are folded to keep this view fast; the hot-spot table still lists the biggest methods.",
         ));
     }
-    let info = state.hovered_frame.as_ref().map_or_else(
-        || {
-            "Hover a frame to see its time. Click a frame of your code to open its source."
-                .to_owned()
-        },
-        |(frame, ms)| format!("{frame} · {} total", millis(*ms)),
-    );
     body.push(chart(state, look))
-        .push(ui::tc(look, Role::Secondary, Ink::Text2, info).wrapping(Wrapping::WordOrGlyph))
+        .push(detail(state, look))
         .into()
+}
+
+/// The picked frame's times and what can be done with it, or the frame under the pointer.
+fn detail<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let picked = state.flame.as_ref().and_then(|data| {
+        let node = state.flame_selected?;
+        let row = data.rows.get(node)?;
+        Some((node, data.names.get(row.0)?, row, data.total_ms))
+    });
+    let Some((node, name, row_data, total_ms)) = picked else {
+        let words = state.hovered_frame.as_ref().map_or_else(
+            || "Select a frame to see its time. Double-click or press Enter to zoom in.".to_owned(),
+            |(frame, ms)| format!("{frame} · {} total", millis(*ms)),
+        );
+        return ui::tc(look, Role::Secondary, Ink::Text2, words)
+            .wrapping(Wrapping::WordOrGlyph)
+            .into();
+    };
+    let share = if total_ms > 0.0 {
+        row_data.2 / total_ms * 100.0
+    } else {
+        0.0
+    };
+    let kind = FRAME_KIND_LABELS
+        .get(usize::from(row_data.1))
+        .copied()
+        .unwrap_or("Runtime");
+    let words = column![
+        ui::t(look, Role::Label, name.clone()).wrapping(Wrapping::WordOrGlyph),
+        ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            format!(
+                "{} total · {} self · {share:.1}% of samples · {kind}",
+                millis(row_data.2),
+                millis(row_data.3)
+            )
+        ),
+    ]
+    .spacing(2)
+    .width(Length::Fill);
+    let mut line = row![
+        words,
+        ui::btn(look, Kind::Default, "Zoom to frame")
+            .size(Size::Sm)
+            .on_press(act(FilesMsg::ProfilerZoom(node))),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(Alignment::Center);
+    if row_data.1 == 0 {
+        line = line.push(
+            ui::btn(look, Kind::Default, "Go to source")
+                .size(Size::Sm)
+                .on_press(act(FilesMsg::ProfilerFrameSelected(name.clone()))),
+        );
+    }
+    line.into()
 }
 
 fn millis(ms: f64) -> String {

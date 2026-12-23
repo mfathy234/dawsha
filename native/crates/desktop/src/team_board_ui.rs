@@ -128,6 +128,8 @@ pub struct TeamBoardState {
     pub start_focus: bool,
     /// The filter pill whose menu is open.
     pub open_pill: Option<Pill>,
+    /// The entry of the open menu the keyboard is on.
+    pub menu_at: Option<usize>,
 }
 
 impl Default for TeamBoardState {
@@ -156,6 +158,7 @@ impl Default for TeamBoardState {
             hovered: None,
             start_focus: false,
             open_pill: None,
+            menu_at: None,
         }
     }
 }

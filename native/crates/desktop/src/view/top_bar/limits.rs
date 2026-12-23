@@ -1,16 +1,10 @@
 //! The usage rings and the account button of the top bar, from what was last read.
 
-use crate::app::pages::PageMsg;
-use crate::app::sidebar::SidebarMsg;
-use crate::app::{App, Layout, Msg};
+use crate::app::{App, Msg};
 use crate::pane::Kind as Agent;
-use crate::panel::PanelTab;
-use crate::theme::Palette;
 use crate::ui::rings::{Stage, RING, RING_SMALL};
-use crate::ui::tokens::{ICON_XL, SP1, SP2, SP3};
-use crate::ui::{self, Anchor, BarSize, Ink, Kind, Level, Look, Role, Size};
-use iced::widget::{column, container, row, Space};
-use iced::Length;
+use crate::ui::tokens::{ICON_XL, SP1, SP2};
+use crate::ui::{self, Look, Role};
 
 /// One limit window: the ring's letters, the window's name and the used share.
 pub(super) struct Window {
@@ -129,7 +123,7 @@ pub(super) fn width(all: &[Usage], compact: bool, marks: bool) -> f32 {
     groups + SP2 * all.len().saturating_sub(1) as f32
 }
 
-/// One pressable group of rings per agent; pressing opens the side panel's accounts.
+/// One pressable group of rings per agent; pressing opens "Limits by agent".
 pub(super) fn rings<'a>(
     app: &'a App,
     look: &Look,
@@ -169,67 +163,10 @@ pub(super) fn rings<'a>(
         }
         let face = ui::press::press(group.push(numbers))
             .padding(iced::Padding::from([2.0, 0.0]))
-            .on_press(Msg::Page(PageMsg::ToggleLimits));
+            .on_press(Msg::ToggleLimits);
         strip = strip.push(ui::tip_on(look, face, tip));
     }
     strip.align_y(iced::Alignment::Center).into()
-}
-
-const POPOVER: f32 = 340.0;
-
-/// The list of limits by agent under the rings, with the way to the Usage page.
-pub(in crate::view) fn popover(app: &App, p: Palette) -> iced::Element<'_, Msg> {
-    let look = Look::new(p);
-    let mut body = column![ui::t(&look, Role::CardTitle, "Limits by agent")].spacing(SP3);
-    for usage in usage(app) {
-        let head = row![
-            super::super::home_marks::agent_mark(&look, usage.agent, app.settings.theme),
-            ui::t(&look, Role::Label, usage.agent.label()),
-        ]
-        .spacing(SP2)
-        .align_y(iced::Alignment::Center);
-        let mut section = column![head].spacing(SP2);
-        for window in &usage.windows {
-            let used = f32::from(window.percent) / 100.0;
-            section = section.push(
-                column![
-                    row![
-                        container(ui::line(
-                            &look,
-                            Role::Secondary,
-                            Ink::Text2,
-                            window.name.clone()
-                        ))
-                        .width(Length::Fill),
-                        ui::line(
-                            &look,
-                            Role::Secondary,
-                            Ink::Text,
-                            format!("{}%", window.percent)
-                        ),
-                    ],
-                    ui::bar(&look, Some(used), BarSize::Sm, Level::of(used), false),
-                ]
-                .spacing(SP1),
-            );
-        }
-        body = body.push(section);
-    }
-    let foot = row![
-        ui::btn(&look, Kind::Ghost, "Accounts")
-            .size(Size::Sm)
-            .on_press(Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Accounts))),
-        Space::new().width(Length::Fill),
-        ui::btn(&look, Kind::Ghost, "Open Usage")
-            .size(Size::Sm)
-            .on_press(Msg::SetLayout(Layout::Usage)),
-    ];
-    let content = container(body.push(foot)).padding(SP3);
-    ui::popup_layer(
-        ui::menu(&look, POPOVER, vec![content.into()]),
-        Anchor::TopEnd(SP3),
-        Msg::Page(PageMsg::ToggleLimits),
-    )
 }
 
 /// The active Claude account's name, when one is signed in and Settings show it on the main screen.

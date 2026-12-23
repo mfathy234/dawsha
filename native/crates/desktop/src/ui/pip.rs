@@ -1,9 +1,11 @@
 //! Pip, drawn with the canvas from the same shapes as Electron's companion art (`companionArt.ts`):
-//! the sitting puppy and the curled-up one, with the eyes and mouth each mood wears. Colours are
-//! the mint palette's: Pip's own art, the same in every theme.
+//! the sitting puppy and the curled-up one, with the eyes and mouth each mood wears. The coat and the
+//! accessory are Pip's own art, the same in every theme.
 
+use super::pip_wear::{self, colors, Colors};
 use super::svg_path::svg_path;
 use crate::companion::Mood;
+use crate::companion_prefs::{Accessory, Coat};
 use iced::mouse;
 use iced::widget::canvas as canvas_widget;
 use iced::widget::canvas::{self, Frame, LineCap, Path, Stroke};
@@ -11,15 +13,6 @@ use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vect
 
 /// The art's square size, in its own units.
 const ART: f32 = 128.0;
-
-const BODY: u32 = 0x34d399;
-const ACCENT: u32 = 0x1f9e74;
-const INK: u32 = 0x06281c;
-const CHEEK: u32 = 0xff9fb2;
-
-const fn hex(rgb: u32) -> Color {
-    Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
-}
 
 const EAR_LEFT: &str = "M28 36C10 30 2 56 9 78C13 92 30 88 36 62Q38 46 28 36Z";
 const EAR_RIGHT: &str = "M100 36C118 30 126 56 119 78C115 92 98 88 92 62Q90 46 100 36Z";
@@ -68,6 +61,8 @@ pub struct Pip {
     pub mood: Mood,
     pub breath: f32,
     pub lift: f32,
+    pub coat: Coat,
+    pub accessory: Accessory,
 }
 
 /// Pip's picture as a widget of `size` pixels square.
@@ -102,80 +97,84 @@ fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
     let (asleep, eyes, mouth) = face(pip.mood);
     frame.scale(scale);
     frame.translate(Vector::new(0.0, -(pip.breath + pip.lift)));
+    let wear = colors(pip.coat);
     if asleep {
-        draw_sleeping(frame, eyes, mouth);
+        draw_sleeping(frame, eyes, mouth, wear);
+        frame.translate(Vector::new(0.0, 26.0));
+        frame.scale_nonuniform(Vector::new(1.0, 0.8));
     } else {
-        draw_sitting(frame, eyes, mouth);
+        draw_sitting(frame, eyes, mouth, wear);
     }
+    pip_wear::draw(frame, pip.accessory, wear.ink, scale);
 }
 
-fn draw_sitting(frame: &mut Frame, eyes: Eyes, mouth: Mouth) {
-    fill_path(frame, TAIL_SIT, hex(ACCENT));
-    fill_path(frame, BODY_SIT, hex(BODY));
+fn draw_sitting(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors) {
+    fill_path(frame, TAIL_SIT, wear.accent);
+    fill_path(frame, BODY_SIT, wear.body);
     ellipse(frame, (64.0, 108.0), (11.0, 10.0), white(0.32));
-    head(frame, eyes, mouth);
-    ellipse(frame, (52.0, 119.0), (9.0, 6.0), hex(ACCENT));
-    ellipse(frame, (76.0, 119.0), (9.0, 6.0), hex(ACCENT));
+    head(frame, eyes, mouth, wear);
+    ellipse(frame, (52.0, 119.0), (9.0, 6.0), wear.accent);
+    ellipse(frame, (76.0, 119.0), (9.0, 6.0), wear.accent);
 }
 
-fn draw_sleeping(frame: &mut Frame, eyes: Eyes, mouth: Mouth) {
-    fill_path(frame, TAIL_SLEEP, hex(ACCENT));
-    ellipse(frame, (64.0, 112.0), (34.0, 10.0), hex(BODY));
+fn draw_sleeping(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors) {
+    fill_path(frame, TAIL_SLEEP, wear.accent);
+    ellipse(frame, (64.0, 112.0), (34.0, 10.0), wear.body);
     frame.with_save(|f| {
         f.translate(Vector::new(0.0, 26.0));
         f.scale_nonuniform(Vector::new(1.0, 0.8));
-        head(f, eyes, mouth);
+        head(f, eyes, mouth, wear);
     });
-    ellipse(frame, (46.0, 118.0), (12.0, 6.0), hex(ACCENT));
-    ellipse(frame, (70.0, 119.0), (10.0, 5.0), hex(ACCENT));
+    ellipse(frame, (46.0, 118.0), (12.0, 6.0), wear.accent);
+    ellipse(frame, (70.0, 119.0), (10.0, 5.0), wear.accent);
 }
 
-fn head(frame: &mut Frame, eyes: Eyes, mouth: Mouth) {
-    ellipse(frame, (64.0, 64.0), (50.0, 44.0), hex(BODY));
+fn head(frame: &mut Frame, eyes: Eyes, mouth: Mouth, wear: Colors) {
+    ellipse(frame, (64.0, 64.0), (50.0, 44.0), wear.body);
     ellipse(frame, (64.0, 85.0), (21.0, 14.0), white(0.2));
-    fill_path(frame, EAR_LEFT, hex(ACCENT));
-    fill_path(frame, EAR_RIGHT, hex(ACCENT));
-    fill_path(frame, TUFT, hex(ACCENT));
-    eyes_of(frame, eyes);
-    ellipse(frame, (25.0, 82.0), (9.0, 5.2), hex(CHEEK));
-    ellipse(frame, (103.0, 82.0), (9.0, 5.2), hex(CHEEK));
-    fill_path(frame, NOSE, hex(INK));
-    mouth_of(frame, mouth);
+    fill_path(frame, EAR_LEFT, wear.accent);
+    fill_path(frame, EAR_RIGHT, wear.accent);
+    fill_path(frame, TUFT, wear.accent);
+    eyes_of(frame, eyes, wear.ink);
+    ellipse(frame, (25.0, 82.0), (9.0, 5.2), wear.cheek);
+    ellipse(frame, (103.0, 82.0), (9.0, 5.2), wear.cheek);
+    fill_path(frame, NOSE, wear.ink);
+    mouth_of(frame, mouth, wear);
 }
 
-fn eyes_of(frame: &mut Frame, eyes: Eyes) {
+fn eyes_of(frame: &mut Frame, eyes: Eyes, ink: Color) {
     match eyes {
         Eyes::Open => {
-            eye(frame, 46.0, 12.0);
-            eye(frame, 82.0, 12.0);
+            eye(frame, 46.0, 12.0, ink);
+            eye(frame, 82.0, 12.0, ink);
         }
         Eyes::Wide => {
-            eye(frame, 46.0, 13.0);
-            eye(frame, 82.0, 13.0);
+            eye(frame, 46.0, 13.0, ink);
+            eye(frame, 82.0, 13.0, ink);
         }
         Eyes::Down => {
-            eye(frame, 46.0, 11.5);
-            eye(frame, 82.0, 11.5);
+            eye(frame, 46.0, 11.5, ink);
+            eye(frame, 82.0, 11.5, ink);
         }
-        Eyes::Closed => stroke_path(frame, EYES_CLOSED, 3.2),
+        Eyes::Closed => stroke_path(frame, EYES_CLOSED, 3.2, ink),
     }
 }
 
 /// One eye: the dark lens, its glints and the light spot.
-fn eye(frame: &mut Frame, cx: f32, ry: f32) {
-    ellipse(frame, (cx, 66.0), (10.5, ry), hex(INK));
+fn eye(frame: &mut Frame, cx: f32, ry: f32, ink: Color) {
+    ellipse(frame, (cx, 66.0), (10.5, ry), ink);
     ellipse(frame, (cx, 71.0), (6.5, 4.5), white(0.13));
     ellipse(frame, (cx - 3.8, 60.6), (4.6, 4.6), white(1.0));
     ellipse(frame, (cx + 4.2, 71.6), (2.2, 2.2), white(1.0));
 }
 
-fn mouth_of(frame: &mut Frame, mouth: Mouth) {
+fn mouth_of(frame: &mut Frame, mouth: Mouth, wear: Colors) {
     match mouth {
-        Mouth::Smile => stroke_path(frame, MOUTH_SMILE, 2.2),
-        Mouth::Flat => stroke_path(frame, MOUTH_FLAT, 2.2),
+        Mouth::Smile => stroke_path(frame, MOUTH_SMILE, 2.2, wear.ink),
+        Mouth::Flat => stroke_path(frame, MOUTH_FLAT, 2.2, wear.ink),
         Mouth::Pant => {
-            fill_path(frame, MOUTH_PANT, hex(INK));
-            fill_path(frame, MOUTH_PANT_TONGUE, hex(CHEEK));
+            fill_path(frame, MOUTH_PANT, wear.ink);
+            fill_path(frame, MOUTH_PANT_TONGUE, wear.cheek);
         }
     }
 }
@@ -199,9 +198,9 @@ fn fill_path(frame: &mut Frame, d: &str, color: Color) {
     frame.fill(&svg_path(d), color);
 }
 
-fn stroke_path(frame: &mut Frame, d: &str, width: f32) {
+fn stroke_path(frame: &mut Frame, d: &str, width: f32, ink: Color) {
     let stroke = Stroke::default()
-        .with_color(hex(INK))
+        .with_color(ink)
         .with_width(width)
         .with_line_cap(LineCap::Round);
     frame.stroke(&svg_path(d), stroke);

@@ -2,7 +2,7 @@
 
 use super::{card, empty};
 use crate::app::Msg;
-use crate::panel::{ChatCard, FileFilter, InChatMsg, SessionState};
+use crate::panel::{ChatCard, FileFilter, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Lead, Look, Tone};
 use dawsha_agents::inventory::FileTouch;
 use iced::widget::{container, Column};
@@ -111,7 +111,7 @@ pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Ele
                 ),
             ],
         ))
-        .padding([0.0, ui::tokens::SP2]),
+        .padding(0),
     );
     let shown = all
         .iter()
@@ -122,7 +122,15 @@ pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Ele
         })
         .collect::<Vec<_>>();
     let home = std::env::var("USERPROFILE").unwrap_or_default();
-    content = rows(look, state, &tree(&shown, folder, &home), "", 0, content);
+    content = rows(
+        look,
+        state,
+        &tree(&shown, folder, &home),
+        "",
+        0,
+        folder,
+        content,
+    );
     let count = all.len().to_string();
     card(look, state, ChatCard::Files, count, false, content)
 }
@@ -144,6 +152,7 @@ fn rows(
     folder: &Folder<'_>,
     path: &str,
     depth: u16,
+    root: &str,
     mut content: Column<'static, Msg>,
 ) -> Column<'static, Msg> {
     for (name, mut inside) in &folder.folders {
@@ -169,16 +178,24 @@ fn rows(
             .on_press(Msg::InChat(InChatMsg::Folder(key.clone())));
         content = content.push(indented(depth, row));
         if !closed {
-            content = rows(look, state, inside, &key, depth.saturating_add(1), content);
+            content = rows(
+                look,
+                state,
+                inside,
+                &key,
+                depth.saturating_add(1),
+                root,
+                content,
+            );
         }
     }
     for (name, file) in &folder.files {
-        content = content.push(indented(depth, file_row(look, name, file)));
+        content = content.push(indented(depth, file_row(look, name, file, root)));
     }
     content
 }
 
-fn file_row(look: &Look, name: &str, file: &FileTouch) -> Element<'static, Msg> {
+fn file_row(look: &Look, name: &str, file: &FileTouch, root: &str) -> Element<'static, Msg> {
     let mut row = ui::list_row(look, name.to_string())
         .light()
         .lead(Lead::Icon(icons::FILE));
@@ -206,6 +223,23 @@ fn file_row(look: &Look, name: &str, file: &FileTouch) -> Element<'static, Msg> 
     } else {
         (Tone::Muted, "R")
     };
+    let mut entries = Vec::new();
+    let inside = file
+        .path
+        .get(..root.len())
+        .filter(|head| !root.is_empty() && head.eq_ignore_ascii_case(root))
+        .and_then(|_| file.path[root.len()..].strip_prefix(['\\', '/']))
+        .map(|path| path.replace('\\', "/"));
+    if let Some(inside) = &inside {
+        entries.push((
+            "Open in Files",
+            RowAction::OpenInFiles(root.to_owned(), inside.clone()),
+        ));
+    }
+    let typed = inside.unwrap_or_else(|| file.path.clone());
+    entries.push(("Add to prompt", RowAction::AddToPrompt(typed)));
+    entries.push(("Copy path", RowAction::Copy(file.path.clone())));
     row.trailing(ui::chip(look, tone, mark).size(ui::ChipSize::Sm))
+        .on_press(Msg::InChat(InChatMsg::Menu(entries)))
         .into()
 }

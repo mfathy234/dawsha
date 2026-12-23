@@ -182,6 +182,14 @@ pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -
                 ui::IconSize::Sm,
                 false,
                 Some(Msg::Http(HttpMsg::CopyBody))
+            ),
+            ui::icon_btn(
+                look,
+                ui::icons::DOWNLOAD,
+                "Save body to a file",
+                ui::IconSize::Sm,
+                false,
+                Some(Msg::Http(HttpMsg::SaveBody))
             )
         ]
         .spacing(ui::tokens::SP3)
