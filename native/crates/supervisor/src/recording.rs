@@ -83,6 +83,16 @@ pub fn agent_for(program: &str) -> String {
     }
 }
 
+/// What a session is called until the person names it.
+fn agent_title(agent: &str) -> &'static str {
+    match agent {
+        "claude" => "Claude Code",
+        "codex" => "Codex",
+        "agy" => "Antigravity",
+        _ => "Shell",
+    }
+}
+
 /// Logs a recorder error. Recording must never stop a session, so the error goes no further.
 pub fn note(result: io::Result<()>) {
     if let Err(e) = result {
@@ -91,18 +101,16 @@ pub fn note(result: io::Result<()>) {
 }
 
 /// Starts recording a session that was just spawned. Does nothing while recording is off.
-pub fn start(
-    recorder: &mut Recorder,
-    session: SessionId,
-    spec: &SpawnSpec,
-    command: &str,
-    cwd: &str,
-) {
+pub fn start(recorder: &mut Recorder, session: SessionId, spec: &SpawnSpec, cwd: &str) {
+    let agent = agent_for(&spec.program);
+    let settings = crate::paths::data_dir().join("settings.json");
+    let project = dawsha_recordings::projects::holding(&settings, cwd);
+    let (project_id, project_name) = project.map_or((None, String::new()), |p| (Some(p.0), p.1));
     let info = RecordingStart {
-        project_id: None,
-        project_name: String::new(),
-        agent: agent_for(&spec.program),
-        title: command.to_string(),
+        project_id,
+        project_name,
+        title: agent_title(&agent).to_string(),
+        agent,
         cwd: cwd.to_string(),
     };
     let size = Size {

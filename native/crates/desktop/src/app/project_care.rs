@@ -31,7 +31,8 @@ pub enum Dialog {
         detected: Option<String>,
     },
     /// Asks before interrupting the working sessions of a project.
-    Pause { project: String },
+    /// Interrupting the working agents of one project, or of all with None.
+    Pause { project: Option<String> },
 }
 
 /// What the project features hold while the window runs.
@@ -54,6 +55,7 @@ pub enum ProjectMsg {
     SpendRead(Result<BTreeMap<String, f64>, String>),
     DismissNotice,
     AskPause(String),
+    AskPauseAll,
     Pause,
     Cleanup(String),
     /// Choose the commands that run after each reply.
@@ -182,11 +184,19 @@ fn set_limit(app: &mut App, project: &str, limit: Option<Limit>) {
     app.sidebar.project_care.due = None;
 }
 
-/// The sessions of a project whose agent is busy now.
-pub fn working(app: &App, project: &str) -> Vec<u64> {
+/// The sessions, of one project or of all, whose agent is busy now. One showing a permission question
+/// gets no key: an Esc there would answer it.
+pub fn working(app: &App, project: Option<&str>) -> Vec<u64> {
     super::sidebar::sessions(app)
         .into_iter()
-        .filter(|s| s.project == project && s.state == crate::frame::model::State::Working)
+        .filter(|s| project.is_none_or(|id| s.project == id))
+        .filter(|s| s.state == crate::frame::model::State::Working)
+        .filter(|s| {
+            app.panes.get(s.pane).is_some_and(|pane| {
+                pane.kind != crate::pane::Kind::Shell
+                    && crate::mini::permission_prompt(pane).is_none()
+            })
+        })
         .map(|s| s.id)
         .collect()
 }
@@ -195,12 +205,19 @@ fn pause(app: &mut App) {
     let Some(Dialog::Pause { project }) = app.sidebar.project_care.dialog.take() else {
         return;
     };
-    for session in working(app, &project) {
+    let sessions = working(app, project.as_deref());
+    for session in &sessions {
         app.send(dawsha_core::message::Message::Input {
-            session: dawsha_core::ids::SessionId(session),
+            session: dawsha_core::ids::SessionId(*session),
             bytes: vec![0x1b],
         });
     }
+    let noun = if sessions.len() == 1 {
+        "session"
+    } else {
+        "sessions"
+    };
+    app.status = format!("Interrupted {} {noun}.", sessions.len());
 }
 
 /// The folder of a project's recent entry, which the icon actions are keyed by.
@@ -298,10 +315,19 @@ pub(super) fn update(app: &mut App, msg: ProjectMsg) -> Task<Msg> {
         ProjectMsg::DismissNotice => app.sidebar.project_care.notice = None,
         ProjectMsg::AskPause(project) => {
             app.sidebar.project_care.notice = None;
-            if working(app, &project).is_empty() {
+            if working(app, Some(&project)).is_empty() {
                 app.status = format!("No agents are working in {}.", name_of(app, &project));
             } else {
-                app.sidebar.project_care.dialog = Some(Dialog::Pause { project });
+                app.sidebar.project_care.dialog = Some(Dialog::Pause {
+                    project: Some(project),
+                });
+            }
+        }
+        ProjectMsg::AskPauseAll => {
+            if working(app, None).is_empty() {
+                app.status = "No agents are working.".into();
+            } else {
+                app.sidebar.project_care.dialog = Some(Dialog::Pause { project: None });
             }
         }
         ProjectMsg::Pause => pause(app),

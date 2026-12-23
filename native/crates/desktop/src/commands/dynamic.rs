@@ -2,6 +2,7 @@
 //! other agents a chat can move to.
 
 use super::Command;
+use crate::accounts_view::AccountRow;
 use crate::app::layouts::LayoutMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::tabs::TabsMsg;
@@ -126,6 +127,31 @@ fn accounts(app: &App) -> Vec<Command> {
             command
         })
         .collect();
+    if let Some(row) = next_account(app, &view.rows) {
+        let ask = Msg::AskAccount(Confirm {
+            op: AccountOp::Switch(row.id.clone()),
+            label: row.name.clone(),
+        });
+        let mut next = entry(
+            "account.next".into(),
+            "Switch to the next Claude account".into(),
+            "Actions",
+            ask,
+        );
+        next.hint = Some(row.name.clone());
+        next.keywords = Some("claude account rotate next login".into());
+        next.search_only = true;
+        commands.push(next);
+    }
+    let mut add = entry(
+        "account.add".into(),
+        "Add a Claude account".into(),
+        "Actions",
+        Msg::AskAddAccount(None),
+    );
+    add.keywords = Some("claude account login sign in save".into());
+    add.search_only = true;
+    commands.push(add);
     let mut manage = entry(
         "account.manage".into(),
         "Manage Claude accounts".into(),
@@ -136,6 +162,26 @@ fn accounts(app: &App) -> Vec<Command> {
     manage.search_only = true;
     commands.push(manage);
     commands
+}
+
+/// The saved account rotation would move to: one with room left, by the order the setting picks.
+fn next_account<'a>(app: &App, rows: &'a [AccountRow]) -> Option<&'a AccountRow> {
+    let settings = &app.settings.account_settings;
+    let now = crate::services::now_millis();
+    let used = |row: &AccountRow| {
+        row.limits
+            .iter()
+            .filter(|bar| bar.resets_at.is_none_or(|at| at > now))
+            .fold(0.0_f64, |used, bar| used.max(bar.percent))
+    };
+    let mut free = rows
+        .iter()
+        .filter(|row| row.enabled && !row.needs_login && !row.active)
+        .filter(|row| used(row) < settings.threshold);
+    match settings.pick_by {
+        dawsha_accounts::PickBy::Headroom => free.min_by(|a, b| used(a).total_cmp(&used(b))),
+        dawsha_accounts::PickBy::Order => free.next(),
+    }
 }
 
 /// In the chat: move it to another agent's session.

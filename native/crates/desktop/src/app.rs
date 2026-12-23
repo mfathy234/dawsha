@@ -82,6 +82,7 @@ pub use restore::{
 pub mod layouts;
 pub mod live_info;
 mod mcp;
+mod mcp_details;
 pub mod merge_back;
 mod missions;
 mod missions_wizard;
@@ -962,6 +963,8 @@ pub struct App {
     pub saved_dialog: Option<crate::saved_prompts::Dialog>,
     /// The open release notes; true also shows the older versions.
     pub whats_new: Option<bool>,
+    /// The version the app was updated from, while the notes opened by that update show.
+    pub whats_new_from: Option<String>,
     /// The open full-access or preset dialog.
     pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
@@ -1538,6 +1541,8 @@ pub enum Msg {
     DownloadUpdate,
     /// Choose a settings export destination.
     ExportSettings,
+    /// Opens an address in Dawsha's own browser, in the Files view.
+    OpenInDawsha(String),
     /// The settings export finished.
     SettingsExported(Result<Option<PathBuf>, String>),
     /// Choose and validate a settings import file.
@@ -1546,6 +1551,8 @@ pub enum Msg {
     SettingsImported(Result<Option<Box<crate::settings_transfer::ImportPreview>>, String>),
     /// Apply the settings shown in the import preview.
     ApplySettingsImport,
+    /// Picks Replace (true) or Merge for the previewed file.
+    SettingsImportReplace(bool),
     /// Cancel the settings import preview.
     CancelSettingsImport,
     /// Open a validated HTTP or HTTPS link in the system browser.
@@ -1592,6 +1599,8 @@ pub enum Msg {
     McpChanged(Result<McpSnapshot, String>),
     /// Open the folder of the server's config file.
     RevealMcp(String),
+    /// The opened details of a server.
+    McpDetail(crate::mcp_details::McpDetail),
     /// The folder was opened, or why it could not be.
     McpRevealed(Result<(), String>),
     /// Open the server's config file.
@@ -2286,6 +2295,7 @@ impl App {
             saved_dialog: None,
             preset_dialog: None,
             whats_new: None,
+            whats_new_from: None,
             highlights: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
@@ -3233,6 +3243,22 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             return update::download(app);
         }
         Msg::ExportSettings => return settings_transfer::export(app),
+        Msg::OpenInDawsha(url) => {
+            return Task::batch([
+                update(app, Msg::SetLayout(Layout::Files)),
+                update(
+                    app,
+                    Msg::Files(crate::files_ui::FilesMsg::BottomPanelSelect(
+                        crate::files_ui::FilesBottomPanel::Browser,
+                    )),
+                ),
+                update(
+                    app,
+                    Msg::Browser(crate::browser_ui::BrowserMsg::Address(url)),
+                ),
+                update(app, Msg::Browser(crate::browser_ui::BrowserMsg::Navigate)),
+            ]);
+        }
         Msg::SettingsExported(result) => match result {
             Ok(Some(path)) => app.status = format!("Settings saved to {}", path.display()),
             Ok(None) => {}
@@ -3243,7 +3269,27 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.settings_import = preview.map(|preview| *preview);
         }
         Msg::SettingsImported(Err(error)) => app.status = error,
+        Msg::SettingsImportReplace(on) => {
+            if let Some(replacing) = app
+                .settings_import
+                .as_mut()
+                .and_then(|p| p.replacing.as_mut())
+            {
+                replacing.chosen = on;
+                replacing.asking = false;
+            }
+        }
         Msg::ApplySettingsImport => {
+            if let Some(replacing) = app
+                .settings_import
+                .as_mut()
+                .and_then(|p| p.replacing.as_mut())
+            {
+                if replacing.chosen && !replacing.asking {
+                    replacing.asking = true;
+                    return Task::none();
+                }
+            }
             if let Some(preview) = app.settings_import.take() {
                 match crate::settings_transfer::apply_import(&app.settings, &preview) {
                     Ok(settings) => {
@@ -3311,6 +3357,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ToggleMcp(id, enabled) => return toggle_mcp_switch(app, id, enabled),
         Msg::McpChanged(result) => return mcp_changed(app, result),
         Msg::RevealMcp(id) => return reveal(app, id),
+        Msg::McpDetail(message) => return mcp_details::update(app, message),
         Msg::McpRevealed(result) => revealed(app, result),
         Msg::OpenMcpConfig(id) => return open_config(app, id),
         Msg::McpConfigOpened(result) => {
@@ -3646,7 +3693,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::Saved(message) => return saved_prompts::apply(app, message),
         Msg::Preset(message) => return presets::apply(app, message),
-        Msg::WhatsNew(open) => app.whats_new = open,
+        Msg::WhatsNew(open) => {
+            if open != Some(true) {
+                app.whats_new_from = None;
+            }
+            app.whats_new = open;
+        }
         Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
@@ -3829,7 +3881,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let Some(replay) = app.recording_replay.as_ref() else {
                 return Task::none();
             };
-            let text = replay.snapshot().lines.join("\n");
+            let visual = crate::pane::kind_of(&replay.agent).prints_visual_order();
+            let text = replay
+                .snapshot()
+                .lines
+                .iter()
+                .map(|line| crate::pane::display_line(line, visual))
+                .collect::<Vec<_>>()
+                .join("\n");
             if text.trim().is_empty() {
                 app.status = "The screen is empty at this point.".into();
                 return Task::none();

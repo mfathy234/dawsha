@@ -18,6 +18,9 @@ pub mod nav_history;
 pub mod nav_rename;
 pub mod navigation;
 mod ops;
+pub mod preview;
+mod preview_build;
+mod preview_diagram;
 mod profiler;
 mod rename_ops;
 pub mod review;
@@ -183,10 +186,11 @@ fn current_folder(app: &App) -> Option<String> {
 pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     let folder = current_folder(app);
     let task = files_tick_inner(app);
-    match folder {
+    let task = match folder {
         Some(folder) => tag_folder_task(task, folder),
         None => task,
-    }
+    };
+    Task::batch([task, follow_preview(app)])
 }
 
 fn files_tick_inner(app: &mut App) -> Task<Msg> {
@@ -374,6 +378,7 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
     if !app.files.loading && (changed || unlisted) {
         app.files.changed.store(false, Ordering::SeqCst);
         if changed {
+            preview::disk_changed(&mut app.files);
             app.file_link_generation = app.file_link_generation.saturating_add(1);
             app.file_link_cache.invalidate_root(&folder);
             app.file_link_pending.retain(|(root, _)| root != &folder);
@@ -478,10 +483,19 @@ fn refresh(app: &mut App) -> Task<Msg> {
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     let follows = scm_panel::follows(&message);
     let task = files_update_folder(app, message);
+    let task = Task::batch([task, follow_preview(app)]);
     if follows {
         Task::batch([task, scm_panel::follow(app)])
     } else {
         task
+    }
+}
+
+fn follow_preview(app: &mut App) -> Task<Msg> {
+    let task = preview::follow(app);
+    match app.files.folder.clone() {
+        Some(folder) => tag_folder_task(task, folder),
+        None => task,
     }
 }
 
@@ -552,6 +566,9 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         }
         other => other,
     };
+    if let FilesMsg::Preview(message) = message {
+        return preview::update(app, message);
+    }
     if let FilesMsg::ToolTab(message) = message {
         return side_tools::update(app, message);
     }

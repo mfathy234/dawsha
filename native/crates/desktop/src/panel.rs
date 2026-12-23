@@ -299,6 +299,8 @@ pub struct McpState {
     pub form: Option<McpForm>,
     /// The server the user asked to remove, until they confirm or cancel.
     pub confirm_remove: Option<McpRemove>,
+    /// The open rows and the value on screen.
+    pub details: crate::mcp_details::McpDetailsState,
 }
 
 /// A server waiting to be removed, with the name for the dialog's message and button and where it is saved.

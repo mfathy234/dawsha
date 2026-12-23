@@ -19,6 +19,8 @@ pub const USER_AGENT: &str = "dawsha-native";
 pub const UPDATES_DIR: &str = "updates";
 /// The suffix of the checksum file published next to each installer.
 pub const CHECKSUM_SUFFIX: &str = ".sha256";
+/// The most of a release's notes that is kept, in characters.
+const NOTES_LIMIT: usize = 20_000;
 /// The only host an installer or checksum may come from.
 const DOWNLOAD_HOST: &str = "https://github.com/";
 /// How long the release list may take to arrive, in milliseconds.
@@ -51,6 +53,10 @@ pub struct Offer {
     pub installer_url: String,
     /// Where the installer's checksum file is downloaded from.
     pub checksum_url: String,
+    /// The release's notes in Markdown, as published; text from the network.
+    pub notes: String,
+    /// The day the release was published, such as "Nov 27, 2026".
+    pub released: Option<String>,
 }
 
 /// Fetches the update files. The window implements it with its HTTP client; tests use a fake.
@@ -147,6 +153,20 @@ fn offer_from(release: &Value, current: &str) -> Option<Offer> {
         asset,
         installer_url,
         checksum_url,
+        notes: release
+            .get("body")
+            .and_then(Value::as_str)
+            .map(|body| body.chars().take(NOTES_LIMIT).collect())
+            .unwrap_or_default(),
+        released: release
+            .get("published_at")
+            .and_then(Value::as_str)
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .map(|at| {
+                at.with_timezone(&chrono::Local)
+                    .format("%b %-d, %Y")
+                    .to_string()
+            }),
     })
 }
 

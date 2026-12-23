@@ -80,6 +80,8 @@ fn offer(version: &str) -> Offer {
             "{DOWNLOAD_HOST}native-v{version}/{}.sha256",
             installer_name(version)
         ),
+        notes: String::new(),
+        released: None,
     }
 }
 
@@ -355,6 +357,8 @@ fn portable_builds_show_found_updates_without_downloading_and_can_dismiss_them()
                 asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
                 installer_url: format!("{DOWNLOAD_HOST}installer"),
                 checksum_url: format!("{DOWNLOAD_HOST}checksum"),
+                notes: String::new(),
+                released: None,
             })),
         },
     );
@@ -374,6 +378,8 @@ fn retry_after_a_download_error_reuses_the_found_release() {
         asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
         installer_url: format!("{DOWNLOAD_HOST}installer"),
         checksum_url: format!("{DOWNLOAD_HOST}checksum"),
+        notes: String::new(),
+        released: None,
     };
     app.update_offer = Some(offer.clone());
     app.update.version = Some(offer.version);
@@ -398,6 +404,8 @@ fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
         asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
         installer_url: format!("{DOWNLOAD_HOST}installer"),
         checksum_url: format!("{DOWNLOAD_HOST}checksum"),
+        notes: String::new(),
+        released: None,
     });
 
     let _ = update(&mut app, Msg::ShowUpdateOffer);
