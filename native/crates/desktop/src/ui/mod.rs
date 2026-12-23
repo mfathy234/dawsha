@@ -152,7 +152,8 @@ pub use markdown::{
     linked_text, markdown_table, markdown_text, svg_preview,
 };
 pub use menu::{
-    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_row, menu_separator, popup_layer, toast, Anchor,
+    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_row, menu_separator, popup_layer,
+    toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
