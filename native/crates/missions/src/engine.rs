@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -82,6 +82,7 @@ pub(crate) struct Inner {
     pub waiting: Mutex<HashMap<String, String>>,
     pub dispatch_lock: Mutex<()>,
     pub closed: AtomicBool,
+    pub finished: AtomicU64,
 }
 
 /// Owns the store, the running workers and the dispatch loop for every mission.
@@ -127,6 +128,7 @@ impl MissionEngine {
             waiting: Mutex::new(HashMap::new()),
             dispatch_lock: Mutex::new(()),
             closed: AtomicBool::new(false),
+            finished: AtomicU64::new(0),
         });
         let engine = MissionEngine { inner };
         engine.request();
@@ -283,6 +285,11 @@ impl MissionEngine {
         dispatch(&self.inner);
     }
 
+    /// How many workers have ended, so a window can read again only when one did.
+    pub fn finished_workers(&self) -> u64 {
+        self.inner.finished.load(Ordering::Relaxed)
+    }
+
     /// Stops every running worker and refuses new work.
     pub fn close(&self) {
         self.inner.closed.store(true, Ordering::Relaxed);
@@ -404,6 +411,7 @@ fn start(inner: &Arc<Inner>, id: &str, claim: Claim) {
             .unwrap_or_else(|e| e.into_inner())
             .remove(&token);
         dispatch(&worker_inner);
+        worker_inner.finished.fetch_add(1, Ordering::Relaxed);
     });
 }
 

@@ -1,14 +1,18 @@
 //! Routes local CLI commands to the native window's existing messages.
 
 use crate::agent_control::folder::is_foreign_path;
+use crate::app::layouts::LayoutMsg;
 use crate::app::{self, App, Layout, Msg, ResumeEntry};
 use crate::cli_sessions;
+use crate::layouts;
 use dawsha_cli::{CliCommand, Reply, Request};
 use iced::Task;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 
-const NO_LAYOUTS: &str = "Saved layouts are not available in this version.";
+const NO_LAYOUTS: &str = "No saved layouts. Use Layouts in the top bar to save one.";
+const NO_REPLACE: &str =
+    "Dawsha does not stop open sessions from the command line. Use --alongside to add the layout.";
 
 /// Applies a CLI request on the window thread and replies to the waiting command process.
 pub fn handle(app: &mut App, request: Request, reply: Sender<Reply>) -> Task<Msg> {
@@ -25,7 +29,7 @@ pub fn handle(app: &mut App, request: Request, reply: Sender<Reply>) -> Task<Msg
 fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>) -> Task<Msg> {
     match command {
         CliCommand::Open => send_reply(reply, success("Opened Dawsha")),
-        CliCommand::OpenLayout { name, .. } => open_layout(app, name, reply),
+        CliCommand::OpenLayout { name, mode } => open_layout(app, &name, mode.as_deref(), reply),
         CliCommand::Start {
             target,
             path,
@@ -37,7 +41,7 @@ fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>)
             let _ = reply.send(success("Opened Missions"));
             task
         }
-        CliCommand::Layouts => send_reply(reply, failure(NO_LAYOUTS)),
+        CliCommand::Layouts => send_reply(reply, list_layouts(app)),
         CliCommand::UpdateAgents => app::agent_update_request(app, reply),
         CliCommand::Ls => send_reply(reply, list_projects(app)),
         CliCommand::Sessions { project } => sessions_command(app, project.as_deref(), reply),
@@ -56,13 +60,96 @@ fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>)
     }
 }
 
-fn open_layout(app: &mut App, name: String, reply: Sender<Reply>) -> Task<Msg> {
-    let Some(layout) = Layout::from_name(&name) else {
-        return send_reply(reply, failure(NO_LAYOUTS));
+/// A saved layout of that name, or else the screen of that name.
+fn open_layout(app: &mut App, query: &str, mode: Option<&str>, reply: Sender<Reply>) -> Task<Msg> {
+    let Some(saved) = layouts::find(&app.settings.layouts, query) else {
+        let Some(screen) = Layout::from_name(query) else {
+            let why = format!("No layout named '{query}'. Run dawsha layouts.");
+            return send_reply(reply, failure(why));
+        };
+        let task = app::update(app, Msg::SetLayout(screen));
+        let _ = reply.send(success(format!("Opened {query}")));
+        return task;
     };
-    let task = app::update(app, Msg::SetLayout(layout));
-    let _ = reply.send(success(format!("Opened {name}")));
-    task
+    let name = layouts::name(saved).to_string();
+    let id = layouts::id(saved).to_string();
+    let count = layouts::pane_count_text(layouts::pane_count(saved));
+    let running = app.panes.iter().any(|pane| !pane.ended());
+    if running && mode == Some("replace") {
+        return send_reply(reply, failure(NO_REPLACE));
+    }
+    let first = app::update(app, Msg::Layouts(LayoutMsg::Open(id)));
+    if running && mode.is_none() {
+        let asked = format!("Dawsha is asking whether to open layout '{name}'.");
+        let _ = reply.send(success(asked));
+        return first;
+    }
+    let second = if running {
+        app::update(app, Msg::Layouts(LayoutMsg::Confirm))
+    } else {
+        Task::none()
+    };
+    let _ = reply.send(success(format!("Opening layout '{name}' ({count})")));
+    Task::batch([first, second])
+}
+
+fn list_layouts(app: &App) -> Reply {
+    if app.settings.layouts.is_empty() {
+        return success(NO_LAYOUTS);
+    }
+    let rows: Vec<[String; 3]> = app
+        .settings
+        .layouts
+        .iter()
+        .map(|layout| {
+            let mut projects: Vec<&str> = Vec::new();
+            for entry in layouts::entries(layout) {
+                let project = app
+                    .settings
+                    .sidebar
+                    .projects
+                    .iter()
+                    .find(|project| project.id == entry.project)
+                    .map_or("removed project", |project| project.name.as_str());
+                if !projects.contains(&project) {
+                    projects.push(project);
+                }
+            }
+            [
+                layouts::name(layout).to_string(),
+                layouts::pane_count_text(layouts::pane_count(layout)),
+                projects.join(", "),
+            ]
+        })
+        .collect();
+    success(table(["NAME", "PANES", "PROJECTS"], &rows))
+}
+
+fn table(headers: [&str; 3], rows: &[[String; 3]]) -> String {
+    let widths = [0, 1].map(|column| {
+        rows.iter()
+            .map(|row| row[column].chars().count())
+            .chain([headers[column].len()])
+            .max()
+            .unwrap_or(0)
+            + 2
+    });
+    let line = |cells: [&str; 3]| {
+        format!(
+            "{:<first$}{:<second$}{}",
+            cells[0],
+            cells[1],
+            cells[2],
+            first = widths[0],
+            second = widths[1]
+        )
+        .trim_end()
+        .to_string()
+    };
+    std::iter::once(line(headers))
+        .chain(rows.iter().map(|row| line([&row[0], &row[1], &row[2]])))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn start_command(

@@ -167,7 +167,23 @@ pub(super) fn saved_section<'a>(app: &App, look: &Look) -> Vec<Element<'a, Msg>>
         can_save.then(|| send(LayoutMsg::Save)),
     );
     items.push(ui::menu_separator(look));
-    items.push(container(save).padding(Padding::from([SP1, SP2])).into());
+    let example = saved.first().map_or_else(
+        || "morning".to_string(),
+        |layout| layouts::slug(layouts::name(layout)),
+    );
+    let command = row![
+        ui::line(look, Role::Secondary, Ink::Text3, "From a terminal:"),
+        ui::fit_line(
+            look,
+            Role::MonoSm,
+            Ink::Text2,
+            format!("dawsha open {example}")
+        ),
+    ]
+    .spacing(SP1)
+    .align_y(Alignment::Center);
+    let foot = column![save, command].spacing(SP2);
+    items.push(container(foot).padding(Padding::from([SP1, SP2])).into());
     items
 }
 

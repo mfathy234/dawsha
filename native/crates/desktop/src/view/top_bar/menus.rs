@@ -173,11 +173,43 @@ pub(in crate::view) fn status_toast(app: &App, p: Palette) -> Option<Element<'_,
     } else {
         app.status.clone()
     };
+    let severity = if failed_setup.is_some() {
+        Severity::Error
+    } else {
+        tone(&message)
+    };
     Some(ui::toast(
         &look,
-        Severity::Error,
+        severity,
         message,
         actions,
         Msg::DismissStatus,
     ))
+}
+
+/// How a status reads: something that was done is not shown as an error, and something only partly
+/// done is a warning. Everything else stays an error.
+fn tone(message: &str) -> Severity {
+    const DONE: [&str; 9] = [
+        "Opened ",
+        "Sent ",
+        "Added ",
+        "Starting ",
+        "Removed ",
+        "Closed ",
+        "Recording title saved",
+        "Dawsha will merge ",
+        "The queue has finished",
+    ];
+    let done = DONE.iter().any(|start| message.starts_with(start))
+        || message.ends_with(" is back.")
+        || message.ends_with(" are back.")
+        || message.contains(" snoozed: ");
+    if !done {
+        Severity::Error
+    } else if message.contains("Not opened:") || message.contains(", but ") {
+        Severity::Warning
+    } else {
+        Severity::Info
+    }
 }

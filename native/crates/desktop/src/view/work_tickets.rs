@@ -119,9 +119,9 @@ fn form<'a>(app: &App, look: &Look, ticket: &WorkTicket, edit: &TicketEdit) -> E
     if let Some(error) = &edit.error {
         form = form.push(ui::tc(look, Role::Secondary, Ink::Danger, error.clone()));
     }
-    ui::on_escape(
+    ui::on_escape_maybe(
         container(form.push(actions)).padding(Padding::from([ui::tokens::SP2, 0.0])),
-        act(Wm::CancelEdit),
+        (!app.dialog_open()).then(|| act(Wm::CancelEdit)),
     )
 }
 

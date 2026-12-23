@@ -15,6 +15,7 @@ pub fn on_escape<'a, M: Clone + 'a>(
         content: content.into(),
         escape: Some(message),
         release: None,
+        pickers: false,
     })
 }
 
@@ -27,6 +28,21 @@ pub fn on_escape_maybe<'a, M: Clone + 'a>(
         content: content.into(),
         escape: message,
         release: None,
+        pickers: false,
+    })
+}
+
+/// One press of Escape closes only the thing in front: an open picker inside `content` first,
+/// else `message` is sent. With no message the press goes on to whatever else is in front.
+pub fn escape_in_order<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    message: Option<M>,
+) -> Element<'a, M> {
+    Element::new(Watch {
+        content: content.into(),
+        escape: message,
+        release: None,
+        pickers: true,
     })
 }
 
@@ -40,6 +56,7 @@ pub fn on_release_anywhere<'a, M: Clone + 'a>(
         content: content.into(),
         escape: None,
         release: message,
+        pickers: false,
     })
 }
 
@@ -47,6 +64,8 @@ struct Watch<'a, M> {
     content: Element<'a, M>,
     escape: Option<M>,
     release: Option<M>,
+    /// Escape closes an open picker before anything else.
+    pickers: bool,
 }
 
 impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Watch<'a, M> {
@@ -91,6 +110,22 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Watch<'a, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        if self.pickers && super::popover::is_escape(event) && !shell.is_event_captured() {
+            // A picker closes on a press outside it and keeps that press to itself.
+            self.content.as_widget_mut().update(
+                &mut tree.children[0],
+                &Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                layout,
+                mouse::Cursor::Unavailable,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+            if shell.is_event_captured() {
+                return;
+            }
+        }
         if let Some(message) = self.escape.as_ref() {
             if super::popover::is_escape(event) {
                 shell.publish(message.clone());

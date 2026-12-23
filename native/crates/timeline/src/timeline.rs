@@ -13,6 +13,8 @@ pub enum TimelineKind {
     Test,
     Error,
     Approval,
+    /// A change of the session's state, recorded by the window.
+    State,
 }
 
 /// Whether an edit call is still pending, or the transcript recorded it as succeeded or failed.

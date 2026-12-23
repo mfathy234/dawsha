@@ -105,10 +105,11 @@ pub(super) fn edit_box<'a>(look: &Look, edit: &'a Edit) -> Element<'a, Msg> {
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center);
     let boxed = column![
-        ui::text_box(
+        ui::field::send_box(
             look,
             &edit.content,
             |action| act(RewindMsg::EditText(action)),
+            act(RewindMsg::EditSend),
             72.0
         ),
         foot,
