@@ -16,6 +16,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 const LIVE_DIFF_LINES: usize = 10_000;
 
 type Bars = Vec<(usize, Change)>;
+/// Bars worked out while typing, with the text and the reading of Git they belong to.
+type LiveBars = ((u64, u64), Arc<Bars>);
 
 /// The committed text of an open file and Git's changes to it as saved.
 #[derive(Debug, Clone, Default)]
@@ -25,7 +27,7 @@ pub struct GitMarks {
     /// Which reading of Git this is.
     stamp: u64,
     saved: Arc<Bars>,
-    live: Arc<Mutex<Option<((u64, u64), Arc<Bars>)>>>,
+    live: Arc<Mutex<Option<LiveBars>>>,
 }
 
 impl GitMarks {

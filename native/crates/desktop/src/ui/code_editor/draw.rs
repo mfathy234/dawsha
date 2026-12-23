@@ -227,8 +227,7 @@ pub(super) fn draw<M>(
                     renderer,
                     "\u{2026}".to_string(),
                     Point::new(at(end) + 6.0, row.y),
-                    size,
-                    crate::ui::fonts::mono(),
+                    (size, crate::ui::fonts::mono()),
                     faded(ink, 0.55),
                     text::Alignment::Left,
                     area,
@@ -269,7 +268,13 @@ pub(super) fn draw<M>(
         {
             let pointed = local.pointer.is_some_and(|point| point.x < TEXT_LEFT);
             gutter(
-                renderer, editor, state, row, bounds, colors, caret.line, pointed,
+                renderer,
+                editor,
+                state,
+                row,
+                bounds,
+                colors,
+                (caret.line, pointed),
             );
         }
         let [across, down] = thumbs(state, bounds.size());
