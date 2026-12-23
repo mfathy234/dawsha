@@ -14,9 +14,13 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
     match message {
         FilesMsg::Listed(folder, result) => {
             listed(&mut app.files, &folder, result);
-            if app.files.go_to_open && app.files.folder.as_deref() == Some(folder.as_str()) {
-                update_go_to_results(&mut app.files);
-            }
+            let shown = app.files.folder.as_deref() == Some(folder.as_str());
+            let search = if shown {
+                app.files.shell.finder.index = None;
+                super::finder::search(app)
+            } else {
+                Task::none()
+            };
             if app.files.folder.as_deref() == Some(folder.as_str())
                 && app.files.error.is_none()
                 && app.files.listing.is_some()
@@ -32,15 +36,27 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                     Task::none()
                 };
                 let sessions_refresh = refresh_open_sessions(app);
+                let detect = super::debug::detect(app);
+                let worktrees = super::config::refresh_workspaces(app);
                 if let Some((path, line, column)) = app.files.pending_open.take() {
                     return Some(Task::batch([
                         open_at(app, &path, line, column),
                         scm_refresh,
                         sessions_refresh,
+                        search,
+                        detect,
+                        worktrees,
                     ]));
                 }
-                return Some(Task::batch([scm_refresh, sessions_refresh]));
+                return Some(Task::batch([
+                    scm_refresh,
+                    sessions_refresh,
+                    search,
+                    detect,
+                    worktrees,
+                ]));
             }
+            return Some(search);
         }
         FilesMsg::Refresh => {
             let reread = super::disk::check(&app.files);
@@ -48,7 +64,6 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         }
         FilesMsg::GoToQuery(query) => {
             app.files.go_to_query = query;
-            update_go_to_results(&mut app.files);
             return Some(super::finder::typed(app));
         }
         FilesMsg::GoToChoose(path) => {
@@ -137,12 +152,6 @@ fn name_in_tree(app: &mut App) -> Task<Msg> {
         iced::widget::operation::focus(id.clone()),
         iced::widget::operation::select_all(id),
     ])
-}
-
-pub(super) fn update_go_to_results(state: &mut FilesState) {
-    state.go_to_results = state.listing.as_ref().map_or_else(Vec::new, |listing| {
-        super::finder::matching_files(&listing.files, state.go_to_query.trim(), 60)
-    });
 }
 
 #[derive(Clone)]

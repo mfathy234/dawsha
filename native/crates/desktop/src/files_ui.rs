@@ -533,6 +533,19 @@ pub struct WorkspacesState {
     pub git: bool,
     /// Why worktrees could not be listed.
     pub error: Option<String>,
+    /// The checkouts with changes, read when a menu that lists them opens.
+    pub changed: Vec<String>,
+}
+
+/// What detecting a project's run configurations found.
+#[derive(Debug, Clone)]
+pub struct DebugFound {
+    /// Detected and saved configurations.
+    pub configs: Vec<dawsha_debug::model::RunConfig>,
+    /// Warnings raised while reading project files.
+    pub warnings: Vec<String>,
+    /// The remembered configuration, or the first one.
+    pub selected: Option<String>,
 }
 
 /// Saved timeline search query, results and export status.
@@ -660,6 +673,14 @@ pub fn diagnostics_counts(diagnostics: &[Diagnostic]) -> (usize, usize) {
 pub struct FilesDebugState {
     /// Whether the run bar's configuration picker is open.
     pub picker_open: bool,
+    /// What is typed in the picker's search box.
+    pub picker_query: String,
+    /// Whether configurations are being detected off the window's thread.
+    pub detecting: bool,
+    /// Whether the files changed while they were being detected.
+    pub detect_again: bool,
+    /// Whether the form for a new configuration is open.
+    pub adding: bool,
     /// Detected and saved configurations for the current folder.
     pub configs: Vec<dawsha_debug::model::RunConfig>,
     /// The chosen configuration id.
@@ -1420,6 +1441,8 @@ pub enum FilesMsg {
     WorkspacesRefresh,
     /// Git worktrees finished loading.
     WorkspacesLoaded(Result<(bool, Vec<CheckoutEntry>), String>),
+    /// Which checkouts have changes not committed.
+    WorkspacesChanged(Vec<String>),
     /// Switches the Files view to a listed checkout.
     WorkspaceSelect(String),
     /// A requested checkout was revalidated against Git.
@@ -1693,6 +1716,14 @@ pub enum FilesMsg {
     DebugSelected(String, Result<(), String>),
     /// Opens or closes the run configuration picker.
     DebugPickerToggle,
+    /// The text of the picker's search box.
+    DebugPickerQuery(String),
+    /// Picks the first configuration the search shows.
+    DebugPickerSubmit,
+    /// Opens the Run panel with a blank configuration form.
+    DebugPickerAdd,
+    /// The project's configurations were detected again.
+    DebugDetected(String, Result<DebugFound, String>),
     /// Open a blank custom configuration form.
     DebugAdd,
     /// Open the selected configuration for editing.

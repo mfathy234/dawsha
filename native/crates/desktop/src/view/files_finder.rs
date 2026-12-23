@@ -1,6 +1,6 @@
 //! Quick open and Go to Everything, drawn over whatever page is open.
 
-use crate::app::files::finder::{rows, Row, LIST_ID};
+use crate::app::files::finder::{needle, rows, shown_tab, Row, Target, LIST_ID};
 use crate::app::{App, Msg};
 use crate::files_shell::{FinderMode, OpenHow, ShellMsg, FINDER_TABS};
 use crate::files_ui::FilesMsg;
@@ -11,9 +11,10 @@ use iced::{Element, Length};
 
 const QUICK_WIDTH: f32 = 860.0;
 const GOTO_WIDTH: f32 = 720.0;
-const HEIGHT: f32 = 520.0;
+const LIST_MAX: f32 = 440.0;
+/// What the field, the tabs and the key hints take beside the list.
+const AROUND: f32 = 170.0;
 const PREVIEW_FROM: f32 = 900.0;
-const DETAILS_FROM: f32 = 700.0;
 
 fn shell(message: ShellMsg) -> Msg {
     Msg::Files(FilesMsg::Shell(message))
@@ -27,7 +28,8 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     let finder = &app.files.shell.finder;
     let quick = finder.mode == FinderMode::Quick;
     let width = if quick { QUICK_WIDTH } else { GOTO_WIDTH }.min(app.window.width - 32.0);
-    let height = HEIGHT.min(app.window.height - 120.0);
+    let top = (app.window.height * 0.1).clamp(24.0, 96.0);
+    let list_max = (app.window.height - top - AROUND - 24.0).clamp(90.0, LIST_MAX);
     let placeholder = match finder.mode {
         FinderMode::Quick => "Search project files",
         FinderMode::Goto => "Search files, types, symbols and commands",
@@ -55,21 +57,23 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     ));
     let mut body = column![head].spacing(ui::tokens::SP2);
     if finder.mode == FinderMode::Goto {
-        body = body.push(chips(&look)).push(tabs(app, &look));
+        body = body.push(tabs(app, &look));
     }
-    let list = list(app, &look, width);
-    let previews = !app.files.go_to_results.is_empty();
-    let middle: Element<'_, Msg> = if quick && previews && app.window.width >= PREVIEW_FROM {
+    let found = rows(app);
+    let previews = quick && !found.is_empty() && app.window.width >= PREVIEW_FROM;
+    let list = list(app, &look, found);
+    let middle: Element<'_, Msg> = if previews {
         row![
-            container(list).width(Length::FillPortion(46)),
+            container(list).width(Length::FillPortion(56)),
             preview(app, &look)
         ]
         .spacing(ui::tokens::SP2)
+        .height(Length::Fixed(list_max))
         .into()
     } else {
-        list
+        container(list).max_height(list_max).into()
     };
-    body = body.push(container(middle).height(Length::Fill));
+    body = body.push(middle);
     let hints: &[(&str, &str)] = if quick {
         &[
             ("Enter", "open"),
@@ -86,23 +90,24 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
             ("Esc", "close"),
         ]
     };
-    let mut foot = row![].spacing(ui::tokens::SP4);
+    let mut foot = row![].spacing(ui::tokens::SP3);
     for (key, label) in hints {
         foot = foot.push(
             row![
                 ui::palette::keycaps(&look, key),
-                ui::tc(&look, Role::Secondary, Ink::Text3, *label)
+                ui::tc(&look, Role::Caption, Ink::Text3, *label)
             ]
             .spacing(ui::tokens::SP1)
             .align_y(iced::Alignment::Center),
         );
     }
-    body = body.push(container(foot).clip(true));
-    let card = ui::dialog_card(&look, width, body.height(height));
-    Some(ui::modal(
+    body = body.push(column![ui::seam(&look), container(foot).clip(true)].spacing(ui::tokens::SP2));
+    let card = ui::dialog_card_dense(&look, width, body);
+    Some(ui::modal_top(
         &look,
         Space::new().width(Length::Fill).height(Length::Fill),
         card,
+        top,
         Msg::Files(FilesMsg::GoToClose),
     ))
 }
@@ -139,55 +144,87 @@ fn projects<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     ui::anchored(button, menu, shell(ShellMsg::FinderProjects))
 }
 
-fn chips<'a>(look: &Look) -> Element<'a, Msg> {
-    let mut line = row![ui::tc(look, Role::Secondary, Ink::Text3, "Filter with")]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center);
-    for (prefix, label) in [
-        ("/", "files"),
-        ("#", "symbols"),
-        (":", "line"),
-        (">", "commands"),
-    ] {
-        line = line.push(
-            ui::btn(look, Kind::Ghost, format!("{prefix} {label}"))
-                .on_press(Msg::Files(FilesMsg::GoToQuery(prefix.to_string()))),
-        );
-    }
-    line.into()
-}
-
+/// The tabs, each with the prefix that opens it, and the one prefix that has no tab.
 fn tabs<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
-    let shown = app.files.shell.finder.tab;
+    let shown = shown_tab(app);
     let segments = FINDER_TABS
         .iter()
         .map(|(tab, label)| {
-            ui::segment(
+            let segment = ui::segment(
                 *label,
                 *tab == shown,
                 shell(ShellMsg::FinderTabSelect(*tab)),
-            )
+            );
+            match *label {
+                "Files" => segment.key("/"),
+                "Symbols" => segment.key("#"),
+                "Commands" => segment.key(">"),
+                _ => segment,
+            }
         })
         .collect();
-    ui::segmented(look, ui::SegStyle::Quiet, true, segments)
+    row![
+        ui::segmented(look, ui::SegStyle::Quiet, true, segments),
+        Space::new().width(Length::Fill),
+        ui::line(look, Role::Caption, Ink::Text3, ":  line"),
+    ]
+    .align_y(iced::Alignment::Center)
+    .padding(iced::Padding::ZERO.right(ui::tokens::SP2))
+    .into()
 }
 
-fn list<'a>(app: &App, look: &Look, width: f32) -> Element<'a, Msg> {
-    let found = rows(app);
+/// What an empty list says, and what to try.
+fn empty(app: &App) -> (String, &'static str) {
+    let typed = needle(app);
+    if app.files.go_to_query.trim_start().starts_with(':') && app.files.active_path().is_none() {
+        (
+            "Open a file to go to a line in it.".to_string(),
+            "Then type a line number, like :26 or :26:12.",
+        )
+    } else if app.files.go_to_query.trim() == ":" {
+        (
+            "Type a line number.".to_string(),
+            "For example :26, or :26:12 for a column.",
+        )
+    } else if app.files.folder.is_none() {
+        (
+            "Add a project to find its files.".to_string(),
+            "Open a folder from the Files screen.",
+        )
+    } else if app.files.loading && app.files.listing.is_none() {
+        (
+            "Loading files…".to_string(),
+            "The list fills as soon as the project is read.",
+        )
+    } else if typed.is_empty() {
+        (
+            "Nothing opened yet.".to_string(),
+            "Type a file, type, symbol or command.",
+        )
+    } else {
+        (
+            format!("Nothing matches “{}”.", ui::dialog::shorten(typed, 40)),
+            "Try fewer letters, or the capitals of each word, like OC for OrdersController.",
+        )
+    }
+}
+
+fn list<'a>(app: &App, look: &Look, found: Vec<Row>) -> Element<'a, Msg> {
     if found.is_empty() {
-        let said = if app.files.folder.is_none() {
-            "Add a project to find its files."
-        } else if app.files.loading {
-            "Loading files…"
-        } else if app.files.go_to_query.is_empty() {
-            "Nothing to list yet."
-        } else {
-            "No file matches that."
-        };
-        return ui::empty_line(look, said);
+        let (said, tip) = empty(app);
+        return container(
+            column![
+                ui::tc(look, Role::Body, Ink::Text2, said),
+                ui::tc(look, Role::Secondary, Ink::Text3, tip),
+            ]
+            .spacing(ui::tokens::SP1),
+        )
+        .width(Length::Fill)
+        .padding([ui::tokens::SP4, ui::tokens::SP2])
+        .into();
     }
     let selected = app.files.shell.finder.selected;
-    let details = width >= DETAILS_FROM;
+    let typed = needle(app).to_string();
     let mut list = column![];
     let mut group = "";
     for (index, item) in found.into_iter().enumerate() {
@@ -195,44 +232,36 @@ fn list<'a>(app: &App, look: &Look, width: f32) -> Element<'a, Msg> {
             group = item.group;
             list = list.push(
                 container(ui::tc(look, Role::Caption, Ink::Text3, group)).padding(iced::Padding {
-                    top: ui::tokens::SP3,
+                    top: ui::tokens::SP2,
+                    bottom: ui::tokens::SP1,
                     left: ui::tokens::SP2,
                     ..iced::Padding::ZERO
                 }),
             );
         }
-        list = list.push(line(look, item, index, index == selected, details));
+        list = list.push(line(look, item, &typed, index, index == selected));
     }
-    ui::named_scroll(look, LIST_ID, list.width(Length::Fill))
+    ui::named_scroll_fit(look, LIST_ID, list.width(Length::Fill))
 }
 
-fn line<'a>(
-    look: &Look,
-    item: Row,
-    index: usize,
-    selected: bool,
-    details: bool,
-) -> Element<'a, Msg> {
+fn line<'a>(look: &Look, item: Row, typed: &str, index: usize, selected: bool) -> Element<'a, Msg> {
     let lead = match &item.target {
-        crate::app::files::finder::Target::File(path) => ui::file_mark(look, path),
-        _ => ui::icon_ink(look, ui::icons::CHEVRON_RIGHT, 14.0, Ink::Text3),
-    };
-    let folder = match (details, item.trailing.is_empty()) {
-        (false, _) => String::new(),
-        _ => item.detail,
+        Target::File(path) => ui::file_mark(look, path),
+        Target::Command(_) => ui::icon_ink(look, ui::icons::CHEVRON_RIGHT, 14.0, Ink::Text3),
+        Target::Spot(..) => ui::icon_ink(look, ui::icons::CODE, 14.0, Ink::Text3),
     };
     let trailing = (!item.trailing.is_empty())
         .then(|| ui::tc(look, Role::Caption, Ink::Text3, item.trailing.clone()).into());
-    ui::file_row(
+    ui::found_row(
         look,
-        ui::FileRow {
+        ui::FoundRow {
             lead,
+            indexes: crate::file_rank::matched(typed, &item.name),
             name: item.name,
-            folder,
+            folder: item.detail,
             trailing,
             selected,
             on_press: shell(ShellMsg::FinderPick(index, OpenHow::Open)),
-            on_right_press: None,
         },
     )
 }
@@ -260,7 +289,7 @@ fn preview<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         ]
         .spacing(ui::tokens::SP2),
     )
-    .width(Length::FillPortion(54))
+    .width(Length::FillPortion(44))
     .height(Length::Fill)
     .padding(ui::tokens::SP3)
     .clip(true)

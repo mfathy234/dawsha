@@ -5,6 +5,8 @@ pub mod breakpoints;
 pub mod build_lane;
 pub mod config_detect;
 pub mod config_file;
+mod config_scan;
+mod config_sources;
 pub mod configs;
 pub mod dap;
 pub mod launch;

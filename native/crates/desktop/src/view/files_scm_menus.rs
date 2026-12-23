@@ -13,6 +13,10 @@ const WIDTH: f32 = 290.0;
 const ROW: f32 = 32.0;
 /// Branch lists longer than this scroll.
 const LIST: f32 = 272.0;
+const LIST_TREES: f32 = 420.0;
+
+#[path = "files_worktree_rows.rs"]
+mod worktrees;
 
 fn act(message: FilesMsg) -> Msg {
     Msg::Files(message)
@@ -103,6 +107,11 @@ pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>,
         .collect();
     let mut rows = column![].spacing(2);
     let mut count = 0;
+    let trees = &app.files.workspaces.entries;
+    for row in worktrees::group(app, look, &needle) {
+        rows = rows.push(row);
+        count += 1;
+    }
     for (title, remote) in [("Recent", false), ("Remote", true)] {
         let group: Vec<_> = shown.iter().filter(|b| b.remote == remote).collect();
         if group.is_empty() {
@@ -175,10 +184,16 @@ pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>,
     if let Some(message) = first {
         field = field.on_submit(message);
     }
-    let height = (count as f32 * ROW).min(LIST);
-    let rows: Element<'a, Msg> = if count as f32 * ROW > LIST {
+    // With worktrees listed first the list takes more of a tall window, so branches stay in sight.
+    let most = if trees.len() > 1 {
+        (app.window.height - 420.0).clamp(LIST, LIST_TREES)
+    } else {
+        LIST
+    };
+    let height = (count as f32 * ROW).min(most);
+    let rows: Element<'a, Msg> = if count as f32 * ROW > most {
         container(ui::scroll(look, rows))
-            .height(Length::Fixed(LIST))
+            .height(Length::Fixed(most))
             .into()
     } else {
         rows.into()

@@ -13,6 +13,8 @@ use iced::Element;
 mod files_scm_menus;
 
 const WIDTH: f32 = 290.0;
+/// The branch menu is wider: it names worktrees beside their folders.
+const BRANCH_WIDTH: f32 = 340.0;
 const ROW: f32 = 34.0;
 
 fn act(message: FilesMsg) -> Msg {
@@ -67,6 +69,7 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         items: Vec::new(),
     };
     let mut extra = None;
+    let mut width = WIDTH;
     let mut close = FilesMsg::MenusClose;
     let at = if let Some((path, at)) = &app.files.shell.tab_menu {
         tab_menu(app, path, &mut items);
@@ -86,14 +89,15 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
                 let (rows, height) = files_scm_menus::branch_menu(app, &items.look);
                 items.items = rows;
                 extra = Some(height);
+                width = BRANCH_WIDTH;
             }
         }
         app.files.location_at
     };
     let height = extra.unwrap_or(items.items.len() as f32 * ROW);
-    let x = at.x.min(app.window.width - WIDTH - 8.0).max(8.0);
+    let x = at.x.min(app.window.width - width - 8.0).max(8.0);
     let y = at.y.min(app.window.height - height - 8.0).max(8.0);
-    let surface = ui::menu(&items.look, WIDTH, items.items);
+    let surface = ui::menu(&items.look, width, items.items);
     Some(ui::popup_layer(surface, Anchor::At(x, y), act(close)))
 }
 
@@ -280,14 +284,7 @@ fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
     items.entry("Delete…", None, FilesMsg::AskDelete(path.clone(), kind));
 }
 
-fn folder_name(folder: &str) -> String {
-    folder
-        .trim_end_matches(['\\', '/'])
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or(folder)
-        .to_string()
-}
+use super::files_explorer::folder_name;
 
 fn project_menu(app: &App, items: &mut Items<'static>) {
     let current = app.files.folder.clone().unwrap_or_default();

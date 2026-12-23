@@ -74,6 +74,7 @@ fn toggle_location(app: &mut App, menu: LocationMenu) -> Task<Msg> {
         LocationMenu::Branch => {
             app.files.scm.branch_name.clear();
             Task::batch([
+                super::files_update(app, FilesMsg::WorkspacesRefresh),
                 scm::update(app, FilesMsg::ScmBranches),
                 iced::widget::operation::focus(crate::files_ui::branch_field_id()),
             ])

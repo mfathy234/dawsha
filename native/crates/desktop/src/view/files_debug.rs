@@ -35,8 +35,9 @@ pub(super) fn panel<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, M
             None,
         ));
     }
-    body = body.push(config_picker(state, &look));
     body = body.push(config_actions(state, &look));
+    body = body.push(config_form(state, &look));
+    body = body.push(config_picker(state, &look));
     body = body.push(run::controls(state, p));
     if let Some(notices) = run::restarts(state, &look) {
         body = body.push(notices);
@@ -84,7 +85,6 @@ pub(super) fn panel<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, M
             ),
         ));
     }
-    body = body.push(config_form(state, &look));
     body = body.push(super::files_breakpoints::section(state, &look));
     body = body.push(call_stack(state, &look));
     if let Some(session) = &state.session {
@@ -155,13 +155,16 @@ fn config_picker<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg
     if state.configs.is_empty() {
         rows = rows.push(ui::empty_line(look, "Add a run configuration to start."));
     }
-    for config in &state.configs {
-        rows = rows.push(
-            ui::list_row(look, config.name.clone())
-                .secondary(format!("{} · {}", config.group, config.source))
-                .selected(state.selected.as_deref() == Some(config.id.as_str()))
-                .on_press(Msg::Files(FilesMsg::DebugSelect(config.id.clone()))),
-        );
+    for group in crate::run_menu::groups(&state.configs, "") {
+        rows = rows.push(ui::menu_group(look, group.heading));
+        for item in group.items {
+            let mut line = ui::list_row(look, item.label)
+                .selected(state.selected.as_deref() == Some(item.id.as_str()));
+            if let Some(hint) = item.hint {
+                line = line.meta(hint);
+            }
+            rows = rows.push(line.on_press(Msg::Files(FilesMsg::DebugSelect(item.id))));
+        }
     }
     ui::section(look, "Configuration", None, rows)
 }
@@ -199,7 +202,7 @@ fn config_actions(state: &FilesDebugState, look: &Look) -> Element<'static, Msg>
 }
 
 fn config_form<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> {
-    if state.editing.is_none() && state.config_name.is_empty() {
+    if state.editing.is_none() && !state.adding && state.config_name.is_empty() {
         return column![].into();
     }
     let title = if state.editing.is_some() {

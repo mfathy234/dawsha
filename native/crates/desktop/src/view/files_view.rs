@@ -183,19 +183,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     ]
     .height(Length::Fill)
     .into();
-    let mut screen = if app.files.debug.picker_open {
-        iced::widget::stack![
-            screen,
-            ui::popup_layer(
-                super::files_run_bar::picker(app, p),
-                ui::Anchor::TopStart(12.0),
-                Msg::Files(FilesMsg::DebugPickerToggle),
-            )
-        ]
-        .into()
-    } else {
-        screen
-    };
+    let mut screen = screen;
     screen = if app.files.encoding_menu_open {
         match files_encoding_menu::encoding_picker(&app.files, p) {
             Some(encoding) => iced::widget::stack![
