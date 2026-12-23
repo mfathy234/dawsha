@@ -79,7 +79,8 @@ pub fn notice_mark<'a, M: 'a>(
 /// How far up from the bottom of `window` the card inside a layer over the whole window reaches.
 fn reach_of(layer: Layout<'_>, window: Rectangle) -> f32 {
     let mut at = layer;
-    while at.bounds().height >= window.height - 1.0 {
+    // The layers around the card are as wide as the window; one may end above the page's own bottom bar.
+    while at.bounds().width >= window.width - 1.0 {
         let Some(inner) = at.children().next() else {
             return 0.0;
         };

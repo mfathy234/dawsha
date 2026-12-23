@@ -281,7 +281,10 @@ fn one_layer(layers: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
 /// A notice in the bottom corner: Pip moves up over it. It waits while a menu is open, which it would cover.
 fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Option<Element<'a, Msg>> {
     let menu = app.sidebar.menu.is_some() || app.show_view_menu || app.show_more || app.show_new;
-    (!menu).then(|| crate::ui::notice_mark(&app.notice_reach, toast))
+    // An error stays until it is closed, so it must not stand on the page's own buttons.
+    let raised =
+        container(toast).padding(iced::Padding::ZERO.bottom(crate::app::pip_life::foot_room(app)));
+    (!menu).then(|| crate::ui::notice_mark(&app.notice_reach, raised))
 }
 
 /// Whether Pip may put a card over the page.

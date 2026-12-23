@@ -14,6 +14,8 @@ use iced::{Element, Length, Padding};
 
 const BOARD_WIDTH: f32 = 1080.0;
 const SKELETON_ROWS: usize = 6;
+/// The room of the empty page, which stands in a scrolling column.
+const EMPTY_HEIGHT: f32 = 320.0;
 /// The widest a session's name stands on the way back to it.
 const BACK_NAME: f32 = 140.0;
 /// Under this width the way back has no room for the session's name; its tip still says it.
@@ -134,27 +136,31 @@ pub(super) fn unread(app: &App) -> bool {
 pub(super) fn nothing(
     app: &App,
     total: usize,
-    empty: &'static str,
+    empty: (ui::icons::Icon, &'static str, &'static str),
     look: &Look,
 ) -> Element<'static, Msg> {
     if total == 0 && unread(app) {
         return Space::new().height(Length::Shrink).into();
     }
-    let words = if total == 0 {
-        empty
-    } else {
-        "Nothing matches these filters."
-    };
-    let mut line = row![ui::line(look, Role::Body, Ink::Text3, words)]
-        .spacing(ui::tokens::SP3)
-        .align_y(iced::Alignment::Center);
-    if total > 0 {
-        line = line.push(
-            ui::btn(look, Kind::Ghost, "Clear filters")
-                .size(ui::Size::Sm)
-                .on_press(act(Bm::ClearFilters)),
-        );
+    if total == 0 {
+        let (icon, title, sentence) = empty;
+        return container(ui::empty_page(look, icon, title, sentence, Vec::new()))
+            .height(Length::Fixed(EMPTY_HEIGHT))
+            .into();
     }
+    let line = row![
+        ui::line(
+            look,
+            Role::Body,
+            Ink::Text3,
+            "Nothing matches these filters."
+        ),
+        ui::btn(look, Kind::Ghost, "Clear filters")
+            .size(ui::Size::Sm)
+            .on_press(act(Bm::ClearFilters)),
+    ]
+    .spacing(ui::tokens::SP3)
+    .align_y(iced::Alignment::Center);
     container(line)
         .padding(Padding::from([ui::tokens::SP6, ui::tokens::SP3]))
         .into()
