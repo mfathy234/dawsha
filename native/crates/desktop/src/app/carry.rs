@@ -61,10 +61,8 @@ fn drop_held(app: &mut App) {
         (Some(Thing::Tab(from)), Some(Thing::Tab(onto))) => {
             super::tabs::move_tab(app, SessionId(from), SessionId(onto));
         }
-        (Some(Thing::Project(id)), Some(Thing::Project(target))) => {
-            if may_drop(app, &id, &target) {
-                super::sidebar_actions::reorder(app, &id, &target);
-            }
+        (Some(Thing::Project(id)), Some(Thing::Project(target))) if may_drop(app, &id, &target) => {
+            super::sidebar_actions::reorder(app, &id, &target);
         }
         _ => {}
     }

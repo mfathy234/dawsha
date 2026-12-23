@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 pub const BAR: f32 = 30.0;
 /// How long "Closed … Reopen" stays.
 const OFFER: Duration = Duration::from_secs(8);
-/// Spawn requests of this module, kept apart from the other askers' numbers.
-const REQUESTS: u64 = 1 << 62;
+/// Spawn requests of this module: scheduled starts count up from `1 << 62`, so these begin far above.
+const REQUESTS: u64 = (1 << 62) + (1 << 61);
 
 /// Where a session started by this module belongs.
 #[derive(Debug, Clone, Default)]
