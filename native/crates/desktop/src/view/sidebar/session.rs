@@ -109,7 +109,7 @@ pub(super) fn session<'a>(
                 .get(&pane.snapshot.session)
                 .map(crate::app::todo_feed::progress_line);
             if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
-                line = line.push(ui::line(look, Role::Caption, Ink::Accent, words));
+                line = line.push(cut_line(look, Role::Caption, Ink::Accent, words));
             }
             line.into()
         }

@@ -91,10 +91,10 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         // A short thread sits at the foot of the pane.
         let body = row![
             Space::new().height(Length::Fixed(size.height)),
-            chat_rows::column(lines)
+            chat_rows::thread_column(lines)
         ]
         .align_y(Alignment::End);
-        let list = ui::layout::scroll_listed(&look, thread_id(session), body, |viewport| {
+        let list = ui::layout::scroll_gutter(&look, thread_id(session), body, |viewport| {
             let below = viewport.content_bounds().height
                 - viewport.absolute_offset().y
                 - viewport.bounds().height;
@@ -157,18 +157,18 @@ impl<'a> Draw<'a> {
                 ..iced::Padding::ZERO
             });
         if self.rows.is_empty() {
-            lines = lines.push(self.empty());
+            lines = lines.push(chat_rows::inset(self.empty()));
         }
         if self.skipped > 0 {
             let words = format!("{} earlier messages not shown", self.skipped);
-            lines = lines.push(ui::t(&self.look, Role::Body, words));
+            lines = lines.push(chat_rows::inset(ui::t(&self.look, Role::Body, words)));
         }
         if let Some(line) = super::rewind::tried_line(self.app, &self.look) {
-            lines = lines.push(line);
+            lines = lines.push(chat_rows::inset(line));
         }
         lines = self.entry_lines(lines);
         if let Some(working) = overlay::working_line(self) {
-            lines = lines.push(working);
+            lines = lines.push(chat_rows::inset(working));
         }
         lines.into()
     }
@@ -192,7 +192,7 @@ impl<'a> Draw<'a> {
                 lines = lines.push(std::mem::replace(&mut tools, Column::new().spacing(1)));
                 held = false;
             }
-            lines = lines.push(element);
+            lines = lines.push(chat_rows::inset(element));
         }
         if held {
             lines = lines.push(tools);
@@ -261,9 +261,10 @@ impl<'a> Draw<'a> {
         if let Some((session, summary)) = card {
             let folder = session_folder(self.app, *session).unwrap_or_default();
             let key = (*session, summary.key.clone());
-            let card = chat_turns::card(self.app, &self.look, key, summary, &folder, took);
+            let card = chat_turns::card(self.app, &self.look, key, summary, &folder);
             body = body.push(card);
-        } else if let Some(took) = took {
+        }
+        if let Some(took) = took {
             body = body.push(ui::line(
                 &self.look,
                 Role::Secondary,

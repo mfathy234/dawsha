@@ -12,6 +12,8 @@ const LINE: f32 = 20.0;
 const META_GAP: f32 = 6.0;
 const PROVIDER: f32 = 16.0;
 const WORK_MARK: f32 = 7.0;
+/// A cut part narrower than this says nothing.
+const STUB: f32 = 72.0;
 
 /// The kind of story or task, which colours its little square.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +51,15 @@ fn basis(part: &MetaPart) -> (f32, bool) {
 /// A dot stands between two parts, except right after the chip or the provider square.
 fn dotted(before: Option<&MetaPart>) -> bool {
     matches!(before, Some(MetaPart::Text(_) | MetaPart::Work(..)))
+}
+
+/// How many parts a line `width` wide shows: the last ones leave before any is cut down to a stub.
+fn shown(parts: &[MetaPart], width: f32) -> usize {
+    let mut count = parts.len();
+    while count > 1 && widest_fit(&parts[..count], width) < STUB {
+        count -= 1;
+    }
+    count
 }
 
 /// The widest a cuttable part may be so the line fits `width`: the longest words give way first, so numbers and
@@ -181,7 +192,8 @@ fn meta_part<'a, M: 'a>(look: &Look, part: &MetaPart, widest: f32) -> Element<'a
 pub(super) fn meta_line<'a, M: 'a>(look: &Look, parts: Vec<MetaPart>) -> Element<'a, M> {
     let look = *look;
     iced::widget::responsive(move |size| {
-        let widest = widest_fit(&parts, size.width);
+        let parts = &parts[..shown(&parts, size.width)];
+        let widest = widest_fit(parts, size.width);
         let mut out = row![]
             .spacing(META_GAP)
             .height(Length::Fixed(LINE))

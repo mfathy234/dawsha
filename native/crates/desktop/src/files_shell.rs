@@ -154,6 +154,8 @@ pub enum ShellMsg {
     ShowTab(String),
     TreePress(String, bool),
     TreeHover(Option<String>),
+    /// A tree row is picked up.
+    TreeDrag(String),
     AskDeleteMarked,
     Answer(bool),
     TreeDone(Result<Moved, (Moved, String)>),

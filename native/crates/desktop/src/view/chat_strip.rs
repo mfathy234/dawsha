@@ -4,17 +4,30 @@ use crate::app::{App, DockMsg, Msg};
 use crate::chat_compose::{elapsed, summary, Work, WorkStatus};
 use crate::ui::{self, icons, Ink, Look, Role};
 use iced::alignment::Alignment;
-use iced::widget::{column, container, row, Column};
+use iced::widget::{column, container, responsive, row, Column};
 use iced::{Element, Length};
 
 const LIST_HEIGHT: f32 = 200.0;
 
-pub(super) fn strip(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
+/// `thin` is the head beside the plan in a low pane: a short name and how much there is.
+pub(super) fn strip(app: &App, look: &Look, thin: bool) -> Option<Element<'static, Msg>> {
     let compose = &app.chat.compose;
     if compose.background.is_empty() {
         return None;
     }
     let open = compose.background_open;
+    let (name, about) = if thin {
+        let count = compose.background.len().to_string();
+        (
+            "Background",
+            ui::line(look, Role::MonoSm, Ink::Text2, count).into(),
+        )
+    } else {
+        (
+            "Background work",
+            counts(look, summary(&compose.background)),
+        )
+    };
     let head = row![
         ui::icon(
             if open {
@@ -24,14 +37,18 @@ pub(super) fn strip(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
             },
             look.p.text3
         ),
-        container(ui::t(look, Role::Label, "Background work")).width(Length::Fill),
-        ui::tc(look, Role::MonoSm, Ink::Text2, summary(&compose.background)),
+        ui::line(look, Role::Label, Ink::Text, name),
+        about,
     ]
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center);
     let head = ui::press_row(
         look,
-        container(head).padding(ui::tokens::SP2),
+        container(head).padding(if thin {
+            ui::tokens::SP1
+        } else {
+            ui::tokens::SP2
+        }),
         false,
         Msg::Dock(DockMsg::ToggleWork),
     );
@@ -56,6 +73,19 @@ pub(super) fn strip(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
         }
     }
     Some(column![head, ui::scroll_fit(look, list, LIST_HEIGHT)].into())
+}
+
+/// The counts at the right of the head, cut with "…" in a pane too narrow for all of them.
+fn counts(look: &Look, summary: String) -> Element<'static, Msg> {
+    let look = *look;
+    responsive(move |size| {
+        let shown = ui::fit_width(&summary, size.width, Role::MonoSm, None);
+        container(ui::line(&look, Role::MonoSm, Ink::Text2, shown))
+            .align_right(Length::Fill)
+            .into()
+    })
+    .height(Length::Fixed(Role::MonoSm.metrics().1))
+    .into()
 }
 
 fn line(look: &Look, work: &Work, now: i64) -> Element<'static, Msg> {

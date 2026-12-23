@@ -453,6 +453,40 @@ impl ChatState {
             .sum()
     }
 
+    /// The place in [`rows`](Self::rows) of the newest reply that says something.
+    pub fn newest_reply(&self) -> Option<usize> {
+        let total: usize = self
+            .stretches
+            .iter()
+            .map(|stretch| usize::from(stretch.divider.is_some()) + stretch.turns.len())
+            .sum();
+        // From the end, so a long conversation costs nothing here.
+        let from_end = self
+            .stretches
+            .iter()
+            .rev()
+            .flat_map(|stretch| {
+                let turns = stretch.turns.iter().rev().map(Some);
+                turns.chain(stretch.divider.iter().map(|_| None))
+            })
+            .position(|turn| {
+                turn.is_some_and(|turn| {
+                    !matches!(turn.role.as_str(), "user" | "notice" | "tool")
+                        && !turn.text.is_empty()
+                })
+            })?;
+        Some(total - 1 - from_end)
+    }
+
+    /// A row's text as the thread shows it folded; the newest reply is never folded.
+    pub fn fold<'a>(&self, place: usize, text: &'a str) -> (&'a str, usize) {
+        if self.newest_reply() == Some(place) {
+            (text, 0)
+        } else {
+            crate::chat_thread::fold(text)
+        }
+    }
+
     /// The thread's last rows, the most the view draws.
     pub fn visible_rows(&self) -> Vec<Row> {
         let rows = self.rows();

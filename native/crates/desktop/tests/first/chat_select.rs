@@ -3,6 +3,7 @@
 use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::chat_select::selected_text;
 use dawsha_desktop::app::chat_view::ChatViewMsg;
 use dawsha_desktop::app::{apply, update, App, Layout, Msg};
@@ -20,9 +21,23 @@ fn turn(role: &str, text: &str) -> Turn {
     }
 }
 
+fn screen() -> Snapshot {
+    Snapshot {
+        session: SESSION,
+        generation: 1,
+        seq: 0,
+        cols: 20,
+        rows: 4,
+        lines: vec![String::new(); 4],
+        styles: vec![],
+        cursor: Cursor { row: 0, col: 0 },
+    }
+}
+
 fn chat() -> App {
     let mut app = App::new(None, String::new(), Settings::default());
     app.settings_file = None;
+    apply(&mut app, Message::Snapshot(screen()));
     apply(
         &mut app,
         Message::Info {

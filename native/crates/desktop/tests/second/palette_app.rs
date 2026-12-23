@@ -127,14 +127,15 @@ fn the_list_holds_electron_ids_sessions_and_projects_and_every_row_does_somethin
 fn default_keys_of_the_commands_are_all_different() {
     let mut seen = std::collections::HashSet::new();
     // As released: one key goes to the board and back, one opens the outline in a terminal and the filter elsewhere,
-    // and one replaces in Files and searches sessions elsewhere.
+    // and one replaces in Files and searches sessions elsewhere. The Files commands have their keys only in Files.
     let shared = [
         "view.board",
         "view.sessionSearch",
         "terminal.outline",
         "debug.continue",
     ];
-    for def in DEFS.iter().filter(|def| !shared.contains(&def.id)) {
+    let elsewhere = |id: &str| shared.contains(&id) || id.starts_with("files.");
+    for def in DEFS.iter().filter(|def| !elsewhere(def.id)) {
         for key in commands::default_keys(def) {
             assert!(seen.insert(key), "{} repeats a key", def.id);
         }

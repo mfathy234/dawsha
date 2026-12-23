@@ -40,7 +40,13 @@ pub fn pane_foot(app: &App, pane: &Pane) -> Option<Foot> {
         .get(&pane.snapshot.session)
         .map(|progress| (progress.done, progress.total));
     let now = u64::try_from(crate::services::now_millis()).unwrap_or(0);
-    foot(pane, status, git, plan, now)
+    let mut shown = foot(pane, status, git, plan, now);
+    let memory = app.live.memory.get(&pane.snapshot.session);
+    if let Some(bytes) = memory {
+        let megabytes = (bytes / (1024.0 * 1024.0)).round();
+        shown.get_or_insert_with(Foot::default).memory = Some(format!("{megabytes:.0} MB"));
+    }
+    shown
 }
 
 /// The parts that fit a pane `width` wide. A maximized pane's header already names the branch.
@@ -75,6 +81,11 @@ pub(super) fn footers(app: &App, visible: &[(usize, Rect)]) -> HashSet<SessionId
 
 /// Reads the status folder when it is due, and resizes the terminals when a footer comes or goes.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let memory = super::memory::tick(app, now);
+    Task::batch([memory, status_tick(app, now)])
+}
+
+fn status_tick(app: &mut App, now: Instant) -> Task<Msg> {
     if app
         .live
         .read_at

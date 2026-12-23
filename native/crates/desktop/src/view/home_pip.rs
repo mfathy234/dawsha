@@ -1,13 +1,13 @@
 //! Pip's card on Home: what it is doing, its counters for today, the colour line and its one speech bubble.
 
-use crate::app::{App, HomeBoardMsg, Msg};
+use crate::app::{App, HomeBoardMsg, Msg, PipMsg};
 use crate::companion::Mood;
 use crate::home::CardGroups;
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Look, Role};
 use crate::view::companion::{pip, pip_for};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, row, stack, Space};
+use iced::widget::{column, container, mouse_area, row, stack, Space};
 use iced::{Element, Length, Padding};
 use std::time::Instant;
 
@@ -15,6 +15,8 @@ use std::time::Instant;
 const ROOMY: f32 = 600.0;
 /// A narrow card shorter than this has no room for the bubble under the counters.
 const TALL: f32 = 272.0;
+/// The head, the foot and the space around them when a note stands on the card.
+const NOTE_AROUND: f32 = 120.0;
 
 fn mood_words(mood: Mood, working: usize) -> String {
     let word = match mood {
@@ -73,6 +75,19 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
     let streak = app.settings.pip_stats.streak_on(today);
     let state = mood_words(mood, groups.working.len());
     let needs = mood == Mood::Waiting;
+    let focus_until = app.settings.pip.focus_until;
+    let state = if focus_until > 0 {
+        let left = (focus_until - crate::services::now_millis()).max(0);
+        format!("Focus · {}", crate::focus_timer::clock(left))
+    } else {
+        state
+    };
+    // What the floating Pip would say is said here while it sits this card out.
+    let note = app.pip_life.note.clone().filter(|_| shown);
+    let accent = app.settings.accent;
+    // A card being dragged or introducing itself keeps the floating Pip; so does a card without Pip on it.
+    let seated = shown && app.pip_ui.drag.is_none() && app.pip_ui.intro.is_none();
+    let seat = app.pip_seated.clone();
     let (words, target) = line(groups);
     let body = iced::widget::responsive(move |size| {
         let roomy = size.width >= ROOMY;
@@ -107,6 +122,45 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
         ];
         let bubble =
             container(ui::speech(&look, words.clone(), target.map(Msg::HomeOpen))).max_width(200.0);
+        // Never two Pips: the card's own is drawn only once the floating one has given way.
+        let art = |size: f32| -> Element<'static, Msg> {
+            let art = mouse_area(pip(picture, size)).on_right_press(Msg::Pip(PipMsg::Menu));
+            if seated {
+                ui::seat_take(&seat, art)
+            } else {
+                art.into()
+            }
+        };
+        if let Some(note) = &note {
+            let art_size = if roomy { 130.0 } else { 100.0 };
+            // Pip stands beside what it says; the counters give way to the note.
+            let width =
+                (size.width - 36.0 - art_size - ui::tokens::SP2).clamp(0.0, super::pip_note::WIDTH);
+            // The same light bubble as Pip's short words, in every theme.
+            let light = Look::new(crate::theme::palette(
+                crate::settings::Theme::DawshaDaylight,
+                accent,
+            ));
+            let said = ui::scroll_fit(
+                &look,
+                super::pip_note::card(&light, note, width),
+                (size.height - NOTE_AROUND).max(0.0),
+            );
+            // With something to say, the floating Pip leaves only when all of it can be read here.
+            let said = if seated {
+                ui::seat_mark(&seat, true, said)
+            } else {
+                said
+            };
+            let beside = row![said, Space::new().width(Length::Fill), art(art_size)]
+                .spacing(ui::tokens::SP2);
+            return column![head, beside, Space::new().height(Length::Fill), foot]
+                .spacing(ui::tokens::SP2)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .padding(18)
+                .into();
+        }
         let mut left = column![
             head,
             Space::new().height(Length::Fixed(10.0)),
@@ -155,7 +209,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
         }
         if shown {
             layers = layers.push(
-                container(pip(picture, art_size))
+                container(art(art_size))
                     .width(Length::Fill)
                     .padding(Padding {
                         top: 44.0,
@@ -167,5 +221,9 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
         }
         layers.into()
     });
-    dash::glow_card(&look, !app.home.board.editing, body)
+    let card = dash::glow_card(&look, !app.home.board.editing, body);
+    if !seated || app.pip_life.note.is_some() {
+        return card;
+    }
+    ui::seat_mark(&app.pip_seated, false, card)
 }

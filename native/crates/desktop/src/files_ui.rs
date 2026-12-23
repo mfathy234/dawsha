@@ -891,6 +891,8 @@ pub struct ScmState {
     pub notice: Option<String>,
     /// File awaiting discard confirmation.
     pub discard: Option<String>,
+    /// The ticked files awaiting one discard confirmation.
+    pub discard_many: Option<Vec<String>>,
     /// Replacement text for the replace-in-files preview.
     pub replacement: String,
     /// Files and ranges that the replacement would change.
@@ -1361,6 +1363,10 @@ pub enum LocationMenu {
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// A path from a terminal was handed to another program.
+    PathRan(Result<(), String>),
+    /// A tab that could not be read: whether the file was deleted against main.
+    DeletedRead(String, bool),
     /// The finder, tabs, tree marks and side editor.
     Shell(crate::files_shell::ShellMsg),
     /// The preview of a Markdown, picture or diagram tab.
@@ -2108,6 +2114,8 @@ pub enum ScmAction {
     UnstageAll,
     /// Discard a path's working tree changes.
     Discard(String),
+    /// Put several ticked files back, deleting the new ones.
+    DiscardMany(Vec<String>),
     /// Commit staged changes.
     Commit,
     /// Push the current branch to its configured upstream.

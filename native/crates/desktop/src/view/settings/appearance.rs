@@ -138,12 +138,10 @@ fn font_item<'a>(
     hint: &'static str,
 ) -> Item<'a> {
     let (family, warning) = font_values(app, slot);
-    let selected = ui::select_button(
-        look,
-        &family,
-        app.font_menu == Some(slot),
-        Msg::FontMenu(slot),
-    );
+    let open = app.font_menu == Some(slot);
+    let button = ui::select_button(look, &family, open, Msg::FontMenu(slot));
+    let menu = open.then(|| font_menu(app, look, slot));
+    let selected = ui::anchored(button, menu, Msg::FontMenu(slot));
     let hint = warning.unwrap_or_else(|| hint.to_string());
     line(
         look,
@@ -223,8 +221,8 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let prefs = &s.sessions;
     let mut items = vec![
         app_style::desktop_card(app, look),
-        behaviour::theme_button(look),
         theme_block(app, look),
+        behaviour::theme_button(look),
         app_style::panes_row(app, look),
         app_style::frame_row(app, look),
         choice(
@@ -322,31 +320,23 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     vec![Block::Panel(items)]
 }
 
-pub(super) fn font_popup(
-    app: &App,
-    look: &Look,
-    slot: ui::fonts::FontSlot,
-) -> Element<'static, Msg> {
+fn font_menu(app: &App, look: &Look, slot: ui::fonts::FontSlot) -> Element<'static, Msg> {
     let (selected, _) = font_values(app, slot);
-    ui::popup_layer(
-        ui::select_menu(
-            look,
-            ui::select::MenuData {
-                slot,
-                families: app.font_families.as_deref(),
-                loading: app.font_families_loading,
-                query: &app.font_search,
-                selected: &selected,
-                show_all: app.show_all_fonts,
-            },
-            ui::select::MenuActions {
-                on_search: Box::new(Msg::FontSearch),
-                on_select: Box::new(move |name| Msg::PickFont(slot, name)),
-                on_show_all: Box::new(Msg::ShowAllFonts),
-                on_clear: Msg::FontSearch(String::new()),
-            },
-        ),
-        ui::Anchor::TopEnd(ui::tokens::SP4),
-        Msg::FontMenu(slot),
+    ui::select_menu(
+        look,
+        ui::select::MenuData {
+            slot,
+            families: app.font_families.as_deref(),
+            loading: app.font_families_loading,
+            query: &app.font_search,
+            selected: &selected,
+            show_all: app.show_all_fonts,
+        },
+        ui::select::MenuActions {
+            on_search: Box::new(Msg::FontSearch),
+            on_select: Box::new(move |name| Msg::PickFont(slot, name)),
+            on_show_all: Box::new(Msg::ShowAllFonts),
+            on_clear: Msg::FontSearch(String::new()),
+        },
     )
 }
