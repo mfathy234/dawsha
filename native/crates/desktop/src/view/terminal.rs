@@ -72,7 +72,6 @@ pub(super) fn terminal_snapshot<'a>(
     let dark = !app.settings.theme.is_light();
     let cursor = with_cursor.then_some(snapshot.cursor);
     let ligatures = app.settings.terminal_text.ligatures;
-    let (cell_w, _) = app.cell();
     let shaping = if ligatures {
         Shaping::Advanced
     } else {
@@ -122,7 +121,6 @@ pub(super) fn terminal_snapshot<'a>(
                 raw,
                 runs,
                 visual: kind.prints_visual_order(),
-                width: cell_w,
                 height: cell_h,
                 size,
             };
@@ -233,14 +231,28 @@ pub(super) fn history_line<'a>(
         }
     }
     let printed: String = chars.iter().collect();
-    // Rows in visual order are shown as plain text: their colours no longer line up.
     if dawsha_terminal::bidi::has_arabic(&printed) {
-        return text(crate::term_blocks::readable(kind, &printed))
-            .shaping(Shaping::Advanced)
-            .font(crate::ui::fonts::arabic())
-            .color(p.term_fg)
-            .size(size)
-            .into();
+        let drawn = rows.iter().map(|row| {
+            let line = ArabicRow {
+                raw: &row.text,
+                runs: &row.runs,
+                visual: kind.prints_visual_order(),
+                height: app.cell().1,
+                size,
+            };
+            let style = RowStyle {
+                palette: &p,
+                dark,
+                font,
+                ligatures: app.settings.terminal_text.ligatures,
+            };
+            let cell = |c| Cell {
+                look: look_at(&row.runs, c),
+                ..Cell::default()
+            };
+            line.draw(cell, None, style)
+        });
+        return Column::with_children(drawn).width(Length::Fill).into();
     }
     if chars.is_empty() {
         chars.push(' ');
@@ -270,7 +282,7 @@ pub(super) fn history_line<'a>(
 }
 
 /// What decides how one character is drawn.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Default)]
 pub(super) struct Cell {
     pub(super) look: Look,
     pub(super) selected: bool,

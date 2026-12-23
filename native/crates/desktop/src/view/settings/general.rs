@@ -261,7 +261,7 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
     items.push(toggle(
         look,
         "Show images in the terminal",
-        Some("Display inline images; keep up to 32 MB per terminal.".into()),
+        Some("Display inline images; keep up to 16 MB per terminal.".into()),
         images,
         Some(send(SettingsMsg::Images(!images))),
     ));

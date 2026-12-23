@@ -2,23 +2,36 @@
 
 use super::terminal::{cell_span, Cell, RowStyle};
 use crate::app::Msg;
+use crate::paint::paint;
 use dawsha_core::style::Run;
 use iced::widget::rich_text;
 use iced::widget::text::Span;
 use iced::{Element, Length};
 
+const LEFT_TO_RIGHT: char = '\u{200E}';
+const ISOLATE_RTL: char = '\u{2067}';
+const ISOLATE_END: char = '\u{2069}';
+const WORD_BREAK: char = '\u{200B}';
+
+struct Part {
+    text: String,
+    kind: Cell,
+    arabic: bool,
+}
+
 pub(super) struct ArabicRow<'r> {
     pub(super) raw: &'r str,
     pub(super) runs: &'r [Run],
     pub(super) visual: bool,
-    pub(super) width: f32,
     pub(super) height: f32,
     pub(super) size: f32,
 }
 
 impl ArabicRow<'_> {
-    /// A program that wrote visual order keeps its columns, and each Arabic stretch is handed to the shaper in
-    /// reading order. A row in reading order is one paragraph, which starts from the right when Arabic does.
+    /// Either order is one flowing paragraph, so a word narrower than its cells leaves no hole and the direction
+    /// of the whole row places its punctuation. A row in reading order starts from the right when Arabic does. A
+    /// row already in visual order stays left to right, and each Arabic stretch of it is handed back in reading
+    /// order as its own right-to-left isolate.
     pub(super) fn draw<'a>(
         self,
         cell: impl Fn(usize) -> Cell,
@@ -27,83 +40,125 @@ impl ArabicRow<'_> {
     ) -> Element<'a, Msg> {
         let mut glyphs = crate::arabic_rows::glyphs(self.raw);
         let styled: usize = self.runs.iter().map(|r| usize::from(r.len)).sum();
-        let len = glyphs
-            .len()
-            .max(styled.min(4096))
-            .max(cursor.map_or(0, |c| c + 1));
-        glyphs.resize(len, " ".into());
+        let after_cursor = cursor.map_or(0, |c| c + 1);
+        glyphs.resize(
+            glyphs.len().max(styled.min(4096)).max(after_cursor),
+            " ".into(),
+        );
+        while glyphs.len() > after_cursor
+            && glyphs.last().is_some_and(|g| g == " ")
+            && cell(glyphs.len() - 1) == Cell::default()
+        {
+            glyphs.pop();
+        }
+        let rtl = !self.visual && crate::arabic_rows::is_rtl(self.raw);
+        let pieces = if self.visual {
+            crate::arabic_rows::visual_pieces(&glyphs)
+        } else {
+            vec![crate::arabic_rows::Piece {
+                cells: 0..glyphs.len(),
+                rtl: false,
+            }]
+        };
         let arabic = |glyph: &str| dawsha_terminal::bidi::has_arabic(glyph);
-        let spans = |order: Vec<usize>| {
-            let mut spans: Vec<Span<'a, crate::file_links::FileRef, iced::Font>> = Vec::new();
-            let mut at = 0;
-            while at < order.len() {
-                let kind = cell(order[at]);
-                let is_arabic = arabic(&glyphs[order[at]]);
-                let mut end = at + 1;
-                while end < order.len()
-                    && cell(order[end]) == kind
-                    && arabic(&glyphs[order[end]]) == is_arabic
-                {
-                    end += 1;
+        let mut parts: Vec<Part> = Vec::new();
+        for piece in pieces {
+            let mut order: Vec<usize> = piece.cells.collect();
+            if piece.rtl {
+                order.reverse();
+            }
+            for (n, &i) in order.iter().enumerate() {
+                let kind = cell(i);
+                let is_arabic = arabic(&glyphs[i]);
+                let open = piece.rtl && n == 0;
+                match parts.last_mut() {
+                    Some(last) if !open && last.kind == kind && last.arabic == is_arabic => {
+                        last.text.push_str(&glyphs[i]);
+                    }
+                    _ => {
+                        let mut text = String::new();
+                        if open {
+                            text.push(ISOLATE_RTL);
+                        }
+                        text.push_str(&glyphs[i]);
+                        parts.push(Part {
+                            text,
+                            kind,
+                            arabic: is_arabic,
+                        });
+                    }
                 }
-                let piece: String = order[at..end].iter().map(|&i| glyphs[i].as_str()).collect();
-                let piece = if style.ligatures || is_arabic {
-                    piece
+            }
+            if piece.rtl {
+                if let Some(last) = parts.last_mut() {
+                    last.text.push(ISOLATE_END);
+                }
+            }
+        }
+        // The shaper orders the runs of one word wrongly in right-to-left text, so each change of typeface ends
+        // the word. A change of colour alone does not, and its letters stay joined.
+        for i in 1..parts.len() {
+            let (before, after) = (&parts[i - 1], &parts[i]);
+            let shape = |part: &Part| paint(part.kind.look, style.palette, style.dark).font;
+            // A space already ends the word.
+            let spaced = before.text.ends_with(' ') || after.text.starts_with(' ');
+            if !spaced && (before.arabic != after.arabic || shape(before) != shape(after)) {
+                parts[i - 1].text.push(WORD_BREAK);
+            }
+        }
+        // Lit cells are one span each: the widget places a lit right-to-left span of several letters wrongly.
+        let parts = parts.into_iter().flat_map(|part| {
+            let look = paint(part.kind.look, style.palette, style.dark);
+            let lit = part.kind.selected
+                || part.kind.cursor
+                || part.kind.web
+                || look.bg.is_some()
+                || look.underline
+                || look.strike;
+            let texts = if lit {
+                crate::arabic_rows::glyphs(&part.text)
+            } else {
+                vec![part.text]
+            };
+            let (kind, arabic) = (part.kind, part.arabic);
+            texts
+                .into_iter()
+                .map(move |text| Part { text, kind, arabic })
+        });
+        let mut parts: Vec<Part> = parts.collect();
+        if self.visual {
+            if let Some(first) = parts.first_mut() {
+                first.text.insert(0, LEFT_TO_RIGHT);
+            }
+        }
+        let mut previous = ' ';
+        let spans: Vec<Span<'a, crate::file_links::FileRef, iced::Font>> = parts
+            .into_iter()
+            .map(|part| {
+                let text = if style.ligatures || part.arabic {
+                    part.text
                 } else {
-                    let before = at
-                        .checked_sub(1)
-                        .and_then(|i| glyphs[order[i]].chars().next());
-                    crate::arabic_rows::unjoined(before.unwrap_or(' '), &piece).into_owned()
+                    crate::arabic_rows::unjoined(previous, &part.text).into_owned()
                 };
-                let font = if is_arabic {
+                previous = text.chars().last().unwrap_or(' ');
+                let font = if part.arabic {
                     crate::ui::fonts::arabic()
                 } else {
                     style.font
                 };
-                spans.push(cell_span(
-                    piece,
-                    kind,
-                    None,
-                    style.palette,
-                    style.dark,
-                    font,
-                ));
-                at = end;
-            }
-            spans
-        };
-        let paragraph = |spans: Vec<Span<'a, crate::file_links::FileRef, iced::Font>>| {
-            rich_text(spans)
-                .size(self.size)
-                .line_height(iced::Pixels(self.height))
-                .wrapping(iced::widget::text::Wrapping::None)
-        };
-        if !self.visual {
-            let row = paragraph(spans((0..len).collect()));
-            // The shaper orders the paragraph; a right-to-left one ends at the row's right edge.
-            if crate::arabic_rows::is_rtl(self.raw) {
-                return iced::widget::container(row)
-                    .width(Length::Fill)
-                    .align_x(iced::alignment::Horizontal::Right)
-                    .into();
-            }
-            return row.into();
+                cell_span(text, part.kind, None, style.palette, style.dark, font)
+            })
+            .collect();
+        let row = rich_text(spans)
+            .size(self.size)
+            .line_height(iced::Pixels(self.height))
+            .wrapping(iced::widget::text::Wrapping::None);
+        if rtl {
+            return iced::widget::container(row)
+                .width(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .into();
         }
-        let pieces = crate::arabic_rows::visual_pieces(&glyphs)
-            .into_iter()
-            .map(|piece| {
-                let width = piece.cells.len() as f32 * self.width;
-                let order: Vec<usize> = if piece.rtl {
-                    piece.cells.rev().collect()
-                } else {
-                    piece.cells.collect()
-                };
-                iced::widget::container(paragraph(spans(order)))
-                    .width(Length::Fixed(width))
-                    .into()
-            });
-        iced::widget::Row::with_children(pieces)
-            .height(Length::Fixed(self.height))
-            .into()
+        row.into()
     }
 }

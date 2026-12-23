@@ -125,7 +125,9 @@ pub fn first_ref(text: &str) -> Option<FileRef> {
     let line = text.trim().lines().next()?;
     let (start, end) = tokens(line).into_iter().next()?;
     let (path, at, column) = split_location(line.get(start..end)?)?;
-    (start == 0 && looks_like_file_path(path)).then(|| FileRef {
+    // Stricter than a link's test: a word that only ends in a colon offers nothing to open.
+    let named = path.contains(['/', '\\']) || Path::new(path).extension().is_some();
+    (start == 0 && named).then(|| FileRef {
         path: path.replace('\\', "/"),
         line: at,
         column,

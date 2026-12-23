@@ -11,6 +11,7 @@ use iced::widget::{column, container, row, Column, Space};
 use iced::{Element, Length, Padding};
 
 const MOST_BODY_LINES: usize = 3000;
+const OUTLINE_ROW: f32 = 28.0;
 
 /// The rows of one block as lines of coloured text; wrapped rows are joined.
 fn block_lines<'a>(
@@ -120,15 +121,15 @@ pub(super) fn reading<'a>(
                     for (_, line) in block.errors.iter().take(3) {
                         errors = errors.push(text(look, Role::Mono, Ink::Danger, line.clone()));
                     }
-                    errors = errors.push(
-                        ui::btn(
-                            look,
-                            ui::Kind::Ghost,
-                            format!("Send to {}", pane.kind.label()),
-                        )
-                        .size(ui::Size::Sm)
-                        .on_press(msg(TermMsg::SendFailure(index))),
-                    );
+                    // No side padding, so its words start where the lines above do.
+                    let send = format!("Send to {}", pane.kind.label());
+                    errors = errors.push(ui::content_button(
+                        look,
+                        ui::Kind::Ghost,
+                        container(text(look, Role::Label, Ink::Text, send))
+                            .padding(Padding::from([ui::tokens::SP1, 0.0])),
+                        msg(TermMsg::SendFailure(index)),
+                    ));
                     list = list.push(errors);
                 }
                 if open && block.end > block.start {
@@ -216,17 +217,23 @@ pub(super) fn outline<'a>(
             content = content.push(text(look, Role::Secondary, Ink::Text3, detail.clone()));
         }
         if entry.error {
-            content = content.push(small(look, "Send", TermMsg::SendFailure(entry.block)));
+            content = content.push(ui::content_button(
+                look,
+                ui::Kind::Ghost,
+                container(text(look, Role::Label, Ink::Text, "Send".into()))
+                    .padding(Padding::from([0.0, ui::tokens::SP2])),
+                msg(TermMsg::SendFailure(entry.block)),
+            ));
         }
-        let kind = if at_entry == index {
-            ui::Kind::Default
-        } else {
-            ui::Kind::Ghost
-        };
-        list = list.push(ui::content_button(
+        let face = container(content.width(Length::Fill))
+            .height(Length::Fixed(OUTLINE_ROW - 2.0 * ui::tokens::SP1))
+            .padding(Padding::from([0.0, ui::tokens::SP2]))
+            .align_y(iced::Alignment::Center)
+            .clip(true);
+        list = list.push(ui::press_row(
             look,
-            kind,
-            content.width(Length::Fill),
+            face,
+            at_entry == index,
             msg(TermMsg::Jump(at_entry)),
         ));
     }
@@ -239,10 +246,15 @@ pub(super) fn outline<'a>(
     let width = (f32::from(pane.snapshot.cols) * app.cell().0 - 16.0).min(520.0);
     let pop = ui::term_pop(
         look,
-        column![field, list, hint]
-            .spacing(ui::tokens::SP1)
-            .padding(ui::tokens::SP1)
-            .width(Length::Fixed(width)),
+        column![
+            field,
+            list,
+            ui::menu_separator(look),
+            container(hint).padding(Padding::from([0.0, ui::tokens::SP2 + ui::tokens::SP1]))
+        ]
+        .spacing(ui::tokens::SP1)
+        .padding(ui::tokens::SP1)
+        .width(Length::Fixed(width)),
     );
     container(pop)
         .width(Length::Fill)

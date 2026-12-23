@@ -31,10 +31,10 @@ mod companion;
 pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
+pub(crate) mod pip_life;
 pub mod term_decode;
 mod term_keys;
 pub mod term_tools;
-pub(crate) mod pip_life;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
