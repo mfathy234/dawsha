@@ -132,9 +132,13 @@ pub fn mono() -> Font {
     named(choice().code.unwrap_or("JetBrains Mono"))
 }
 
-/// Terminal grid font; the default keeps iced's monospace fallback.
+/// Terminal grid font: the selected family, else the released app's own.
 pub fn terminal() -> Font {
-    choice().code.map(named).unwrap_or(Font::MONOSPACE)
+    named(
+        choice()
+            .code
+            .unwrap_or_else(super::glyph_fonts::terminal_family),
+    )
 }
 
 /// Arabic interface text using the selected family or Dawsha Arabic.

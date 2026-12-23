@@ -7,6 +7,7 @@ use crate::paint::paint;
 use crate::pane::Pane;
 use crate::selection::Point;
 use crate::theme::Palette;
+use crate::ui::glyph_fonts;
 use dawsha_core::style::{is_plain, look_at, Look, Run};
 use iced::widget::text::Shaping;
 use iced::widget::text::Span;
@@ -189,12 +190,23 @@ pub(super) fn terminal_snapshot<'a>(
             } else {
                 crate::arabic_rows::unjoined(' ', &line).into_owned()
             };
-            let plain = text(line)
-                .shaping(shaping)
-                .font(crate::ui::fonts::terminal())
+            let mut parts = glyph_fonts::parts(&line, crate::ui::fonts::terminal());
+            if let [(line, font)] = parts.as_mut_slice() {
+                let plain = text(std::mem::take(line))
+                    .shaping(shaping)
+                    .font(*font)
+                    .size(size)
+                    .line_height(iced::Pixels(cell_h));
+                return mark(plain.into(), matched);
+            }
+            let spans: Vec<Span<'_, (), iced::Font>> = parts
+                .into_iter()
+                .map(|(part, font)| span(part).font(font))
+                .collect();
+            let mixed = rich_text(spans)
                 .size(size)
                 .line_height(iced::Pixels(cell_h));
-            return mark(plain.into(), matched);
+            return mark(mixed.into(), matched);
         }
         let chars: Vec<char> = line.chars().collect();
         let hovered = app
@@ -302,15 +314,18 @@ pub(super) fn history_line<'a>(
         }
         let look = paint(looks[start], &p, dark);
         let piece: String = chars[start..end].iter().collect();
-        let mut s = span(piece)
-            .font(crate::ui::fonts::with_family(look.font, font))
-            .color(look.fg)
-            .underline(look.underline)
-            .strikethrough(look.strike);
-        if let Some(bg) = look.bg {
-            s = s.background(bg);
+        let face = crate::ui::fonts::with_family(look.font, font);
+        for (part, font) in glyph_fonts::parts(&piece, face) {
+            let mut s = span(part)
+                .font(font)
+                .color(look.fg)
+                .underline(look.underline)
+                .strikethrough(look.strike);
+            if let Some(bg) = look.bg {
+                s = s.background(bg);
+            }
+            spans.push(s);
         }
-        spans.push(s);
         start = end;
     }
     rich_text(spans).size(size).into()
@@ -369,14 +384,18 @@ fn row_spans<'a>(
             let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
             crate::arabic_rows::unjoined(before.unwrap_or(' '), &piece).into_owned()
         };
-        spans.push(cell_span(
-            piece,
-            kind,
-            kind.link.and_then(|index| links.get(index)).cloned(),
-            style.palette,
-            style.dark,
-            style.font,
-        ));
+        let look = paint(kind.look, style.palette, style.dark);
+        let font = crate::ui::fonts::with_family(look.font, style.font);
+        for (part, font) in glyph_fonts::parts(&piece, font) {
+            spans.push(cell_span(
+                part,
+                kind,
+                kind.link.and_then(|index| links.get(index)).cloned(),
+                style.palette,
+                style.dark,
+                font,
+            ));
+        }
         start = end;
     }
     spans
@@ -388,10 +407,9 @@ pub(super) fn cell_span<'a>(
     link: Option<crate::file_links::FileRef>,
     p: &Palette,
     dark: bool,
-    terminal_font: iced::Font,
+    font: iced::Font,
 ) -> Span<'a, crate::file_links::FileRef, iced::Font> {
     let look = paint(cell.look, p, dark);
-    let font = crate::ui::fonts::with_family(look.font, terminal_font);
     let mut s = span(piece)
         .font(font)
         .underline(look.underline || cell.web)

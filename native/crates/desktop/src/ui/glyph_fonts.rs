@@ -1,0 +1,196 @@
+//! Which installed typeface draws each terminal character. The text library searches every installed font again
+//! each time a row with a missing symbol or weight changes, so the answers are found once here and kept.
+
+use iced::advanced::graphics::text::{cosmic_text::fontdb, font_system, Version};
+use iced::font::{Family, Style, Weight};
+use iced::Font;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
+/// The terminal's families, the first installed one wins; the second is bundled.
+const TERMINAL: [&str; 2] = ["JetBrainsMono Nerd Font", "JetBrains Mono"];
+/// Where a symbol the terminal's font lacks is looked for first, then in any fixed-width font.
+const FIXED: [&str; 4] = [TERMINAL[0], TERMINAL[1], "Cascadia Mono", "Consolas"];
+/// Where it is looked for after that.
+const SYMBOLS: [&str; 2] = ["Segoe UI Symbol", "Segoe UI Emoji"];
+/// From here on characters are pictures, which the emoji font draws best.
+const PICTURES: char = '\u{1F000}';
+
+#[derive(Default)]
+struct Known {
+    /// The state of the font list the answers belong to.
+    version: Option<Version>,
+    terminal: Option<&'static str>,
+    settled: HashMap<Font, Font>,
+    /// The font for a character another font lacks; `None` when that font has it, or none does.
+    borrowed: HashMap<(Font, char), Option<Font>>,
+}
+
+static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+
+/// The answers so far, emptied when a font was loaded since.
+fn known() -> MutexGuard<'static, Known> {
+    let version = font_system()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .version();
+    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if known.version != Some(version) {
+        *known = Known {
+            version: Some(version),
+            ..Known::default()
+        };
+    }
+    known
+}
+
+fn with_fonts<T>(read: impl FnOnce(&fontdb::Database) -> T) -> T {
+    let mut system = font_system()
+        .write()
+        .unwrap_or_else(PoisonError::into_inner);
+    read(system.raw().db())
+}
+
+fn is_named(face: &fontdb::FaceInfo, family: &str) -> bool {
+    face.families.iter().any(|(name, _)| name == family)
+}
+
+/// The family terminals use when none is chosen in Settings.
+pub fn terminal_family() -> &'static str {
+    let mut known = known();
+    *known.terminal.get_or_insert_with(|| {
+        with_fonts(|fonts| {
+            TERMINAL
+                .into_iter()
+                .find(|family| fonts.faces().any(|face| is_named(face, family)))
+                .unwrap_or(TERMINAL[1])
+        })
+    })
+}
+
+/// `font` with the nearest weight its family really has.
+pub fn settled(font: Font) -> Font {
+    let Family::Name(family) = font.family else {
+        return font;
+    };
+    *known().settled.entry(font).or_insert_with(|| {
+        let query = fontdb::Query {
+            families: &[fontdb::Family::Name(family)],
+            weight: fontdb::Weight(number(font.weight)),
+            stretch: fontdb::Stretch::Normal,
+            style: match font.style {
+                Style::Normal => fontdb::Style::Normal,
+                Style::Italic => fontdb::Style::Italic,
+                Style::Oblique => fontdb::Style::Oblique,
+            },
+        };
+        let weight = with_fonts(|fonts| Some(fonts.face(fonts.query(&query)?)?.weight.0));
+        Font {
+            weight: weight.map_or(font.weight, named),
+            ..font
+        }
+    })
+}
+
+/// Cuts `text` into the parts drawn with `base` and those that need another font.
+pub fn parts(text: &str, base: Font) -> Vec<(String, Font)> {
+    let base = settled(base);
+    if text.is_ascii() {
+        return vec![(text.to_string(), base)];
+    }
+    let mut known = known();
+    let mut parts: Vec<(String, Font)> = Vec::new();
+    for c in text.chars() {
+        let font = if c.is_ascii() {
+            base
+        } else if joins(c) {
+            parts.last().map_or(base, |(_, font)| *font)
+        } else {
+            known
+                .borrowed
+                .entry((base, c))
+                .or_insert_with(|| borrow(c, base))
+                .unwrap_or(base)
+        };
+        match parts.last_mut() {
+            Some((part, last)) if *last == font => part.push(c),
+            _ => parts.push((c.to_string(), font)),
+        }
+    }
+    parts
+}
+
+/// Marks and joiners that belong to the character before them.
+fn joins(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36F}' | '\u{200B}'..='\u{200F}' | '\u{2060}'..='\u{2069}'
+        | '\u{20D0}'..='\u{20FF}' | '\u{FE00}'..='\u{FE0F}' | '\u{1F3FB}'..='\u{1F3FF}')
+}
+
+fn borrow(c: char, base: Font) -> Option<Font> {
+    let Family::Name(own) = base.family else {
+        return None;
+    };
+    with_fonts(|fonts| {
+        let has = |face: &fontdb::FaceInfo| {
+            fonts
+                .with_face_data(face.id, |data, index| {
+                    ttf_parser::Face::parse(data, index)
+                        .is_ok_and(|font| font.glyph_index(c).is_some())
+                })
+                .unwrap_or(false)
+        };
+        let upright = |face: &&fontdb::FaceInfo| {
+            face.weight == fontdb::Weight::NORMAL
+                && face.style == fontdb::Style::Normal
+                && face.stretch == fontdb::Stretch::Normal
+        };
+        if fonts.faces().any(|face| is_named(face, own) && has(face)) {
+            return None;
+        }
+        let of = |family: &str| {
+            fonts
+                .faces()
+                .filter(upright)
+                .find(|face| is_named(face, family) && has(face))
+        };
+        let picture = (c >= PICTURES).then(|| of(SYMBOLS[1])).flatten();
+        let face = picture
+            .or_else(|| FIXED.into_iter().find_map(of))
+            .or_else(|| {
+                fonts
+                    .faces()
+                    .filter(upright)
+                    .find(|face| face.monospaced && has(face))
+            })
+            .or_else(|| SYMBOLS.into_iter().find_map(of))
+            .or_else(|| fonts.faces().filter(upright).find(|face| has(face)))?;
+        let (name, _) = face.families.first()?;
+        Some(Font::with_name(super::fonts::intern(name)))
+    })
+}
+
+const WEIGHTS: [(Weight, u16); 9] = [
+    (Weight::Thin, 100),
+    (Weight::ExtraLight, 200),
+    (Weight::Light, 300),
+    (Weight::Normal, 400),
+    (Weight::Medium, 500),
+    (Weight::Semibold, 600),
+    (Weight::Bold, 700),
+    (Weight::ExtraBold, 800),
+    (Weight::Black, 900),
+];
+
+fn number(weight: Weight) -> u16 {
+    WEIGHTS
+        .iter()
+        .find(|(name, _)| *name == weight)
+        .map_or(400, |(_, number)| *number)
+}
+
+fn named(number: u16) -> Weight {
+    WEIGHTS
+        .iter()
+        .min_by_key(|(_, of)| of.abs_diff(number))
+        .map_or(Weight::Normal, |(name, _)| *name)
+}
