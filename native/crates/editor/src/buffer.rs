@@ -65,6 +65,11 @@ impl Buffer {
         self.rope.to_string()
     }
 
+    /// Whether the whole text is `other`, without copying it.
+    pub fn is(&self, other: &str) -> bool {
+        self.rope == *other
+    }
+
     /// The characters `start..end`, or an empty string when the range is outside the buffer.
     pub fn slice(&self, start: usize, end: usize) -> String {
         if start > end || end > self.len_chars() {

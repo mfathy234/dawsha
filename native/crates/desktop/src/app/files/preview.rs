@@ -117,10 +117,18 @@ pub fn follow(app: &mut App) -> Task<Msg> {
     }
     state.editor_focus = false;
     state.find_open = false;
+    let old = state.previews.pages.get(&path);
+    // This runs after every message, so an unchanged text is compared in place and not copied.
+    let same = old.is_some_and(|page| {
+        let document = state.editors.get(&path);
+        document.is_some_and(|document| document.editor.buffer().is(&page.source))
+    });
+    if same && old.is_some_and(|page| !page.stale && page.dark == dark) {
+        return Task::none();
+    }
     let Some(text) = source_of(state, &path) else {
         return Task::none();
     };
-    let old = state.previews.pages.get(&path);
     if old.is_some_and(|page| !page.stale && page.dark == dark && *page.source == *text) {
         return Task::none();
     }
