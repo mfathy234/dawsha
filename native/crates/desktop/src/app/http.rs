@@ -70,23 +70,10 @@ pub(super) fn key(app: &mut super::App, event: &iced::keyboard::Event) -> Option
         iced::keyboard::Key::Character(value) if value.eq_ignore_ascii_case("w") => {
             HttpMsg::CloseRequest(app.http.request_tab_id.clone()?)
         }
-        iced::keyboard::Key::Character(value) if value.eq_ignore_ascii_case("e") => {
-            let workspace = app.http.workspace.as_ref()?;
-            let environments = workspace.get("environments").and_then(Value::as_array)?;
-            if environments.is_empty() {
-                return Some(Task::none());
-            }
-            let active = workspace.get("activeEnvironmentId").and_then(Value::as_str);
-            let current = environments
-                .iter()
-                .position(|environment| environment.get("id").and_then(Value::as_str) == active);
-            let next = current.map_or(0, |index| (index + 1) % environments.len());
-            let id = environments
-                .get(next)?
-                .get("id")
-                .and_then(Value::as_str)?
-                .to_owned();
-            HttpMsg::SetEnvironment(Some(id))
+        iced::keyboard::Key::Character(value)
+            if value.eq_ignore_ascii_case("e") && app.http.page == HttpPage::Collections =>
+        {
+            HttpMsg::ToggleMenu(Some(HttpMenu::Environment))
         }
         iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter) => HttpMsg::Send,
         _ => return None,
@@ -97,6 +84,7 @@ pub(super) fn key(app: &mut super::App, event: &iced::keyboard::Event) -> Option
 #[path = "http_websocket.rs"]
 mod http_websocket;
 use http_websocket::connect_websocket;
+pub use http_websocket::Socket;
 
 pub(super) fn cookie_from_value(value: &Value) -> Option<dawsha_http::Cookie> {
     Some(dawsha_http::Cookie {
@@ -144,6 +132,14 @@ fn update_request_field(app: &mut super::App, key: &str, value: String) -> Task<
         request["method"] = Value::String("GET".to_owned());
         app.http.request_kind = "websocket".to_owned();
         app.http.request_method = "GET".to_owned();
+    } else if key == "method" && value == "GraphQL" {
+        request["kind"] = Value::String("graphql".to_owned());
+        request["method"] = Value::String("POST".to_owned());
+        if request["body"]["type"] != "graphql" {
+            request["body"] = json!({"type":"graphql","query":"","variables":""});
+        }
+        app.http.request_kind = "graphql".to_owned();
+        app.http.request_method = "POST".to_owned();
     } else {
         request[key] = Value::String(value.clone());
         if key == "method" {
@@ -153,6 +149,9 @@ fn update_request_field(app: &mut super::App, key: &str, value: String) -> Task<
     }
     app.http.editor = text_editor::Content::with_text(&request.to_string());
     app.http.request_is_dirty = true;
+    if app.http.request_kind == "graphql" && app.http.request_tab == RequestSection::Body {
+        super::http_editor::select_section(&mut app.http);
+    }
     match key {
         "url" => {
             app.http.request_url = value;
@@ -161,7 +160,7 @@ fn update_request_field(app: &mut super::App, key: &str, value: String) -> Task<
                 super::http_editor::select_section(&mut app.http);
             }
         }
-        "method" if value != "WS" => app.http.request_method = value,
+        "method" if value != "WS" && value != "GraphQL" => app.http.request_method = value,
         "name" => app.http.request_name = value,
         _ => {}
     }
@@ -194,8 +193,12 @@ pub(super) fn bulk_params(params: &[Value]) -> String {
 
 #[path = "http_agents.rs"]
 pub mod agents;
+#[path = "http_body_file.rs"]
+pub mod body_file;
 #[path = "http_tabs.rs"]
 mod http_tabs;
+#[path = "http_results.rs"]
+pub mod results;
 use http_tabs::*;
 
 /// Addresses a background answer to the project that asked for it.
@@ -226,11 +229,7 @@ pub(super) fn follows_elsewhere(app: &super::App) -> bool {
 }
 
 fn close_request(app: &mut super::App, id: &str) -> Task<super::Msg> {
-    let socket = if app.http.ws_owner.as_deref() == Some(id) {
-        http_websocket::drop_socket(app)
-    } else {
-        Task::none()
-    };
+    let socket = http_websocket::drop_socket(app, id);
     app.http.open_requests.retain(|request| request != id);
     app.http.diff.unpin(id);
     app.http.request_tabs.remove(id);
@@ -253,6 +252,9 @@ fn close_request(app: &mut super::App, id: &str) -> Task<super::Msg> {
     }
     socket
 }
+
+#[path = "http_session.rs"]
+pub mod session;
 
 #[path = "http_runs.rs"]
 pub(crate) mod runs;
@@ -311,4 +313,6 @@ pub mod quick;
 pub mod response_tools;
 #[path = "http_tree_ops.rs"]
 pub mod tree_ops;
+#[path = "http_variables.rs"]
+pub mod variables;
 pub(super) use edit_first::edit_agent_request;

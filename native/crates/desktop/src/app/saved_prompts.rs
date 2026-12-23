@@ -52,7 +52,11 @@ pub(super) fn apply(app: &mut App, message: SavedMsg) -> Task<Msg> {
         SavedMsg::Use(id) => {
             if let Some(text) = find(app, &id).map(|p| p.text.clone()) {
                 app.chat.set_draft(&text);
-                return iced::widget::operation::focus(composer_id());
+                return iced::widget::operation::focus(composer_id(
+                    app.chat
+                        .active_session()
+                        .unwrap_or(dawsha_core::ids::SessionId(0)),
+                ));
             }
         }
     }
@@ -64,7 +68,8 @@ fn find<'a>(app: &'a App, id: &str) -> Option<&'a SavedPrompt> {
 }
 
 fn ask_save(app: &mut App) {
-    let Some(text) = text_to_save(&app.chat.draft) else {
+    let draft = app.chat.draft.clone();
+    let Some(text) = text_to_save(&draft) else {
         return;
     };
     if text.is_empty() {

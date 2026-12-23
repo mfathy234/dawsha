@@ -84,12 +84,9 @@ pub(in crate::view) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
 }
 
 fn supported(app: &App) -> bool {
-    app.panes.get(app.focused).is_some_and(|pane| {
-        matches!(
-            pane.kind,
-            crate::pane::Kind::Claude | crate::pane::Kind::Codex
-        )
-    })
+    app.panes
+        .get(app.focused)
+        .is_some_and(|pane| pane.kind.agent().is_some())
 }
 
 /// Why the cards are empty, when there is a reason to give.
@@ -98,7 +95,6 @@ fn note(app: &App) -> Option<String> {
     let pane = app.panes.get(app.focused)?;
     let text = match pane.kind {
         crate::pane::Kind::Shell => "Not available for a shell yet.".to_string(),
-        crate::pane::Kind::Antigravity => "Not available for Antigravity yet.".to_string(),
         _ if pane.agent_session.is_none() => {
             "Waiting for the session to start. It fills in after your first message.".to_string()
         }
@@ -249,11 +245,16 @@ fn todo_card(
                 ),
             };
             let ink = if muted { Ink::Text3 } else { Ink::Text };
+            let text = step
+                .active
+                .clone()
+                .filter(|_| step.status == "in_progress")
+                .unwrap_or_else(|| step.label.clone());
             content = content.push(
                 container(
                     row![
                         mark,
-                        ui::tc(look, Role::Body, ink, step.label.clone()).width(Length::Fill)
+                        ui::tc(look, Role::Body, ink, text).width(Length::Fill)
                     ]
                     .spacing(ui::tokens::SP2),
                 )

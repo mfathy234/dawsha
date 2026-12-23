@@ -178,6 +178,12 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Hung<'_, '_, M> {
         node.move_to(Point::new(x, y))
     }
 
+    fn operate(&mut self, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
+        self.popup
+            .as_widget_mut()
+            .operate(self.tree, layout, renderer, operation);
+    }
+
     fn draw(
         &self,
         renderer: &mut Renderer,

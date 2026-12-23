@@ -78,7 +78,10 @@ struct Draw<'a> {
 
 pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let look = *look;
+    let session = app.chat.selected().unwrap_or(SessionId(0));
     let under = responsive(move |size| {
+        // Layout runs after every pane is built, so the chat is chosen again here.
+        app.chat.select(Some(session));
         let draw = Draw::new(app, look);
         let lines = draw.lines();
         // A short thread sits at the foot of the pane.
@@ -87,7 +90,7 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             chat_rows::column(lines)
         ]
         .align_y(Alignment::End);
-        ui::layout::scroll_listed(&look, thread_id(), body, |viewport| {
+        ui::layout::scroll_listed(&look, thread_id(session), body, |viewport| {
             let below = viewport.content_bounds().height
                 - viewport.absolute_offset().y
                 - viewport.bounds().height;
@@ -236,7 +239,10 @@ impl<'a> Draw<'a> {
         }
         body = body.push(
             container(self.content(place, row, turn))
-                .id(row_id(place))
+                .id(row_id(
+                    self.app.chat.selected().unwrap_or(SessionId(0)),
+                    place,
+                ))
                 .width(Length::Fill),
         );
         let card = self.cards.get(&place);

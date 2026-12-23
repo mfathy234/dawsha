@@ -4,11 +4,12 @@ use super::{edit, message, Draw};
 use crate::app::turns::TurnMsg;
 use crate::app::Msg;
 use crate::chat::Row as ThreadRow;
+use crate::chat_compose::WorkStatus;
 use crate::ui::chat_rows::{self, ToolLine};
 use crate::ui::chat_text::REPLY;
 use crate::ui::{self, icons, Ink, Role};
 use dawsha_chat::{TodoState, ToolCall, ToolCard};
-use iced::widget::{column, Column};
+use iced::widget::{column, container, Column};
 use iced::Element;
 
 /// The most an opened call's output is tall before it scrolls.
@@ -22,6 +23,7 @@ fn present(verb: &str) -> &str {
         "Read" => "Reading",
         "Searched" => "Searching",
         "Deleted" => "Deleting",
+        "Used" => "Using",
         other => other,
     }
 }
@@ -36,6 +38,7 @@ fn icon(verb: &str) -> icons::Icon {
         "Task" | "Agent" => icons::TOOL_AGENT,
         "WebFetch" | "WebSearch" => icons::TOOL_WEB,
         "TodoWrite" => icons::TOOL_TODO,
+        "Used" => icons::TOOL_MCP,
         "AskUserQuestion" => icons::TOOL_QUESTION,
         other if other.starts_with("mcp__") => icons::TOOL_MCP,
         _ => icons::TOOL_OTHER,
@@ -84,6 +87,9 @@ pub(super) fn row(
     if let Some(card) = card_of(draw, call) {
         body = body.push(card);
     }
+    if let Some(found) = message::pictures(draw, row) {
+        body = body.push(container(found).padding(iced::Padding::ZERO.left(ui::tokens::SP6)));
+    }
     if draw.app.turns.open_tools.contains(&call.id) {
         body = body.push(detail(draw, row, call));
     }
@@ -108,7 +114,11 @@ fn line_of(draw: &Draw<'_>, place: usize, call: &ToolCall) -> ToolLine {
     } else {
         &call.verb
     };
-    let (verb, target, mono) = named(call, verb);
+    let (verb, mut target, mut mono) = named(call, verb);
+    if let Some(label) = &call.label {
+        target = label.replace('\n', " ");
+        mono = !call.described;
+    }
     let find = draw.app.chat.view.find.as_ref();
     ToolLine {
         icon: icon(&call.verb),
@@ -118,10 +128,28 @@ fn line_of(draw: &Draw<'_>, place: usize, call: &ToolCall) -> ToolLine {
         mono,
         added: call.added,
         removed: call.removed,
+        note: call.note.clone().map(|note| {
+            let ink = if call.failed { Ink::Danger } else { Ink::Text3 };
+            (note, ink)
+        }),
+        badge: badge(draw, &call.id),
         found: find
             .and_then(|find| find.found.get(find.current))
             .is_some_and(|(found, _)| *found == place),
     }
+}
+
+/// Whether the background work this call started still runs.
+fn badge(draw: &Draw<'_>, id: &str) -> Option<(&'static str, ui::Tone)> {
+    let work = &draw.app.chat.compose.background;
+    let found = work.iter().find(|work| work.launch == id)?;
+    let tone = match found.status {
+        WorkStatus::Running => ui::Tone::Accent,
+        WorkStatus::Done => ui::Tone::Done,
+        WorkStatus::Failed => ui::Tone::Error,
+        WorkStatus::Stopped => ui::Tone::Muted,
+    };
+    Some((found.status.words(), tone))
 }
 
 /// The checklist or the chosen answers a call shows without being opened.
@@ -174,7 +202,7 @@ fn detail(draw: &Draw<'_>, row: &ThreadRow, call: &ToolCall) -> Element<'static,
     } else {
         &call.output
     };
-    let text = if call.verb == "Ran" {
+    let text = if call.verb == "Ran" && !call.id.starts_with("cmd:") {
         format!("$ {}\n\n{output}", call.target)
     } else {
         output.to_string()

@@ -140,12 +140,59 @@ fn scan(root: &Path, scope: &str, prefix: &str, depth: usize, rows: &mut Vec<Com
     }
 }
 
+/// The front matter's `description`, else the first line of the body that says something.
 fn description(text: &str) -> String {
-    let line = text
-        .lines()
-        .find(|line| !line.trim().is_empty() && !line.starts_with('#') && !line.starts_with("---"))
-        .unwrap_or("")
-        .trim()
-        .trim_matches(['\'', '"']);
-    line.chars().take(180).collect()
+    let (front, body) = front_matter(text);
+    let found = front_description(&front).or_else(|| {
+        body.lines()
+            .find(|line| {
+                !line.trim().is_empty() && !line.starts_with('#') && !line.starts_with("---")
+            })
+            .map(str::to_string)
+    });
+    let line = found.unwrap_or_default();
+    line.trim()
+        .trim_matches(['\'', '"'])
+        .chars()
+        .take(180)
+        .collect()
+}
+
+/// The lines between a leading `---` pair, and the text after them. Without the pair, everything is body.
+fn front_matter(text: &str) -> (Vec<&str>, &str) {
+    let mut lines = text.split_inclusive('\n');
+    let Some(first) = lines.next().filter(|line| line.trim_end() == "---") else {
+        return (Vec::new(), text);
+    };
+    let mut used = first.len();
+    let mut front = Vec::new();
+    for line in lines {
+        used += line.len();
+        if line.starts_with("---") {
+            return (front, &text[used..]);
+        }
+        front.push(line.trim_end());
+    }
+    (Vec::new(), text)
+}
+
+/// A plain value, or a block scalar (`>`, `|`) whose text sits on the indented lines that follow.
+fn front_description(front: &[&str]) -> Option<String> {
+    let at = front
+        .iter()
+        .position(|line| line.starts_with("description:"))?;
+    let inline = front[at]["description:".len()..].trim();
+    let block = matches!(inline, ">" | "|" | ">-" | "|-" | ">+" | "|+");
+    let value = if block {
+        front[at + 1..]
+            .iter()
+            .take_while(|line| line.trim().is_empty() || line.starts_with([' ', '\t']))
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        inline.to_string()
+    };
+    (!value.is_empty()).then_some(value)
 }

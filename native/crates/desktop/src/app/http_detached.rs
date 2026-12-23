@@ -32,12 +32,22 @@ pub(super) fn finish_send(app: &mut App, done: SendDone) -> Task<Msg> {
         ),
         None,
     );
-    if done.effects.owner == app.http.owner && app.http.workspace.is_some() {
-        let saved = apply_effects(app, &done.effects);
-        app.http.cookies = done.cookies;
+    keep_send(app, done.effects, entry, done.cookies)
+}
+
+/// Keeps what a send left behind with the project it was made in, on screen or not.
+pub(super) fn keep_send(
+    app: &mut App,
+    effects: Effects,
+    entry: Value,
+    cookies: Vec<Value>,
+) -> Task<Msg> {
+    if effects.owner == app.http.owner && app.http.workspace.is_some() {
+        let saved = apply_effects(app, &effects);
+        app.http.cookies = cookies;
         return Task::batch([saved, persist_cookies(app), remember(app, entry)]);
     }
-    write(app, done.effects, Some(entry), Some(done.cookies))
+    write(app, effects, Some(entry), Some(cookies))
 }
 
 fn write(

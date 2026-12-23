@@ -1,6 +1,7 @@
 //! The question an agent's HTTP request waits on: who asks, where to, with what, and Allow or Deny.
 
 use crate::app::http::agents::{HttpAgentMsg, Pending};
+use crate::app::http::session;
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Size, Tone};
@@ -45,6 +46,52 @@ fn asked_in_side_panel(app: &App, pending: &Pending) -> bool {
             .is_some_and(|pane| pane.snapshot.session.0.to_string() == pending.approval.pane_id)
 }
 
+/// Whether the saved request's authorization reads a value from this computer's secret store.
+fn uses_keychain(app: &App, ask: &dawsha_http::agent::Approval) -> bool {
+    let folder = Some(ask.project.clone());
+    let Some(workspace) = session::workspace(&app.http, &folder) else {
+        return false;
+    };
+    let secret = workspace["environments"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|environment| environment["id"] == workspace["activeEnvironmentId"])
+        .filter_map(|environment| environment["variables"].as_array())
+        .chain(workspace["globals"].as_array())
+        .flatten()
+        .filter(|variable| variable["type"] == "secret")
+        .filter_map(|variable| variable["key"].as_str())
+        .collect::<Vec<_>>();
+    let name = ask.request_name.as_deref();
+    workspace["collections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find_map(|collection| {
+            let request = collection["requests"]
+                .as_object()?
+                .values()
+                .find(|request| request["name"].as_str() == name)?;
+            let inherits = request["auth"]["type"] == "inherit";
+            Some(if inherits {
+                &collection["auth"]
+            } else {
+                &request["auth"]
+            })
+        })
+        .is_some_and(|auth| {
+            let text = auth.to_string();
+            secret
+                .iter()
+                .any(|key| text.contains(&format!("{{{{{key}}}}}")))
+                || auth["type"] == "oauth2"
+                    && auth["tokenVariable"]
+                        .as_str()
+                        .is_some_and(|key| secret.contains(&key))
+        })
+}
+
 /// The prompt for the oldest waiting request, in the bottom-right corner.
 pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let (pending, waiting) = app.http_agents.hub.front()?;
@@ -57,11 +104,13 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         String::new()
     };
     let look = Look::new(p);
+    let id = pending.id;
     let card = ui::floating_card(
         &look,
         question(app, &look, pending, more, true, false),
         WIDTH,
     );
+    let card = keyed(app, &look, id, card, ui::tokens::R_CARD);
     Some(
         container(opaque(card))
             .padding(ui::tokens::SP4)
@@ -70,6 +119,23 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
             .align_x(Horizontal::Right)
             .align_y(Vertical::Bottom)
             .into(),
+    )
+}
+
+/// The card, holding the keyboard once it is pressed.
+pub(in crate::view) fn keyed(
+    app: &App,
+    look: &Look,
+    id: u64,
+    card: Element<'static, Msg>,
+    radius: f32,
+) -> Element<'static, Msg> {
+    ui::key_card::key_card(
+        card,
+        app.http_agents.keys == Some(id),
+        (look.p.accent, radius),
+        Msg::HttpAgents(HttpAgentMsg::Keyboard(id, true)),
+        Msg::HttpAgents(HttpAgentMsg::Keyboard(id, false)),
     )
 }
 
@@ -118,11 +184,16 @@ pub(in crate::view) fn question(
         body = body.push(mono(look, shown, BODY_HEIGHT));
     }
     if let Some(name) = &ask.request_name {
+        let keychain = if uses_keychain(app, &ask) {
+            " · auth from keychain"
+        } else {
+            ""
+        };
         body = body.push(ui::tc(
             look,
             Role::Caption,
             Ink::Text2,
-            format!("From: {}", ui::fit_text(name, 60)),
+            format!("From: {}{keychain}", ui::fit_text(name, 60)),
         ));
     }
     if ask.environment_id.is_some() {
@@ -141,27 +212,31 @@ pub(in crate::view) fn question(
             .size(Size::Sm)
             .on_press_maybe(message.map(Msg::HttpAgents))
     };
-    body = body.push(
-        row![
-            ui::tc(look, Role::Caption, Ink::Text2, more),
-            Space::new().width(Length::Fill),
-        ]
-        .push(
-            can_edit.then(|| answer(Kind::Ghost, "Edit first", Some(HttpAgentMsg::EditFirst(id)))),
+    let edit = can_edit.then(|| {
+        ui::tip_on(
+            look,
+            answer(Kind::Ghost, "Edit first", Some(HttpAgentMsg::EditFirst(id))),
+            "Denies this request and opens a copy for you to change and send.",
         )
+    });
+    if !more.is_empty() {
+        body = body.push(ui::tc(look, Role::Caption, Ink::Text2, more));
+    }
+    let answers = row![]
+        .push(edit)
+        .push(answer(Kind::Default, "Deny", Some(HttpAgentMsg::Deny(id))).hint("Esc"))
         .push(
-            row![
-                answer(Kind::Default, "Deny", Some(HttpAgentMsg::Deny(id))),
-                answer(
-                    Kind::Primary,
-                    "Allow",
-                    can_allow.then_some(HttpAgentMsg::Allow(id))
-                ),
-            ]
-            .spacing(ui::tokens::SP2),
+            answer(
+                Kind::Primary,
+                "Allow",
+                can_allow.then_some(HttpAgentMsg::Allow(id)),
+            )
+            .hint("Enter"),
         )
         .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center),
-    );
+        .align_y(Vertical::Center)
+        .wrap()
+        .vertical_spacing(ui::tokens::SP2);
+    body = body.push(container(answers).align_right(Length::Fill));
     body.into()
 }

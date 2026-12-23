@@ -114,7 +114,7 @@ pub fn go_to_id() -> iced::widget::Id {
 
 /// Inserts the paths of one native drop gesture through the same route as clipboard text.
 pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<Msg> {
-    let chat = app.layout == Layout::Chat;
+    let chat = app.chat_shown();
     let pane_index = if chat {
         app.chat.active_session().and_then(|session| {
             app.panes

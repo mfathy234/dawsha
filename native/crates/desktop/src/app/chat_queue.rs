@@ -3,7 +3,7 @@
 
 use super::chat_view::confirm::Confirm;
 use super::{position, App, Msg};
-use crate::chat_compose::{detect_terminal_menu, limit_of, screen_tail, SCREEN_ROWS};
+use crate::chat_compose::{detect_terminal_menu, limit_of, read_ask, screen_tail, SCREEN_ROWS};
 use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
 use dawsha_status::rules::RuleState;
@@ -24,7 +24,9 @@ fn can_take(app: &App, at: usize, now_ms: i64) -> bool {
         && pane.mine.snooze.is_none()
         && !super::pr_watch::asks_approval(pane)
         && super::pr_watch::refusal_of(pane).is_none()
+        && !super::chat::starting(pane)
         && !detect_terminal_menu(&screen_tail(&pane.reading_lines(), SCREEN_ROWS))
+        && read_ask(&screen_tail(&pane.reading_lines(), SCREEN_ROWS)).is_none()
         && limit_of(status, now_ms).is_none()
 }
 
@@ -87,12 +89,14 @@ pub(super) fn release(app: &mut App, now: Instant, now_ms: i64) -> Task<Msg> {
         };
         let text = app.chat.compose.pending[index].text.clone();
         app.chat.compose.released_at.insert(session, now);
-        if let Some(task) = super::pr_watch::type_into_pane(app, at, &text) {
+        if let Some(refusal) = super::pr_watch::refusal_of(&app.panes[at]) {
+            app.status = refusal;
+        } else if super::chat::type_message(app, session, &text).is_some() {
             app.chat.compose.pending.remove(index);
             if codex {
                 app.chat.view.confirm = Some(Confirm::new(session, text));
             }
-            tasks.push(task);
+            tasks.push(super::chat::submit_later(session, app.panes[at].kind));
         }
     }
     Task::batch(tasks)

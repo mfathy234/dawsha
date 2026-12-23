@@ -319,6 +319,9 @@ pub(super) fn save_into(
     if let Some(previous_tab_id) = previous_tab_id.filter(|id| id != &request_id) {
         app.http.diff.moved(&previous_tab_id, &request_id);
         app.http.request_tabs.remove(&previous_tab_id);
+        if let Some(socket) = app.http.sockets.remove(&previous_tab_id) {
+            app.http.sockets.insert(request_id.clone(), socket);
+        }
         app.http.open_requests.retain(|id| id != &previous_tab_id);
     }
     app.http.request_tabs.remove(&request_id);
@@ -399,7 +402,7 @@ pub(super) fn persist_trust(app: &crate::app::App, entry: String) -> Task<crate:
 /// Writes what the project being left still holds: typed variables and its open tabs, unsaved
 /// ones included, so they are there when it is chosen again.
 fn leave(app: &mut crate::app::App) -> Task<crate::app::Msg> {
-    let socket = super::http_websocket::drop_socket(app);
+    let socket = super::http_websocket::drop_all(app);
     if app.http.workspace.is_none() {
         return socket;
     }
@@ -418,7 +421,6 @@ fn forget(state: &mut HttpState) {
     }
     state.send_seq = state.send_seq.wrapping_add(1);
     state.send_cancel = None;
-    state.quick.forget();
     state.sending = false;
     state.run_cancel = None;
     state.running = false;
@@ -447,6 +449,7 @@ fn forget(state: &mut HttpState) {
     state.matrix = None;
     state.save_as = None;
     state.variable_card = None;
+    state.variable_text = None;
     state.request_variables.clear();
     state.drag = None;
     state.history.clear();

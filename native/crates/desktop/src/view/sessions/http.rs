@@ -2,8 +2,8 @@
 
 use crate::app::http::agents::Pending;
 use crate::app::http::quick::{self, QuickMsg, METHODS};
-use crate::app::http::HttpMsg;
-use crate::app::{App, Layout, Msg};
+use crate::app::http::{session, HttpMsg};
+use crate::app::{App, Msg};
 use crate::pane::Pane;
 use crate::ui::{self, icons, Ink, Kind, Look, Role, Size};
 use dawsha_core::ids::SessionId;
@@ -41,8 +41,7 @@ fn mine(app: &App, session: SessionId) -> Vec<Pending> {
         .collect()
 }
 
-fn environment<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let workspace = app.http.workspace.as_ref();
+fn environment<'a>(app: &'a App, workspace: Option<&'a Value>, look: &Look) -> Element<'a, Msg> {
     let all = workspace
         .and_then(|w| w["environments"].as_array())
         .map_or(&[][..], Vec::as_slice);
@@ -92,6 +91,8 @@ fn environment<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
 
 fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     let state = &app.http.quick;
+    let folder = session::folder_of(app, pane.snapshot.session);
+    let workspace = session::workspace(&app.http, &folder);
     let popup = state.method_open.then(|| {
         let items = METHODS
             .into_iter()
@@ -119,7 +120,7 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
         popup,
         send(QuickMsg::MethodMenu(false)),
     );
-    let ready = !state.text.trim().is_empty() && !state.sending() && app.http.workspace.is_some();
+    let ready = !state.text.trim().is_empty() && !state.sending() && workspace.is_some();
     let go = send(QuickMsg::Send(pane.snapshot.session));
     let mut field = ui::field(look, "URL, curl, or a saved request", state.text.clone())
         .mono()
@@ -141,7 +142,7 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     .align_y(Alignment::Center),]
     .spacing(ui::tokens::SP2);
     body = body.push(detail);
-    let suggested = quick::suggestions(&app.http);
+    let suggested = quick::suggestions(&app.http, workspace);
     if !suggested.is_empty() {
         body = body.push(
             Column::with_children(suggested.into_iter().map(|name| {
@@ -155,16 +156,27 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     }
     let hint: Element<'a, Msg> = if state.sending() {
         row![
-            ui::tc(look, Role::Secondary, Ink::Accent, "Sending…"),
+            ui::line(look, Role::Secondary, Ink::Text, "Sending…")
+                .color(ui::http_kit::hue(look, ui::http_kit::Hue::Blue)),
+            ui::line(
+                look,
+                Role::MonoSm,
+                Ink::Text2,
+                format!(
+                    "{:.1} s",
+                    state.started.map_or(0.0, |at| at.elapsed().as_secs_f64())
+                )
+            ),
             Space::new().width(Length::Fill),
             ui::btn(look, Kind::Ghost, "Cancel")
                 .size(Size::Sm)
                 .on_press(send(QuickMsg::Cancel)),
         ]
+        .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center)
         .into()
     } else {
-        let (words, ink) = match (&app.http.error, state.hint.as_str()) {
+        let (words, ink) = match (session::error(&app.http, &folder), state.hint.as_str()) {
             (_, hint) if !hint.is_empty() => (
                 hint.to_owned(),
                 if state.failed {
@@ -173,8 +185,8 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
                     Ink::Text3
                 },
             ),
-            (Some(error), _) => (error.clone(), Ink::Danger),
-            _ if app.http.workspace.is_none() => ("Loading…".to_owned(), Ink::Text3),
+            (Some(error), _) => (error.to_owned(), Ink::Danger),
+            _ if workspace.is_none() => ("Loading…".to_owned(), Ink::Text3),
             _ => (
                 "Paste a curl here, or type the name of a saved request.".to_owned(),
                 Ink::Text3,
@@ -284,11 +296,12 @@ fn call<'a>(app: &'a App, look: &Look, entry: &Value) -> Element<'a, Msg> {
 pub(super) fn calls<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     let session = pane.snapshot.session;
     let id = session.0.to_string();
+    let folder = session::folder_of(app, session);
     let open = ui::btn(look, Kind::Ghost, "Open in HTTP")
         .size(Size::Sm)
-        .on_press(Msg::SetLayout(Layout::Http));
+        .on_press(send(QuickMsg::OpenProject(folder.clone())));
     let head = row![
-        environment(app, look),
+        environment(app, session::workspace(&app.http, &folder), look),
         Space::new().width(Length::Fill),
         open
     ]
@@ -302,19 +315,18 @@ pub(super) fn calls<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, M
         } else {
             "Waits its turn".to_owned()
         };
+        let id = pending.id;
         let question = crate::view::http_approval::question(app, look, pending, more, first, true);
-        list = list.push(ui::card::seam(look)).push(question);
+        let card = container(question).padding(ui::tokens::SP2).into();
+        let card = if first {
+            crate::view::http_approval::keyed(app, look, id, card, ui::tokens::R_CONTROL)
+        } else {
+            card
+        };
+        list = list.push(ui::card::seam(look)).push(card);
     }
-    let calls: Vec<&Value> = app
-        .http
-        .history
-        .iter()
-        .filter(|entry| {
-            entry["paneId"].as_str() == Some(id.as_str())
-                || entry["caller"]["paneId"].as_str() == Some(id.as_str())
-        })
-        .take(SHOWN)
-        .collect();
+    let mut calls = session::calls(&app.http, &id);
+    calls.truncate(SHOWN);
     list = list.push(ui::card::seam(look));
     if calls.is_empty() {
         list = list.push(ui::tc(

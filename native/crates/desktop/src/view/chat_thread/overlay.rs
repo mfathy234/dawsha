@@ -16,7 +16,11 @@ pub(super) fn find_bar(app: &App, look: &Look) -> Option<Element<'static, Msg>> 
         (false, total) => format!("{} of {total}", find.current + 1),
     };
     let input = ui::field(look, "Find", find.query.clone())
-        .id(crate::app::chat_view::find_id())
+        .id(crate::app::chat_view::find_id(
+            app.chat
+                .selected()
+                .unwrap_or(dawsha_core::ids::SessionId(0)),
+        ))
         .on_input(|query| msg(ChatViewMsg::FindText(query)))
         .on_submit(msg(ChatViewMsg::FindStep(1)));
     let bar = chat_rows::find_bar(

@@ -6,7 +6,7 @@ use crate::app::http::{HttpMenu, HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, Ink, Kind, Look, Role, Size};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, row, stack, Space};
+use iced::widget::{column, container, mouse_area, row, stack, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
@@ -374,11 +374,14 @@ impl<'a> Tree<'a, '_> {
                     ..Padding::ZERO
                 }),
         ];
-        ui::hover_area(
+        let row = ui::hover_area(
             layered,
             Msg::Http(HttpMsg::HoverKeyValue(Some(key))),
             Msg::Http(HttpMsg::HoverKeyValue(None)),
-        )
+        );
+        mouse_area(row)
+            .on_right_press(Msg::Http(HttpMsg::ToggleRequestMenu(Some(id.to_owned()))))
+            .into()
     }
 }
 
