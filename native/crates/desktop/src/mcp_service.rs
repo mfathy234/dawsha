@@ -166,11 +166,10 @@ pub fn load_mcp(
     })
 }
 
-fn command_line(
-    server: &Server,
-    paths: &McpPaths,
-    projects: &Projects,
-) -> Option<(String, String, Vec<(bool, String)>)> {
+/// Two texts of a server and the names of its values, each with whether it is a header.
+type Listed = (String, String, Vec<(bool, String)>);
+
+fn command_line(server: &Server, paths: &McpPaths, projects: &Projects) -> Option<Listed> {
     let target = target_of(server, paths, projects)?;
     let draft = read_server(
         &target.path,

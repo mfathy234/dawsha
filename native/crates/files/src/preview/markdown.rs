@@ -58,7 +58,7 @@ pub enum MarkdownBlock {
 }
 
 /// Parses Markdown into native preview blocks without executing embedded content.
-pub fn markdown_blocks(text: &str) -> Vec<MarkdownBlock> {
+pub(super) fn markdown_blocks(text: &str) -> Vec<MarkdownBlock> {
     let mut builder = MarkdownBuilder::default();
     let parser = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH);
     for event in parser {

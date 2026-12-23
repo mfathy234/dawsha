@@ -1,7 +1,7 @@
 //! Safe, bounded previews for project files and diagrams.
 
 mod markdown;
-pub use markdown::{markdown_blocks, MarkdownBlock, MarkdownSpan, MarkdownStyle};
+pub use markdown::{MarkdownBlock, MarkdownSpan, MarkdownStyle};
 use std::fs;
 use std::path::{Component, Path};
 

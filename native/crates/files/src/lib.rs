@@ -39,8 +39,8 @@ pub use history::{
 };
 pub use line_diff::{detect_eol, diff_hunks, split_lines, LineHunk};
 pub use preview::{
-    markdown_blocks, preview_file, MarkdownBlock, MarkdownSpan, MarkdownStyle, PreviewKind,
-    PreviewState, IMAGE_PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES,
+    preview_file, MarkdownBlock, MarkdownSpan, MarkdownStyle, PreviewKind, PreviewState,
+    IMAGE_PREVIEW_MAX_BYTES, PREVIEW_MAX_BYTES,
 };
 pub use replace::{line_edits, replace_preview, PreviewFile, ReplacePreview, TextEdit};
 pub use search::{
