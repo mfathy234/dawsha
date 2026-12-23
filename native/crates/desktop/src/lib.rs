@@ -21,6 +21,7 @@ pub mod browser_ui;
 pub mod calm_layout;
 pub mod care;
 pub mod chat;
+pub mod chat_compose;
 pub mod chat_handover;
 pub mod chat_image_action;
 pub mod chat_log;

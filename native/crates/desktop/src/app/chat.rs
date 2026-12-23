@@ -142,6 +142,9 @@ pub(super) fn read_done(
 ) -> Task<Msg> {
     match result {
         Ok(read) => {
+            if app.chat.active_session() == Some(session) {
+                app.chat.compose.plan = read.plan;
+            }
             app.chat.apply_prepared_read(
                 session,
                 read.turns,
@@ -165,7 +168,7 @@ pub(super) fn read_done(
 
 /// The composer's text changed.
 pub(super) fn draft(app: &mut App, text: String) {
-    app.chat.draft = text;
+    app.chat.set_draft(&text);
 }
 
 /// Loads a different bounded image window when the person scrolls the transcript.
@@ -446,7 +449,7 @@ pub(super) fn remove_image(app: &mut App, path: &str) {
 
 /// Picks a slash command from the suggestions: the composer holds it, ready for the rest of the message.
 pub(super) fn pick(app: &mut App, name: &str) {
-    app.chat.draft = format!("/{name} ");
+    app.chat.set_draft(&format!("/{name} "));
 }
 
 /// Types the composer's text into the active agent and presses Enter once the agent is ready for it.
@@ -467,6 +470,10 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let kind = pane.kind;
+    if app.chat.compose.screen.blocked() || super::pr_watch::asks_approval(pane) {
+        app.status = format!("{} is waiting for an answer. Your text is kept.", pane.name);
+        return Task::none();
+    }
     let mut text = String::new();
     for attachment in &app.chat.attachments {
         if attachment.path.contains(['"', '\r', '\n']) {
@@ -486,9 +493,16 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     let Some(bytes) = composer_bytes(&text) else {
         return Task::none();
     };
-    app.chat.draft.clear();
+    let working =
+        app.chat.compose.screen.working && !app.chat.draft.trim_start().starts_with(['/', '!']);
+    app.chat.compose.remember(session, &app.chat.draft);
+    app.chat.set_draft("");
     app.chat.attachments.clear();
     app.chat.error = None;
+    if working {
+        app.chat.compose.queue(session, text, None);
+        return Task::none();
+    }
     app.send(Message::Input { session, bytes });
     super::turns::snapshot_then_submit(app, session, kind)
 }
@@ -544,6 +558,8 @@ pub(super) fn begin_switch(app: &mut App, to: SessionId) -> Task<Msg> {
         return Task::none();
     }
     let request = request_for(pane);
+    app.chat.compose.menu = None;
+    app.chat.compose.preview = None;
     app.chat.switching = true;
     app.chat.switch_request = app.chat.switch_request.saturating_add(1);
     let switch_request = app.chat.switch_request;
@@ -688,7 +704,7 @@ pub(super) fn reveal_handover(app: &App) -> Task<Msg> {
     )
 }
 
-fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
+pub(super) fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
     let project = app
         .panes
         .iter()
@@ -719,8 +735,9 @@ fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
 
 /// Reads the active agent's log again while the chat is open and its last read is a second old.
 pub(super) fn refresh(app: &mut App, now: Instant) -> Task<Msg> {
+    let dock = super::chat_dock::tick(app, now);
     if app.layout != Layout::Chat || !app.chat.refresh_due(now) {
-        return Task::none();
+        return dock;
     }
-    read_active(app)
+    Task::batch([dock, read_active(app)])
 }

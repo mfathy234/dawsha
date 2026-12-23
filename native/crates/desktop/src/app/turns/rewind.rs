@@ -321,14 +321,14 @@ fn resend(app: &mut App, session: SessionId, text: String) -> Task<Msg> {
         .iter()
         .any(|pane| pane.snapshot.session == session && pane.ended());
     if app.chat.active_session() != Some(session) || ended {
-        app.chat.draft = text;
+        app.chat.set_draft(&text);
         app.status = "The files were put back. The new text is in the composer.".into();
         return Task::none();
     }
     let draft = std::mem::replace(&mut app.chat.draft, text);
     let attachments = std::mem::take(&mut app.chat.attachments);
     let task = super::super::chat::send(app);
-    app.chat.draft = draft;
+    app.chat.set_draft(&draft);
     app.chat.attachments = attachments;
     task
 }

@@ -128,6 +128,8 @@ pub struct ChatState {
     pub seen: HashMap<SessionId, usize>,
     /// The composer's text.
     pub draft: String,
+    /// The message box, its menus and the cards above it.
+    pub compose: crate::chat_compose::Compose,
     /// The slash commands and skills the active agent offers.
     pub commands: Vec<Command>,
     /// The to-do list the active agent last wrote, if any.
@@ -164,6 +166,20 @@ impl ChatState {
     /// The agent that takes the composer: the last stretch's session.
     pub fn active_session(&self) -> Option<SessionId> {
         self.stretches.last().map(|stretch| stretch.session)
+    }
+
+    /// Replaces the draft and what the box shows.
+    pub fn set_draft(&mut self, text: &str) {
+        self.draft = text.to_string();
+        self.compose.set_text(text);
+        self.compose.complete = None;
+    }
+
+    /// The last message of the person, when no reply came after it.
+    pub fn stopped_message(&self) -> Option<String> {
+        let turns = &self.stretches.last()?.turns;
+        let last = turns.iter().rev().find(|turn| turn.role != "tool")?;
+        (last.role == "user" && !last.text.trim().is_empty()).then(|| last.text.clone())
     }
 
     /// The kind of the agent that takes the composer.

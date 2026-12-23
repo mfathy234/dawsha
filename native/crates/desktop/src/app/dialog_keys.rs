@@ -102,6 +102,14 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
     }
+    if app.layout == super::Layout::Chat {
+        if app.chat.compose.clearing.is_some() {
+            return Some(Msg::Compose(super::ComposeMsg::CancelClear));
+        }
+        if app.chat.compose.preview.is_some() {
+            return Some(Msg::Compose(super::ComposeMsg::ClosePreview));
+        }
+    }
     let rewind = &app.turns.rewind;
     let rewind_close = if rewind.ask.is_some() {
         Some(super::turns::RewindMsg::Cancel)

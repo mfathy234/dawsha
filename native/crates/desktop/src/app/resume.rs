@@ -20,6 +20,9 @@ pub struct ResumeEntry {
 
 /// Resumes a saved session in a new pane.
 pub(super) fn resume(app: &mut App, entry: &ResumeEntry) -> Task<Msg> {
+    if let Some(task) = super::resume_picker::focus_open(app, &entry.session.id) {
+        return task;
+    }
     let entry = entry.clone();
     app.resume_check_request = app.resume_check_request.saturating_add(1);
     let request = app.resume_check_request;
@@ -170,6 +173,7 @@ pub fn missing_project_notice(missing: &[String], selected: Option<&str>) -> Opt
             .find(|folder| crate::recent::same(folder, selected))
             .map(|folder| format!("Project folder is missing: {folder}")),
         None if missing.is_empty() => None,
+        None if missing.len() == 1 => Some(format!("Project folder is missing: {}", missing[0])),
         None => Some(format!("{} project folders are missing.", missing.len())),
     }
 }
