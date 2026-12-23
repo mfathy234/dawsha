@@ -47,6 +47,8 @@ pub struct StatusInfo {
     pub cwd: Option<String>,
     pub cost_usd: Option<f64>,
     pub context_percent: Option<f64>,
+    /// The model's context window in tokens, when the agent says it.
+    pub context_window: Option<u64>,
     pub rate_limits: Vec<RateLimitWindow>,
     pub received_at: i64,
 }
@@ -143,6 +145,11 @@ pub fn parse_status_payload(text: &str, received_at: i64) -> Option<StatusInfo> 
         .and_then(Value::as_object)
         .and_then(|v| number(v.get("used_percentage")))
         .map(|v| v.clamp(0.0, 100.0));
+    let context_window = object
+        .get("context_window")
+        .and_then(|v| v.get("context_window_size"))
+        .and_then(Value::as_u64)
+        .filter(|size| *size > 0);
     let mut rate_limits = Vec::new();
     if let Some(limits) = object.get("rate_limits").and_then(Value::as_object) {
         for (key, value) in limits {
@@ -185,6 +192,7 @@ pub fn parse_status_payload(text: &str, received_at: i64) -> Option<StatusInfo> 
         cwd: string(object.get("cwd")),
         cost_usd: cost,
         context_percent: context,
+        context_window,
         rate_limits,
         received_at,
     })

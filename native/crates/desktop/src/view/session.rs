@@ -45,10 +45,13 @@ pub(super) fn session_body(app: &App, p: Palette) -> Element<'_, Msg> {
 
 fn context_section(app: &App, look: &Look, pane: Option<&Pane>) -> Element<'static, Msg> {
     let mut section = column![heading(look, "Context")].spacing(ui::tokens::SP2);
-    let percent = pane
+    let status = pane
         .and_then(|pane| pane.agent_session.as_ref())
-        .and_then(|session| app.live.statuses.get(session))
-        .and_then(|status| status.context_percent);
+        .and_then(|session| app.live.statuses.get(session));
+    let percent = status.and_then(|status| status.context_percent);
+    let window = status
+        .and_then(|status| status.context_window)
+        .map(|size| crate::format::format_tokens(size as f64));
     match percent {
         Some(percent) => {
             let level = match percent {
@@ -57,9 +60,17 @@ fn context_section(app: &App, look: &Look, pane: Option<&Pane>) -> Element<'stat
                 _ => Level::Normal,
             };
             let share = (percent / 100.0).clamp(0.0, 1.0) as f32;
+            let used = match &window {
+                Some(window) => format!("{percent:.0}% of {window} used"),
+                None => format!("{percent:.0}% used"),
+            };
             section = section
                 .push(ui::bar(look, Some(share), BarSize::Md, level, false))
-                .push(ui::t(look, Role::Secondary, format!("{percent:.0}% used")));
+                .push(ui::t(look, Role::Secondary, used));
+            if let Some(window) = window {
+                let line = format!("Model window {window} tokens");
+                section = section.push(ui::empty_line(look, line));
+            }
         }
         None => section = section.push(ui::empty_line(look, NO_CONTEXT)),
     }
@@ -113,6 +124,7 @@ fn output_row(
         .filter(|_| output.in_project)
         .map(|folder| Msg::Turn(TurnMsg::OpenFile(folder.into(), output.path.clone())));
     let toggle = Msg::Turn(TurnMsg::OutputMenu(output.path.clone()));
+    let toggle_at = toggle.clone();
     let more = ui::icon_btn(
         look,
         icons::MORE,
@@ -135,14 +147,17 @@ fn output_row(
         )
     });
     let mut item = ui::list_row(look, format!("\u{200E}{}", output.name))
-        .lead(Lead::Icon(icons::FILE))
+        .lead(Lead::Element(ui::file_mark(look, &output.path)))
         .meta(output.kind.label())
         .trailing(ui::anchored(more, menu, toggle))
         .on_press_maybe(in_files.clone());
     if !output.folder.is_empty() {
         item = item.secondary(output.folder.clone());
     }
-    item.into()
+    if !output.in_project {
+        return item.into();
+    }
+    ui::context_area(item, move |_, _| toggle_at.clone()).into()
 }
 
 fn heading(look: &Look, title: &'static str) -> Element<'static, Msg> {

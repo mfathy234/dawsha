@@ -1,26 +1,31 @@
 //! The In this chat tab: what the focused session planned, used and started, one foldable card per kind.
 
+mod connectors;
 pub(super) mod extra;
 mod files;
 mod helpers;
 mod lists;
+mod ports;
 mod tiles;
+mod todo;
 
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, SessionState};
 use crate::theme::Palette;
 use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
-use dawsha_agents::inventory::ConnectorUse;
-use iced::widget::{column, container, mouse_area, row, Column};
-use iced::{Alignment, Element, Length};
+use iced::widget::{column, container, mouse_area, row, Column, Space};
+use iced::{Alignment, Element, Length, Padding};
 
-/// The body of the In this chat tab.
-pub(in crate::view) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
+/// The body of the In this chat tab, `width` wide with its padding.
+pub(in crate::view) fn in_chat_body(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.panel.session;
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if let Some(note) = note(app) {
         body = body.push(ui::empty_line(&look, note));
+    }
+    if let Some(hint) = stuck(app) {
+        body = body.push(ui::empty_line(&look, hint));
     }
     for error in [&state.inventory_error, &state.workers_error]
         .into_iter()
@@ -31,58 +36,86 @@ pub(in crate::view) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
     if !supported(app) {
         return body.into();
     }
-    let todo = app.chat.todo.as_ref();
-    let folder = app
-        .panes
-        .get(app.focused)
-        .and_then(|pane| pane.launch.as_ref())
-        .map_or("", |launch| launch.cwd.as_str());
+    if state.inventory.truncated {
+        body = body.push(ui::empty_line(
+            &look,
+            "This log is very long, so only its newest part is counted.",
+        ));
+    }
     let helpers = helpers::helpers(state);
-    body = body.push(tiles::tiles(&look, state, helpers.running));
-    let mut helpers = Some(helpers);
+    let across = if width - 2.0 * ui::tokens::SP4 >= THREE_ACROSS {
+        3
+    } else {
+        2
+    };
+    body = body.push(tiles::tiles(app, &look, helpers.running, across));
+    body = body.push(cards(app, &look, helpers).spacing(ui::tokens::SP1));
+    body = body.push(
+        ui::btn(&look, ui::Kind::Default, "Continue in a new session")
+            .size(ui::Size::Sm)
+            .on_press(Msg::InChat(InChatMsg::Continue)),
+    );
+    let dragging = state.ui.drag.is_some();
+    let body = ui::on_release_anywhere(body, dragging.then_some(Msg::InChat(InChatMsg::Drop)));
+    ui::on_escape_maybe(body, dragging.then_some(Msg::InChat(InChatMsg::DragCancel)))
+}
+
+/// The cards in the order the person keeps them.
+fn cards<'a>(app: &'a App, look: &Look, helpers: helpers::Helpers) -> Column<'a, Msg> {
+    let state = &app.panel.session;
+    let folder = folder(app);
     let order = &app.settings.sessions.chat_order;
     let drag = state.ui.drag;
     let place = |wanted: ChatCard| order.iter().position(|each| *each == wanted);
+    let mut helpers = Some(helpers);
     let mut cards = Column::new();
     for kind in order {
         let next = match kind {
-            ChatCard::Todo => Some(todo_card(&look, state, todo)),
-            ChatCard::Connectors => Some(connectors_card(&look, state)),
-            ChatCard::Files => Some(files::files_card(&look, state, folder)),
-            ChatCard::Commands => Some(extra::commands_card(&look, state)),
-            ChatCard::Skills => Some(lists::skills_card(&look, state)),
-            ChatCard::Artifacts => Some(lists::artifacts_card(&look, state)),
-            ChatCard::Pulls => Some(lists::pulls_card(&look, state)),
+            ChatCard::Todo => Some(todo::todo_card(app, look)),
+            ChatCard::Connectors => Some(connectors::connectors_card(look, state)),
+            ChatCard::Files => Some(files::files_card(look, state, folder)),
+            ChatCard::Commands => Some(extra::commands_card(look, state)),
+            ChatCard::Skills => Some(lists::skills_card(look, state, folder)),
+            ChatCard::Artifacts => Some(lists::artifacts_card(look, state, folder)),
+            ChatCard::Pulls => Some(lists::pulls_card(look, state)),
             ChatCard::Helpers => helpers
                 .take()
-                .map(|found| helpers::helpers_card(&look, state, found)),
-            ChatCard::Ports => Some(extra::ports_card(app, &look)),
+                .map(|found| helpers::helpers_card(look, state, found)),
+            ChatCard::Ports => Some(ports::ports_card(app, look)),
         };
         if let Some(next) = next {
             // The line shows the side of the card the dragged one will stand on.
             let target = drag.filter(|(from, over)| over == kind && from != over);
             let below = target.is_some_and(|(from, over)| place(from) < place(over));
-            let slot = |marked: bool| -> Element<'_, Msg> { ui::card::drop_slot(&look, marked) };
+            let slot = |marked: bool| -> Element<'_, Msg> { ui::card::drop_slot(look, marked) };
             let card = column![
                 slot(target.is_some() && !below),
-                next,
+                container(next).id(iced::widget::Id::new(kind.id())),
                 slot(target.is_some() && below),
             ]
             .spacing(2);
             cards = cards.push(mouse_area(card).on_enter(Msg::InChat(InChatMsg::DragOver(*kind))));
         }
     }
-    body = body.push(cards.spacing(ui::tokens::SP1));
-    body = body.push(
-        ui::btn(&look, ui::Kind::Default, "Continue in a new session")
-            .size(ui::Size::Sm)
-            .on_press(Msg::InChat(InChatMsg::Continue)),
-    );
-    let dragging = drag.is_some();
-    let body = ui::on_release_anywhere(body, dragging.then_some(Msg::InChat(InChatMsg::Drop)));
-    ui::on_escape_maybe(body, dragging.then_some(Msg::InChat(InChatMsg::DragCancel)))
+    cards
 }
 
+fn folder(app: &App) -> &str {
+    app.panes
+        .get(app.focused)
+        .and_then(|pane| pane.launch.as_ref())
+        .map_or("", |launch| launch.cwd.as_str())
+}
+
+/// The path inside the project folder, with forward slashes, or nothing when it is outside.
+fn inside(root: &str, path: &str) -> Option<String> {
+    path.get(..root.len())
+        .filter(|head| !root.is_empty() && head.eq_ignore_ascii_case(root))
+        .and_then(|_| path[root.len()..].strip_prefix(['\\', '/']))
+        .map(|path| path.replace('\\', "/"))
+}
+
+/// Antigravity shows its cards only once its log gives something.
 fn supported(app: &App) -> bool {
     app.panes
         .get(app.focused)
@@ -107,6 +140,40 @@ fn note(app: &App) -> Option<String> {
     Some(text)
 }
 
+/// In the chat view an empty tab may mean the agent is asking something in its terminal.
+fn stuck(app: &App) -> Option<&'static str> {
+    let pane = app.panes.get(app.focused)?;
+    let waiting = pane.agent_session.is_none()
+        || (app.panel.session.inventory_loaded_at.is_some()
+            && !app.panel.session.inventory.log_found);
+    let reads = matches!(
+        pane.kind,
+        crate::pane::Kind::Claude | crate::pane::Kind::Codex
+    );
+    (reads && waiting && app.layout == crate::app::Layout::Chat).then_some(
+        "Still empty? Switch this pane to Terminal: the agent may be waiting for an answer there.",
+    )
+}
+
+/// A section's title, icon and colour.
+fn section(kind: ChatCard) -> (&'static str, icons::Icon, Ink) {
+    match kind {
+        ChatCard::Todo => ("To-do", icons::TOOL_TODO, Ink::Done),
+        ChatCard::Connectors => ("Connectors", icons::PLUG, Ink::Working),
+        ChatCard::Files => ("Files", icons::FILE, Ink::Needs),
+        ChatCard::Skills => ("Skills", icons::NAV_SKILLS, Ink::Accent),
+        ChatCard::Artifacts => ("Artifacts", icons::LAYOUT, Ink::Done),
+        ChatCard::Pulls => ("Pull requests", icons::PR_OPEN, Ink::Accent),
+        ChatCard::Helpers => ("Helpers", icons::TOOL_AGENT, Ink::Working),
+        ChatCard::Commands => ("Commands", icons::TERMINAL, Ink::Text2),
+        ChatCard::Ports => ("Dev ports", icons::PLUG, Ink::Text2),
+    }
+}
+
+const THREE_ACROSS: f32 = 340.0;
+const COUNT_COVER: f32 = 48.0;
+const CHEVRON_ROOM: f32 = 32.0;
+
 /// One foldable card: its icon and title, a count, and its content.
 fn card(
     look: &Look,
@@ -116,20 +183,12 @@ fn card(
     warn: bool,
     content: Column<'static, Msg>,
 ) -> Element<'static, Msg> {
-    let (title, icon) = match kind {
-        ChatCard::Todo => ("To-do", icons::TOOL_TODO),
-        ChatCard::Connectors => ("Connectors", icons::PLUG),
-        ChatCard::Files => ("Files", icons::FILE),
-        ChatCard::Skills => ("Skills", icons::NAV_SKILLS),
-        ChatCard::Artifacts => ("Artifacts", icons::LAYOUT),
-        ChatCard::Pulls => ("Pull requests", icons::PR_OPEN),
-        ChatCard::Helpers => ("Helpers", icons::TOOL_AGENT),
-        ChatCard::Commands => ("Commands", icons::TERMINAL),
-        ChatCard::Ports => ("Dev ports", icons::PLUG),
-    };
+    let (title, icon, ink) = section(kind);
     let folded = state.ui.folded.contains(&kind);
     let mut head = ui::list_row(look, title)
-        .lead(Lead::Icon(icon))
+        .lead(Lead::Element(ui::inventory::section_mark(
+            look, icon, ink, false,
+        )))
         .on_press(Msg::InChat(InChatMsg::Fold(kind)));
     if warn && folded {
         head = head.trailing(ui::icon_ink(
@@ -142,14 +201,6 @@ fn card(
     if !count.is_empty() {
         head = head.trailing(ui::counter(look, Tone::Neutral, count));
     }
-    head = head.trailing(ui::icon_btn(
-        look,
-        icons::MORE,
-        "Move this card",
-        ui::IconSize::Sm,
-        false,
-        Some(Msg::InChat(InChatMsg::CardMenu(kind))),
-    ));
     head = head.trailing(ui::icon_ink(
         look,
         if folded {
@@ -160,20 +211,7 @@ fn card(
         ui::tokens::ICON_SM,
         Ink::Text3,
     ));
-    let grip = mouse_area(
-        container(ui::icon_ink(
-            look,
-            icons::GRIP,
-            ui::tokens::ICON_SM,
-            Ink::Text3,
-        ))
-        .padding([ui::tokens::SP1, 0.0]),
-    )
-    .on_press(Msg::InChat(InChatMsg::DragStart(kind)))
-    .interaction(iced::mouse::Interaction::Grab);
-    let head = row![grip, container(head).width(Length::Fill)]
-        .spacing(ui::tokens::SP1)
-        .align_y(Alignment::Center);
+    let head = iced::widget::hover(head, card_tools(look, kind));
     let mut body = column![head].spacing(ui::tokens::SP1);
     if !folded {
         body = body.push(content);
@@ -181,6 +219,32 @@ fn card(
     ui::card(look, body)
         .padding(ui::tokens::SP2)
         .width(Length::Fill)
+        .into()
+}
+
+/// The grip and the menu of a card's header, shown while the pointer is on it.
+fn card_tools(look: &Look, kind: ChatCard) -> Element<'static, Msg> {
+    let grip = mouse_area(ui::icon_ink(
+        look,
+        icons::GRIP,
+        ui::tokens::ICON_SM,
+        Ink::Text3,
+    ))
+    .on_press(Msg::InChat(InChatMsg::DragStart(kind)))
+    .interaction(iced::mouse::Interaction::Grab);
+    let more = ui::icon_btn(
+        look,
+        icons::MORE,
+        "Move this card",
+        ui::IconSize::Sm,
+        false,
+        Some(Msg::InChat(InChatMsg::CardMenu(kind))),
+    );
+    let over_count = ui::inventory::cover(look, more, COUNT_COVER);
+    row![grip, Space::new().width(Length::Fill), over_count]
+        .padding(Padding::ZERO.right(CHEVRON_ROOM))
+        .height(Length::Fill)
+        .align_y(Alignment::Center)
         .into()
 }
 
@@ -194,168 +258,6 @@ fn empty(look: &Look, sentence: &'static str) -> Element<'static, Msg> {
     container(ui::empty_line(look, sentence))
         .padding([ui::tokens::SP1, ui::tokens::SP3])
         .into()
-}
-
-fn todo_card(
-    look: &Look,
-    state: &SessionState,
-    chat: Option<&dawsha_chat::todo::Progress>,
-) -> Element<'static, Msg> {
-    let plan = &state.inventory.plan;
-    let done = plan
-        .iter()
-        .filter(|step| step.status == "completed")
-        .count();
-    let mut content = Column::new().spacing(ui::tokens::SP1);
-    let count = if plan.is_empty() {
-        content = match chat {
-            Some(todo) => content.push(
-                ui::list_row(look, todo.current.clone())
-                    .meta(format!("{} of {}", todo.done, todo.total)),
-            ),
-            None => content.push(empty(
-                look,
-                "No to-do list yet. The agent writes one for jobs with a few steps.",
-            )),
-        };
-        String::new()
-    } else {
-        let part = u16::try_from(done).unwrap_or(u16::MAX);
-        let whole = u16::try_from(plan.len()).unwrap_or(u16::MAX);
-        content = content.push(
-            container(ui::bar(
-                look,
-                Some(f32::from(part) / f32::from(whole.max(1))),
-                ui::BarSize::Sm,
-                ui::Level::Normal,
-                false,
-            ))
-            .padding([ui::tokens::SP1, ui::tokens::SP3]),
-        );
-        for step in plan {
-            let (mark, muted) = match step.status.as_str() {
-                "completed" => (
-                    ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
-                    true,
-                ),
-                "in_progress" => (ui::spinner::spinner(look), false),
-                _ => (
-                    ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_MD, Ink::Text3),
-                    false,
-                ),
-            };
-            let ink = if muted { Ink::Text3 } else { Ink::Text };
-            let text = step
-                .active
-                .clone()
-                .filter(|_| step.status == "in_progress")
-                .unwrap_or_else(|| step.label.clone());
-            content = content.push(
-                container(
-                    row![
-                        mark,
-                        ui::tc(look, Role::Body, ink, text).width(Length::Fill)
-                    ]
-                    .spacing(ui::tokens::SP2),
-                )
-                .padding([ui::tokens::SP1, ui::tokens::SP3]),
-            );
-        }
-        format!("{done} of {}", plan.len())
-    };
-    card(look, state, ChatCard::Todo, count, false, content)
-}
-
-fn connectors_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
-    let inventory = &state.inventory;
-    let mut content = Column::new().spacing(ui::tokens::SP1);
-    if inventory.connectors.is_empty() && inventory.failed_servers.is_empty() {
-        content = content.push(empty(look, "No connectors used yet."));
-    }
-    for entry in &inventory.connectors {
-        content = connector(look, state, entry, content);
-    }
-    for server in &inventory.failed_servers {
-        let mut row = ui::list_row(look, server.name.clone())
-            .lead(Lead::Icon(icons::LINK_DROPPED))
-            .trailing(ui::chip(look, Tone::Needs, "Not connected").size(ui::ChipSize::Sm));
-        if !server.error.is_empty() {
-            row = row.secondary(server.error.clone());
-        }
-        content = content.push(row);
-    }
-    let calls: usize = inventory.connectors.iter().map(|entry| entry.calls).sum();
-    let count = if calls > 0 {
-        calls.to_string()
-    } else {
-        String::new()
-    };
-    let warn = !inventory.failed_servers.is_empty();
-    card(look, state, ChatCard::Connectors, count, warn, content)
-}
-
-/// One connector: its row, and its latest calls when it is open.
-fn connector(
-    look: &Look,
-    state: &SessionState,
-    entry: &ConnectorUse,
-    mut content: Column<'static, Msg>,
-) -> Column<'static, Msg> {
-    let open = state.ui.open_connector.as_deref() == Some(entry.name.as_str());
-    let mut row = ui::list_row(look, entry.name.clone())
-        .meta(entry.calls.to_string())
-        .dense(state.ui.compact)
-        .on_press(Msg::InChat(InChatMsg::Connector(entry.name.clone())));
-    if let Some(last) = entry.recent.last() {
-        row = row.secondary(format!("{} · {}", last.tool, clock(last.at_ms)));
-    }
-    if entry.failed > 0 {
-        row = row.trailing(
-            ui::chip(look, Tone::Error, format!("{} failed", entry.failed)).size(ui::ChipSize::Sm),
-        );
-    }
-    if state.ui.is_fresh(&format!("connector:{}", entry.name)) {
-        row = row.trailing(live_dot(look));
-    }
-    row = row.trailing(ui::icon_ink(
-        look,
-        if open {
-            icons::CHEVRON_DOWN
-        } else {
-            icons::CHEVRON_RIGHT
-        },
-        ui::tokens::ICON_SM,
-        Ink::Text3,
-    ));
-    content = content.push(row);
-    if !open {
-        return content;
-    }
-    for call in entry.recent.iter().rev() {
-        let mut row = ui::list_row(look, call.tool.clone())
-            .light()
-            .dense(state.ui.compact)
-            .meta(clock(call.at_ms));
-        if !call.summary.is_empty() {
-            row = row.secondary(call.summary.clone());
-        }
-        if call.by_helper {
-            row = row.trailing(ui::chip(look, Tone::Muted, "helper").size(ui::ChipSize::Sm));
-        }
-        if call.failed {
-            row = row.trailing(ui::chip(look, Tone::Error, "failed").size(ui::ChipSize::Sm));
-        }
-        content = content.push(row);
-    }
-    let older = entry.calls.saturating_sub(entry.recent.len());
-    if older > 0 {
-        let line = format!("{older} older calls not kept");
-        content = content.push(
-            container(ui::tc(look, Role::Secondary, Ink::Text3, line))
-                .padding([0.0, ui::tokens::SP3]),
-        );
-    }
-    content
 }
 
 /// The local time of day, or nothing for a record without one.

@@ -1,5 +1,6 @@
 //! The Resume list's selection, keys and previews. The previews are read off the window's thread.
 
+use super::resume_closed::{Ask, ClosedMsg, ClosedUi};
 use super::{position, App, Layout, Msg, ResumeEntry};
 use dawsha_agents::scan::Agent;
 use dawsha_core::ids::SessionId;
@@ -33,6 +34,7 @@ pub struct ResumeUi {
     pub confirm: Option<(SessionId, ResumeEntry)>,
     /// The pane the session being checked will take the place of.
     pub replacing: Option<SessionId>,
+    pub closed: ClosedUi,
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +50,7 @@ pub enum PickerMsg {
     Here(ResumeEntry),
     ConfirmReplace,
     CancelReplace,
+    Closed(ClosedMsg),
 }
 
 /// The sessions the filters and the search leave, in the order they are listed.
@@ -79,16 +82,20 @@ fn automatic(app: &App, id: &str) -> bool {
     })
 }
 
-/// The name the owner gave the saved session, else the one the agent recorded.
-pub fn title_of(app: &App, entry: &ResumeEntry) -> String {
-    let agent = match entry.session.agent {
+/// The agent's word in the saved settings.
+pub fn agent_id(agent: Agent) -> &'static str {
+    match agent {
         Agent::Claude => "claude",
         Agent::Codex => "codex",
         Agent::Agy => "agy",
-    };
+    }
+}
+
+/// The name the owner gave the saved session, else the one the agent recorded.
+pub fn title_of(app: &App, entry: &ResumeEntry) -> String {
     app.settings
         .care
-        .kept(agent, &entry.session.id)
+        .kept(agent_id(entry.session.agent), &entry.session.id)
         .and_then(|(name, _)| name)
         .unwrap_or_else(|| entry.session.title.clone())
 }
@@ -159,6 +166,7 @@ pub(super) fn update(app: &mut App, message: PickerMsg) -> Task<Msg> {
             }
         }
         PickerMsg::CancelReplace => app.resume_ui.confirm = None,
+        PickerMsg::Closed(message) => return super::resume_closed::update(app, message),
         PickerMsg::New => {
             app.show_resume = false;
             return super::update(app, Msg::ToggleNew);
@@ -300,6 +308,37 @@ pub(super) fn load_details(app: &mut App) -> Task<Msg> {
     )
 }
 
+/// The keys that act on closed sessions, and the keys their field and questions take.
+fn closed_key(app: &mut App, key: &Key) -> Option<Task<Msg>> {
+    let escape = matches!(key, Key::Named(Named::Escape));
+    let ui = &mut app.resume_ui.closed;
+    if ui.ask.is_some() || ui.menu.is_some() {
+        if escape {
+            ui.ask = None;
+            ui.menu = None;
+        }
+        return Some(Task::none());
+    }
+    if ui.rename.is_some() {
+        if escape {
+            ui.rename = None;
+        }
+        // Enter belongs to the name field.
+        return Some(Task::none());
+    }
+    let Key::Named(named) = key else {
+        return None;
+    };
+    let entry = super::resume_closed::selected_closed(app)?;
+    let message = match named {
+        Named::F2 => ClosedMsg::Rename(entry),
+        Named::ContextMenu => ClosedMsg::Menu(entry),
+        Named::Delete if app.resume_query.is_empty() => ClosedMsg::Ask(Ask::Remove(entry)),
+        _ => return None,
+    };
+    Some(super::resume_closed::update(app, message))
+}
+
 /// The keys of the open list; None leaves the key to the search field.
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
@@ -325,6 +364,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     }
     if tab_key {
         return Some(update(app, PickerMsg::New));
+    }
+    if let Some(task) = closed_key(app, key) {
+        return Some(task);
     }
     let Key::Named(named) = key else {
         return None;

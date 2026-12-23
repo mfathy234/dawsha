@@ -2,7 +2,10 @@
 
 use super::home_marks::agent_mark;
 use super::menus::ago;
+use super::resume_closed;
 use super::resume_preview::preview;
+use crate::app::resume_closed::{is_closed, ClosedMsg};
+use crate::app::resume_picker::agent_id;
 use crate::app::resume_picker::{open_pane, title_of, visible, PickerMsg};
 use crate::app::{missing_project_notice, App, Msg, ResumeEntry};
 use crate::pane::Kind;
@@ -44,7 +47,7 @@ pub(super) fn picker<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
             ui::seam(&look),
             container(body).width(Length::Fill).height(Length::Fill),
             ui::seam(&look),
-            foot(&look, &shown),
+            resume_closed::foot(app, &look, &shown),
         ];
         let popup = ui::menu(
             &look,
@@ -52,14 +55,17 @@ pub(super) fn picker<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
             vec![container(card).height(Length::Fixed(height)).into()],
         );
         let popup = ui::popup_centered(popup, TOP, Msg::ToggleResume);
-        match &app.resume_ui.confirm {
-            Some((old, entry)) => iced::widget::stack![
-                popup,
-                super::resume_preview::question(app, &look, *old, entry)
-            ]
-            .into(),
-            None => popup,
-        }
+        let question = app
+            .resume_ui
+            .confirm
+            .as_ref()
+            .map(|(old, entry)| super::resume_preview::question(app, &look, *old, entry));
+        iced::widget::stack(
+            std::iter::once(popup)
+                .chain(question)
+                .chain(resume_closed::layers(app, &look)),
+        )
+        .into()
     })
     .into()
 }
@@ -186,7 +192,7 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     container(body).padding(ui::tokens::SP3).into()
 }
 
-fn millis(when: std::time::SystemTime) -> i64 {
+pub(super) fn millis(when: std::time::SystemTime) -> i64 {
     when.duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
@@ -240,7 +246,7 @@ fn list<'a>(
         let age = age_group(today, millis(entry.session.modified));
         if age != group {
             group = age;
-            rows = rows.push(ui::menu_group(look, group));
+            rows = rows.push(resume_closed::group_head(app, look, shown, group, today));
         }
         rows = rows.push(session_row(app, look, entry, index, index == selected));
     }
@@ -279,6 +285,11 @@ fn session_row<'a>(
     index: usize,
     selected: bool,
 ) -> Element<'a, Msg> {
+    if let Some((renaming, typed)) = &app.resume_ui.closed.rename {
+        if renaming.session.id == entry.session.id {
+            return resume_closed::rename_field(look, typed);
+        }
+    }
     let id = &entry.session.id;
     let mut meta = Vec::new();
     if app.resume_project.is_none() {
@@ -293,12 +304,7 @@ fn session_row<'a>(
     if let Some(note) = app.settings.tidy_notes.get(id) {
         meta.push(note.clone());
     }
-    let agent = match entry.session.agent {
-        Agent::Claude => "claude",
-        Agent::Codex => "codex",
-        Agent::Agy => "agy",
-    };
-    if let Some((_, Some(tag))) = app.settings.care.kept(agent, id) {
+    if let Some((_, Some(tag))) = app.settings.care.kept(agent_id(entry.session.agent), id) {
         meta.push(tag.label().to_lowercase());
     }
     let cost = app.live.statuses.get(id).and_then(|status| status.cost_usd);
@@ -336,38 +342,26 @@ fn session_row<'a>(
     ]
     .spacing(ui::tokens::SP3)
     .align_y(Alignment::Center);
-    let row = ui::press_row(
+    let row_press = ui::press_row(
         look,
         container(face).padding(ui::tokens::SP1),
         selected,
         Msg::Resume(entry.clone()),
     );
     let select = Msg::Picker(PickerMsg::Select(index));
-    ui::hover_area(row, select.clone(), select)
+    let area = ui::hover_area(row_press, select.clone(), select);
+    if !is_closed(app, entry) {
+        return area;
+    }
+    let menu = resume_closed::closed(ClosedMsg::Menu(entry.clone()));
+    let both = row![
+        container(area).width(Length::Fill),
+        resume_closed::more(look, entry)
+    ]
+    .align_y(Alignment::Center);
+    ui::context_area(both, move |_, _| menu.clone()).into()
 }
 
 pub(super) fn message_word(count: usize) -> String {
     format!("{count} message{}", if count == 1 { "" } else { "s" })
-}
-
-fn foot(look: &Look, shown: &[&ResumeEntry]) -> Element<'static, Msg> {
-    let projects: std::collections::HashSet<&str> =
-        shown.iter().map(|entry| entry.folder.as_str()).collect();
-    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
-    let count = if shown.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "{} across {}",
-            plural(shown.len(), "session"),
-            plural(projects.len(), "project")
-        )
-    };
-    container(row![
-        ui::tc(look, Role::Secondary, Ink::Text3, count),
-        Space::new().width(Length::Fill),
-        ui::tc(look, Role::Secondary, Ink::Text3, "↑ ↓ move · Esc closes"),
-    ])
-    .padding([ui::tokens::SP2, ui::tokens::SP3])
-    .into()
 }

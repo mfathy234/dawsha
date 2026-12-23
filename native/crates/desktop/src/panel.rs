@@ -380,6 +380,18 @@ pub enum RowAction {
     ResetOrder,
     /// Short rows on or off.
     Density(bool),
+    /// An entry shown greyed out.
+    Nothing,
+    Separator,
+    /// Shows what changed in a file: the project folder and the path inside it.
+    ShowChanges(String, String),
+    /// Opens an address in Dawsha's own browser.
+    InDawsha(String),
+    /// Asks before stopping the process on this port: its pid and port.
+    StopPort(u32, u16),
+    /// Types `/mcp` in the focused session.
+    Reconnect,
+    Settings(crate::app::SettingsSection),
 }
 
 /// Which files the Files card lists.
@@ -410,11 +422,15 @@ pub struct InChatUi {
     /// Whether every kept command is listed.
     pub all_commands: bool,
     /// The open row or card menu and where it was pressed.
-    pub menu: Option<(Vec<(&'static str, RowAction)>, iced::Point)>,
+    pub menu: Option<(Vec<(String, RowAction)>, iced::Point)>,
     /// The "Continue in a new session" dialog.
     pub next: Option<crate::app::in_chat::Continue>,
     /// The card being dragged by its grip, and the card the pointer is over.
     pub drag: Option<(ChatCard, ChatCard)>,
+    /// The port waiting for "Stop" to be confirmed.
+    pub stop: Option<crate::services_ui::Ask>,
+    /// When `/mcp` was last typed for a reconnect.
+    pub mcp_sent: Option<Instant>,
     /// Short rows, from Settings.
     pub compact: bool,
     /// Whether what the agent just touched is marked, from Settings.
@@ -493,11 +509,16 @@ pub enum InChatMsg {
     /// Lists every kept command.
     AllCommands,
     /// Opens a menu at the pointer.
-    Menu(Vec<(&'static str, RowAction)>),
+    Menu(Vec<(String, RowAction)>),
     CloseMenu,
     Do(RowAction),
     /// Opens a card's own menu.
     CardMenu(ChatCard),
+    /// Unfolds a card and scrolls to it.
+    GoTo(ChatCard),
+    StopYes,
+    StopNo,
+    Stopped(Result<String, String>),
     /// Moves a card this many places.
     Move(ChatCard, isize),
     ResetOrder,
@@ -548,6 +569,8 @@ impl InChatUi {
         self.all_commands = false;
         self.menu = None;
         self.next = None;
+        self.stop = None;
+        self.mcp_sent = None;
     }
 }
 

@@ -2,6 +2,7 @@
 
 use super::send;
 use crate::app::sessions::SessionsMsg;
+use crate::app::turns::TurnMsg;
 use crate::app::{App, Msg, PaneGitStatus};
 use crate::pane::Pane;
 use crate::sessions_prefs::SideTab;
@@ -77,7 +78,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         (Some(pane), SideTab::Changes) => changes(app, pane, &look),
         (Some(pane), SideTab::Plan) => plan(app, pane, &look),
         (Some(pane), SideTab::Checks) => super::checks::checks(app, pane, &look),
-        (Some(_), SideTab::InChat) => crate::view::in_chat::in_chat_body(app, p),
+        (Some(_), SideTab::InChat) => crate::view::in_chat::in_chat_body(app, p, width),
         (Some(pane), SideTab::Http) => super::http::calls(app, pane, &look),
     };
     let edge =
@@ -146,35 +147,53 @@ fn changes<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
     };
     let files = &status.info.files;
     if files.is_empty() {
-        return ui::empty_line(look, "No changes in this folder.");
-    }
-    let width = app.settings.sessions.panel_width;
-    let mut list = Column::new().spacing(ui::tokens::SP2);
-    for file in files.iter().take(100) {
-        let counts = format!(
-            "+{} -{}",
-            file.added.unwrap_or(0),
-            file.removed.unwrap_or(0)
-        );
-        let room = width - 96.0 - ui::text_width(&counts, Role::MonoSm, None);
-        let path = ui::fit_width(&file.path, room.max(80.0), Role::MonoSm, None);
-        list = list.push(
-            row![
-                ui::line(look, Role::MonoSm, Ink::Text, path),
-                Space::new().width(Length::Fill),
-                ui::line(look, Role::MonoSm, Ink::Text3, counts),
-            ]
-            .spacing(ui::tokens::SP2),
+        return nothing(
+            look,
+            "No changes yet.",
+            "Files a reply changes show up here.",
         );
     }
-    if files.len() > 100 {
-        let rest = format!("and {} more", files.len() - 100);
-        list = list.push(ui::tc(look, Role::Secondary, Ink::Text3, rest));
-    }
-    let open = ui::btn(look, Kind::Default, "Open in Git")
-        .size(ui::Size::Sm)
-        .on_press(Msg::OpenPaneGit(app.focused));
-    column![list, open].spacing(ui::tokens::SP4).into()
+    let count = files.len();
+    let added: u64 = files.iter().filter_map(|file| file.added).sum();
+    let removed: u64 = files.iter().filter_map(|file| file.removed).sum();
+    let plural = if count == 1 { "file" } else { "files" };
+    let line = row![
+        ui::tc(
+            look,
+            Role::Body,
+            Ink::Text,
+            format!("{count} {plural} changed in this session")
+        ),
+        ui::tc(look, Role::Body, Ink::Done, format!("+{added}")),
+        ui::tc(look, Role::Body, Ink::Danger, format!("−{removed}")),
+    ]
+    .spacing(ui::tokens::SP2);
+    let folder = pane
+        .launch
+        .as_ref()
+        .map_or_else(String::new, |launch| launch.cwd.clone());
+    let actions = row![
+        ui::btn(look, Kind::Default, "Review changes")
+            .size(ui::Size::Sm)
+            .on_press(Msg::Turn(TurnMsg::Review(folder))),
+        ui::btn(look, Kind::Default, "Open in Files")
+            .size(ui::Size::Sm)
+            .on_press(Msg::OpenPaneGit(app.focused)),
+    ]
+    .spacing(ui::tokens::SP2);
+    column![line.wrap(), actions]
+        .spacing(ui::tokens::SP3)
+        .into()
+}
+
+/// A tab with nothing to show yet, and what will fill it.
+fn nothing<'a>(look: &Look, title: &'static str, hint: &'static str) -> Element<'a, Msg> {
+    column![
+        ui::tc(look, Role::Body, Ink::Text, title),
+        ui::tc(look, Role::Secondary, Ink::Text3, hint),
+    ]
+    .spacing(ui::tokens::SP1)
+    .into()
 }
 
 fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
@@ -183,10 +202,18 @@ fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
         .get(&pane.snapshot.session)
         .filter(|steps| !steps.is_empty())
     else {
-        return ui::empty_line(look, "This session has no to-do list yet.");
+        return nothing(
+            look,
+            "No plan yet.",
+            "When the agent writes a to-do list, it shows up here.",
+        );
     };
     let done = steps.iter().filter(|s| s.status == "completed").count();
-    let head = format!("{done} of {} done", steps.len());
+    let head = if done < steps.len() {
+        format!("{done} of {} done", steps.len())
+    } else {
+        format!("All {} done", steps.len())
+    };
     let mut list = Column::new().spacing(ui::tokens::SP2).push(ui::tc(
         look,
         Role::Secondary,

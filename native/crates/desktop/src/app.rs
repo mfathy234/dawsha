@@ -117,6 +117,7 @@ pub mod project_care;
 pub mod quiet;
 mod recordings;
 mod remote;
+pub mod resume_closed;
 pub mod resume_picker;
 mod unseen_done;
 pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
@@ -1778,7 +1779,7 @@ pub enum Msg {
     /// A file dropped onto the Chat window.
     ChatDropImage(std::path::PathBuf),
     /// An image was read from the system clipboard for the Chat composer.
-    ChatClipboardImage(Result<Option<std::path::PathBuf>, String>),
+    ChatClipboardImage(Result<Vec<std::path::PathBuf>, String>),
     /// Copy, open, save or reveal one image in the active chat transcript.
     ChatImageAction(SessionId, usize, usize, crate::chat::ChatImageAction),
     /// Open an image from the active chat message in the large view.
@@ -2577,6 +2578,7 @@ impl App {
             }
             self.link = None;
             self.agents.host.lock().panes.clear();
+            drawer::lost(self);
             self.status = "Lost the connection to the session supervisor. Reopen the window to reconnect; sessions keep running.".into();
         }
         if self.unsent.len() >= UNSENT_CAP {

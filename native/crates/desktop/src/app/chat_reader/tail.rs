@@ -19,6 +19,8 @@ pub(super) struct WorkerDelta {
     pub text: String,
     /// The file was first seen, replaced or truncated.
     pub reset: bool,
+    /// The file was longer than what is read, so its older part was left out.
+    pub cut: bool,
 }
 
 /// Reads only the complete lines appended since `cursor`, and moves it past them.
@@ -34,7 +36,8 @@ pub(super) fn read_delta(path: &Path, cursor: &mut Option<Cursor>) -> Result<Wor
         _ => (size.saturating_sub(WORKER_LOG_MAX_BYTES), true),
     };
     let mut text = String::new();
-    if reset && offset > 0 {
+    let cut = reset && offset > 0;
+    if cut {
         let end = size.min(offset.saturating_add(WORKER_LOG_MAX_BYTES));
         let read = dawsha_timeline::log_tail::read_lines(path, offset, end)
             .map_err(|_| "A worker log could not be read.".to_string())?;
@@ -53,7 +56,7 @@ pub(super) fn read_delta(path: &Path, cursor: &mut Option<Cursor>) -> Result<Wor
         offset = offset.saturating_add(read.used);
     }
     *cursor = Some(Cursor { offset, modified });
-    Ok(WorkerDelta { text, reset })
+    Ok(WorkerDelta { text, reset, cut })
 }
 
 #[cfg(test)]

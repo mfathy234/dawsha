@@ -50,6 +50,7 @@ pub mod http_field;
 pub mod http_kit;
 mod hung_menu;
 pub mod icons;
+pub mod inventory;
 pub mod key_card;
 pub mod layout;
 pub mod list;
