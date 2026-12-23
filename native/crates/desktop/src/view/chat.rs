@@ -19,15 +19,16 @@ const LARGE_HEIGHT: f32 = 560.0;
 /// The whole Chat view, in place of the pane grid.
 pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body = column![chat_rows::column(agent_bar(app, &look))].spacing(ui::tokens::SP3);
+    let mut body =
+        column![chat_rows::column_beside_bar(agent_bar(app, &look))].spacing(ui::tokens::SP3);
     if let Some(error) = &app.chat.error {
         let error = ui::callout(&look, ui::Severity::Error, error.clone(), None);
-        body = body.push(chat_rows::column(error));
+        body = body.push(chat_rows::column_beside_bar(error));
     }
     body = body
         .push(chat_thread::thread(app, &look))
-        .push(chat_rows::column(suggestion_list(app, &look)))
-        .push(chat_rows::column(composer(app, &look)));
+        .push(chat_rows::column_beside_bar(suggestion_list(app, &look)))
+        .push(chat_rows::column_beside_bar(composer(app, &look)));
     container(body)
         .padding([ui::tokens::SP5, 0.0])
         .height(Length::Fill)

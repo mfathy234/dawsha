@@ -285,3 +285,10 @@ pub fn who<'a, M: 'a>(
     .align_y(Alignment::Center)
     .into()
 }
+
+/// The same column for what stands above and below the thread, whose scrollbar takes room at the edge.
+pub fn column_beside_bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(column(content))
+        .padding(iced::Padding::ZERO.right(super::layout::LIST_BAR_ROOM))
+        .into()
+}
