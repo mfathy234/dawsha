@@ -150,6 +150,8 @@ fn inventory_result_updates_the_focused_session_and_tab_switch_drops_late_answer
     inventory.skills.push(dawsha_agents::inventory::SkillUse {
         name: "worktree".into(),
         uses: 2,
+        path: String::new(),
+        typed: false,
     });
     inventory
         .generated_files

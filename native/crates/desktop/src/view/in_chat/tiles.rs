@@ -1,59 +1,68 @@
-//! The numbers at the top of In this chat.
+//! The numbers at the top of In this chat: one tile per card, which jumps to it.
 
-use crate::app::Msg;
-use crate::panel::SessionState;
-use crate::ui::{self, Ink, Look, Role};
-use iced::widget::{column, row, Column};
-use iced::{Alignment, Element, Length};
+use crate::app::{App, Msg};
+use crate::panel::{ChatCard, InChatMsg};
+use crate::ui::inventory::Stat;
+use crate::ui::{self, Look};
+use iced::Element;
 
-/// The numbers at a glance.
-pub(super) fn tiles(look: &Look, state: &SessionState, running: usize) -> Element<'static, Msg> {
-    let inventory = &state.inventory;
+pub(super) fn tiles(
+    app: &App,
+    look: &Look,
+    running: usize,
+    across: usize,
+) -> Element<'static, Msg> {
+    let stats = app
+        .settings
+        .sessions
+        .chat_order
+        .iter()
+        .map(|kind| {
+            (
+                stat(app, *kind, running),
+                Msg::InChat(InChatMsg::GoTo(*kind)),
+            )
+        })
+        .collect();
+    ui::inventory::stat_grid(look, stats, across)
+}
+
+fn stat(app: &App, kind: ChatCard, running: usize) -> Stat {
+    let inventory = &app.panel.session.inventory;
     let done = inventory
         .plan
         .iter()
         .filter(|step| step.status == "completed")
         .count();
+    let active = inventory
+        .plan
+        .iter()
+        .filter(|step| step.status == "in_progress")
+        .count();
     let calls: usize = inventory.connectors.iter().map(|entry| entry.calls).sum();
-    let todo = if inventory.plan.is_empty() {
-        "-".to_string()
-    } else {
-        format!("{done}/{}", inventory.plan.len())
+    let (count, label) = match kind {
+        ChatCard::Todo => (inventory.plan.len(), "done"),
+        ChatCard::Connectors => (calls, "calls"),
+        ChatCard::Files => (inventory.files.len(), "files"),
+        ChatCard::Commands => (inventory.commands.count, "commands"),
+        ChatCard::Skills => (inventory.skills.len(), "skills"),
+        ChatCard::Artifacts => (inventory.artifacts.len(), "artifacts"),
+        ChatCard::Pulls => (inventory.pulls.len(), "pull requests"),
+        ChatCard::Helpers => (running, "running"),
+        ChatCard::Ports => (super::ports::session_ports(app).len(), "ports"),
     };
-    let values = [
-        (todo, "done", inventory.plan.is_empty()),
-        (calls.to_string(), "calls", calls == 0),
-        number(inventory.files.len(), "files"),
-        number(inventory.skills.len(), "skills"),
-        number(inventory.artifacts.len(), "artifacts"),
-        number(inventory.pulls.len(), "pull requests"),
-        number(running, "running"),
-    ];
-    let mut grid = Column::new().spacing(ui::tokens::SP2);
-    for line in values.chunks(4) {
-        let mut cells = row![].spacing(ui::tokens::SP2);
-        for (value, label, muted) in line {
-            let ink = if *muted { Ink::Text3 } else { Ink::Text };
-            cells = cells.push(
-                column![
-                    ui::tc(look, Role::DialogTitle, ink, value.clone()),
-                    ui::tc(look, Role::Caption, Ink::Text3, *label)
-                ]
-                .align_x(Alignment::Center)
-                .width(Length::Fill),
-            );
-        }
-        for _ in line.len()..4 {
-            cells = cells.push(iced::widget::space().width(Length::Fill));
-        }
-        grid = grid.push(cells);
+    let value = match kind {
+        ChatCard::Todo if count == 0 => "-".to_string(),
+        ChatCard::Todo => format!("{done}/{count}"),
+        _ => count.to_string(),
+    };
+    let (_, icon, ink) = super::section(kind);
+    Stat {
+        icon,
+        ink,
+        value,
+        label,
+        empty: count == 0,
+        pill: (kind == ChatCard::Todo && active > 0).then(|| format!("{active} in progress")),
     }
-    ui::card(look, grid)
-        .padding(ui::tokens::SP3)
-        .width(Length::Fill)
-        .into()
-}
-
-fn number(count: usize, label: &'static str) -> (String, &'static str, bool) {
-    (count.to_string(), label, count == 0)
 }

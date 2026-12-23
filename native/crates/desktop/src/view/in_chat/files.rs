@@ -242,26 +242,53 @@ fn file_row(
     } else {
         (Tone::Muted, "R")
     };
-    let mut entries = Vec::new();
-    let inside = file
-        .path
-        .get(..root.len())
-        .filter(|head| !root.is_empty() && head.eq_ignore_ascii_case(root))
-        .and_then(|_| file.path[root.len()..].strip_prefix(['\\', '/']))
-        .map(|path| path.replace('\\', "/"));
-    if let Some(inside) = &inside {
-        entries.push((
-            "Open in Files",
-            RowAction::OpenInFiles(root.to_owned(), inside.clone()),
-        ));
-    }
+    let inside = super::inside(root, &file.path);
+    let changed = file.created || file.edits > 0;
+    let show = inside
+        .clone()
+        .filter(|_| changed)
+        .map(|path| RowAction::ShowChanges(root.to_owned(), path));
+    let open = inside
+        .clone()
+        .map(|path| RowAction::OpenInFiles(root.to_owned(), path));
     let typed = inside.unwrap_or_else(|| file.path.clone());
-    entries.push(("Add to prompt", RowAction::AddToPrompt(typed)));
-    entries.push(("Copy path", RowAction::Copy(file.path.clone())));
+    let entries = vec![
+        (
+            "Show changes".into(),
+            show.clone().unwrap_or(RowAction::Nothing),
+        ),
+        (
+            "Open in Files".into(),
+            open.clone().unwrap_or(RowAction::Nothing),
+        ),
+        ("Add to prompt".into(), RowAction::AddToPrompt(typed)),
+        ("Copy path".into(), RowAction::Copy(file.path.clone())),
+    ];
     if state.ui.is_fresh(&format!("file:{}", file.path)) {
         row = row.trailing(super::live_dot(look));
     }
-    row.trailing(ui::chip(look, tone, mark).size(ui::ChipSize::Sm))
-        .on_press(Msg::InChat(InChatMsg::Menu(entries)))
-        .into()
+    row = row.trailing(ui::chip(look, tone, mark).size(ui::ChipSize::Sm));
+    if let Some(open) = &open {
+        row = row.trailing(ui::icon_btn(
+            look,
+            icons::TOOL_READ,
+            "Open in Files",
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::InChat(InChatMsg::Do(open.clone()))),
+        ));
+    }
+    row = row.trailing(ui::icon_btn(
+        look,
+        icons::MORE,
+        "More actions",
+        ui::IconSize::Sm,
+        false,
+        Some(Msg::InChat(InChatMsg::Menu(entries.clone()))),
+    ));
+    let menu = Msg::InChat(InChatMsg::Menu(entries));
+    let press = show
+        .or(open)
+        .map_or_else(|| menu.clone(), |action| Msg::InChat(InChatMsg::Do(action)));
+    ui::context_area(row.on_press(press), move |_, _| menu.clone()).into()
 }

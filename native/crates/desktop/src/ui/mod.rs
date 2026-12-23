@@ -49,6 +49,7 @@ pub mod http_field;
 pub mod http_kit;
 mod hung_menu;
 pub mod icons;
+pub mod inventory;
 pub mod layout;
 pub mod list;
 pub mod look;

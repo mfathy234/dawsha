@@ -13,7 +13,8 @@ pub use ask::{
 pub use ask_log::{pending_ask, LoggedAsk};
 pub use background::{background_work, elapsed, summary, Work, WorkStatus};
 pub use complete::{
-    completion_token, ranked, walk_files, Complete, Row, RowAction, Token, TokenKind,
+    completion_token, list_files, ranked, walk_files, Complete, Listing, Row, RowAction, Token,
+    TokenKind,
 };
 pub use screen::{detect_terminal_menu, limit_of, screen_tail, Limit, Screen, SCREEN_ROWS};
 
@@ -62,8 +63,10 @@ pub struct Compose {
     pub editor: Content,
     pub complete: Option<Complete>,
     /// The files offered after `@`, with the folder they were listed in.
-    pub files: Option<(String, Arc<Vec<String>>)>,
+    pub files: Option<(String, Arc<Listing>)>,
     pub files_loading: bool,
+    /// Where the `@` word the files were last listed for starts.
+    pub listed_at: Option<usize>,
     pub history: HashMap<SessionId, Vec<String>>,
     /// The history entry shown, and the draft it replaced.
     pub history_at: Option<(usize, String)>,

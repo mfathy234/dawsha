@@ -52,6 +52,8 @@ struct Log {
     row: Option<WorkerLogParser>,
     /// Session ids the focused session's command output printed.
     printed: Vec<String>,
+    /// Whether the older part of the log was left out.
+    cut: bool,
     used: u64,
 }
 
@@ -67,6 +69,7 @@ impl Log {
             inventory: (role != Role::Worker).then(|| InventoryParser::new(inventory)),
             row: (role != Role::Session).then(|| WorkerLogParser::new(agent)),
             printed: Vec::new(),
+            cut: false,
             used: 0,
         }
     }
@@ -166,6 +169,7 @@ impl ChatReader {
             let cursor = log.cursor;
             *log = Log::new(agent, role);
             log.cursor = cursor;
+            log.cut = delta.cut;
             log.used = self.tick;
         }
         if delta.text.is_empty() {
@@ -202,13 +206,15 @@ impl ChatReader {
         let Some((agent, path)) = self.session_log(homes, agent_name, session_id, folder)? else {
             return Ok(ChatInventory::default());
         };
-        let mut inventory = self
-            .track(&path, agent, Role::Session)?
+        let log = self.track(&path, agent, Role::Session)?;
+        let cut = log.cut;
+        let mut inventory = log
             .inventory
             .as_ref()
             .map(InventoryParser::snapshot)
             .unwrap_or_default();
         inventory.log_found = true;
+        inventory.truncated = cut;
         match agent {
             AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id)?,
             AgentKind::Codex => {

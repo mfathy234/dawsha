@@ -139,6 +139,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if !terminal_shown(app) {
         return Task::none();
     }
+    if let Some(task) = super::drawer::commands::key(app, event) {
+        return task;
+    }
     if let Some(step) = find_step(app, event) {
         return super::term_find::update(app, FindMsg::Step(step));
     }

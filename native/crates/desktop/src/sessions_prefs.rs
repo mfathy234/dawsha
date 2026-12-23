@@ -115,6 +115,8 @@ pub struct SessionsPrefs {
     pub panel_tab: SideTab,
     /// The order of the In this chat cards, every card once.
     pub chat_order: Vec<ChatCard>,
+    /// The In this chat cards folded to their title.
+    pub chat_folded: Vec<ChatCard>,
 }
 
 impl Default for SessionsPrefs {
@@ -128,6 +130,7 @@ impl Default for SessionsPrefs {
             panel_width: PANEL_DEFAULT,
             panel_tab: SideTab::Session,
             chat_order: ChatCard::ALL.to_vec(),
+            chat_folded: Vec::new(),
         }
     }
 }
@@ -177,6 +180,7 @@ pub fn read(object: &Map<String, Value>) -> SessionsPrefs {
             .and_then(|id| SideTab::ALL.into_iter().find(|tab| tab.id() == id))
             .unwrap_or_default(),
         chat_order: order(panel.and_then(|p| p.get("inventoryOrder"))),
+        chat_folded: folded(panel.and_then(|p| p.get("inventoryFolded"))),
     }
 }
 
@@ -195,6 +199,15 @@ fn order(saved: Option<&Value>) -> Vec<ChatCard> {
         }
     }
     cards
+}
+
+fn folded(saved: Option<&Value>) -> Vec<ChatCard> {
+    let words = saved.and_then(Value::as_array).into_iter().flatten();
+    let words: Vec<&str> = words.filter_map(Value::as_str).collect();
+    ChatCard::ALL
+        .into_iter()
+        .filter(|card| words.contains(&card.id()))
+        .collect()
 }
 
 /// Writes the choices into a settings object.
@@ -219,6 +232,7 @@ pub fn write(prefs: &SessionsPrefs, object: &mut Map<String, Value>) {
             "width": prefs.panel_width,
             "tab": prefs.panel_tab.id(),
             "inventoryOrder": prefs.chat_order.iter().map(|card| card.id()).collect::<Vec<_>>(),
+            "inventoryFolded": prefs.chat_folded.iter().map(|card| card.id()).collect::<Vec<_>>(),
         }),
     );
 }

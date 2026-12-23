@@ -416,6 +416,67 @@ impl Store {
         list.truncate(MAX_RECORDS);
     }
 
+    /// Names or tags a kept session without moving it in the list. No name keeps the one it has.
+    pub fn relabel(
+        &mut self,
+        (agent, session): (&str, &str),
+        name: Option<&str>,
+        tag: Option<Tag>,
+    ) {
+        let Some(list) = list_in(&mut self.raw, "keptSessions") else {
+            return;
+        };
+        let found = list
+            .iter_mut()
+            .find(|k| text(k, "agent") == Some(agent) && text(k, "sessionId") == Some(session));
+        let Some(entry) = found.and_then(Value::as_object_mut) else {
+            return;
+        };
+        if let Some(name) = name {
+            entry.insert("title".into(), json!(name));
+            entry.insert("renamed".into(), json!(true));
+        }
+        match tag {
+            Some(tag) => {
+                entry.insert("tag".into(), json!(tag.id()));
+            }
+            None => {
+                entry.remove("tag");
+            }
+        }
+    }
+
+    /// Takes the `(agent, session)` records off the kept list and gives them back.
+    pub fn take_off(&mut self, keys: &[(String, String)]) -> Vec<Value> {
+        let Some(list) = list_in(&mut self.raw, "keptSessions") else {
+            return Vec::new();
+        };
+        let named = |k: &Value| {
+            keys.iter().any(|(agent, session)| {
+                text(k, "agent") == Some(agent) && text(k, "sessionId") == Some(session)
+            })
+        };
+        let (gone, stay) = std::mem::take(list).into_iter().partition(named);
+        *list = stay;
+        gone
+    }
+
+    /// Returns records taken off the list, unless the session is on it again.
+    pub fn put_back(&mut self, records: Vec<Value>) {
+        let Some(list) = list_in(&mut self.raw, "keptSessions") else {
+            return;
+        };
+        for record in records {
+            let there = list.iter().any(|k| {
+                text(k, "agent") == text(&record, "agent")
+                    && text(k, "sessionId") == text(&record, "sessionId")
+            });
+            if !there {
+                list.push(record);
+            }
+        }
+    }
+
     /// The project's spending limit.
     pub fn limit(&self, project: &str) -> Option<Limit> {
         read_limit(self.raw.get("spendLimits")?.get(project)?)

@@ -349,16 +349,15 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
 /// Reads clipboard image data on a worker, then sends the saved image through normal attachment checks.
 pub(super) fn paste_image() -> Task<Msg> {
     Task::perform(
-        async move { crate::clipboard_image::save_clipboard_image() },
+        async move { crate::clipboard_image::copied_or_image() },
         Msg::ChatClipboardImage,
     )
 }
 
 /// Routes a clipboard image through the same path checks used for picker and dropped files.
-pub(super) fn clipboard_image(app: &mut App, result: Result<Option<PathBuf>, String>) -> Task<Msg> {
+pub(super) fn clipboard_image(app: &mut App, result: Result<Vec<PathBuf>, String>) -> Task<Msg> {
     match result {
-        Ok(Some(path)) => attach_path(app, path),
-        Ok(None) => Task::none(),
+        Ok(paths) => Task::batch(paths.into_iter().map(|path| attach_path(app, path))),
         Err(error) => {
             app.chat.error = Some(error);
             Task::none()

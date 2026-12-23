@@ -65,7 +65,7 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
         PanelTab::Usage => usage_body(app, p),
         PanelTab::Skills => skills_body(app, p),
         PanelTab::Session => session_body(app, p),
-        PanelTab::InChat => in_chat_body(app, p),
+        PanelTab::InChat => in_chat_body(app, p, ui::tokens::SIDE_PANEL),
         PanelTab::Recordings => recordings_body(app, p),
         PanelTab::Timeline => timeline_body(app, p),
     };
