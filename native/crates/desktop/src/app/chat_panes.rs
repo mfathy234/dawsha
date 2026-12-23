@@ -92,13 +92,13 @@ fn addressed(app: &App, message: &Msg) -> Option<SessionId> {
         Msg::ChatRead(session, ..)
         | Msg::ChatImagePicked(session, ..)
         | Msg::ChatLightboxOpen(session, ..) => app.chat.of(*session).map(|_| *session),
-        Msg::ChatSwitched(_, request, _) | Msg::HandoverWritten(_, request, ..) => {
-            app.chat.sessions().into_iter().find(|session| {
-                app.chat
-                    .of(*session)
-                    .is_some_and(|c| c.switching && c.switch_request == *request)
-            })
-        }
+        Msg::ChatSwitched(_, request, _)
+        | Msg::HandoverWritten(_, request, ..)
+        | Msg::ModelLoaded(request, _) => app.chat.sessions().into_iter().find(|session| {
+            app.chat
+                .of(*session)
+                .is_some_and(|c| c.switching && c.switch_request == *request)
+        }),
         _ => None,
     }
 }
@@ -151,10 +151,27 @@ pub(super) fn route(app: &mut App, message: Msg) -> (Routed, Msg, Task<Msg>) {
     (routed, message, moved)
 }
 
+/// Ends a message that only brought terminal text, so no chat has anything to catch up on.
+pub(super) fn release(app: &mut App, routed: Routed) {
+    app.chat.depth = app.chat.depth.saturating_sub(1);
+    if app.chat.depth > 0 {
+        app.chat.select(routed.before);
+    } else {
+        app.select_focused_chat();
+    }
+}
+
 /// Sends what the update asked for back to the same chat, and moves the keyboard with the focus.
 pub(super) fn settle(app: &mut App, routed: Routed, task: Task<Msg>) -> Task<Msg> {
     app.chat.depth = app.chat.depth.saturating_sub(1);
     normalize(app);
+    let revived = if app.chat.depth == 0 {
+        let revived = super::chat_memory::revive(app);
+        super::chat_switch::sync(app);
+        revived
+    } else {
+        Task::none()
+    };
     let task = match routed.session {
         Some(session) => tagged(session, task),
         None => task,
@@ -165,7 +182,7 @@ pub(super) fn settle(app: &mut App, routed: Routed, task: Task<Msg>) -> Task<Msg
     }
     let keyboard = keyboard_follows(app, routed.focused);
     app.select_focused_chat();
-    Task::batch([task, keyboard])
+    Task::batch([task, keyboard, revived])
 }
 
 /// Moving to another pane takes the caret along, so nothing typed stays with the pane left behind.

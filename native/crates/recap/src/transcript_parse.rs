@@ -2,6 +2,7 @@
 
 use crate::transcript::{clean_text, flat, Entry, ParsedSession, Speaker, TOOL_ARG_MAX};
 use chrono::DateTime;
+use dawsha_timeline::transcript::unpasted;
 use serde_json::{json, Map, Value};
 
 const TOOL_NAME_MAX: usize = 60;
@@ -198,7 +199,7 @@ pub fn parse_claude_session(text: &str) -> ParsedSession {
             .unwrap_or(&empty);
         match kind {
             "user" if record.get("isMeta") != Some(&Value::Bool(true)) => {
-                let prompt = block_text(message.get("content"), &["text"]);
+                let prompt = unpasted(&block_text(message.get("content"), &["text"]));
                 if is_prompt(&prompt) {
                     say(&mut session.entries, Speaker::User, &prompt);
                 }

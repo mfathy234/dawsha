@@ -40,6 +40,8 @@ pub struct Companion {
     clock: f32,
     lift: f32,
     lift_speed: f32,
+    hops: u32,
+    hopped_at: Option<Instant>,
 }
 
 impl Companion {
@@ -54,6 +56,8 @@ impl Companion {
             clock: 0.0,
             lift: 0.0,
             lift_speed: 0.0,
+            hops: 0,
+            hopped_at: None,
         }
     }
 
@@ -67,7 +71,7 @@ impl Companion {
             self.last_active = now;
         }
         if rose {
-            self.lift_speed = HOP_SPEED;
+            self.hop();
         }
         rose
     }
@@ -98,7 +102,8 @@ impl Companion {
             return false;
         };
         let elapsed = now.saturating_duration_since(last);
-        if elapsed < FRAME_INTERVAL {
+        // A display's frame arrives a hair early as often as late.
+        if elapsed + Duration::from_millis(2) < FRAME_INTERVAL {
             return false;
         }
         self.last_frame = Some(now);
@@ -118,6 +123,17 @@ impl Companion {
     /// A hop of joy.
     pub fn hop(&mut self) {
         self.lift_speed = HOP_SPEED;
+        self.hops = self.hops.wrapping_add(1);
+        self.hopped_at = Some(Instant::now());
+    }
+
+    /// How many hops there have been, so a widget can tell a new one.
+    pub fn hops(&self) -> u32 {
+        self.hops
+    }
+
+    pub fn hopped_at(&self) -> Option<Instant> {
+        self.hopped_at
     }
 
     /// Whether anything moves in this mood: a resting or sleeping Pip is still, so it costs no redraws.

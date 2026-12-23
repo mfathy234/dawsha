@@ -29,6 +29,12 @@ pub struct Previews {
     run: u64,
 }
 
+impl Previews {
+    pub(crate) fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
     Markdown,

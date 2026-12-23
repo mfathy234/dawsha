@@ -6,10 +6,9 @@ use crate::companion_prefs::{Accessory, Coat, PipChange, PipSize, Who};
 use crate::home_data::HomeAsk;
 use crate::home_layout::{preset, widget_title};
 use crate::theme::Palette;
-use crate::ui::pip::art;
 use crate::ui::pip_wear::colors;
 use crate::ui::{self, tokens::*, Ink, Kind, Look, Role};
-use crate::view::companion::pip_as;
+use crate::view::companion::{alive, motion, pip_as};
 use iced::widget::{column, container, mouse_area, row, Row, Space};
 use iced::{Alignment, Element, Length};
 
@@ -61,7 +60,7 @@ pub(super) fn home_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>
 fn choice(app: &App, look: &Look, who: Who, now: std::time::Instant) -> Element<'static, Msg> {
     let on = app.settings.pip.who == who;
     let face = row![
-        art(pip_as(app, who, now), CHOICE_ART),
+        alive(pip_as(app, who, now), motion(app), CHOICE_ART, false),
         column![
             ui::t(look, Role::SectionTitle, who.name()),
             ui::tc(look, Role::Secondary, Ink::Text2, who.kind()),

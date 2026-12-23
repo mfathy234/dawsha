@@ -74,7 +74,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         )
     });
     let ink = if selected { Ink::Text } else { Ink::Text2 };
-    let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane, Ink::Accent);
+    let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane);
     let mut face = row![
         ui::line(
             look,
@@ -117,10 +117,17 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     let name = ui::fit_width(&pane.name, room.max(16.0), Role::Label, None);
     face = face.push(ui::line(look, Role::Label, ink, name));
     if let Some(word) = word {
+        let of = pane.snapshot.session.0;
         face = face.push(if worded {
-            ui::line(look, Role::Caption, state_ink(state), word).into()
+            let ink = look.ink(state_ink(state));
+            let tones = ui::shade::Tones {
+                ink,
+                fill: ink.scale_alpha(0.0),
+            };
+            let word = ui::plain(Role::Caption, word);
+            ui::shade::shade(word, of, tones, 0.0, 0.0)
         } else {
-            ui::pane::state_dot(look, state)
+            ui::pane::state_dot(look, state, Some(of))
         });
     }
     if let Some((plan, _)) = plan {

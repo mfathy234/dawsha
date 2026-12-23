@@ -8,6 +8,8 @@ use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::{keyboard, touch, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
 use super::tokens::{SP1, SP2};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// `anchor`, with `menu` floating under it while there is one; `on_close` asks to take it away.
 pub fn anchored<'a, M: Clone + 'a>(
@@ -34,10 +36,15 @@ fn floating<'a, M: Clone + 'a>(
     start: bool,
 ) -> Element<'a, M> {
     let open = menu.is_some();
+    let above = Rc::new(Cell::new(false));
     Element::new(Anchored {
         start,
         anchor: anchor.into(),
-        menu: menu.map_or_else(|| iced::widget::Space::new().into(), scrolling),
+        menu: menu.map_or_else(
+            || iced::widget::Space::new().into(),
+            |menu| super::enter::hung(scrolling(menu), above.clone()).into(),
+        ),
+        above,
         open,
         on_close,
     })
@@ -58,6 +65,7 @@ struct Anchored<'a, M> {
     open: bool,
     on_close: M,
     start: bool,
+    above: Rc<Cell<bool>>,
 }
 
 impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Anchored<'a, M> {
@@ -172,6 +180,7 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Anchored<'a, M> {
             tree: &mut tree.children[1],
             anchor,
             start: self.start,
+            above: &self.above,
             on_close: self.on_close.clone(),
         })))
     }
@@ -182,6 +191,7 @@ struct Floating<'a, 'b, M> {
     tree: &'b mut Tree,
     anchor: Rectangle,
     start: bool,
+    above: &'b Cell<bool>,
     on_close: M,
 }
 
@@ -228,6 +238,7 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
         if let Some((x, y)) = place(self.anchor, node.size(), bounds, self.start) {
+            self.above.set(y < self.anchor.y);
             return node.move_to(iced::Point::new(x, y));
         }
         let above = self.anchor.y - SP1;
@@ -253,6 +264,7 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
                 .max(0.0);
             (x, y)
         });
+        self.above.set(y < self.anchor.y);
         node.move_to(iced::Point::new(x, y))
     }
     fn draw(

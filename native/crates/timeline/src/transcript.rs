@@ -139,6 +139,18 @@ pub fn block_text(content: &Value, types: &[&str]) -> String {
         .collect()
 }
 
+static PASTED: OnceLock<Option<Regex>> = OnceLock::new();
+
+/// A message of a Claude Code log as the person sent it: Claude Code marks what was pasted with tags of its own.
+pub fn unpasted(text: &str) -> String {
+    let marks = r#"</?pasted_content id="[0-9a-fA-F]{1,16}">\n?"#;
+    if text.contains("pasted_content") {
+        replace(text.to_string(), &PASTED, marks, "")
+    } else {
+        text.to_string()
+    }
+}
+
 /// Whether text is something a person typed: not blank and not a tag such as a system reminder.
 pub fn is_prompt(text: &str) -> bool {
     let trimmed = text.trim();

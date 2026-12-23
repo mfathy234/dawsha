@@ -32,7 +32,12 @@ pub struct FileRow<'a, M> {
 fn words<'a, M: 'a>(look: &Look, name: &str, folder: &str, width: f32) -> Element<'a, M> {
     // The name wins: the folder is cut first, and dropped when nothing is left for it.
     let name = fit_width(name, width, Role::Body, None);
-    let rest = width - text_width(&name, Role::Body, None) - SP2;
+    // With no folder beside it the name needs no second measurement.
+    let rest = if folder.is_empty() {
+        0.0
+    } else {
+        width - text_width(&name, Role::Body, None) - SP2
+    };
     let mut words = row![line(look, Role::Body, Ink::Text, name)]
         .spacing(SP2)
         .height(Length::Fill)

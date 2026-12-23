@@ -131,11 +131,11 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         items.push(ui::menu_item(
             &look,
             Lead::Icon(icons::RELAY),
-            "Relay chat…",
+            "New chat…",
             Some("Ctrl+Shift+M".into()),
             false,
-            linked.then_some(Msg::StartUi(crate::app::start_flow::StartMsg::Relay(
-                crate::app::start_relay::RelayMsg::Open,
+            linked.then_some(Msg::StartUi(crate::app::start_flow::StartMsg::Chat(
+                crate::app::start_chat::ChatMsg::Open,
             ))),
         ));
     }
@@ -220,7 +220,7 @@ pub(in crate::view) fn status_toast(app: &App, p: Palette) -> Option<Element<'_,
 
 /// How a status reads: something that was done is not shown as an error, and something only partly
 /// done is a warning. Everything else stays an error.
-fn tone(message: &str) -> Severity {
+pub(in crate::view) fn tone(message: &str) -> Severity {
     const DONE: [&str; 12] = [
         "Copied",
         "Opened ",

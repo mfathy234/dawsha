@@ -180,6 +180,7 @@ fn boot() -> (App, Task<Msg>) {
     app.remote_cancel_generation = Some(remote_cancel_generation);
     app.tray_ready = tray_ready;
     app.old_app = dawsha_desktop::old_app::installed_name();
+    set_reduced(app.reduced_motion);
     app.window_visible = !start_hidden;
     app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);
@@ -240,9 +241,17 @@ fn boot() -> (App, Task<Msg>) {
 }
 
 fn subscription(app: &App) -> Subscription<Msg> {
+    wake::set_dragging(app.drags_pointer());
     let mut parts = vec![
         time::every(wake::pace(app)).map(|_| Msg::Tick),
-        Subscription::run_with(wake::output_gap(app), wake::arrivals).map(|()| Msg::Tick),
+        Subscription::run_with(wake::seen(app), wake::arrivals).map(|()| Msg::Tick),
+        Subscription::run_with(wake::seen(app), wake::output).map(|()| Msg::Output),
+        iced::event::listen_raw(|event, _status, _window| {
+            if let iced::Event::Window(window::Event::RedrawRequested(_)) = event {
+                wake::drawn();
+            }
+            None
+        }),
         keys(app),
         window::events().map(|(id, event)| Msg::Window(id, event)),
         away_subscription(),
@@ -258,9 +267,13 @@ fn subscription(app: &App) -> Subscription<Msg> {
     if app.settings.companion && app.window_visible {
         parts.push(iced::event::listen_with(
             |event, _status, window| match event {
-                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => Some(Msg::Pip(
-                    dawsha_desktop::app::PipMsg::Cursor(window, position),
-                )),
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position })
+                    if wake::dragging() =>
+                {
+                    Some(Msg::Pip(dawsha_desktop::app::PipMsg::Cursor(
+                        window, position,
+                    )))
+                }
                 _ => None,
             },
         ));
@@ -269,7 +282,8 @@ fn subscription(app: &App) -> Subscription<Msg> {
         parts.push(iced::event::listen_with(
             |event, _status, _window| match event {
                 iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
-                    Some(Msg::CursorMoved(position))
+                    wake::pointer_moved(position);
+                    wake::dragging().then_some(Msg::CursorMoved(position))
                 }
                 iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
                     iced::mouse::Button::Left,
@@ -280,6 +294,9 @@ fn subscription(app: &App) -> Subscription<Msg> {
                 _ => None,
             },
         ));
+    }
+    if app.recording_replay.as_ref().is_some_and(|r| r.playing) {
+        parts.push(window::frames().map(|_| Msg::Tick));
     }
     if app.browser.open || app.browser.opening {
         parts.push(Subscription::run(browser_events));
@@ -359,7 +376,7 @@ fn keys(app: &App) -> Subscription<Msg> {
         || app.when_done.dialog.is_some()
         || app.show_resume
         || app.start.new.is_some()
-        || app.start.relay.is_some()
+        || app.start.chat.is_some()
         || app.start.tour.is_some();
     if app.keyboard.wants_all_keys() || field {
         iced::event::listen_with(|event, status, _| match event {

@@ -2,6 +2,7 @@
 
 use dawsha_desktop::app::{load_settings_from, update, App, Msg};
 use dawsha_desktop::settings::Settings;
+use dawsha_desktop::settings_more::ReduceMotion;
 use std::path::PathBuf;
 
 fn temp_dir(name: &str) -> PathBuf {
@@ -70,4 +71,21 @@ fn a_save_that_cannot_finish_leaves_the_old_file_whole() {
         app.status
     );
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn an_unknown_or_missing_motion_choice_follows_windows() {
+    let dir = temp_dir("motion");
+    let file = dir.join("settings.json");
+    for (text, choice) in [
+        ("{}", ReduceMotion::Windows),
+        ("{\"reduceMotion\": \"sometimes\"}", ReduceMotion::Windows),
+        ("{\"reduceMotion\": 1}", ReduceMotion::Windows),
+        ("{\"reduceMotion\": \"on\"}", ReduceMotion::On),
+        ("{\"reduceMotion\": \"off\"}", ReduceMotion::Off),
+    ] {
+        std::fs::write(&file, text).expect("a settings file");
+        let (settings, _) = load_settings_from(&file);
+        assert_eq!(settings.more.reduce_motion, choice, "{text}");
+    }
 }

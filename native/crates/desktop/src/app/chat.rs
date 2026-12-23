@@ -522,15 +522,17 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let pane = &app.panes[index];
-    if pane.ended() {
-        app.chat.error = Some(format!("{} has ended. Switch to another agent.", pane.name));
+    let other = super::chat_switch::elsewhere(app, &app.chat.draft);
+    if pane.ended() && other.is_none() {
+        app.chat.error = Some(format!("{} has ended. Pick a model.", pane.name));
         return Task::none();
     }
+    let ended = pane.ended();
     let kind = pane.kind;
     let waiting = starting(pane);
     super::chat_dock::look(app, chrono::Utc::now().timestamp_millis());
     let pane = &app.panes[index];
-    if app.chat.compose.screen.blocked() || super::pr_watch::asks_approval(pane) {
+    if !ended && (app.chat.compose.screen.blocked() || super::pr_watch::asks_approval(pane)) {
         app.status = format!(
             "“{}” is waiting for an answer. Your text is kept.",
             pane.name
@@ -561,8 +563,11 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     let sent = app.chat.draft.clone();
     app.chat.compose.remember(session, &sent);
     app.chat.set_draft("");
-    app.chat.attachments.clear();
+    let attachments = std::mem::take(&mut app.chat.attachments);
     app.chat.error = None;
+    if let Some(to) = other {
+        return super::chat_switch::hold(app, to, text, sent, attachments, false);
+    }
     if working || waiting {
         app.chat.compose.queue(session, text, None);
         return Task::none();
@@ -660,10 +665,12 @@ pub(super) fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
         .unwrap_or_default();
     match app.chat.missed_rows(to) {
         Some(missed) => {
+            let own = app.chat.stretches.iter().rev().find(|s| s.session == to);
+            let own = own.and_then(|s| s.model.as_deref()).unwrap_or(kind.label());
             let mut others: Vec<String> = Vec::new();
             for row in missed
                 .iter()
-                .filter(|row| row.kind == RowKind::Reply && row.who != kind.label())
+                .filter(|row| row.kind == RowKind::Reply && row.who != own)
             {
                 if !others.contains(&row.who) {
                     others.push(row.who.clone());
@@ -702,8 +709,7 @@ fn read_due(app: &App, now: Instant) -> bool {
 fn unfinished(app: &App, session: SessionId) -> bool {
     app.chat.of(session).is_some_and(|chat| {
         !chat.compose.pending.is_empty()
-            || chat.switch_waiting.is_some()
-            || chat.starting.is_some()
+            || chat.next.is_some()
             || chat.view.confirm.is_some()
             || !chat.view.watched.is_empty()
     })
@@ -723,7 +729,7 @@ pub(super) fn refresh(app: &mut App, now: Instant) -> Task<Msg> {
         let mut own = vec![
             super::chat_view::check_watches(app, now_millis()),
             super::chat_dock::tick(app, now),
-            super::chat_switch::tick(app),
+            super::chat_switch::advance(app),
         ];
         if on_screen {
             own.push(super::chat_memory::hydrate(app, session));

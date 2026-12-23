@@ -1695,6 +1695,7 @@ dependencies = [
  "dawsha-mcp",
  "dawsha-migrate",
  "dawsha-missions",
+ "dawsha-models",
  "dawsha-profiler",
  "dawsha-recap",
  "dawsha-recordings",
@@ -1877,6 +1878,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-models"
+version = "2.0.0"
+dependencies = [
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "dawsha-profiler"
 version = "2.0.0"
 dependencies = [
@@ -1892,6 +1901,7 @@ dependencies = [
  "chrono",
  "dawsha-agents",
  "dawsha-git",
+ "dawsha-timeline",
  "dawsha-turns",
  "dawsha-usage",
  "regex",

@@ -85,7 +85,7 @@ fn is_real_prompt(record: &Value) -> Option<String> {
         None
     };
 
-    let text = raw_text?;
+    let text = dawsha_timeline::transcript::unpasted(&raw_text?);
     let trimmed = text.trim();
 
     if trimmed.is_empty() || trimmed.starts_with('<') {
@@ -214,7 +214,8 @@ fn prompt_text(record: &Value) -> Option<String> {
             .unwrap_or(""),
         _ => "",
     };
-    let text = raw.trim();
+    let text = dawsha_timeline::transcript::unpasted(raw);
+    let text = text.trim();
     if text.is_empty() || text.starts_with('<') {
         return None;
     }

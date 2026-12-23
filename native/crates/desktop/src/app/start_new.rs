@@ -223,6 +223,7 @@ fn start(app: &mut App, at: usize) -> Task<Msg> {
         chat,
         full_access: false,
         prompt: None,
+        model: None,
     };
     if !worktree {
         let shown = show_sessions(app);

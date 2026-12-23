@@ -102,6 +102,7 @@ fn setting_label(key: &str) -> &str {
         "appearance" => "Appearance",
         "showRecap" => "Session recap",
         "liveActivityMotion" => "Live activity motion",
+        "reduceMotion" => "Reduce motion",
         "shellDrawerHeight" => "Shell drawer height",
         _ => "Setting",
     }

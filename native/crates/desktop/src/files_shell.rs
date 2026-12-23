@@ -1,6 +1,7 @@
 //! The Files screen's frame: the finder, tab menus, marked rows, the side editor, follow the agent
 //! and the questions asked before files change.
 
+use crate::files_ui::ExplorerList;
 use dawsha_editor::Selections;
 use dawsha_files::EntryKind;
 use iced::Point;
@@ -159,6 +160,8 @@ pub enum ShellMsg {
     ShowTab(String),
     TreePress(String, bool),
     TreeHover(Option<String>),
+    /// One of the explorer's lists was scrolled.
+    ListScrolled(ExplorerList, f32),
     /// A tree row is picked up.
     TreeDrag(String),
     AskDeleteMarked,

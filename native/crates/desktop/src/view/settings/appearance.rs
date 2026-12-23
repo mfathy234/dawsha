@@ -259,6 +259,7 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
                 .collect(),
             true,
         ),
+        behaviour::reduce_motion(app, look),
         toggle(
             look,
             "Companion",

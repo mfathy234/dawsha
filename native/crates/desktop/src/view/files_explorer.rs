@@ -1,8 +1,10 @@
 //! The Files layout's explorer: project and branch pickers, the tree and the changed and open files.
 
 use crate::app::{App, Msg};
-use crate::files_ui::{FilesMsg, FilesState, LocationMenu};
+use crate::files_shell::ShellMsg;
+use crate::files_ui::{ExplorerList, FilesMsg, FilesState, LocationMenu};
 use crate::theme::Palette;
+use crate::ui::rows_window::RowsWindow;
 use crate::ui::{self, Kind, Lead, Look, Tone};
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
@@ -213,6 +215,38 @@ fn notice_line<'a>(look: &Look, notice: &str) -> Element<'a, Msg> {
     .into()
 }
 
+/// A list of `total` file rows no taller than `cap`, building only the rows in view.
+fn boxed(
+    look: &Look,
+    total: usize,
+    cap: f32,
+    list: ExplorerList,
+    state: &FilesState,
+    row_at: impl Fn(usize) -> Element<'static, Msg>,
+) -> Element<'static, Msg> {
+    let tall = (total as f32 * LOWER_STEP).min(cap) - ui::tokens::SP1;
+    let at = match list {
+        ExplorerList::Tree => state.lists_at.tree,
+        ExplorerList::Changes => state.lists_at.changes,
+        ExplorerList::Sessions => state.lists_at.sessions,
+    };
+    let window = files_explorer_tree::in_view(total, LOWER_STEP, at, tall);
+    let mut rows = RowsWindow::default();
+    let mut gap = window.start as f32 * LOWER_STEP;
+    for at in window.clone() {
+        rows.push(at as u64, gap, row_at(at));
+        gap = ui::tokens::SP1;
+    }
+    let tail = (total - window.end) as f32 * LOWER_STEP;
+    let scrolled = move |view: iced::widget::scrollable::Viewport| {
+        let at = view.absolute_offset().y;
+        act(FilesMsg::Shell(ShellMsg::ListScrolled(list, at)))
+    };
+    container(ui::scroll_watched(look, rows.tail(tail), scrolled))
+        .height(Length::Fixed(tall))
+        .into()
+}
+
 /// The Changes and Open in sessions sections, at the foot of the column.
 fn lower(state: &FilesState, look: &Look, cap: f32) -> Element<'static, Msg> {
     let changed = state.scm.status.as_ref().map_or_else(Vec::new, |status| {
@@ -230,14 +264,6 @@ fn lower(state: &FilesState, look: &Look, cap: f32) -> Element<'static, Msg> {
             .trailing(ui::counter(look, Tone::Muted, count.to_string()))
             .on_press(act(toggle))
     };
-    let boxed = |rows: Vec<Element<'static, Msg>>| {
-        let tall = (rows.len() as f32 * LOWER_STEP).min(cap) - ui::tokens::SP1;
-        container(ui::scroll(
-            look,
-            column(rows).spacing(ui::tokens::SP1).width(Length::Fill),
-        ))
-        .height(Length::Fixed(tall))
-    };
     let mut content = column![section(
         "Changes",
         state.changes_section_open,
@@ -246,14 +272,19 @@ fn lower(state: &FilesState, look: &Look, cap: f32) -> Element<'static, Msg> {
     )]
     .spacing(ui::tokens::SP1);
     if state.changes_section_open && !changed.is_empty() {
-        let rows = changed
-            .iter()
-            .map(|file| {
+        let rows = boxed(
+            look,
+            changed.len(),
+            cap,
+            ExplorerList::Changes,
+            state,
+            |at| {
+                let file = changed[at];
                 let open = FilesMsg::ScmSelect(file.path.clone());
                 flat_row(state, look, &file.path, "", open)
-            })
-            .collect();
-        content = content.push(boxed(rows));
+            },
+        );
+        content = content.push(rows);
     }
     content = content.push(section(
         "Open in sessions",
@@ -281,16 +312,14 @@ fn lower(state: &FilesState, look: &Look, cap: f32) -> Element<'static, Msg> {
                 "No open session has edited a file yet.",
             ));
         } else {
-            let rows = state
-                .open_session_files
-                .iter()
-                .map(|file| {
-                    let who = file.sessions.join(", ");
-                    let open = FilesMsg::OpenPinned(file.path.clone());
-                    flat_row(state, look, &file.path, &who, open)
-                })
-                .collect();
-            content = content.push(boxed(rows));
+            let total = state.open_session_files.len();
+            let rows = boxed(look, total, cap, ExplorerList::Sessions, state, |at| {
+                let file = &state.open_session_files[at];
+                let who = file.sessions.join(", ");
+                let open = FilesMsg::OpenPinned(file.path.clone());
+                flat_row(state, look, &file.path, &who, open)
+            });
+            content = content.push(rows);
         }
     }
     content.into()

@@ -4,11 +4,19 @@ use super::rows::{expand, follow, wrap_starts};
 use super::view_state::{Matches, Segment, State, BLANK, MATCH_LIMIT};
 use crate::ui::code_layout::{boundaries, column_at_x, line_height, PAD_TOP, TEXT_LEFT};
 use dawsha_editor::{Buffer, FindOptions, Position};
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// The longest one redraw spends colouring lines.
-const COLOUR_BUDGET: Duration = Duration::from_millis(8);
+/// The most one frame spends colouring lines, whichever editors and passes it is shared between.
+const COLOUR_BUDGET: Duration = Duration::from_millis(2);
+/// Colouring asked for this soon after a frame's first is part of the same frame.
+const FRAME: Duration = Duration::from_millis(8);
+
+thread_local! {
+    /// When this frame's colouring began and how much of it is used.
+    static COLOURING: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
+}
 /// The most headers pinned at the top.
 const STICKY_LINES: usize = 4;
 /// The most lines looked through for the headers of a line.
@@ -261,11 +269,19 @@ impl State {
             return true;
         };
         let start = Instant::now();
-        colours.advance(
+        let (frame, used) = COLOURING
+            .get()
+            .filter(|(frame, _)| start.duration_since(*frame) < FRAME)
+            .unwrap_or((start, Duration::ZERO));
+        let left = COLOUR_BUDGET.saturating_sub(used);
+        // Even with nothing left a pass colours a few lines, so every editor keeps moving.
+        let done = colours.advance(
             bottom,
             |line| buffer.line(line).unwrap_or_default(),
-            || start.elapsed() < COLOUR_BUDGET,
-        )
+            || start.elapsed() < left,
+        );
+        COLOURING.set(Some((frame, used + start.elapsed())));
+        done
     }
 
     pub fn spans(&self, line: usize) -> &[dawsha_editor::Span] {

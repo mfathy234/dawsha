@@ -4,6 +4,7 @@
 use super::settings_screen::SettingsMsg;
 use super::{App, Msg};
 use crate::settings_more::{agy_path, jar_path, Limits, DRAWER_MAX, DRAWER_MIN};
+use dawsha_models::{ask, local_address, Addresses, Reply, Server};
 use dawsha_recordings::limits::{self, Plan, KEEP_DAYS_RANGE, MEGABYTES_RANGE};
 use iced::Task;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +14,8 @@ use std::collections::{HashMap, HashSet};
 pub enum Typed {
     AgyPath,
     JarPath,
+    LmStudioAddress,
+    OllamaAddress,
     DrawerHeight,
     KeepDays,
     MaxSize,
@@ -24,6 +27,8 @@ impl Typed {
         match self {
             Typed::AgyPath => "settings-agy-path",
             Typed::JarPath => "settings-plantuml-jar",
+            Typed::LmStudioAddress => "settings-lm-studio-address",
+            Typed::OllamaAddress => "settings-ollama-address",
             Typed::DrawerHeight => "settings-drawer-height",
             Typed::KeepDays => "settings-keep-days",
             Typed::MaxSize => "settings-max-size",
@@ -40,6 +45,14 @@ pub struct TypedRows {
     pub ask: Option<(Limits, Plan)>,
     /// The setup guide while it is open, with the starter prompt picked in it.
     pub guide: Option<Option<usize>>,
+}
+
+/// What the local model servers last said, in the words Settings shows.
+#[derive(Debug, Default, Clone)]
+pub struct LocalModels {
+    pub lm_studio: Option<String>,
+    pub ollama: Option<String>,
+    pub checking: bool,
 }
 
 /// The prompts the setup guide offers to type, as released.
@@ -65,6 +78,7 @@ pub enum MoreMsg {
     RelayInMenu(bool),
     Recap(bool),
     LiveMotion(bool),
+    ReduceMotion(crate::settings_more::ReduceMotion),
     CompactRows(bool),
     OpenAs(crate::pane::Kind, bool),
     ThemePicker(bool),
@@ -75,6 +89,8 @@ pub enum MoreMsg {
     ConfirmLimit,
     CancelLimit,
     Cleaned(usize),
+    CheckLocal,
+    LocalChecked(Addresses, String, String),
 }
 
 fn save(app: &mut App, change: impl FnOnce(&mut crate::settings_more::More)) {
@@ -90,6 +106,9 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
         MoreMsg::LiveMotion(on) => {
             save(app, |more| more.live_activity_motion = on);
             super::in_chat::sync_looks(app);
+        }
+        MoreMsg::ReduceMotion(choice) => {
+            save(app, |more| more.reduce_motion = choice);
         }
         MoreMsg::CompactRows(on) => {
             save(app, |more| more.compact_inventory = on);
@@ -154,6 +173,18 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
             app.settings_screen.typed.drafts.remove(&Typed::KeepDays);
             app.settings_screen.typed.drafts.remove(&Typed::MaxSize);
         }
+        MoreMsg::CheckLocal => return check_local(app),
+        MoreMsg::LocalChecked(asked, lm_studio, ollama) => {
+            app.settings_screen.local_models = LocalModels {
+                lm_studio: Some(lm_studio),
+                ollama: Some(ollama),
+                checking: false,
+            };
+            // An address changed while the old one was being asked.
+            if asked != crate::model_search::addresses(&app.settings.more) {
+                return check_local(app);
+            }
+        }
         MoreMsg::Cleaned(count) => {
             let noun = if count == 1 {
                 "recording"
@@ -191,6 +222,18 @@ fn input(app: &mut App, field: Typed, text: String) {
                 }
             }
         }
+        Typed::LmStudioAddress => match local_address(&text) {
+            Ok(address) => save(app, |more| more.lm_studio_address = address),
+            Err(why) => {
+                rows.errors.insert(field, why);
+            }
+        },
+        Typed::OllamaAddress => match local_address(&text) {
+            Ok(address) => save(app, |more| more.ollama_address = address),
+            Err(why) => {
+                rows.errors.insert(field, why);
+            }
+        },
         // A limit can delete recordings, so it waits for Enter.
         Typed::KeepDays | Typed::MaxSize => {}
     }
@@ -208,7 +251,10 @@ fn submit(app: &mut App, field: Typed) -> Task<Msg> {
             if !app.settings_screen.typed.errors.contains_key(&field) {
                 app.settings_screen.typed.drafts.remove(&field);
             }
-            return Task::none();
+            return match field {
+                Typed::LmStudioAddress | Typed::OllamaAddress => check_local(app),
+                _ => Task::none(),
+            };
         }
     };
     if text.trim().is_empty() {
@@ -237,6 +283,35 @@ fn submit(app: &mut App, field: Typed) -> Task<Msg> {
             limits::plan(&root, now(), next, &live)
         },
         move |plan| Msg::SettingsScreen(SettingsMsg::More(MoreMsg::Planned(next, plan))),
+    )
+}
+
+fn found(reply: Reply) -> String {
+    match reply {
+        Reply::Running(models) if models.len() == 1 => "1 model".into(),
+        Reply::Running(models) => format!("{} models", models.len()),
+        Reply::NotRunning => "Not running".into(),
+        Reply::Failed(why) => why,
+    }
+}
+
+/// Asks both local servers what they hold, away from the window's thread.
+pub(super) fn check_local(app: &mut App) -> Task<Msg> {
+    if app.settings_screen.local_models.checking {
+        return Task::none();
+    }
+    app.settings_screen.local_models.checking = true;
+    let asked = crate::model_search::addresses(&app.settings.more);
+    crate::work::perform(
+        async move {
+            let lm_studio = found(ask(Server::LmStudio, &asked.lm_studio));
+            let ollama = found(ask(Server::Ollama, &asked.ollama));
+            (asked, lm_studio, ollama)
+        },
+        |(asked, lm_studio, ollama)| {
+            let checked = MoreMsg::LocalChecked(asked, lm_studio, ollama);
+            Msg::SettingsScreen(SettingsMsg::More(checked))
+        },
     )
 }
 

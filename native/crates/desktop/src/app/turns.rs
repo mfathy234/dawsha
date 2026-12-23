@@ -294,9 +294,14 @@ fn reveal(folder: String, path: String) -> Task<Msg> {
 pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
     match message {
         TurnMsg::Tool(id) => {
+            app.chat
+                .view
+                .pressed
+                .insert(id.clone(), std::time::Instant::now());
             if !app.turns.open_tools.remove(&id) {
                 app.turns.open_tools.insert(id);
             }
+            return super::chat_view::hold(app);
         }
         TurnMsg::File(key, path) => {
             if card(app, &key).open.remove(&path) {

@@ -1,13 +1,10 @@
-//! The "New relay chat" dialog.
+//! The "New chat" dialog.
 
-use super::home_marks::agent_mark;
+use crate::app::start_chat::{ChatDialog, ChatMsg};
 use crate::app::start_flow::StartMsg;
-use crate::app::start_new::AGENTS;
-use crate::app::start_relay::{installed, RelayDialog, RelayMsg};
 use crate::app::{App, Msg};
-use crate::pane::Kind;
+use crate::model_list::kind_of;
 use crate::theme::Palette;
-use crate::ui::start_kit::choice_card;
 use crate::ui::tokens::{ICON_MD, SP1, SP2, SP3, SP6};
 use crate::ui::{self, icons, Ink, Look, Role};
 use iced::alignment::Vertical;
@@ -15,41 +12,15 @@ use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
 const WIDTH: f32 = 560.0;
+const LIST_HEIGHT: f32 = 168.0;
 const PROMPT_HEIGHT: f32 = 96.0;
 const PLACEHOLDER: &str = "The login page redirects twice after sign-in, can you fix it?";
 
-fn act(message: RelayMsg) -> Msg {
-    Msg::StartUi(StartMsg::Relay(message))
+fn act(message: ChatMsg) -> Msg {
+    Msg::StartUi(StartMsg::Chat(message))
 }
 
-fn agent<'a>(app: &App, look: &Look, dialog: &RelayDialog, kind: Kind) -> Element<'a, Msg> {
-    let here = installed(app, kind);
-    let chosen = dialog.agent == kind;
-    let content = row![
-        agent_mark(look, kind, app.settings.theme),
-        column![
-            ui::line(look, Role::Label, Ink::Text, kind.label()),
-            ui::line(
-                look,
-                Role::Secondary,
-                Ink::Text3,
-                if here { "Installed" } else { "Not installed" }
-            ),
-        ],
-    ]
-    .spacing(SP2)
-    .align_y(Vertical::Center);
-    choice_card(
-        look,
-        content,
-        chosen,
-        false,
-        here.then(|| act(RelayMsg::Agent(kind))),
-    )
-    .into()
-}
-
-fn note(dialog: &RelayDialog) -> String {
+fn note(dialog: &ChatDialog) -> String {
     let Some(probe) = &dialog.probe else {
         return "Checking the folder...".into();
     };
@@ -67,9 +38,10 @@ fn note(dialog: &RelayDialog) -> String {
     format!("Every agent that joins works in one new worktree{from}.")
 }
 
-fn full_access<'a>(app: &App, look: &Look, dialog: &RelayDialog) -> Element<'a, Msg> {
-    let name = dialog.agent.label();
-    if app.settings.full_access.on(dialog.agent) {
+fn full_access<'a>(app: &App, look: &Look, dialog: &ChatDialog) -> Element<'a, Msg> {
+    let name = kind_of(dialog.model.maker).label();
+    let agent = kind_of(dialog.model.maker);
+    if app.settings.full_access.on(agent) {
         return column![
             ui::check_maybe::<Msg>(look, format!("Start {name} with full access"), true, None),
             ui::t(
@@ -85,56 +57,63 @@ fn full_access<'a>(app: &App, look: &Look, dialog: &RelayDialog) -> Element<'a, 
         look,
         format!("Start {name} with full access (no approval prompts)"),
         dialog.full_access,
-        |on| act(RelayMsg::FullAccess(on)),
+        |on| act(ChatMsg::FullAccess(on)),
     )
 }
 
-fn dialog_view<'a>(app: &App, look: &Look, dialog: &'a RelayDialog) -> Element<'a, Msg> {
+fn dialog_view<'a>(app: &'a App, look: &Look, dialog: &'a ChatDialog) -> Element<'a, Msg> {
     let choices = crate::app::sidebar::projects(app)
         .into_iter()
         .map(|p| ui::picker::Choice::new(p.id, p.name))
         .collect();
-    let mut agents = row![].spacing(SP2);
-    for kind in AGENTS {
-        agents = agents.push(agent(app, look, dialog, kind));
-    }
+    let catalog = app.models.now();
+    let mut state = dialog.search.clone();
+    state.selected = crate::model_list::shown(&catalog, &state.query)
+        .iter()
+        .position(|model| *model == dialog.model)
+        .unwrap_or(usize::MAX);
+    let models = column![
+        ui::field(look, "Find a model", state.query.clone())
+            .search()
+            .on_input(|query| act(ChatMsg::Search(query))),
+        super::chat_picker::list(app, look, &catalog, &state, None, LIST_HEIGHT, |model| {
+            act(ChatMsg::Model(model))
+        }),
+    ]
+    .spacing(SP1);
     let usable = dialog
         .probe
         .as_ref()
         .is_some_and(|probe| probe.is_repo && probe.has_commits);
     let toggle = (usable && !dialog.busy)
-        .then(|| Box::new(|on| act(RelayMsg::Worktree(on))) as Box<dyn Fn(bool) -> Msg>);
+        .then(|| Box::new(|on| act(ChatMsg::Worktree(on))) as Box<dyn Fn(bool) -> Msg>);
     let mut body = column![
         row![
-            ui::icon_ink(look, icons::RELAY, ICON_MD, Ink::Accent),
-            ui::t(look, Role::DialogTitle, "New relay chat"),
+            ui::icon_ink(look, icons::PLUS, ICON_MD, Ink::Accent),
+            ui::t(look, Role::DialogTitle, "New chat"),
         ]
         .spacing(SP2)
         .align_y(Vertical::Center),
         ui::t(
             look,
             Role::Secondary,
-            "One chat, one active agent at a time. Switch between the open agents and the chat comes with it."
+            "One chat. Change the model whenever you like and the chat comes with it."
         ),
         column![
             ui::t(look, Role::Label, "Project"),
-            ui::picker::select_field(
-                look,
-                choices,
-                &dialog.project,
-                WIDTH - 2.0 * SP6,
-                |id| act(RelayMsg::Project(id))
-            ),
+            ui::picker::select_field(look, choices, &dialog.project, WIDTH - 2.0 * SP6, |id| act(
+                ChatMsg::Project(id)
+            )),
         ]
         .spacing(SP1),
-        column![ui::t(look, Role::Label, "Start with"), agents].spacing(SP1),
+        column![ui::t(look, Role::Label, "Model"), models].spacing(SP1),
         column![
             ui::t(look, Role::Label, "First message"),
             ui::text_box_hinted(
                 look,
                 &dialog.prompt,
                 PLACEHOLDER,
-                |action| act(RelayMsg::Prompt(action)),
+                |action| act(ChatMsg::Prompt(action)),
                 PROMPT_HEIGHT
             ),
         ]
@@ -151,20 +130,20 @@ fn dialog_view<'a>(app: &App, look: &Look, dialog: &'a RelayDialog) -> Element<'
         body = body.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
     }
     let cancel = ui::btn(look, ui::Kind::Ghost, "Cancel")
-        .on_press_maybe((!dialog.busy).then(|| act(RelayMsg::Cancel)));
+        .on_press_maybe((!dialog.busy).then(|| act(ChatMsg::Cancel)));
     let label = if dialog.busy {
         "Starting..."
     } else {
-        "Start relay"
+        "Start chat"
     };
     let start = ui::btn(look, ui::Kind::Primary, label)
-        .on_press_maybe((!dialog.busy && dialog.probe.is_some()).then(|| act(RelayMsg::Start)));
+        .on_press_maybe((!dialog.busy && dialog.probe.is_some()).then(|| act(ChatMsg::Start)));
     let actions = row![Space::new().width(Length::Fill), cancel, start].spacing(SP2);
     ui::dialog_card(look, WIDTH, body.push(actions))
 }
 
 pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
-    let dialog = app.start.relay.as_ref()?;
+    let dialog = app.start.chat.as_ref()?;
     let look = Look::new(p);
     Some(ui::dialog_layer(&look, dialog_view(app, &look, dialog)))
 }

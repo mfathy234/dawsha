@@ -1,5 +1,5 @@
-//! How surfaces arrive: menus, dialogs and toasts rise a few pixels into place as they open,
-//! and a dialog's scrim fades in, instead of appearing in one frame.
+//! How surfaces arrive: dialogs and notices rise a few pixels into place as they open, a menu comes a few pixels
+//! from the control that opened it, and a dialog's scrim fades in, instead of appearing in one frame.
 
 use super::motion;
 use iced::advanced::layout::{self, Layout};
@@ -10,6 +10,8 @@ use iced::animation::Animation;
 use iced::{
     window, Background, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// A surface that eases in. Build with [`enter`].
@@ -18,6 +20,8 @@ pub struct Enter<'a, M> {
     rise: f32,
     scrim: Option<Color>,
     duration: Duration,
+    /// Set by a menu's layout when it stands above its control, which turns `rise` round.
+    above: Option<Rc<Cell<bool>>>,
 }
 
 /// `content` arriving from `rise` px below (negative: from above) over `duration`.
@@ -31,6 +35,19 @@ pub fn enter<'a, M>(
         rise,
         scrim: None,
         duration,
+        above: None,
+    }
+}
+
+/// A menu hung on a control, coming from the control's side: from over it, or from under it when the menu's
+/// layout sets `above`.
+pub(super) fn hung<'a, M>(
+    content: impl Into<Element<'a, M>>,
+    above: Rc<Cell<bool>>,
+) -> Enter<'a, M> {
+    Enter {
+        above: Some(above),
+        ..enter(content, -motion::MENU_RISE, motion::MENU)
     }
 }
 
@@ -51,7 +68,7 @@ impl State {
     fn t(&self, now: Instant) -> f32 {
         self.progress
             .as_ref()
-            .map_or(0.0, |p| p.interpolate(0.0, 1.0, now))
+            .map_or(0.0, |p| motion::value(p, now))
     }
 }
 
@@ -158,7 +175,9 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Enter<'a, M> {
                 }),
             );
         }
-        let offset = Vector::new(0.0, self.rise * (1.0 - t));
+        let turned = self.above.as_ref().is_some_and(|above| above.get());
+        let rise = if turned { -self.rise } else { self.rise };
+        let offset = Vector::new(0.0, rise * (1.0 - t));
         let child = layout.children().next().unwrap();
         renderer.with_translation(offset, |renderer| {
             self.content.as_widget().draw(

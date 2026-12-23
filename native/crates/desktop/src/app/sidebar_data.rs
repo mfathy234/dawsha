@@ -67,6 +67,7 @@ pub fn sessions(app: &App) -> Vec<Session> {
     app.panes
         .iter()
         .enumerate()
+        .filter(|(_, pane)| !pane.aside)
         .map(|(i, pane)| {
             let id = pane.snapshot.session.0;
             let clock = app.sidebar.clocks.get(&id);

@@ -2,7 +2,7 @@
 
 use crate::app::carry::{CarryMsg, Thing};
 use crate::app::sidebar::Menu;
-use crate::app::tabs::{group_of, members, TabsMsg, BAR};
+use crate::app::tabs::{group_of, listed, TabsMsg, BAR};
 use crate::app::{App, Msg};
 use crate::theme::{GAP, PANE_HEADER};
 use crate::ui::drag::{drag, Mark};
@@ -25,7 +25,7 @@ pub(super) fn bar<'a>(
     look: &Look,
 ) -> Option<Element<'a, Msg>> {
     let group = group_of(app.panes.get(i)?);
-    let tabs = members(app, group);
+    let tabs = listed(app, group);
     if tabs.len() < 2 {
         return None;
     }

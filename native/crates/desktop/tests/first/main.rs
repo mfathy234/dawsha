@@ -23,6 +23,7 @@ mod chat_guards;
 mod chat_handover;
 mod chat_inventory;
 mod chat_log;
+mod chat_one;
 mod chat_panes;
 mod chat_queue_checkpoint;
 mod chat_safety;

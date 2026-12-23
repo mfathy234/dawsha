@@ -268,6 +268,12 @@ fn paragraph<M: Clone + 'static>(
     }
     let mut out = Vec::new();
     gather(ctx, inline, scale, font, &mut out);
+    if rtl(inline) {
+        // The fill behind code lands on the wrong words of a right-to-left line.
+        for code in out.iter_mut().filter(|s| s.font == Some(fonts::mono())) {
+            code.highlight = None;
+        }
+    }
     let mut words = Words::new(out, ctx.select.and_then(Selecting::take));
     // Asking iced for right alignment shifts a one-line Arabic paragraph twice, so the block is moved instead.
     if rtl(inline) {

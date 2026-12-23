@@ -239,6 +239,53 @@ pub fn press_row<'a, M: Clone + 'a>(
         .into()
 }
 
+/// As [`press_row`] in a list that draws the lit row's fill itself, so that the fill can glide
+/// ([`super::slide::glide`]).
+pub fn press_row_lit<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    lit: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(face)
+        .menu_row()
+        .width(Length::Fill)
+        .padding(super::tokens::SP1)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut style = item_style(&look, false, status);
+            if lit {
+                style.background = None;
+            }
+            style
+        })
+        .into()
+}
+
+/// As [`press_row`], taller and calmer: for a long list where one row is always lit and the list draws its fill.
+pub fn press_row_calm<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    lit: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(face)
+        .menu_row()
+        .width(Length::Fill)
+        .padding(super::tokens::SP2)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut style = item_style(&look, false, status);
+            if lit {
+                style.background = None;
+            }
+            style
+        })
+        .into()
+}
+
 /// The style of a menu option.
 pub fn item_style(
     look: &Look,
@@ -471,10 +518,15 @@ pub fn popup_layer<'a, M: Clone + 'a>(
             Vertical::Bottom,
         ),
     };
+    // From the side of the control: a menu above a foot control comes up, every other one down.
+    let rise = match anchor {
+        Anchor::BottomStart(_) | Anchor::BottomEnd(_) => super::motion::MENU_RISE,
+        _ => -super::motion::MENU_RISE,
+    };
     let placed = container(super::enter::enter(
         super::focus::layer_closing(iced::widget::opaque(popup), on_close),
-        -6.0,
-        super::motion::POP,
+        rise,
+        super::motion::MENU,
     ))
     .padding(padding)
     .width(Length::Fill)
@@ -499,6 +551,48 @@ pub fn toast<'a, M: Clone + 'a>(
     actions: Vec<Element<'a, M>>,
     on_close: M,
 ) -> Element<'a, M> {
+    let card = toast_card(look, severity, message.into(), actions, on_close);
+    corner(super::enter::enter(
+        card,
+        super::motion::ARRIVE_RISE,
+        super::motion::ARRIVE,
+    ))
+}
+
+/// A dismissed toast on its way out, past the window's edge; it takes no press.
+pub fn leaving_toast<'a, M: Clone + 'a>(
+    look: &Look,
+    severity: Severity,
+    message: String,
+    on_close: M,
+    since: std::time::Instant,
+) -> Element<'a, M> {
+    let card = toast_card(look, severity, message, Vec::new(), on_close);
+    corner(super::shift::leave(
+        card,
+        since,
+        super::motion::LEAVE,
+        super::shift::Way::Right(SP4),
+    ))
+}
+
+fn corner<'a, M: 'a>(card: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(card)
+        .padding(SP4)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Horizontal::Right)
+        .align_y(Vertical::Bottom)
+        .into()
+}
+
+fn toast_card<'a, M: Clone + 'a>(
+    look: &Look,
+    severity: Severity,
+    message: String,
+    actions: Vec<Element<'a, M>>,
+    on_close: M,
+) -> Element<'a, M> {
     let tone = match severity {
         Severity::Info => look.accent_ink,
         Severity::Warning => look.needs_ink,
@@ -513,7 +607,7 @@ pub fn toast<'a, M: Clone + 'a>(
     let drop = if actions.len() > 1 { SP1 / 2.0 } else { 0.0 };
     let mut content = row![
         container(super::icon_sized(icon, ICON_MD, tone)).padding(Padding::ZERO.top(drop)),
-        container(t(look, Role::Body, message.into())).width(Length::Fill)
+        container(t(look, Role::Body, message)).width(Length::Fill)
     ]
     .spacing(10)
     .align_y(Vertical::Center);
@@ -547,7 +641,7 @@ pub fn toast<'a, M: Clone + 'a>(
         None => content.into(),
     };
     let look = *look;
-    let card = container(content)
+    container(content)
         .max_width(380.0)
         .padding(Padding {
             top: 6.0,
@@ -555,18 +649,7 @@ pub fn toast<'a, M: Clone + 'a>(
             bottom: 6.0,
             left: 10.0,
         })
-        .style(move |_| toast_style(&look));
-    container(super::enter::enter(card, 8.0, super::motion::ARRIVE))
-        .padding(Padding {
-            top: SP4,
-            right: SP4,
-            bottom: SP4,
-            left: SP4,
-        })
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(Horizontal::Right)
-        .align_y(Vertical::Bottom)
+        .style(move |_| toast_style(&look))
         .into()
 }
 
@@ -582,13 +665,17 @@ pub fn popup_centered<'a, M: Clone + 'a>(
             .height(Length::Fill),
     )
     .on_press(on_close);
-    let placed = container(super::focus::layer(iced::widget::opaque(popup)))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(Padding {
-            top,
-            ..Padding::ZERO
-        })
-        .align_x(Horizontal::Center);
+    let placed = container(super::enter::enter(
+        super::focus::layer(iced::widget::opaque(popup)),
+        super::motion::ARRIVE_RISE,
+        super::motion::ARRIVE,
+    ))
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .padding(Padding {
+        top,
+        ..Padding::ZERO
+    })
+    .align_x(Horizontal::Center);
     iced::widget::stack![backdrop, placed].into()
 }

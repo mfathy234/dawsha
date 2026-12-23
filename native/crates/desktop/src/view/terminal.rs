@@ -8,6 +8,7 @@ use crate::pane::Pane;
 use crate::selection::Point;
 use crate::theme::Palette;
 use crate::ui::glyph_fonts;
+use crate::ui::keyed_rows::{key, keyed_rows};
 use dawsha_core::style::{is_plain, look_at, Look, Run};
 use iced::widget::text::Shaping;
 use iced::widget::text::Span;
@@ -96,7 +97,7 @@ pub(super) fn terminal_snapshot<'a>(
     };
     let (skip, fit) = window.unwrap_or((0, snapshot.lines.len()));
     let shown = snapshot.lines.iter().enumerate().skip(skip).take(fit);
-    let rows = shown.map(|(r, raw)| {
+    let row = |r: usize, raw: &String| -> Element<'a, Msg> {
         let line = crate::pane::display_line(raw, kind.prints_visual_order());
         let file_segments = links.and_then(|(_, folder)| {
             crate::file_links::cached_segments(&app.file_link_cache, folder, &line)
@@ -255,8 +256,8 @@ pub(super) fn terminal_snapshot<'a>(
             .size(size)
             .line_height(iced::Pixels(cell_h));
         mark(rich.into(), matched)
-    });
-    Column::with_children(rows).width(Length::Fill).into()
+    };
+    keyed_rows(cell_h, shown.map(|(r, raw)| (key(raw), row(r, raw))))
 }
 
 /// One logical line of the history, made of the screen rows it wrapped over.
@@ -312,8 +313,8 @@ pub(super) fn history_line<'a>(
         while end < chars.len() && looks[end] == looks[start] {
             end += 1;
         }
-        let look = paint(looks[start], &p, dark);
         let piece: String = chars[start..end].iter().collect();
+        let look = paint(looks[start], &p, dark, &piece);
         let face = crate::ui::fonts::with_family(look.font, font);
         for (part, font) in glyph_fonts::parts(&piece, face) {
             let mut s = span(part)
@@ -384,7 +385,7 @@ fn row_spans<'a>(
             let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
             crate::arabic_rows::unjoined(before.unwrap_or(' '), &piece).into_owned()
         };
-        let look = paint(kind.look, style.palette, style.dark);
+        let look = paint(kind.look, style.palette, style.dark, &piece);
         let font = crate::ui::fonts::with_family(look.font, style.font);
         for (part, font) in glyph_fonts::parts(&piece, font) {
             spans.push(cell_span(
@@ -409,7 +410,7 @@ pub(super) fn cell_span<'a>(
     dark: bool,
     font: iced::Font,
 ) -> Span<'a, crate::file_links::FileRef, iced::Font> {
-    let look = paint(cell.look, p, dark);
+    let look = paint(cell.look, p, dark, &piece);
     let mut s = span(piece)
         .font(font)
         .underline(look.underline || cell.web)

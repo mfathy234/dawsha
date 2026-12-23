@@ -91,7 +91,7 @@ pub enum PipAct {
     /// Answer the permission prompt this session showed.
     Allow(u64, String),
     Open(u64),
-    /// Hand the chat over to this session.
+    /// Continue the chat with Codex, in this session.
     Switch(u64),
     Dismiss,
 }

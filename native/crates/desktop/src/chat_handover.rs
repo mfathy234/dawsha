@@ -8,14 +8,16 @@ use std::path::{Path, PathBuf};
 
 /// What an agent is given on joining, in tokens (about four characters each).
 pub const BUDGET_TOKENS: usize = 30_000;
-/// A first join up to this size is typed in as the agent's first message; anything longer is written to a file it reads.
+/// A handover up to this size is typed in with the message; anything longer is written to a file it reads.
 pub const INLINE_MAX: usize = 6_000;
 /// How much of a long reply is kept when the budget is tight.
 pub const REPLY_HEAD_CHARS: usize = 700;
 /// The largest handover transcript written to a relay file, in UTF-8 bytes.
 pub const RELAY_FILE_MAX_BYTES: usize = 2_000_000;
 
-const ENDING: &str = "Reply with one short line saying you are caught up, then wait for the user.";
+/// How a past command is told, so a small model does not take it for the way to answer.
+const ALREADY_RAN: &str = "this already ran, with a tool:";
+const ENDING: &str = "To change a file or run something, call your own tools. A command written in your answer does nothing, and nothing is done until a tool did it.\nThe user's next message is below.";
 
 /// The handover text and what it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,54 +182,56 @@ fn files_block(rows: &[Row], title: &str) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// The divider line the chat shows after a switch: who took over, what it was given and whether anything was cut.
-pub fn divider_text(agent: &str, handover: &Handover) -> String {
-    let cut = if handover.trimmed {
-        "oldest tool output trimmed"
-    } else {
-        "nothing trimmed"
-    };
+/// The quiet line the chat shows when another model takes over.
+pub fn divider_text(model: &str, handover: &Handover) -> String {
     if handover.joined {
-        return format!(
-            "Switched to {agent} · got the whole chat: {} {}, {} tokens, {cut}",
-            handover.turns,
-            turn_word(handover.turns),
-            format_tokens(handover.tokens)
-        );
+        return format!("{model} joined with the whole chat");
     }
-    if handover.turns == 0 {
-        return format!("Switched back to {agent} · nothing missed");
+    match handover.turns {
+        0 => format!("{model} is answering now"),
+        1 => format!("{model} caught up on 1 message"),
+        turns => format!("{model} caught up on {turns} messages"),
     }
-    format!(
-        "Switched back to {agent} · caught up on {} {}, {} tokens, {cut}",
-        handover.turns,
-        turn_word(handover.turns),
-        format_tokens(handover.tokens)
-    )
 }
 
-/// How a handover reaches the agent: a first join that is short enough is typed in, anything else is a file.
+/// How a handover reaches the agent: one that is short enough is typed in, since a small model may skip a file it is told
+/// to read; anything longer is a file.
 pub fn delivery(handover: &Handover) -> Delivery {
-    if handover.joined && handover.text.chars().count() <= INLINE_MAX {
+    if handover.text.chars().count() <= INLINE_MAX {
         Delivery::Inline
     } else {
         Delivery::File
     }
 }
 
-/// The one message an agent is sent when its handover is a file: it starts with the marker and points at the file.
-pub fn pointer_prompt(handover: &Handover, path: &Path) -> String {
-    let lead = if handover.joined {
-        "You are joining a chat that is already under way and you are now the active agent."
-    } else {
-        "You are the active agent again."
+/// The one prompt an agent gets: the handover, typed in or in the file at `path`, and then the person's message. The
+/// thread shows the message alone; `resend` keeps it out of the thread, which already shows it.
+pub fn prompt(handover: &Handover, path: Option<&Path>, message: &str, resend: bool) -> String {
+    let context = match path {
+        None if !handover.joined && handover.turns == 0 => {
+            format!("{RELAY_MARK} You are answering now.")
+        }
+        None => handover.text.clone(),
+        Some(path) => {
+            let lead = if handover.joined {
+                "You are joining a chat that is already under way and you are now the active agent."
+            } else {
+                "You are the active agent again."
+            };
+            format!(
+                "{RELAY_MARK} {lead} Read the file \"{}\" first: it holds {} {} of the chat. Then answer the user's message below.",
+                path.display(),
+                handover.turns,
+                turn_word(handover.turns)
+            )
+        }
     };
-    format!(
-        "{RELAY_MARK} {lead} Read the file \"{}\" first: it holds {} {} of the chat and ends with what to do next. Then reply with one short line saying you are caught up, and wait for the user.",
-        path.display(),
-        handover.turns,
-        turn_word(handover.turns)
-    )
+    let mark = if resend {
+        "Answer the user's last message again:"
+    } else {
+        crate::model_list::MESSAGE_MARK
+    };
+    format!("{context}\n\n{mark} {message}")
 }
 
 /// Writes a handover to `dir`, creating the folder when it is missing, and returns the file's path.
@@ -307,7 +311,7 @@ fn piece_of(row: &Row) -> Option<Piece> {
         RowKind::Divider | RowKind::Notice => return None,
         RowKind::User => format!("User: {}", row.text.trim()),
         RowKind::Reply => format!("{}: {}", row.who, row.text.trim()),
-        RowKind::Tool => format!("  - {}", row.text.trim()),
+        RowKind::Tool => format!("  ({ALREADY_RAN} {})", row.text.trim()),
     };
     Some(Piece {
         kind: row.kind,

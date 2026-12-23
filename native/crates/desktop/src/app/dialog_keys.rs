@@ -32,6 +32,16 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
             return Some(super::start_new::key(app, key, *modifiers));
         }
     }
+    if let (true, keyboard::Event::KeyPressed { key, .. }) = (app.chat.picker.is_some(), event) {
+        let arrow = match key {
+            Key::Named(Named::ArrowUp) => Some(super::chat_box::BoxKey::Up),
+            Key::Named(Named::ArrowDown) => Some(super::chat_box::BoxKey::Down),
+            _ => None,
+        };
+        if let Some(arrow) = arrow {
+            return Some(super::chat_box::picker_key(app, arrow));
+        }
+    }
     // The pane menu moves its own mark; Tab still walks its rows.
     let tab = matches!(
         event,
@@ -84,9 +94,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         let close = super::start_new::NewMsg::Close;
         return Some(Msg::StartUi(StartMsg::New(close)));
     }
-    if app.start.relay.is_some() {
-        let cancel = super::start_relay::RelayMsg::Cancel;
-        return Some(Msg::StartUi(StartMsg::Relay(cancel)));
+    if app.start.chat.is_some() {
+        let cancel = super::start_chat::ChatMsg::Cancel;
+        return Some(Msg::StartUi(StartMsg::Chat(cancel)));
     }
     if app.pip_ui.menu.is_some() {
         return Some(Msg::Pip(super::PipMsg::CloseMenu));
@@ -228,8 +238,8 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
     }
     if app.chat_shown() {
-        if app.chat.confirm_to.is_some() || app.chat.ask_working.is_some() {
-            return Some(Msg::Switch(super::SwitchMsg::Cancel));
+        if app.chat.picker.is_some() {
+            return Some(Msg::Compose(super::ComposeMsg::Menu(None)));
         }
         if app.chat.compose.clearing.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::CancelClear));

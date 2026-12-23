@@ -13,7 +13,7 @@ use crate::pane::{Kind as Agent, Pane};
 use crate::pr_watch_ui::PrWatchMsg;
 use crate::theme::{Palette, GAP};
 use crate::ui::drag::drag;
-use crate::ui::tokens::{ICON_SM, ICON_XL, SP2};
+use crate::ui::tokens::{ICON_XL, SP2};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, SegStyle, Tone};
 use iced::widget::container;
 use iced::{Element, Length, Rectangle};
@@ -92,8 +92,6 @@ fn send(message: SidebarMsg) -> Msg {
 }
 
 /// The agent's mark in a square of its own, so every title starts at the same place.
-const RELAY_ICON: f32 = 12.0;
-
 pub(super) fn mark_box<'a>(look: &Look, app: &App, kind: Agent) -> Element<'a, Msg> {
     container(home_marks::agent_mark(look, kind, app.settings.theme))
         .center_x(Length::Fixed(ICON_XL))
@@ -101,28 +99,14 @@ pub(super) fn mark_box<'a>(look: &Look, app: &App, kind: Agent) -> Element<'a, M
         .into()
 }
 
-/// What a tab or a row shows before a session's name, and its width: the agent's mark, or for a relay chat the
-/// relay icon and every agent that joined.
-pub(super) fn session_mark<'a>(
-    look: &Look,
-    app: &App,
-    pane: &Pane,
-    relay_ink: Ink,
-) -> (Element<'a, Msg>, f32) {
-    let joined = crate::app::chat_memory::relay_agents(app, pane);
-    if joined.is_empty() {
-        return (mark_box(look, app, pane.kind), ICON_XL);
+/// What a tab or a row shows before a session's name, and its width: the mark of the agent that answers.
+pub(super) fn session_mark<'a>(look: &Look, app: &App, pane: &Pane) -> (Element<'a, Msg>, f32) {
+    if pane.local {
+        let mark = super::chat_picker::mark(app, look, dawsha_models::Maker::Local);
+        let boxed = container(mark).center_y(Length::Fixed(ICON_XL));
+        return (boxed.into(), ICON_XL);
     }
-    let width = RELAY_ICON + joined.len() as f32 * (ICON_SM + 2.0);
-    let mut marks = iced::widget::row![ui::icon_ink(look, icons::RELAY, RELAY_ICON, relay_ink)]
-        .spacing(2)
-        .align_y(iced::Alignment::Center);
-    for kind in joined {
-        let (letter, bg, fg) = crate::theme::mark(kind, app.settings.theme);
-        marks = marks.push(ui::mark(look, letter, bg, fg, ICON_SM));
-    }
-    let marks = container(marks).center_y(Length::Fixed(ICON_XL));
-    (marks.into(), width)
+    (mark_box(look, app, pane.kind), ICON_XL)
 }
 
 /// The header of pane `i`, which stands at `rect` in the grid.
@@ -190,7 +174,7 @@ pub(super) fn pane_header<'a>(
         });
     if !told {
         add(
-            ui::state_mark(&look, state, fit.state_word),
+            ui::state_mark(&look, state, fit.state_word, Some(pane.snapshot.session.0)),
             width,
             &mut used,
         );
@@ -219,13 +203,6 @@ pub(super) fn pane_header<'a>(
             width,
             &mut used,
         );
-        if chat {
-            let owner = pane.snapshot.session;
-            app.chat.select(Some(owner));
-            let menu = super::chat_head::handover(app, &look)
-                .map(move |message| Msg::FromPane(owner, Box::new(message)));
-            add(menu, BUTTON, &mut used);
-        }
     }
     if fit.inventory {
         let on = app.side_tab_on_screen() == Some(crate::sessions_prefs::SideTab::InChat)
@@ -311,7 +288,9 @@ pub(super) fn pane_header<'a>(
     let shown = ui::fit_width(&title, room, Role::CardTitle, None);
     // The agent's name takes only what the session's name leaves, so it gives way first.
     let left = room - ui::text_width(&shown, Role::CardTitle, None) - SP2;
-    let agent = short_name(pane.kind);
+    let model = app.chat.model_name_of(pane.snapshot.session);
+    let local = model.as_deref().filter(|_| pane.local);
+    let agent = local.unwrap_or(short_name(pane.kind));
     // A name that already says the agent is not followed by it again; the mark stays.
     let named = pane.kind.agent().is_some() && !pane.name.contains(agent);
     let words = ui::pane_title(&look, focused, shown.clone());
@@ -320,7 +299,7 @@ pub(super) fn pane_header<'a>(
     } else {
         ui::tip_on(&look, words, title)
     };
-    let mut lead = vec![mark_box(&look, app, pane.kind), words];
+    let mut lead = vec![session_mark(&look, app, pane).0, words];
     let renamed = !generic_name(pane);
     let project = (renamed && fit.project)
         .then(|| project_name(app, pane))
@@ -414,7 +393,8 @@ fn generic_name(pane: &Pane) -> bool {
 /// The project the pane's folder belongs to.
 fn project_name(app: &App, pane: &Pane) -> Option<String> {
     let id = app.panes.iter().position(|p| std::ptr::eq(p, pane))?;
-    let project = crate::app::sidebar::sessions(app).get(id)?.project.clone();
+    let sessions = crate::app::sidebar::sessions(app);
+    let project = sessions.iter().find(|s| s.pane == id)?.project.clone();
     crate::app::sidebar::projects(app)
         .into_iter()
         .find(|p| p.id == project)

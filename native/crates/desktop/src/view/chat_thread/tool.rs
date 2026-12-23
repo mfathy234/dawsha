@@ -3,7 +3,7 @@
 use super::{edit, message, Draw};
 use crate::app::turns::TurnMsg;
 use crate::app::Msg;
-use crate::chat::Row as ThreadRow;
+use crate::chat::ShownRow as ThreadRow;
 use crate::chat_compose::WorkStatus;
 use crate::ui::chat_rows::{self, ToolLine};
 use crate::ui::chat_text::REPLY;
@@ -114,10 +114,13 @@ pub(super) fn row(
         let found = container(found).padding(iced::Padding::ZERO.left(ui::tokens::SP6));
         body = body.push(chat_rows::inset(found));
     }
-    if draw.app.turns.open_tools.contains(&call.id) {
-        body = body.push(chat_rows::inset(detail(draw, row, call)));
-    }
-    body.into()
+    let open = draw.app.turns.open_tools.contains(&call.id);
+    let Some(since) = draw.app.chat.view.folded(&call.id, open) else {
+        return body.into();
+    };
+    let detail = container(chat_rows::inset(detail(draw, row, call)))
+        .padding(iced::Padding::ZERO.top(ui::tokens::SP1));
+    column![body, ui::fold::fold(detail, None, since, open)].into()
 }
 
 /// What the call's one row reads.
@@ -218,7 +221,7 @@ fn detail(draw: &Draw<'_>, row: &ThreadRow, call: &ToolCall) -> Element<'static,
     if let Some(ToolCard::Plan(plan)) = &call.card {
         let doc = draw.app.chat.view.doc(plan);
         let place = draw.skipped;
-        let body = message::formatted(draw, place, (REPLY, true), &row.text, &doc);
+        let body = message::formatted(draw, place, (REPLY, true), row.text, &doc);
         return chat_rows::thread_block(look, body);
     }
     let text = crate::chat_thread::printed(call);

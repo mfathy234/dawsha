@@ -41,6 +41,10 @@ pub fn pane_foot(app: &App, pane: &Pane) -> Option<Foot> {
         .map(|progress| (progress.done, progress.total));
     let now = u64::try_from(crate::services::now_millis()).unwrap_or(0);
     let mut shown = foot(pane, status, git, plan, now);
+    if let (true, Some(shown)) = (pane.local, shown.as_mut()) {
+        let model = app.chat.model_name_of(pane.snapshot.session);
+        shown.model = model.or_else(|| shown.model.take());
+    }
     let memory = app.live.memory.get(&pane.snapshot.session);
     if let Some(bytes) = memory {
         let megabytes = (bytes / (1024.0 * 1024.0)).round();
@@ -111,13 +115,19 @@ fn status_tick(app: &mut App, now: Instant) -> Task<Msg> {
         .filter(|pane| pane.kind == crate::pane::Kind::Codex)
         .filter_map(|pane| pane.agent_session.clone())
         .collect();
-    let home = app
-        .locations
-        .sessions
-        .as_ref()
+    let homes = app.locations.sessions.as_ref();
+    let projects = homes.map(|homes| homes.claude_projects.clone());
+    // Claude's status line says it all where it is set up; its log at least names the model.
+    let unnamed: Vec<String> = app
+        .panes
+        .iter()
+        .filter(|pane| pane.kind == crate::pane::Kind::Claude)
+        .filter_map(|pane| pane.agent_session.clone())
+        .collect();
+    let home = homes
         .map(|homes| homes.codex.clone())
         .filter(|_| !codex.is_empty());
-    if (dir.is_none() && home.is_none()) || app.live.reading {
+    if (dir.is_none() && home.is_none() && unnamed.is_empty()) || app.live.reading {
         return Task::none();
     }
     let mut cache = app.live.cache.clone();
@@ -128,6 +138,17 @@ fn status_tick(app: &mut App, now: Instant) -> Task<Msg> {
             let mut infos = dir.map_or_else(Vec::new, |dir| {
                 dawsha_status::read_status_dir(&dir, &mut cache, SystemTime::now())
             });
+            if let Some(projects) = projects {
+                let left: Vec<String> = unnamed
+                    .into_iter()
+                    .filter(|id| !infos.iter().any(|info| info.session_id == *id))
+                    .collect();
+                infos.extend(crate::claude_status::read(
+                    &projects,
+                    &left,
+                    &mut codex_cache,
+                ));
+            }
             if let Some(home) = home {
                 infos.extend(crate::codex_status::read(&home, &codex, &mut codex_cache));
             }

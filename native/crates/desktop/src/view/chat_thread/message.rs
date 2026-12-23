@@ -4,7 +4,7 @@ use super::{diagram, msg, Draw};
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::Msg;
-use crate::chat::{Row as ThreadRow, RowKind};
+use crate::chat::{RowKind, ShownRow as ThreadRow};
 use crate::chat_thread::{fold_key, time_label};
 use crate::file_links::{cached_segments, FileRef};
 use crate::ui::chat_text::{self, Ctx, Marks, Scale, PLAIN, REPLY};
@@ -35,7 +35,7 @@ pub(super) fn of(
 /// Where the chat changed hands, with what the agent was given folded under it.
 fn divider(draw: &Draw<'_>, place: usize, row: &ThreadRow) -> Element<'static, Msg> {
     let look = &draw.look;
-    let line = ui::t(look, Role::Caption, row.text.clone());
+    let line = ui::t(look, Role::Caption, row.text.to_string());
     let mut before = 0;
     let stretch = draw.app.chat.stretches.iter().position(|stretch| {
         let here = before == place && stretch.divider.is_some();
@@ -52,25 +52,31 @@ fn divider(draw: &Draw<'_>, place: usize, row: &ThreadRow) -> Element<'static, M
     } else {
         "see what it got"
     };
-    let toggle = ui::btn(look, Kind::Ghost, words)
-        .size(ui::Size::Sm)
-        .on_press(msg(ChatViewMsg::Toggle(key)));
+    let toggle = chat_rows::text_link(
+        look,
+        words.to_string(),
+        msg(ChatViewMsg::Toggle(key.clone())),
+    );
     let head = iced::widget::center_x(
         row![line, toggle]
             .spacing(ui::tokens::SP2)
             .align_y(Alignment::Center),
     );
-    if !open {
+    let Some(since) = draw.app.chat.view.folded(&key, open) else {
         return head.into();
-    }
+    };
     let text = ui::t(look, Role::MonoSm, got.1.clone());
-    column![head, ui::scroll_fit(look, text, GOT_HEIGHT)]
-        .spacing(ui::tokens::SP2)
-        .into()
+    let got = container(ui::scroll_fit(look, text, GOT_HEIGHT))
+        .padding(iced::Padding::ZERO.top(ui::tokens::SP2));
+    column![head, ui::fold::fold(got, None, since, open)].into()
 }
 
 /// A message that was just typed into the agent, until the agent's log shows it.
-pub(super) fn sending(look: &ui::Look, text: &str) -> Element<'static, Msg> {
+pub(super) fn sending(
+    look: &ui::Look,
+    text: &str,
+    since: std::time::Instant,
+) -> Element<'static, Msg> {
     let mut words: String = text
         .lines()
         .take(SENDING_LINES)
@@ -84,9 +90,12 @@ pub(super) fn sending(look: &ui::Look, text: &str) -> Element<'static, Msg> {
     let body = column![said, note]
         .spacing(ui::tokens::SP1)
         .align_x(Alignment::End);
-    container(chat_rows::bubble(look, body))
-        .align_right(Length::Fill)
-        .into()
+    ui::shift::arrive(
+        container(chat_rows::bubble(look, body)).align_right(Length::Fill),
+        since,
+        ui::motion::ARRIVE,
+        ui::shift::Way::Below(ui::motion::ARRIVE_RISE),
+    )
 }
 
 /// The message's text as blocks, folded to its start when it is long.
@@ -100,13 +109,22 @@ fn words(
     let view = &draw.app.chat.view;
     let session = row.session.map_or(0, |session| session.0);
     let key = fold_key(session, place);
-    let (head, hidden) = draw.app.chat.fold(place, text);
+    let (head, hidden) = draw.fold(place, text);
     let open = view.open.contains(&key);
-    let doc = view.doc(if open || hidden == 0 { text } else { head });
-    let body = formatted(draw, place, (scale, fill), &row.text, &doc);
     if hidden == 0 {
-        return body;
+        return formatted(draw, place, (scale, fill), row.text, &view.doc(text));
     }
+    let body = match view.folded(&key, open) {
+        Some(since) => {
+            // Its closed start is only measured, so its text must not take a number for selecting.
+            let start = since
+                .filter(|since| ui::motion::moving(*since, ui::motion::FOLD))
+                .map(|_| blocks(draw, place, (scale, fill), row.text, &view.doc(head), None));
+            let whole = formatted(draw, place, (scale, fill), row.text, &view.doc(text));
+            ui::fold::fold(whole, start, since, open)
+        }
+        None => formatted(draw, place, (scale, fill), row.text, &view.doc(head)),
+    };
     let label = if open {
         "Show less".to_string()
     } else {
@@ -124,6 +142,18 @@ pub(super) fn formatted(
     (scale, fill): (Scale, bool),
     whole: &str,
     doc: &[dawsha_chat::markdown::Block],
+) -> Element<'static, Msg> {
+    let select = Some(&draw.selecting);
+    blocks(draw, place, (scale, fill), whole, doc, select)
+}
+
+fn blocks(
+    draw: &Draw<'_>,
+    place: usize,
+    (scale, fill): (Scale, bool),
+    whole: &str,
+    doc: &[dawsha_chat::markdown::Block],
+    select: Option<&ui::select_text::Selecting>,
 ) -> Element<'static, Msg> {
     let folder = draw.folder.clone().unwrap_or_default();
     let files: Vec<(String, FileRef)> = draw
@@ -150,15 +180,14 @@ pub(super) fn formatted(
         ink: if dim { Ink::Text3 } else { Ink::Text },
         scale,
         fill,
-        // The pane's own edge and the scroll bar take a little of its width.
-        room: chat_rows::column_width(crate::view::chat::width(draw.app) - ui::tokens::SP6),
+        room: draw.room,
         links: &links,
         web: &web,
         local: &|_| None,
         copy: &copy,
         diagram: &picture,
         marks: &marks,
-        select: Some(&draw.selecting),
+        select,
     };
     chat_text::blocks(&ctx, doc)
 }
@@ -184,7 +213,7 @@ pub(super) fn pictures(draw: &Draw<'_>, row: &ThreadRow) -> Option<Element<'stat
     let look = &draw.look;
     let mut body = Column::new().spacing(ui::tokens::SP2);
     let mut any = false;
-    for error in &row.image_errors {
+    for error in row.image_errors {
         let label = if error.contains("outside") || error.contains("Network") {
             "Image not shown: it is outside this project"
         } else {
@@ -247,7 +276,7 @@ fn mine(
 ) -> Element<'static, Msg> {
     let mut inner = Column::new().spacing(ui::tokens::SP2);
     if !row_.text.is_empty() {
-        inner = inner.push(words(draw, place, row_, (PLAIN, false), &row_.text));
+        inner = inner.push(words(draw, place, row_, (PLAIN, false), row_.text));
     }
     if let Some(found) = pictures(draw, row_) {
         inner = inner.push(found);
@@ -269,7 +298,7 @@ fn mine(
     match turn {
         Some(turn) => ui::hover_actions(
             shown,
-            crate::view::rewind::actions(draw.app, &draw.look, &turn.id, turn.at, &row_.text),
+            crate::view::rewind::actions(draw.app, &draw.look, &turn.id, turn.at, row_.text),
         ),
         None => shown,
     }
@@ -283,7 +312,7 @@ fn reply(
 ) -> Element<'static, Msg> {
     let mut body = Column::new().spacing(ui::tokens::SP2).width(Length::Fill);
     if !row_.text.is_empty() {
-        body = body.push(words(draw, place, row_, (REPLY, true), &row_.text));
+        body = body.push(words(draw, place, row_, (REPLY, true), row_.text));
     }
     if let Some(found) = pictures(draw, row_) {
         body = body.push(found);
@@ -291,7 +320,7 @@ fn reply(
     if let Some(note) = shortened(draw, turn) {
         body = body.push(note);
     }
-    let body: Element<'static, Msg> = match who(draw, row_) {
+    let body: Element<'static, Msg> = match who(draw, place, row_) {
         Some(who) => column![who, body].spacing(2).into(),
         None => body.into(),
     };
@@ -302,12 +331,22 @@ fn reply(
 }
 
 /// The agent's mark and name over its message, in a chat that several agents share.
-fn who(draw: &Draw<'_>, row_: &ThreadRow) -> Option<Element<'static, Msg>> {
+fn who(draw: &Draw<'_>, place: usize, row_: &ThreadRow) -> Option<Element<'static, Msg>> {
     let session = row_.session.filter(|_| draw.relay)?;
+    let place = place.checked_sub(draw.skipped)?;
+    // A name stands once over a turn, not again after each of its tools.
+    let earlier = draw.rows.get(..place)?.iter().rev();
+    let mut turn = earlier.take_while(|r| matches!(r.kind, RowKind::Reply | RowKind::Tool));
+    if turn.any(|r| r.kind == RowKind::Reply && r.session == row_.session) {
+        return None;
+    }
     let stretches = &draw.app.chat.stretches;
     let kind = stretches.iter().find(|s| s.session == session)?.kind;
-    let (letter, bg, fg) = crate::theme::mark(kind, draw.app.settings.theme);
-    let name = row_.who.clone();
+    let local = draw.app.chat.running.get(&session);
+    let local = local.is_some_and(|c| c.model.maker == dawsha_models::Maker::Local);
+    let maker = crate::model_list::maker_of(kind, local);
+    let (letter, bg, fg) = crate::theme::maker_mark(maker, draw.app.settings.theme);
+    let name = row_.who.to_string();
     Some(chat_rows::who(&draw.look, letter, (bg, fg), name))
 }
 
@@ -331,7 +370,7 @@ fn with_copy(
         "Copy",
         ui::IconSize::Sm,
         false,
-        Some(msg(ChatViewMsg::Copy(row_.text.clone()))),
+        Some(msg(ChatViewMsg::Copy(row_.text.to_string()))),
     );
     let mut over = column![container(copy).align_right(Length::Fill)].height(Length::Fill);
     if let Some(time) = turn.and_then(|turn| turn.at).and_then(time_label) {
@@ -357,7 +396,7 @@ fn notice(
         Some(dawsha_chat::NoticeKind::Error) => Ink::Danger,
         _ => Ink::Text2,
     };
-    let line = ui::select_text::line(look, ink, row_.text.clone(), draw.selecting.take());
+    let line = ui::select_text::line(look, ink, row_.text.to_string(), draw.selecting.take());
     let Some(detail) = turn
         .map(|turn| turn.detail.as_str())
         .filter(|d| !d.is_empty())
@@ -368,11 +407,14 @@ fn notice(
     let key = format!("n:{session}:{place}");
     let open = draw.app.chat.view.open.contains(&key);
     let label = if open { "Hide summary" } else { "Show summary" };
+    let since = draw.app.chat.view.folded(&key, open);
     let toggle = chat_rows::text_link(look, label.to_string(), msg(ChatViewMsg::Toggle(key)));
-    let mut body = column![line, toggle].spacing(ui::tokens::SP1);
-    if open {
-        let doc = draw.app.chat.view.doc(detail);
-        body = body.push(formatted(draw, place, (REPLY, true), detail, &doc));
-    }
-    body.into()
+    let body = column![line, toggle].spacing(ui::tokens::SP1);
+    let Some(since) = since else {
+        return body.into();
+    };
+    let doc = draw.app.chat.view.doc(detail);
+    let detail = container(formatted(draw, place, (REPLY, true), detail, &doc))
+        .padding(iced::Padding::ZERO.top(ui::tokens::SP1));
+    column![body, ui::fold::fold(detail, None, since, open)].into()
 }

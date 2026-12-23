@@ -9,6 +9,7 @@ version.workspace = true
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dawsha-agents = { path = "../agents" }
 dawsha-git = { path = "../git" }
+dawsha-timeline = { path = "../timeline" }
 dawsha-turns = { path = "../turns" }
 dawsha-usage = { path = "../usage" }
 regex = "1"

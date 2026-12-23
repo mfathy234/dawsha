@@ -59,6 +59,11 @@ pub(crate) fn clean(text: String) -> String {
             cut(&mut value, start, end);
         }
     }
+    // The heading Codex puts over the instruction files, once the block under it is gone.
+    let left = value.trim();
+    if left.starts_with("# AGENTS.md instructions") && !left.contains('\n') {
+        return String::new();
+    }
     // Line breaks stay: paragraphs, lists, tables and fences are read from them.
     value
         .replace("\r\n", "\n")

@@ -38,11 +38,17 @@ fn ask<'a>(
     ui::dialog_layer(&look, dialog)
 }
 
-pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
+/// `agents` is how many agents the chat of this name has; one for any other pane.
+pub(super) fn confirm_dialog<'a>(name: String, agents: usize, p: Palette) -> Element<'a, Msg> {
+    let words = if agents > 1 {
+        format!("Closing “{name}” ends the chat's {agents} agents and everything they started. This cannot be undone.")
+    } else {
+        format!("“{name}” is still running. Closing it ends the program and everything it started. This cannot be undone.")
+    };
     ask(
         p,
         format!("Close “{name}”?"),
-        format!("“{name}” is still running. Closing it ends the program and everything it started. This cannot be undone."),
+        words,
         format!("Close {}", ui::fit_text(&name, 28)),
         Kind::Danger,
         Msg::ConfirmClose,
@@ -56,7 +62,8 @@ pub(super) fn close_tabs_dialog<'a>(app: &App, p: Palette) -> Option<Element<'a,
     let tabs = crate::app::tabs::members(app, group);
     let front = tabs.iter().copied().find(|&i| !app.panes[i].behind)?;
     let name = ui::fit_text(&app.panes[front].name, 24);
-    let others = tabs.len() - 1;
+    let tabs = crate::app::tabs::listed(app, group);
+    let others = tabs.len().saturating_sub(1);
     let noun = if others == 1 { "tab" } else { "tabs" };
     let names: Vec<String> = tabs
         .iter()

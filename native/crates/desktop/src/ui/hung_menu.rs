@@ -5,12 +5,15 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
 use iced::{keyboard, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// A control with an optional menu under it. Build with [`dropdown`].
 pub struct Dropdown<'a, M> {
     anchor: Element<'a, M>,
     popup: Option<Element<'a, M>>,
     on_close: M,
+    above: Rc<Cell<bool>>,
 }
 
 /// `anchor`, with `popup` hanging under it while there is one.
@@ -19,9 +22,12 @@ pub fn hung_menu<'a, M: Clone + 'a>(
     popup: Option<Element<'a, M>>,
     on_close: M,
 ) -> Element<'a, M> {
+    let above = Rc::new(Cell::new(false));
+    let popup = popup.map(|popup| super::enter::hung(popup, above.clone()).into());
     Element::new(Dropdown {
         anchor: anchor.into(),
         popup,
+        above,
         on_close,
     })
 }
@@ -148,6 +154,7 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Dropdown<'a, M> {
             popup,
             tree: child,
             anchor: layout.bounds() + translation,
+            above: &self.above,
             on_close: self.on_close.clone(),
         })))
     }
@@ -157,6 +164,7 @@ struct Hung<'a, 'b, M> {
     popup: &'b mut Element<'a, M>,
     tree: &'b mut Tree,
     anchor: Rectangle,
+    above: &'b Cell<bool>,
     on_close: M,
 }
 
@@ -175,6 +183,7 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Hung<'_, '_, M> {
             (self.anchor.y - size.height - 4.0).max(0.0)
         };
         let x = self.anchor.x.min(bounds.width - size.width - 8.0).max(0.0);
+        self.above.set(y < self.anchor.y);
         node.move_to(Point::new(x, y))
     }
 

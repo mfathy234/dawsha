@@ -180,14 +180,22 @@ fn todo<'a>(app: &App, look: &Look, pane: &Pane, room: f32) -> Option<Element<'a
 
 /// The last `count` written lines of the terminal, each cut to the card.
 fn tail(pane: &Pane, room: f32, count: usize) -> String {
-    let lines = pane.reading_lines();
-    let mut last: Vec<String> = lines
+    let mut last: Vec<String> = pane
+        .snapshot
+        .lines
         .iter()
         .rev()
-        .map(|l| l.trim())
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.trim().is_empty())
         .take(count)
-        .map(|l| ui::fit_width(l, room - 2.0 * ui::tokens::SP2, Role::MonoSm, None))
+        .map(|l| {
+            let read = pane.display_line(l);
+            ui::fit_width(
+                read.trim(),
+                room - 2.0 * ui::tokens::SP2,
+                Role::MonoSm,
+                None,
+            )
+        })
         .collect();
     last.reverse();
     last.join("\n")

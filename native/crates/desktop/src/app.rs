@@ -115,6 +115,7 @@ mod pane_sessions;
 mod panel;
 mod panes;
 pub(crate) use panes::rows_window;
+pub mod moves;
 mod paste;
 mod pointer;
 mod pr_actions;
@@ -146,9 +147,9 @@ pub mod settings_screen;
 mod settings_transfer;
 pub mod settings_typed;
 mod shell_history;
+pub mod start_chat;
 pub mod start_flow;
 pub mod start_new;
-pub mod start_relay;
 pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
@@ -182,7 +183,9 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
-pub use self::chat_switch::{Starting, SwitchMsg};
+pub use self::chat_box::PICKER_SEARCH;
+pub(crate) use self::chat_switch::{chosen as chosen_model, current as current_model};
+pub use self::chat_switch::{Joining, SwitchMsg};
 pub use self::home::HomeBoardMsg;
 pub(crate) use self::home_cards::day_facts;
 pub use self::home_cards::HomeCardMsg;
@@ -250,6 +253,11 @@ use self::panel::{
     toggle as toggle_panel, usage_loaded,
 };
 use self::panes::{ask_close, confirm_close, resize_all};
+
+/// How many agents close together with pane `i`.
+pub(crate) fn agents_of(app: &App, i: usize) -> usize {
+    panes::chat_of(app, i).len()
+}
 use self::pointer::{hover, press, select_word, wheel};
 use self::prefs::change_settings;
 use self::recordings::{
@@ -884,6 +892,8 @@ pub struct App {
     pub background_unsaved: Option<background::Unsaved>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: crate::chats::Chats,
+    /// The models a chat can use.
+    pub models: crate::model_list::ModelList,
     /// The panes' secrets and the mission tools' bridge.
     pub agents: AgentHub,
     /// The commands agents in panes are running, and what the person is asked about them.
@@ -935,6 +945,8 @@ pub struct App {
     pub setup_commands: Vec<dawsha_workspace::DetectedCommand>,
     /// Why the folder's worktree setup could not be read, shown in Settings only.
     pub setup_note: String,
+    /// The reads Settings runs beside the window.
+    checks: folders::SettingsChecks,
     /// Cache of the main Git checkout for local-file setup reads and saves.
     pub setup_checkouts: dawsha_workspace::MainCheckouts,
     /// Prompts waiting for the agent of a new worktree to start.
@@ -953,8 +965,10 @@ pub struct App {
     pub show_mini_menu: bool,
     /// Pip, the companion: its mood and motion.
     pub companion: Companion,
-    /// Whether Windows asks for reduced motion, which keeps Pip still.
+    /// Whether to move things less (the setting, else Windows), which keeps Pip still.
     pub reduced_motion: bool,
+    /// What is still on its way out or in on screen.
+    pub moves: moves::Moves,
     /// Pip's walk, note and events.
     pub pip_life: crate::pip_life::PipLife,
     /// Pip in the hand, its menu, nap and introduction.
@@ -1022,6 +1036,10 @@ pub struct App {
     pub window_visible: bool,
     /// When something other than the clock last reached the window; it ticks slower after a while.
     pub stirred: std::time::Instant,
+    /// The frames in a row whose budget left supervisor messages for the next one.
+    pub drains_behind: u8,
+    /// The panes on screen, worked out once while a view is built and empty at any other time.
+    pub visible_now: std::cell::RefCell<Option<Vec<(usize, Rect)>>>,
     /// Whether the tray icon exists; without it the window is never hidden.
     pub tray_ready: bool,
     /// The highlight rule being typed and the lines its triggers have seen.
@@ -1169,6 +1187,8 @@ pub enum Msg {
         Vec<ResumeEntry>,
     ),
     Tick,
+    /// The supervisor's messages arrived.
+    Output,
     /// The Scheduled view.
     Automation(automation::AutomationMsg),
     /// Send a question to the only live agent session, or offer the sessions.
@@ -1195,7 +1215,7 @@ pub enum Msg {
         Result<dawsha_git::SessionBaseline, String>,
     ),
     Start(usize),
-    /// The New session and Relay chat dialogs, the first run and the tour.
+    /// The New session and New chat dialogs, the first run and the tour.
     StartUi(start_flow::StartMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
@@ -1234,8 +1254,6 @@ pub enum Msg {
     MiniSend,
     /// Open Source Control to review the selected session's project changes.
     MiniReview(SessionId),
-    /// Switch the Chat view to the selected agent session.
-    MiniSwitchAgent(SessionId),
     /// Hide one session from the Mini list while it continues running.
     MiniHide(usize),
     /// Show all sessions hidden from the Mini list again.
@@ -1368,6 +1386,8 @@ pub enum Msg {
     OpenDataFolder,
     /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
     SettingsScroll(f32),
+    /// An answer of a read Settings ran beside the window.
+    SettingsChecked(folders::Checked),
     /// Open or close one searchable font picker.
     FontMenu(crate::ui::fonts::FontSlot),
     /// Update the open font picker's search query.
@@ -1821,6 +1841,10 @@ pub enum Msg {
     PaneChat(SessionId, Box<Msg>),
     /// Handing a chat over to another agent.
     Switch(SwitchMsg),
+    /// A local model was loaded for the waiting message.
+    ModelLoaded(u64, Result<u32, String>),
+    /// The model list was read.
+    Models(crate::model_list::Catalog),
     /// An earlier agent's part of a saved chat was read.
     ChatStretch(usize, Result<LogRead, String>),
     /// The chat's message box and its menus.
@@ -1873,8 +1897,6 @@ pub enum Msg {
     ChatRead(SessionId, Option<String>, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
     ChatCommands(Vec<Command>),
-    /// Hand the chat over to this agent pane.
-    ChatSwitch(SessionId),
     /// The agent taking over was read: its handover is typed in and the chat moves to it.
     ChatSwitched(SessionId, u64, Result<LogRead, String>),
     /// A long handover transcript was written, or why the switch could not finish.
@@ -2125,6 +2147,10 @@ impl App {
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
         crate::settings_more::share_agy_path(&settings.more.agy_path);
+        let reduced_motion = settings
+            .more
+            .reduce_motion
+            .effective(dawsha_winsafe::reduced_motion());
         let saved_layout = match settings.sessions.layout {
             saved if sessions::is_sessions(saved) => saved,
             _ => Layout::Grid,
@@ -2214,6 +2240,7 @@ impl App {
             show_resume: false,
             show_new: false,
             start: Default::default(),
+            models: Default::default(),
             new_other: None,
             ask: AskState::default(),
             show_more: false,
@@ -2371,6 +2398,7 @@ impl App {
             setup_patterns_editor,
             setup_commands: Vec::new(),
             setup_note: String::new(),
+            checks: folders::SettingsChecks::default(),
             setup_checkouts: dawsha_workspace::MainCheckouts::new(),
             pending_prompts: Vec::new(),
             main_window: None,
@@ -2380,7 +2408,8 @@ impl App {
             pages: pages::Pages::default(),
             show_mini_menu: false,
             companion: Companion::new(std::time::Instant::now()),
-            reduced_motion: dawsha_winsafe::reduced_motion(),
+            reduced_motion,
+            moves: Default::default(),
             pip_life: Default::default(),
             pip_ui: Default::default(),
             pip_seated: Default::default(),
@@ -2415,6 +2444,8 @@ impl App {
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
             stirred: std::time::Instant::now(),
+            drains_behind: 0,
+            visible_now: Default::default(),
             tray_ready: false,
             saved_dialog: None,
             preset_dialog: None,
@@ -2588,6 +2619,23 @@ impl App {
     /// The panes on screen and where each sits: all of them in a grid, or only the focused one,
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
+        match self.visible_now.borrow().as_ref() {
+            Some(shown) => shown.clone(),
+            None => self.work_out_visible(),
+        }
+    }
+
+    /// Whether something is being dragged that needs every pointer move.
+    pub fn drags_pointer(&self) -> bool {
+        self.pip_ui.drag.is_some()
+            || self.sessions.resize.is_some()
+            || self.files.bottom_panel_drag_start.is_some()
+            || self.files.column_drag_start.is_some()
+            || self.files.shell.drag.is_some()
+            || self.files.previews.dragging()
+    }
+
+    pub(crate) fn work_out_visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
             Layout::Grid => {
                 let awake: Vec<usize> = (0..self.panes.len())
@@ -2828,13 +2876,13 @@ fn chat_link_rows(app: &mut App, session: SessionId, work: &mut LinkWork) {
         .or_insert_with(|| (launch.cwd.clone(), pane.snapshot.seq, Vec::new()));
     let rows = app.chat.of(session).map(|chat| chat.visible_rows());
     for row in rows.into_iter().flatten() {
-        if crate::file_links::has_path_candidate(&row.text)
-            && !app.file_link_cache.contains(&item.0, &row.text)
+        if crate::file_links::has_path_candidate(row.text)
+            && !app.file_link_cache.contains(&item.0, row.text)
             && app
                 .file_link_pending
-                .insert((item.0.clone(), row.text.clone()))
+                .insert((item.0.clone(), row.text.to_string()))
         {
-            item.2.push(row.text);
+            item.2.push(row.text.to_string());
         }
     }
 }
@@ -2869,12 +2917,27 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     if !routine(&msg) {
         app.stirred = std::time::Instant::now();
     }
+    if let Some(pointer) = crate::wake::pointer() {
+        app.cursor_position = pointer;
+    }
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
+    let shown = moves::shown(app);
     let opened = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
-    let task = handle_message(app, msg);
+    let task = if matches!(msg, Msg::Output) {
+        let (text_only, task) = apply::drain_output(app);
+        // Terminal text changes no pane, chat or layout, so nothing below has anything to do.
+        if text_only {
+            chat_panes::release(app, routed);
+            return Task::batch([moved, task]);
+        }
+        task
+    } else {
+        handle_message(app, msg)
+    };
     files::review::settle(app);
     tabs::settle(app);
+    moves::settle(app, shown);
     if let Some(said) = said {
         notes_history::keep(app, said);
     }
@@ -3237,6 +3300,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return Task::batch(cli_tasks);
             }
         }
+        Msg::Output => return drain(app),
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
         Msg::Work(message) => return work::work_update(app, message),
@@ -3925,8 +3989,15 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Quiet(message) => return quiet::update(app, message),
         Msg::Drawer(message) => return drawer::update(app, message),
         Msg::WhenDone(message) => return when_done::update(app, message),
-        Msg::ChatSwitch(to) => return chat_switch::begin(app, to),
         Msg::Switch(message) => return chat_switch::update(app, message),
+        Msg::ModelLoaded(request, result) => return chat_switch::loaded(app, request, result),
+        Msg::Models(catalog) => {
+            app.models.catalog = Some(catalog);
+            app.models.loading = false;
+            if app.chat.compose.complete.is_some() {
+                return chat_box::complete(app);
+            }
+        }
         Msg::ChatStretch(place, result) => chat_memory::stretch_read(app, place, result),
         Msg::ChatSwitched(to, request, result) => {
             return chat_switch::finish(app, to, request, result)
@@ -4354,7 +4425,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MiniSend => return mini_state::send(app),
         Msg::Mini(message) => return mini_state::update_mini(app, message),
         Msg::MiniReview(session) => return windows::mini_review(app, session),
-        Msg::MiniSwitchAgent(session) => return windows::mini_switch_agent(app, session),
         Msg::MiniHide(index) => {
             if let Some(session) = app.panes.get(index).map(|pane| pane.snapshot.session.0) {
                 app.mini_hidden.insert(session);
@@ -4417,8 +4487,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             app.show_folders = false;
             if app.show_settings {
-                self::folders::refresh_setup(app);
-                app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
+                let setup = self::folders::refresh_setup(app);
+                let bridge = self::folders::read_bridge(app);
                 let mcp = mcp_show(app);
                 let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
@@ -4432,8 +4502,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
-                    app.cli_on_path = crate::cli_path::read();
                     return Task::batch([
+                        setup,
+                        bridge,
                         startup_read(),
                         fonts,
                         mcp,
@@ -4444,8 +4515,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         connected,
                     ]);
                 }
-                app.cli_on_path = crate::cli_path::read();
                 return Task::batch([
+                    setup,
+                    bridge,
                     startup_read(),
                     mcp,
                     instructions,
@@ -4794,9 +4866,16 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetupCommandEdit(action) => {
             app.setup_command_editor.perform(action);
         }
-        Msg::SetupPatternsEdit(action) => app.setup_patterns_editor.perform(action),
+        Msg::SetupPatternsEdit(action) => {
+            if !(app.checks.reading_setup() && action.is_edit()) {
+                app.setup_patterns_editor.perform(action);
+            }
+        }
+        Msg::SettingsChecked(answer) => self::folders::checked(app, answer),
         Msg::SaveWorktreeInclude => {
-            if let Some(folder) = app.settings.folder.clone() {
+            if app.checks.reading_setup() {
+                app.status = "The project's local files are still being read.".to_string();
+            } else if let Some(folder) = app.settings.folder.clone() {
                 let patterns = app.setup_patterns_editor.text();
                 match dawsha_workspace::save_worktree_setup(
                     &mut app.setup_checkouts,

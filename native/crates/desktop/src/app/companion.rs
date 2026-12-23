@@ -2,12 +2,12 @@
 
 use super::prefs::change_settings;
 use super::{pip_life, pip_play, App};
-use crate::companion::{animates, Mood};
+use crate::companion::Mood;
 use crate::mini::{pill_for, Pill};
 use crate::pip_stats::Stat;
 use std::time::Instant;
 
-/// Reads the panes' status into Pip and moves its animation on, at most one frame per tick. Every session
+/// Reads the panes' status into Pip; its widget animates it. Every session
 /// finishing its work is one cheer, and dozing off is one nap.
 pub(super) fn companion_tick(app: &mut App) {
     let now = Instant::now();
@@ -21,9 +21,6 @@ pub(super) fn companion_tick(app: &mut App) {
         app.companion.mood(now),
         crate::companion_prefs::minute_of_day(),
     );
-    let on_screen = app.window_visible || app.mini_window.is_some();
-    let animate = on_screen && animates(app.reduced_motion) && app.companion.moving(shown);
-    app.companion.advance(now, animate);
     app.companion.asleep = shown == Mood::Sleeping;
     pip_life::tick(app, &pills, now);
     pip_play::tick(app, shown, now);

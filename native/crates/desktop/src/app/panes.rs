@@ -111,10 +111,16 @@ pub(super) fn resize_all(app: &mut App) {
 
 pub(super) fn ask_close(app: &mut App, i: usize) {
     let Some(pane) = app.panes.get(i) else { return };
-    if pane.ended() {
+    let whole = chat_of(app, i);
+    let ended = whole.iter().all(|&at| app.panes[at].ended()) && pane.ended();
+    if pane.member && ended {
+        close_chat(app, whole);
+    } else if ended {
         close_by_user(app, i);
     } else if app.settings.confirm_close {
         app.confirm_close = Some(pane.snapshot.session);
+    } else if pane.member {
+        close_chat(app, whole);
     } else {
         let session = pane.snapshot.session;
         app.send(Message::Kill { session });
@@ -126,9 +132,43 @@ pub(super) fn confirm_close(app: &mut App) {
     let Some(session) = app.confirm_close.take() else {
         return;
     };
-    app.send(Message::Kill { session });
-    if let Some(i) = position(app, session) {
-        close_by_user(app, i);
+    match position(app, session) {
+        Some(i) if app.panes[i].member => close_chat(app, chat_of(app, i)),
+        found => {
+            app.send(Message::Kill { session });
+            if let Some(i) = found {
+                close_by_user(app, i);
+            }
+        }
+    }
+}
+
+/// The panes of the chat pane `i` belongs to: its agents and nothing else that shares the pane.
+pub(crate) fn chat_of(app: &App, i: usize) -> Vec<usize> {
+    let Some(pane) = app.panes.get(i).filter(|pane| pane.member) else {
+        return vec![i];
+    };
+    super::tabs::members(app, super::tabs::group_of(pane))
+        .into_iter()
+        .filter(|&at| app.panes[at].member)
+        .collect()
+}
+
+/// Ends every agent of a chat. The one that answers is offered back.
+fn close_chat(app: &mut App, panes: Vec<usize>) {
+    let sessions: Vec<_> = panes
+        .iter()
+        .map(|&i| (app.panes[i].snapshot.session, app.panes[i].aside))
+        .collect();
+    for (session, aside) in sessions {
+        let Some(i) = position(app, session) else {
+            continue;
+        };
+        if !app.panes[i].ended() {
+            app.send(Message::Kill { session });
+        }
+        super::tabs::closing(app, i, !aside);
+        remove_pane(app, i);
     }
 }
 

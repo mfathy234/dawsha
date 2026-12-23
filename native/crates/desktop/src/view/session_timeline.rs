@@ -111,7 +111,7 @@ fn event_row<'a>(
         TimelineKind::State => (icons::INFO, Ink::Text3),
     };
     let mark: Element<'a, Msg> = match state_of(event) {
-        Some(state) => ui::state_mark(look, state, false),
+        Some(state) => ui::state_mark(look, state, false, None),
         None => ui::icon_ink(look, icon, ui::tokens::ICON_MD, ink),
     };
     let edited = event

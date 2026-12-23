@@ -18,6 +18,7 @@ fn project_file_names_accept_only_session_jsonl() {
 fn title_info_skips_injected_instructions_and_keeps_automatic_labels() {
     let head = [
         user_line("# AGENTS.md instructions for C:\\work"),
+        user_line("# AGENTS.md instructions\n\n<INSTRUCTIONS>\n# Rules\n</INSTRUCTIONS>"),
         user_line(
             "This session is being continued from a previous conversation that ran out of context.",
         ),

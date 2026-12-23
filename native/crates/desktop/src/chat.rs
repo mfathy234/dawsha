@@ -75,15 +75,18 @@ pub struct ChatLightbox {
     pub image_index: usize,
 }
 
+/// A row borrowed from the log, as each frame draws it.
+pub type ShownRow<'a> = Row<&'a str, &'a dawsha_chat::ToolCall, &'a [String]>;
+
 /// One row of the thread as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Row {
+pub struct Row<S = String, C = Box<dawsha_chat::ToolCall>, E = Vec<String>> {
     pub kind: RowKind,
     /// Who wrote the row: "You", the agent's name or "Tool".
-    pub who: String,
-    pub text: String,
+    pub who: S,
+    pub text: S,
     /// The call behind a tool row.
-    pub tool: Option<Box<dawsha_chat::ToolCall>>,
+    pub tool: Option<C>,
     /// Source session for image actions, when this row came from a session log.
     pub session: Option<SessionId>,
     /// Turn index for image actions, when this row came from a session log.
@@ -93,7 +96,23 @@ pub struct Row {
     /// Original image indices for retained handles.
     pub image_indices: Vec<usize>,
     /// Image paths that failed validation, shown beside other transcript content.
-    pub image_errors: Vec<String>,
+    pub image_errors: E,
+}
+
+impl ShownRow<'_> {
+    fn owned(self) -> Row {
+        Row {
+            kind: self.kind,
+            who: self.who.to_string(),
+            text: self.text.to_string(),
+            tool: self.tool.map(|call| Box::new(call.clone())),
+            session: self.session,
+            turn_index: self.turn_index,
+            images: self.images,
+            image_indices: self.image_indices,
+            image_errors: self.image_errors.to_vec(),
+        }
+    }
 }
 
 /// One stretch of the chat in which one agent answered.
@@ -108,6 +127,8 @@ pub struct Stretch {
     pub turns: Vec<Turn>,
     /// The divider shown before this stretch; None for the first one.
     pub divider: Option<String>,
+    /// The model that answered, as its replies are headed; None when nothing says which.
+    pub model: Option<String>,
 }
 
 /// A checked file waiting to be typed into the active agent's composer.
@@ -130,14 +151,16 @@ pub struct ChatState {
     pub read_seq: u64,
     /// What was kept across restarts has been put back.
     pub hydrated: bool,
-    /// The session a handover is being asked about.
-    pub confirm_to: Option<SessionId>,
-    /// The target picked while the agent that leaves is still working.
-    pub ask_working: Option<SessionId>,
-    /// The target that takes over once that agent stops.
-    pub switch_waiting: Option<SessionId>,
-    /// An agent started for this chat that is not ready yet.
-    pub starting: Option<crate::app::Starting>,
+    /// The model picked for the next message, when it was picked here.
+    pub choice: Option<crate::model_list::Choice>,
+    /// The message on its way to another model.
+    pub next: Option<crate::model_list::Outgoing>,
+    /// What each agent of this chat was last set to.
+    pub running: HashMap<SessionId, crate::model_list::Choice>,
+    /// The agent whose terminal is shown although another one answers.
+    pub peek: Option<SessionId>,
+    /// The open model list.
+    pub picker: Option<crate::model_list::Picker>,
     /// What each switch typed, by the stretch it began.
     pub got: HashMap<usize, String>,
     /// Stable identifier for this relay, preserved as the active agent changes.
@@ -261,14 +284,16 @@ impl ChatState {
             part: None,
             turns: Vec::new(),
             divider: None,
+            model: None,
         }];
         self.view = crate::chat_view_state::ViewState::default();
         self.hydrated = false;
         self.got.clear();
-        self.confirm_to = None;
-        self.ask_working = None;
-        self.switch_waiting = None;
-        self.starting = None;
+        self.choice = None;
+        self.next = None;
+        self.running.clear();
+        self.peek = None;
+        self.picker = None;
         self.relay_id = Some(format!("session-{}", session.0));
         self.seen.clear();
         self.todo = None;
@@ -289,7 +314,13 @@ impl ChatState {
         kind: Kind,
         prompts_before: usize,
         divider: String,
+        model: Option<String>,
     ) {
+        for stretch in &mut self.stretches {
+            if stretch.session == session && stretch.part.is_none() {
+                stretch.part = Some(0);
+            }
+        }
         let total = self.user_turns();
         if let Some(leaving) = self.active_session() {
             self.seen.insert(leaving, total);
@@ -301,6 +332,7 @@ impl ChatState {
             part: Some(prompts_before + 1),
             turns: Vec::new(),
             divider: Some(divider),
+            model,
         });
         self.todo = None;
         self.loaded_at = None;
@@ -396,54 +428,88 @@ impl ChatState {
             .collect()
     }
 
+    /// The name of the model `session` was last given by the chat, when the chat gave it one.
+    pub fn model_name(&self, session: SessionId) -> Option<String> {
+        let model = &self.running.get(&session)?.model;
+        (!model.name.is_empty()).then(|| model.name.clone())
+    }
+
     /// The number of user turns in the whole thread.
     pub fn user_turns(&self) -> usize {
-        self.rows()
+        self.stretches
             .iter()
-            .filter(|row| row.kind == RowKind::User)
+            .flat_map(|stretch| &stretch.turns)
+            .filter(|turn| turn.role == "user")
             .count()
     }
 
     /// The thread from the first stretch to the last, with a divider before each switch.
     pub fn rows(&self) -> Vec<Row> {
-        let mut rows = Vec::new();
-        for stretch in &self.stretches {
-            if let Some(divider) = &stretch.divider {
-                rows.push(Row {
+        self.rows_from(0).map(ShownRow::owned).collect()
+    }
+
+    /// The rows from place `skip` on, borrowed from the log.
+    fn rows_from(&self, skip: usize) -> impl Iterator<Item = ShownRow<'_>> {
+        self.stretches
+            .iter()
+            .flat_map(|stretch| {
+                let divider = stretch.divider.as_deref().map(Err);
+                let turns = stretch.turns.iter().enumerate().map(Ok);
+                divider
+                    .into_iter()
+                    .chain(turns)
+                    .map(move |item| (stretch, item))
+            })
+            .skip(skip)
+            .map(|(stretch, item)| match item {
+                Err(divider) => ShownRow {
                     kind: RowKind::Divider,
-                    who: String::new(),
-                    text: divider.clone(),
+                    who: "",
+                    text: divider,
                     tool: None,
                     session: None,
                     turn_index: None,
                     images: Vec::new(),
                     image_indices: Vec::new(),
-                    image_errors: Vec::new(),
-                });
-            }
-            rows.extend(stretch.turns.iter().enumerate().map(|(turn_index, turn)| {
-                let (image_indices, images) = turn
-                    .image_data
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(image_index, _)| {
-                        self.image_handles
-                            .get(&(stretch.session, turn_index, image_index))
-                            .cloned()
-                            .map(|handle| (image_index, handle))
-                    })
-                    .unzip();
-                row_of(
-                    turn,
-                    stretch.kind,
-                    stretch.session,
-                    turn_index,
-                    image_indices,
-                    images,
-                )
-            }));
+                    image_errors: &[],
+                },
+                Ok((turn_index, turn)) => self.row_at(stretch, turn_index, turn),
+            })
+    }
+
+    fn row_at<'a>(
+        &'a self,
+        stretch: &'a Stretch,
+        turn_index: usize,
+        turn: &'a Turn,
+    ) -> ShownRow<'a> {
+        let (image_indices, images) = turn
+            .image_data
+            .iter()
+            .enumerate()
+            .filter_map(|(image_index, _)| {
+                self.image_handles
+                    .get(&(stretch.session, turn_index, image_index))
+                    .cloned()
+                    .map(|handle| (image_index, handle))
+            })
+            .unzip();
+        let mut row = row_of(
+            turn,
+            stretch.kind,
+            stretch.session,
+            turn_index,
+            image_indices,
+            images,
+        );
+        if let Some(model) = stretch
+            .model
+            .as_deref()
+            .filter(|_| row.kind == RowKind::Reply)
+        {
+            row.who = model;
         }
-        rows
+        row
     }
 
     /// How many rows [`rows`](Self::rows) would make, without building them.
@@ -489,10 +555,9 @@ impl ChatState {
     }
 
     /// The thread's last rows, the most the view draws.
-    pub fn visible_rows(&self) -> Vec<Row> {
-        let rows = self.rows();
-        let skip = rows.len().saturating_sub(ROWS_MAX);
-        rows.into_iter().skip(skip).collect()
+    pub fn visible_rows(&self) -> Vec<ShownRow<'_>> {
+        self.rows_from(self.row_count().saturating_sub(ROWS_MAX))
+            .collect()
     }
 
     /// The rows an agent has not seen, when it was in the chat before; None when it never was (it gets the whole chat).
@@ -596,58 +661,58 @@ fn transcript_image_handle(bytes: &std::sync::Arc<[u8]>) -> iced::widget::image:
     iced::widget::image::Handle::from_bytes(bytes::Bytes::from_owner(std::sync::Arc::clone(bytes)))
 }
 
-fn row_of(
-    turn: &Turn,
+fn row_of<'a>(
+    turn: &'a Turn,
     kind: Kind,
     session: SessionId,
     turn_index: usize,
     image_indices: Vec<usize>,
     images: Vec<iced::widget::image::Handle>,
-) -> Row {
+) -> ShownRow<'a> {
     match turn.role.as_str() {
-        "user" => Row {
+        "user" => ShownRow {
             kind: RowKind::User,
-            who: "You".into(),
-            text: turn.text.clone(),
-            tool: turn.tool.clone(),
+            who: "You",
+            text: &turn.text,
+            tool: turn.tool.as_deref(),
             session: Some(session),
             turn_index: Some(turn_index),
             images,
             image_indices,
-            image_errors: turn.image_errors.clone(),
+            image_errors: &turn.image_errors,
         },
-        "notice" => Row {
+        "notice" => ShownRow {
             kind: RowKind::Notice,
-            who: String::new(),
-            text: turn.text.clone(),
+            who: "",
+            text: &turn.text,
             tool: None,
             session: Some(session),
             turn_index: Some(turn_index),
             images,
             image_indices,
-            image_errors: Vec::new(),
+            image_errors: &[],
         },
-        "tool" => Row {
+        "tool" => ShownRow {
             kind: RowKind::Tool,
-            who: "Tool".into(),
-            text: turn.text.clone(),
-            tool: turn.tool.clone(),
+            who: "Tool",
+            text: &turn.text,
+            tool: turn.tool.as_deref(),
             session: Some(session),
             turn_index: Some(turn_index),
             images,
             image_indices,
-            image_errors: turn.image_errors.clone(),
+            image_errors: &turn.image_errors,
         },
-        _ => Row {
+        _ => ShownRow {
             kind: RowKind::Reply,
-            who: kind.label().into(),
-            text: turn.text.clone(),
-            tool: turn.tool.clone(),
+            who: kind.label(),
+            text: &turn.text,
+            tool: turn.tool.as_deref(),
             session: Some(session),
             turn_index: Some(turn_index),
             images,
             image_indices,
-            image_errors: turn.image_errors.clone(),
+            image_errors: &turn.image_errors,
         },
     }
 }
@@ -664,6 +729,12 @@ pub fn part_of(turns: &[Turn], part: Option<usize>) -> Vec<Turn> {
     for turn in turns {
         if is_handover(turn) {
             seen_handovers += 1;
+            let asked = turn.text.split_once(crate::model_list::MESSAGE_MARK);
+            if let Some((_, message)) = asked.filter(|_| part.is_none_or(|k| k == seen_handovers)) {
+                let mut own = turn.clone();
+                own.text = message.trim().to_string();
+                out.push(own);
+            }
         } else if part.is_none_or(|k| k == seen_handovers) {
             out.push(turn.clone());
         }

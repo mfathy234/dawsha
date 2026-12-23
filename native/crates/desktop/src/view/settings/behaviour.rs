@@ -1,11 +1,11 @@
 //! The General and Agents rows with their own switches and typed values.
 
-use super::{line, toggle, Item, Keys};
+use super::{choice, line, toggle, Item, Keys};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::{MoreMsg, Typed};
 use crate::app::{App, Msg};
 use crate::pane::Kind as Agent;
-use crate::settings_more::{Limits, DRAWER_MAX, DRAWER_MIN};
+use crate::settings_more::{Limits, ReduceMotion, DRAWER_MAX, DRAWER_MIN};
 use crate::ui::segmented::SegStyle;
 use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_recordings::limits::{DEFAULT_KEEP_DAYS, DEFAULT_MEGABYTES};
@@ -86,6 +86,40 @@ pub(super) fn agy<'a>(app: &App, look: &Look) -> Item<'a> {
     )
 }
 
+pub(super) fn local_server<'a>(app: &App, look: &Look, which: Typed) -> Item<'a> {
+    let found = &app.settings_screen.local_models;
+    let (title, usual, address, said) = match which {
+        Typed::OllamaAddress => (
+            "Ollama",
+            "Found by itself",
+            &app.settings.more.ollama_address,
+            &found.ollama,
+        ),
+        _ => (
+            "LM Studio",
+            "Found by itself",
+            &app.settings.more.lm_studio_address,
+            &found.lm_studio,
+        ),
+    };
+    let said = match said {
+        _ if found.checking => "Checking\u{2026}".to_string(),
+        Some(said) => said.clone(),
+        None => "Not checked yet".to_string(),
+    };
+    typed(
+        app,
+        look,
+        which,
+        title,
+        said,
+        usual,
+        address.clone(),
+        PATH,
+        None,
+    )
+}
+
 pub(super) fn drawer_height<'a>(app: &App, look: &Look) -> Item<'a> {
     typed(
         app,
@@ -105,9 +139,28 @@ pub(super) fn live_activity<'a>(app: &App, look: &Look) -> Item<'a> {
     toggle(
         look,
         "Live activity",
-        Some("Animate what the agent touches in In this chat: new files, connectors and skills slide in, rows it reads or edits again glow. Off keeps the tab still; reduced motion in Windows also turns it off.".into()),
+        Some("Animate what the agent touches in In this chat: new files, connectors and skills slide in, rows it reads or edits again glow. Off keeps the tab still; Reduce motion also turns it off.".into()),
         on,
         Some(send(MoreMsg::LiveMotion(!on))),
+    )
+}
+
+pub(super) fn reduce_motion<'a>(app: &App, look: &Look) -> Item<'a> {
+    let now = app.settings.more.reduce_motion;
+    let options = [
+        ("Follow Windows", ReduceMotion::Windows),
+        ("On", ReduceMotion::On),
+        ("Off", ReduceMotion::Off),
+    ];
+    choice(
+        look,
+        "Reduce motion",
+        Some("On stops animations, the companion's too. Off animates even when Windows asks for less.".into()),
+        options
+            .into_iter()
+            .map(|(label, value)| (label, now == value, send(MoreMsg::ReduceMotion(value))))
+            .collect(),
+        true,
     )
 }
 
@@ -171,8 +224,8 @@ pub(super) fn relay_in_menu<'a>(app: &App, look: &Look) -> Item<'a> {
     let on = app.settings.more.relay_in_menu;
     toggle(
         look,
-        "Relay chat",
-        Some("Show Relay chat in the New session menu. One chat that several agents take turns in; Ctrl+Shift+M and the command palette still start one when this is off.".into()),
+        "New chat",
+        Some("Show New chat in the New session menu. One chat whose model you can change; Ctrl+Shift+M and the command palette still start one when this is off.".into()),
         on,
         Some(send(MoreMsg::RelayInMenu(!on))),
     )

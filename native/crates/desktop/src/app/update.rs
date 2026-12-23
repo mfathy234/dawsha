@@ -313,6 +313,9 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
             app.services.runtime.stop_container_log();
             super::restore::flush(app);
             super::missions::close_engine(app);
+            if let Some(link) = app.link.as_ref() {
+                link.flush();
+            }
             iced::exit()
         }
         Err(error) => {

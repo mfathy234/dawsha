@@ -38,6 +38,8 @@ pub struct ViewState {
     pub docs: HashMap<String, Arc<Vec<Block>>>,
     /// Open groups, long messages, summaries and diagram sources.
     pub open: HashSet<String>,
+    /// When a press opened or closed one of them or a tool call, so it can move there.
+    pub pressed: HashMap<String, std::time::Instant>,
     /// The person scrolled up to read; new rows do not move the thread.
     pub scrolled_up: bool,
     pub find: Option<Find>,
@@ -91,7 +93,17 @@ impl ViewState {
             .map_or_else(|| Arc::new(parse(text)), Arc::clone)
     }
 
+    /// Whether what is under `key` is drawn: it is `open`, or a press is still closing it. The moment of the press
+    /// comes with it.
+    pub fn folded(&self, key: &str, open: bool) -> Option<Option<std::time::Instant>> {
+        let since = self.pressed.get(key).copied();
+        let closing =
+            since.is_some_and(|since| crate::ui::motion::moving(since, crate::ui::motion::FOLD));
+        (open || closing).then_some(since)
+    }
+
     pub fn toggle(&mut self, key: String) {
+        self.pressed.insert(key.clone(), std::time::Instant::now());
         if !self.open.remove(&key) {
             self.open.insert(key);
         }

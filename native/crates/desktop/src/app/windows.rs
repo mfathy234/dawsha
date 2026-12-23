@@ -6,7 +6,6 @@ use super::panes::resize_all;
 use super::{prefs::change_settings, App, MiniMsg, Msg};
 use crate::mini;
 use crate::settings::{MiniBounds, Settings};
-use crate::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_core::ids::SessionId;
 use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
@@ -55,27 +54,6 @@ pub(super) fn mini_review(app: &mut App, session: SessionId) -> Task<Msg> {
         crate::files_ui::FilesMsg::SetMode(crate::files_ui::FilesMode::SourceControl),
     );
     Task::batch([refresh, show_main(app.main_window)])
-}
-
-/// Opens Chat on the selected agent or hands an existing chat over to it.
-pub(super) fn mini_switch_agent(app: &mut App, session: SessionId) -> Task<Msg> {
-    let Some(index) = app.panes.iter().position(|pane| {
-        pane.snapshot.session == session && pane.kind.agent().is_some() && !pane.ended()
-    }) else {
-        app.status = "That agent is no longer available.".into();
-        return Task::none();
-    };
-    let handing = app.chat.of(app
-        .panes
-        .get(app.focused)
-        .map_or(session, |p| p.snapshot.session));
-    let chat = if handing.is_some_and(|chat| chat.shown) && app.focused != index {
-        super::update(app, Msg::Switch(super::SwitchMsg::Pick(session)))
-    } else {
-        app.focused = index;
-        super::update(app, Msg::SetLayout(super::Layout::Chat))
-    };
-    Task::batch([chat, show_main(app.main_window)])
 }
 
 fn open_mini(app: &mut App) -> Task<Msg> {
@@ -242,7 +220,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             app.window_visible = true;
             app.window_is_focused = true;
             let task = focus_changed(app, true);
-            set_reduced(system_reduced_motion());
+            super::status::apply_motion(app);
             crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
             task
         }
@@ -580,6 +558,9 @@ pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<M
         let _ = sender.send(crate::remote_service::RemoteCommand::Shutdown);
     }
     super::update::install_on_quit(app);
+    if let Some(link) = app.link.as_ref() {
+        link.flush();
+    }
     iced::exit()
 }
 

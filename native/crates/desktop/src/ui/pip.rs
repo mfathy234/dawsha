@@ -107,7 +107,7 @@ impl<Message> canvas::Program<Message> for PipCanvas {
     }
 }
 
-fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
+pub(crate) fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
     let scale = size.width.min(size.height) / ART;
     let (mut asleep, mut eyes, mut mouth) = face(pip.mood);
     let pose = pip.pose;

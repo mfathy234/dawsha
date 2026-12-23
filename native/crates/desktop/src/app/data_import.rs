@@ -50,6 +50,7 @@ fn reload(app: &mut App) {
         app.status = warning.clone();
     }
     crate::settings_more::share_agy_path(&app.settings.more.agy_path);
+    super::status::apply_motion(app);
     super::agent_ui::sync_hub(app);
     crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
         ui: app.settings.ui_font.clone(),

@@ -1,22 +1,22 @@
 //! What a card shows while its first read runs, and when that read failed.
 
-use super::look::{mix, Ink, Look};
+use super::look::{Ink, Look};
 use super::motion;
 use super::tokens::*;
 use super::typo::{tc, Role};
-use iced::widget::canvas::{self, gradient, Frame, Path};
-use iced::widget::{column, row, Canvas, Row, Space};
-use iced::{mouse, window, Color, Element, Event, Length, Point, Rectangle, Renderer, Theme};
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::tree::{self, Tree};
+use iced::advanced::widget::Widget;
+use iced::advanced::{mouse, renderer, Clipboard, Shell};
+use iced::widget::{column, row, Row, Space};
+use iced::{
+    window, Background, Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme,
+};
+use std::time::Instant;
 
-const SHIMMER: Duration = Duration::from_millis(1600);
-const FRAME: Duration = Duration::from_millis(50);
 /// The height of one placeholder line.
 const BAR: f32 = 12.0;
 const LINES: [u16; 3] = [72, 56, 64];
-
-static START: OnceLock<Instant> = OnceLock::new();
 
 /// The shape of what is being read.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,16 +27,14 @@ pub enum Shape {
     Chart(f32),
 }
 
-/// A placeholder bar the size of the text it stands for, with a slow shimmer.
+/// A flat placeholder bar the size of the text it stands for. It shows only when the read takes a moment.
 pub fn skeleton<'a, M: 'a>(look: &Look, width: Length, height: f32) -> Element<'a, M> {
-    Canvas::new(Shimmer {
+    Element::new(Placeholder {
+        width,
+        height,
         base: look.fill_neutral,
-        shine: mix(look.p.text, look.p.surface, 10.0),
         radius: R_BADGE.min(height / 2.0),
     })
-    .width(width)
-    .height(Length::Fixed(height))
-    .into()
 }
 
 /// The placeholder of a card that has not had its first answer.
@@ -85,50 +83,92 @@ pub fn card_failed<'a, M: Clone + 'a>(
     .into()
 }
 
-struct Shimmer {
+struct Placeholder {
+    width: Length,
+    height: f32,
     base: Color,
-    shine: Color,
     radius: f32,
 }
 
-impl<M> canvas::Program<M> for Shimmer {
-    type State = ();
+/// When the placeholder was first on screen.
+#[derive(Default)]
+struct Waiting {
+    since: Option<Instant>,
+}
+
+impl Placeholder {
+    fn shown(since: Option<Instant>) -> bool {
+        motion::reduced() || since.is_some_and(|at| at.elapsed() >= motion::PLACEHOLDER_AFTER)
+    }
+}
+
+impl<M> Widget<M, Theme, Renderer> for Placeholder {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Waiting>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Waiting::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(self.width, Length::Fixed(self.height))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::atomic(limits, self.width, self.height)
+    }
 
     fn update(
-        &self,
-        _state: &mut (),
+        &mut self,
+        tree: &mut Tree,
         event: &Event,
-        _bounds: Rectangle,
+        _layout: Layout<'_>,
         _cursor: mouse::Cursor,
-    ) -> Option<canvas::Action<M>> {
-        let drawn = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
-        (drawn && !motion::reduced())
-            .then(|| canvas::Action::request_redraw_at(Instant::now() + FRAME))
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        if !matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
+            return;
+        }
+        let waiting = tree.state.downcast_mut::<Waiting>();
+        let since = *waiting.since.get_or_insert_with(Instant::now);
+        if !Self::shown(waiting.since) {
+            shell.request_redraw_at(since + motion::PLACEHOLDER_AFTER);
+        }
     }
 
     fn draw(
         &self,
-        _state: &(),
-        renderer: &Renderer,
+        tree: &Tree,
+        renderer: &mut Renderer,
         _theme: &Theme,
-        bounds: Rectangle,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
-        let shape = Path::rounded_rectangle(Point::ORIGIN, bounds.size(), self.radius.into());
-        if motion::reduced() {
-            frame.fill(&shape, self.base);
-        } else {
-            let elapsed = START.get_or_init(Instant::now).elapsed();
-            let phase = (elapsed.as_secs_f32() / SHIMMER.as_secs_f32()).fract();
-            let band = bounds.width.max(80.0);
-            let from = -band + phase * (bounds.width + band);
-            let sweep = gradient::Linear::new(Point::new(from, 0.0), Point::new(from + band, 0.0))
-                .add_stop(0.0, self.base)
-                .add_stop(0.5, self.shine)
-                .add_stop(1.0, self.base);
-            frame.fill(&shape, sweep);
+        _viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        if !Self::shown(tree.state.downcast_ref::<Waiting>().since) {
+            return;
         }
-        vec![frame.into_geometry()]
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: layout.bounds(),
+                border: Border {
+                    radius: self.radius.into(),
+                    ..Border::default()
+                },
+                ..renderer::Quad::default()
+            },
+            Background::Color(self.base),
+        );
     }
 }

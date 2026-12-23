@@ -3,6 +3,7 @@
 
 use super::card::card_style;
 use super::look::{alpha, mix, Ink, Look};
+use super::shade::{shade, Tones};
 use super::tokens::*;
 use super::typo::{line, Role};
 use crate::frame::model::State;
@@ -262,21 +263,43 @@ pub fn branch_width(words: &str) -> f32 {
     super::typo::text_width(words, Role::MonoSm, None) + ICON_SM + SP1 + 2.0 * BRANCH_PAD
 }
 
-/// A session's state where there is no room for its word: the coloured dot, the word in a tooltip.
-pub fn state_dot<'a, M: 'a>(look: &Look, state: State) -> Element<'a, M> {
+/// A session's state where there is no room for its word: the coloured dot, the word in a tooltip. `of` is the
+/// session, whose change of colour eases; without one the dot takes its colour at once.
+pub fn state_dot<'a, M: 'a>(look: &Look, state: State, of: Option<u64>) -> Element<'a, M> {
     let color = state_color(look, state);
-    let dot = container(Space::new())
+    let tones = Tones {
+        ink: color,
+        fill: color,
+    };
+    let dot = Space::new()
         .width(Length::Fixed(8.0))
-        .height(Length::Fixed(8.0))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(color)),
-            border: Border {
-                radius: R_PILL.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
+        .height(Length::Fixed(8.0));
+    let dot = eased(dot, of, tones, 0.0);
     super::tip_on(look, dot, state.label())
+}
+
+/// `content` in `tones` on a pill, easing to them when `of` says whose state it is.
+fn eased<'a, M: 'a>(
+    content: impl Into<Element<'a, M>>,
+    of: Option<u64>,
+    tones: Tones,
+    ring: f32,
+) -> Element<'a, M> {
+    match of {
+        Some(of) => shade(content, of, tones, R_PILL, ring),
+        None => container(content)
+            .style(move |_| container::Style {
+                text_color: Some(tones.ink),
+                background: Some(Background::Color(tones.fill)),
+                border: Border {
+                    color: tones.ink,
+                    width: ring,
+                    radius: R_PILL.into(),
+                },
+                ..container::Style::default()
+            })
+            .into(),
+    }
 }
 
 fn state_color(look: &Look, state: State) -> Color {
@@ -291,28 +314,32 @@ fn state_color(look: &Look, state: State) -> Color {
 
 /// A session's state in a pane header: a pill with a dot (a ring while idle) and its word, tinted
 /// while the session works or waits. Without the word, the pill says it in a tooltip.
-pub fn state_mark<'a, M: 'a>(look: &Look, state: State, worded: bool) -> Element<'a, M> {
+pub fn state_mark<'a, M: 'a>(
+    look: &Look,
+    state: State,
+    worded: bool,
+    of: Option<u64>,
+) -> Element<'a, M> {
     let color = state_color(look, state);
     let hollow = state == State::Idle;
     let word = worded.then(|| state.label());
-    let dot = container(Space::new())
+    let dot = Tones {
+        ink: color,
+        fill: if hollow {
+            Color { a: 0.0, ..color }
+        } else {
+            color
+        },
+    };
+    let space = Space::new()
         .width(Length::Fixed(8.0))
-        .height(Length::Fixed(8.0))
-        .style(move |_| container::Style {
-            background: (!hollow).then_some(Background::Color(color)),
-            border: Border {
-                color,
-                width: 1.5,
-                radius: R_PILL.into(),
-            },
-            ..container::Style::default()
-        });
+        .height(Length::Fixed(8.0));
     let fill = if hollow {
         alpha(look.p.text, 7.0)
     } else {
         alpha(color, 14.0)
     };
-    let mut content = row![dot]
+    let mut content = row![eased(space, of, dot, 1.5)]
         .spacing(SP1 + 2.0)
         .align_y(iced::Alignment::Center);
     if let Some(word) = word {
@@ -321,18 +348,15 @@ pub fn state_mark<'a, M: 'a>(look: &Look, state: State, worded: bool) -> Element
     let pill = container(content)
         .height(Length::Fixed(STATE_HEIGHT))
         .padding(Padding::from([0.0, STATE_PAD]))
-        .align_y(iced::alignment::Vertical::Center)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                radius: R_PILL.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
+        .align_y(iced::alignment::Vertical::Center);
+    let tones = Tones {
+        ink: look.p.text2,
+        fill,
+    };
+    let pill = eased(pill, of, tones, 0.0);
     match word {
         None => super::tip_on(look, pill, state.label()),
-        Some(_) => pill.into(),
+        Some(_) => pill,
     }
 }
 

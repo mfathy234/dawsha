@@ -6,6 +6,7 @@ use crate::transcript::{
     COMPACTED, INTERRUPTED,
 };
 use crate::{rows, tools, NoticeKind, Turn};
+use dawsha_timeline::transcript::unpasted;
 use serde_json::Value;
 
 /// Tags the harness writes into user records; such text is not the person's.
@@ -47,7 +48,8 @@ fn absorbed(record: &Value, out: &mut Vec<Turn>) {
     if record["operation"] != "remove" || record["reason"] != "absorbed_mid_turn" {
         return;
     }
-    let text = record["content"].as_str().unwrap_or("").trim();
+    let text = unpasted(record["content"].as_str().unwrap_or(""));
+    let text = text.trim();
     if text.is_empty() || SYSTEM_TAGS.iter().any(|tag| text.starts_with(tag)) {
         return;
     }
@@ -62,7 +64,7 @@ fn absorbed(record: &Value, out: &mut Vec<Turn>) {
 
 fn user(state: &mut LogReader, record: &Value, out: &mut Vec<Turn>) {
     let content = record.pointer("/message/content").unwrap_or(&Value::Null);
-    let text = content_text(content);
+    let text = unpasted(&content_text(content));
     let images = inline_images(content);
     let before = out.len();
     if record["isCompactSummary"] == true {

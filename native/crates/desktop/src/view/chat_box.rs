@@ -1,11 +1,8 @@
 //! The message box: the note about a full context, the attached pictures, what is offered while typing and the box itself.
 
 use crate::app::{composer_id, App, BoxKey, ComposeMsg, Msg};
-use crate::chat_compose::{
-    context_percent, ChatMenu, RowAction, CLAUDE_EFFORTS, CLAUDE_MODELS, CONTEXT_NOTE_AT,
-    EDITOR_MAX,
-};
-use crate::pane::Kind;
+use crate::chat_compose::{context_percent, ChatMenu, RowAction, CONTEXT_NOTE_AT, EDITOR_MAX};
+use crate::model_list::short_name;
 use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role};
 use dawsha_core::ids::SessionId;
 use iced::alignment::Alignment;
@@ -23,18 +20,27 @@ const METER: f32 = 48.0;
 const MENU_WIDTH: f32 = 300.0;
 
 pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let mut body = Column::new().spacing(ui::tokens::SP2);
+    // What comes and goes sits in one place of its own, so the box keeps the keyboard when it does.
+    let mut above = Column::new().spacing(ui::tokens::SP2);
+    let mut any = false;
     if let Some(note) = context_note(app, look) {
-        body = body.push(note);
+        above = above.push(note);
+        any = true;
     }
     if !app.chat.attachments.is_empty() {
-        body = body.push(chips(app, look));
+        above = above.push(chips(app, look));
+        any = true;
     }
     if let Some(list) = completion(app, look) {
-        body = body.push(list);
+        above = above.push(list);
+        any = true;
     }
     let input = ui::spotlight::mark("tour-chat-input", message_box(app, look));
-    body.push(input).into()
+    let gap = if any { ui::tokens::SP2 } else { 0.0 };
+    Column::new()
+        .push(above.padding(iced::Padding::ZERO.bottom(gap)))
+        .push(input)
+        .into()
 }
 
 /// "116k of 258k tokens" when the log gave both, else the share, as the released popover words it.
@@ -134,9 +140,11 @@ fn chips<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
 fn completion(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
     let list = app.chat.compose.complete.as_ref()?;
     let mut rows = Column::new();
+    let (mut pushed, mut lit) = (0, None);
     for (index, item) in list.rows.iter().enumerate() {
         if let Some(group) = item.group {
             rows = rows.push(ui::menu_group(look, group));
+            pushed += 1;
         }
         let mut face = row![
             ui::t(look, Role::Label, ui::isolate(&item.name)),
@@ -153,13 +161,23 @@ fn completion(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
         if matches!(item.action, RowAction::Insert(_)) && !item.kind.is_empty() {
             face = face.push(ui::tc(look, Role::Caption, Ink::Text3, item.kind.clone()));
         }
-        rows = rows.push(ui::press_row(
+        if index == list.selected {
+            lit = Some(pushed);
+        }
+        rows = rows.push(ui::press_row_lit(
             look,
             container(face).padding([0.0, ui::tokens::SP2]),
             index == list.selected,
             Msg::Compose(ComposeMsg::Pick(index)),
         ));
+        pushed += 1;
     }
+    let mark = ui::slide::Mark::Row {
+        fill: look.press,
+        inset: 0.0,
+        radius: ui::tokens::R_TILE,
+    };
+    let rows = ui::slide::glide(rows, lit, list.selected, mark);
     let shown = ui::scroll_fit(look, rows, room(app, LIST_HEIGHT));
     Some(
         ui::card(look, shown)
@@ -171,9 +189,10 @@ fn completion(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
 
 fn placeholder(app: &App) -> String {
     let screen = &app.chat.compose.screen;
-    let Some(kind) = app.chat.active_kind() else {
+    if app.chat.active_kind().is_none() {
         return "Type a message…".into();
-    };
+    }
+    let name = short_name(&crate::app::chosen_model(app).model);
     if screen.ended {
         "This session has ended.".into()
     } else if screen.approval || screen.ask.is_some() {
@@ -188,12 +207,9 @@ fn placeholder(app: &App) -> String {
                 HINT_TWO_LINES
             }
     }) {
-        format!("Message {}", kind.label())
+        format!("Ask {name}")
     } else {
-        format!(
-            "Message {}. Enter to send, Shift+Enter for a new line",
-            kind.label()
-        )
+        format!("Ask {name} anything, or type @ to ask another model once")
     }
 }
 
@@ -254,14 +270,17 @@ fn tools<'a>(app: &'a App, look: &Look, short: bool) -> Element<'a, Msg> {
     )]
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center);
-    if let Some(picker) = model_picker(app, look) {
-        bar = bar.push(picker);
+    for button in super::chat_picker::buttons(app, look) {
+        bar = bar.push(button);
     }
     if !short {
         bar = bar.push(Space::new().width(Length::Fill));
     }
     if let Some((meter, session)) = context_of(app).zip(session) {
         bar = bar.push(context_meter(app, look, meter, session));
+    }
+    if let Some(left) = super::chat_picker::left(app, look).filter(|_| !short) {
+        bar = bar.push(left);
     }
     let empty = app.chat.draft.trim().is_empty() && app.chat.attachments.is_empty();
     if screen.working && empty {
@@ -280,83 +299,6 @@ fn tools<'a>(app: &'a App, look: &Look, short: bool) -> Element<'a, Msg> {
     container(bar)
         .height(Length::Fixed(ui::tokens::H_MD))
         .into()
-}
-
-fn model_picker<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
-    let kind = app.chat.active_kind()?;
-    if !matches!(kind, Kind::Claude | Kind::Codex) {
-        return None;
-    }
-    let session = app.chat.active_session()?;
-    let model = active_status(app)
-        .and_then(|s| s.model_name.clone())
-        .unwrap_or_else(|| "Model".into());
-    let line = match app.chat.compose.effort.get(&session) {
-        Some(effort) => format!("{model} · {effort}"),
-        None => model.clone(),
-    };
-    let working = app.chat.compose.screen.working;
-    let open = app.chat.compose.menu == Some(ChatMenu::Model);
-    let button = ui::btn(look, ui::Kind::Ghost, line)
-        .size(ui::Size::Sm)
-        .trailing(icons::CHEVRON_DOWN)
-        .on_press_maybe(
-            (!working).then_some(Msg::Compose(ComposeMsg::Menu(Some(ChatMenu::Model)))),
-        );
-    let menu = open.then(|| model_menu(app, look, kind, session, &model));
-    Some(ui::anchored_start(
-        button,
-        menu,
-        Msg::Compose(ComposeMsg::Menu(None)),
-    ))
-}
-
-fn model_menu<'a>(
-    app: &'a App,
-    look: &Look,
-    kind: Kind,
-    session: SessionId,
-    model: &str,
-) -> Element<'a, Msg> {
-    let mut items = vec![ui::menu_group(look, "Model")];
-    if kind == Kind::Claude {
-        let lower = model.to_lowercase();
-        for (id, label, hint) in CLAUDE_MODELS {
-            let chosen = lower.contains(id);
-            items.push(ui::menu_item(
-                look,
-                Lead::None,
-                if chosen { model } else { label },
-                (!hint.is_empty()).then(|| hint.to_string()),
-                chosen,
-                Some(Msg::Compose(ComposeMsg::Model(id))),
-            ));
-        }
-        items.push(ui::menu_separator(look));
-        items.push(ui::menu_group(look, "Effort"));
-        let current = app.chat.compose.effort.get(&session);
-        let mut levels = Row::new().spacing(ui::tokens::SP1);
-        for level in CLAUDE_EFFORTS {
-            levels = levels.push(
-                ui::btn(look, ui::Kind::Ghost, level)
-                    .size(ui::Size::Sm)
-                    .pressed(current.is_some_and(|c| c == level))
-                    .on_press(Msg::Compose(ComposeMsg::Effort(level))),
-            );
-        }
-        items.push(levels.into());
-    } else {
-        items.push(ui::menu_item(
-            look,
-            Lead::None,
-            "Choose model and reasoning",
-            Some("/model".into()),
-            false,
-            Some(Msg::Compose(ComposeMsg::ModelInAgent)),
-        ));
-    }
-    items.push(ui::menu_group(look, "Applies from your next message"));
-    ui::menu(look, MENU_WIDTH, items)
 }
 
 fn context_meter<'a>(

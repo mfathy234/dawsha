@@ -4,7 +4,7 @@
 use crate::app::{mini_send_blocked, App, MiniMsg, Msg, SENT_FOR};
 use crate::mini::{self, Pill};
 use crate::pane::Pane;
-use crate::ui::{self, icons, BarSize, Ink, Kind, Level, Look, Role, Tone};
+use crate::ui::{self, icons, BarSize, Ink, Kind, Level, Look, Role};
 use dawsha_core::ids::SessionId;
 use iced::widget::{column, container, mouse_area, row, Column};
 use iced::{Element, Length};
@@ -54,38 +54,6 @@ fn now_line(app: &App, pane: &Pane, pill: Pill, question: &str) -> String {
         Pill::Idle => "Idle".to_string(),
         Pill::Ended => "Exited".to_string(),
     }
-}
-
-/// The relay chat's chip and one button for each other agent it can be handed to.
-fn relay_row(app: &App, look: &Look, pane: &Pane) -> Option<Element<'static, Msg>> {
-    let session = pane.snapshot.session;
-    if app.chat.active_session() != Some(session) || app.chat.stretches.len() < 2 {
-        return None;
-    }
-    let mut kinds = vec![pane.kind];
-    let mut line = row![ui::chip(
-        look,
-        Tone::Accent,
-        format!("Relay · {}", pane.kind.label())
-    )]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center);
-    for other in &app.panes {
-        if other.kind.agent().is_none() || other.ended() || kinds.contains(&other.kind) {
-            continue;
-        }
-        kinds.push(other.kind);
-        line = line.push(
-            ui::btn(
-                look,
-                Kind::Ghost,
-                format!("Switch to {}", other.kind.label()),
-            )
-            .size(ui::Size::Sm)
-            .on_press(Msg::MiniSwitchAgent(other.snapshot.session)),
-        );
-    }
-    Some(line.into())
 }
 
 fn answer_buttons(
@@ -150,9 +118,6 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
     let mut body: Column<'static, Msg> = column![title].spacing(ui::tokens::SP3);
-    if let Some(relay) = relay_row(app, look, pane) {
-        body = body.push(relay);
-    }
     body = body.push(ui::tc(
         look,
         Role::Secondary,

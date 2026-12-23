@@ -216,11 +216,11 @@ pub fn latest_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M
         },
         ..button::Style::default()
     });
-    container(pill)
+    let placed = container(pill)
         .center_x(Length::Fill)
         .align_bottom(Length::Fill)
-        .padding(tokens::SP3)
-        .into()
+        .padding(tokens::SP3);
+    super::enter::enter(placed, super::motion::ARRIVE_RISE, super::motion::PILL).into()
 }
 
 /// Ctrl+F's bar in the top right corner of the thread.

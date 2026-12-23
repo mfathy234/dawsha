@@ -59,7 +59,8 @@ pub(super) fn popup<'a>(
     let (top, shown) = place(app.window.height, under, tall);
     let mut at = 0;
     let mut items = column![].spacing(SP_H);
-    for each in list {
+    let mut lit = None;
+    for (child, each) in list.into_iter().enumerate() {
         items = items.push(match each {
             Row::Heading(words) => container(ui::line(look, Role::Caption, Ink::Text3, words))
                 .padding([0.0, SP2])
@@ -67,12 +68,20 @@ pub(super) fn popup<'a>(
                 .into(),
             Row::Separator => ui::menu_separator(look),
             Row::Item(item) => {
-                let current = item.press.is_some() && at == app.pane_menu.cursor;
+                if item.press.is_some() && at == app.pane_menu.cursor {
+                    lit = Some(child);
+                }
                 at += usize::from(item.press.is_some());
-                entry(app, look, *item, current)
+                entry(app, look, *item)
             }
         });
     }
+    let mark = ui::slide::Mark::Row {
+        fill: look.hover,
+        inset: 0.0,
+        radius: ui::tokens::R_TILE,
+    };
+    let items = ui::slide::glide(items, lit, app.pane_menu.cursor, mark);
     let face = ui::menu::menu_scroll(look, (WIDTH, shown.max(0.0)), SCROLL_ID, items.into());
     let close = Msg::Sidebar(SidebarMsg::Menu(menu.clone()));
     let x = (right - WIDTH).min(app.window.width - WIDTH - MARGIN);
@@ -81,7 +90,7 @@ pub(super) fn popup<'a>(
     ui::popup_layer(face, Anchor::At(x.max(MARGIN), top), close)
 }
 
-fn entry<'a>(app: &App, look: &Look, item: Item, current: bool) -> Element<'a, Msg> {
+fn entry<'a>(app: &App, look: &Look, item: Item) -> Element<'a, Msg> {
     let faint = if item.press.is_some() && item.danger {
         look.p.err
     } else {
@@ -98,7 +107,7 @@ fn entry<'a>(app: &App, look: &Look, item: Item, current: bool) -> Element<'a, M
         hint: item.hint,
         danger: item.danger,
         checked: item.checked,
-        current,
+        current: false,
         reason: item.reason,
         press: item.press,
     };

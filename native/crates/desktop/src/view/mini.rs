@@ -9,7 +9,7 @@ use dawsha_core::ids::SessionId;
 use iced::widget::{column, container, mouse_area, row, stack, Column, Space};
 use iced::{Element, Length, Padding};
 
-use super::companion::{pip, pip_for};
+use super::companion::{motion, pip, pip_for};
 use super::home_marks::agent_mark;
 use super::mini_detail::{composer, detail};
 use super::mini_rows::{row_details, with_pull};
@@ -156,7 +156,7 @@ fn header(
     let face = app
         .settings
         .companion
-        .then(|| pip_for(app, std::time::Instant::now()));
+        .then(|| (pip_for(app, std::time::Instant::now()), motion(app)));
     let listing = !in_form && selected.is_none();
     if !listing {
         line = line.push(icon(
@@ -169,7 +169,7 @@ fn header(
             line = line.push(ui::t(look, Role::SectionTitle, "New session"));
         }
         if let Some(face) = face {
-            line = line.push(pip(face, PIP_SIZE));
+            line = line.push(pip(face.0, face.1, PIP_SIZE));
         }
     } else {
         let needs = rows.iter().filter(|row| row.pill == Pill::NeedsYou).count();
@@ -258,7 +258,7 @@ fn list_name(
     look: &Look,
     count: usize,
     needs: usize,
-    face: Option<crate::ui::pip::Pip>,
+    face: Option<(crate::ui::pip::Pip, super::companion::Motion)>,
 ) -> Element<'static, Msg> {
     let look = *look;
     iced::widget::responsive(move |size| {
@@ -280,7 +280,7 @@ fn list_name(
             }
         }
         if let Some(face) = face.filter(|_| room >= PIP_SIZE) {
-            line = line.push(pip(face, PIP_SIZE));
+            line = line.push(pip(face.0, face.1, PIP_SIZE));
         }
         line.into()
     })
