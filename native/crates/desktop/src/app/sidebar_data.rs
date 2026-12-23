@@ -32,6 +32,18 @@ fn holder<'a>(projects: &'a [Project], folder: &str) -> Option<&'a Project> {
         .max_by_key(|p| p.folder.len())
 }
 
+/// A worktree Dawsha made for a session reads as "shop · worktree", without the code in its folder's name.
+fn named(project: Project) -> Project {
+    let base = project.name.rsplit_once("-preset-").map(|(base, _)| base);
+    match base.filter(|_| dawsha_workspace::is_preset_worktree(&project.folder)) {
+        Some(base) if !base.is_empty() => Project {
+            name: format!("{base} · worktree"),
+            ..project
+        },
+        _ => project,
+    }
+}
+
 /// The saved projects, then one for the current folder and each session's folder none of them holds.
 pub fn projects(app: &App) -> Vec<Project> {
     let mut projects = app.settings.sidebar.projects.clone();
@@ -39,7 +51,7 @@ pub fn projects(app: &App) -> Vec<Project> {
     let open = app.panes.iter().map(folder_of);
     for folder in current.chain(open) {
         if holder(&projects, &folder).is_none() {
-            projects.push(Project::new(&folder));
+            projects.push(named(Project::new(&folder)));
         }
     }
     projects
