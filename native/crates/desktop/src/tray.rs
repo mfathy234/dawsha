@@ -231,7 +231,7 @@ pub fn cat_icon_pixels(state: PipState, accent: Accent) -> Vec<u8> {
                 }
             }
             if ellipse_contains(px, py, 16.0, 19.5, 12.5, 11.0)
-                || (across >= 1.0 && across <= 6.0 && (py - 23.0).abs() <= (across - 1.0) * 0.5)
+                || ((1.0..=6.0).contains(&across) && (py - 23.0).abs() <= (across - 1.0) * 0.5)
             {
                 colour = Some(body);
             }
