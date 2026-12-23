@@ -4,6 +4,7 @@
 
 mod args;
 mod checks;
+pub use checks::failure_code;
 mod mask;
 mod resolve;
 mod runner;
@@ -112,6 +113,12 @@ pub trait AgentHost: Send + Sync + 'static {
     fn approve(&self, approval: Approval) -> bool;
     /// Set when the pane closes or access is turned off.
     fn cancel_flag(&self, pane_id: &str) -> Arc<AtomicBool>;
+    /// The cookie jar of a project folder.
+    fn cookies(&self, _project: &str) -> Vec<crate::Cookie> {
+        Vec::new()
+    }
+    /// Keeps what a request changed in the jar.
+    fn keep_cookies(&self, _project: &str, _before: &[crate::Cookie], _after: &[crate::Cookie]) {}
     /// Keeps a masked history entry.
     fn record(&self, project: &str, entry: Value);
     /// Keeps a finished collection run, already masked, among the past runs.

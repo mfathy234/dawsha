@@ -9,6 +9,8 @@ use dawsha_system::{
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 /// What one pane's waiting state asks for in this scan.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -147,8 +149,32 @@ pub fn needs_entry(
     entry
 }
 
-/// Adds one entry at the top of the saved history. The id is one more than the largest saved id.
-pub fn append_history(folder: &Path, entry_at: impl FnOnce(i64) -> Value) -> Result<(), String> {
+/// The history keeps at most this much of a message.
+const MAX_KEPT_MESSAGE: usize = 500;
+/// One writer of the history at a time: every write loads the list, changes it and saves it.
+static HISTORY: Mutex<()> = Mutex::new(());
+static HISTORY_CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// How many times this window has written the history.
+pub fn history_changes() -> u64 {
+    HISTORY_CHANGES.load(Ordering::Relaxed)
+}
+
+/// Runs a change of the saved history alone, then tells the list it changed.
+pub fn change_history<T>(change: impl FnOnce() -> T) -> T {
+    let _alone = HISTORY.lock().unwrap_or_else(PoisonError::into_inner);
+    let done = change();
+    HISTORY_CHANGES.fetch_add(1, Ordering::Relaxed);
+    done
+}
+
+/// Adds one entry at the top of the saved history, with secrets masked, and answers its id: one more than the
+/// largest saved id. An equal message kept earlier goes, so it is listed once, at its newest time.
+pub fn append_history(folder: &Path, entry_at: impl FnOnce(i64) -> Value) -> Result<i64, String> {
+    change_history(|| append(folder, entry_at))
+}
+
+fn append(folder: &Path, entry_at: impl FnOnce(i64) -> Value) -> Result<i64, String> {
     let mut list = load_notifications(folder);
     let next = list
         .iter()
@@ -156,9 +182,24 @@ pub fn append_history(folder: &Path, entry_at: impl FnOnce(i64) -> Value) -> Res
         .max()
         .unwrap_or(0)
         + 1;
-    let mut entries = vec![entry_at(next)];
+    let mut entry = entry_at(next);
+    if let Some(message) = entry.get("message").and_then(Value::as_str) {
+        let kept: String = crate::ask_mask::mask_secrets(message)
+            .chars()
+            .take(MAX_KEPT_MESSAGE)
+            .collect();
+        entry["message"] = json!(kept);
+    }
+    let same = |old: &Value| {
+        ["message", "source", "group", "target"]
+            .iter()
+            .all(|field| old.get(field) == entry.get(field))
+    };
+    list.retain(|old| !same(old));
+    let mut entries = vec![entry];
     entries.append(&mut list);
-    save_notifications(folder, &Value::Array(entries))
+    save_notifications(folder, &Value::Array(entries))?;
+    Ok(next)
 }
 
 /// The Electron user-data folder: `DAWSHA_USER_DATA` when set, otherwise `Dawsha` under `%APPDATA%`.

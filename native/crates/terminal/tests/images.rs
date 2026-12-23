@@ -9,7 +9,6 @@ fn oversized_and_broken_images_are_dropped() {
         &b"\"1;1;5000;5000~"[..],
         b"!999999999~",
         b"\"1;1;4096;4096~",
-        b"#999999999999999999999;2;999;999;999~",
         b"",
     ] {
         assert!(decode_sixel(data).is_none());

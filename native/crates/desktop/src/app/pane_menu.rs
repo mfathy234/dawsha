@@ -1,0 +1,375 @@
+//! The pane header's "…" menu: the released entries, its sub-menus and its keys.
+
+use super::care::CareMsg;
+use super::merge_back::{pane_worktree, MergeMsg};
+use super::sidebar::{Menu, SidebarMsg};
+use super::{App, Layout, Msg, LAUNCHERS};
+use crate::pane::Kind;
+use crate::sessions_prefs::GridStyle;
+use crate::ui::icons::{self, Icon};
+use iced::keyboard::{self, key::Named, Key};
+use iced::Task;
+
+/// The id of the menu's scroller.
+pub const SCROLL_ID: &str = "pane-menu";
+
+/// A list that takes the menu's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sub {
+    Move,
+    Tag,
+    Terminal,
+}
+
+#[derive(Debug, Default)]
+pub struct PaneMenu {
+    pub sub: Option<Sub>,
+    /// Where the arrow keys stand, counted over the rows that can be pressed.
+    pub cursor: usize,
+}
+
+#[derive(Debug, Clone)]
+pub enum PaneMenuMsg {
+    Sub(Sub),
+    Move(u64, usize),
+    Large(u64),
+    Pin(u64),
+    Terminal(u64, usize),
+    Find(u64),
+    Replay(u64),
+    Export(u64),
+    CopyReply(u64),
+    CopyPrompt(u64),
+    Clear(u64),
+    Restart(u64),
+    Handoff(u64, usize),
+    Timeline(u64),
+    Run(u64, Box<Msg>),
+    HandoffReady(usize, String, String),
+    Exported(Result<Option<String>, String>),
+}
+
+pub struct Item {
+    pub label: String,
+    pub icon: Option<Icon>,
+    pub hint: Option<String>,
+    /// None when the entry cannot be pressed.
+    pub press: Option<Msg>,
+    /// Why it cannot.
+    pub reason: Option<&'static str>,
+    pub danger: bool,
+    pub checked: bool,
+    /// The agent whose mark leads the row in place of an icon.
+    pub mark: Option<Kind>,
+}
+
+pub enum Row {
+    Heading(&'static str),
+    Separator,
+    Item(Box<Item>),
+}
+
+fn item(label: impl Into<String>, icon: Icon, press: Msg) -> Item {
+    Item {
+        label: label.into(),
+        icon: Some(icon),
+        hint: None,
+        press: Some(press),
+        reason: None,
+        danger: false,
+        checked: false,
+        mark: None,
+    }
+}
+
+fn keyed(app: &App, mut item: Item, command: &str) -> Item {
+    item.hint = crate::commands::shortcut_for(app, command);
+    item
+}
+
+fn off(mut item: Item, reason: &'static str) -> Item {
+    item.press = None;
+    item.reason = Some(reason);
+    item
+}
+
+fn act(message: PaneMenuMsg) -> Msg {
+    Msg::PaneMenu(message)
+}
+
+fn position(app: &App, session: u64) -> Option<usize> {
+    app.panes
+        .iter()
+        .position(|p| p.snapshot.session.0 == session)
+}
+
+/// The launchers a pane can be continued in: the agents it is not.
+fn others(app: &App, i: usize) -> Vec<usize> {
+    let kind = app.panes[i].kind;
+    if kind.agent().is_none() {
+        return Vec::new();
+    }
+    LAUNCHERS
+        .iter()
+        .enumerate()
+        .filter(|(_, (each, _, _))| each.agent().is_some() && *each != kind)
+        .map(|(at, _)| at)
+        .collect()
+}
+
+fn can_make_large(app: &App, i: usize) -> bool {
+    app.layout == Layout::Grid
+        && app.settings.sessions.grid_style == GridStyle::Focus
+        && (0..app.panes.len()).filter(|&at| app.awake(at)).count() > 1
+        && app.large_pane() != i
+}
+
+fn recorded(app: &App, session: u64) -> bool {
+    let session = dawsha_core::ids::SessionId(session);
+    app.recording_paused.contains_key(&session)
+        || app
+            .panel
+            .recordings
+            .entries
+            .iter()
+            .flatten()
+            .any(|entry| entry.live && crate::recordings::session_id(&entry.id) == Some(session))
+}
+
+/// What the menu of pane `i` lists now, in the released order.
+pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row> {
+    let Some(pane) = app.panes.get(i) else {
+        return Vec::new();
+    };
+    if let Some(sub) = app.pane_menu.sub {
+        return super::pane_menu_sub::rows(app, i, sub);
+    }
+    let session = pane.snapshot.session.0;
+    let run = |msg: Msg| act(PaneMenuMsg::Run(session, Box::new(msg)));
+    let care = |msg: CareMsg| Msg::Sidebar(SidebarMsg::Care(msg));
+    let sub = |sub| act(PaneMenuMsg::Sub(sub));
+    let mut rows = vec![
+        Row::Heading("Pane"),
+        Row::Item(Box::new(item("Move pane…", icons::LAYOUT, sub(Sub::Move)))),
+    ];
+    let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
+    if can_make_large(app, i) {
+        let large = item(
+            "Make large",
+            icons::MAXIMIZE,
+            act(PaneMenuMsg::Large(session)),
+        );
+        push(large);
+    }
+    let details = Msg::Sidebar(SidebarMsg::PaneInfo(session));
+    push(item("Details", icons::INFO, details));
+    let (starred, pinned) = (pane.mine.starred, pane.mine.pinned);
+    let star = if starred { "Unpin" } else { "Pin to top" };
+    push(item(
+        star,
+        icons::PIN,
+        care(CareMsg::Pin(session, !starred)),
+    ));
+    let pin = if pinned { "Unpin pane" } else { "Pin pane" };
+    push(item(pin, icons::PIN, act(PaneMenuMsg::Pin(session))));
+    push(item("Tag…", icons::TAG, sub(Sub::Tag)));
+
+    rows.push(Row::Separator);
+    rows.push(Row::Heading("Session"));
+    let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
+    push(item("New terminal", icons::PLUS, sub(Sub::Terminal)));
+    let find = item("Find…", icons::SEARCH, act(PaneMenuMsg::Find(session)));
+    push(keyed(app, find, "pane.find"));
+    let replay = act(PaneMenuMsg::Replay(session));
+    push(item("Replay session", icons::REPLAY, replay));
+    let export = act(PaneMenuMsg::Export(session));
+    push(item("Export transcript…", icons::DOWNLOAD, export));
+    let title = super::sidebar::sessions(app)
+        .into_iter()
+        .find(|s| s.id == session)
+        .map_or_else(|| pane.name.clone(), |s| s.title);
+    let name = Msg::Sidebar(SidebarMsg::Copy(title));
+    push(item("Copy session name", icons::COPY, name));
+    let reply = act(PaneMenuMsg::CopyReply(session));
+    push(item("Copy last reply", icons::COPY, reply));
+    let prompt = act(PaneMenuMsg::CopyPrompt(session));
+    push(item("Copy current prompt", icons::COPY, prompt));
+    let clear = item(
+        "Clear scrollback",
+        icons::ERASER,
+        act(PaneMenuMsg::Clear(session)),
+    );
+    push(if app.term.can_clear {
+        clear
+    } else {
+        off(clear, "Restart the background service to clear scrollback")
+    });
+    let id = dawsha_core::ids::SessionId(session);
+    let paused = app.recording_paused.get(&id).copied().unwrap_or(false);
+    let label = if paused {
+        "Resume recording"
+    } else {
+        "Pause recording"
+    };
+    let pause = item(
+        label,
+        icons::HISTORY,
+        run(Msg::SetRecordingPaused(id, !paused)),
+    );
+    push(if recorded(app, session) {
+        pause
+    } else {
+        off(pause, "This terminal is not being recorded")
+    });
+    if pane.ended() {
+        let restart = act(PaneMenuMsg::Restart(session));
+        push(item("Restart", icons::REFRESH, restart));
+    }
+
+    let handoffs = others(app, i);
+    if !handoffs.is_empty() {
+        rows.push(Row::Separator);
+        rows.push(Row::Heading("Hand over"));
+        for at in handoffs {
+            let label = format!("Continue in {}", LAUNCHERS[at].0.label());
+            let press = act(PaneMenuMsg::Handoff(session, at));
+            let mut entry = item(label, icons::PLUS, press);
+            entry.mark = Some(LAUNCHERS[at].0);
+            rows.push(Row::Item(Box::new(entry)));
+        }
+    }
+
+    rows.push(Row::Separator);
+    rows.push(Row::Heading("Open and review"));
+    let mut push = |item: Item| rows.push(Row::Item(Box::new(item)));
+    let timeline = item(
+        "Show session timeline",
+        icons::HISTORY,
+        act(PaneMenuMsg::Timeline(session)),
+    );
+    push(keyed(app, timeline, "session.timeline"));
+    if pane.kind.agent().is_some() {
+        let chat = Msg::Sidebar(SidebarMsg::PaneInfo(session));
+        let chat = item("In this chat", icons::INVENTORY, chat);
+        push(keyed(app, chat, "pane.inventory"));
+    }
+    let repository = pane.launch.as_ref().is_some_and(|launch| {
+        matches!(
+            app.pane_git_status.get(&launch.cwd),
+            Some(super::PaneGitStatus::Ready(_))
+        )
+    });
+    let changes = keyed(
+        app,
+        item("Changes…", icons::COMMIT, run(Msg::OpenPaneGit(i))),
+        "pane.changes",
+    );
+    push(if repository {
+        changes
+    } else {
+        off(changes, "This pane folder is not a git repository")
+    });
+    if pane_worktree(pane).is_some() {
+        let merge = run(Msg::Merge(MergeMsg::Open(session)));
+        push(item("Merge back…", icons::COMMIT, merge));
+    }
+    if pane.kind == Kind::Claude && app.bridge.as_ref().is_some_and(|bridge| !bridge.installed) {
+        let on = Msg::AskBridge(crate::bridge::BridgeAction::Install);
+        push(item("Turn on live info", icons::INFO, run(on)));
+    }
+    for (label, press) in extras {
+        push(Item {
+            label,
+            icon: None,
+            hint: None,
+            press: press.map(&run),
+            reason: None,
+            danger: false,
+            checked: false,
+            mark: None,
+        });
+    }
+
+    rows.push(Row::Separator);
+    let mut close = item("Close pane", icons::CLOSE, run(Msg::AskClose(i)));
+    close.danger = true;
+    rows.push(Row::Item(Box::new(close)));
+    rows
+}
+
+fn open_session(app: &App) -> Option<(u64, Menu)> {
+    match &app.sidebar.menu {
+        Some(menu @ Menu::Pane(session, ..)) => Some((*session, menu.clone())),
+        _ => None,
+    }
+}
+
+/// The arrows, Enter and Escape of an open menu; no other key reaches the program behind it.
+pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    let (session, menu) = open_session(app)?;
+    let keyboard::Event::KeyPressed { key, .. } = event else {
+        return None;
+    };
+    let i = position(app, session)?;
+    let presses: Vec<Msg> = rows(app, i, crate::view::pane_menu_extras(app, i))
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Item(item) => item.press,
+            _ => None,
+        })
+        .collect();
+    let count = presses.len().max(1);
+    let cursor = app.pane_menu.cursor.min(count - 1);
+    let before = cursor;
+    match key {
+        Key::Named(Named::ArrowDown) => app.pane_menu.cursor = (cursor + 1) % count,
+        Key::Named(Named::ArrowUp) => app.pane_menu.cursor = (cursor + count - 1) % count,
+        Key::Named(Named::Home) => app.pane_menu.cursor = 0,
+        Key::Named(Named::End) => app.pane_menu.cursor = count - 1,
+        Key::Named(Named::Enter) => {
+            if let Some(press) = presses.into_iter().nth(cursor) {
+                return Some(super::update(app, press));
+            }
+        }
+        Key::Named(Named::Escape | Named::ArrowLeft) if app.pane_menu.sub.is_some() => {
+            app.pane_menu = PaneMenu::default();
+        }
+        Key::Named(Named::Escape) => {
+            return Some(super::update(app, Msg::Sidebar(SidebarMsg::Menu(menu))));
+        }
+        _ => {}
+    }
+    if app.pane_menu.cursor != before && count > 1 {
+        let y = app.pane_menu.cursor as f32 / (count - 1) as f32;
+        let to = iced::widget::scrollable::RelativeOffset { x: 0.0, y };
+        return Some(iced::widget::operation::snap_to(SCROLL_ID, to));
+    }
+    Some(Task::none())
+}
+
+pub(super) fn update(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
+    if let PaneMenuMsg::Sub(sub) = message {
+        app.pane_menu = PaneMenu {
+            sub: Some(sub),
+            cursor: 0,
+        };
+        return Task::none();
+    }
+    match message {
+        PaneMenuMsg::HandoffReady(launcher, folder, text) => {
+            super::pane_menu_transcript::handoff_ready(app, launcher, folder, text)
+        }
+        PaneMenuMsg::Exported(done) => {
+            match done {
+                Ok(Some(path)) => app.status = format!("Transcript saved to {path}"),
+                Ok(None) => {}
+                Err(error) => app.status = format!("Could not export the transcript: {error}"),
+            }
+            Task::none()
+        }
+        message => {
+            app.sidebar.menu = None;
+            super::pane_menu_jobs::run(app, message)
+        }
+    }
+}

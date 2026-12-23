@@ -12,6 +12,8 @@ use iced::widget::{column, container, row, stack, Space};
 use iced::{Element, Length};
 
 const FIND_WIDTH: f32 = 460.0;
+const FIND_ROOM: f32 = 52.0;
+const FIND_REPLACE_ROOM: f32 = 92.0;
 const SETTINGS_WIDTH: f32 = 220.0;
 const MENU_WIDTH: f32 = 260.0;
 
@@ -49,6 +51,11 @@ pub(super) fn surface<'a>(
     .tab(document.indent_rules.tab_size)
     .focused(state.editor_focus)
     .marks(editor_marks::collect(state, path, document))
+    .room(match (state.find_open, state.editor_ui.replace_shown) {
+        (false, _) => 0.0,
+        (true, false) => FIND_ROOM,
+        (true, true) => FIND_REPLACE_ROOM,
+    })
     .find(
         state
             .find_open

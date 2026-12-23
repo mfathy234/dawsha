@@ -1,6 +1,7 @@
 //! The column beside the text: numbers, breakpoints, test, agent and change marks, fold arrows.
 
-use super::draw::{faded, quad, rgb, ring, words, Row, FOLD_LEFT, GLYPH_RIGHT};
+use super::draw::{FOLD_LEFT, GLYPH_RIGHT};
+use super::paint::{faded, quad, rgb, ring, words, Row};
 use super::view_state::State;
 use super::widget::CodeEditor;
 use super::{Breakpoint, Change, LineMarks, TestMark};
@@ -37,14 +38,19 @@ pub(super) fn gutter<M>(
     } else {
         faded(rgb(colors.gutter), 0.55)
     };
+    let number = (line + 1).to_string();
+    let left = NUMBER_WIDTH - number.len() as f32 * state.advance;
+    // The software renderer does not clip a short text to its bounds, so a number mostly cut off is left out.
+    let cut = height / 4.0;
+    let shown = row.y >= bounds.y - cut && row.y + height <= bounds.y + bounds.height + cut;
     words(
         renderer,
-        (line + 1).to_string(),
-        Point::new(bounds.x + NUMBER_WIDTH, row.y),
+        if shown { number } else { String::new() },
+        Point::new(bounds.x + left, row.y),
         size,
         font,
         ink,
-        text::Alignment::Right,
+        text::Alignment::Left,
         bounds,
     );
     let dot = |x: f32, side: f32| {

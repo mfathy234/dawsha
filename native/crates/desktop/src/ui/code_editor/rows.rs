@@ -61,6 +61,8 @@ pub(super) fn wrap_starts(line: &str, tab: usize, cols: usize) -> Vec<usize> {
 #[derive(Debug, Default)]
 pub struct RowMap {
     starts: Vec<u32>,
+    /// One row a line, so no list is needed.
+    plain: Option<usize>,
 }
 
 impl RowMap {
@@ -72,16 +74,33 @@ impl RowMap {
             total += count;
             total
         }));
-        Self { starts }
+        Self {
+            starts,
+            plain: None,
+        }
+    }
+
+    /// `lines` lines of one row each.
+    pub fn plain(lines: usize) -> Self {
+        Self {
+            starts: Vec::new(),
+            plain: Some(lines),
+        }
     }
 
     /// The number of rows.
     pub fn total(&self) -> usize {
+        if let Some(lines) = self.plain {
+            return lines;
+        }
         self.starts.last().copied().unwrap_or(0) as usize
     }
 
     /// The first row of a line.
     pub fn row_of(&self, line: usize) -> usize {
+        if let Some(lines) = self.plain {
+            return line.min(lines);
+        }
         self.starts
             .get(line)
             .or(self.starts.last())
@@ -91,12 +110,18 @@ impl RowMap {
 
     /// True when a line is on no row.
     pub fn hidden(&self, line: usize) -> bool {
+        if let Some(lines) = self.plain {
+            return line >= lines;
+        }
         self.starts.get(line) == self.starts.get(line + 1)
     }
 
     /// The line on a row, and which of the line's rows it is.
     pub fn line_at(&self, row: usize) -> (usize, usize) {
         let row = row.min(self.total().saturating_sub(1));
+        if self.plain.is_some() {
+            return (row, 0);
+        }
         let line = self
             .starts
             .partition_point(|&start| start as usize <= row)

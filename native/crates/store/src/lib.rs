@@ -5,3 +5,4 @@ pub mod settings_transfer;
 pub mod shell_history;
 
 mod atomic;
+pub use atomic::write_atomic;

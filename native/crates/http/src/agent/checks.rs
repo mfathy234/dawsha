@@ -147,7 +147,7 @@ pub(super) fn body_preview(body: &Value) -> String {
     }
 }
 
-pub(super) fn failure_code(message: &str) -> &'static str {
+pub fn failure_code(message: &str) -> &'static str {
     let lower = message.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
     if has(&["cancelled"]) {

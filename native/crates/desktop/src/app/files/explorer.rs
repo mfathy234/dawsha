@@ -281,6 +281,9 @@ pub(super) fn open_at(
     let active_before = app.files.active_path().map(str::to_string);
     app.files.select(path);
     let (index, new) = app.files.open_tab_at(path, line, column);
+    if line.is_some() {
+        app.files.previews.choice.insert(path.to_string(), false);
+    }
     if app.files.active_path() != active_before.as_deref() {
         super::editor_tabs::clear_history(&mut app.files);
     }

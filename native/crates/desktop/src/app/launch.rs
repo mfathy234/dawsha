@@ -76,7 +76,7 @@ fn spawn(
     extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
     // A command put in place of the agent gets no flags of ours, as in Electron.
-    if configured.is_none() {
+    if super::starts_with_full_access(app.settings.full_access, index) {
         crate::settings_start::add_full_access(&mut extra, kind, app.settings.full_access);
     }
     let program = match kind {

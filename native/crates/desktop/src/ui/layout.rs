@@ -314,7 +314,7 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
 /// The widget id of the right side panel's scroll area.
 pub const SIDE_SCROLL: &str = "side-panel-body";
 
-fn named_scroll<'a, M: 'a>(
+pub(super) fn named_scroll<'a, M: 'a>(
     look: &Look,
     id: &'static str,
     content: impl Into<Element<'a, M>>,
@@ -432,6 +432,11 @@ pub fn scroll_fit_named<'a, M: 'a>(
     .into()
 }
 
+const LIST_BAR: f32 = 6.0;
+const LIST_BAR_GAP: f32 = 4.0;
+/// The room [`scroll_listed`] keeps for its bar; what stands under such a list leaves the same free.
+pub const LIST_BAR_ROOM: f32 = LIST_BAR + LIST_BAR_GAP;
+
 /// [`scroll_watched`] with an id, so the list can also be scrolled from code.
 pub fn scroll_listed<'a, M: 'a>(
     look: &Look,
@@ -452,9 +457,9 @@ pub fn scroll_listed<'a, M: 'a>(
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()
-            .width(6)
+            .width(LIST_BAR)
             .scroller_width(6)
-            .spacing(4),
+            .spacing(LIST_BAR_GAP),
     )
 }
 
@@ -592,5 +597,36 @@ pub fn page_fixed<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, 
         })
         .width(Length::Fill)
         .height(Length::Fill)
+        .into()
+}
+
+/// A stage that scrolls both ways under a widget id, for a zoomed picture.
+pub fn stage_scroll<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    let bar = scrollable::Scrollbar::new().width(6).scroller_width(6);
+    scrollable(content)
+        .id(id)
+        .direction(scrollable::Direction::Both {
+            vertical: bar,
+            horizontal: bar,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
+/// A picture on its own rounded ground; white paper for a drawing that expects it.
+pub fn paper<'a, M: 'a>(content: impl Into<Element<'a, M>>, white: bool) -> Element<'a, M> {
+    iced::widget::container(content)
+        .style(move |_| iced::widget::container::Style {
+            background: white.then(|| iced::Color::WHITE.into()),
+            border: iced::border::rounded(super::tokens::R_CONTROL),
+            ..iced::widget::container::Style::default()
+        })
         .into()
 }

@@ -36,8 +36,14 @@ pub enum Want {
     Jump(i8),
     /// A right press at this screen row.
     Menu(usize),
+    Find,
+    Prompt(i8),
+    CopyReply,
     /// A double click at this screen row.
     Select(usize),
+    Export,
+    /// Continue in the agent of this launcher.
+    Handoff(usize),
 }
 
 pub enum Summary {
@@ -85,7 +91,7 @@ pub struct Picture {
 pub struct Pictures(VecDeque<Picture>);
 
 /// The most decoded pixels one pane keeps.
-pub const PANE_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+pub const PANE_PICTURE_BYTES: usize = 32 * 1024 * 1024;
 const PANE_PICTURES: usize = 64;
 
 impl Pictures {
@@ -108,12 +114,18 @@ impl Pictures {
 pub struct State {
     /// The supervisor said it reads messages 33 and up.
     pub rich: bool,
+    /// The supervisor can drop a session's kept history.
+    pub can_clear: bool,
     /// The features last told to the supervisor: images, cell width and height.
     pub told: Option<(bool, u16, u16)>,
     pub request: u64,
     pub pending: HashMap<u64, (SessionId, Want)>,
     pub cache: HashMap<SessionId, Cache>,
     pub open: Option<(SessionId, Open)>,
+    /// The find bar, over the session it searches.
+    pub find: Option<(SessionId, crate::term_find::Find)>,
+    /// The supervisor said it reads message 36, a paste.
+    pub pastes: bool,
     pub pictures: HashMap<SessionId, Pictures>,
     /// Sessions whose Reading view does not open again until they are back at the bottom.
     pub read_once: HashSet<SessionId>,

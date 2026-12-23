@@ -2,7 +2,9 @@
 //! back to the latest row.
 
 mod diagram;
+mod edit;
 mod message;
+mod overlay;
 mod summary;
 mod tool;
 
@@ -70,6 +72,8 @@ struct Draw<'a> {
     watchable: Option<String>,
     /// Rows from here on were rewound or edited away.
     dim_from: Option<usize>,
+    /// Several agents took turns in this chat, so each reply names its own.
+    relay: bool,
 }
 
 pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
@@ -78,8 +82,11 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let draw = Draw::new(app, look);
         let lines = draw.lines();
         // A short thread sits at the foot of the pane.
-        let body =
-            row![Space::new().height(Length::Fixed(size.height)), lines].align_y(Alignment::End);
+        let body = row![
+            Space::new().height(Length::Fixed(size.height)),
+            chat_rows::column(lines)
+        ]
+        .align_y(Alignment::End);
         ui::layout::scroll_listed(&look, thread_id(), body, |viewport| {
             let below = viewport.content_bounds().height
                 - viewport.absolute_offset().y
@@ -94,34 +101,10 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if app.chat.view.scrolled_up {
         layers = layers.push(chat_rows::latest_pill(&look, msg(ChatViewMsg::Latest)));
     }
-    if let Some(bar) = find_bar(app, &look) {
+    if let Some(bar) = overlay::find_bar(app, &look) {
         layers = layers.push(bar);
     }
     layers.into()
-}
-
-fn find_bar(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
-    let find = app.chat.view.find.as_ref()?;
-    let count = match (find.query.trim().is_empty(), find.found.len()) {
-        (true, _) => String::new(),
-        (false, 0) => "0 of 0".into(),
-        (false, total) => format!("{} of {total}", find.current + 1),
-    };
-    let input = ui::field(look, "Find", find.query.clone())
-        .id(crate::app::chat_view::find_id())
-        .on_input(|query| msg(ChatViewMsg::FindText(query)))
-        .on_submit(msg(ChatViewMsg::FindStep(1)));
-    let bar = chat_rows::find_bar(
-        look,
-        input,
-        count,
-        (
-            msg(ChatViewMsg::FindStep(-1)),
-            msg(ChatViewMsg::FindStep(1)),
-            msg(ChatViewMsg::FindClose),
-        ),
-    );
-    Some(ui::on_escape(bar, msg(ChatViewMsg::FindClose)))
 }
 
 impl<'a> Draw<'a> {
@@ -137,6 +120,11 @@ impl<'a> Draw<'a> {
             cards: cards_by_row(app),
             watchable: watchable(app),
             dim_from: dim_from(app, &turns),
+            relay: app
+                .chat
+                .stretches
+                .iter()
+                .any(|stretch| stretch.divider.is_some()),
             app,
             look,
             rows,
@@ -165,6 +153,15 @@ impl<'a> Draw<'a> {
         if let Some(line) = super::rewind::tried_line(self.app, &self.look) {
             lines = lines.push(line);
         }
+        lines = self.entry_lines(lines);
+        if let Some(working) = overlay::working_line(self) {
+            lines = lines.push(working);
+        }
+        lines.into()
+    }
+
+    /// The thread's entries, the runs of tool rows held tight together.
+    fn entry_lines(&self, mut lines: Column<'a, Msg>) -> Column<'a, Msg> {
         let shown: HashSet<usize> = (self.skipped..self.skipped + self.rows.len()).collect();
         let mut tools = Column::new().spacing(1);
         let mut held = false;
@@ -187,10 +184,7 @@ impl<'a> Draw<'a> {
         if held {
             lines = lines.push(tools);
         }
-        if let Some(working) = self.working_line() {
-            lines = lines.push(working);
-        }
-        lines.into()
+        lines
     }
 
     /// One entry's element, and whether it belongs to the tight run of tool rows.
@@ -313,35 +307,6 @@ impl<'a> Draw<'a> {
         iced::widget::center_x(body)
             .padding([ui::tokens::SP7, ui::tokens::SP6])
             .into()
-    }
-
-    /// "Working · 3m" and how to stop it, while the agent works.
-    fn working_line(&self) -> Option<Element<'static, Msg>> {
-        let session = self.app.chat.active_session()?;
-        if !crate::app::chat_view::working(self.app, session) {
-            return None;
-        }
-        let asked = self
-            .turns
-            .iter()
-            .rev()
-            .filter_map(|turn| *turn)
-            .find(|turn| turn.role == "user")
-            .and_then(|turn| turn.at);
-        let minutes = asked.map_or(0, |at| (crate::services::now_millis() - at) / 60_000);
-        let words = match minutes {
-            1..=59 => format!("Working · {minutes}m"),
-            60.. => format!("Working · {}h {}m", minutes / 60, minutes % 60),
-            _ => "Working".into(),
-        };
-        let line = row![
-            ui::spinner::spinner(&self.look),
-            ui::line(&self.look, Role::Body, Ink::Text2, words),
-            ui::line(&self.look, Role::Secondary, Ink::Text3, "Esc to interrupt"),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
-        Some(line.into())
     }
 }
 

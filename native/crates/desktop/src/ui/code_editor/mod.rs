@@ -5,18 +5,24 @@
 //! warning and info underlines, find match, occurrence, bracket pair), each with an optional hover text. A press on a sign
 //! comes back as [`Event::Gutter`] with its [`Part`].
 
+mod around;
+mod document_view;
 mod draw;
 mod gutter;
+mod paint;
 mod rows;
+mod scrolling;
 mod view_state;
 mod widget;
 
 use iced::Point;
 use std::collections::BTreeMap;
 use std::ops::Range;
+use std::sync::Arc;
 
+pub use document_view::DocumentView;
 pub use rows::{follow, RowMap};
-pub use view_state::{DocumentView, Matches, MATCH_LIMIT};
+pub use view_state::{Matches, MATCH_LIMIT};
 pub use widget::{code_editor, CodeEditor};
 
 /// The sign of a breakpoint.
@@ -69,7 +75,6 @@ pub struct LineMarks {
     pub test: Option<TestMark>,
     pub agent: Option<AgentSign>,
     pub change: Option<Change>,
-    pub coverage: Option<Coverage>,
 }
 
 /// How a range is decorated.
@@ -95,6 +100,8 @@ pub struct RangeMark {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Marks {
     pub lines: BTreeMap<usize, LineMarks>,
+    /// Shared, because a file has as many as it has lines.
+    pub coverage: Arc<BTreeMap<usize, Coverage>>,
     pub ranges: Vec<RangeMark>,
 }
 

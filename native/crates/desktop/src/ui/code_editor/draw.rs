@@ -1,17 +1,18 @@
 //! Paints the rows on screen, the gutter signs, the decorations, the carets and the scroll bars.
 
+use super::around::{guides, hover, occurrences, sticky};
 use super::gutter::gutter;
-use super::view_state::{Segment, State, MATCH_LIMIT};
+use super::paint::{
+    faded, quad, rgb, ring, shape, squiggle, stretches, styles, words, Row, Shaped,
+};
+use super::view_state::{State, MATCH_LIMIT};
 use super::widget::{thumbs, CodeEditor, Local};
 use super::{Coverage, Decoration, RangeMark};
-use crate::ui::code_layout::{
-    boundaries, line_height, selection_runs, BASE_MARK, PAD_TOP, TEXT_LEFT,
-};
-use dawsha_editor::{editor_colors, structure, Span};
-use iced::advanced::renderer::{self, Renderer as _};
-use iced::advanced::text::{self, Paragraph as _, Renderer as _};
-use iced::widget::text::Span as TextSpan;
-use iced::{alignment, Background, Border, Color, Pixels, Point, Rectangle, Renderer, Size};
+use crate::ui::code_layout::{line_height, PAD_TOP, TEXT_LEFT};
+use dawsha_editor::{editor_colors, structure};
+use iced::advanced::renderer::Renderer as _;
+use iced::advanced::text::{self, Renderer as _};
+use iced::{Color, Point, Rectangle, Renderer, Size};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -24,191 +25,9 @@ pub(super) const FOLD_LEFT: f32 = 68.0;
 /// Rows longer than this draw only the part on screen.
 const LONG_ROW: usize = 600;
 
-type Paragraph = <Renderer as text::Renderer>::Paragraph;
-
-struct Shaped {
-    paragraph: Paragraph,
-    edges: Vec<f32>,
-}
-
 /// The shaped rows of the last redraw, so an unchanged row is not shaped again.
 #[derive(Default)]
-pub(super) struct Cache(RefCell<HashMap<u64, Shaped>>);
-
-pub(super) fn rgb([r, g, b]: [u8; 3]) -> Color {
-    Color::from_rgb8(r, g, b)
-}
-
-pub(super) fn faded(color: Color, a: f32) -> Color {
-    Color { a, ..color }
-}
-
-pub(super) fn quad(renderer: &mut Renderer, bounds: Rectangle, fill: Color) {
-    renderer.fill_quad(
-        renderer::Quad {
-            bounds,
-            ..renderer::Quad::default()
-        },
-        Background::Color(fill),
-    );
-}
-
-pub(super) fn ring(
-    renderer: &mut Renderer,
-    bounds: Rectangle,
-    fill: Color,
-    edge: Color,
-    radius: f32,
-) {
-    renderer.fill_quad(
-        renderer::Quad {
-            bounds,
-            border: Border {
-                color: edge,
-                width: 1.0,
-                radius: radius.into(),
-            },
-            ..renderer::Quad::default()
-        },
-        Background::Color(fill),
-    );
-}
-
-pub(super) fn words(
-    renderer: &mut Renderer,
-    content: String,
-    at: Point,
-    size: f32,
-    font: iced::Font,
-    color: Color,
-    align: text::Alignment,
-    clip: Rectangle,
-) {
-    renderer.fill_text(
-        iced::advanced::Text {
-            content,
-            bounds: Size::new(f32::INFINITY, line_height(size)),
-            size: Pixels(size),
-            line_height: text::LineHeight::Absolute(Pixels(line_height(size))),
-            font,
-            align_x: align,
-            align_y: alignment::Vertical::Top,
-            shaping: text::Shaping::Advanced,
-            wrapping: text::Wrapping::None,
-        },
-        at,
-        color,
-        clip,
-    );
-}
-
-fn shape(shown: &str, styles: &[(Range<usize>, Color)], ink: Color, size: f32) -> Shaped {
-    let chars: Vec<char> = shown.chars().collect();
-    let piece = |range: Range<usize>, color: Color| -> TextSpan<'static, ()> {
-        TextSpan::new(
-            chars
-                .get(range)
-                .unwrap_or_default()
-                .iter()
-                .collect::<String>(),
-        )
-        .color(color)
-    };
-    let mut spans: Vec<TextSpan<'static, ()>> =
-        vec![TextSpan::new(BASE_MARK.to_string()).color(ink)];
-    let mut at = 0;
-    for (range, color) in styles {
-        let start = range.start.clamp(at, chars.len());
-        let end = range.end.clamp(start, chars.len());
-        if start > at {
-            spans.push(piece(at..start, ink));
-        }
-        if end > start {
-            spans.push(piece(start..end, *color));
-        }
-        at = end;
-    }
-    if at < chars.len() {
-        spans.push(piece(at..chars.len(), ink));
-    }
-    let paragraph = Paragraph::with_spans(iced::advanced::Text {
-        content: spans.as_slice(),
-        bounds: Size::INFINITE,
-        size: Pixels(size),
-        line_height: text::LineHeight::Absolute(Pixels(line_height(size))),
-        font: crate::ui::fonts::mono(),
-        align_x: text::Alignment::Left,
-        align_y: alignment::Vertical::Top,
-        shaping: text::Shaping::Advanced,
-        wrapping: text::Wrapping::None,
-    });
-    Shaped {
-        paragraph,
-        edges: boundaries(shown, size),
-    }
-}
-
-/// The syntax colours of a row, in the columns of what it shows.
-fn styles(segment: &Segment, spans: &[Span]) -> Vec<(Range<usize>, Color)> {
-    spans
-        .iter()
-        .filter(|span| span.end > segment.start && span.start < segment.end)
-        .map(|span| {
-            let shown = |column: usize| {
-                let at = column.clamp(segment.start, segment.end) - segment.start;
-                segment.map.get(at).copied().unwrap_or(0)
-            };
-            (shown(span.start)..shown(span.end), rgb(span.color))
-        })
-        .collect()
-}
-
-pub(super) struct Row {
-    pub(super) segment: Segment,
-    pub(super) y: f32,
-    pub(super) key: u64,
-    /// The characters of the line this row holds, as offsets.
-    pub(super) offsets: Range<usize>,
-    /// Columns of `shown` skipped because they are left of the screen.
-    pub(super) skipped: usize,
-}
-
-/// The filled stretches of a row behind the offsets `range`, from the text's left edge.
-fn stretches(row: &Row, advance: f32, range: &Range<usize>, size: f32) -> Vec<(f32, f32)> {
-    let start = range.start.max(row.offsets.start);
-    let end = range.end.min(row.offsets.end);
-    if start >= end {
-        return Vec::new();
-    }
-    let shown = |offset: usize| {
-        let at = offset - row.offsets.start;
-        row.segment.map.get(at).copied().unwrap_or(0)
-    };
-    let (from, to) = (shown(start), shown(end));
-    if row.skipped > 0 || row.segment.shown.is_ascii() {
-        let x = |column: usize| column as f32 * advance;
-        return vec![(x(from), x(to) - x(from))];
-    }
-    selection_runs(&row.segment.shown, from, to, size)
-}
-
-fn squiggle(renderer: &mut Renderer, x: f32, width: f32, y: f32, color: Color) {
-    let mut at = 0.0;
-    let mut step = 0;
-    while at < width {
-        let lift = if step % 2 == 0 { 0.0 } else { 1.5 };
-        quad(
-            renderer,
-            Rectangle::new(
-                Point::new(x + at, y - lift),
-                Size::new(3.0_f32.min(width - at), 1.2),
-            ),
-            color,
-        );
-        at += 3.0;
-        step += 1;
-    }
-}
+pub(super) struct Cache(pub(super) RefCell<HashMap<u64, Shaped>>);
 
 pub(super) fn draw<M>(
     editor: &CodeEditor<'_, M>,
@@ -275,7 +94,7 @@ pub(super) fn draw<M>(
             });
             Row {
                 segment,
-                y: bounds.y + PAD_TOP + index as f32 * height - state.scroll.1,
+                y: bounds.y + state.top() + index as f32 * height - state.scroll.1,
                 key,
                 offsets,
                 skipped,
@@ -284,9 +103,17 @@ pub(super) fn draw<M>(
         .collect();
     let shaped = &*cache;
 
-    let mut ranges: Vec<RangeMark> = editor.marks.ranges.clone();
     let shown_offsets = rows.first().map_or(0, |row| row.offsets.start)
         ..rows.last().map_or(0, |row| row.offsets.end);
+    let mut ranges: Vec<RangeMark> = editor
+        .marks
+        .ranges
+        .iter()
+        .filter(|mark| {
+            mark.range.start <= shown_offsets.end && mark.range.end >= shown_offsets.start
+        })
+        .cloned()
+        .collect();
     if let Some((query, options)) = editor.find {
         if let Ok(matches) = state.cached_matches(buffer, query, options).as_ref() {
             let from = matches.partition_point(|found| found.end <= shown_offsets.start);
@@ -322,7 +149,7 @@ pub(super) fn draw<M>(
         for row in &rows {
             let signs = editor.marks.lines.get(&row.segment.line);
             let band = Rectangle::new(Point::new(bounds.x, row.y), Size::new(bounds.width, height));
-            if let Some(coverage) = signs.and_then(|signs| signs.coverage) {
+            if let Some(coverage) = editor.marks.coverage.get(&row.segment.line).copied() {
                 let tint = match coverage {
                     Coverage::Hit => faded(p.done, 0.12),
                     Coverage::Partial => faded(p.needs, 0.14),
@@ -431,8 +258,15 @@ pub(super) fn draw<M>(
         }
     });
 
+    drop(cache);
+    sticky(renderer, editor, state, &local.sticky, bounds, colors);
+
     renderer.with_layer(bounds, |renderer| {
-        for row in rows.iter().filter(|row| row.segment.sub == 0) {
+        let under = state.sticky().len() as f32 * height + state.top() - PAD_TOP;
+        for row in rows
+            .iter()
+            .filter(|row| row.segment.sub == 0 && row.y - bounds.y + 1.0 >= under)
+        {
             let pointed = local.pointer.is_some_and(|point| point.x < TEXT_LEFT);
             gutter(
                 renderer, editor, state, row, bounds, colors, caret.line, pointed,
@@ -454,150 +288,4 @@ pub(super) fn draw<M>(
     if let Some(point) = local.pointer {
         hover(renderer, editor, state, &rows, &ranges, point, bounds);
     }
-}
-
-/// Lights the other places the word under the caret stands, on the rows shown.
-fn occurrences<M>(editor: &CodeEditor<'_, M>, rows: &[Row], ranges: &mut Vec<RangeMark>) {
-    let primary = editor.selections.primary();
-    if !editor.focused || !primary.is_empty() {
-        return;
-    }
-    let buffer = editor.buffer;
-    let Some(word) = dawsha_editor::motion::word_at(buffer, primary.head) else {
-        return;
-    };
-    let needle: Vec<char> = buffer.slice(word.start, word.end).chars().collect();
-    let is_word = dawsha_editor::motion::is_word_char;
-    if needle.is_empty() || !needle.iter().all(|&ch| is_word(ch)) {
-        return;
-    }
-    for row in rows {
-        let chars: Vec<char> = buffer
-            .slice(row.offsets.start, row.offsets.end)
-            .chars()
-            .collect();
-        for (at, window) in chars.windows(needle.len()).enumerate() {
-            let before = at.checked_sub(1).and_then(|i| chars.get(i));
-            let after = chars.get(at + needle.len());
-            if window == needle.as_slice()
-                && !before.is_some_and(|&ch| is_word(ch))
-                && !after.is_some_and(|&ch| is_word(ch))
-            {
-                let start = row.offsets.start + at;
-                ranges.push(RangeMark {
-                    range: start..start + needle.len(),
-                    kind: Decoration::Occurrence,
-                    hover: None,
-                });
-            }
-        }
-    }
-}
-
-/// A thin line at each indent stop inside a row's leading space.
-fn guides<M>(
-    renderer: &mut Renderer,
-    editor: &CodeEditor<'_, M>,
-    row: &Row,
-    left: f32,
-    advance: f32,
-    height: f32,
-    color: Color,
-) {
-    if row.segment.sub > 0 {
-        return;
-    }
-    let buffer = editor.buffer;
-    let indent = |line: usize| {
-        buffer
-            .line(line)
-            .and_then(|text| structure::indent_column(&text, editor.tab))
-    };
-    let line = row.segment.line;
-    let columns = indent(line).unwrap_or_else(|| {
-        let above = (0..line).rev().take(50).find_map(indent).unwrap_or(0);
-        let below = (line + 1..buffer.line_count())
-            .take(50)
-            .find_map(indent)
-            .unwrap_or(0);
-        above.min(below)
-    });
-    for column in (0..columns).step_by(editor.tab) {
-        quad(
-            renderer,
-            Rectangle::new(
-                Point::new(left + column as f32 * advance, row.y),
-                Size::new(1.0, height),
-            ),
-            color,
-        );
-    }
-}
-
-fn hover<M>(
-    renderer: &mut Renderer,
-    editor: &CodeEditor<'_, M>,
-    state: &State,
-    rows: &[Row],
-    ranges: &[RangeMark],
-    point: Point,
-    bounds: Rectangle,
-) {
-    let height = line_height(editor.font_size);
-    let y = bounds.y + point.y;
-    let Some(row) = rows.iter().find(|row| y >= row.y && y < row.y + height) else {
-        return;
-    };
-    let message = if point.x < TEXT_LEFT {
-        editor
-            .marks
-            .lines
-            .get(&row.segment.line)
-            .and_then(|signs| signs.agent.as_ref())
-            .filter(|_| point.x >= GLYPH_RIGHT && point.x < GLYPH_RIGHT + 14.0)
-            .map(|agent| agent.who.clone())
-    } else {
-        let row_index = state.row_at(point.y);
-        let position = state.position_on(
-            editor.buffer,
-            row_index,
-            point.x - TEXT_LEFT + state.scroll.0,
-        );
-        let offset = editor.buffer.offset_of(position);
-        ranges
-            .iter()
-            .filter(|mark| mark.range.start <= offset && offset <= mark.range.end)
-            .find_map(|mark| mark.hover.clone())
-    };
-    let Some(message) = message else {
-        return;
-    };
-    let p = editor.palette;
-    let size = 12.0;
-    let width = (message.chars().count() as f32 * state.advance * size / editor.font_size + 20.0)
-        .min(bounds.width - 16.0);
-    let card = Rectangle::new(
-        Point::new(
-            (bounds.x + point.x).min(bounds.x + bounds.width - width - 8.0),
-            if y + height + 28.0 > bounds.y + bounds.height {
-                row.y - 28.0
-            } else {
-                row.y + height + 2.0
-            },
-        ),
-        Size::new(width, 26.0),
-    );
-    renderer.with_layer(bounds, |renderer| {
-        ring(renderer, card, p.pop, p.line, 6.0);
-        words(
-            renderer,
-            message,
-            Point::new(card.x + 10.0, card.y + 3.0),
-            size,
-            crate::ui::fonts::mono(),
-            p.text,
-            text::Alignment::Left,
-            card,
-        );
-    });
 }

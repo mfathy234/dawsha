@@ -3,6 +3,7 @@
 use super::view_state::{Setup, State};
 use super::{draw, DocumentView, Event as Sent, Marks, Part};
 use crate::theme::Palette;
+use crate::ui::code_layout::line_height;
 use crate::ui::code_layout::{NUMBER_WIDTH, TEXT_LEFT};
 use dawsha_editor::{Buffer, FindOptions, Language, Selections};
 use iced::advanced::layout::{self, Layout};
@@ -11,7 +12,10 @@ use iced::advanced::widget::Widget;
 use iced::advanced::{mouse, renderer, Clipboard, Shell};
 use iced::mouse::{Button, ScrollDelta};
 use iced::{keyboard, window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
+use std::sync::Arc;
 
+/// Above this a file gets no pinned headers, as in the released plain mode.
+const PLAIN_CHARS: usize = 2 * 1024 * 1024;
 /// The width of a scroll bar.
 pub(super) const BAR: f32 = 8.0;
 
@@ -27,7 +31,8 @@ pub struct CodeEditor<'a, M> {
     pub(super) wrap: bool,
     pub(super) tab: usize,
     pub(super) focused: bool,
-    pub(super) marks: Marks,
+    pub(super) marks: Arc<Marks>,
+    room: f32,
     pub(super) find: Option<(&'a str, FindOptions)>,
     report: Box<dyn Fn(Sent) -> M + 'a>,
 }
@@ -55,7 +60,8 @@ pub fn code_editor<'a, M>(
         wrap: false,
         tab: 4,
         focused: false,
-        marks: Marks::default(),
+        marks: Arc::default(),
+        room: 0.0,
         find: None,
         report: Box::new(report),
     }
@@ -81,8 +87,14 @@ impl<'a, M> CodeEditor<'a, M> {
     }
 
     /// The signs and decorations of other parts of the app.
-    pub fn marks(mut self, marks: Marks) -> Self {
+    pub fn marks(mut self, marks: Arc<Marks>) -> Self {
         self.marks = marks;
+        self
+    }
+
+    /// Room above the first line for what floats over the text.
+    pub fn room(mut self, room: f32) -> Self {
+        self.room = room;
         self
     }
 
@@ -104,6 +116,8 @@ impl<'a, M> CodeEditor<'a, M> {
                 wrap: self.wrap,
                 tab: self.tab,
                 size,
+                room: self.room,
+                plain: self.buffer.len_chars() > PLAIN_CHARS,
             },
         );
         state
@@ -120,6 +134,7 @@ impl<'a, M> CodeEditor<'a, M> {
 #[derive(Default)]
 pub(super) struct Local {
     pub(super) paint: draw::Cache,
+    pub(super) sticky: draw::Cache,
     pub(super) pointer: Option<Point>,
     dragging: bool,
     /// The bar being dragged (true for the sideways one) and where it was grabbed.
@@ -215,7 +230,7 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
                 }
             }
             Event::Mouse(mouse::Event::WheelScrolled { delta }) if inside.is_some() => {
-                let line = crate::ui::code_layout::line_height(self.font_size);
+                let line = line_height(self.font_size);
                 let (mut x, mut y) = match *delta {
                     ScrollDelta::Lines { x, y } => (x * line * 3.0, y * line * 3.0),
                     ScrollDelta::Pixels { x, y } => (x, y),
@@ -280,6 +295,20 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
                         local.thumb = Some((true, point.x - thumb.x));
                         return;
                     }
+                }
+                let under = (point.y - self.room) / line_height(self.font_size);
+                if let Some(&line) = (under >= 0.0)
+                    .then(|| state.sticky())
+                    .as_ref()
+                    .and_then(|held| held.get(under as usize))
+                {
+                    drop(state);
+                    self.view.reveal();
+                    shell.publish((self.report)(Sent::Press {
+                        offset: self.buffer.line_start(line).unwrap_or(0),
+                        clicks: 1,
+                    }));
+                    return;
                 }
                 let row = state.row_at(point.y);
                 let (line, sub) = state.rows.line_at(row);

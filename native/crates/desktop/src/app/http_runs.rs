@@ -43,6 +43,9 @@ pub(super) fn run_collection(app: &mut App) -> Task<Msg> {
 
 /// Runs, asking first when a request's scripts are not trusted; `skip` runs without them.
 pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
+    if app.http.running {
+        return Task::none();
+    }
     let Some((collection, folder_id)) = runner_scope(&app.http) else {
         return Task::none();
     };
@@ -271,6 +274,13 @@ pub(super) fn update(app: &mut App, message: HttpMsg) -> Task<Msg> {
     match message {
         HttpMsg::RunProgress(id, progress) if current(app, &id) => {
             app.http.progress = Some(progress);
+        }
+        HttpMsg::RunProgress(id, progress) => app.http.parked.progress(&id, progress),
+        HttpMsg::RunFinished(id, result) if !current(app, &id) => {
+            if let (Some(owner), Err(error)) = (app.http.parked.finished(&id), result) {
+                app.status = format!("The run in the project you left failed: {error}");
+                app.http.parked.keep_error(owner, error);
+            }
         }
         HttpMsg::RunStepDone(id, entry) if current(app, &id) => {
             app.http.history.insert(0, entry);

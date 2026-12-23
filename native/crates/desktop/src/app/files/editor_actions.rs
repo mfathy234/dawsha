@@ -5,11 +5,14 @@ use super::editor_marks::GitMarks;
 use super::{editor_keys, editor_ops, navigation};
 use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
+use crate::ui::code_editor::Coverage;
 use crate::ui::code_editor::{Event, Part};
 use dawsha_editor::{Position, Selection, Selections};
 use dawsha_lsp::nav_client::NavQuery;
 use iced::{Point, Task};
+use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The smallest and largest editor text, and the one a new install starts with.
 pub const FONT_RANGE: std::ops::RangeInclusive<u8> = 11..=20;
@@ -31,7 +34,7 @@ pub struct EditorUi {
     pub replace_shown: bool,
     pub find: dawsha_editor::FindOptions,
     pub git: HashMap<String, GitMarks>,
-    pub coverage: HashMap<String, Vec<dawsha_testing::model::TestCoverageLine>>,
+    pub coverage: HashMap<String, Arc<BTreeMap<usize, Coverage>>>,
 }
 
 /// An entry of the editor's right-click menu.
@@ -135,7 +138,20 @@ pub(super) fn update(app: &mut App, message: EditorMsg) -> Task<Msg> {
             }
         }
         EditorMsg::CoverageLoaded(path, lines) => {
-            app.files.editor_ui.coverage.insert(path, lines);
+            let lines = lines.iter().map(|line| {
+                let mark = if line.partial {
+                    Coverage::Partial
+                } else if line.hits > 0 {
+                    Coverage::Hit
+                } else {
+                    Coverage::Miss
+                };
+                ((line.line as usize).saturating_sub(1), mark)
+            });
+            app.files
+                .editor_ui
+                .coverage
+                .insert(path, Arc::new(lines.collect()));
         }
     }
     Task::none()

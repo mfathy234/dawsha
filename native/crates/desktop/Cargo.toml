@@ -58,6 +58,7 @@ sha2 = "0.10"
 trash = "5"
 ureq = "2"
 regex = "1"
+resvg = "0.45"
 qrcode = { version = "0.14", default-features = false }
 url = "2"
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
