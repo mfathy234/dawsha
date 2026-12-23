@@ -7,8 +7,7 @@ use crate::pane::Kind as Agent;
 use crate::panel::Confirm;
 use crate::services::{now_millis, AccountOp};
 use crate::theme::Palette;
-use crate::ui::button::Size;
-use crate::ui::{self, tokens::*, Anchor, Ink, Kind, Look, Role};
+use crate::ui::{self, tokens::*, Anchor, Ink, Kind, Look, Role, Size};
 use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Padding};
 

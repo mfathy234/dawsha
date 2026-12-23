@@ -368,7 +368,8 @@ fn comment_box(look: &Look, draft: &ReviewDraft, editing: bool) -> Element<'stat
         ui::tokens::SP1
     };
     let fill = look.p.raised;
-    container(
+    container(ui::filled(
+        fill,
         container(body)
             .padding(iced::Padding {
                 top: ui::tokens::SP2,
@@ -376,16 +377,10 @@ fn comment_box(look: &Look, draft: &ReviewDraft, editing: bool) -> Element<'stat
                 bottom: ui::tokens::SP2,
                 left,
             })
-            .width(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(iced::Background::Color(fill)),
-                border: iced::Border {
-                    radius: ui::tokens::R_CARD.into(),
-                    ..iced::Border::default()
-                },
-                ..container::Style::default()
-            }),
-    )
+            .width(Length::Fill),
+        true,
+        true,
+    ))
     .padding(iced::Padding {
         top: 4.0,
         bottom: 6.0,

@@ -99,8 +99,8 @@ pub mod wizard;
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
 pub use blocks::{
-    account_drag_handle, account_drop_target, account_tint, inset, reply_card, span, swatch,
-    tint_row, InsetFill,
+    account_drag_handle, account_drop_target, account_tint, color_dot, inset, reply_card, span,
+    swatch, tint_row, InsetFill,
 };
 pub use board::{
     board_detail, board_face, board_item, board_row, board_skeleton, focus_ring, BoardItem,
@@ -129,7 +129,7 @@ pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer,
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
     area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
-    field, text_box, toggle, toggle_maybe,
+    field, message_box, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
@@ -154,8 +154,8 @@ pub use markdown::{
 };
 pub use marks::{agent_color, highlighted};
 pub use menu::{
-    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_row, menu_separator, popup_layer,
-    toast, Anchor,
+    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row, menu_separator,
+    popup_layer, toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
