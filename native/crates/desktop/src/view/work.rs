@@ -82,12 +82,9 @@ fn header_actions(app: &App, look: &Look, width: f32) -> Element<'static, Msg> {
     .spacing(ui::tokens::SP1)
     .align_y(Vertical::Center);
     let copy = (!work.loading && work.read.is_some()).then(|| act(Wm::CopySummary));
-    let period = row![
-        ui::segmented(look, SegStyle::Underline, false, periods),
-        stepper,
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(Vertical::Center);
+    let period = row![ui::segmented(look, SegStyle::Soft, false, periods), stepper,]
+        .spacing(ui::tokens::SP2)
+        .align_y(Vertical::Center);
     let buttons = row![
         ui::btn(look, Kind::Ghost, "Copy summary").on_press_maybe(copy),
         ui::btn(look, Kind::Ghost, "Refresh")
@@ -149,7 +146,7 @@ fn tabs(app: &App, look: &Look) -> Element<'static, Msg> {
     .into_iter()
     .map(|(label, mode)| ui::segment(label, app.work.mode == mode, act(Wm::Mode(mode))))
     .collect();
-    ui::segmented(look, SegStyle::Underline, false, items)
+    ui::segmented(look, SegStyle::Soft, false, items)
 }
 
 /// The width of the tabs as [`tabs`] draws them.

@@ -131,7 +131,7 @@ pub fn column_hint<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -
         .into()
 }
 
-/// One tab of the session strip: the open one is a soft card with an accent underline.
+/// One tab of the session strip: the open one is a soft card.
 pub fn strip_tab<'a, M: Clone + 'a>(
     look: &Look,
     selected: bool,
@@ -172,25 +172,7 @@ pub fn strip_tab<'a, M: Clone + 'a>(
     if let Some(close) = close {
         face = face.push(close).push(Space::new().width(SP1));
     }
-    let underline = container(Space::new())
-        .width(Length::Fill)
-        .height(2.0)
-        .style(move |_| {
-            filled(
-                if selected {
-                    look.p.accent
-                } else {
-                    Color::TRANSPARENT
-                },
-                1.0,
-                None,
-            )
-        });
-    let body = iced::widget::column![
-        container(face).height(Length::Fill),
-        container(underline).padding(Padding::from([0.0, SP3]))
-    ];
-    container(body)
+    container(face)
         .width(Length::Fixed(width))
         .height(Length::Fixed(32.0))
         .style(move |_| {

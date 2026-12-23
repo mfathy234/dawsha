@@ -93,12 +93,19 @@ pub fn pane_header<'a, M: Clone + 'a>(
     face.into()
 }
 
-/// The line under a pane's tab, accent under the one in front.
-pub fn tab_line<'a, M: 'a>(look: &Look, active: bool) -> Element<'a, M> {
-    let accent = look.p.accent;
-    container(Space::new().width(Length::Fill).height(Length::Fixed(2.0)))
+/// A pane's tab: the one in front sits on a soft fill.
+pub fn tab_face<'a, M: 'a>(
+    look: &Look,
+    active: bool,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let ground = look.tab_fill;
+    container(content)
+        .height(Length::Fill)
+        .align_y(iced::alignment::Vertical::Center)
+        .padding(Padding::from([0.0, SP2]))
         .style(move |_| container::Style {
-            background: active.then_some(Background::Color(accent)),
+            background: active.then_some(Background::Color(ground)),
             border: Border {
                 radius: R_CONTROL.into(),
                 ..Border::default()

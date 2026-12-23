@@ -1,7 +1,16 @@
 //! The read-only list of shortcuts: grouped by area, numbered rows collapsed, and searched.
 
 /// The groups, in order.
-pub const SHEET_GROUPS: [&str; 5] = ["Sessions", "Panes", "Terminal", "Views", "General"];
+pub const SHEET_GROUPS: [&str; 8] = [
+    "General",
+    "Sessions",
+    "Panes",
+    "Terminal",
+    "Files",
+    "Run and debug",
+    "Tools and HTTP",
+    "Views",
+];
 
 /// A row of the sheet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -37,12 +46,18 @@ pub struct SheetCommand {
 /// The group a command id belongs to.
 pub fn sheet_group_for(id: &str) -> &'static str {
     let starts = |prefix| id.starts_with(prefix);
-    if starts("session.") {
+    if starts("session.") || starts("layout.") || starts("replay.") {
         "Sessions"
     } else if starts("terminal.") || id == "pane.find" {
         "Terminal"
-    } else if starts("pane.") || starts("git.") {
+    } else if starts("pane.") || starts("tab.") || starts("git.") {
         "Panes"
+    } else if starts("files.") || id == "view.files" || id == "view.quickopen" {
+        "Files"
+    } else if starts("debug.") {
+        "Run and debug"
+    } else if starts("tools.") || starts("http.") {
+        "Tools and HTTP"
     } else if starts("view.") || starts("app.") {
         "Views"
     } else {
@@ -59,7 +74,7 @@ pub fn fixed_entries(palette_keys: &str) -> Vec<(&'static str, SheetEntry)> {
             "Interrupt the agent (Esc stays in the terminal)",
             "Esc",
         ),
-        ("Views", "Files: save the open file", "Ctrl+S"),
+        ("Files", "Save the open file", "Ctrl+S"),
         (
             "Terminal",
             "Tab and Shift+Tab go to the agent (Claude Code mode switch, shell completion)",

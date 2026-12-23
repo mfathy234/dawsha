@@ -1,11 +1,11 @@
-//! Document tabs: icon, name and close button, the shown one carrying an accent line on top.
+//! Document tabs: icon, name and close button, the shown one on the surface colour.
 
 use super::icons::{self, Icon};
 use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, mouse_area, row, scrollable, Space};
+use iced::widget::{container, mouse_area, row, scrollable};
 use iced::{mouse, Background, Element, Length, Padding};
 
 /// What one tab shows and does.
@@ -45,41 +45,25 @@ fn tab<'a, M: Clone + 'a>(look: &Look, item: DocTab<M>) -> Element<'a, M> {
     ]
     .spacing(SP2)
     .align_y(Vertical::Center);
-    let accent = if item.active {
-        look.p.accent
-    } else {
-        iced::Color::TRANSPARENT
-    };
     let surface = if item.active {
         look.p.surface
     } else {
         iced::Color::TRANSPARENT
     };
-    let top = container(Space::new())
-        .width(Length::Fill)
-        .height(Length::Fixed(2.0))
+    let body = container(face)
+        .align_y(Vertical::Center)
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: SP3,
+            right: SP1,
+        })
+        .height(Length::Fixed(34.0))
+        .width(Length::Shrink)
         .style(move |_| container::Style {
-            background: Some(Background::Color(accent)),
+            background: Some(Background::Color(surface)),
             ..container::Style::default()
         });
-    let body = container(column![
-        top,
-        container(face)
-            .height(Length::Fill)
-            .align_y(Vertical::Center)
-            .padding(Padding {
-                top: 0.0,
-                bottom: 0.0,
-                left: SP3,
-                right: SP1,
-            })
-    ])
-    .height(Length::Fixed(34.0))
-    .width(Length::Shrink)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(surface)),
-        ..container::Style::default()
-    });
     let pressed = item.on_press.clone();
     let area = mouse_area(body)
         .on_press(item.on_press)

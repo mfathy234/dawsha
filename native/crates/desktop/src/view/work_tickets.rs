@@ -34,6 +34,7 @@ fn tiles<'a>(look: &Look, tickets: &[WorkTicket]) -> Element<'a, Msg> {
             };
             (count, noun)
         })
+        .filter(|(count, _)| *count > 0)
         .collect();
     let total = tickets.len();
     parts.push((total, if total == 1 { "ticket" } else { "tickets" }));

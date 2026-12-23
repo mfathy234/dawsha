@@ -160,6 +160,9 @@ fn stats<'a>(look: &Look, report: &WorkReport) -> Element<'a, Msg> {
     let mut chips = row![].spacing(ui::tokens::SP2).align_y(Vertical::Center);
     for kind in TYPES {
         let count = report.counts.get(kind);
+        if count == 0 {
+            continue;
+        }
         chips = chips.push(ui::chip(
             look,
             Tone::Neutral,

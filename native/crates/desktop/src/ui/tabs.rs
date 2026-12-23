@@ -1,4 +1,4 @@
-//! Underline tabs: switching between documents or panels, and the rounded tabs of the Tools page.
+//! Tabs: switching between documents or panels, and the rounded tabs of the Tools page.
 
 use super::look::Look;
 use super::tokens::*;
@@ -59,7 +59,7 @@ impl<'a, M> Tab<'a, M> {
     }
 }
 
-/// A row of underline tabs. `filled` gives the open tab a surface fill; otherwise only the underline.
+/// A row of tabs, the open one on a soft fill.
 pub fn tabs<'a, M: Clone + 'a>(
     look: &Look,
     filled: bool,
@@ -68,7 +68,7 @@ pub fn tabs<'a, M: Clone + 'a>(
     tabs_with_width(look, filled.then_some(look.p.surface), false, true, items)
 }
 
-/// Tabs over open files: the open one takes `fill`, the colour of the page it belongs to, with no line under it.
+/// Tabs over open files: the open one takes `fill`, the colour of the page it belongs to.
 pub fn file_tabs<'a, M: Clone + 'a>(
     look: &Look,
     fill: Color,
@@ -77,7 +77,7 @@ pub fn file_tabs<'a, M: Clone + 'a>(
     tabs_with_width(look, Some(fill), false, false, items)
 }
 
-/// A row of underline tabs that share the available width equally.
+/// A row of tabs that share the available width equally.
 pub fn tabs_fill<'a, M: Clone + 'a>(
     look: &Look,
     filled: bool,
@@ -90,7 +90,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     look: &Look,
     fill: Option<Color>,
     equal_width: bool,
-    underlined: bool,
+    marked: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
@@ -142,7 +142,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
             .on_press_maybe(item.on_press)
             .style(move |_, status| {
                 let bg = match (selected, status) {
-                    (true, _) => fill.unwrap_or(Color::TRANSPARENT),
+                    (true, _) => fill.filter(|_| !marked).unwrap_or(Color::TRANSPARENT),
                     (false, iced::widget::button::Status::Hovered) => look.hover,
                     (false, iced::widget::button::Status::Pressed) => look.press,
                     _ => Color::TRANSPARENT,
@@ -181,18 +181,17 @@ fn tabs_with_width<'a, M: Clone + 'a>(
             None => button,
         });
     }
-    let underline = super::slide::Mark::Underline {
-        color: look.p.accent,
-        height: 2.0,
-        inset: 0.0,
+    let mark = super::slide::Mark::Tab {
+        fill: look.tab_fill,
+        inset: SP1,
     };
     let strip_width = if equal_width {
         Length::Fill
     } else {
         Length::Shrink
     };
-    let chosen = chosen.filter(|_| underlined);
-    super::slide::slide(strip.width(strip_width), chosen, underline).into()
+    let chosen = chosen.filter(|_| marked);
+    super::slide::slide(strip.width(strip_width), chosen, mark).into()
 }
 
 /// The least room between two words of the side panel's tabs.
@@ -292,17 +291,16 @@ fn panel_strip<'a, M: Clone + 'a>(
                 .into()
         });
     }
-    let underline = super::slide::Mark::Underline {
-        color: look.p.accent,
-        height: 2.0,
-        inset: SP2,
+    let mark = super::slide::Mark::Tab {
+        fill: look.tab_fill,
+        inset: SP_H,
     };
-    container(super::slide::slide(strip, chosen, underline))
+    container(super::slide::slide(strip, chosen, mark))
         .padding(iced::Padding::from([0.0, SP_H]))
         .into()
 }
 
-/// Rounded tabs side by side; the open one carries the HTTP side tabs' straight accent line.
+/// Rounded tabs side by side; the open one is filled like the HTTP side tabs.
 pub fn pill_tabs<'a, M: Clone + 'a>(
     look: &Look,
     items: Vec<Tab<'a, M>>,
@@ -323,7 +321,7 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, side]));
         let face: Element<'a, M> = if selected {
-            super::http_kit::underlined(&look, R_TILE.into(), face)
+            super::http_kit::opened(look.tab_fill, R_TILE.into(), face)
         } else {
             face.into()
         };

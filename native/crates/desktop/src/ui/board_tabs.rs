@@ -4,13 +4,13 @@ use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Space};
+use iced::widget::{container, row};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// The height of the Board's header.
 pub const BOARD_HEAD: f32 = 54.0;
 
-/// The header's tabs, as tall as the header, the open one underlined. A tab is its words, its count and its message.
+/// The header's tabs, as tall as the header, the open one on a soft fill. A tab is its words, its count and its message.
 pub fn board_tabs<'a, M: Clone + 'a>(
     look: &Look,
     tabs: Vec<(&'a str, Option<usize>, bool, M)>,
@@ -25,25 +25,27 @@ pub fn board_tabs<'a, M: Clone + 'a>(
         if let Some(count) = count {
             content = content.push(line(&look, Role::Secondary, Ink::Text3, count.to_string()));
         }
-        let mark = if selected {
-            look.p.accent
+        let ground = if selected {
+            look.tab_fill
         } else {
             Color::TRANSPARENT
         };
-        let under = container(Space::new().width(Length::Fill).height(Length::Fixed(2.0))).style(
-            move |_| container::Style {
-                background: Some(Background::Color(mark)),
-                ..container::Style::default()
-            },
-        );
-        let face = column![
+        let face = container(
             container(content)
-                .height(Length::Fixed(BOARD_HEAD - 2.0))
+                .height(Length::Fixed(H_LG))
                 .align_y(Vertical::Center)
-                .padding(Padding::from([0.0, 10.0])),
-            under
-        ]
-        .width(Length::Shrink);
+                .padding(Padding::from([0.0, SP3]))
+                .style(move |_| container::Style {
+                    background: Some(Background::Color(ground)),
+                    border: Border {
+                        radius: R_CONTROL.into(),
+                        ..Border::default()
+                    },
+                    ..container::Style::default()
+                }),
+        )
+        .height(Length::Fixed(BOARD_HEAD))
+        .align_y(Vertical::Center);
         strip = strip.push(super::press::press(face).padding(0).on_press(press).style(
             move |_, _| iced::widget::button::Style {
                 text_color: look.p.text,

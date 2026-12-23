@@ -49,6 +49,7 @@ fn conflict<'a>(look: &Look, title: &str, pending: &Pending) -> Element<'a, Msg>
 
 /// One command's row as Settings lists it, with what the keyboard can do on it.
 pub(super) struct ShortcutRow<'a> {
+    pub group: &'static str,
     pub words: String,
     pub face: Element<'a, Msg>,
     pub record: Msg,
@@ -63,7 +64,7 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
     } else {
         match item.keys.first() {
             Some(binding) => ui::palette::keycaps(look, &format_shortcut(binding)),
-            None => ui::line(look, Role::Secondary, Ink::Text3, "Not set").into(),
+            None => ui::line(look, Role::Secondary, Ink::Text3, "Add shortcut").into(),
         }
     };
     let keys = item.keys.first().map(format_shortcut).unwrap_or_default();
@@ -79,18 +80,12 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
                 .on_press(message.clone()),
         );
     }
-    control = control.push(ui::palette::key_button(
+    let mut content = column![ui::palette::key_row(
         look,
-        &keys,
-        shown,
+        &item.title,
+        control.push(shown),
         recording,
         record.clone(),
-    ));
-    let mut content = column![ui::pref_row(
-        look,
-        item.title.clone(),
-        Some(item.group.to_string()),
-        control
     )];
     let mut below = column![].spacing(ui::tokens::SP2);
     let mut extra = false;
@@ -111,6 +106,7 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
         }));
     }
     ShortcutRow {
+        group: item.group,
         words: format!("{} {} {keys}", item.group, item.title),
         face: content.into(),
         record,

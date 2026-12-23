@@ -15,8 +15,8 @@ pub enum SegStyle {
     Accent,
     /// Selected segment is a surface chip: for bars that already hold an accent element.
     Quiet,
-    /// Plain track; the selected segment has an accent line under its words.
-    Underline,
+    /// Plain track; the selected segment sits on a soft neutral fill.
+    Soft,
 }
 
 /// One segment: its word, whether it is chosen, and the message that chooses it.
@@ -82,7 +82,7 @@ pub fn segmented<'a, M: Clone + 'a>(
         let selected = item.selected;
         let ink = match (selected, style) {
             (true, SegStyle::Accent) => look.p.on_accent,
-            (true, SegStyle::Quiet | SegStyle::Underline) => look.p.text,
+            (true, SegStyle::Quiet | SegStyle::Soft) => look.p.text,
             _ => look.p.text2,
         };
         let mut words = row![].spacing(SP1).align_y(Vertical::Center);
@@ -115,10 +115,10 @@ pub fn segmented<'a, M: Clone + 'a>(
             edge: look.sel_ring,
             radius: R_PILL,
         },
-        SegStyle::Underline => super::slide::Mark::Underline {
-            color: look.p.accent,
-            height: 2.0,
-            inset: SP3,
+        SegStyle::Soft => super::slide::Mark::Pill {
+            fill: look.tab_fill,
+            edge: Color::TRANSPARENT,
+            radius: R_PILL,
         },
     };
     container(super::slide::slide(track, chosen, pill))
@@ -130,7 +130,7 @@ pub fn segmented<'a, M: Clone + 'a>(
 /// The track under the segments: a fill with no edge.
 pub fn track_style(look: &Look, style: SegStyle) -> container::Style {
     let fill = match style {
-        SegStyle::Accent | SegStyle::Underline => look.p.surface,
+        SegStyle::Accent | SegStyle::Soft => look.p.surface,
         SegStyle::Quiet => look.hover,
     };
     container::Style {
@@ -154,7 +154,7 @@ pub fn segment_style(
     let (bg, ink) = match (selected, style, status) {
         // The sliding pill paints the chosen segment's fill and edge.
         (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent),
-        (true, SegStyle::Quiet | SegStyle::Underline, _) => (Color::TRANSPARENT, look.p.text),
+        (true, SegStyle::Quiet | SegStyle::Soft, _) => (Color::TRANSPARENT, look.p.text),
         (false, _, Hovered) => (look.hover, look.p.text),
         (false, _, Pressed) => (look.press, look.p.text),
         (false, _, Disabled) => (Color::TRANSPARENT, super::look::alpha(look.p.text2, 55.0)),

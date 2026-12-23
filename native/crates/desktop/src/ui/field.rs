@@ -222,7 +222,7 @@ pub fn input_style(
     let p = look.p;
     let (edge, width) = match status {
         _ if invalid => (p.err, 2.0),
-        text_input::Status::Focused { .. } => (look.focus, 2.0),
+        text_input::Status::Focused { .. } => (look.focus, 1.0),
         text_input::Status::Hovered => (alpha(p.text, 28.0), 1.0),
         _ => (look.field_ring, 1.0),
     };

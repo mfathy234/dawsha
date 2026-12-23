@@ -289,7 +289,7 @@ pub fn task<'a, M: Clone + 'a>(
             text_color: look_of.p.text,
             border: Border {
                 color: if selected {
-                    look_of.p.accent
+                    look_of.focus
                 } else if status == button::Status::Hovered {
                     look_of.line_strong
                 } else {

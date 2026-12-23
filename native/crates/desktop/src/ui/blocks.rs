@@ -91,7 +91,7 @@ pub fn ringed<'a, M: 'a>(
         .into()
 }
 
-/// A round colour to pick, `side` wide; the chosen one has an accent ring.
+/// A round colour to pick, `side` wide; the chosen one has a ring.
 pub fn color_dot<'a, M: Clone + 'a>(
     look: &Look,
     color: Color,
@@ -100,7 +100,7 @@ pub fn color_dot<'a, M: Clone + 'a>(
     on_press: M,
 ) -> Element<'a, M> {
     let ring = if chosen {
-        look.p.accent
+        look.p.text
     } else {
         Color::TRANSPARENT
     };
