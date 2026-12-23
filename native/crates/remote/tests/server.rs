@@ -1,7 +1,7 @@
 //! Local protocol checks for origin refusal and per-request device authentication.
 
 use dawsha_remote::{
-    Capabilities, Device, DeviceRepository, RemoteAuth, RemoteServer, RemoteState,
+    Capabilities, Device, DeviceRepository, RemoteAuth, RemoteServer, RemoteState, TerminalScreen,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -68,7 +68,7 @@ impl RemoteState for EmptyState {
     fn write_terminal(&self, _id: &str, _input: &str) -> Result<(), String> {
         Err("That terminal is no longer active.".into())
     }
-    fn terminal_output(&self, _id: &str) -> Option<String> {
+    fn terminal_screen(&self, _id: &str) -> Option<TerminalScreen> {
         None
     }
     fn stop_session(&self, _id: &str) -> bool {
@@ -84,14 +84,17 @@ impl RemoteState for ReadyState {
     fn write_terminal(&self, _id: &str, _input: &str) -> Result<(), String> {
         Ok(())
     }
-    fn terminal_output(&self, _id: &str) -> Option<String> {
-        Some("output".into())
+    fn terminal_screen(&self, _id: &str) -> Option<TerminalScreen> {
+        Some(TerminalScreen {
+            cols: 80,
+            rows: 24,
+            lines: vec!["output".into()],
+            cursor: String::new(),
+            info: json!({"id":"s-0000000000000001"}),
+        })
     }
     fn stop_session(&self, _id: &str) -> bool {
         true
-    }
-    fn list_sessions(&self) -> Result<Value, String> {
-        Ok(json!({"projects":[]}))
     }
     fn start_session(&self, _request: Value) -> Result<Value, String> {
         Ok(json!({"id":"s-0000000000000001"}))
@@ -130,17 +133,12 @@ fn paired(auth: &RemoteAuth) -> String {
 }
 
 async fn test_server(auth: RemoteAuth, state: Arc<dyn RemoteState>) -> RemoteServer {
-    RemoteServer::start(
-        "127.0.0.1:0"
-            .parse()
-            .unwrap_or(SocketAddr::from(([127, 0, 0, 1], 0))),
-        auth,
-        state,
-        "unused",
-        "https://phone.example",
-    )
-    .await
-    .unwrap_or_else(|_| panic!("server should bind loopback"))
+    let loopback = SocketAddr::from(([127, 0, 0, 1], 0));
+    let server = RemoteServer::start(loopback, auth, state)
+        .await
+        .unwrap_or_else(|_| panic!("server should bind loopback"));
+    server.set_tunnel_origin(Some("https://phone.example"));
+    server
 }
 
 fn auth() -> RemoteAuth {
@@ -158,7 +156,7 @@ fn request(address: SocketAddr, origin: &str) -> String {
     stream
         .set_read_timeout(Some(std::time::Duration::from_secs(2)))
         .unwrap_or_else(|_| panic!("timeout should be set"));
-    write!(stream, "GET /dawsha/api/state HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {}\r\nConnection: close\r\n\r\n", address.port(), origin).unwrap_or_else(|_| panic!("request should be written"));
+    write!(stream, "GET /dawsha/api/state HTTP/1.1\r\nHost: phone.example\r\nX-Port: {}\r\nOrigin: {}\r\nConnection: close\r\n\r\n", address.port(), origin).unwrap_or_else(|_| panic!("request should be written"));
     let mut reader = BufReader::new(stream);
     let mut status = String::new();
     reader
@@ -180,7 +178,7 @@ fn raw_request(
     stream
         .set_read_timeout(Some(std::time::Duration::from_secs(2)))
         .unwrap_or_else(|_| panic!("timeout should be set"));
-    write!(stream, "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {origin}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{}\r\n{body}", address.port(), body.len(), if cookie.is_empty() { String::new() } else { format!("Cookie: {cookie}\r\n") }).unwrap_or_else(|_| panic!("request should be written"));
+    write!(stream, "{method} {path} HTTP/1.1\r\nHost: phone.example\r\nX-Port: {}\r\nOrigin: {origin}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{}\r\n{body}", address.port(), body.len(), if cookie.is_empty() { String::new() } else { format!("Cookie: {cookie}\r\n") }).unwrap_or_else(|_| panic!("request should be written"));
     let mut response = String::new();
     BufReader::new(stream)
         .read_to_string(&mut response)
@@ -190,17 +188,7 @@ fn raw_request(
 
 #[tokio::test(flavor = "multi_thread")]
 async fn refuses_foreign_origins_and_requires_a_paired_device() {
-    let server = RemoteServer::start(
-        "127.0.0.1:0"
-            .parse()
-            .unwrap_or(SocketAddr::from(([127, 0, 0, 1], 0))),
-        auth(),
-        Arc::new(EmptyState),
-        "launch-test",
-        "https://phone.example",
-    )
-    .await
-    .unwrap_or_else(|_| panic!("server should bind loopback"));
+    let server = test_server(auth(), Arc::new(EmptyState)).await;
     let foreign = request(server.address, "https://other.example");
     assert!(foreign.starts_with("HTTP/1.1 403"));
     let unauthenticated = request(server.address, "https://phone.example");
@@ -209,18 +197,15 @@ async fn refuses_foreign_origins_and_requires_a_paired_device() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn serves_embedded_client_with_electron_cache_and_security_headers() {
-    let server = RemoteServer::start(
-        "127.0.0.1:0"
-            .parse()
-            .unwrap_or(SocketAddr::from(([127, 0, 0, 1], 0))),
-        auth(),
-        Arc::new(EmptyState),
-        "unused",
+    let server = test_server(auth(), Arc::new(EmptyState)).await;
+    let root = raw_request(
+        server.address,
+        "GET",
+        "/dawsha/",
         "https://phone.example",
-    )
-    .await
-    .unwrap_or_else(|_| panic!("server should bind loopback"));
-    let root = raw_request(server.address, "GET", "/", "https://phone.example", "", "");
+        "",
+        "",
+    );
     assert!(root.starts_with("HTTP/1.1 200"));
     assert!(root.contains("cache-control: no-store"));
     assert!(root.contains("content-security-policy:"));
@@ -228,7 +213,7 @@ async fn serves_embedded_client_with_electron_cache_and_security_headers() {
     let asset = raw_request(
         server.address,
         "GET",
-        "/assets/remote-p7Zz5caD.js",
+        "/dawsha/assets/remote-p7Zz5caD.js",
         "https://phone.example",
         "",
         "",
@@ -244,17 +229,7 @@ async fn real_client_pair_cookie_authorizes_state_without_launch_header() {
     let pairing = auth
         .create_pairing_code()
         .unwrap_or_else(|_| panic!("pairing code should be created"));
-    let server = RemoteServer::start(
-        "127.0.0.1:0"
-            .parse()
-            .unwrap_or(SocketAddr::from(([127, 0, 0, 1], 0))),
-        auth,
-        Arc::new(EmptyState),
-        "unused",
-        "https://phone.example",
-    )
-    .await
-    .unwrap_or_else(|_| panic!("server should bind loopback"));
+    let server = test_server(auth, Arc::new(EmptyState)).await;
     let paired = raw_request(
         server.address,
         "POST",
@@ -454,7 +429,7 @@ async fn revoking_a_device_closes_its_open_terminal_socket() {
         .unwrap_or_else(|_| panic!("socket timeout should be set"));
     write!(
         stream,
-        "GET /dawsha/api/terminal/output HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: https://phone.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: {cookie}\r\n\r\n",
+        "GET /dawsha/api/terminal/output?id=s-0000000000000001 HTTP/1.1\r\nHost: phone.example\r\nX-Port: {}\r\nOrigin: https://phone.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: {cookie}\r\n\r\n",
         server.address.port()
     )
     .unwrap_or_else(|_| panic!("websocket handshake should be written"));
@@ -474,12 +449,14 @@ async fn revoking_a_device_closes_its_open_terminal_socket() {
         }
     }
     auth.revoke(&device.id);
-    let mut frame = [0_u8; 2];
+    let mut rest = Vec::new();
     reader
-        .get_mut()
-        .read_exact(&mut frame)
+        .read_to_end(&mut rest)
         .unwrap_or_else(|_| panic!("revoked socket should close promptly"));
-    assert_eq!(frame[0], 0x88, "server sends a WebSocket close frame");
+    assert!(
+        rest.windows(14).any(|part| part == b"Device revoked"),
+        "server sends a WebSocket close frame"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -515,14 +492,7 @@ async fn reports_when_the_loopback_port_is_already_in_use() {
     let address = occupied
         .local_addr()
         .unwrap_or_else(|_| panic!("test port should be available"));
-    let result = RemoteServer::start(
-        address,
-        auth(),
-        Arc::new(EmptyState),
-        "",
-        "https://phone.example",
-    )
-    .await;
+    let result = RemoteServer::start(address, auth(), Arc::new(EmptyState)).await;
     assert_eq!(
         result.err(),
         Some("The remote access port is already in use. Close the other server or choose another port.".into())

@@ -1,7 +1,7 @@
 //! Owns remote server startup and shutdown away from the window thread.
 
 use crate::remote::RemoteBridge;
-use dawsha_remote::{Capabilities, Device, PairingCode};
+use dawsha_remote::{Capabilities, Device, PairingCode, Permissions};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -9,8 +9,6 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-/// Loopback port used by the embedded remote phone client.
-pub const REMOTE_PORT: u16 = 47_831;
 pub(super) const TUNNEL_RETRY_DELAYS: [Duration; 5] = [
     Duration::ZERO,
     Duration::from_secs(5),
@@ -97,6 +95,7 @@ pub fn spawn_worker(
         data_dir,
         bridge,
         Box::<crate::tunnel::CloudflaredTunnel>::default(),
+        Permissions::default(),
     );
     (commands, statuses)
 }
@@ -107,7 +106,8 @@ pub fn spawn_worker_with_tunnel(
     bridge: RemoteBridge,
     tunnel: Box<dyn crate::tunnel::Tunnel>,
 ) -> (Sender<RemoteCommand>, Receiver<RemoteStatus>) {
-    let (commands, statuses, _) = spawn_worker_controlled(data_dir, bridge, tunnel);
+    let (commands, statuses, _) =
+        spawn_worker_controlled(data_dir, bridge, tunnel, Permissions::default());
     (commands, statuses)
 }
 
@@ -116,6 +116,7 @@ pub fn spawn_worker_controlled(
     data_dir: PathBuf,
     bridge: RemoteBridge,
     tunnel: Box<dyn crate::tunnel::Tunnel>,
+    permissions: Permissions,
 ) -> (
     Sender<RemoteCommand>,
     Receiver<RemoteStatus>,
@@ -134,6 +135,7 @@ pub fn spawn_worker_controlled(
                 status_tx,
                 tunnel,
                 cancellation,
+                permissions,
             )
         }
     });

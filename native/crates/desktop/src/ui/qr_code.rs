@@ -1,12 +1,11 @@
-//! Draws compact QR codes with the app palette and iced canvas.
+//! Draws compact QR codes with the iced canvas.
 
-use crate::ui::Look;
 use iced::mouse;
 use iced::widget::canvas::{self, Frame, Path};
 use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
 
 /// Creates a QR code for a link, or returns `None` when the value cannot be encoded.
-pub fn qr_code<'a, Message: 'a>(value: &str, look: &Look) -> Option<Element<'a, Message>> {
+pub fn qr_code<'a, Message: 'a>(value: &str) -> Option<Element<'a, Message>> {
     if value.len() > 1024 {
         return None;
     }
@@ -22,11 +21,12 @@ pub fn qr_code<'a, Message: 'a>(value: &str, look: &Look) -> Option<Element<'a, 
     Some(
         canvas::Canvas::new(QrCanvas {
             modules,
-            foreground: look.p.text,
-            background: look.p.bg,
+            // Dark on light in every theme: many phone cameras cannot read the inverse.
+            foreground: Color::BLACK,
+            background: Color::WHITE,
         })
-        .width(Length::Fixed(176.0))
-        .height(Length::Fixed(176.0))
+        .width(Length::Fixed(132.0))
+        .height(Length::Fixed(132.0))
         .into(),
     )
 }

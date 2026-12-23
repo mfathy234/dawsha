@@ -3,10 +3,10 @@
 use super::remote_storage::create_auth;
 use super::{
     ready_tunnel, send_state, tunnel_retry_delay, ReadyTunnelError, RemoteCommand, RemoteStatus,
-    REMOTE_PORT, TUNNEL_RETRY_DELAYS,
+    TUNNEL_RETRY_DELAYS,
 };
 use crate::remote::{self, RemoteBridge};
-use dawsha_remote::{RemoteAuth, RemoteServer};
+use dawsha_remote::{Permissions, RemoteAuth, RemoteServer};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,6 +20,7 @@ pub(super) fn worker(
     statuses: Sender<RemoteStatus>,
     mut tunnel: Box<dyn crate::tunnel::Tunnel>,
     cancellation: Arc<AtomicU64>,
+    permissions: Permissions,
 ) {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -44,10 +45,23 @@ pub(super) fn worker(
     let mut last_health_check = std::time::Instant::now();
     let mut health_failures = 0_usize;
     let mut health_recheck_at = None;
+    let mut sent_devices = std::time::Instant::now();
+    let mut known_devices = Vec::new();
     loop {
         let command = match commands.recv_timeout(Duration::from_millis(250)) {
             Ok(command) => command,
             Err(mpsc::RecvTimeoutError::Timeout) => {
+                // A phone pairs, signs out and is seen on the server's side; tell the window.
+                if let Some(auth) = &auth {
+                    let devices = auth.list_devices().unwrap_or_default();
+                    let added_or_removed = devices.len() != known_devices.len();
+                    let due = sent_devices.elapsed() >= Duration::from_secs(5);
+                    if added_or_removed || (due && devices != known_devices) {
+                        known_devices = devices;
+                        sent_devices = std::time::Instant::now();
+                        send_state(auth, &statuses, None);
+                    }
+                }
                 if server.is_some() && retry_at.is_none() && tunnel.is_running() {
                     let check_at = health_recheck_at
                         .unwrap_or_else(|| last_health_check + Duration::from_secs(60));
@@ -121,28 +135,25 @@ pub(super) fn worker(
                     }
                 }
                 if retry_at.is_some_and(|deadline| deadline <= std::time::Instant::now()) {
+                    if let Some(active_server) = &server {
+                        // The old address is gone: nothing is answered until the new one is up.
+                        active_server.set_tunnel_origin(None);
+                    }
                     match tunnel_retry_delay(retry_attempt) {
                         Some(_) => {
                             let generation = cancellation.load(Ordering::Acquire);
-                            let result =
-                                ready_tunnel(&runtime, tunnel.as_mut(), &cancellation, generation);
+                            let port = server.as_ref().map_or(0, |server| server.address.port());
+                            let result = ready_tunnel(
+                                &runtime,
+                                tunnel.as_mut(),
+                                port,
+                                &cancellation,
+                                generation,
+                            );
                             match result {
                                 Ok(ready_origin) => {
                                     if let Some(active_server) = &server {
-                                        if let Err(message) =
-                                            active_server.set_expected_origin(ready_origin.clone())
-                                        {
-                                            let message = match tunnel.stop() {
-                                                Ok(()) => message,
-                                                Err(stop_message) => {
-                                                    format!("{message} {stop_message}")
-                                                }
-                                            };
-                                            server = None;
-                                            retry_at = None;
-                                            let _ = statuses.send(RemoteStatus::Error(message));
-                                            continue;
-                                        }
+                                        active_server.set_tunnel_origin(Some(&ready_origin));
                                     }
                                     retry_at = None;
                                     retry_attempt = 0;
@@ -204,43 +215,31 @@ pub(super) fn worker(
                     let _ = statuses.send(RemoteStatus::Error(message));
                     continue;
                 }
-                let auth_result = auth
-                    .clone()
-                    .map(Ok)
-                    .unwrap_or_else(|| create_auth(&data_dir));
+                let auth_result = auth.clone().map(Ok).unwrap_or_else(|| {
+                    create_auth(&data_dir).map(|auth| auth.with_permissions(permissions.clone()))
+                });
                 match auth_result {
                     Ok(next_auth) => {
                         auth = Some(next_auth.clone());
-                        let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), REMOTE_PORT);
-                        let origin = format!("http://127.0.0.1:{REMOTE_PORT}");
+                        // Port 0 lets Windows pick a free port, as Electron does.
+                        let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
                         match runtime.block_on(RemoteServer::start(
                             address,
                             next_auth.clone(),
                             remote::state(bridge.clone()),
-                            "",
-                            origin,
                         )) {
                             Ok(next_server) => {
+                                let port = next_server.address.port();
                                 let generation = cancellation.load(Ordering::Acquire);
                                 match ready_tunnel(
                                     &runtime,
                                     tunnel.as_mut(),
+                                    port,
                                     &cancellation,
                                     generation,
                                 ) {
                                     Ok(ready_origin) => {
-                                        if let Err(message) =
-                                            next_server.set_expected_origin(ready_origin.clone())
-                                        {
-                                            let message = match tunnel.stop() {
-                                                Ok(()) => message,
-                                                Err(stop_message) => {
-                                                    format!("{message} {stop_message}")
-                                                }
-                                            };
-                                            let _ = statuses.send(RemoteStatus::Error(message));
-                                            continue;
-                                        }
+                                        next_server.set_tunnel_origin(Some(&ready_origin));
                                         server = Some(next_server);
                                         retry_at = None;
                                         retry_attempt = 0;
@@ -249,10 +248,18 @@ pub(super) fn worker(
                                         last_health_check = std::time::Instant::now();
                                         health_failures = 0;
                                         health_recheck_at = None;
-                                        let _ = statuses.send(RemoteStatus::Running(REMOTE_PORT));
+                                        let _ = statuses.send(RemoteStatus::Running(port));
                                         let _ =
                                             statuses.send(RemoteStatus::TunnelReady(ready_origin));
-                                        send_state(&next_auth, &statuses, None);
+                                        match next_auth.create_pairing_code() {
+                                            Ok(pairing) => {
+                                                send_state(&next_auth, &statuses, Some(pairing))
+                                            }
+                                            Err(message) => {
+                                                let _ =
+                                                    statuses.send(RemoteStatus::Notice(message));
+                                            }
+                                        }
                                     }
                                     Err(ReadyTunnelError::Cancelled) => {
                                         drop(next_server);
@@ -305,19 +312,12 @@ pub(super) fn worker(
                     ));
                 }
             },
-            RemoteCommand::SetCapabilities(capabilities) => match auth.as_ref() {
-                Some(auth) => match auth.set_capabilities(capabilities) {
-                    Ok(()) => send_state(auth, &statuses, None),
-                    Err(message) => {
-                        let _ = statuses.send(RemoteStatus::Notice(message));
-                    }
-                },
-                None => {
-                    let _ = statuses.send(RemoteStatus::Notice(
-                        "Turn on Remote access before changing phone permissions.".to_owned(),
-                    ));
+            RemoteCommand::SetCapabilities(capabilities) => {
+                permissions.set(capabilities);
+                if let Some(auth) = &auth {
+                    send_state(auth, &statuses, None);
                 }
-            },
+            }
             RemoteCommand::RemoveDevice(id) => match auth.as_ref() {
                 Some(auth) if auth.revoke(&id) => send_state(auth, &statuses, None),
                 Some(_) => {

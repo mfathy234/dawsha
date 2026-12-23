@@ -7,6 +7,7 @@ use dawsha_debug::configs::{config_list, remove_config, save_config};
 use dawsha_debug::model::{CustomConfigInput, SourceBreakpoint};
 use iced::Task;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
@@ -17,16 +18,24 @@ fn breakpoint_file() -> PathBuf {
 }
 
 /// Reads detected configurations and saved breakpoints away from the window thread.
-pub(super) fn read(folder: String) -> Task<Msg> {
+pub(super) fn read(folder: String, runtime: Arc<super::debug_runtime::DebugRuntime>) -> Task<Msg> {
     let key = folder.clone();
     Task::perform(
         async move {
-            let (configs, warnings) = config_list(&folder, None)
+            let selected = runtime.selected.get(&folder);
+            let (configs, warnings) = config_list(&folder, selected.as_deref())
                 .map_err(|error| error.to_string())
                 .map(|list| (list.configs, list.warnings))?;
             let store = BreakpointStore::new(breakpoint_file());
             let saved = store.get(&folder).map_err(|error| error.to_string())?;
-            Ok((configs, warnings, saved.files, saved.exceptions))
+            Ok((
+                configs,
+                warnings,
+                saved.files,
+                saved.exceptions,
+                selected,
+                runtime.toolchain.all(),
+            ))
         },
         move |result| wrap(FilesMsg::DebugLoaded(key.clone(), result)),
     )
@@ -38,13 +47,16 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         return Some(task);
     }
     match message {
+        FilesMsg::DebugPickerToggle => {
+            app.files.debug.picker_open = !app.files.debug.picker_open;
+            Some(Task::none())
+        }
         FilesMsg::DebugRead => Some(read_for_app(app)),
         FilesMsg::DebugLoaded(folder, result) => {
             if app.files.folder.as_deref() == Some(folder.as_str()) {
                 app.files.debug.loading = false;
                 match result {
-                    Ok((configs, warnings, breakpoints, exceptions)) => {
-                        let selected = app.files.debug.selected.take();
+                    Ok((configs, warnings, breakpoints, exceptions, selected, toolchains)) => {
                         app.files.debug.configs = configs;
                         app.files.debug.selected = selected
                             .filter(|id| app.files.debug.configs.iter().any(|item| &item.id == id))
@@ -52,6 +64,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                                 app.files.debug.configs.first().map(|item| item.id.clone())
                             });
                         app.files.debug.warnings = warnings;
+                        app.files.debug.toolchains = toolchains;
                         app.files.debug.breakpoints = breakpoints;
                         app.files.debug.exceptions = if exceptions.is_empty() {
                             dawsha_debug::model::default_exception_filters()
@@ -66,7 +79,29 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             Some(Task::none())
         }
         FilesMsg::DebugSelect(id) => {
-            app.files.debug.selected = Some(id);
+            let Some(folder) = app.files.folder.clone() else {
+                return Some(Task::none());
+            };
+            app.files.debug.selected = Some(id.clone());
+            app.files.debug.picker_open = false;
+            let runtime = super::debug_runtime::DebugRuntime::for_app(app);
+            let result_folder = folder.clone();
+            Some(Task::perform(
+                async move {
+                    runtime.selected.set(&folder, &id);
+                    runtime.selected.flush().map_err(|error| {
+                        format!("Could not remember the selected configuration: {error}")
+                    })
+                },
+                move |result| wrap(FilesMsg::DebugSelected(result_folder, result)),
+            ))
+        }
+        FilesMsg::DebugSelected(folder, result) => {
+            if app.files.folder.as_deref() == Some(folder.as_str()) {
+                if let Err(error) = result {
+                    app.files.debug.error = Some(error);
+                }
+            }
             Some(Task::none())
         }
         FilesMsg::DebugAdd => {
@@ -155,7 +190,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 if let Err(error) = result {
                     app.files.debug.error = Some(error);
                 } else {
-                    return Some(read(folder));
+                    return Some(read_for_app(app));
                 }
             }
             Some(Task::none())
@@ -169,7 +204,8 @@ fn read_for_app(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.files.debug.loading = true;
-    read(folder)
+    let runtime = super::debug_runtime::DebugRuntime::for_app(app);
+    read(folder, runtime)
 }
 
 fn save(app: &mut App) -> Task<Msg> {

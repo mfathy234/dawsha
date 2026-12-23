@@ -3,6 +3,7 @@
 use dawsha_devtools::SecretStore as ProtectedSecretStore;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
 
 const PAIRING_TTL_MS: u64 = 5 * 60 * 1000;
 const MAX_PAIRING_ATTEMPTS: u8 = 5;
@@ -27,6 +28,47 @@ pub struct Capabilities {
     pub full_output: bool,
 }
 
+/// The phone permissions shared by the window and the server. A change takes effect at once and
+/// wakes every open socket, also before the server has started.
+#[derive(Clone)]
+pub struct Permissions {
+    current: Arc<Mutex<Capabilities>>,
+    changed: Arc<watch::Sender<u64>>,
+}
+
+impl Default for Permissions {
+    fn default() -> Self {
+        Self {
+            current: Arc::default(),
+            changed: Arc::new(watch::Sender::new(0)),
+        }
+    }
+}
+
+impl Permissions {
+    /// The permissions in force; everything is off when they cannot be read.
+    pub fn get(&self) -> Capabilities {
+        self.current
+            .lock()
+            .map(|current| *current)
+            .unwrap_or_default()
+    }
+
+    /// Replaces the permissions.
+    pub fn set(&self, capabilities: Capabilities) {
+        match self.current.lock() {
+            Ok(mut current) => *current = capabilities,
+            Err(poisoned) => *poisoned.into_inner() = capabilities,
+        }
+        self.bump();
+    }
+
+    fn bump(&self) {
+        self.changed
+            .send_modify(|version| *version = version.wrapping_add(1));
+    }
+}
+
 /// Public paired-device information.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Device {
@@ -41,12 +83,21 @@ pub struct Device {
 }
 
 /// One-time code and its Unix millisecond expiry.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PairingCode {
     /// Six decimal digits shown in the pairing dialog and QR link.
     pub code: String,
     /// Code expiry in Unix milliseconds.
     pub expires_at: u64,
+}
+
+impl std::fmt::Debug for PairingCode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PairingCode")
+            .field("expires_at", &self.expires_at)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Persistence for non-secret paired-device metadata.
@@ -66,7 +117,6 @@ struct StoredDevice {
 struct State {
     devices: Vec<StoredDevice>,
     code: Option<ActiveCode>,
-    capabilities: Capabilities,
 }
 
 struct ActiveCode {
@@ -82,15 +132,25 @@ pub struct RemoteAuth {
     secrets: Arc<Mutex<Box<dyn SecretStore>>>,
     repository: Arc<dyn DeviceRepository>,
     now: Arc<dyn Fn() -> u64 + Send + Sync>,
+    permissions: Permissions,
 }
 
 /// A newly paired device and its one-time raw token.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PairedDevice {
     /// Public device metadata.
     pub device: Device,
     /// Secret token returned once to the pairing browser.
     pub token: String,
+}
+
+impl std::fmt::Debug for PairedDevice {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PairedDevice")
+            .field("device", &self.device)
+            .finish_non_exhaustive()
+    }
 }
 
 impl RemoteAuth {
@@ -103,30 +163,40 @@ impl RemoteAuth {
         let mut stored = Vec::new();
         for device in repository.load()? {
             if !valid_device_id(&device.id) {
-                return Err("Paired-device data is invalid.".to_owned());
+                continue;
             }
-            let key = secret_key(&device.id);
+            // A device whose digest is missing or damaged is dropped; the others stay paired.
             let digest = secrets
-                .load(&key)
-                .map_err(|_| "Paired-device credentials could not be loaded securely.".to_owned())?
-                .ok_or_else(|| {
-                    "Paired-device credentials could not be loaded securely.".to_owned()
-                })?;
-            let digest: [u8; 32] = digest.try_into().map_err(|_| {
-                "Paired-device credentials could not be loaded securely.".to_owned()
-            })?;
+                .load(&secret_key(&device.id))
+                .ok()
+                .flatten()
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok());
+            let Some(digest) = digest else {
+                continue;
+            };
             stored.push(StoredDevice { device, digest });
         }
         Ok(Self {
             state: Arc::new(Mutex::new(State {
                 devices: stored,
                 code: None,
-                capabilities: Capabilities::default(),
             })),
             secrets: Arc::new(Mutex::new(secrets)),
             repository,
             now: Arc::new(now),
+            permissions: Permissions::default(),
         })
+    }
+
+    /// Reads the phone permissions from a handle the window also writes to.
+    pub fn with_permissions(mut self, permissions: Permissions) -> Self {
+        self.permissions = permissions;
+        self
+    }
+
+    /// Signals revocations, expiries and permission changes.
+    pub(crate) fn changes(&self) -> watch::Receiver<u64> {
+        self.permissions.changed.subscribe()
     }
 
     /// Creates a cryptographically random six digit pairing code valid for five minutes.
@@ -212,26 +282,11 @@ impl RemoteAuth {
             if let Ok(mut secrets) = self.secrets.lock() {
                 let _ = secrets.delete(&secret_key(&expired.device.id));
             }
+            self.permissions.bump();
             return None;
         }
         state.devices[index].device.last_seen_at = now;
         Some(state.devices[index].device.clone())
-    }
-
-    /// Authorizes a device token only when the current launch secret also matches.
-    pub fn authorize_with_launch_secret(
-        &self,
-        token: &str,
-        supplied: &str,
-        expected: &str,
-    ) -> Option<Device> {
-        if supplied.is_empty()
-            || expected.is_empty()
-            || !constant_time_equal(&digest(supplied.as_bytes()), &digest(expected.as_bytes()))
-        {
-            return None;
-        }
-        self.authorize(token)
     }
 
     /// Returns true when the authorized device has the requested permission.
@@ -242,29 +297,27 @@ impl RemoteAuth {
         if permission == "read" {
             return true;
         }
-        let Ok(state) = self.state.lock() else {
-            return false;
-        };
+        let capabilities = self.permissions.get();
         match permission {
-            "commands" => state.capabilities.commands,
-            "answers" => state.capabilities.answers,
-            "approvals" => state.capabilities.commands || state.capabilities.answers,
-            "messages" => state.capabilities.messages,
-            "sessions" => state.capabilities.sessions,
-            "fullOutput" => state.capabilities.full_output,
+            "commands" => capabilities.commands,
+            "answers" => capabilities.answers,
+            "approvals" => capabilities.commands || capabilities.answers,
+            "messages" => capabilities.messages,
+            "sessions" => capabilities.sessions,
+            "fullOutput" => capabilities.full_output,
             _ => false,
         }
     }
 
     /// Replaces remote capabilities.
     pub fn set_capabilities(&self, capabilities: Capabilities) -> Result<(), String> {
-        self.lock_state()?.capabilities = capabilities;
+        self.permissions.set(capabilities);
         Ok(())
     }
 
     /// Returns the current permissions for paired devices.
     pub fn capabilities(&self) -> Result<Capabilities, String> {
-        Ok(self.lock_state()?.capabilities)
+        Ok(self.permissions.get())
     }
 
     /// Lists paired devices without returning token material.
@@ -296,6 +349,7 @@ impl RemoteAuth {
         if let Ok(mut secrets) = self.secrets.lock() {
             let _ = secrets.delete(&secret_key(id));
         }
+        self.permissions.bump();
         true
     }
 

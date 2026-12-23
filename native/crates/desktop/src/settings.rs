@@ -1,5 +1,8 @@
 //! This module provides functionality for parsing and serializing application settings.
 
+use crate::background_image::{clamp_dim, BLUR_DEFAULT, BLUR_MAX, DIM_DEFAULT, DIM_MAX};
+use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
+pub use crate::settings_agent::{AgentOpened, AgentStatus};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -152,8 +155,18 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Folders used before, most recent first (at most [`RECENT_CAP`]).
     pub recent_folders: Vec<String>,
+    /// User-picked project icon files keyed by the project folder.
+    pub project_icons: BTreeMap<String, String>,
+    /// Optional CLI project names keyed by their canonical folder path.
+    pub project_names: BTreeMap<String, String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
+    /// Whether Claude and Codex limit warnings are shown.
+    pub warn_usage_limits: bool,
+    /// Electron-compatible saved-account rotation and switch behavior.
+    pub account_settings: dawsha_accounts::AccountSettings,
+    /// Limit windows already warned about, kept across launches.
+    pub warned_usage_windows: Map<String, Value>,
     /// Whether Windows notifications play the system sound (Electron's `sessionInfo.sound`).
     pub notification_sound: bool,
     /// Whether long completed shell commands show a Windows notification.
@@ -168,8 +181,14 @@ pub struct Settings {
     pub record_sessions: bool,
     /// Whether the remote tunnel retries after an unexpected disconnect.
     pub remote_auto_reconnect: bool,
+    /// Phone permissions and alerts.
+    pub remote: crate::remote_settings::RemoteSettings,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
+    /// Home's cards: which show, their order and sizes.
+    pub home_layout: crate::home_layout::HomeLayout,
+    /// Pip's counters for today and its streak.
+    pub pip_stats: crate::pip_stats::PipStats,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
     /// Whether the Mini list is folded under its header.
@@ -182,10 +201,68 @@ pub struct Settings {
     pub worktree_setup: BTreeMap<String, String>,
     /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
     pub merge_confirmed: BTreeSet<String>,
+    /// Folders whose GitHub pull requests should tidy their session/worktree after merge or close.
+    pub tidy_up: BTreeSet<String>,
+    /// The merge command of a project, when it is not the default.
+    pub merge_commands: BTreeMap<String, String>,
+    /// Why a saved session was closed by a tidy-up, by agent session id.
+    pub tidy_notes: BTreeMap<String, String>,
     /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
     pub run_commands: Vec<RunOverride>,
+    /// Provider projects hidden on the Team Board.
+    pub devops_hidden_project_ids: Vec<String>,
+    /// Minutes between private provider refreshes.
+    pub devops_refresh_minutes: u64,
+    /// Height of the Files bottom panel in pixels.
+    pub files_panel_height: f32,
+    /// Whether the Files bottom panel is expanded.
+    pub files_panel_open: bool,
+    /// Width of the Files explorer in pixels.
+    pub files_explorer_width: f32,
+    /// Width of the Files inspector in pixels.
+    pub files_inspector_width: f32,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The "Agents controlling Dawsha" switches.
+    pub agent_status: AgentStatus,
+    /// Whether regular agent chats may see their project's missions and create unapproved drafts.
+    pub mission_agent_access: bool,
+    /// Panes opened by an agent, keyed like `session_baselines`.
+    pub agent_opened: BTreeMap<String, AgentOpened>,
+    /// The projects and how the sidebar was left.
+    pub sidebar: crate::frame::project::SidebarPrefs,
+    /// The user's own shortcuts by command id (Electron's `keybindings`).
+    pub keybindings: crate::shortcuts::Overrides,
+    /// The key that opens the command palette (Electron's `paletteShortcut`).
+    pub palette_shortcut: String,
+    /// The commands lately run from the palette, newest first.
+    pub palette_recent: Vec<String>,
+    /// The picture behind the session panes (Electron's `theme.image`).
+    pub background_image: BackgroundImage,
+}
+
+/// The background picture: the file it comes from, whether it shows, and how much the panes dim it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundImage {
+    /// Whether the picture shows; never true without a path.
+    pub enabled: bool,
+    /// The picture file the user chose, kept where it is as Electron keeps it.
+    pub path: Option<String>,
+    /// The dim over the picture, in percent from 0 to [`DIM_MAX`].
+    pub dim: u8,
+    /// The blur over the picture, in pixels from 0 to [`BLUR_MAX`] (Electron's `blur`).
+    pub blur: u8,
+}
+
+impl Default for BackgroundImage {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            path: None,
+            dim: DIM_DEFAULT,
+            blur: BLUR_DEFAULT,
+        }
+    }
 }
 
 /// A window's place and size in pixels.
@@ -213,7 +290,12 @@ impl Default for Settings {
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
+            project_icons: BTreeMap::new(),
+            project_names: BTreeMap::new(),
             notify_needs: true,
+            warn_usage_limits: true,
+            account_settings: dawsha_accounts::default_account_settings(),
+            warned_usage_windows: Map::new(),
             notification_sound: false,
             notify_long_commands: true,
             catch_up: false,
@@ -221,15 +303,35 @@ impl Default for Settings {
             clipboard_history: true,
             record_sessions: false,
             remote_auto_reconnect: true,
+            remote: Default::default(),
             companion: true,
+            home_layout: Default::default(),
+            pip_stats: Default::default(),
             mini_bounds: None,
             mini_folded: false,
             mini_compact: false,
             mini_idle_open: false,
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
+            tidy_up: BTreeSet::new(),
+            merge_commands: BTreeMap::new(),
+            tidy_notes: BTreeMap::new(),
             run_commands: Vec::new(),
+            devops_hidden_project_ids: Vec::new(),
+            devops_refresh_minutes: 5,
+            files_panel_height: 220.0,
+            files_panel_open: false,
+            files_explorer_width: 280.0,
+            files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            agent_status: AgentStatus::default(),
+            mission_agent_access: false,
+            agent_opened: BTreeMap::new(),
+            sidebar: Default::default(),
+            keybindings: Default::default(),
+            palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
+            palette_recent: Vec::new(),
+            background_image: BackgroundImage::default(),
         }
     }
 }
@@ -375,6 +477,25 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("warnUsageLimits") {
+        match v.as_bool() {
+            Some(enabled) => settings.warn_usage_limits = enabled,
+            None => warnings.push("warnUsageLimits must be a boolean".into()),
+        }
+    }
+    settings.warned_usage_windows = dawsha_system::sanitize_warned_windows(
+        obj.get("warnedUsageWindows").unwrap_or(&Value::Null),
+    )
+    .into_iter()
+    .map(|(id, window)| {
+        (
+            id,
+            json!({ "resetsAt": window.resets_at, "threshold": window.threshold }),
+        )
+    })
+    .collect();
+    settings.account_settings =
+        dawsha_accounts::sanitize_account_settings(obj.get("accounts").unwrap_or(&Value::Null));
     if let Some(v) = obj.get("notificationSound") {
         match v.as_bool() {
             Some(b) => settings.notification_sound = b,
@@ -416,6 +537,10 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("remoteAccess") {
+        settings.remote = crate::remote_settings::parse(v, &mut warnings);
+    }
+
     if let Some(v) = obj.get("remoteAccessAutoReconnect") {
         match v.as_bool() {
             Some(enabled) => settings.remote_auto_reconnect = enabled,
@@ -437,6 +562,47 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
             None => warnings.push("recentFolders must be a list".into()),
         }
+    }
+
+    if let Some(v) = obj.get("projectIcons") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.project_icons = entries
+                    .iter()
+                    .filter_map(|(folder, value)| {
+                        let clean = crate::recent::clean(folder)?;
+                        let path = value.as_str()?.trim();
+                        (!path.is_empty()).then(|| (clean, path.to_string()))
+                    })
+                    .collect();
+            }
+            None => warnings.push("projectIcons must be an object".into()),
+        }
+    }
+    if let Some(v) = obj.get("projectNames") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.project_names = entries
+                    .iter()
+                    .filter_map(|(folder, name)| {
+                        let folder = crate::recent::clean(folder)?;
+                        let name = name.as_str()?.trim();
+                        (!name.is_empty()).then(|| (folder, name.to_string()))
+                    })
+                    .collect();
+                if settings.project_names.len() != entries.len() {
+                    warnings.push("projectNames must map folders to non-empty names".into());
+                }
+            }
+            None => warnings.push("projectNames must be an object".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("homeLayout") {
+        settings.home_layout = crate::home_layout::HomeLayout::from_value(v);
+    }
+    if let Some(v) = obj.get("pipStats") {
+        settings.pip_stats = crate::pip_stats::PipStats::from_value(v);
     }
 
     if let Some(v) = obj.get("companionEnabled") {
@@ -475,6 +641,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("worktreeSetup must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("backgroundImage") {
+        match v.as_object() {
+            Some(entries) => settings.background_image = parse_background(entries, &mut warnings),
+            None => warnings.push("backgroundImage must be an object".into()),
+        }
+    }
     if let Some(v) = obj.get("sessionBaselines") {
         match v.as_object() {
             Some(entries) => {
@@ -488,9 +660,21 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(notes) = obj.get("tidyNotes").and_then(Value::as_object) {
+        settings.tidy_notes = notes
+            .iter()
+            .filter_map(|(id, note)| Some((id.clone(), note.as_str()?.to_string())))
+            .take(TIDY_NOTES_MAX)
+            .collect();
+    }
+
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
-            Some(entries) => settings.merge_confirmed = parse_confirmed(entries),
+            Some(entries) => {
+                settings.merge_confirmed = parse_confirmed(entries);
+                settings.tidy_up = parse_tidy_up(entries);
+                settings.merge_commands = parse_merge_commands(entries);
+            }
             None => warnings.push("pullRequests must be an object".into()),
         }
     }
@@ -503,7 +687,149 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("devops") {
+        if let Some(ids) = v.get("hiddenProjectIds").and_then(Value::as_array) {
+            settings.devops_hidden_project_ids = ids
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+        }
+        match v.get("refreshMinutes").and_then(Value::as_u64) {
+            Some(value @ (1 | 5 | 10 | 15)) => settings.devops_refresh_minutes = value,
+            Some(_) => warnings.push("devops.refreshMinutes is not supported".into()),
+            None => warnings.push("devops.refreshMinutes must be a number".into()),
+        }
+    }
+    if let Some(v) = obj.get("filesPanelHeight") {
+        match v.as_f64().filter(|height| height.is_finite()) {
+            Some(height) => settings.files_panel_height = height.clamp(160.0, 2000.0) as f32,
+            None => warnings.push("filesPanelHeight must be a finite number".into()),
+        }
+    }
+    if let Some(v) = obj.get("filesPanelOpen") {
+        match v.as_bool() {
+            Some(open) => settings.files_panel_open = open,
+            None => warnings.push("filesPanelOpen must be a boolean".into()),
+        }
+    }
+    for (key, target, min, max, fallback) in [
+        (
+            "filesExplorerWidth",
+            &mut settings.files_explorer_width,
+            200.0,
+            560.0,
+            280.0,
+        ),
+        (
+            "filesInspectorWidth",
+            &mut settings.files_inspector_width,
+            200.0,
+            520.0,
+            260.0,
+        ),
+    ] {
+        if let Some(value) = obj.get(key) {
+            match value.as_f64().filter(|width| width.is_finite()) {
+                Some(width) => *target = width.round().clamp(min, max) as f32,
+                None => {
+                    *target = fallback;
+                    warnings.push(format!("{key} must be a finite number"));
+                }
+            }
+        }
+    }
+    parse_shortcuts(obj, &mut settings);
+
+    settings.sidebar = crate::frame::project::SidebarPrefs::parse(
+        obj,
+        &settings.recent_folders,
+        settings.folder.as_deref(),
+        &mut warnings,
+    );
+    if let Some(v) = obj.get("agentStatus") {
+        match v.as_object() {
+            Some(entries) => {
+                if entries.values().any(|value| !value.is_boolean()) {
+                    warnings.push("agentStatus switches must be booleans".into());
+                }
+                settings.agent_status = parse_status(v);
+            }
+            None => warnings.push("agentStatus must be an object".into()),
+        }
+    }
+    if let Some(v) = obj.get("missionAgentAccess") {
+        match v.as_bool() {
+            Some(b) => settings.mission_agent_access = b,
+            None => warnings.push("missionAgentAccess must be a boolean".into()),
+        }
+    }
+    if let Some(v) = obj.get("agentOpened") {
+        match v.as_object() {
+            Some(entries) => settings.agent_opened = parse_opened(entries),
+            None => warnings.push("agentOpened must be an object".into()),
+        }
+    }
+
     (settings, warnings)
+}
+
+fn parse_shortcuts(obj: &Map<String, Value>, settings: &mut Settings) {
+    if let Some(raw) = obj.get("keybindings") {
+        settings.keybindings = crate::shortcuts::sanitize_keybindings(raw);
+    }
+    if let Some(binding) = obj
+        .get("paletteShortcut")
+        .and_then(Value::as_str)
+        .and_then(crate::shortcuts::parse_shortcut)
+    {
+        settings.palette_shortcut = crate::shortcuts::format_shortcut(&binding);
+    }
+    if let Some(items) = obj.get("paletteRecent").and_then(Value::as_array) {
+        settings.palette_recent = items
+            .iter()
+            .filter_map(Value::as_str)
+            .take(2 * crate::palette::RECENT_LIMIT)
+            .map(str::to_string)
+            .collect();
+    }
+}
+
+fn parse_background(entries: &Map<String, Value>, warnings: &mut Vec<String>) -> BackgroundImage {
+    let path = match entries.get("path") {
+        Some(Value::String(path)) if !path.trim().is_empty() => Some(path.trim().to_string()),
+        _ => None,
+    };
+    let dim = match entries.get("dim") {
+        None => DIM_DEFAULT,
+        Some(value) => match value.as_u64() {
+            Some(dim) => clamp_dim(u8::try_from(dim).unwrap_or(DIM_MAX)),
+            None => {
+                warnings.push("backgroundImage dim must be a number".into());
+                DIM_DEFAULT
+            }
+        },
+    };
+    let enabled = match entries.get("enabled") {
+        Some(Value::Bool(enabled)) => *enabled && path.is_some(),
+        _ => false,
+    };
+    let blur = match entries.get("blur") {
+        None => BLUR_DEFAULT,
+        Some(value) => match value.as_u64() {
+            Some(blur) => u8::try_from(blur).unwrap_or(BLUR_MAX).min(BLUR_MAX),
+            None => {
+                warnings.push("backgroundImage blur must be a number".into());
+                BLUR_DEFAULT
+            }
+        },
+    };
+    BackgroundImage {
+        enabled,
+        path,
+        dim,
+        blur,
+    }
 }
 
 fn optional_font(value: Option<&Value>) -> Option<String> {
@@ -547,6 +873,33 @@ fn parse_confirmed(entries: &Map<String, Value>) -> BTreeSet<String> {
         .collect()
 }
 
+/// The folders whose pull request settings enable tidy after a merge.
+fn parse_tidy_up(entries: &Map<String, Value>) -> BTreeSet<String> {
+    entries
+        .iter()
+        .filter(|(_, raw)| raw.get("tidyUp").and_then(Value::as_bool) == Some(true))
+        .filter_map(|(folder, _)| crate::recent::clean(folder))
+        .collect()
+}
+
+/// The merge commands saved per project; a command that is too long or empty is left out.
+fn parse_merge_commands(entries: &Map<String, Value>) -> BTreeMap<String, String> {
+    entries
+        .iter()
+        .filter_map(|(folder, raw)| {
+            let command = raw.get("mergeCommand").and_then(Value::as_str)?.trim();
+            let usable = !command.is_empty() && command.len() <= MERGE_COMMAND_MAX;
+            usable.then(|| Some((crate::recent::clean(folder)?, command.to_string())))?
+        })
+        .collect()
+}
+
+/// How many closed sessions keep their tidy note.
+pub const TIDY_NOTES_MAX: usize = 100;
+
+/// The longest merge command kept.
+pub const MERGE_COMMAND_MAX: usize = 200;
+
 /// Reads a saved window place; the size must be positive and every number finite.
 fn parse_bounds(value: &Value) -> Option<MiniBounds> {
     let read = |key: &str| value.get(key).and_then(Value::as_f64).map(|n| n as f32);
@@ -564,11 +917,22 @@ fn parse_bounds(value: &Value) -> Option<MiniBounds> {
 pub fn to_json(settings: &Settings) -> String {
     let pull_requests: Map<String, Value> = settings
         .merge_confirmed
-        .iter()
-        .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
+        .union(&settings.tidy_up)
+        .chain(settings.merge_commands.keys())
+        .map(|folder| {
+            (
+                folder.clone(),
+                json!({
+                    "mergeConfirmed": settings.merge_confirmed.contains(folder),
+                    "tidyUp": settings.tidy_up.contains(folder),
+                    "mergeCommand": settings.merge_commands.get(folder).cloned().unwrap_or_default(),
+                }),
+            )
+        })
         .collect();
-    let val = json!({
+    let mut val = json!({
         "shell": settings.shell,
+        "tidyNotes": settings.tidy_notes,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
         "codeFont": settings.code_font,
@@ -578,7 +942,12 @@ pub fn to_json(settings: &Settings) -> String {
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
+        "projectIcons": settings.project_icons,
+        "projectNames": settings.project_names,
         "notifyNeeds": settings.notify_needs,
+        "warnUsageLimits": settings.warn_usage_limits,
+        "accounts": account_settings_json(&settings.account_settings),
+        "warnedUsageWindows": settings.warned_usage_windows,
         "notificationSound": settings.notification_sound,
         "notifyLongCommands": settings.notify_long_commands,
         "catchUp": settings.catch_up,
@@ -586,7 +955,10 @@ pub fn to_json(settings: &Settings) -> String {
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "remoteAccessAutoReconnect": settings.remote_auto_reconnect,
+        "remoteAccess": settings.remote.to_json(),
         "companionEnabled": settings.companion,
+        "homeLayout": settings.home_layout.to_value(),
+        "pipStats": settings.pip_stats.to_value(),
         "miniBounds": settings.mini_bounds.map(|b| json!({
             "x": b.x,
             "y": b.y,
@@ -598,11 +970,62 @@ pub fn to_json(settings: &Settings) -> String {
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
+        "keybindings": settings.keybindings,
+        "paletteShortcut": settings.palette_shortcut,
+        "paletteRecent": settings.palette_recent,
         "pullRequests": pull_requests,
-        "runCommands": run_overrides_json(&settings.run_commands)
+        "runCommands": run_overrides_json(&settings.run_commands),
+        "agentStatus": status_json(&settings.agent_status),
+        "missionAgentAccess": settings.mission_agent_access,
+        "agentOpened": opened_json(&settings.agent_opened),
+        "devops": {
+            "refreshMinutes": settings.devops_refresh_minutes,
+            "hiddenProjectIds": settings.devops_hidden_project_ids
+        },
+        "filesPanelHeight": settings.files_panel_height,
+        "filesPanelOpen": settings.files_panel_open,
+        "filesExplorerWidth": settings.files_explorer_width,
+        "filesInspectorWidth": settings.files_inspector_width,
+        "backgroundImage": {
+            "enabled": settings.background_image.enabled,
+            "path": settings.background_image.path,
+            "dim": settings.background_image.dim,
+            "blur": settings.background_image.blur
+        }
     });
+    if let Some(object) = val.as_object_mut() {
+        settings.sidebar.write(object);
+    }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
+}
+
+fn account_settings_json(settings: &dawsha_accounts::AccountSettings) -> Value {
+    use dawsha_accounts::{NearLimit, OpenTabs, PickBy, WindowChoice};
+    json!({
+        "nearLimit": match settings.near_limit {
+            NearLimit::Off => "off",
+            NearLimit::Suggest => "suggest",
+            NearLimit::Auto => "auto",
+        },
+        "threshold": settings.threshold,
+        "window": match settings.window {
+            WindowChoice::FiveHour => "five_hour",
+            WindowChoice::SevenDay => "seven_day",
+            WindowChoice::Either => "either",
+        },
+        "pickBy": match settings.pick_by {
+            PickBy::Headroom => "headroom",
+            PickBy::Order => "order",
+        },
+        "openTabs": match settings.open_tabs {
+            OpenTabs::Ask => "ask",
+            OpenTabs::Restart => "restart",
+            OpenTabs::Leave => "leave",
+        },
+        "showInTopbar": settings.show_in_topbar,
+        "fetchLimits": settings.fetch_limits,
+    })
 }
 
 /// The saved local commands in the shape the settings file keeps them.

@@ -1,6 +1,8 @@
 //! Recording ids, file names and the `.json` sidecar, in the same shape the Electron app writes.
 
 use serde_json::{json, Value};
+use std::io;
+use std::path::Path;
 use time::{OffsetDateTime, UtcOffset};
 
 pub const DAY_MS: i64 = 86_400_000;
@@ -11,6 +13,22 @@ pub const MAX_TITLE_CHARS: usize = 200;
 const MAX_NAME_LEN: usize = 120;
 const MAX_FILE_NAME_CHARS: usize = 80;
 const AGENTS: [&str; 4] = ["claude", "codex", "agy", "shell"];
+
+/// Atomically replaces one recording sidecar with the supplied complete metadata JSON.
+pub fn write_meta_atomic(path: &Path, contents: &str) -> io::Result<()> {
+    let mut name = path
+        .file_name()
+        .ok_or_else(|| io::Error::other("The recording details path has no file name."))?
+        .to_os_string();
+    name.push(".tmp");
+    let temporary = path.with_file_name(name);
+    std::fs::write(&temporary, contents)?;
+    if let Err(error) = std::fs::rename(&temporary, path) {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
 
 /// True for a `YYYY-MM-DD` folder name.
 pub fn is_day_folder(name: &str) -> bool {

@@ -9,6 +9,17 @@ use dawsha_desktop::{
 use std::sync::mpsc;
 use std::time::Duration;
 
+/// Turns every phone permission on, as the person would in Settings.
+fn allow_phones(app: &App) {
+    app.remote_permissions.set(dawsha_remote::Capabilities {
+        commands: true,
+        answers: true,
+        messages: true,
+        sessions: true,
+        full_output: true,
+    });
+}
+
 #[test]
 fn bridge_reports_timeout_without_a_window_reply() {
     let (bridge, receiver) = RemoteBridge::with_timeout(Duration::from_millis(10));
@@ -154,6 +165,7 @@ fn window_refuses_an_answer_for_a_changed_approval_fingerprint() {
         String::new(),
         dawsha_desktop::settings::Settings::default(),
     );
+    allow_phones(&app);
     let mut snapshot = Snapshot::blank(SessionId(8), 1, 80, 24);
     snapshot.lines = vec![
         "Bash command".into(),
@@ -533,6 +545,7 @@ fn remote_start_rejects_projects_outside_saved_settings() {
         String::new(),
         dawsha_desktop::settings::Settings::default(),
     );
+    allow_phones(&app);
     let request = serde_json::json!({"projectId":"project-0","agent":"codex","cols":80,"rows":24});
     let (bridge, receiver) = RemoteBridge::new();
     let worker =
@@ -573,7 +586,7 @@ fn remote_session_listing_keeps_saved_project_ids_and_names() {
         });
     assert_eq!(
         result.and_then(|value| value.pointer("/projects/0/id").cloned()),
-        Some(serde_json::json!("project-0"))
+        Some(serde_json::json!(remote::project_id("C:\\Work\\Dawsha")))
     );
 }
 
@@ -584,16 +597,10 @@ fn remote_resume_requires_a_cached_session_for_the_same_agent() {
         String::new(),
         dawsha_desktop::settings::Settings::default(),
     );
+    allow_phones(&app);
     app.settings.folder = Some("C:\\Work\\Dawsha".into());
-    app.resumable_folder = app.settings.folder.clone();
-    app.resumable = Some(vec![dawsha_agents::scan::Resumable {
-        agent: dawsha_agents::scan::Agent::Claude,
-        id: "session_123".into(),
-        title: "A session".into(),
-        modified: std::time::SystemTime::UNIX_EPOCH,
-    }]);
     let allowed = serde_json::json!({
-        "projectId":"project-0", "agent":"claude", "sessionId":"session_123", "cols":80, "rows":24
+        "projectId":remote::project_id("C:\\Work\\Dawsha"), "agent":"claude", "sessionId":"session_123", "cols":80, "rows":24
     });
     let (bridge, receiver) = RemoteBridge::new();
     let worker = std::thread::spawn(move || {
@@ -613,7 +620,7 @@ fn remote_resume_requires_a_cached_session_for_the_same_agent() {
         Some(Err("The session supervisor is unavailable.".into()))
     );
     let wrong_agent = serde_json::json!({
-        "projectId":"project-0", "agent":"codex", "sessionId":"session_123", "cols":80, "rows":24
+        "projectId":remote::project_id("C:\\Work\\Dawsha"), "agent":"codex", "sessionId":"session_123", "cols":80, "rows":24
     });
     let (bridge, receiver) = RemoteBridge::new();
     let worker = std::thread::spawn(move || {
@@ -643,17 +650,24 @@ fn late_resume_scan_cannot_replace_sessions_for_a_new_folder() {
         String::new(),
         dawsha_desktop::settings::Settings::default(),
     );
-    app.settings.folder = Some("C:\\Work\\Current".into());
-    let stale = dawsha_agents::scan::Resumable {
-        agent: dawsha_agents::scan::Agent::Claude,
-        id: "old_session".into(),
-        title: "Old folder session".into(),
-        modified: std::time::SystemTime::UNIX_EPOCH,
+    app.resume_request = 2;
+    let stale = dawsha_desktop::app::ResumeEntry {
+        folder: "C:\\Work\\Old".into(),
+        session: dawsha_agents::scan::Resumable {
+            agent: dawsha_agents::scan::Agent::Claude,
+            id: "old_session".into(),
+            title: "Old folder session".into(),
+            modified: std::time::SystemTime::UNIX_EPOCH,
+        },
     };
     let _ = dawsha_desktop::app::update(
         &mut app,
-        dawsha_desktop::app::Msg::ResumeList(Some("C:\\Work\\Old".into()), vec![stale]),
+        dawsha_desktop::app::Msg::ResumeList {
+            request: 1,
+            entries: vec![stale],
+            stamps: Default::default(),
+            missing: Vec::new(),
+        },
     );
     assert!(app.resumable.is_none());
-    assert!(app.resumable_folder.is_none());
 }

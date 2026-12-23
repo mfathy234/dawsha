@@ -42,7 +42,8 @@ fn connection_metadata_never_contains_password_and_round_trips_arabic_and_window
     let file = dir.join("db-connections.json");
     let store = ConnectionStore::new(file.clone(), TestSecrets);
     let item = json!({"id":"conn-1","name":"قاعدة","engine":"sqlite","mode":"details","file":"C:\\Data\\ملف.db","password":"secret"});
-    store.save(&item).expect("save");
+    let saved_id = store.save(&item).expect("save");
+    assert_eq!(saved_id, "conn-1");
     let disk = fs::read_to_string(file).expect("read file");
     assert!(!disk.contains("hunter2"));
     assert_eq!(
@@ -63,6 +64,72 @@ fn blank_password_edit_preserves_only_matching_saved_target() {
         "secret"
     );
     assert!(store.save(&json!({"id":"conn-2","name":"renamed","engine":"postgres","mode":"details","host":"elsewhere","port":5432,"user":"dev","password":""})).is_err());
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+fn a_damaged_connections_file_is_an_error_and_is_never_written_over() {
+    let dir = temp_dir();
+    let file = dir.join("db-connections.json");
+    let store = ConnectionStore::new(file.clone(), TestSecrets);
+    let item = json!({"id":"new","name":"New","engine":"sqlite","file":"C:\\Data\\a.db"});
+    for damaged in ["not json", "{\"other\":[]}", "", "[]"] {
+        fs::write(&file, damaged).expect("write damaged file");
+        let error = store
+            .list()
+            .expect_err("a damaged file is not an empty list");
+        assert!(error.contains("db-connections.json"), "{error}");
+        assert!(store.save(&item).is_err());
+        assert!(store.remove("new").is_err());
+        assert_eq!(fs::read_to_string(&file).expect("read back"), damaged);
+    }
+    fs::remove_file(&file).expect("remove file");
+    assert!(store.list().expect("a missing file is empty").is_empty());
+    store.save(&item).expect("save into a new file");
+    let left: Vec<_> = fs::read_dir(&dir)
+        .expect("dir")
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name())
+        .collect();
+    assert_eq!(left, vec![std::ffi::OsString::from("db-connections.json")]);
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+fn flushing_history_that_was_never_read_leaves_the_file_alone() {
+    let dir = temp_dir();
+    let file = dir.join("history.json");
+    fs::write(&file, "not json").expect("write");
+    let history = QueryHistory::new(file.clone(), None);
+    history.flush().expect("nothing to flush");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "not json");
+    fs::remove_dir_all(dir).expect("cleanup");
+}
+
+#[test]
+fn damaged_saved_query_and_history_shapes_are_errors_and_are_not_overwritten() {
+    let dir = temp_dir();
+    let queries_file = dir.join("saved-queries.json");
+    fs::write(&queries_file, "{\"other\":[]}").expect("write wrong query shape");
+    let queries = SavedQueries::new(queries_file.clone(), None);
+    assert!(queries.list("c1").is_err());
+    assert!(queries.save("c1", "name", "SELECT 1", None, 1).is_err());
+    assert_eq!(
+        fs::read_to_string(&queries_file).expect("read query file"),
+        "{\"other\":[]}"
+    );
+
+    let history_file = dir.join("history.json");
+    fs::write(&history_file, "{\"other\":[]}").expect("write wrong history shape");
+    let history = QueryHistory::new(history_file.clone(), None);
+    assert!(history.list("c1").is_err());
+    assert!(history
+        .add(HistoryEntry::new("c1", "SELECT 1", 1, 1, 1))
+        .is_err());
+    assert_eq!(
+        fs::read_to_string(&history_file).expect("read history file"),
+        "{\"other\":[]}"
+    );
     fs::remove_dir_all(dir).expect("cleanup");
 }
 
@@ -120,6 +187,7 @@ fn edits_are_parameterized_and_identifier_quoted() {
             EditColumn {
                 name: "id".into(),
                 kind: "int".into(),
+                type_name: "integer".into(),
                 nullable: false,
                 read_only: false,
                 auto: false,
@@ -128,6 +196,7 @@ fn edits_are_parameterized_and_identifier_quoted() {
             EditColumn {
                 name: "name".into(),
                 kind: "text".into(),
+                type_name: "text".into(),
                 nullable: false,
                 read_only: false,
                 auto: false,

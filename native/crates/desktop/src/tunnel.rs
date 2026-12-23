@@ -24,6 +24,9 @@ pub trait Tunnel: Send {
 #[derive(Default)]
 pub struct CloudflaredTunnel {
     child: Option<Child>,
+    /// Ends the tunnel program when the app ends, also after a crash.
+    #[cfg(windows)]
+    job: Option<win32job::Job>,
 }
 
 impl Tunnel for CloudflaredTunnel {
@@ -49,6 +52,16 @@ impl Tunnel for CloudflaredTunnel {
         let mut child = command
             .spawn()
             .map_err(|_| "Cloudflare Tunnel could not be started.".to_owned())?;
+        #[cfg(windows)]
+        {
+            self.job = match end_with_app(&child) {
+                Ok(job) => Some(job),
+                Err(message) => {
+                    let _ = terminate(&mut child);
+                    return Err(message);
+                }
+            };
+        }
         let (log_sender, log_receiver) = mpsc::sync_channel(16);
         if let Some(stdout) = child.stdout.take() {
             read_output(stdout, log_sender.clone());
@@ -87,6 +100,18 @@ impl Tunnel for CloudflaredTunnel {
             .as_mut()
             .is_some_and(|child| child.try_wait().ok().flatten().is_none())
     }
+}
+
+#[cfg(windows)]
+fn end_with_app(child: &Child) -> Result<win32job::Job, String> {
+    use std::os::windows::io::AsRawHandle;
+    let failed = || "Cloudflare Tunnel could not be tied to the app.".to_owned();
+    let mut limits = win32job::ExtendedLimitInfo::new();
+    limits.limit_kill_on_job_close();
+    let job = win32job::Job::create_with_limit_info(&limits).map_err(|_| failed())?;
+    job.assign_process(child.as_raw_handle() as isize)
+        .map_err(|_| failed())?;
+    Ok(job)
 }
 
 fn find_cloudflared() -> Option<PathBuf> {
@@ -166,9 +191,9 @@ fn read_output(mut input: impl Read + Send + 'static, sender: SyncSender<Vec<u8>
             match input.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(count) => {
-                    if sender.send(buffer[..count].to_vec()).is_err() {
-                        break;
-                    }
+                    // Once the address is found nobody listens; keep reading so that the
+                    // program never stalls on a full pipe.
+                    let _ = sender.send(buffer.get(..count).unwrap_or_default().to_vec());
                 }
             }
         }

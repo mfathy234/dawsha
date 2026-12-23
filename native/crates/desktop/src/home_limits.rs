@@ -119,3 +119,59 @@ fn lead_card_bar(bars: &[LimitBar], now: i64) -> Option<LeadBar> {
         reset: bar.reset.clone(),
     })
 }
+
+/// The agents' names on Home and their commands.
+const AGENT_COMMANDS: [(&str, &str); 3] = [
+    ("Claude Code", "claude"),
+    ("Codex", "codex"),
+    ("Antigravity", "agy"),
+];
+
+static INSTALLED: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+
+/// Looks once for the agent commands in the folders of a PATH value.
+pub fn remember_installed(path: &std::ffi::OsStr) {
+    INSTALLED.get_or_init(|| {
+        let folders: Vec<_> = std::env::split_paths(path).collect();
+        AGENT_COMMANDS
+            .iter()
+            .filter(|(_, command)| {
+                folders.iter().any(|folder| {
+                    ["exe", "cmd"]
+                        .iter()
+                        .any(|kind| folder.join(format!("{command}.{kind}")).is_file())
+                })
+            })
+            .map(|(name, _)| *name)
+            .collect()
+    });
+}
+
+/// The installed agents, once `remember_installed` has looked.
+pub fn installed() -> Option<&'static [&'static str]> {
+    INSTALLED.get().map(Vec::as_slice)
+}
+
+/// Adds a card without a reading for every installed agent that has none. A card that is not Codex's or
+/// Antigravity's belongs to a Claude account.
+pub fn with_installed(mut cards: Vec<LimitCard>, installed: &[&str]) -> Vec<LimitCard> {
+    for (name, _) in AGENT_COMMANDS {
+        let shown = if name == "Claude Code" {
+            cards
+                .iter()
+                .any(|card| card.name != "Codex" && card.name != "Antigravity")
+        } else {
+            cards.iter().any(|card| card.name == name)
+        };
+        if !shown && installed.contains(&name) {
+            cards.push(LimitCard {
+                name: name.to_string(),
+                active: false,
+                needs_login: false,
+                stale: false,
+                lead: None,
+            });
+        }
+    }
+    cards
+}

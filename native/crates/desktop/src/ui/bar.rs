@@ -130,9 +130,7 @@ impl<M> canvas::Program<M> for Stripes {
                 if fw > h {
                     // The stripes go on their own layer, drawn after the fill, so they sit on top of it.
                     let mut top = Frame::new(renderer, bounds.size());
-                    let clip = Rectangle::new(Point::new(x0 + r, 0.0), Size::new(fw - h, h));
-                    let color = self.b;
-                    top.with_clip(clip, |f| stripes(f, clip.width, h, color));
+                    stripes(&mut top, &pill(x0, fw, h), x0, fw, self.b);
                     return vec![frame.into_geometry(), top.into_geometry()];
                 }
             }
@@ -143,38 +141,94 @@ impl<M> canvas::Program<M> for Stripes {
 }
 
 /// Diagonal stripes at -45 degrees, 5 px wide and 10 px apart measured across the stripe.
-fn stripes(frame: &mut Frame, w: f32, h: f32, color: Color) {
+fn stripes(frame: &mut Frame, pill: &[Point], x0: f32, w: f32, color: Color) {
     let period = 10.0 * std::f32::consts::SQRT_2;
-    let band = period / 2.0;
-    let mut x = -h;
-    while x < w + h {
-        let path = Path::new(|p| {
-            p.move_to(Point::new(x, 0.0));
-            p.line_to(Point::new(x + band, 0.0));
-            p.line_to(Point::new(x + band - h, h));
-            p.line_to(Point::new(x - h, h));
-            p.close();
-        });
-        frame.fill(&path, color);
-        x += period;
-    }
+    bands(frame, pill, (x0, w), period, period / 2.0, color);
 }
 
 /// 1 px diagonal lines every 7 px: a bar with no reading.
 fn hatch(frame: &mut Frame, w: f32, h: f32, color: Color) {
-    let clip = Rectangle::new(Point::new(h / 2.0, 0.0), Size::new((w - h).max(0.0), h));
-    frame.with_clip(clip, |f| {
-        let mut x = -h;
-        while x < clip.width + h {
+    bands(frame, &pill(0.0, w, h), (0.0, w), 7.0, 1.5, color);
+}
+
+/// Fills slanted bands, each cut to the pill so that none leaves its round ends. The cut is done on the points,
+/// because a canvas clip is a rectangle.
+fn bands(
+    frame: &mut Frame,
+    pill: &[Point],
+    (x0, w): (f32, f32),
+    period: f32,
+    band: f32,
+    color: Color,
+) {
+    let h = pill.iter().fold(0.0_f32, |top, point| top.max(point.y));
+    let mut x = x0 - h;
+    while x < x0 + w + h {
+        let shape = within(
+            vec![
+                Point::new(x, 0.0),
+                Point::new(x + band, 0.0),
+                Point::new(x + band - h, h),
+                Point::new(x - h, h),
+            ],
+            pill,
+        );
+        if let Some((first, others)) = shape.split_first() {
             let path = Path::new(|p| {
-                p.move_to(Point::new(x, 0.0));
-                p.line_to(Point::new(x + 1.5, 0.0));
-                p.line_to(Point::new(x + 1.5 - h, h));
-                p.line_to(Point::new(x - h, h));
+                p.move_to(*first);
+                for point in others {
+                    p.line_to(*point);
+                }
                 p.close();
             });
-            f.fill(&path, color);
-            x += 7.0;
+            frame.fill(&path, color);
         }
-    });
+        x += period;
+    }
+}
+
+/// The corners of a bar with round ends, `w` wide from `x0`, going clockwise on the screen.
+fn pill(x0: f32, w: f32, h: f32) -> Vec<Point> {
+    const STEPS: u8 = 12;
+    let r = (h / 2.0).min(w / 2.0);
+    let end = |centre: f32, from: f32| {
+        (0..=STEPS).map(move |step| {
+            let turn = from + std::f32::consts::PI * f32::from(step) / f32::from(STEPS);
+            Point::new(centre + r * turn.cos(), r + r * turn.sin())
+        })
+    };
+    end(x0 + w - r, -std::f32::consts::FRAC_PI_2)
+        .chain(end(x0 + r, std::f32::consts::FRAC_PI_2))
+        .collect()
+}
+
+/// The part of a polygon inside a convex one that goes clockwise on the screen.
+fn within(shape: Vec<Point>, clip: &[Point]) -> Vec<Point> {
+    let mut shape = shape;
+    for (index, from) in clip.iter().enumerate() {
+        let to = clip[(index + 1) % clip.len()];
+        let side = |point: Point| {
+            (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x)
+        };
+        let mut kept = Vec::with_capacity(shape.len() + 1);
+        for (at, point) in shape.iter().enumerate() {
+            let next = shape[(at + 1) % shape.len()];
+            let (here, there) = (side(*point), side(next));
+            if here >= 0.0 {
+                kept.push(*point);
+            }
+            if (here >= 0.0) != (there >= 0.0) {
+                let share = here / (here - there);
+                kept.push(Point::new(
+                    point.x + (next.x - point.x) * share,
+                    point.y + (next.y - point.y) * share,
+                ));
+            }
+        }
+        shape = kept;
+        if shape.is_empty() {
+            break;
+        }
+    }
+    shape
 }

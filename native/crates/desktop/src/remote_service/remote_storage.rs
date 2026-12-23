@@ -81,7 +81,11 @@ impl DeviceRepository for FileDeviceRepository {
         let values = devices.iter().map(device_to_json).collect::<Vec<_>>();
         let text = serde_json::to_string_pretty(&values)
             .map_err(|_| "Paired-device data could not be saved.".to_owned())?;
-        fs::write(&self.path, text).map_err(|_| "Paired-device data could not be saved.".to_owned())
+        // A crash during the write must not leave a damaged file behind.
+        let temporary = self.path.with_extension("tmp");
+        fs::write(&temporary, text)
+            .and_then(|()| fs::rename(&temporary, &self.path))
+            .map_err(|_| "Paired-device data could not be saved.".to_owned())
     }
 }
 

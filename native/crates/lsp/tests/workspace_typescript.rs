@@ -90,3 +90,19 @@ fn the_digest_covers_the_files_the_server_loads() {
     let after = digest_of(&own).expect("digest");
     assert_ne!(before, after);
 }
+
+#[test]
+fn approval_stops_when_the_server_cannot_be_hashed_and_does_not_write() {
+    let folder = temp_dir("ts-unreadable");
+    let own = tsserver_of(&folder);
+    fs::create_dir_all(&own).expect("a directory occupies the server path");
+    let approvals = folder.join("outside-data").join("approvals.json");
+    let store = WorkspaceTypescript::new(&approvals);
+
+    let error = store
+        .approve(&folder)
+        .expect_err("unreadable server is refused");
+
+    assert!(error.to_string().contains("Could not verify"));
+    assert!(!approvals.exists());
+}

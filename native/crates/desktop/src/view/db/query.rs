@@ -1,0 +1,133 @@
+//! A query's document: one bar, the SQL editor, the splitter and the result.
+
+use super::{db, grid, table};
+use crate::app::db::{DbMenu, DbMsg, Doc, GridMsg};
+use crate::app::{App, Msg};
+use crate::ui::grid::well;
+use crate::ui::{self, icons, Kind, Look, Role, Size};
+use iced::widget::{column, container, row, Space};
+use iced::{Element, Length};
+
+/// The query document.
+pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
+    let editor = ui::sql::sql_editor(
+        look,
+        &doc.editor,
+        ui::sql::SqlView {
+            id: iced::widget::Id::new("db-sql"),
+            scroll: iced::widget::Id::from(format!("db-sql-scroll-{}", doc.id)),
+            height: app.db.query_editor_height,
+            offset: doc.editor_scroll,
+        },
+        |action| db(DbMsg::Edit(action)),
+        |offset| db(DbMsg::EditorScrolled(offset)),
+        db(DbMsg::Run),
+    );
+    let mut body = column![
+        editor,
+        ui::height_grip(look, app.db.query_editor_height, |height| {
+            db(DbMsg::ResizeEditor(height))
+        }),
+    ]
+    .spacing(ui::tokens::SP1);
+    if let Some(notice) = &doc.notice {
+        body = body.push(ui::callout(
+            look,
+            ui::Severity::Info,
+            format!("Editing is off. {notice}"),
+            None,
+        ));
+    }
+    body = body.push(result(look, doc));
+    if doc.edits.is_some() {
+        body = table::changes(look, app, doc, body);
+    }
+    body = body.push(table::status(look, doc));
+    column![
+        bar(look, app, doc),
+        container(body)
+            .padding([0.0, ui::tokens::SP3])
+            .height(Length::Fill)
+    ]
+    .height(Length::Fill)
+    .into()
+}
+
+fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
+    let ready = !doc.editor.text().trim().is_empty() && doc.running.is_none();
+    let run = if doc.running.is_some() {
+        ui::btn(look, Kind::Default, "Stop")
+            .size(Size::Sm)
+            .on_press(db(DbMsg::Stop))
+    } else {
+        ui::btn(look, Kind::Primary, "Run")
+            .size(Size::Sm)
+            .icon(icons::PLAY)
+            .on_press_maybe(ready.then_some(db(DbMsg::Run)))
+    };
+    let menu = |label: &str, icon, menu: DbMenu| {
+        ui::btn(look, Kind::Default, label)
+            .size(Size::Sm)
+            .icon(icon)
+            .on_press(db(DbMsg::Menu(Some(menu))))
+    };
+    let note = if app.db.read_only() {
+        "Read only: writes are refused"
+    } else {
+        "Writes ask first"
+    };
+    let line = row![
+        run,
+        ui::btn(look, Kind::Ghost, "Explain")
+            .size(Size::Sm)
+            .on_press_maybe(ready.then_some(db(DbMsg::Explain))),
+        menu("Saved", icons::FILE, DbMenu::Saved),
+        menu("History", icons::HISTORY, DbMenu::History),
+        container(ui::t(look, Role::Caption, note))
+            .width(Length::Fill)
+            .height(Length::Fixed(14.0))
+            .clip(true),
+        Space::new().width(Length::Fixed(0.0)),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    let mut line = line;
+    if doc.edits.is_some() {
+        line = line.push(
+            ui::btn(look, Kind::Default, "Add row")
+                .size(Size::Sm)
+                .on_press(db(DbMsg::Grid(GridMsg::AddRow))),
+        );
+    }
+    let line = line.push(table::export_button(look, doc));
+    container(line)
+        .height(Length::Fixed(super::BAR))
+        .padding([0.0, ui::tokens::SP3])
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
+fn result<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {
+    let filled = |content: Element<'a, Msg>| container(content).height(Length::Fill).into();
+    if let Some(error) = &doc.error {
+        return filled(ui::scroll(
+            look,
+            ui::error_block(look, error.title, error.message.clone(), None, Vec::new()),
+        ));
+    }
+    if let Some(plan) = &doc.plan {
+        return filled(ui::scroll(
+            look,
+            column![
+                ui::t(look, Role::CardTitle, "Execution plan"),
+                well(look, ui::t(look, Role::MonoSm, plan.clone())),
+            ]
+            .spacing(ui::tokens::SP2),
+        ));
+    }
+    match &doc.result {
+        Some(result) if !result.columns.is_empty() => grid::view(look, doc),
+        _ if doc.running.is_some() => filled(ui::loading(look, "Running…")),
+        _ => Space::new().height(Length::Fill).into(),
+    }
+}

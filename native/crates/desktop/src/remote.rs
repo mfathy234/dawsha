@@ -1,18 +1,17 @@
 //! Typed, bounded requests from remote server workers to the window thread.
 
-use dawsha_remote::RemoteState;
+use dawsha_remote::{Activity, Envelope, Mailbox, RemoteState, TerminalScreen, NO_ANSWER};
 use dawsha_sessions::SessionHomes;
 use dawsha_timeline::log_tail::LogRequest;
 use serde_json::{json, Value};
-use sha2::Digest;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_SNAPSHOT_SESSIONS: usize = 128;
-const MAX_OUTPUT_CHARS: usize = 32_768;
 const MAX_REMOTE_PROJECTS: usize = 32;
+const MAX_PROJECT_SESSIONS: usize = 15;
 
 /// A pending remote start awaiting the matching supervisor snapshot.
 pub struct PendingStart {
@@ -52,6 +51,18 @@ pub struct PendingApprovalAnswer {
     pub project_name: String,
 }
 
+/// A chat message typed into a session, waiting a moment before Enter is pressed.
+pub struct PendingChatSend {
+    /// The session holding the typed text.
+    pub session: dawsha_core::ids::SessionId,
+    /// When Enter is due.
+    pub at: Instant,
+    /// The request deadline; Enter is never pressed after it.
+    pub deadline: Instant,
+    /// The originating remote request reply channel.
+    pub reply: Sender<Result<RemoteReply, String>>,
+}
+
 /// A request that the window thread can answer from its current state.
 #[derive(Debug)]
 pub enum RemoteRequest {
@@ -63,8 +74,14 @@ pub enum RemoteRequest {
     },
     /// Sends terminal input to an existing session.
     WriteTerminal { id: String, input: String },
-    /// Reads a bounded terminal screen snapshot.
+    /// Reads one terminal's screen with its colours.
     TerminalOutput { id: String },
+    /// Notes something a device did.
+    Activity {
+        activity: Activity,
+        device: String,
+        session: Option<String>,
+    },
     /// Stops an active session.
     StopSession { id: String },
     /// Lists sessions for the phone workspace.
@@ -97,8 +114,10 @@ pub enum RemoteRequest {
 pub enum RemoteReply {
     /// JSON response data.
     Json(Value),
-    /// UTF-8 terminal data.
+    /// A short text answer.
     Text(String),
+    /// One terminal's screen.
+    Screen(TerminalScreen),
     /// Whether a requested session was stopped.
     Bool(bool),
     /// The request succeeded without response data.
@@ -106,19 +125,12 @@ pub enum RemoteReply {
 }
 
 /// One request and its one shot reply channel.
-#[derive(Debug)]
-pub struct RemoteEnvelope {
-    /// The operation to perform on the window thread.
-    pub request: RemoteRequest,
-    /// The result channel for this operation.
-    pub reply: Sender<Result<RemoteReply, String>>,
-}
+pub type RemoteEnvelope = Envelope<RemoteRequest, RemoteReply>;
 
 /// Request sender held by the server without access to the application state.
 #[derive(Clone)]
 pub struct RemoteBridge {
-    sender: Sender<RemoteEnvelope>,
-    timeout: Duration,
+    mailbox: Mailbox<RemoteRequest, RemoteReply>,
 }
 
 impl RemoteBridge {
@@ -129,25 +141,13 @@ impl RemoteBridge {
 
     /// Creates a bridge with an explicit timeout, primarily for tests.
     pub fn with_timeout(timeout: Duration) -> (Self, Receiver<RemoteEnvelope>) {
-        let (sender, receiver) = mpsc::channel();
-        (Self { sender, timeout }, receiver)
+        let (mailbox, receiver) = Mailbox::new(timeout);
+        (Self { mailbox }, receiver)
     }
 
     /// Sends one typed request and waits for the window's bounded response.
     pub fn request(&self, request: RemoteRequest) -> Result<RemoteReply, String> {
-        let (reply, response) = mpsc::channel();
-        self.sender
-            .send(RemoteEnvelope { request, reply })
-            .map_err(|_| "The Dawsha window is unavailable.".to_owned())?;
-        match response.recv_timeout(self.timeout) {
-            Ok(result) => result,
-            Err(RecvTimeoutError::Timeout) => {
-                Err("The Dawsha window did not answer the remote request.".to_owned())
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                Err("The Dawsha window is unavailable.".to_owned())
-            }
-        }
+        self.mailbox.request(request)
     }
 
     /// Queues a follow-up operation for the window thread without waiting on it.
@@ -155,10 +155,9 @@ impl RemoteBridge {
         &self,
         request: RemoteRequest,
         reply: Sender<Result<RemoteReply, String>>,
+        deadline: Instant,
     ) -> Result<(), String> {
-        self.sender
-            .send(RemoteEnvelope { request, reply })
-            .map_err(|_| "The Dawsha window is unavailable.".to_owned())
+        self.mailbox.post(request, reply, deadline)
     }
 }
 
@@ -185,12 +184,12 @@ impl RemoteState for RemoteBridge {
         }
     }
 
-    fn terminal_output(&self, id: &str) -> Option<String> {
+    fn terminal_screen(&self, id: &str) -> Option<TerminalScreen> {
         match self
             .request(RemoteRequest::TerminalOutput { id: id.to_owned() })
             .ok()?
         {
-            RemoteReply::Text(output) => Some(output),
+            RemoteReply::Screen(screen) => Some(screen),
             _ => None,
         }
     }
@@ -202,9 +201,6 @@ impl RemoteState for RemoteBridge {
         )
     }
 
-    fn list_sessions(&self) -> Result<Value, String> {
-        self.json(RemoteRequest::ListSessions)
-    }
     fn start_session(&self, request: Value) -> Result<Value, String> {
         self.json(RemoteRequest::StartSession { request })
     }
@@ -236,6 +232,16 @@ impl RemoteState for RemoteBridge {
     fn answer_approval(&self, request: Value) -> Result<Value, String> {
         self.json(RemoteRequest::AnswerApproval { request })
     }
+    fn record(&self, activity: Activity, device: &str, session: Option<&str>) {
+        // Nothing waits for the answer, so a slow window never slows the phone down.
+        let (reply, _) = mpsc::channel();
+        let request = RemoteRequest::Activity {
+            activity,
+            device: device.to_owned(),
+            session: session.map(str::to_owned),
+        };
+        let _ = self.enqueue(request, reply, self.mailbox.deadline());
+    }
 }
 
 impl RemoteBridge {
@@ -252,17 +258,22 @@ pub fn state(bridge: RemoteBridge) -> Arc<dyn RemoteState> {
     Arc::new(bridge)
 }
 
+mod activity;
 mod answer;
 mod approval;
 mod chat;
+mod screen;
 mod session;
 
+pub use activity::{describe, ActivityEntry};
 pub use answer::answer;
-pub use approval::advance_approval_answers;
+pub use approval::{advance_approval_answers, screen_changed};
 use approval::{answer_approval, approval_permission, approvals_payload};
+pub use chat::advance_chat_sends;
 use chat::{chat_payload, send_chat};
+pub use screen::session_tail;
+use screen::{terminal_screen, write_input};
 use session::{
-    active_sessions_json, project_id, projects_json, remote_agent, remote_projects,
-    saved_session_exists, scanned_projects_json,
+    active_sessions_json, project_folders, remote_projects, saved_session_exists, with_sessions,
 };
-pub use session::{configured_folder, expire_starts, session_started};
+pub use session::{configured_folder, expire_starts, project_id, session_started};

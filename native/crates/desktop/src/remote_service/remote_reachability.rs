@@ -1,6 +1,5 @@
 //! Quick Tunnel hostname validation and bounded DNS readiness checks.
 
-use super::REMOTE_PORT;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::runtime::Runtime;
@@ -12,15 +11,14 @@ pub(super) enum ReadyTunnelError {
 pub(super) fn ready_tunnel(
     runtime: &Runtime,
     tunnel: &mut dyn crate::tunnel::Tunnel,
+    port: u16,
     cancellation: &AtomicU64,
     generation: u64,
 ) -> Result<String, ReadyTunnelError> {
     if cancellation.load(Ordering::Acquire) != generation {
         return Err(ReadyTunnelError::Cancelled);
     }
-    let first = tunnel
-        .start(REMOTE_PORT)
-        .map_err(ReadyTunnelError::Failed)?;
+    let first = tunnel.start(port).map_err(ReadyTunnelError::Failed)?;
     match runtime.block_on(hostname_resolves(
         &first,
         Duration::from_secs(45),
@@ -39,9 +37,7 @@ pub(super) fn ready_tunnel(
         return Err(ReadyTunnelError::Cancelled);
     }
     tunnel.stop().map_err(ReadyTunnelError::Failed)?;
-    let second = tunnel
-        .start(REMOTE_PORT)
-        .map_err(ReadyTunnelError::Failed)?;
+    let second = tunnel.start(port).map_err(ReadyTunnelError::Failed)?;
     match runtime.block_on(hostname_resolves(
         &second,
         Duration::from_secs(90),

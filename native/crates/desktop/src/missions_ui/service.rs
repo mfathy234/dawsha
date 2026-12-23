@@ -2,6 +2,7 @@
 //! the worker CLIs and the verifier, plus the list read and the New mission save. Every function here does file or process
 //! work and is called from a background task, never from the window's thread.
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -9,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use dawsha_missions::engine::{MissionEngine, Permission, Permit, RunnerExecutor, ShellVerifier};
 use dawsha_missions::inventory::{read_inventory, ProjectRef};
 use dawsha_missions::paths::same_location;
-use dawsha_missions::planning::{analyze, screen_text, source_text};
+use dawsha_missions::planning::screen_text;
 use dawsha_missions::provider::CliWorkers;
 use dawsha_missions::store::now_ms;
 use dawsha_missions::workers::{resolve_workers, worker_preset, Role};
@@ -17,7 +18,7 @@ use dawsha_missions::{validate_plan, MissionStore, MissionTask, Phase, Plan, Wor
 
 use super::locator::{locate, override_var, search_from_env};
 use super::quota::{snapshot, Readings};
-use super::wizard::{agent_workers, plan_for, validate, WizardDraft};
+use super::wizard::{agent_workers, inspect_repositories, plan_for, validate, WizardDraft};
 use super::{Engine, Loaded};
 
 /// The folder under the native data folder where the mission store lives, as Electron keeps it under its profile.
@@ -179,21 +180,42 @@ pub fn replan_draft(
 
 /// The plan a draft makes: its goal is read against its repository, the workers are resolved and the plan is validated.
 fn draft_plan(draft: &WizardDraft) -> Result<Plan, String> {
-    let folder = draft.folder.clone().unwrap_or_default();
-    let project = ProjectRef {
-        id: folder.clone(),
-        folder: PathBuf::from(&folder),
+    let selected = if draft.repositories.is_empty() {
+        draft.folder.iter().cloned().collect::<Vec<_>>()
+    } else {
+        draft.repositories.clone()
     };
-    let inventory = read_inventory(&[project], &folder)?;
-    let source = source_text(&draft.goal)?;
-    let analysis = analyze(&source, std::slice::from_ref(&inventory))?;
+    let projects: Vec<ProjectRef> = selected
+        .iter()
+        .map(|folder| ProjectRef {
+            id: folder.clone(),
+            folder: PathBuf::from(folder),
+        })
+        .collect();
+    let inventory: Vec<_> = projects
+        .iter()
+        .map(|project| read_inventory(std::slice::from_ref(project), &project.id))
+        .collect::<Result<_, _>>()?;
+    let analysis = inspect_repositories(draft, &selected)?;
     let workers = resolve_workers(&agent_workers(&draft.agent)?, false)?;
-    let plan = plan_for(
+    let mut plan = plan_for(
         analysis,
-        &inventory.root,
-        &inventory.head,
+        inventory
+            .first()
+            .map(|repo| repo.root.as_str())
+            .unwrap_or_default(),
+        inventory
+            .first()
+            .map(|repo| repo.head.as_str())
+            .unwrap_or_default(),
         workers,
         draft.cap,
+    );
+    plan.bases = Some(
+        inventory
+            .iter()
+            .map(|repo| (repo.root.clone(), repo.head.clone()))
+            .collect::<BTreeMap<_, _>>(),
     );
     validate_plan(&plan)?;
     let json = serde_json::to_string(&plan).map_err(|e| e.to_string())?;

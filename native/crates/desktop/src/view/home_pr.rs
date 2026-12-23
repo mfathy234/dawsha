@@ -1,68 +1,86 @@
-//! The Pull requests card on Home: the open pull request that leads, its checks, review and merge steps. Read-only.
+//! The Pull request card on Home: the open pull request that leads, its checks, review and merge steps.
 
 use crate::app::{App, Msg};
 use crate::home_pr::{number_text, pick_pull_request, pr_steps, subtitle, PrListed, StepState};
 use crate::theme::Palette;
-use crate::ui::{self, BarSize, Ink, Level, Look, Role, Tone};
-use iced::widget::{column, row, Column, Container, Space};
+use crate::ui::{self, dash, Ink, Kind, Look, Role, Tone};
+use iced::widget::{column, row, Column, Space};
 use iced::{Element, Length};
 
-use super::home::card;
+fn leading(app: &App) -> Option<&PrListed> {
+    app.home
+        .pr
+        .as_ref()
+        .and_then(|load| pick_pull_request(&load.listed))
+}
 
-pub(super) fn pr_card(app: &App, p: Palette) -> Container<'static, Msg> {
+pub(super) fn pr_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
+    leading(app)
+        .map(|listed| {
+            ui::chip(&Look::new(p), Tone::Neutral, number_text(&listed.pr))
+                .mono()
+                .into()
+        })
+        .into_iter()
+        .collect()
+}
+
+pub(super) fn pr_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let mut body = Column::new().spacing(ui::tokens::SP3);
-    match &app.home.pr {
-        None => body = body.push(ui::empty_line(&look, "Reading pull requests…")),
-        Some(load) => match pick_pull_request(&load.listed) {
-            Some(listed) => body = body.push(pr_view(&look, listed)),
-            None => {
-                if let Some(error) = &load.error {
-                    body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
-                }
-                body = body.push(ui::empty_line(
-                    &look,
-                    "No open pull request from your sessions.",
-                ));
-            }
-        },
+    let Some(load) = &app.home.pr else {
+        return ui::empty_line(&look, "Reading pull requests…");
+    };
+    if let Some(listed) = leading(app) {
+        return pr_view(&look, listed);
     }
-    card("Pull requests", body, p)
+    let mut body = Column::new().spacing(ui::tokens::SP3);
+    if let Some(error) = &load.error {
+        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
+    }
+    body.push(ui::empty_line(
+        &look,
+        "No open pull request from your sessions.",
+    ))
+    .into()
+}
+
+fn step(state: StepState) -> dash::Step {
+    match state {
+        StepState::Ok => dash::Step::Done,
+        StepState::Active => dash::Step::Active,
+        StepState::Fail => dash::Step::Failed,
+        StepState::Todo => dash::Step::Waiting,
+    }
 }
 
 fn pr_view(look: &Look, listed: &PrListed) -> Element<'static, Msg> {
     let steps = pr_steps(&listed.pr);
-    let step = |label: &'static str, state: StepState| -> Element<'static, Msg> {
-        let (value, level, tone) = match state {
-            StepState::Ok => (Some(1.0), Level::Normal, Ink::Done),
-            StepState::Active => (Some(0.5), Level::Normal, Ink::Accent),
-            StepState::Fail => (Some(1.0), Level::Full, Ink::Danger),
-            StepState::Todo => (Some(0.0), Level::Normal, Ink::Text3),
-        };
-        column![
-            ui::bar(look, value, BarSize::Sm, level, false),
-            ui::tc(look, Role::Caption, tone, label)
-        ]
-        .spacing(ui::tokens::SP1)
-        .width(Length::Fill)
-        .into()
-    };
-    column![
+    let name = |words: &'static str| ui::tc(look, Role::Caption, Ink::Text3, words);
+    let facts = column![
+        ui::fill_line(look, Role::CardTitle, Ink::Text, listed.pr.title.clone()),
+        ui::fill_line(look, Role::Secondary, Ink::Text3, subtitle(listed)),
         row![
-            ui::t(look, Role::CardTitle, listed.pr.title.clone()),
-            Space::new().width(Length::Fill),
-            ui::chip(look, Tone::Neutral, number_text(&listed.pr)).mono(),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center),
-        ui::tc(look, Role::Secondary, Ink::Text3, subtitle(listed)),
-        row![
-            step("Checks", steps.checks),
-            step("Review", steps.review),
-            step("Merge", steps.merge)
+            dash::step_bar(look, step(steps.checks)),
+            dash::step_bar(look, step(steps.review)),
+            dash::step_bar(look, step(steps.merge)),
         ]
         .spacing(ui::tokens::SP2),
+        row![
+            name("Checks"),
+            Space::new().width(Length::Fill),
+            name("Review"),
+            Space::new().width(Length::Fill),
+            name("Merge"),
+        ],
     ]
-    .spacing(ui::tokens::SP2)
-    .into()
+    .spacing(6);
+    let mut body = column![dash::tinted_box(look, facts)].spacing(ui::tokens::SP2);
+    if !listed.pr.url.is_empty() {
+        body = body.push(
+            ui::btn(look, Kind::Default, "Open")
+                .size(ui::Size::Sm)
+                .on_press(Msg::OpenExternal(listed.pr.url.clone())),
+        );
+    }
+    body.into()
 }

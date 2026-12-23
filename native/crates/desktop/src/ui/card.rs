@@ -36,6 +36,15 @@ pub fn card_style(look: &Look) -> container::Style {
     }
 }
 
+/// [`card_style`], or nothing when the card sits inside another one.
+fn own_card_style(look: &Look) -> container::Style {
+    if super::surface::in_card() {
+        container::Style::default()
+    } else {
+        card_style(look)
+    }
+}
+
 /// Level 2: menus, popups, toasts and tooltips.
 pub fn overlay_style(look: &Look, radius: f32) -> container::Style {
     container::Style {
@@ -58,12 +67,12 @@ pub fn overlay_style(look: &Look, radius: f32) -> container::Style {
 /// Level 3: dialogs and the command palette.
 pub fn dialog_style(look: &Look) -> container::Style {
     container::Style {
-        background: Some(Background::Color(look.p.surface)),
+        background: Some(Background::Color(look.p.pop)),
         text_color: Some(look.p.text),
         border: Border {
             color: look.line_strong,
             width: 1.0,
-            radius: R_CARD.into(),
+            radius: R_POP.into(),
         },
         shadow: if look.light {
             shadow(alpha(look.shadow, 28.0), 24.0, 64.0)
@@ -98,9 +107,9 @@ pub fn card<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
 ) -> container::Container<'a, M> {
     let look = *look;
-    container(content)
+    container(super::surface::card_body(content))
         .padding(SP4)
-        .style(move |_| card_style(&look))
+        .style(move |_| own_card_style(&look))
 }
 
 /// A card with a head: its title, then trailing chips or ghost tools.
@@ -109,6 +118,26 @@ pub fn card_headed<'a, M: 'a>(
     title: impl Into<String>,
     trailing: Vec<Element<'a, M>>,
     body: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    headed(look, title, trailing, body, SP4)
+}
+
+/// [`card_headed`] for rows that bring their own side padding, so they line up with the title.
+pub fn card_rows<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+    body: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    headed(look, title, trailing, body, 0.0)
+}
+
+fn headed<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+    body: impl Into<Element<'a, M>>,
+    side: f32,
 ) -> container::Container<'a, M> {
     let look = *look;
     let mut head = row![
@@ -131,11 +160,11 @@ pub fn card_headed<'a, M: 'a>(
         .align_y(Vertical::Center);
     let body = container(body).padding(Padding {
         top: 0.0,
-        right: SP4,
+        right: side,
         bottom: SP4,
-        left: SP4,
+        left: side,
     });
-    container(column![head, body]).style(move |_| card_style(&look))
+    container(super::surface::card_body(column![head, body])).style(move |_| own_card_style(&look))
 }
 
 /// An anchor card around `content`, padded 20. At most two per page.
@@ -236,7 +265,11 @@ pub fn card_button<'a, M: Clone + 'a>(
 
 /// A 1 px horizontal rule where two regions meet.
 pub fn seam<'a, M: 'a>(look: &Look) -> Element<'a, M> {
-    let color = look.line;
+    rule(look.seam)
+}
+
+/// A 1 px horizontal line in `color`.
+pub(crate) fn rule<'a, M: 'a>(color: Color) -> Element<'a, M> {
     container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
         .style(move |_| container::Style {
             background: Some(Background::Color(color)),
@@ -247,7 +280,7 @@ pub fn seam<'a, M: 'a>(look: &Look) -> Element<'a, M> {
 
 /// A 1 px vertical rule where two regions meet.
 pub fn seam_v<'a, M: 'a>(look: &Look) -> Element<'a, M> {
-    let color = look.line;
+    let color = look.seam;
     container(Space::new().width(Length::Fixed(1.0)).height(Length::Fill))
         .style(move |_| container::Style {
             background: Some(Background::Color(color)),

@@ -1,6 +1,8 @@
 //! Session listing, resume verification and supervisor start correlation.
 
 use super::*;
+use sha2::Digest;
+use std::time::UNIX_EPOCH;
 
 /// Resolves a pending start when the window receives its new supervisor snapshot.
 pub fn session_started(
@@ -44,22 +46,22 @@ pub fn expire_starts(app: &mut crate::app::App, now: Instant) {
     }
 }
 
-pub(super) fn project_id(app: &crate::app::App, folder: &str) -> Option<String> {
-    remote_projects(app)
+/// The phone's name for a saved project folder; it stays the same when the list is reordered.
+pub fn project_id(folder: &str) -> String {
+    let digest = sha2::Sha256::digest(folder.as_bytes());
+    let hex = digest
         .iter()
-        .position(|candidate| candidate == folder)
-        .map(|index| format!("project-{index}"))
-}
-
-/// Maps the native Antigravity launcher to the remote browser's Gemini label.
-pub(super) fn remote_agent(agent: Option<&str>) -> Option<&str> {
-    agent.map(|name| if name == "agy" { "gemini" } else { name })
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    format!("project-{hex}")
 }
 
 /// Resolves a phone project identifier only against folders already saved in Settings.
 pub fn configured_folder(app: &crate::app::App, id: &str) -> Option<String> {
-    let index = id.strip_prefix("project-")?.parse::<usize>().ok()?;
-    remote_projects(app).get(index).cloned()
+    remote_projects(app)
+        .into_iter()
+        .find(|folder| project_id(folder) == id)
 }
 
 pub(super) fn saved_session_exists(folder: &str, agent: &str, id: &str) -> bool {
@@ -93,93 +95,71 @@ pub(super) fn remote_projects(app: &crate::app::App) -> Vec<String> {
     folders
 }
 
-pub(super) fn projects_json(app: &crate::app::App) -> Value {
-    Value::Array(
-        remote_projects(app)
-            .iter()
-            .enumerate()
-            .map(|(index, folder)| {
-                let name = std::path::Path::new(folder)
-                    .file_name()
-                    .and_then(|part| part.to_str())
-                    .unwrap_or(folder);
-                let sessions = app
-                    .resumable
-                    .as_deref()
-                    .filter(|_| app.resumable_folder.as_deref() == Some(folder.as_str()))
-                    .map_or_else(Vec::new, |sessions| {
-                        sessions
-                            .iter()
-                            .map(|session| {
-                                json!({
-                                    "id": session.id,
-                                    "title": session.title,
-                                    "agent": match session.agent {
-                                        dawsha_agents::scan::Agent::Claude => "claude",
-                                        dawsha_agents::scan::Agent::Codex => "codex",
-                                        dawsha_agents::scan::Agent::Agy => "gemini",
-                                    }
-                                })
-                            })
-                            .collect::<Vec<_>>()
-                    });
-                json!({
-                    "id": format!("project-{index}"),
-                    "name": name,
-                    "defaultAgent": "codex",
-                    "sessions": sessions
-                })
-            })
-            .collect(),
-    )
+/// The project folders with their public ids and names.
+pub(super) fn project_folders(app: &crate::app::App) -> Vec<(String, Value)> {
+    remote_projects(app)
+        .into_iter()
+        .map(|folder| {
+            let name = crate::recent::label(&folder);
+            let project =
+                json!({"id":project_id(&folder),"name":name,"defaultAgent":"claude","sessions":[]});
+            (folder, project)
+        })
+        .collect()
 }
 
-pub(super) fn scanned_projects_json(folders: &[String]) -> Value {
-    Value::Array(
-        folders
-            .iter()
-            .enumerate()
-            .map(|(index, folder)| {
-                let name = std::path::Path::new(folder)
-                    .file_name()
-                    .and_then(|part| part.to_str())
-                    .unwrap_or(folder);
-                let mut sessions = Vec::new();
-                if let Some(home) = dawsha_agents::scan::claude_projects_dir() {
-                    sessions.extend(
-                        dawsha_agents::scan::claude_sessions(
-                            &home,
-                            folder,
-                            crate::app::RESUME_LIMIT,
-                        )
-                        .into_iter()
-                        .map(|session| {
-                            json!({"id":session.id,"title":session.title,"agent":"claude"})
-                        }),
-                    );
-                }
-                if let Some(home) = dawsha_agents::scan::codex_home() {
-                    sessions.extend(
-                        dawsha_agents::scan::codex_sessions(
-                            &home,
-                            folder,
-                            crate::app::RESUME_LIMIT,
-                        )
-                        .into_iter()
-                        .map(|session| {
-                            json!({"id":session.id,"title":session.title,"agent":"codex"})
-                        }),
-                    );
-                }
-                json!({
-                    "id": format!("project-{index}"),
-                    "name": name,
-                    "defaultAgent": "codex",
-                    "sessions": sessions
-                })
+/// Adds each project's newest saved sessions. Reads the disk, so never call it on the window thread.
+pub(super) fn with_sessions(projects: Vec<(String, Value)>) -> Value {
+    let claude = dawsha_agents::scan::claude_projects_dir();
+    let codex = dawsha_agents::scan::codex_home();
+    let limit = MAX_PROJECT_SESSIONS;
+    let filled = projects.into_iter().map(|(folder, mut project)| {
+        let mut sessions = Vec::new();
+        if let Some(home) = &claude {
+            sessions.extend(dawsha_agents::scan::claude_sessions(home, &folder, limit));
+        }
+        if let Some(home) = &codex {
+            sessions.extend(dawsha_agents::scan::codex_sessions(home, &folder, limit));
+        }
+        sessions.sort_by_key(|session| std::cmp::Reverse(session.modified));
+        sessions.truncate(limit);
+        project["sessions"] = sessions
+            .into_iter()
+            .map(|session| {
+                let modified = session
+                    .modified
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |since| since.as_millis());
+                let agent = match session.agent {
+                    dawsha_agents::scan::Agent::Claude => "claude",
+                    dawsha_agents::scan::Agent::Codex => "codex",
+                    dawsha_agents::scan::Agent::Agy => "agy",
+                };
+                json!({"id":session.id,"title":session.title,"modifiedAt":modified,"agent":agent})
             })
-            .collect(),
-    )
+            .collect();
+        project
+    });
+    Value::Array(filled.collect())
+}
+
+/// The public facts about one agent terminal.
+pub(super) fn terminal_json(app: &crate::app::App, pane: &crate::pane::Pane) -> Value {
+    let folder = pane.launch.as_ref().map(|launch| launch.cwd.as_str());
+    let projects = remote_projects(app);
+    let project = folder
+        .filter(|folder| projects.iter().any(|known| known == folder))
+        .map(project_id);
+    json!({
+        "id": pane.snapshot.session.to_string(),
+        "title": pane.name,
+        "agent": pane.kind.agent(),
+        "cols": pane.snapshot.cols,
+        "rows": pane.snapshot.rows,
+        "projectId": project,
+        "startedAt": pane.launch.as_ref().map(|launch| launch.started_at).unwrap_or(0),
+        "remoteManaged": app.remote_managed_sessions.contains(&pane.snapshot.session)
+    })
 }
 
 pub(super) fn active_sessions_json(app: &crate::app::App) -> Value {
@@ -188,18 +168,7 @@ pub(super) fn active_sessions_json(app: &crate::app::App) -> Value {
             .iter()
             .filter(|pane| !pane.ended() && pane.kind.agent().is_some())
             .take(MAX_SNAPSHOT_SESSIONS)
-            .map(|pane| {
-                let folder = pane.launch.as_ref().map(|launch| launch.cwd.as_str());
-                json!({
-                    "id": pane.snapshot.session.to_string(),
-                    "title": pane.name,
-                    "agent": remote_agent(pane.kind.agent()),
-                    "cols": pane.snapshot.cols,
-                    "rows": pane.snapshot.rows,
-                    "projectId": folder.and_then(|folder| project_id(app, folder)),
-                    "startedAt": pane.launch.as_ref().map(|launch| launch.started_at).unwrap_or(0)
-                })
-            })
+            .map(|pane| terminal_json(app, pane))
             .collect(),
     )
 }

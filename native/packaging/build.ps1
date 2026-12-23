@@ -5,12 +5,15 @@ $ErrorActionPreference = "Stop"
 $native = Split-Path $PSScriptRoot -Parent
 Push-Location $native
 try {
+  $feed = Join-Path $native "target\release\request-feed"
+  dotnet publish (Join-Path $native "..\tools\RequestFeed\RequestFeed.csproj") -c Release -o $feed --nologo
+  if ($LASTEXITCODE -ne 0) { throw "dotnet publish for request-feed failed" }
   cargo build --release -p dawsha-desktop -p dawsha-supervisor
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
   $dist = Join-Path $native "target\dist"
   New-Item -ItemType Directory -Force $dist | Out-Null
   $zip = Join-Path $dist "Dawsha-Native-Preview-$Version-portable.zip"
-  Compress-Archive -Force -Path target\release\dawsha-native.exe, target\release\dawsha-supervisor.exe -DestinationPath $zip
+  Compress-Archive -Force -Path target\release\dawsha-native.exe, target\release\dawsha-supervisor.exe, target\release\request-feed -DestinationPath $zip
   $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
   if (-not $nsis) {
     $nsis = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
