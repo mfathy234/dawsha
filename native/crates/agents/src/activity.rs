@@ -34,7 +34,7 @@ pub(crate) struct SessionActivity {
 impl ActivityBuilder {
     pub fn observe(&mut self, agent: InventoryAgent, record: &Value) {
         match agent {
-            InventoryAgent::Claude => self.observe_claude(record),
+            InventoryAgent::Claude | InventoryAgent::Agy => self.observe_claude(record),
             InventoryAgent::Codex => self.observe_codex(record),
         }
     }

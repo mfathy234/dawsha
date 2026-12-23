@@ -109,7 +109,12 @@ pub(super) fn cards<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 format!("{name} is showing a menu. Answer it in the terminal, then come back."),
             ));
         }
-        if let Some(limit) = screen.limit {
+        let now = chrono::Utc::now().timestamp_millis();
+        let logged = || {
+            let turns = &app.chat.stretches.last()?.turns;
+            crate::chat_log::limit_in(turns, now)
+        };
+        if let Some(limit) = screen.limit.or_else(logged) {
             body = body.push(limit_card(app, look, session, name, limit));
         }
         for item in compose.pending.iter().filter(|p| p.session == session) {

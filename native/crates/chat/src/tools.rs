@@ -1,6 +1,7 @@
 //! Turns the tool calls of an agent's log into the chat's tool rows: what each call did and what it printed.
 
 use crate::diff::{self, LineKind, ToolDiff};
+use crate::shell::{note_of, shell_label};
 use crate::{Change, TodoState, ToolCall, ToolCard, Turn};
 use dawsha_timeline::tool::{classify_tool, command_text, tool_changes, Tool};
 use serde_json::Value;
@@ -11,7 +12,7 @@ const TODOS_MAX: usize = 60;
 const CARD_TEXT_MAX: usize = 240;
 const PLAN_MAX: usize = 24_000;
 
-fn flat(text: &str) -> String {
+pub(crate) fn flat(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= TARGET_MAX {
         return line;
@@ -20,7 +21,7 @@ fn flat(text: &str) -> String {
     format!("{head}…")
 }
 
-fn bounded(text: &str) -> String {
+pub(crate) fn bounded(text: &str) -> String {
     let text = text.trim();
     if text.chars().count() <= OUTPUT_MAX {
         return text.to_string();
@@ -29,7 +30,7 @@ fn bounded(text: &str) -> String {
     format!("{head}\n…")
 }
 
-fn row(out: &mut Vec<Turn>, call: ToolCall) {
+pub(crate) fn row(out: &mut Vec<Turn>, call: ToolCall) {
     let text = if call.verb == "Ran" {
         call.target.clone()
     } else {
@@ -43,7 +44,7 @@ fn row(out: &mut Vec<Turn>, call: ToolCall) {
     });
 }
 
-fn shape(name: &str, input: &Value) -> ToolCall {
+pub(crate) fn shape(name: &str, input: &Value, folder: &str) -> ToolCall {
     let mut call = ToolCall {
         verb: name.to_string(),
         ..ToolCall::default()
@@ -88,6 +89,8 @@ fn shape(name: &str, input: &Value) -> ToolCall {
         Some(Tool::Command { command }) => {
             call.verb = "Ran".into();
             call.target = flat(&command);
+            let description = input.get("description").and_then(Value::as_str);
+            shell_label(&mut call, &command, description.unwrap_or(""), folder);
         }
         None => {
             let argument = ["description", "query", "url", "prompt"]
@@ -100,9 +103,9 @@ fn shape(name: &str, input: &Value) -> ToolCall {
 }
 
 /// Adds the row of one Claude `tool_use` part.
-pub(crate) fn claude_call(out: &mut Vec<Turn>, part: &Value) {
+pub(crate) fn claude_call(out: &mut Vec<Turn>, part: &Value, folder: &str) {
     let name = part.get("name").and_then(Value::as_str).unwrap_or("tool");
-    let mut call = shape(name, part.get("input").unwrap_or(&Value::Null));
+    let mut call = shape(name, part.get("input").unwrap_or(&Value::Null), folder);
     call.id = part.get("id").and_then(Value::as_str).unwrap_or("").into();
     call.card = card(name, part.get("input").unwrap_or(&Value::Null));
     row(out, call);
@@ -112,7 +115,7 @@ fn clip(value: &str, max: usize) -> String {
     value.trim().chars().take(max).collect()
 }
 
-fn card(name: &str, input: &Value) -> Option<ToolCard> {
+pub(crate) fn card(name: &str, input: &Value) -> Option<ToolCard> {
     match name {
         "TodoWrite" => {
             let todos: Vec<_> = input
@@ -209,30 +212,28 @@ pub(crate) fn result(out: &mut [Turn], id: Option<&str>, output: &str, failed: b
         return false;
     };
     call.output = bounded(output);
+    call.note = note_of(call, output, failed);
     call.failed = failed;
     call.done = true;
     true
 }
 
 /// Adds the row of a Codex command, with its output.
-pub(crate) fn codex_command(out: &mut Vec<Turn>, item: &Value) {
+pub(crate) fn codex_command(out: &mut Vec<Turn>, item: &Value, folder: &str) {
     let command = command_text(item);
     let code = item.get("exit_code").and_then(Value::as_i64).unwrap_or(0);
-    row(
-        out,
-        ToolCall {
-            verb: "Ran".into(),
-            target: flat(&command),
-            output: bounded(
-                item.get("aggregated_output")
-                    .and_then(Value::as_str)
-                    .unwrap_or(""),
-            ),
-            failed: code != 0 || item.get("status").and_then(Value::as_str) == Some("failed"),
-            done: true,
-            ..ToolCall::default()
-        },
-    );
+    let output = item["aggregated_output"].as_str().unwrap_or("");
+    let mut call = ToolCall {
+        verb: "Ran".into(),
+        target: flat(&command),
+        output: bounded(output),
+        failed: code != 0 || item["status"] == "failed",
+        done: true,
+        ..ToolCall::default()
+    };
+    shell_label(&mut call, &command, "", folder);
+    call.note = note_of(&call, output, call.failed);
+    row(out, call);
 }
 
 /// Adds one row per file of a Codex file change.

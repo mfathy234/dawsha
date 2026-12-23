@@ -1,10 +1,17 @@
 //! Data helpers for chat transcripts, slash commands, to-do state, and images.
 
+mod agy;
 pub mod bounds;
+mod claude;
+mod codex;
 pub mod commands;
 pub mod diff;
+pub mod follow;
 pub mod images;
 pub mod markdown;
+mod reader;
+mod rows;
+mod shell;
 pub mod todo;
 mod tools;
 pub mod transcript;
@@ -32,6 +39,20 @@ pub struct Turn {
     pub image_errors: Vec<String>,
     /// The message was longer than the thread keeps.
     pub truncated: bool,
+    /// What kind of quiet row a notice is, when it is more than a plain one.
+    pub notice: Option<NoticeKind>,
+}
+
+/// A notice the log itself marks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeKind {
+    /// The agent's service returned an error.
+    Error,
+    /// The usage limit stopped the agent.
+    Limit {
+        /// When it resets, in Unix milliseconds, when the log says.
+        resets_at: Option<i64>,
+    },
 }
 
 /// What one tool call did.
@@ -43,6 +64,12 @@ pub struct ToolCall {
     pub verb: String,
     /// What the call touched: a file, a command or a search.
     pub target: String,
+    /// What a shell row says instead of the raw command, when that differs.
+    pub label: Option<String>,
+    /// The label is a description in words, not a command.
+    pub described: bool,
+    /// "12 passed", "failed" and the like, at the end of the row.
+    pub note: Option<String>,
     /// The one file the call touched.
     pub path: Option<String>,
     /// Lines an edit added.
