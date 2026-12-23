@@ -104,7 +104,7 @@ fn empty<'a>(look: &Look) -> Element<'a, Msg> {
             )
             .align_x(Horizontal::Center)
         )
-        .max_width(360.0),
+        .max_width(240.0),
         row![
             action(look, "Send", HttpMsg::Send),
             action(look, "Open console", HttpMsg::ToggleConsole),
