@@ -2817,9 +2817,28 @@ fn append_draft(app: &mut App, text: &str) {
     app.chat.set_draft(&draft);
 }
 
+/// Whether `msg` comes from the clock or from a check that runs by itself, and not from anything that happened.
+fn routine(msg: &Msg) -> bool {
+    matches!(
+        msg,
+        Msg::Tick
+            | Msg::TaskbarPoll
+            | Msg::AwayPoll(..)
+            | Msg::AccountsUpdated(..)
+            | Msg::LiveStatusRead(..)
+            | Msg::MemoryRead(..)
+            | Msg::OpsRead { .. }
+            | Msg::PaneGitStatusBatchDone(..)
+            | Msg::PaneSessions(..)
+            | Msg::PrWatch(crate::pr_watch_ui::PrWatchMsg::Due)
+            | Msg::Sidebar(sidebar::SidebarMsg::Checked(..))
+            | Msg::TodoFeedScanned(..)
+    )
+}
+
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
-    if !matches!(msg, Msg::Tick | Msg::TaskbarPoll) {
+    if !routine(&msg) {
         app.stirred = std::time::Instant::now();
     }
     let (routed, msg, moved) = chat_panes::route(app, msg);
