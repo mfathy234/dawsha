@@ -64,7 +64,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 let active = app.files.active_path() == Some(path.as_str());
                 if let Some(folder) = app.files.folder.clone().filter(|_| active) {
                     let asked = path.clone();
-                    return Some(Task::perform(
+                    return Some(crate::work::perform(
                         async move {
                             dawsha_workspace::file_against_base(&folder, &asked)
                                 .is_ok_and(|read| read.deleted)
@@ -112,7 +112,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 .encoding_requests
                 .insert(path.clone(), (stamp, request.number));
             let result_path = path.clone();
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async move { crate::files_load::read_editor_with_encoding(&folder, &path, &encoding) },
                 move |result| {
                     super::wrap(FilesMsg::EditorEncodingOpened(

@@ -44,7 +44,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     }
     app.live.memory_at = Some(now);
     app.live.memory_reading = true;
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut totals: HashMap<SessionId, f64> = HashMap::new();
             for process in collect_process_activity(&roots, read_memory_records) {

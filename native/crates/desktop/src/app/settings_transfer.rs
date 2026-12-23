@@ -8,7 +8,7 @@ use iced::Task;
 pub(super) fn export(app: &App) -> Task<Msg> {
     let settings = app.settings.clone();
     let folder = suggested_folder(|key| std::env::var(key).ok());
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Export settings")
@@ -29,7 +29,7 @@ pub(super) fn export(app: &App) -> Task<Msg> {
 /// Opens an existing JSON export and validates every native setting before showing a preview.
 pub(super) fn import(app: &App) -> Task<Msg> {
     let current = app.settings.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Import settings")

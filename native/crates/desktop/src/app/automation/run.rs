@@ -189,7 +189,7 @@ fn begin(
         stage: Stage::Preparing,
         named: false,
     });
-    Task::perform(async move { prepare(&folder, worktree) }, move |result| {
+    crate::work::perform(async move { prepare(&folder, worktree) }, move |result| {
         Msg::Automation(AutomationMsg::Prepared(request, result))
     })
 }

@@ -143,7 +143,7 @@ fn confirmed(app: &mut App) -> Task<Msg> {
         Some(Ask::Clear(keys, _)) => remove(app, keys),
         Some(Ask::Reopen(mut entries, _, _)) => {
             entries.sort_by_key(|entry| entry.session.modified);
-            return Task::perform(
+            return crate::work::perform(
                 async move {
                     entries
                         .into_iter()

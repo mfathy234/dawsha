@@ -115,7 +115,7 @@ pub(super) fn read(app: &mut App) -> Task<Msg> {
     state.request += 1;
     let (request, range) = (state.request, state.range);
     let now = now_millis();
-    Task::perform(
+    crate::work::perform(
         async move { usage_page::load(&service, &homes, range, now, &projects).map(Box::new) },
         move |result| Msg::Page(PageMsg::Usage(UsageMsg::Loaded(request, result))),
     )
@@ -185,7 +185,7 @@ pub(super) fn update(app: &mut App, message: UsageMsg) -> Task<Msg> {
         }
         UsageMsg::Reveal => {
             if let Some(path) = state.saved.clone() {
-                return Task::perform(
+                return crate::work::perform(
                     async move { crate::services::reveal_usage_export(&path) },
                     |result| Msg::Page(PageMsg::Usage(UsageMsg::Revealed(result))),
                 );
@@ -212,7 +212,7 @@ fn save(app: &mut App) -> Task<Msg> {
         grouping: state.export_grouping,
     };
     let now = now_millis();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(chosen) = rfd::AsyncFileDialog::new()
                 .set_title("Export usage")

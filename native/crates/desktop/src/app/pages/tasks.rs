@@ -119,7 +119,7 @@ pub(super) fn show(app: &mut App) -> Task<Msg> {
     });
     open(app, first);
     let (id, folder) = (project.id, project.folder);
-    Task::perform(async move { list_sessions(folder) }, move |found| {
+    crate::work::perform(async move { list_sessions(folder) }, move |found| {
         Msg::Page(PageMsg::Tasks(TasksMsg::Sessions(id.clone(), found)))
     })
 }

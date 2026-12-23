@@ -142,7 +142,7 @@ pub fn follow(app: &mut App) -> Task<Msg> {
     page.stale = false;
     page.run = run;
     let key = path.clone();
-    Task::perform(async move { build(&root, &path, &source) }, move |built| {
+    crate::work::perform(async move { build(&root, &path, &source) }, move |built| {
         wrap(PreviewMsg::Built(key.clone(), run, Box::new(built)))
     })
 }
@@ -297,7 +297,7 @@ fn background(app: &mut App, message: PreviewMsg) -> Task<Msg> {
                     diagram.notice = None;
                 }
             }
-            return Task::perform(async { crate::plantuml::download() }, |result| {
+            return crate::work::perform(async { crate::plantuml::download() }, |result| {
                 wrap(PreviewMsg::Downloaded(result))
             });
         }

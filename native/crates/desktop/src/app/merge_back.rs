@@ -70,7 +70,7 @@ pub(super) fn running_in(app: &App, folder: &str) -> bool {
 }
 
 fn read(path: String, message: fn(String, Result<MergeOverview, String>) -> MergeMsg) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             let result = merge_overview(&path);
             (path, result)
@@ -118,7 +118,7 @@ fn run(
     dialog.error = None;
     dialog.done = None;
     let held = dialog.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let result = work(&held.path, &held);
             (held.path, result)
@@ -199,7 +199,7 @@ fn remove_confirmed(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     dialog.busy = true;
-    Task::perform(
+    crate::work::perform(
         async move {
             let result = remove_merged_worktree(&path, named.ahead, named.worktree_dirty);
             (path, result)

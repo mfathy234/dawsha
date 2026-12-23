@@ -88,7 +88,7 @@ fn start_item_with_launcher(
     app.status = format!("Starting a session for #{}…", item.id);
     let folder = source.folder.clone();
     let folder_of_result = source.folder;
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut store = store_at(pending_path());
             item_worktree(&mut store, &folder, github, title, &short)
@@ -181,7 +181,7 @@ pub(super) fn choose_pr_agent(app: &mut App, agent: ItemAgent) -> Task<Msg> {
     let head_sha = choice.head_sha;
     let github = choice.provider == Some(ProviderKind::Github);
     app.status = format!("Starting a session on PR #{number}…");
-    Task::perform(
+    crate::work::perform(
         async move {
             let remote = devops_remote_name(user_data.as_deref(), &folders, &remote_folder)?;
             let mut store = store_at(pending_path());

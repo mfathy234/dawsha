@@ -13,7 +13,7 @@ pub(super) fn json_rewrite(app: &mut App, minify: bool, only: Option<usize>) -> 
         app.tools.json_status = Some("There is nothing to rewrite yet.".into());
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             let rewrite = |text: String, index: usize| {
                 if text.trim().is_empty() || only.is_some_and(|only| only != index) {

@@ -144,7 +144,7 @@ fn restore(app: &mut App, session: SessionId, relay: Relay) -> Task<Msg> {
             let homes = app.locations.sessions.clone();
             let at = app.chat.stretches.len();
             let part = leg.part;
-            reads.push(Task::perform(
+            reads.push(crate::work::perform(
                 async move { read_log(homes.as_ref(), Some(request), part) },
                 move |result| Msg::ChatStretch(at, result),
             ));

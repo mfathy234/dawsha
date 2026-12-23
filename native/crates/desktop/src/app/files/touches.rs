@@ -134,7 +134,7 @@ pub(super) fn load(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(root) = dawsha_git::repo_root(&folder) else {
                 return Touches::default();
@@ -182,7 +182,7 @@ pub(super) fn latest_edit(app: &App, since: i64) -> Task<Msg> {
         return Task::none();
     };
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut locate = dawsha_sessions::timeline::log_locator(homes);
             let mut newest: Option<(String, i64)> = None;
@@ -248,7 +248,7 @@ pub(super) fn linked(
         return Task::none();
     };
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut locate = dawsha_sessions::timeline::log_locator(homes);
             let mut paths = Vec::new();

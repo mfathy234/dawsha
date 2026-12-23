@@ -73,7 +73,7 @@ pub(super) fn send_trusting(app: &mut App, skip: bool) -> Task<Msg> {
     app.http.results.sent_at = Some(std::time::Instant::now());
     app.http.send_cancel = Some(cancel);
     let body_cap = app.settings.http.body_cap;
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let mut after = workspace.clone();

@@ -70,7 +70,7 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     let now = crate::services::now_millis();
     let show_toasts = app.settings.notify_needs;
     let sound = app.settings.notification_sound;
-    Task::perform(
+    crate::work::perform(
         async move { deliver(&folder, alerts, done, show_toasts, sound, now) },
         Msg::Notified,
     )

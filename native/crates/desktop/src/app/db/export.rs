@@ -92,7 +92,7 @@ pub(super) fn export(app: &mut App, format: ExportFormat, save: bool, agreed: bo
     let roots = export_roots(app);
     let file_name = export_file_name(&shown.name, format);
     let title = format!("Export {}", label(format));
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(target) = rfd::AsyncFileDialog::new()
                 .set_title(title)

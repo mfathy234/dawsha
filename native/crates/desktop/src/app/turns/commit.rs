@@ -57,7 +57,7 @@ pub(super) fn commit_open(app: &mut App, key: CardKey) -> Task<Msg> {
     let paths: Vec<String> = summary.files.iter().map(|file| file.path.clone()).collect();
     let replied = summary.replied_at;
     card(app, &key).commit = Commit::Loading;
-    Task::perform(
+    crate::work::perform(
         async move { commit_read(&folder, &paths, replied) },
         move |result| msg(TurnMsg::CommitRead(key.clone(), result)),
     )
@@ -123,7 +123,7 @@ pub(super) fn commit_run(app: &mut App, key: CardKey) -> Task<Msg> {
     }
     form.busy = true;
     form.error = None;
-    Task::perform(
+    crate::work::perform(
         async move { commit_paths(&folder, &paths, &message) },
         move |result| msg(TurnMsg::Committed(key.clone(), result)),
     )
@@ -158,7 +158,7 @@ pub(super) fn push_run(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let branch = branch.clone();
-    Task::perform(
+    crate::work::perform(
         async move { git(&folder, &["push"], REMOTE).map(|_| ()) },
         move |result| msg(TurnMsg::Pushed(branch.clone(), result)),
     )

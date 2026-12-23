@@ -260,7 +260,7 @@ pub(super) fn analyze(app: &mut App) -> Task<Msg> {
     let editing = state.editing.is_some();
     app.missions.analysis_serial += 1;
     let run = app.missions.analysis_serial;
-    Task::perform(
+    crate::work::perform(
         async move { steps::inspect(&selected, &source, &previous, editing) },
         move |result| Msg::MissionAnalyzed(run, result),
     )
@@ -335,7 +335,7 @@ fn choose_document(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let run = start_import(app);
-    Task::perform(
+    crate::work::perform(
         async {
             let picked = rfd::AsyncFileDialog::new()
                 .add_filter("Markdown, text or PDF", &["md", "markdown", "txt", "pdf"])
@@ -386,7 +386,7 @@ fn import_issue(app: &mut App) -> Task<Msg> {
     }
     let run = start_import(app);
     let lookup = project.clone();
-    Task::perform(
+    crate::work::perform(
         async move { crate::delivery_load::load_work_item(user_data.as_deref(), &recent, &lookup, id) },
         move |result| Msg::Wizard(WizardMsg::IssueRead(run, project, id, Box::new(result))),
     )
@@ -650,7 +650,7 @@ pub(super) fn run_save(app: &mut App) -> Task<Msg> {
     let plan = state.plan.clone();
     let selected = state.selected.clone();
     let editing = state.editing.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             save_plan(
                 engine,

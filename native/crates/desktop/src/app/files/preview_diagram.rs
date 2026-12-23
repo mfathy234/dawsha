@@ -134,7 +134,7 @@ pub(super) fn redraw(app: &App, path: &str, index: usize) -> Task<Msg> {
     let (kind, source, dark, run) = (diagram.kind, diagram.source.clone(), page.dark, page.run);
     let jar = app.settings.more.plantuml_jar_path.clone();
     let (file, key) = (path.to_string(), path.to_string());
-    Task::perform(
+    crate::work::perform(
         async move { draw(kind, &source, dark, &jar, &folder, &file) },
         move |drawn| {
             Msg::Files(FilesMsg::Preview(PreviewMsg::Drawn(
@@ -194,7 +194,7 @@ pub(super) fn save(app: &mut App, path: &str) -> Task<Msg> {
         .unwrap_or("diagram")
         .to_string();
     let key = path.to_string();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Save diagram as…")

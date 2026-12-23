@@ -203,7 +203,7 @@ fn read_replies(app: &mut App, now: Instant) -> Task<Msg> {
         held.reading = true;
         held.read_at = Some(now);
         let homes = app.locations.sessions.clone();
-        tasks.push(Task::perform(
+        tasks.push(crate::work::perform(
             async move { read(homes, request) },
             move |result| Msg::Quiet(QuietMsg::Read(session, result)),
         ));

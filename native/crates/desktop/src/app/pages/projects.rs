@@ -70,7 +70,7 @@ pub(super) fn read(app: &mut App) -> Task<Msg> {
         .into_iter()
         .map(|project| project.folder)
         .collect();
-    Task::perform(
+    crate::work::perform(
         async move { projects_page::read_facts(&folders) },
         |facts| Msg::Page(PageMsg::Projects(ProjectsMsg::Facts(facts))),
     )
@@ -123,7 +123,7 @@ pub(super) fn update(app: &mut App, message: ProjectsMsg) -> Task<Msg> {
         }
         ProjectsMsg::Explore(folder) => {
             state.menu = None;
-            return Task::perform(async move { explore(folder) }, |result| {
+            return crate::work::perform(async move { explore(folder) }, |result| {
                 Msg::Page(PageMsg::Projects(ProjectsMsg::Explored(result)))
             });
         }

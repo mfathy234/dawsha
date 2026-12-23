@@ -79,7 +79,7 @@ pub(super) fn check(app: &mut App, manual: bool) -> Task<Msg> {
     app.update.dismissed = false;
     let current = app.update.current_version.clone();
     let channel = app.settings.update_channel;
-    Task::perform(
+    crate::work::perform(
         async move { find_offer(&UreqSend, &current, channel) },
         move |result| Msg::UpdateChecked { manual, result },
     )
@@ -245,7 +245,7 @@ fn download_offer_task(app: &mut App, offer: Offer) -> Task<Msg> {
     app.update.error = None;
     app.update.dismissed = false;
     let installer_dir = installer_dir();
-    Task::perform(
+    crate::work::perform(
         async move { download_offer(&UreqDownload, &offer, &installer_dir) },
         Msg::UpdateDownloaded,
     )

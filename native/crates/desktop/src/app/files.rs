@@ -82,7 +82,7 @@ pub(super) fn open_file_link(
     let number = app.file_link_click_number;
     let key_folder = folder.clone();
     let paths = vec![file.path.clone()];
-    Task::perform(
+    crate::work::perform(
         async move { dawsha_files::probe_paths(&folder, &paths) },
         move |result| Msg::FileLinkResolved(number, key_folder, file, result),
     )
@@ -144,7 +144,7 @@ pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<
     let syntax = shell_syntax(app.settings.shell.as_deref());
     app.drop_request_number = app.drop_request_number.saturating_add(1);
     let number = app.drop_request_number;
-    Task::perform(
+    crate::work::perform(
         async move { crate::file_drop::drop_paste_text(&paths, shell_pane, syntax) },
         move |result| Msg::DropPasted {
             number,
@@ -380,7 +380,7 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         app.files.profiler.counter_due = None;
         let service = app.files.profiler.service();
         let after = app.files.profiler.counter_seq;
-        return Task::perform(async move { service.counters_read(after) }, |read| {
+        return crate::work::perform(async move { service.counters_read(after) }, |read| {
             wrap(FilesMsg::ProfilerCountersRead(read))
         });
     }
@@ -483,7 +483,7 @@ fn list(state: &mut FilesState, folder: String) -> Task<Msg> {
     state.loading = true;
     let show_ignored = state.show_ignored;
     let key = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { list_project(&folder, show_ignored) },
         move |result| wrap(FilesMsg::Listed(key.clone(), result)),
     )
@@ -561,7 +561,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let number = app.files.action_request_number;
             let request_folder = folder.clone();
             let launcher = app.file_launcher.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move {
                     crate::file_actions::run_file_action(
                         launcher.as_ref(),

@@ -34,7 +34,7 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
             if let Some(ticket) = ticket {
                 app.services.live_requests_ticket = ticket;
             }
-            tasks.push(Task::perform(
+            tasks.push(crate::work::perform(
                 async move { ticket.map_or(Ok(()), |ticket| runtime.stop_live_requests(ticket)) },
                 |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
             ));
@@ -87,7 +87,7 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
                             let runtime = Arc::clone(&app.services.runtime);
                             let result_key = key.clone();
                             let request_id = app.services.live_requests_ticket;
-                            tasks.push(Task::perform(
+                            tasks.push(crate::work::perform(
                                 async move { runtime.live_requests(request_id, pid, port, started_at) },
                                 move |result| wrap(ServicesMsg::LiveRequestsLoaded {
                                     request_id,
@@ -106,7 +106,7 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
                     let ticket = runtime.cancel_live_requests();
                     if let Some(ticket) = ticket {
                         app.services.live_requests_ticket = ticket;
-                        tasks.push(Task::perform(
+                        tasks.push(crate::work::perform(
                             async move { runtime.stop_live_requests(ticket) },
                             |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
                         ));
@@ -130,7 +130,7 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
                 app.services.service_log_busy = true;
                 app.services.service_log_next = Some(now + std::time::Duration::from_millis(1500));
                 let result_id = id.clone();
-                tasks.push(Task::perform(
+                tasks.push(crate::work::perform(
                     async move { runtime.read_service_log(owner, &id, offset) },
                     move |result| {
                         wrap(ServicesMsg::ServiceLogRead {
@@ -147,7 +147,7 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
 
 fn read_ports(app: &App, force: bool) -> Task<Msg> {
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(async move { runtime.ports(force) }, |result| {
+    crate::work::perform(async move { runtime.ports(force) }, |result| {
         wrap(ServicesMsg::Ports(result))
     })
 }

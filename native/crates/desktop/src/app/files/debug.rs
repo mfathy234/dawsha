@@ -14,7 +14,7 @@ fn wrap(message: FilesMsg) -> Msg {
 /// Reads detected configurations and saved breakpoints away from the window thread.
 pub(super) fn read(folder: String, runtime: Arc<super::debug_runtime::DebugRuntime>) -> Task<Msg> {
     let key = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let selected = runtime.selected.get(&folder);
             let (configs, warnings) = config_list(&folder, selected.as_deref())
@@ -84,7 +84,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.debug.picker_open = false;
             let runtime = super::debug_runtime::DebugRuntime::for_app(app);
             let result_folder = folder.clone();
-            Some(Task::perform(
+            Some(crate::work::perform(
                 async move {
                     runtime.selected.set(&folder, &id);
                     runtime.selected.flush().map_err(|error| {
@@ -153,7 +153,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 return Some(Task::none());
             };
             let key = folder.clone();
-            Some(Task::perform(
+            Some(crate::work::perform(
                 async move { remove_config(&folder, &id).map_err(|e| e.to_string()) },
                 move |result| wrap(FilesMsg::DebugChanged(key.clone(), result)),
             ))
@@ -234,7 +234,7 @@ fn save(app: &mut App) -> Task<Msg> {
         url: None,
     };
     let key = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             save_config(&folder, &input)
                 .map(|_| ())

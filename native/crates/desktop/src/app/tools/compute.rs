@@ -85,7 +85,7 @@ pub(super) fn recompute(app: &mut App) -> Task<Msg> {
     let generation = app.tools.next_generation(page);
     let job = job(&app.tools, page);
     let wait = pause(page);
-    let (task, handle) = Task::perform(
+    let (task, handle) = crate::work::perform(
         async move {
             tokio::time::sleep(wait).await;
             run(job)

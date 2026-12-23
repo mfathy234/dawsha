@@ -38,7 +38,7 @@ pub(super) fn reply(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let homes = app.locations.sessions.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let log = crate::chat_log::read_log(homes.as_ref(), Some(request), None).ok()?;
             let mut said: Vec<&str> = log

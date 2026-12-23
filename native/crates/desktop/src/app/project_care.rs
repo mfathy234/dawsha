@@ -138,7 +138,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         })
         .collect();
     let at = super::care::now_millis();
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::task::spawn_blocking(move || {
                 let mut service = UsageService::new(usage.history.clone());
@@ -247,7 +247,7 @@ fn settings_dialog(app: &mut App, id: String) -> Task<Msg> {
         detected: None,
     });
     let folder = project.folder;
-    Task::perform(
+    crate::work::perform(
         async move {
             crate::project_icons::detected_icon_label(&folder)
                 .ok()
@@ -372,7 +372,7 @@ pub(super) fn update(app: &mut App, msg: ProjectMsg) -> Task<Msg> {
             super::sidebar_actions::change_project(app, &id, |p| set_initials(p, false));
             if let Some(folder) = icon_folder(app, &id) {
                 super::home::use_detected_project_icon(app, &folder);
-                return Task::perform(
+                return crate::work::perform(
                     async move {
                         let path = crate::project_icons::resolved_icon_path(&folder, None);
                         (folder, path)

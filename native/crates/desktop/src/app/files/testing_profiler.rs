@@ -42,7 +42,7 @@ pub(super) fn update(app: &mut crate::app::App, message: FilesMsg) -> Option<Tas
             app.files.testing.saved.push(path);
             app.files.testing.save_turn += 1;
             let turn = app.files.testing.save_turn;
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async { tokio::time::sleep(RERUN_DELAY).await },
                 move |()| wrap(FilesMsg::TestingRerunDue(turn)),
             ));
@@ -137,7 +137,7 @@ pub(super) fn profiler_refresh(state: &mut FilesState) -> Task<Msg> {
     state.profiler.loaded_folder = Some(folder);
     state.profiler.busy = true;
     let service = state.profiler.service();
-    Task::perform(
+    crate::work::perform(
         async move {
             (
                 Ok(service.status()),
@@ -163,7 +163,7 @@ pub(super) fn testing_coverage(state: &mut FilesState) -> Task<Msg> {
         .iter()
         .filter_map(|test| test.file.clone())
         .collect();
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut lines = Vec::new();
             let mut seen = std::collections::HashSet::new();
@@ -187,7 +187,7 @@ pub(super) fn profiler_counters_start(state: &mut FilesState) -> Task<Msg> {
     let service = state.profiler.service();
     state.profiler.counters_starting = true;
     state.profiler.counters_note = None;
-    Task::perform(async move { service.counters_start(pid) }, |result| {
+    crate::work::perform(async move { service.counters_start(pid) }, |result| {
         wrap(FilesMsg::ProfilerCountersStarted(result))
     })
 }
@@ -211,7 +211,7 @@ pub(super) fn profiler_record_start(state: &mut FilesState) -> Task<Msg> {
     let service = state.profiler.service();
     state.profiler.work = Some(ProfilerWork::Record);
     state.profiler.message = None;
-    Task::perform(
+    crate::work::perform(
         async move { service.record_start(process.pid, &process.name) },
         |result| wrap(FilesMsg::ProfilerRecordStarted(result)),
     )
@@ -221,7 +221,7 @@ pub(super) fn profiler_record_stop(state: &mut FilesState) -> Task<Msg> {
     let service = state.profiler.service();
     state.profiler.work = Some(ProfilerWork::Stop);
     state.profiler.message = Some("Finishing the trace…".into());
-    Task::perform(async move { service.record_stop() }, |result| {
+    crate::work::perform(async move { service.record_stop() }, |result| {
         wrap(FilesMsg::ProfilerTraceOpened(result))
     })
 }
@@ -229,7 +229,7 @@ pub(super) fn profiler_record_stop(state: &mut FilesState) -> Task<Msg> {
 pub(super) fn profiler_open_trace(state: &mut FilesState, id: String) -> Task<Msg> {
     let service = state.profiler.service();
     state.profiler.message = Some("Reading the trace…".into());
-    Task::perform(async move { service.open_trace(&id) }, |result| {
+    crate::work::perform(async move { service.open_trace(&id) }, |result| {
         wrap(FilesMsg::ProfilerTraceOpened(result))
     })
 }
@@ -253,7 +253,7 @@ pub(super) fn profiler_heap_take(state: &mut FilesState) -> Task<Msg> {
     let service = state.profiler.service();
     state.profiler.work = Some(ProfilerWork::Heap);
     state.profiler.message = None;
-    Task::perform(
+    crate::work::perform(
         async move { service.heap_take(process.pid, &process.name).map(|_| ()) },
         |result| wrap(FilesMsg::ProfilerHeapTaken(result)),
     )
@@ -267,7 +267,7 @@ pub(super) fn profiler_heap_diff(
     let service = state.profiler.service();
     let before_result = before.clone();
     let after_result = after.clone();
-    Task::perform(
+    crate::work::perform(
         async move { service.heap_diff(&before, &after) },
         move |result| {
             wrap(FilesMsg::ProfilerHeapDiffLoaded(
@@ -281,7 +281,7 @@ pub(super) fn profiler_heap_diff(
 
 pub(super) fn profiler_export(state: &mut FilesState, id: String, hot: bool) -> Task<Msg> {
     let service = state.profiler.service();
-    Task::perform(
+    crate::work::perform(
         async move {
             let (title, file) = if hot {
                 ("Export hot paths", format!("{id}.csv"))
@@ -318,7 +318,7 @@ pub(super) fn testing_discover(state: &mut FilesState) -> Task<Msg> {
     state.testing.discovering = true;
     state.testing.message = Some("Discovering tests…".to_owned());
     let service = state.testing.service();
-    Task::perform(async move { service.discover(&folder) }, |result| {
+    crate::work::perform(async move { service.discover(&folder) }, |result| {
         wrap(FilesMsg::TestingDiscovered(result))
     })
 }
@@ -370,7 +370,7 @@ pub(super) fn testing_run(state: &mut FilesState, ids: Option<Vec<String>>) -> T
     state.testing.results.retain(|id, _| !running.contains(id));
     state.testing.pending = running.into_iter().collect();
     state.testing.message = Some("Running the tests".to_owned());
-    Task::perform(async move { service.run(request) }, move |result| {
+    crate::work::perform(async move { service.run(request) }, move |result| {
         let done = result.err().map(|error| dawsha_testing::model::RunDone {
             ok: false,
             cancelled: false,

@@ -106,7 +106,7 @@ pub(super) fn read_recording(
     request: u64,
 ) -> Task<Msg> {
     let read_id = id.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let cast =
                 dawsha_recordings::RecordingStore::new(dawsha_recordings::paths::recordings_dir())
@@ -152,7 +152,7 @@ pub(super) fn recording_stats(app: &mut App) -> Task<Msg> {
     app.panel.recordings.stats_loading = true;
     app.recording_stats_request = app.recording_stats_request.saturating_add(1);
     let request = app.recording_stats_request;
-    Task::perform(
+    crate::work::perform(
         async move {
             Ok(
                 dawsha_recordings::RecordingStore::new(dawsha_recordings::paths::recordings_dir())
@@ -165,7 +165,7 @@ pub(super) fn recording_stats(app: &mut App) -> Task<Msg> {
 
 pub(super) fn save_recording_title(id: String, request: u64, title: String) -> Task<Msg> {
     let save_id = id.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             write_recording_title(
                 &dawsha_recordings::paths::recordings_dir(),
@@ -210,7 +210,7 @@ pub fn write_recording_title(root: &Path, id: &str, title: &str) -> Result<Strin
 }
 
 pub(super) fn open_recordings_folder() -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             let path = dawsha_recordings::paths::recordings_dir();
             fs::create_dir_all(&path)
@@ -347,7 +347,7 @@ fn run_seek(
     opened: u64,
     request: u64,
 ) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::task::spawn_blocking(move || loop {
                 let (next, position, skip_idle) = target.latest();
@@ -427,7 +427,7 @@ pub(super) fn replay_search(app: &mut App, query: String) -> Task<Msg> {
         return Task::none();
     }
     let request = app.replay_search_request;
-    Task::perform(async { tokio::time::sleep(SEARCH_REST).await }, move |()| {
+    crate::work::perform(async { tokio::time::sleep(SEARCH_REST).await }, move |()| {
         Msg::ReplaySearchRested(request)
     })
 }
@@ -442,7 +442,7 @@ pub(super) fn search_rested(app: &mut App, request: u64) -> Task<Msg> {
     };
     let search = replay.searcher();
     let query = app.replay_search_query.clone();
-    Task::perform(
+    crate::work::perform(
         async move { tokio::task::spawn_blocking(move || search(&query)).await },
         move |hits| match hits {
             Ok(hits) => Msg::ReplaySearched(request, hits),

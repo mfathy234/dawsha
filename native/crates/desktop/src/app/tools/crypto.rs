@@ -167,7 +167,7 @@ pub(super) fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
             let generation = app.tools.next_generation(ToolPage::Encrypt);
             let chosen = algorithm(&app.tools.for_page(ToolPage::Encrypt).operation);
             let bits = chosen.key_bytes_needed().max(32) * 8;
-            return Task::perform(async move { generate_key(bits) }, move |result| {
+            return crate::work::perform(async move { generate_key(bits) }, move |result| {
                 Msg::Tools(ToolsMsg::KeyGenerated(generation, result))
             });
         }
@@ -192,7 +192,7 @@ pub(super) fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
         }
         ToolsMsg::GenerateRsa => {
             let generation = app.tools.next_generation(ToolPage::Encrypt);
-            return Task::perform(async { generate_rsa_pair() }, move |result| {
+            return crate::work::perform(async { generate_rsa_pair() }, move |result| {
                 Msg::Tools(ToolsMsg::RsaGenerated(generation, result))
             });
         }

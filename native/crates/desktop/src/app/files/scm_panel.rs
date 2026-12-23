@@ -278,7 +278,7 @@ fn read_commit_file(app: &mut App, path: String, whole: bool) -> Task<Msg> {
     }
     let hash = detail.hash.clone();
     let (worker_hash, worker_path) = (hash.clone(), path.clone());
-    Task::perform(
+    crate::work::perform(
         async move { super::history::commit_file(&folder, &worker_hash, &worker_path, whole) },
         move |result| {
             Msg::Files(FilesMsg::Scm(ScmUi::CommitPart(
@@ -330,7 +330,7 @@ fn select(app: &mut App, path: String) -> Task<Msg> {
     let history = scm::update(app, FilesMsg::ScmHistoryLoad(path.clone()));
     let result_folder = folder.clone();
     let worker = path.clone();
-    let read = Task::perform(
+    let read = crate::work::perform(
         async move { read_image(&folder, &worker, tracked) },
         move |result| scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::ImageRead(path, result))),
     );
@@ -398,14 +398,14 @@ fn commit_run(app: &mut App, push: bool) -> Task<Msg> {
     let message = commit.message.clone();
     let result_folder = folder.clone();
     if push {
-        return Task::perform(
+        return crate::work::perform(
             async move { commit_and_push(&folder, &paths, &message) },
             move |result| {
                 scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::CommitPushDone(result)))
             },
         );
     }
-    Task::perform(
+    crate::work::perform(
         async move { commit_paths(&folder, &paths, &message) },
         move |result| scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::CommitDone(result))),
     )
@@ -465,7 +465,7 @@ fn push_again(app: &mut App) -> Task<Msg> {
         _ => return Task::none(),
     }
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { scm::run_action(&folder, ScmAction::Push, "").map(|_| ()) },
         move |result| scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::PushAgainDone(result))),
     )

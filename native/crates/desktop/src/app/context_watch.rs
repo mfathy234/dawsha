@@ -69,7 +69,7 @@ pub(super) fn tick(app: &mut App) -> Task<Msg> {
                 attribution: project.unwrap_or_else(|| "Dawsha".into()),
             };
             let sound = app.settings.notification_sound;
-            tasks.push(Task::perform(
+            tasks.push(crate::work::perform(
                 async move { crate::notify_toast::show(&text, !sound, session.0, None) },
                 Msg::Notified,
             ));

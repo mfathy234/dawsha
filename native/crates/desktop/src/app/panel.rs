@@ -87,7 +87,7 @@ pub(super) fn usage_read(app: &mut App) -> Task<Msg> {
     let locations = app.locations.usage.clone();
     let now = now_millis();
     let folders = app.settings.recent_folders.clone();
-    Task::perform(
+    crate::work::perform(
         async move { load_usage(locations.as_ref(), now, &folders) },
         Msg::UsageLoaded,
     )
@@ -112,7 +112,7 @@ pub(super) fn usage_export(app: &mut App) -> Task<Msg> {
     }
     app.panel.usage.exporting = true;
     app.panel.usage.error = None;
-    Task::perform(
+    crate::work::perform(
         async move {
             rfd::AsyncFileDialog::new()
                 .set_title("Export usage")
@@ -163,7 +163,7 @@ fn write_export(app: &mut App, folder: PathBuf) -> Task<Msg> {
         grouping: app.panel.usage.export_grouping,
     };
     let now = now_millis();
-    Task::perform(
+    crate::work::perform(
         async move {
             crate::services::export_usage(locations.as_ref(), &folder, request, now, &folders)
                 .map(Some)
@@ -188,7 +188,7 @@ pub(super) fn reveal_usage_export(app: &mut App) -> Task<Msg> {
     let Some(path) = app.panel.usage.export_file.clone() else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { crate::services::reveal_usage_export(&path) },
         Msg::UsageExportRevealed,
     )
@@ -341,7 +341,7 @@ pub(super) fn limit_warnings_planned(
         .collect();
     change_settings(app, |settings| settings.warned_usage_windows = warned);
     let deliveries = plan.deliveries;
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut messages = Vec::new();
             for delivery in deliveries {

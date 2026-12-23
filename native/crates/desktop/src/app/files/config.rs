@@ -34,7 +34,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 return Some(Task::none());
             };
             let result_path = path.clone();
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async move { crate::file_config::reveal_config(&folder, &path, &key, line) },
                 move |result| Msg::Files(FilesMsg::ConfigRevealed(result_path, line, result)),
             ));
@@ -61,7 +61,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             let Some(folder) = app.files.folder.clone() else {
                 return Some(Task::none());
             };
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async move { validate_checkout(&folder, &path) },
                 |result| Msg::Files(FilesMsg::WorkspaceSelected(result)),
             ));
@@ -86,7 +86,7 @@ pub(super) fn refresh_config(app: &App) -> Task<Msg> {
     let Some(folder) = app.files.folder.clone() else {
         return Task::done(Msg::Files(FilesMsg::ConfigLoaded(Ok(Vec::new()))));
     };
-    Task::perform(
+    crate::work::perform(
         async move { crate::file_config::read_config(&folder) },
         |result| Msg::Files(FilesMsg::ConfigLoaded(result)),
     )
@@ -100,7 +100,7 @@ pub(super) fn refresh_workspaces(app: &App) -> Task<Msg> {
             Vec::new(),
         )))));
     };
-    Task::perform(async move { read_worktrees(&folder) }, |result| {
+    crate::work::perform(async move { read_worktrees(&folder) }, |result| {
         Msg::Files(FilesMsg::WorkspacesLoaded(result))
     })
 }

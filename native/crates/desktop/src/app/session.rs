@@ -19,7 +19,7 @@ pub(super) fn session_read(app: &mut App) -> Task<Msg> {
     app.panel.session.loading = true;
     let homes = app.locations.sessions.clone();
     let request = focused_request(app);
-    Task::perform(
+    crate::work::perform(
         async move { load_outputs(homes.as_ref(), request) },
         Msg::SessionLoaded,
     )
@@ -61,7 +61,7 @@ pub(super) fn workers_read(app: &mut App) -> Task<Msg> {
     let agent = crate::chat_log::agent_name(request.agent).to_string();
     let session_id = request.session_id.unwrap_or_default();
     let folder = request.folder;
-    Task::perform(
+    crate::work::perform(
         async move {
             let work_agent = agent.clone();
             let work_id = session_id.clone();
@@ -154,7 +154,7 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
     let agent = crate::chat_log::agent_name(request.agent).to_string();
     let session_id = request.session_id.unwrap_or_default();
     let folder = request.folder;
-    Task::perform(
+    crate::work::perform(
         async move {
             let work_agent = agent.clone();
             let work_id = session_id.clone();

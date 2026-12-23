@@ -12,7 +12,7 @@ pub(super) fn control(app: &mut App, control: DebugControl) -> Task<Msg> {
     let Some((runtime, id)) = active_session(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions
@@ -29,7 +29,7 @@ pub(super) fn load_stack(app: &mut App, id: String) -> Task<Msg> {
         return Task::none();
     };
     let key = id.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions
@@ -63,7 +63,7 @@ pub(super) fn load_scopes(app: &mut App, id: String, frame_id: i64, index: usize
         return Task::none();
     };
     let key = id.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions
@@ -80,7 +80,7 @@ pub(super) fn load_variables(app: &mut App, reference: i64) -> Task<Msg> {
         return Task::none();
     };
     let key = id.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions
@@ -103,7 +103,7 @@ pub(super) fn expand(app: &mut App, reference: i64) -> Task<Msg> {
         return Task::none();
     };
     let key = id.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions
@@ -136,7 +136,7 @@ pub(super) fn evaluate(app: &mut App) -> Task<Msg> {
     };
     let expression = app.files.debug.watch_text.clone();
     let key = id.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions
@@ -189,7 +189,7 @@ pub(super) fn toggle_exception(app: &mut App, id: &str) -> Task<Msg> {
         .as_ref()
         .map(|session| session.id.clone());
     let runtime = DebugRuntime::for_app(app);
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions

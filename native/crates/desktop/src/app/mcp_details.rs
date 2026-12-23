@@ -43,9 +43,10 @@ pub(super) fn update(app: &mut App, message: McpDetail) -> Task<Msg> {
             details.shown = Some((target, value));
             details.showing = details.showing.wrapping_add(1);
             let showing = details.showing;
-            return Task::perform(async { tokio::time::sleep(SHOWN_FOR).await }, move |()| {
-                Msg::McpDetail(McpDetail::Expired(showing))
-            });
+            return crate::work::perform(
+                async { tokio::time::sleep(SHOWN_FOR).await },
+                move |()| Msg::McpDetail(McpDetail::Expired(showing)),
+            );
         }
         McpDetail::Read(_, _, Err(error)) => app.panel.mcp.error = Some(error),
     }
@@ -56,7 +57,7 @@ fn read(app: &App, target: SecretRef, copy: bool) -> Task<Msg> {
     let locations = app.locations.mcp.clone();
     let projects = super::mcp::projects_of(app);
     let asked = target.clone();
-    Task::perform(
+    crate::work::perform(
         async move { read_value(locations.as_ref(), &projects, &asked) },
         move |result| Msg::McpDetail(McpDetail::Read(target.clone(), copy, result)),
     )

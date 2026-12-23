@@ -138,7 +138,7 @@ pub(super) fn confirm(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.files.writing = true;
-    Task::perform(
+    crate::work::perform(
         async move { run_write(&folder, &projects, write) },
         |result| wrap(FilesMsg::Written(result)),
     )

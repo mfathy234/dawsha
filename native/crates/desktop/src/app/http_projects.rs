@@ -109,7 +109,7 @@ pub(super) fn update(app: &mut App, message: ProjectsMsg) -> Task<Msg> {
             let folders: Vec<Option<String>> = std::iter::once(None)
                 .chain(app.settings.recent_folders.iter().cloned().map(Some))
                 .collect();
-            return Task::perform(
+            return crate::work::perform(
                 async move {
                     std::thread::spawn(move || folders.into_iter().map(list).collect())
                         .join()

@@ -187,7 +187,7 @@ fn create(app: &mut App) -> Task<Msg> {
     app.browser.opening = true;
     let id = app.browser.request;
     let profile = dawsha_browser::profile_directory(&dawsha_supervisor::paths::data_dir());
-    Task::perform(
+    crate::work::perform(
         async move {
             std::fs::create_dir_all(profile)
                 .map_err(|error| format!("Could not prepare browser data: {error}"))

@@ -380,7 +380,7 @@ fn show_row(app: &mut App, session: SessionId, row: usize, from: usize, to: usiz
     let scroll = scroll_to(app, session, offset);
     Task::batch([
         scroll,
-        Task::perform(tokio::time::sleep(FLASH), |()| {
+        crate::work::perform(tokio::time::sleep(FLASH), |()| {
             Msg::Term(TermMsg::FlashDone)
         }),
     ])
@@ -771,7 +771,7 @@ fn summary(app: &mut App) -> Task<Msg> {
     ));
     let homes = app.locations.sessions.clone();
     match request {
-        Some(request) => Task::perform(
+        Some(request) => crate::work::perform(
             async move {
                 crate::chat_log::read_log(homes.as_ref(), Some(request), None).map(|log| log.turns)
             },

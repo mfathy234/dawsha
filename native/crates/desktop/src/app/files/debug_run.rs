@@ -398,7 +398,7 @@ fn start_id(app: &mut App, id: String, mode: RunMode) -> Task<Msg> {
     app.files.debug.port_failure = None;
     app.files.debug.confirm_stop_owner = false;
     let runtime = DebugRuntime::for_app(app);
-    Task::perform(
+    crate::work::perform(
         async move { runtime.run.run(&folder, &id, mode, RunOptions::default()) },
         |result| Msg::Files(FilesMsg::DebugOutcome(Ok(result))),
     )
@@ -444,7 +444,7 @@ fn debug_test(app: &mut App, id: &str) -> Task<Msg> {
         test: Some(target),
         port: None,
     };
-    Task::perform(
+    crate::work::perform(
         async move { runtime.run.run(&folder, "test", RunMode::Debug, options) },
         |result| Msg::Files(FilesMsg::DebugOutcome(Ok(result))),
     )
@@ -466,7 +466,7 @@ fn retry_next_port(app: &mut App) -> Task<Msg> {
     app.files.debug.error = None;
     app.files.debug.port_failure = None;
     let runtime = DebugRuntime::for_app(app);
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime.run.run(
                 &folder,
@@ -487,7 +487,7 @@ fn stop_port_owner(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let runtime = DebugRuntime::for_app(app);
-    Task::perform(
+    crate::work::perform(
         async move { Ok(runtime.run.stop_port_owner(owner.pid, port)) },
         |result| Msg::Files(FilesMsg::DebugPortOwnerStopped(result)),
     )
@@ -508,7 +508,7 @@ fn stop(app: &mut App) -> Task<Msg> {
 fn stop_app(app: &mut App, app_id: String) -> Task<Msg> {
     app.files.debug.running_open = false;
     let runtime = DebugRuntime::for_app(app);
-    Task::perform(
+    crate::work::perform(
         async move { runtime.run.stop(&app_id).map_err(|error| error.to_string()) },
         |result| Msg::Files(FilesMsg::DebugChanged(String::new(), result)),
     )
@@ -520,7 +520,7 @@ fn stop_all(app: &mut App) -> Task<Msg> {
     };
     let runtime = DebugRuntime::for_app(app);
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime.run.stop_all(&folder);
             Ok(())
@@ -548,7 +548,7 @@ fn restart_app(app: &mut App, app_id: String) -> Task<Msg> {
     app.files.debug.restart_later.remove(&app_id);
     app.files.debug.starting = true;
     let runtime = DebugRuntime::for_app(app);
-    Task::perform(async move { runtime.run.restart(&app_id) }, |result| {
+    crate::work::perform(async move { runtime.run.restart(&app_id) }, |result| {
         Msg::Files(FilesMsg::DebugOutcome(Ok(result)))
     })
 }
@@ -559,7 +559,7 @@ fn poll(app: &mut App) -> Task<Msg> {
     };
     let folder = app.files.folder.clone();
     let chosen = app.files.debug.output_app.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut events = runtime.drain();
             let apps: Vec<_> = runtime
@@ -602,7 +602,7 @@ fn trust(app: &mut App) -> Task<Msg> {
     };
     let runtime = DebugRuntime::for_app(app);
     let mode = app.files.debug.pending_mode.unwrap_or(RunMode::Run);
-    Task::perform(
+    crate::work::perform(
         async move {
             if runtime
                 .run
@@ -634,7 +634,7 @@ fn install(app: &mut App) -> Task<Msg> {
     };
     let runtime = DebugRuntime::for_app(app);
     app.files.debug.install_progress = Some("Starting debugger install…".to_string());
-    Task::perform(
+    crate::work::perform(
         async move { runtime.toolchain.install(tool).map(|_| ()) },
         |result| Msg::Files(FilesMsg::DebugInstallDone(result)),
     )

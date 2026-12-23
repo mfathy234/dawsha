@@ -83,7 +83,7 @@ pub(super) fn picked(
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("dawsha-paste"));
     let png = picked.png.clone();
-    let save = Task::perform(
+    let save = crate::work::perform(
         async move { save_png(folder, "element", &png) },
         move |path| wrap(BrowserMsg::PickSaved(request, path, picked.clone())),
     );
@@ -131,7 +131,7 @@ pub(super) fn captured(app: &mut App, request: u64, result: Result<Vec<u8>, Stri
     };
     let url = app.browser.url.clone();
     let folder = std::env::temp_dir().join("dawsha-browser");
-    Task::perform(async move { save_png(folder, "page", &png) }, move |path| {
+    crate::work::perform(async move { save_png(folder, "page", &png) }, move |path| {
         wrap(BrowserMsg::ShotSaved(request, url.clone(), path))
     })
 }

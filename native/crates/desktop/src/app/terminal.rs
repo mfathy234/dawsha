@@ -49,7 +49,7 @@ pub(super) fn completed(
     };
     let sound = app.settings.notification_sound;
     let notification_folder = app.notification_folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut failures = Vec::new();
             if let Err(error) = notify_toast::show(&text, !sound, session.0, None) {

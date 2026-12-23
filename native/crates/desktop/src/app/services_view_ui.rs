@@ -107,7 +107,7 @@ fn read_http(app: &mut App, now: Instant) -> Option<Task<Msg>> {
     app.services.live_requests_ticket = ticket;
     app.services.live_requests_busy = true;
     app.services.live_requests_next = Some(now + HTTP_EVERY);
-    Some(Task::perform(
+    Some(crate::work::perform(
         async move { runtime.live_requests(ticket, pid, port, started_at) },
         move |result| {
             wrap(ServicesMsg::View(ViewMsg::Http {
@@ -166,7 +166,7 @@ fn read_usage(app: &mut App, now: Instant) -> Option<Task<Msg>> {
     app.services.sample_next = Some(now + USAGE_EVERY);
     app.services.sample_busy = true;
     let runtime = Arc::clone(&app.services.runtime);
-    Some(Task::perform(
+    Some(crate::work::perform(
         async move {
             runtime
                 .sample(&pids, &[])
@@ -194,7 +194,7 @@ pub(super) fn stop_following(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.services.live_requests_ticket = ticket;
-    Task::perform(
+    crate::work::perform(
         async move { runtime.stop_live_requests(ticket) },
         |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
     )
@@ -258,7 +258,7 @@ pub(super) fn update(app: &mut App, message: ViewMsg) -> Task<Msg> {
         ViewMsg::PickProject(folder) => return pick_project(app, folder),
         ViewMsg::AddProject => {
             let dialog = rfd::AsyncFileDialog::new().set_title("Add project");
-            return Task::perform(dialog.pick_folder(), |picked| {
+            return crate::work::perform(dialog.pick_folder(), |picked| {
                 wrap(ServicesMsg::View(ViewMsg::ProjectPicked(
                     picked.map(|folder| folder.path().display().to_string()),
                 )))
@@ -370,7 +370,7 @@ pub(super) fn rediscover(app: &mut App) -> Task<Msg> {
     app.services.discovering = true;
     let runtime = Arc::clone(&app.services.runtime);
     let target = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let manager = (!manager.is_empty()).then_some(manager.as_str());
             runtime

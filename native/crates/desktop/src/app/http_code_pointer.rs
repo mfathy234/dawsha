@@ -43,7 +43,7 @@ pub(super) fn hover(state: &mut HttpState, over: Option<(String, CardAt)>) -> Ta
     };
     state.code.seq += 1;
     let seq = state.code.seq;
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::time::sleep(delay).await;
             seq

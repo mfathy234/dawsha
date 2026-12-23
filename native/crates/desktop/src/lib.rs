@@ -191,6 +191,7 @@ pub mod wake;
 pub mod web_links;
 pub mod whats_new;
 pub mod when_done;
+pub mod work;
 pub mod work_load;
 pub mod work_notes;
 pub mod work_ui;

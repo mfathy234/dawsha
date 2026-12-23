@@ -272,7 +272,7 @@ fn start(app: &mut App, id: &str) -> Task<Msg> {
     }
     let short = short_id(SystemTime::now());
     let id = preset.id;
-    Task::perform(
+    crate::work::perform(
         async move { create_worktree(&folder, &short, None).map(|made| made.path) },
         move |result| Msg::Preset(PresetMsg::Made(id, result)),
     )

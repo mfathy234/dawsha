@@ -212,7 +212,7 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     let original = document.saved_text.clone();
     let encoding = document.encoding.clone();
     let bom = document.bom;
-    Task::perform(
+    crate::work::perform(
         async move {
             save_editor_with_encoding_and_bom(
                 &folder,

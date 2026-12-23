@@ -450,7 +450,7 @@ fn send_test(app: &App, mock: String) -> Task<Msg> {
         .collect();
     let url = format!("http://127.0.0.1:{port}{}", path.join("/"));
     let method = route.method;
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let started = std::time::Instant::now();

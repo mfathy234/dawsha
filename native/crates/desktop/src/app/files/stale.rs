@@ -257,9 +257,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.stale_callers = None;
             app.files.stale_callers_query.clear();
             let result_folder = folder.clone();
-            return Some(Task::perform(async move { scan(&folder) }, move |result| {
-                Msg::Files(FilesMsg::StaleCallersLoaded(id, result_folder, result))
-            }));
+            return Some(crate::work::perform(
+                async move { scan(&folder) },
+                move |result| Msg::Files(FilesMsg::StaleCallersLoaded(id, result_folder, result)),
+            ));
         }
         FilesMsg::StaleCallersLoaded(id, folder, result) => {
             if app.files.stale_callers_request.as_ref() != Some(&(id, folder.clone())) {

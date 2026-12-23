@@ -22,7 +22,7 @@ pub(super) fn supersede(app: &mut App) {
 pub(super) fn refresh_keys(app: &mut App) -> Task<Msg> {
     supersede(app);
     let generation = app.tools.crypto_keys_generation;
-    Task::perform(async { store().list_tool_keys() }, move |result| {
+    crate::work::perform(async { store().list_tool_keys() }, move |result| {
         Msg::Tools(ToolsMsg::KeysLoaded(generation, result))
     })
 }
@@ -33,7 +33,7 @@ where
 {
     supersede(app);
     let generation = app.tools.crypto_keys_generation;
-    Task::perform(action, move |result| {
+    crate::work::perform(action, move |result| {
         Msg::Tools(ToolsMsg::KeyActionDone(generation, result))
     })
 }

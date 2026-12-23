@@ -25,7 +25,7 @@ pub(super) fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
             let generation = app.tools.jwt_verify_generation.wrapping_add(1);
             app.tools.jwt_verify_generation = generation;
             let key = app.tools.jwt_key.text();
-            return Task::perform(
+            return crate::work::perform(
                 async move { dawsha_devtools::verify_jwt(&decoded, &key) },
                 move |result| Msg::Tools(ToolsMsg::JwtVerified(generation, result)),
             );

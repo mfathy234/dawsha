@@ -123,7 +123,7 @@ fn status_tick(app: &mut App, now: Instant) -> Task<Msg> {
     let mut cache = app.live.cache.clone();
     let mut codex_cache = app.live.codex_cache.clone();
     app.live.reading = true;
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut infos = dir.map_or_else(Vec::new, |dir| {
                 dawsha_status::read_status_dir(&dir, &mut cache, SystemTime::now())

@@ -66,7 +66,7 @@ fn note(app: &mut App, key: String, number: u64, url: String) -> Task<Msg> {
         watched: None,
     };
     app.pr_watch.links.insert(key.clone(), link);
-    Task::perform(
+    crate::work::perform(
         async move { super::git_inventory::origin_url(&folder) },
         move |origin| {
             Msg::PrWatch(PrWatchMsg::Linked {

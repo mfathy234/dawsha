@@ -44,7 +44,7 @@ pub(super) fn ask_agent(app: &mut App) -> Task<Msg> {
     app.files.ask_agent_run = app.files.ask_agent_run.saturating_add(1);
     let run = app.files.ask_agent_run;
     app.files.notice = Some("Collecting where this is used…".to_string());
-    Task::perform(
+    crate::work::perform(
         async move {
             let work_folder = folder.clone();
             let work_path = path.clone();

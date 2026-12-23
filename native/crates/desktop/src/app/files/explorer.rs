@@ -171,7 +171,7 @@ fn refresh_open_sessions(app: &mut App) -> Task<Msg> {
         })
         .collect::<Vec<_>>();
     let homes = app.locations.sessions.clone();
-    Task::perform(
+    crate::work::perform(
         async move { read_open_session_files(homes.as_ref(), &folder, sessions) },
         move |result| Msg::Files(FilesMsg::OpenSessionsLoaded(run, result_folder, result)),
     )
@@ -234,7 +234,7 @@ fn refresh(app: &mut App) -> Task<Msg> {
             app.files.loading = true;
             let show_ignored = app.files.show_ignored;
             let key = folder.clone();
-            Task::perform(
+            crate::work::perform(
                 async move { dawsha_files::list_project(&folder, show_ignored) },
                 move |result| wrap(FilesMsg::Listed(key.clone(), result)),
             )
@@ -304,7 +304,7 @@ fn read_tab(app: &App, path: &str) -> Task<Msg> {
     };
     let path = path.to_string();
     let key = path.clone();
-    Task::perform(async move { read_editor(&folder, &path) }, move |result| {
+    crate::work::perform(async move { read_editor(&folder, &path) }, move |result| {
         wrap(FilesMsg::EditorLoaded(key.clone(), result))
     })
 }
@@ -382,7 +382,7 @@ pub(super) fn search(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     app.files.searching = true;
-    Task::perform(
+    crate::work::perform(
         async move { search_files(&folder, request) },
         move |result| wrap(FilesMsg::SearchDone(run, result)),
     )

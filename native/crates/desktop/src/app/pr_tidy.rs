@@ -79,7 +79,7 @@ pub(super) fn due(app: &mut App) -> Task<Msg> {
                 ending: None,
             },
         );
-        tasks.push(Task::perform(
+        tasks.push(crate::work::perform(
             async move { git::check(&folder, &head, strict) },
             move |result| {
                 Msg::PrWatch(PrWatchMsg::TidyChecked {
@@ -237,7 +237,7 @@ fn finish(app: &mut App, key: &str) -> Task<Msg> {
         app.status = format!("Closed {name}, but its worktree stays: {reason}");
         return Task::none();
     }
-    Task::perform(async move { git::remove(&plan) }, move |result| {
+    crate::work::perform(async move { git::remove(&plan) }, move |result| {
         Msg::PrWatch(PrWatchMsg::TidyRemoved {
             name: name.clone(),
             number,

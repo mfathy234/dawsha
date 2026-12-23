@@ -54,7 +54,7 @@ pub(super) fn mcp_read(app: &mut App) -> Task<Msg> {
     let Some((locations, projects)) = begin(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { load_mcp(locations.as_ref(), &projects) },
         Msg::McpLoaded,
     )
@@ -84,7 +84,7 @@ pub(super) fn status_task(app: &mut App) -> Task<Msg> {
     let locations = app.locations.mcp.clone();
     let projects = projects_of(app);
     app.panel.mcp.status_loading = true;
-    Task::perform(
+    crate::work::perform(
         async move { load_status(locations.as_ref(), &projects, &servers) },
         Msg::McpStatusLoaded,
     )
@@ -128,7 +128,7 @@ pub(super) fn open_add(app: &mut App) {
 pub(super) fn request_edit(app: &mut App, id: String) -> Task<Msg> {
     let locations = app.locations.mcp.clone();
     let projects = projects_of(app);
-    Task::perform(
+    crate::work::perform(
         async move { read_for_edit(locations.as_ref(), &projects, &id) },
         Msg::McpEditLoaded,
     )
@@ -176,13 +176,13 @@ pub(super) fn save_form(app: &mut App) -> Task<Msg> {
 fn save_task(form: &McpForm, locations: Option<McpLocations>, projects: Projects) -> Task<Msg> {
     let draft = form.draft();
     match form.editing.as_ref().map(|target| target.id.clone()) {
-        Some(id) => Task::perform(
+        Some(id) => crate::work::perform(
             async move { edit_mcp(locations.as_ref(), &projects, &id, &draft) },
             Msg::McpSaved,
         ),
         None => {
             let new = form.new_server();
-            Task::perform(
+            crate::work::perform(
                 async move { add_mcp(locations.as_ref(), &projects, &new) },
                 Msg::McpSaved,
             )
@@ -217,7 +217,7 @@ pub(super) fn toggle(app: &mut App, id: String, enabled: bool) -> Task<Msg> {
     let Some((locations, projects)) = begin(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { toggle_mcp(locations.as_ref(), &projects, &id, enabled) },
         Msg::McpChanged,
     )
@@ -227,7 +227,7 @@ pub(super) fn toggle(app: &mut App, id: String, enabled: bool) -> Task<Msg> {
 pub(super) fn reveal(app: &mut App, id: String) -> Task<Msg> {
     let locations = app.locations.mcp.clone();
     let projects = projects_of(app);
-    Task::perform(
+    crate::work::perform(
         async move { reveal_mcp(locations.as_ref(), &projects, &id) },
         Msg::McpRevealed,
     )
@@ -244,7 +244,7 @@ pub(super) fn open_config(app: &App, id: String) -> Task<Msg> {
     let locations = app.locations.mcp.clone();
     let projects = projects_of(app);
     let launcher = app.file_launcher.clone();
-    Task::perform(
+    crate::work::perform(
         async move { open_mcp_config_with(launcher.as_ref(), locations.as_ref(), &projects, &id) },
         Msg::McpConfigOpened,
     )
@@ -290,7 +290,7 @@ pub(super) fn confirm_remove(app: &mut App) -> Task<Msg> {
         app.panel.mcp.confirm_remove = Some(remove);
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { remove_mcp(locations.as_ref(), &projects, &remove.id) },
         Msg::McpChanged,
     )

@@ -240,7 +240,7 @@ fn refresh(app: &mut App) -> Task<Msg> {
     let request = app.team_board.request;
     let scope = app.team_board.scope;
     let (user_data, folders) = inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move { load_team_board(user_data.as_deref(), &folders, scope) },
         move |result| {
             Msg::TeamBoard(Bm::Loaded {
@@ -278,7 +278,7 @@ fn lookup(app: &mut App, project_id: String, id: u64) -> Task<Msg> {
     app.team_board.detail = None;
     let (user_data, folders) = inputs(app);
     let lookup_project = project_id.clone();
-    Task::perform(
+    crate::work::perform(
         async move { load_work_item(user_data.as_deref(), &folders, &lookup_project, id).map(Box::new) },
         move |result| {
             Msg::TeamBoard(Bm::DetailLoaded {

@@ -90,7 +90,7 @@ pub(super) fn plan_checks(app: &mut App, key: CardKey) -> Task<Msg> {
     };
     let ids = config.command_ids.clone();
     let saved = app.settings.run_commands.clone();
-    Task::perform(
+    crate::work::perform(
         async move { planned(&folder, &saved, &ids) },
         move |result| msg(TurnMsg::ChecksRead(key.clone(), result)),
     )
@@ -259,7 +259,7 @@ pub(super) fn pick(app: &mut App, id: String) -> Task<Msg> {
     });
     let saved = app.settings.run_commands.clone();
     let read = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             commands_of(&read, &saved).map(|all| {
                 all.into_iter()

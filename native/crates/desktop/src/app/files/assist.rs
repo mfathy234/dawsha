@@ -144,7 +144,7 @@ fn request(
     done: fn(Ticket, Result<Value, String>) -> AssistMsg,
 ) -> Task<Msg> {
     let asked = ticket.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::task::spawn_blocking(move || {
                 nav::service(&asked.folder)
@@ -420,7 +420,7 @@ fn run_action(app: &mut App, ticket: Ticket, action: Action, resolve: bool) -> T
     } else if resolve && action.raw.get("data").is_some() {
         let asked = ticket.clone();
         let raw = action.raw.clone();
-        return Task::perform(
+        return crate::work::perform(
             async move {
                 tokio::task::spawn_blocking(move || {
                     nav::service(&asked.folder)

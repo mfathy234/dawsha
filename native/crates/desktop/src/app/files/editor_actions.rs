@@ -468,7 +468,7 @@ pub(super) fn refresh(app: &mut App, path: String) -> Task<Msg> {
     let coverage = app.files.testing.service.clone().map(|service| {
         let (folder, path, result_folder) = (folder.clone(), path.clone(), folder.clone());
         let key = path.clone();
-        Task::perform(
+        crate::work::perform(
             async move { service.coverage(&folder, &path).map(|report| report.lines) },
             move |lines| {
                 super::scm::wrap_for(
@@ -483,7 +483,7 @@ pub(super) fn refresh(app: &mut App, path: String) -> Task<Msg> {
     });
     let (result_folder, key) = (folder.clone(), path.clone());
     let missing = path.clone();
-    let git = Task::perform(
+    let git = crate::work::perform(
         async move {
             let status = dawsha_git::repo_status(&folder).ok()?;
             super::scm::file_diff(&status, &path).ok()

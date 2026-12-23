@@ -310,7 +310,7 @@ fn preview(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let shown = path.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             match dawsha_workspace::read_project_file(&folder, &path) {
                 Ok(read) => read.text.map_or_else(
@@ -356,7 +356,7 @@ fn symbols(app: &mut App) -> Task<Msg> {
     let (Some(folder), Some(anchor)) = (app.files.folder.clone(), anchor) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let answer = nav::service(&folder).ask(
                 &folder,

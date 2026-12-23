@@ -132,7 +132,7 @@ fn inspect(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let (id, folder) = (project.id, project.folder);
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut checkouts = dawsha_workspace::MainCheckouts::new();
             dawsha_workspace::inspect_worktree_setup(&mut checkouts, &folder, Instant::now())
@@ -231,7 +231,7 @@ fn start(app: &mut App, at: usize) -> Task<Msg> {
     }
     app.status = "Making a worktree…".into();
     let short = crate::worktree_launch::short_id(SystemTime::now());
-    Task::perform(
+    crate::work::perform(
         async move { crate::worktree_launch::create_worktree(&folder, &short, None) },
         move |result| Msg::StartUi(StartMsg::Made(what.clone(), result)),
     )

@@ -285,7 +285,7 @@ fn spawn_read(
     find: impl FnOnce() -> Option<PathBuf> + Send + 'static,
 ) -> Task<Msg> {
     app.panel.timeline.loading = true;
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::task::spawn_blocking(move || {
                 let Some(path) = find() else {
@@ -347,7 +347,7 @@ fn search(app: &mut App, wait: Duration) -> Task<Msg> {
     let generation = state.everywhere.generation;
     let agent = state.everywhere.agent;
     let filter = state.filter.kinds();
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::time::sleep(wait).await;
             tokio::task::spawn_blocking(move || {
@@ -538,7 +538,7 @@ fn export(app: &App) -> Task<Msg> {
             .map_or_else(String::new, |p| p.name.clone()),
     };
     let text = markdown(&title, &app.panel.timeline.shown());
-    Task::perform(
+    crate::work::perform(
         async move {
             // The system dialog asks before it replaces a file.
             let picked = rfd::AsyncFileDialog::new()

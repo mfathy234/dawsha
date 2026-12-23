@@ -186,7 +186,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             }
             let service = app.files.profiler.service();
             match confirm {
-                ProfilerConfirm::Discard => Task::perform(
+                ProfilerConfirm::Discard => crate::work::perform(
                     async move {
                         service.record_cancel();
                         Ok(())
@@ -196,7 +196,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 ProfilerConfirm::Install(tool) => {
                     app.files.profiler.work = Some(ProfilerWork::Install(tool));
                     app.files.profiler.message = None;
-                    Task::perform(async move { service.install(tool) }, move |result| {
+                    crate::work::perform(async move { service.install(tool) }, move |result| {
                         super::wrap(FilesMsg::ProfilerInstalled(result.map_err(|error| {
                             format!("Could not install {}: {error}", tool.as_str())
                         })))

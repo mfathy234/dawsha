@@ -105,7 +105,7 @@ pub(super) fn update_cards(app: &mut App, message: HomeCardMsg) -> Task<Msg> {
 }
 
 fn copy(text: String) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             arboard::Clipboard::new()
                 .and_then(|mut clipboard| clipboard.set_text(text))
@@ -258,7 +258,7 @@ pub(super) fn tick(app: &mut App) -> Task<Msg> {
     app.home.cards.resume_loading = true;
     app.home.cards.resume_at = Some(Instant::now());
     let folders = app.settings.recent_folders.clone();
-    Task::perform(async move { scan(&folders).0 }, |entries| {
+    crate::work::perform(async move { scan(&folders).0 }, |entries| {
         Msg::HomeCard(HomeCardMsg::ResumeLoaded(entries))
     })
 }

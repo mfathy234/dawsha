@@ -32,7 +32,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     let generation = app.ops.generation;
     app.ops.busy = true;
     app.ops.next = Some(now + POLL_EVERY);
-    Task::perform(
+    crate::work::perform(
         async move { list_ops(&ops_dirs(), &tracked) },
         move |result| Msg::OpsRead { generation, result },
     )

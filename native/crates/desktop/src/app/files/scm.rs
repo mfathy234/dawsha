@@ -30,7 +30,7 @@ pub fn record_session_baseline(
     folder: String,
 ) -> Task<Msg> {
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { dawsha_git::session_baseline(&folder) },
         move |result| Msg::SessionBaselineDone(session, started_at, result_folder, result),
     )
@@ -166,7 +166,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let request = app.files.search.request();
             let replacement = app.files.scm.replacement.clone();
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { dawsha_files::replace_preview(&folder, request, &replacement) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmReplacePreviewDone(result)),
             );
@@ -193,7 +193,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let result_folder = folder.clone();
             let unsaved = super::shell::unsaved_paths(&app.files);
             let history = app.local_history.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { apply_checked(&folder, preview, &unsaved, Some(&history)) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmReplaceDone(result)),
             );
@@ -217,7 +217,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { load_conflict(&folder, &path) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmConflictDone(result)),
             );
@@ -250,7 +250,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             }
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { save_conflict(&folder, conflict) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmConflictSaved(result)),
             );
@@ -269,7 +269,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             let result_folder = folder.clone();
-            return Task::perform(async move { list_branches(&folder) }, move |result| {
+            return crate::work::perform(async move { list_branches(&folder) }, move |result| {
                 wrap_for(result_folder, FilesMsg::ScmBranchesDone(result))
             });
         }
@@ -282,7 +282,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { super::git_extras::dirty_report(&folder) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmSwitchCheckDone(branch, result)),
             );
@@ -316,7 +316,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { super::git_extras::dirty_report(&folder) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmDirtyReportDone(result)),
             );
@@ -330,7 +330,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { super::git_extras::untracked_folders(&folder) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmUntrackedFoldersDone(result)),
             );
@@ -344,7 +344,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { super::git_extras::add_git_ignore(&folder, &path) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmIgnoreDone(result)),
             );
@@ -362,7 +362,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 let result_folder = folder.clone();
                 return Task::batch([
                     refresh(app, None),
-                    Task::perform(
+                    crate::work::perform(
                         async move { super::git_extras::untracked_folders(&folder) },
                         move |result| {
                             wrap_for(result_folder, FilesMsg::ScmUntrackedFoldersDone(result))
@@ -394,7 +394,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let worker_hash = hash.clone();
             let worker_path = path.clone();
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { super::history::file_commit(&folder, &worker_hash, &worker_path) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmCommitDone(hash, path, result)),
             );
@@ -420,7 +420,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             };
             app.files.scm.baseline_busy = true;
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { dawsha_git::session_baseline(&folder) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmBaselineDone(result)),
             );
@@ -454,7 +454,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.scm.since_selected = Some(path.clone());
             let worker_path = path.clone();
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { session_diff(&folder, &worker_path, &baseline) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmSinceDone(path, result)),
             );
@@ -476,7 +476,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.scm.image_base = None;
             let worker_path = path.clone();
             let result_folder = folder.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { image_base(&folder, &worker_path) },
                 move |result| wrap_for(result_folder, FilesMsg::ImageBaseDone(path, result)),
             );
@@ -547,7 +547,7 @@ fn load_since_status(app: &mut App, baseline: dawsha_git::SessionBaseline) -> Ta
     app.files.scm.baseline_busy = true;
     let value = serde_json::json!({ "ref": baseline.reference.clone(), "at": baseline.at, "untracked": baseline.untracked.clone() });
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { dawsha_git::session_status(&folder, &value).map(|status| status.status) },
         move |result| {
             wrap_for(
@@ -648,7 +648,7 @@ fn history_load(app: &mut App, path: String) -> Task<Msg> {
     app.files.scm.history_busy = true;
     let worker_path = path.clone();
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { super::history::file_history(&folder, &worker_path) },
         move |result| wrap_for(result_folder, FilesMsg::ScmHistoryDone(path, result)),
     )
@@ -718,7 +718,7 @@ fn quick_action(app: &mut App, operation: ScmQuickAction) -> Task<Msg> {
     };
     app.files.scm.busy = true;
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { run_quick_action(&folder, operation) },
         move |result| wrap_for(result_folder, FilesMsg::ScmDone(result)),
     )
@@ -928,7 +928,7 @@ pub(super) fn hunk_action(
     };
     app.files.scm.busy = true;
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             apply_hunk(&folder, &path, &hunk.patch, stage)?;
             read_status(
@@ -1238,7 +1238,7 @@ pub(super) fn refresh(app: &mut App, selected: Option<String>) -> Task<Msg> {
     };
     app.files.scm.busy = true;
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { read_status(&folder, selected.as_deref(), None) },
         move |result| wrap_for(result_folder, FilesMsg::ScmDone(result)),
     )
@@ -1256,7 +1256,7 @@ fn action(app: &mut App, action: ScmAction) -> Task<Msg> {
     app.files.scm.busy = true;
     let result_folder = folder.clone();
     let history = app.local_history.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             match &action {
                 ScmAction::Discard(path) => {

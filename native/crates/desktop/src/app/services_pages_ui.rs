@@ -83,7 +83,7 @@ pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
             let ticket = app.services.live_requests_ticket;
             return Task::batch(vec![
                 read,
-                Task::perform(
+                crate::work::perform(
                     async move { runtime.stop_live_requests(ticket) },
                     |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
                 ),
@@ -94,7 +94,7 @@ pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
     if stop_http {
         let runtime = Arc::clone(&app.services.runtime);
         let ticket = app.services.live_requests_ticket;
-        return Task::perform(
+        return crate::work::perform(
             async move { runtime.stop_live_requests(ticket) },
             |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
         );
@@ -109,7 +109,7 @@ fn containers_read(app: &mut App) -> Task<Msg> {
     app.services.containers_busy = true;
     app.services.containers_next = Some(Instant::now() + ui::CONTAINERS_EVERY);
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(async move { runtime.containers() }, |result| {
+    crate::work::perform(async move { runtime.containers() }, |result| {
         wrap(ServicesMsg::Containers(result))
     })
 }
@@ -193,7 +193,7 @@ pub(super) fn sample_performance(app: &mut App) -> Option<Task<Msg>> {
     app.services.sample_busy = true;
     let runtime = Arc::clone(&app.services.runtime);
     let at = ui::now_millis();
-    let sample = Task::perform(
+    let sample = crate::work::perform(
         async move {
             let live = runtime.sample(&pids, &containers);
             readings_of(&items, &live)
@@ -209,7 +209,7 @@ pub(super) fn sample_performance(app: &mut App) -> Option<Task<Msg>> {
             let runtime = Arc::clone(&app.services.runtime);
             let key = item.key;
             let request_key = key.clone();
-            tasks.push(Task::perform(
+            tasks.push(crate::work::perform(
                 async move { runtime.process_activity(&request_key, pid, started_at) },
                 move |result| wrap(ServicesMsg::PerfActivityLoaded { key, result }),
             ));
@@ -271,7 +271,7 @@ pub(super) fn save_local(app: &mut App) -> Task<Msg> {
     let next = local_with(&local_without(&existing, &command.id), command);
     app.services.busy = true;
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .save_local(&folder, &next)
@@ -325,7 +325,7 @@ pub(super) fn remove_local(app: &mut App, id: &str) -> Task<Msg> {
     let next = local_without(&existing, id);
     app.services.busy = true;
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .save_local(&folder, &next)

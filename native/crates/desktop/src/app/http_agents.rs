@@ -65,7 +65,7 @@ impl HttpAgents {
 
 /// Writes the MCP server entry for agent panes.
 pub fn prepare() -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async {
             let program = std::env::current_exe()
                 .map_err(|error| format!("Could not find Dawsha's own folder: {error}"))?

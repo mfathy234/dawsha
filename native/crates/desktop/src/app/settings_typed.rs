@@ -140,7 +140,7 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
                     return Task::none();
                 }
                 let live = live_recordings(app);
-                return Task::perform(
+                return crate::work::perform(
                     async move {
                         let root = dawsha_recordings::paths::recordings_dir();
                         limits::clean(&root, now(), limits, &live).len()
@@ -231,7 +231,7 @@ fn submit(app: &mut App, field: Typed) -> Task<Msg> {
         next.max_megabytes = Some(value);
     }
     let live = live_recordings(app);
-    Task::perform(
+    crate::work::perform(
         async move {
             let root = dawsha_recordings::paths::recordings_dir();
             limits::plan(&root, now(), next, &live)

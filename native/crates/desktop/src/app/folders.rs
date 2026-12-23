@@ -10,7 +10,7 @@ pub(super) fn pick_folder(start: Option<String>) -> Task<Msg> {
         Some(dir) => dialog.set_directory(dir),
         None => dialog,
     };
-    Task::perform(dialog.pick_folder(), |picked| {
+    crate::work::perform(dialog.pick_folder(), |picked| {
         Msg::Picked(picked.map(|f| f.path().display().to_string()))
     })
 }
