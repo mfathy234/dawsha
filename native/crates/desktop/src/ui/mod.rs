@@ -58,6 +58,7 @@ pub mod icons;
 pub mod ime;
 pub mod inventory;
 pub mod key_card;
+pub mod keyed_rows;
 pub mod layout;
 pub mod list;
 pub mod live;

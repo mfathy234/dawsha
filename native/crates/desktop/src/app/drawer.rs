@@ -63,7 +63,8 @@ pub enum DrawerMsg {
     Focus(usize),
     Height(f32),
     NewSession(usize),
-    Wheel(SessionId, i32),
+    /// The wheel or a touchpad over the drawer, in lines and parts of one.
+    Wheel(SessionId, f32),
     /// Swaps the live shell and its list of commands.
     Commands(usize),
     Filter(usize, String),
@@ -141,7 +142,12 @@ pub(super) fn update(app: &mut App, message: DrawerMsg) -> Task<Msg> {
                 super::launch::spawn_launcher(app, 0, Vec::new(), folder);
             }
         }
-        DrawerMsg::Wheel(session, lines) => app.send(Message::Scroll { session, lines }),
+        DrawerMsg::Wheel(session, turned) => {
+            let lines = super::pointer::whole_lines(&mut app.term.wheel_rest, session, turned);
+            if lines != 0 {
+                app.send(Message::Scroll { session, lines });
+            }
+        }
         DrawerMsg::Commands(index) => return commands::swap(app, index),
         DrawerMsg::Filter(index, text) => {
             if let Some(commands) = commands::of(app, index) {

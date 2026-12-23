@@ -2842,9 +2842,9 @@ fn chat_link_rows(app: &mut App, session: SessionId, work: &mut LinkWork) {
             && !app.file_link_cache.contains(&item.0, &row.text)
             && app
                 .file_link_pending
-                .insert((item.0.clone(), row.text.clone()))
+                .insert((item.0.clone(), row.text.to_string()))
         {
-            item.2.push(row.text);
+            item.2.push(row.text.to_string());
         }
     }
 }

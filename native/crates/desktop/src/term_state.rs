@@ -141,6 +141,8 @@ pub struct State {
     pub read_once: HashSet<SessionId>,
     /// The session the wheel last turned back in.
     pub wheeled_back: Option<SessionId>,
+    /// The part of a line a touchpad has moved and not yet scrolled, and in which session.
+    pub wheel_rest: Option<(SessionId, f32)>,
     /// Rows of the history briefly tinted after a jump.
     pub flash: Option<(SessionId, usize, usize)>,
     /// The pointer inside the hovered terminal, in pixels.

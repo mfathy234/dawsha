@@ -3,7 +3,7 @@
 use super::{edit, message, Draw};
 use crate::app::turns::TurnMsg;
 use crate::app::Msg;
-use crate::chat::Row as ThreadRow;
+use crate::chat::ShownRow as ThreadRow;
 use crate::chat_compose::WorkStatus;
 use crate::ui::chat_rows::{self, ToolLine};
 use crate::ui::chat_text::REPLY;
