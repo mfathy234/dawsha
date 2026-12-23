@@ -10,6 +10,7 @@ pub mod ids;
 pub mod local_path;
 pub mod message;
 pub mod pane_token;
+pub mod portable;
 pub mod queue;
 pub mod recording;
 pub mod scrollback;

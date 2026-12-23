@@ -15,7 +15,7 @@ pub(super) fn page<'a>(state: &'a DeliveryState, current: &str, look: &Look) -> 
         Space::new().width(Length::Fill),
         ui::btn(look, Kind::Default, "Check again")
             .on_press_maybe((!tool.busy).then_some(act(Dm::OpenPrTool))),
-        ui::btn(look, Kind::Default, "Back to Delivery").on_press(act(Dm::ClosePrTool)),
+        ui::btn(look, Kind::Default, "Back to pull requests").on_press(act(Dm::ClosePrTool)),
     ]
     .spacing(ui::tokens::SP2)
     .wrap(),]

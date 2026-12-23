@@ -676,7 +676,7 @@ impl Supervisor {
                     links,
                 });
             }
-            if let Some(code) = session.exit_code() {
+            if let Some(code) = session.finished() {
                 let mut bytes = session.pump();
                 bytes.extend(session.take_held());
                 recording::note(self.recorder.output(&recording::key(*id), &bytes));

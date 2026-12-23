@@ -6,7 +6,7 @@ use crate::pane::Kind;
 use crate::rewind_plan::{files_word, time_label};
 use crate::theme::Palette;
 use crate::turns_state::{Edit, RestoreAsk, TryDialog};
-use crate::ui::{self, Ink, Look, Role};
+use crate::ui::{self, chat_rows, Ink, Look, Role};
 use iced::alignment::Alignment;
 use iced::widget::{center_x, column, container, row, Column, Space};
 use iced::{Element, Length};
@@ -25,10 +25,7 @@ fn text_action(
     label: &'static str,
     message: Option<RewindMsg>,
 ) -> Element<'static, Msg> {
-    ui::btn(look, ui::Kind::Ghost, label)
-        .size(ui::Size::Xs)
-        .on_press_maybe(message.map(act))
-        .into()
+    chat_rows::text_action(look, label, message.map(act))
 }
 
 /// The quiet row under a message you sent: time, Edit, Rewind to here, Try another way, Copy.
@@ -47,7 +44,7 @@ pub(super) fn actions(
         })
     });
     let idle = snapshot && !working;
-    let mut bar = row![].spacing(ui::tokens::SP1).align_y(Alignment::Center);
+    let mut bar = row![].spacing(ui::tokens::SP3).align_y(Alignment::Center);
     if let Some(time) = time_label(at) {
         bar = bar.push(ui::line(look, Role::Caption, Ink::Text3, time));
     }

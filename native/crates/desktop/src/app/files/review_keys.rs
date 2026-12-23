@@ -36,6 +36,7 @@ pub(super) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Option<Task
         || scm.panel.new_branch
         || scm.commit_detail.is_some()
         || scm.discard.is_some()
+        || scm.discard_many.is_some()
     {
         return None;
     }

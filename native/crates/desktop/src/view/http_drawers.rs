@@ -9,6 +9,12 @@ use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
+const BAR_HEIGHT: f32 = 28.0;
+
+/// The code drawer gives way down to 240 px so the request beside it stays readable.
+pub(super) fn drawer_width(app: &App) -> f32 {
+    (app.window.width - app.sidebar_width() - 560.0).clamp(240.0, 340.0)
+}
 const SHORTCUTS: [(&str, &str); 10] = [
     ("Find request", "Ctrl P"),
     ("Next tab", "Ctrl Tab"),
@@ -21,6 +27,22 @@ const SHORTCUTS: [(&str, &str); 10] = [
     ("Console", "Ctrl Alt C"),
     ("Code snippet", "Ctrl Alt K"),
 ];
+
+/// How much of the bar's right end Pip stands over, so the key list is not hidden under it.
+fn pip_room(app: &App) -> f32 {
+    if !app.settings.companion || app.http.code_open {
+        return 0.0;
+    }
+    let (left, top) = crate::app::pip_place(app, std::time::Instant::now());
+    let size = app.settings.pip.size.pixels();
+    let over_bar =
+        top + size > app.window.height - BAR_HEIGHT && left + size > app.window.width - size;
+    if over_bar {
+        (app.window.width - left).max(0.0)
+    } else {
+        0.0
+    }
+}
 
 fn status_message<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
     let message: Element<'a, Msg> = if let Some(error) = &state.error {
@@ -79,6 +101,7 @@ pub(super) fn status_bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let look_copy = *look;
     let summary = super::http_side::workspace_summary(app);
     let console_open = state.console_open;
+    let pip_room = pip_room(app);
     // Narrow work areas drop the summary first, then the key list, as the released app does.
     let bar = responsive(move |size| {
         let look = &look_copy;
@@ -118,6 +141,10 @@ pub(super) fn status_bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             bar = bar.push(shortcuts_menu(state, look));
         }
         container(bar)
+            .padding(Padding {
+                right: pip_room,
+                ..Padding::ZERO
+            })
             .height(Length::Fill)
             .align_y(Vertical::Center)
             .into()
@@ -125,7 +152,7 @@ pub(super) fn status_bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     column![
         ui::card::seam(look),
         http_kit::fill(look.p.chrome, 0.0, bar)
-            .height(Length::Fixed(28.0))
+            .height(Length::Fixed(BAR_HEIGHT))
             .padding(Padding::from([0.0, ui::tokens::SP2]))
             .width(Length::Fill)
     ]
@@ -204,7 +231,7 @@ fn console_line<'a>(look: &Look, entry: &Value) -> Element<'a, Msg> {
     });
     row![
         ui::line(look, Role::MonoSm, Ink::Text3, time),
-        container(word).width(Length::Fixed(40.0)),
+        container(word).width(Length::Fixed(56.0)),
         http_kit::elided(
             look,
             Role::MonoSm,
@@ -268,7 +295,7 @@ const LANGUAGES: [(&str, &str); 5] = [
 ];
 
 /// The code snippet drawer at the right side.
-pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
+pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look, width: f32) -> Element<'a, Msg> {
     let current = LANGUAGES
         .iter()
         .find(|item| item.0 == state.code_language)
@@ -356,7 +383,7 @@ pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg
     row![
         ui::card::seam_v(look),
         http_kit::fill(look.p.chrome, 0.0, content)
-            .width(Length::Fixed(340.0))
+            .width(Length::Fixed(width))
             .height(Length::Fill)
     ]
     .into()

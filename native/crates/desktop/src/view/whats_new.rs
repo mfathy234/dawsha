@@ -52,12 +52,12 @@ pub(super) fn dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
             }
         }
     }
-    let body = container(scrollable(
+    let lines = scrollable(
         container(notes)
             .width(Length::Fill)
             .padding(iced::Padding::ZERO.right(ui::tokens::SP4)),
-    ))
-    .max_height(NOTES_HEIGHT);
+    );
+    let body = container(ui::layout::themed(&look, lines)).max_height(NOTES_HEIGHT);
     let mut actions: Vec<Element<'_, Msg>> = Vec::new();
     if !older && entries.len() > fresh {
         actions.push(

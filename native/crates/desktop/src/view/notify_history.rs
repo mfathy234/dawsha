@@ -5,7 +5,7 @@ use crate::app::clips::NotesMsg;
 use crate::app::{notice_action, App, Msg};
 use crate::notify_history::{self, HistoryRow};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Anchor, Ink, Kind, Lead, Look, SegStyle, Size, Tone, Verb};
+use crate::ui::{self, icons, Anchor, Ink, Kind, Lead, Look, SegStyle, Size, Tone};
 use crate::updates::format_ago;
 
 use iced::Element;
@@ -16,9 +16,9 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let fresh = &app.notes.fresh;
     let unread_only = app.notes.unread_only;
     let source = app.notes.source.clone();
-    let mut items: Vec<Element<'_, Msg>> = vec![
-        ui::menu_group(&look, "Notifications"),
-        inset(ui::segmented(
+    let mut items: Vec<Element<'_, Msg>> = vec![ui::menu_group(&look, "Notifications")];
+    if !rows.is_empty() {
+        items.push(inset(ui::segmented(
             &look,
             SegStyle::Quiet,
             true,
@@ -34,8 +34,8 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                     Msg::Notes(NotesMsg::SetUnreadOnly(true)),
                 ),
             ],
-        )),
-    ];
+        )));
+    }
     let present = notify_history::sources_present(rows);
     if present.len() > 1 {
         items.push(inset(source_filter(&look, &present, source.as_deref())));
@@ -46,12 +46,20 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     };
     let visible = notify_history::visible(rows, &filter, fresh);
     if rows.is_empty() {
-        items.push(ui::empty_line(&look, "No notifications yet."));
+        items.push(empty(
+            &look,
+            "No notifications yet.",
+            "Messages that pop up, and sessions that need you, are kept here.",
+        ));
     } else if visible.is_empty() {
-        items.push(ui::empty_line(&look, "Nothing matches."));
+        items.push(empty(
+            &look,
+            "Nothing matches.",
+            "Try All, or another source.",
+        ));
     }
     if let Some(problem) = app.notes.problem.as_deref() {
-        items.push(ui::empty_line(&look, problem));
+        items.push(inset(ui::empty_line(&look, problem)));
     }
     let now = crate::services_ui::now_millis();
     for (name, entries) in notify_history::groups(&visible) {
@@ -62,21 +70,41 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                 .map(|entry| notice_row(&look, entry, now, app)),
         );
     }
-    items.push(ui::menu_separator(&look));
-    let mark: Element<'_, Msg> = ui::btn(&look, Kind::Ghost, "Mark all read")
-        .size(Size::Sm)
-        .on_press_maybe((!fresh.is_empty()).then_some(Msg::Notes(NotesMsg::MarkRead)))
-        .into();
-    items.push(mark);
-    let clear: Element<'_, Msg> = ui::btn(&look, Kind::Ghost, "Clear all")
-        .size(Size::Sm)
-        .on_press_maybe((!rows.is_empty()).then_some(Msg::Notes(NotesMsg::AskClear)))
-        .into();
-    items.push(clear);
+    // Neither is offered with nothing for it to act on.
+    if !rows.is_empty() {
+        items.push(ui::menu_separator(&look));
+        if !fresh.is_empty() {
+            items.push(
+                ui::btn(&look, Kind::Ghost, "Mark all read")
+                    .size(Size::Sm)
+                    .on_press(Msg::Notes(NotesMsg::MarkRead))
+                    .into(),
+            );
+        }
+        items.push(
+            ui::btn(&look, Kind::Ghost, "Clear all")
+                .size(Size::Sm)
+                .on_press(Msg::Notes(NotesMsg::AskClear))
+                .into(),
+        );
+    }
     ui::popup_layer(
         ui::menu(&look, 380.0, items),
         Anchor::TopEnd(ui::tokens::SP4),
         Msg::Notes(NotesMsg::Toggle),
+    )
+}
+
+/// Why the list is empty, and what to expect of it.
+fn empty<'a>(look: &Look, title: &'static str, note: &'static str) -> Element<'a, Msg> {
+    inset(
+        iced::widget::column![
+            ui::t(look, ui::Role::Label, title),
+            ui::tc(look, ui::Role::Secondary, ui::Ink::Text3, note)
+        ]
+        .spacing(ui::tokens::SP1)
+        .padding([ui::tokens::SP2, 0.0])
+        .into(),
     )
 }
 
@@ -149,21 +177,39 @@ fn notice_row(look: &Look, entry: &HistoryRow, now: i64, app: &App) -> Element<'
     row.into()
 }
 
-/// The confirmation for Clear all: the summary of what is removed is on the button.
+/// The confirmation for Clear all: how many go is in the sentence and on the button.
 pub(super) fn notes_clear_dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     if !app.notes.ask_clear {
         return None;
     }
     let look = Look::new(p);
+    let count = app.notes.rows.len();
+    let noun = if count == 1 {
+        "1 notification".to_string()
+    } else {
+        format!("{count} notifications")
+    };
+    let mut words = if count == 1 {
+        "The notification in the list is removed.".to_string()
+    } else {
+        format!("The {noun} in the list are removed.")
+    };
+    // With several groups the summary also says how many each one holds.
     let summary = notify_history::clear_summary(&app.notes.rows);
-    let card = ui::confirm(
+    if let Some(at) = summary.find('(') {
+        words = format!("{words} {}", &summary[at..]);
+    }
+    let cancel = ui::btn(&look, Kind::Default, "Cancel")
+        .on_press(Msg::Notes(NotesMsg::CancelClear))
+        .into();
+    let clear = ui::btn(&look, Kind::Danger, format!("Clear {noun}"))
+        .on_press(Msg::Notes(NotesMsg::ConfirmClear))
+        .into();
+    let card = ui::dialog_frame(
         &look,
-        Verb::Clear,
-        "notification list",
-        &summary,
-        "will be removed from the list.",
-        Msg::Notes(NotesMsg::ConfirmClear),
-        Msg::Notes(NotesMsg::CancelClear),
+        "Clear all notifications?",
+        ui::tc(&look, ui::Role::Body, ui::Ink::Text2, words).into(),
+        vec![cancel, clear],
     );
     Some(ui::dialog_layer(&look, card))
 }

@@ -57,9 +57,7 @@ pub fn tree_row<'a, M: Clone + 'a>(look: &Look, item: TreeRow<M>) -> Element<'a,
     };
     let mut words = row![
         super::icon_ink(look, item.icon, ICON_SM, Ink::Text2),
-        container(line(look, Role::Body, ink, item.label))
-            .width(Length::Fill)
-            .clip(true),
+        super::http_kit::elided(look, Role::Body, ink, None, item.label),
     ]
     .spacing(SP2)
     .align_y(Vertical::Center);
@@ -73,6 +71,7 @@ pub fn tree_row<'a, M: Clone + 'a>(look: &Look, item: TreeRow<M>) -> Element<'a,
             .align_y(Vertical::Center),
     )
     .interaction(mouse::Interaction::Pointer);
+    let press = item.on_press.clone();
     if let Some(message) = item.on_press {
         area = area.on_press(message);
     }
@@ -82,28 +81,36 @@ pub fn tree_row<'a, M: Clone + 'a>(look: &Look, item: TreeRow<M>) -> Element<'a,
     if let Some(message) = item.on_double {
         area = area.on_double_click(message);
     }
-    let bg = if item.selected {
-        look.accent_soft
-    } else {
-        iced::Color::TRANSPARENT
-    };
-    container(
-        row![Space::new().width(Length::Fixed(item.indent)), arrow, area]
-            .spacing(SP1)
-            .align_y(Vertical::Center),
+    let selected = item.selected;
+    let hover = look.hover;
+    let soft = look.accent_soft;
+    super::press::press(
+        container(
+            row![Space::new().width(Length::Fixed(item.indent)), arrow, area]
+                .spacing(SP1)
+                .align_y(Vertical::Center),
+        )
+        .height(Length::Fill)
+        .align_y(Vertical::Center),
     )
+    .width(Length::Fill)
     .height(Length::Fixed(TREE_ROW))
     .padding(Padding {
         right: SP2,
         ..Padding::ZERO
     })
-    .style(move |_| container::Style {
-        background: Some(Background::Color(bg)),
+    .on_press_maybe(press)
+    .style(move |_, status| iced::widget::button::Style {
+        background: Some(Background::Color(match status {
+            _ if selected => soft,
+            iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => hover,
+            _ => iced::Color::TRANSPARENT,
+        })),
         border: Border {
             radius: R_CONTROL.into(),
             ..Border::default()
         },
-        ..container::Style::default()
+        ..iced::widget::button::Style::default()
     })
     .into()
 }

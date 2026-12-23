@@ -339,13 +339,14 @@ pub fn list_worktrees(
     folder: &str,
     open_paths: &[String],
     refresh: bool,
+    merged_heads: HashMap<String, String>,
 ) -> Result<CleanupList, String> {
     list_cleanup(
         folder,
         open_paths,
         &ListOptions {
             refresh,
-            merged_heads: HashMap::new(),
+            merged_heads,
         },
     )
 }
@@ -355,12 +356,13 @@ pub fn remove_worktrees(
     folder: &str,
     open_paths: &[String],
     items: Vec<CleanupItem>,
+    merged_heads: HashMap<String, String>,
 ) -> Result<CleanupOutcome, String> {
     run_cleanup(&CleanupRequest {
         repo: folder.to_string(),
         open_paths: open_paths.to_vec(),
         items,
-        merged_heads: HashMap::new(),
+        merged_heads,
     })
 }
 

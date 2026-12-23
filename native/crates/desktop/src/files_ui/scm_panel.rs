@@ -39,6 +39,10 @@ pub struct ScmPanel {
     pub touches: Option<crate::app::files::touches::Touches>,
     /// Whether the commit details show the file as that commit left it, in place of its diff.
     pub commit_text: bool,
+    /// The commit's diffs are shown in one column.
+    pub commit_inline: bool,
+    /// The whole diff of the file on show was asked for.
+    pub commit_full: bool,
     /// Which session most likely wrote the lines of the chosen file.
     pub blame: Option<(String, Vec<dawsha_status::activity::BlameSource>)>,
 }
@@ -146,6 +150,8 @@ pub enum ScmUi {
     CommitTick(String),
     /// Commit the ticked files.
     CommitRun,
+    /// Ask about discarding the ticked files.
+    DiscardTicked,
     /// Git finished committing.
     CommitDone(Result<String, String>),
     /// Commit the ticked files, then push.
@@ -158,6 +164,19 @@ pub enum ScmUi {
     PushAgainDone(Result<(), String>),
     /// Switch the commit details between the diff and the file at that commit.
     CommitText,
+    /// Show another file of the commit.
+    CommitShow(String),
+    /// Ask for the whole diff of the file on show.
+    CommitFull,
+    /// Show the commit's diffs in one column, or side by side.
+    CommitInline(bool),
+    /// A file of the commit was read: the commit, the path and whether the whole diff was asked for.
+    CommitPart(
+        String,
+        String,
+        bool,
+        Result<crate::app::files::history::CommitPart, String>,
+    ),
     /// The session logs were read for who touched which files.
     Touched(crate::app::files::touches::Touches),
     /// Close the commit dialog.

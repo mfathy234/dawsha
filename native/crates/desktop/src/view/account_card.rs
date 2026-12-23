@@ -11,8 +11,10 @@ use iced::{Element, Length};
 
 const HIGH_USE: f64 = 80.0;
 const FULL_USE: f64 = 95.0;
-const MENU_WIDTH: f32 = 220.0;
+/// Room for the seven colours on one row.
+const MENU_WIDTH: f32 = 252.0;
 const DOT: f32 = 8.0;
+const SWATCH: f32 = 18.0;
 const COLORS: [(&str, &str); 7] = [
     ("blue", "Blue"),
     ("violet", "Violet"),
@@ -245,6 +247,10 @@ fn card_menu(
         item("Rename", Some(Msg::EditAccountLabel(Some(id.clone())))),
         ui::menu_group(&look, "Colour"),
     ];
+    let mut colors = row![]
+        .spacing(ui::tokens::SP1)
+        .padding([ui::tokens::SP1, ui::tokens::SP2])
+        .align_y(iced::Alignment::Center);
     for (color, name) in COLORS {
         let paint = Msg::AccountAction(AccountOp::Update {
             id: id.clone(),
@@ -253,21 +259,15 @@ fn card_menu(
             enabled: None,
         });
         let choice = (!busy).then_some(paint);
-        let row = ui::menu_item(
-            &look,
-            ui::Lead::Element(ui::swatch(
-                ui::account_tint(&look, color),
-                DOT,
-                DOT,
-                DOT / 2.0,
-            )),
-            name,
-            None,
-            account.color == color,
-            choice.clone(),
-        );
-        items.push(stops.stop(&look, row, choice));
+        let tint = ui::account_tint(&look, color);
+        let dot = match choice.clone() {
+            Some(paint) => ui::color_dot(&look, tint, SWATCH, false, paint),
+            None => ui::swatch(tint, SWATCH, SWATCH, SWATCH / 2.0),
+        };
+        let dot = ui::ringed(&look, dot, SWATCH, account.color == color);
+        colors = colors.push(stops.stop(&look, ui::tip_on(&look, dot, name), choice));
     }
+    items.push(colors.into());
     let moved = |target: Option<usize>| {
         let target = target.filter(|at| *at < rows.len() && !busy)?;
         let mut ids: Vec<String> = rows.iter().map(|row| row.id.clone()).collect();

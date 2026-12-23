@@ -12,6 +12,8 @@ use iced::{Background, Border, Color, Element, Length, Padding, Pixels};
 
 /// The width of the names beside the task's facts.
 const FACT_NAME: f32 = 110.0;
+/// The most lines a title takes on a narrow board.
+const TITLE_LINES: u8 = 3;
 
 /// A title that starts with right-to-left text still lays out from the left.
 pub fn ltr(words: &str) -> String {
@@ -118,9 +120,16 @@ pub fn head<'a, M: 'a>(
     actions: Vec<Element<'a, M>>,
     meta: Element<'a, M>,
     bars: Vec<Element<'a, M>>,
+    compact: bool,
 ) -> Element<'a, M> {
-    let mut top =
-        row![words(ltr(title), 24.0, 29.0, look.anchor_ink, true).width(Length::Fill)].spacing(SP2);
+    let name = if compact {
+        clamped(look, title, look.anchor_ink)
+    } else {
+        words(ltr(title), 24.0, 29.0, look.anchor_ink, true)
+            .width(Length::Fill)
+            .into()
+    };
+    let mut top = row![name].spacing(SP2);
     for action in actions {
         top = top.push(action);
     }
@@ -142,9 +151,7 @@ pub fn head<'a, M: 'a>(
 
 /// The rest of the state line on the dark head.
 pub fn head_words<'a, M: 'a>(look: &Look, content: impl Into<String>) -> Element<'a, M> {
-    words(content, FS2, 20.0, look.anchor_muted, false)
-        .width(Length::Fill)
-        .into()
+    words(content, FS2, 20.0, look.anchor_muted, false).into()
 }
 
 /// One milestone's bar with its name under it.
@@ -338,10 +345,35 @@ pub fn panel<'a, M: 'a>(
 }
 
 /// The title of the panel.
-pub fn title<'a, M: 'a>(look: &Look, content: &str) -> Element<'a, M> {
+pub fn title<'a, M: 'a>(look: &Look, content: &str, compact: bool) -> Element<'a, M> {
+    if compact {
+        return clamped(look, content, look.p.text);
+    }
     words(ltr(content), 18.0, 24.0, look.p.text, true)
         .width(Length::Fill)
         .into()
+}
+
+/// A title at section size on at most three lines; the whole of a longer one is in its tooltip.
+fn clamped<'a, M: 'a>(look: &Look, content: &str, color: Color) -> Element<'a, M> {
+    let look = *look;
+    let content = content.to_string();
+    iced::widget::responsive(move |size| {
+        let shown = super::clamp_lines(&content, Role::SectionTitle, size.width, TITLE_LINES);
+        let cut = shown.ends_with('…');
+        let words = super::typo::t(&look, Role::SectionTitle, ltr(&shown))
+            .color(color)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+            .width(Length::Fill);
+        if cut {
+            super::tip_on(&look, words, content.clone())
+        } else {
+            words.into()
+        }
+    })
+    .width(Length::Fill)
+    .height(Length::Shrink)
+    .into()
 }
 
 /// A small heading inside the panel.

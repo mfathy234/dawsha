@@ -340,6 +340,13 @@ pub fn mono_block<'a, M: 'a>(look: &Look, ink: Ink, content: impl Into<String>) 
         .into()
 }
 
+fn in_rtl_line(content: &str, at: usize) -> bool {
+    let from = content[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line = content[from..].split('\n').next().unwrap_or_default();
+    line.chars()
+        .any(|c| ('\u{590}'..='\u{8FF}').contains(&c) || ('\u{FB1D}'..='\u{FEFC}').contains(&c))
+}
+
 /// Text in the mono face with the byte ranges in `marks` washed in the accent.
 pub fn marked<'a, M: 'a>(look: &Look, content: &str, marks: &[(usize, usize)]) -> Element<'a, M> {
     let wash = alpha(look.accent_ink, 28.0);
@@ -352,10 +359,15 @@ pub fn marked<'a, M: 'a>(look: &Look, content: &str, marks: &[(usize, usize)]) -
         if !before.is_empty() {
             spans.push(span(before.to_owned()));
         }
-        spans.push(span(hit.to_owned()).background(wash).border(Border {
-            radius: R_MICRO.into(),
-            ..Border::default()
-        }));
+        // The wash lands on the wrong letters in a right-to-left line, so the ink marks it there.
+        spans.push(if in_rtl_line(content, start) {
+            span(hit.to_owned()).color(look.accent_ink)
+        } else {
+            span(hit.to_owned()).background(wash).border(Border {
+                radius: R_MICRO.into(),
+                ..Border::default()
+            })
+        });
         at = end;
     }
     if let Some(rest) = content.get(at..).filter(|rest| !rest.is_empty()) {

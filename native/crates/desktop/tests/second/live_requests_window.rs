@@ -152,7 +152,7 @@ fn the_helper_is_looked_for_where_the_packages_put_it() {
         std::fs::read_to_string(packaging.join("installer.nsi")).expect("installer script");
     let zip = std::fs::read_to_string(packaging.join("build.ps1")).expect("build script");
     assert!(
-        installer.contains(&format!("SetOutPath \"$INSTDIR\\{name}\"")),
+        installer.contains(&format!("SetOutPath \"$INSTDIR\\update-new\\{name}\"")),
         "{name}"
     );
     assert!(zip.contains(&format!("target\\release\\{name}")), "{name}");

@@ -229,7 +229,7 @@ pub(super) fn changes<'a>(
                 count,
                 summary.clone(),
                 (saving, show_sql),
-                size.width < NARROW_PENDING,
+                size.width,
             )
         })
         .height(Length::Shrink),
@@ -253,6 +253,8 @@ pub(super) fn changes<'a>(
 
 /// Below this width Save takes a line of its own, as in the released app.
 const NARROW_PENDING: f32 = 520.0;
+/// Below this width the three actions cannot share a line with the count.
+const TIGHT_PENDING: f32 = 400.0;
 
 /// What is pending, in words, and what can be done about it.
 fn pending_bar<'a>(
@@ -260,7 +262,7 @@ fn pending_bar<'a>(
     count: usize,
     summary: String,
     (saving, show_sql): (bool, bool),
-    narrow: bool,
+    width: f32,
 ) -> Element<'a, Msg> {
     let noun = if count == 1 { "change" } else { "changes" };
     let save: Element<'a, Msg> =
@@ -269,7 +271,7 @@ fn pending_bar<'a>(
             .hint("Ctrl+S")
             .on_press_maybe((!saving).then_some(act(GridMsg::Save)))
             .into();
-    let mut line = row![
+    let words = row![
         ui::t(look, Role::CardTitle, format!("{count} pending {noun}")),
         container(ui::tip_on(
             look,
@@ -279,18 +281,29 @@ fn pending_bar<'a>(
         .width(Length::Fill)
         .height(Length::Fixed(16.0))
         .clip(true),
-        ui::check(look, "Show SQL", show_sql, |on| act(GridMsg::ShowSql(on))),
-        ui::btn(look, Kind::Ghost, "Discard")
-            .size(Size::Sm)
-            .on_press_maybe((!saving).then_some(act(GridMsg::Discard))),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
-    if narrow {
-        column![line, save].spacing(ui::tokens::SP2).into()
+    let check = ui::check(look, "Show SQL", show_sql, |on| act(GridMsg::ShowSql(on)));
+    let discard: Element<'a, Msg> = ui::btn(look, Kind::Ghost, "Discard")
+        .size(Size::Sm)
+        .on_press_maybe((!saving).then_some(act(GridMsg::Discard)))
+        .into();
+    let line = |content: iced::widget::Row<'a, Msg>| {
+        content
+            .spacing(ui::tokens::SP2)
+            .align_y(iced::Alignment::Center)
+    };
+    if width < TIGHT_PENDING {
+        column![words, line(row![check, discard]), save]
+            .spacing(ui::tokens::SP2)
+            .into()
+    } else if width < NARROW_PENDING {
+        column![line(row![words, check, discard]), save]
+            .spacing(ui::tokens::SP2)
+            .into()
     } else {
-        line = line.push(save);
-        line.into()
+        line(row![words, check, discard, save]).into()
     }
 }
 

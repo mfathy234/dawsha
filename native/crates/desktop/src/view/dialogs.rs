@@ -200,6 +200,7 @@ pub(super) fn catch_up_dialog(catch_up: &crate::app::CatchUp, p: Palette) -> Ele
 /// Confirms an edit of Claude Code's settings.json, naming the file on the message and the button.
 pub(super) fn bridge_dialog<'a>(
     action: crate::bridge::BridgeAction,
+    previous: Option<&str>,
     p: Palette,
 ) -> Element<'a, Msg> {
     let path = crate::bridge::claude_settings_path().map_or_else(
@@ -211,8 +212,14 @@ pub(super) fn bridge_dialog<'a>(
             "Edit Claude Code's settings.json?".to_string(),
             format!(
                 "Dawsha will set the status line in {path} so Claude Code reports each session's status. \
-                 Your current status line keeps working: Dawsha passes its input on. \
-                 A copy of the file is saved next to it as settings.json.dawsha-backup."
+                 {} \
+                 A copy of the file is saved next to it as settings.json.dawsha-backup.",
+                previous.map_or_else(
+                    || "You have no status line set today.".to_string(),
+                    |command| format!(
+                        "Your current status line ({command}) is backed up and keeps running."
+                    ),
+                )
             ),
             "Edit settings.json",
         ),
@@ -315,7 +322,7 @@ pub(super) fn account_dialog<'a>(
         );
         let dialog = ui::dialog_frame(
             &look,
-            format!("Switch to {}?", confirm.label),
+            format!("Switch to {}?", ui::dialog::shorten(&confirm.label, 28)),
             ui::tc(&look, Role::Body, Ink::Text2, body).into(),
             vec![
                 ui::btn(&look, Kind::Ghost, "Cancel")
@@ -332,17 +339,18 @@ pub(super) fn account_dialog<'a>(
         return ui::dialog_layer(&look, dialog);
     }
     let label = confirm.label.clone();
+    let short = ui::dialog::shorten(&label, 28);
     let (title, body, action, kind) = match confirm.op {
         AccountOp::Switch(_) => (
-            format!("Switch to {label}?"),
+            format!("Switch to {short}?"),
             format!("Claude Code will use the saved login for {label} from now on. Dawsha saves the login it uses now first."),
-            format!("Switch to {label}"),
+            format!("Switch to {short}"),
             Kind::Primary,
         ),
         AccountOp::Remove(_) => (
-            format!("Remove {label}?"),
+            format!("Remove {short}?"),
             format!("Dawsha forgets the saved login for {label}. Claude Code keeps the login it uses now. This cannot be undone."),
-            format!("Remove {label}"),
+            format!("Remove {short}"),
             Kind::Danger,
         ),
         AccountOp::Save => (
@@ -373,9 +381,9 @@ pub(super) fn account_dialog<'a>(
 pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Element<'static, Msg> {
     let (title, body, button) = match replacing {
         Some(name) => (
-            format!("Sign in again as {name}?"),
+            format!("Sign in again as {}?", ui::dialog::shorten(&name, 28)),
             format!("Dawsha keeps your current login, then opens a new Claude tab to renew {name}'s saved login. Nothing is revoked. You can cancel to restore the current login."),
-            format!("Sign in again as {name}"),
+            format!("Sign in again as {}", ui::dialog::shorten(&name, 28)),
         ),
         None => (
             "Add a Claude account?".to_string(),
@@ -394,17 +402,36 @@ pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Eleme
     )
 }
 
-/// Confirms restarting into a ready update, naming its version on the message and on the button.
-pub(super) fn update_dialog<'a>(version: &str, p: Palette) -> Element<'a, Msg> {
+/// Confirms restarting into a ready update, naming its version on the message and on the button, with how
+/// many sessions the installer ends.
+pub(super) fn update_dialog<'a>(version: &str, running: usize, p: Palette) -> Element<'a, Msg> {
+    let sessions = match running {
+        0 => "The installer stops the background service.".to_string(),
+        1 => "1 running session ends; save any work in it first.".to_string(),
+        count => format!("{count} running sessions end; save any work in them first."),
+    };
     ask(
         p,
-        format!("Restart to update to {version}?"),
-        format!(
-            "Dawsha Native closes and installs {version}, then opens again. The installer stops the background service, so running sessions end; save any work in them first."
-        ),
+        format!("Restart to install {version}?"),
+        format!("Dawsha Native closes and installs {version}, then opens again. {sessions}"),
         format!("Install {version} and restart"),
         Kind::Primary,
         Msg::ConfirmRestartUpdate,
         Msg::CancelRestartUpdate,
+    )
+}
+
+/// Asks before an older version replaces this one, naming both.
+pub(super) fn go_back_dialog<'a>(current: &str, older: &str, p: Palette) -> Element<'a, Msg> {
+    ask(
+        p,
+        format!("Go back from {current} to {older}?"),
+        format!(
+            "{older} is the newest stable version and is older than {current}. It is downloaded now and installed when you restart or quit Dawsha Native."
+        ),
+        format!("Go back to {older}"),
+        Kind::Primary,
+        Msg::ConfirmGoBack,
+        Msg::CancelGoBack,
     )
 }

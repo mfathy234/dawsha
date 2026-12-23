@@ -10,8 +10,6 @@ use iced::widget::{column, container, mouse_area, responsive, row, Column, Row, 
 use iced::{Element, Length, Padding};
 
 const PROJECTS_MAX: usize = 8;
-/// Under this width a Brief tile has no room for a note beside its number.
-const NOTE_BESIDE: f32 = 140.0;
 
 fn send(message: HomeCardMsg) -> Msg {
     Msg::HomeCard(message)
@@ -26,20 +24,42 @@ fn stat(
     open: Layout,
 ) -> Element<'static, Msg> {
     let look = *look;
+    // The tiles share the card by what each has to say, so a long number takes room from a short one.
+    let widest = label
+        .split(' ')
+        .map(|word| ui::text_width(word, Role::Secondary, None))
+        .chain(
+            note.iter()
+                .map(|note| ui::text_width(note, Role::Caption, None)),
+        )
+        .fold(ui::text_width(&value, Role::PageTitle, None), f32::max);
+    let weight = (widest + 2.0 * ui::tokens::SP2) as u16;
     // A narrow tile puts what follows the number on a line of its own, so neither is cut.
     let face = responsive(move |size| {
-        let mut figure = row![ui::line(&look, Role::PageTitle, ink, value.clone())]
+        // A long number steps down a size before it is cut.
+        let role = if ui::text_width(&value, Role::PageTitle, None) > size.width {
+            Role::CardTitle
+        } else {
+            Role::PageTitle
+        };
+        let mut figure = row![ui::line(&look, role, ink, value.clone())]
             .spacing(ui::tokens::SP1)
             .align_y(iced::Alignment::Center);
         let mut face = column![].spacing(2).width(Length::Fill);
         let small = |note: &String| ui::line(&look, Role::Caption, Ink::Text3, note.clone());
-        let narrow = size.width < NOTE_BESIDE;
+        // A note with no room beside its number goes under it.
+        let narrow = note.as_ref().is_some_and(|note| {
+            ui::text_width(&value, role, None)
+                + ui::text_width(note, Role::Caption, None)
+                + ui::tokens::SP2
+                > size.width
+        });
         if let Some(note) = note.as_ref().filter(|_| !narrow) {
             figure = figure.push(small(note));
         }
         face = face
             .push(figure)
-            .push(ui::line(&look, Role::Secondary, Ink::Text3, label));
+            .push(ui::tc(&look, Role::Secondary, Ink::Text3, label));
         if let Some(note) = note.as_ref().filter(|_| narrow) {
             face = face.push(small(note));
         }
@@ -50,11 +70,15 @@ fn stat(
     });
     let tile = ui::well_card(&look, face, ui::tokens::R_CONTROL)
         .height(Length::Fill)
-        .padding([0.0, ui::tokens::SP3]);
-    mouse_area(tile)
-        .on_press(Msg::SetLayout(open))
-        .interaction(iced::mouse::Interaction::Pointer)
-        .into()
+        .padding([0.0, ui::tokens::SP2]);
+    container(
+        mouse_area(tile)
+            .on_press(Msg::SetLayout(open))
+            .interaction(iced::mouse::Interaction::Pointer),
+    )
+    .width(Length::FillPortion(weight))
+    .height(Length::Fill)
+    .into()
 }
 
 pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {

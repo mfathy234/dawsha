@@ -15,7 +15,7 @@ const AGENTS: [crate::pane::Kind; 4] = [
     crate::pane::Kind::Shell,
 ];
 /// The width of a dialog's choice lists.
-const LIST_WIDTH: f32 = 300.0;
+const LIST_WIDTH: f32 = ui::tokens::DIALOG - 2.0 * ui::tokens::SP6;
 
 fn send(message: PresetMsg) -> Msg {
     Msg::Preset(message)
@@ -96,10 +96,10 @@ fn save_body<'a>(app: &App, look: &Look, draft: &SessionPreset) -> Vec<Element<'
         )
         .into(),
         name.into(),
-        column![ui::t(look, Role::Secondary, "Project"), project]
+        column![ui::t(look, Role::Label, "Project"), project]
             .spacing(ui::tokens::SP1)
             .into(),
-        column![ui::t(look, Role::Secondary, "Agent"), agent]
+        column![ui::t(look, Role::Label, "Agent"), agent]
             .spacing(ui::tokens::SP1)
             .into(),
         worktree,

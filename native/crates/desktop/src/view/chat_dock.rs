@@ -14,7 +14,7 @@ const PLAN_METER: f32 = 80.0;
 const PLAN_HEIGHT: f32 = 180.0;
 
 /// The agent's checklist as one line; it hides when it is empty or all done.
-pub(super) fn plan(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
+pub(super) fn plan(app: &App, look: &Look, thin: bool) -> Option<Element<'static, Msg>> {
     let compose = &app.chat.compose;
     let total = compose.plan.len();
     let done = compose
@@ -33,31 +33,32 @@ pub(super) fn plan(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
         .map(|line| line.active.clone().unwrap_or_else(|| line.label.clone()))
         .unwrap_or_default();
     let open = compose.plan_open;
-    let face = row![
-        ui::t(look, Role::Label, format!("{done} of {total}")),
-        container(ui::bar(
-            look,
-            Some(done as f32 / total as f32),
-            ui::BarSize::Sm,
-            ui::Level::Normal,
-            false
-        ))
-        .width(Length::Fixed(PLAN_METER)),
-        container(ui::fit_line(look, Role::Secondary, Ink::Text2, now)).width(Length::Fill),
-        ui::icon(
+    let mut face = row![ui::t(look, Role::Label, format!("{done} of {total}"))]
+        .spacing(ui::tokens::SP3)
+        .align_y(Alignment::Center);
+    if !thin {
+        let share = Some(done as f32 / total as f32);
+        let meter = ui::bar(look, share, ui::BarSize::Sm, ui::Level::Normal, false);
+        face = face.push(container(meter).width(Length::Fixed(PLAN_METER)));
+    }
+    let face = face
+        .push(container(ui::fit_line(look, Role::Secondary, Ink::Text2, now)).width(Length::Fill))
+        .push(ui::icon(
             if open {
                 icons::CHEVRON_UP
             } else {
                 icons::CHEVRON_DOWN
             },
-            look.p.text3
-        ),
-    ]
-    .spacing(ui::tokens::SP3)
-    .align_y(Alignment::Center);
+            look.p.text3,
+        ));
+    let pad = if thin {
+        ui::tokens::SP1
+    } else {
+        ui::tokens::SP2
+    };
     let bar = ui::press_row(
         look,
-        container(face).padding(ui::tokens::SP2),
+        container(face).padding(pad),
         false,
         Msg::Compose(ComposeMsg::TogglePlan),
     );

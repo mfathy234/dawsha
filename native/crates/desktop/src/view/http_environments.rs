@@ -2,24 +2,22 @@
 
 #[path = "http_matrix.rs"]
 mod matrix;
+#[path = "http_environments_table.rs"]
+mod variables_table;
 
-use crate::app::http::env_page::{variables, EnvMsg};
+use crate::app::http::env_page::EnvMsg;
 use crate::app::http::matrix::MatrixMsg;
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::{App, Msg};
-use crate::ui::http_field::{self, CellStyle};
+use crate::ui::http_field;
 use crate::ui::{self, http_buttons, http_kit, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
-use serde_json::Value;
 
-use super::http_side::{import_menu, section_tabs};
+use super::http_side::{column_width, import_menu, section_tabs};
 use super::http_support::cookie_panel;
-
-const CHECK: f32 = 28.0;
-const KIND: f32 = 72.0;
-const END: f32 = 28.0;
+use variables_table::table;
 
 fn msg(message: EnvMsg) -> Msg {
     Msg::Http(HttpMsg::Env(message))
@@ -95,7 +93,7 @@ pub(super) fn environment_side<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
     ]
     .align_y(Vertical::Center);
     let content = column![
-        section_tabs(state, look),
+        section_tabs(state, look, column_width(app)),
         container(head).padding(Padding {
             top: ui::tokens::SP2,
             right: ui::tokens::SP2,
@@ -115,10 +113,15 @@ pub(super) fn environment_side<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
         .padding(ui::tokens::SP3),
     ];
     http_kit::fill(look.p.chrome, 0.0, content)
-        .width(Length::Fixed(ui::tokens::SIDEBAR))
+        .width(Length::Fixed(column_width(app)))
         .height(Length::Fill)
         .into()
 }
+
+/// Below this width the actions go under the set's name.
+const STACK_HEAD_BELOW: f32 = 420.0;
+/// Below this width a variable takes two lines: names and values stay readable.
+const NARROW_TABLE: f32 = 460.0;
 
 /// The open variable set: its name, what can be done with it, and its rows.
 pub(super) fn environment_page<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
@@ -132,58 +135,10 @@ pub(super) fn environment_page<'a>(state: &'a HttpState, look: &Look) -> Element
         .env_edit
         .as_deref()
         .and_then(|id| environments(state).into_iter().find(|item| item.0 == id));
-    let title: Element<'a, Msg> = match &open {
-        Some((_, name)) => container(http_field::title(look, "Environment name", name, |value| {
-            msg(EnvMsg::Rename(value))
-        }))
-        .width(Length::Fill)
-        .into(),
-        None => container(ui::line(look, Role::SectionTitle, Ink::Text, "Globals"))
-            .width(Length::Fill)
-            .into(),
-    };
-    let mut head = row![title]
-        .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center);
-    head = head.push(http_buttons::quiet(
-        look,
-        None,
-        "Matrix",
-        None,
-        false,
-        Msg::Http(HttpMsg::Matrix(MatrixMsg::Open(true))),
-    ));
-    head = head.push(http_buttons::quiet(
-        look,
-        Some(ui::icons::EYE),
-        if state.env_reveal {
-            "Hide secrets"
-        } else {
-            "Show secrets"
-        },
-        None,
-        state.env_reveal,
-        msg(EnvMsg::Reveal),
-    ));
-    if let Some((id, _)) = &open {
-        let is_active = active(state) == Some(id.as_str());
-        let make = ui::btn(
-            look,
-            Kind::Default,
-            if is_active { "Active" } else { "Make active" },
-        )
-        .size(Size::Sm);
-        head = head.push(if is_active {
-            make
-        } else {
-            make.on_press(Msg::Http(HttpMsg::SetEnvironment(Some(id.clone()))))
-        });
-        head = head.push(
-            ui::btn(look, Kind::DangerQuiet, "Delete…")
-                .size(Size::Sm)
-                .on_press(Msg::Http(HttpMsg::AskDeleteEnvironment(id.clone()))),
-        );
-    }
+    let named = open.clone();
+    let head_look = *look;
+    let head = responsive(move |size| head_at(state, &head_look, named.clone(), size.width))
+        .height(Length::Shrink);
     let note = if open.is_some() {
         "Shared values are saved with the workspace; current values stay on this computer."
     } else {
@@ -192,7 +147,8 @@ pub(super) fn environment_page<'a>(state: &'a HttpState, look: &Look) -> Element
     let mut page = column![
         head,
         ui::tc(look, Role::Secondary, Ink::Text3, note),
-        table(state, look),
+        responsive(move |size| table(state, &head_look, size.width < NARROW_TABLE))
+            .height(Length::Shrink),
         ui::tc(
             look,
             Role::Caption,
@@ -214,147 +170,95 @@ pub(super) fn environment_page<'a>(state: &'a HttpState, look: &Look) -> Element
     )
 }
 
-fn columns<'a>(cells: [Element<'a, Msg>; 6]) -> iced::widget::Row<'a, Msg> {
-    let [check, key, kind, shared, current, end] = cells;
-    row![
-        container(check).center_x(Length::Fixed(CHECK)),
-        container(key).width(Length::FillPortion(3)),
-        container(kind).width(Length::Fixed(KIND)),
-        container(shared).width(Length::FillPortion(4)),
-        container(current).width(Length::FillPortion(4)),
-        container(end).center_x(Length::Fixed(END)),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(Vertical::Center)
-}
-
-fn table<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
-    let head = |label: &'static str| -> Element<'a, Msg> {
-        container(ui::line(look, Role::Caption, Ink::Text3, label))
-            .padding(Padding::from([0.0, ui::tokens::SP1]))
-            .into()
-    };
-    let mut body = column![http_kit::ruled(
-        look,
-        container(columns([
-            Space::new().into(),
-            head("Variable"),
-            head("Type"),
-            head("Shared value"),
-            head("Current value"),
-            Space::new().into(),
-        ]))
-        .height(Length::Fixed(24.0))
-        .align_y(Vertical::Center),
-    )];
-    let rows = variables(state).map(Vec::as_slice).unwrap_or_default();
-    for (index, value) in rows.iter().enumerate() {
-        body = body.push(line(state, look, index, Some(value)));
-    }
-    body = body.push(line(state, look, rows.len(), None));
-    body.into()
-}
-
-fn line<'a>(
+/// The set's name and its actions: one line, or the actions under the name when narrow.
+fn head_at<'a>(
     state: &'a HttpState,
     look: &Look,
-    index: usize,
-    value: Option<&Value>,
+    open: Option<(String, String)>,
+    width: f32,
 ) -> Element<'a, Msg> {
-    let get = |key: &str| {
-        value
-            .and_then(|value| value[key].as_str())
-            .unwrap_or("")
-            .to_owned()
+    let title: Element<'a, Msg> = match &open {
+        Some((_, name)) => container(http_field::title(look, "Environment name", name, |value| {
+            msg(EnvMsg::Rename(value))
+        }))
+        .width(Length::Fill)
+        .into(),
+        None => container(ui::line(look, Role::SectionTitle, Ink::Text, "Globals"))
+            .width(Length::Fill)
+            .into(),
     };
-    let blank = value.is_none();
-    let secret = get("type") == "secret";
-    let enabled = value.is_none_or(|value| value["enabled"].as_bool().unwrap_or(true));
-    let cell = |placeholder: &'static str, field: &'static str, secure: bool| {
-        let id = format!("env:{index}:{field}");
-        let style = CellStyle {
-            mono: true,
-            off: !enabled,
-            secure,
-            ..CellStyle::default()
-        };
-        let editing = state.editing_cell.as_deref() == Some(id.as_str());
-        let cell_look = *look;
-        let text = get(field);
-        let shown = text.clone();
-        let name = id.clone();
-        let input = move || {
-            http_field::cell_with_id(
-                &cell_look,
-                placeholder,
-                &shown,
-                &[],
-                style,
-                Some(Box::new(move |text| msg(EnvMsg::Cell(index, field, text)))),
-                Some(name.clone()),
-            )
-        };
-        if editing {
-            input()
-        } else {
-            http_field::fitted_cell(look, text, style, Msg::Http(HttpMsg::EditCell(id)), input)
-        }
-    };
-    let check: Element<'a, Msg> = if blank {
-        Space::new().into()
+    let stacked = width < STACK_HEAD_BELOW;
+    let mut head = row![].spacing(ui::tokens::SP2).align_y(Vertical::Center);
+    let mut above = None;
+    if stacked {
+        above = Some(title);
     } else {
-        ui::check(look, "", enabled, move |on| msg(EnvMsg::Toggle(index, on)))
-    };
-    let kind: Element<'a, Msg> = if blank {
-        Space::new().into()
+        head = head.push(title);
+    }
+    head = head.push(http_buttons::quiet(
+        look,
+        None,
+        "Matrix",
+        None,
+        false,
+        Msg::Http(HttpMsg::Matrix(MatrixMsg::Open(true))),
+    ));
+    let reveal = if state.env_reveal {
+        "Hide secrets"
     } else {
-        ui::tip_on(
-            look,
-            http_buttons::quiet(
-                look,
-                None,
-                if secret { "secret" } else { "default" },
-                None,
-                false,
-                msg(EnvMsg::ToggleSecret(index)),
-            ),
-            if secret {
-                "Make this a plain variable"
-            } else {
-                "Make this a secret, kept on this computer only"
-            },
-        )
+        "Show secrets"
     };
-    let shared: Element<'a, Msg> = if secret {
-        container(ui::line(look, Role::Secondary, Ink::Text3, "not shared"))
-            .padding(Padding::from([0.0, ui::tokens::SP1]))
-            .into()
-    } else {
-        cell("", "sharedValue", false)
-    };
-    let end: Element<'a, Msg> = if blank {
-        Space::new().into()
-    } else {
+    head = head.push(if stacked {
         ui::icon_btn(
             look,
-            ui::icons::CLOSE_SMALL,
-            "Delete variable",
-            ui::IconSize::Sm,
-            false,
-            Some(msg(EnvMsg::AskDelete(index))),
+            ui::icons::EYE,
+            reveal,
+            ui::IconSize::Md,
+            state.env_reveal,
+            Some(msg(EnvMsg::Reveal)),
         )
-    };
-    http_kit::ruled(
-        look,
-        container(columns([
-            check,
-            cell(if blank { "Name" } else { "" }, "key", false),
-            kind,
-            shared,
-            cell("", "currentValue", secret && !state.env_reveal),
-            end,
-        ]))
-        .height(Length::Fixed(30.0))
-        .align_y(Vertical::Center),
-    )
+    } else {
+        http_buttons::quiet(
+            look,
+            Some(ui::icons::EYE),
+            reveal,
+            None,
+            state.env_reveal,
+            msg(EnvMsg::Reveal),
+        )
+    });
+    if let Some((id, _)) = &open {
+        let is_active = active(state) == Some(id.as_str());
+        let make = ui::btn(
+            look,
+            Kind::Default,
+            if is_active { "Active" } else { "Make active" },
+        )
+        .size(Size::Sm);
+        head = head.push(if is_active {
+            make
+        } else {
+            make.on_press(Msg::Http(HttpMsg::SetEnvironment(Some(id.clone()))))
+        });
+        let delete = Msg::Http(HttpMsg::AskDeleteEnvironment(id.clone()));
+        head = head.push(if stacked {
+            ui::icon_btn(
+                look,
+                ui::icons::TRASH,
+                "Delete environment…",
+                ui::IconSize::Md,
+                false,
+                Some(delete),
+            )
+        } else {
+            ui::btn(look, Kind::DangerQuiet, "Delete…")
+                .size(Size::Sm)
+                .on_press(delete)
+                .into()
+        });
+    }
+    match above {
+        Some(title) => column![title, head.wrap()].spacing(ui::tokens::SP2).into(),
+        None => head.into(),
+    }
 }

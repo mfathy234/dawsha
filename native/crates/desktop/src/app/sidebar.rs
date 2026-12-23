@@ -79,6 +79,8 @@ pub struct SidebarState {
     pub menu: Option<Menu>,
     /// The row under the pointer.
     pub hover: Option<Hover>,
+    /// The person unfolded the list while the window was too narrow for it beside the Side panel.
+    pub keep_open: bool,
     /// Quiet projects opened by the user; not kept between starts.
     pub open_quiet: HashSet<String>,
     /// The Sidebar frame shows its rail on Files until the person opens the sidebar there.

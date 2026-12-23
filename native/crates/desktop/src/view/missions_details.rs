@@ -25,6 +25,7 @@ pub(super) fn details<'a>(
     m: &MissionView,
     theme: Theme,
     look: &Look,
+    compact: bool,
 ) -> Parts<'a> {
     let i = state.task;
     let (Some(task), Some(progress)) = (m.plan.tasks.get(i), m.tasks.get(i)) else {
@@ -38,7 +39,7 @@ pub(super) fn details<'a>(
         .collect::<Vec<_>>()
         .join("\n");
     let mut out: Parts<'a> = vec![
-        parts::title(look, board::task_heading(&task.title)),
+        parts::title(look, board::task_heading(&task.title), compact),
         row![
             parts::state(look, board::task_word(m, i), task_state(m, i), false),
             Space::new().width(Length::Fill),

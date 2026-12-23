@@ -25,6 +25,8 @@ pub struct HttpState {
     pub history_selected: Option<String>,
     /// The console, past calls and long bodies.
     pub results: super::results::Results,
+    /// Whether the short GraphQL editor shows the variables instead of the query.
+    pub graphql_variables_shown: bool,
     /// Request row whose action menu is open.
     pub request_menu: Option<String>,
     /// Electron-compatible workspace data.

@@ -179,6 +179,17 @@ fn button_room(app: &App) -> f32 {
         Layout::Missions if app.missions.wizard.is_some() => 64.0,
         // Above the bottom panel's tab row, whose chevron is at its right end.
         Layout::Files => 52.0,
+        Layout::Inbox => 128.0,
+        Layout::Delivery
+            if app
+                .delivery
+                .detail
+                .as_ref()
+                .is_some_and(|pane| !pane.drafts.is_empty()) =>
+        {
+            64.0
+        }
+        Layout::Grid | Layout::Focus => crate::view::chat_under_corner(app),
         _ => 0.0,
     }
 }
@@ -207,7 +218,9 @@ pub(crate) fn corner(app: &App) -> (f32, f32) {
 
 /// Where Pip should stand to ask for `session`: at the bottom of its pane, when that pane is on screen.
 fn spot(app: &App, session: u64) -> Option<(f32, f32)> {
-    if !crate::view::pip_walks(app.layout) {
+    // A chat's pane ends in its box and cards, so Pip does not walk onto it.
+    let chat = app.chat.shown(dawsha_core::ids::SessionId(session));
+    if !crate::view::pip_walks(app.layout) || chat {
         return None;
     }
     let (_, rect) = app.visible().into_iter().find(|(index, _)| {

@@ -121,7 +121,10 @@ pub fn pipe_name() -> String {
             }
         })
         .collect::<String>();
-    format!("dawsha-native-cli-{safe}")
+    let copy = dawsha_core::portable::root()
+        .map(dawsha_core::portable::pipe_suffix)
+        .unwrap_or_default();
+    format!("dawsha-native-cli-{safe}{copy}")
 }
 
 /// Validates the request shape and credential size before a handler sees it.

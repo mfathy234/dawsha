@@ -170,11 +170,27 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
             UpdateStatus::Ready | UpdateStatus::Error => Some(Msg::UpdatePressed),
             _ => None,
         };
-        middle = middle.push(
-            ui::btn(&look, Kind::Default, pill_label(&app.update))
-                .size(Size::Sm)
-                .on_press_maybe(action),
-        );
+        middle = middle.push(match plan.update {
+            plan::Update::Icon => ui::icon_btn(
+                &look,
+                icons::DOWNLOAD,
+                plan::UPDATE_SHORT,
+                IconSize::Lg,
+                false,
+                action,
+            ),
+            words => {
+                let label = if words == plan::Update::Short {
+                    plan::UPDATE_SHORT.to_string()
+                } else {
+                    pill_label(&app.update)
+                };
+                ui::btn(&look, Kind::Default, label)
+                    .size(Size::Sm)
+                    .on_press_maybe(action)
+                    .into()
+            }
+        });
         any = true;
     }
     let mut utilities: Vec<Element<'_, Msg>> = Vec::new();

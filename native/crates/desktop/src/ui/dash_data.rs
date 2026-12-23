@@ -128,10 +128,11 @@ pub fn day_bar<'a, M: Clone + 'a>(
         look.p.text
     };
     let face = container(plain(Role::Caption, words).color(ink))
-        .center_x(Length::Shrink)
+        .clip(true)
+        .center_x(Length::Fill)
         .center_y(Length::Fill);
     let bar = super::press::press(face)
-        .width(Length::Shrink)
+        .width(Length::Fill)
         .height(Length::Fill)
         .padding(Padding::from([0.0, SP2]))
         .on_press_maybe(on_press)
@@ -146,7 +147,7 @@ pub fn day_bar<'a, M: Clone + 'a>(
             ..iced::widget::button::Style::default()
         });
     container(bar)
-        .width(Length::Shrink)
+        .width(Length::Fill)
         .padding(Padding::from([4.0, 0.0]))
         .into()
 }

@@ -7,12 +7,32 @@ use crate::delivery_detail::FileView;
 use crate::delivery_review::{split_rows, DiffLine, LineKind, ReviewMsg as Rm, SplitSide, Target};
 use crate::ui::{self, Ink, Role};
 use dawsha_devops::model::LineAnchor;
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 
 /// How far a card sits in from the diff's left edge, under the unified code and in the split view.
 const UNIFIED_INSET: f32 = 126.0;
 const SPLIT_INSET: f32 = 16.0;
+
+/// The file's path at the end of the room beside the layout switch, cut with "…" when it does not fit.
+fn path_words<'a>(look: &ui::Look, path: String) -> Element<'a, Msg> {
+    let look = *look;
+    responsive(move |size| {
+        let shown = ui::fit_width(&path, size.width, Role::MonoSm, None);
+        let words = ui::line(&look, Role::MonoSm, Ink::Text2, shown.clone());
+        let words: Element<'_, Msg> = if shown == path {
+            words.into()
+        } else {
+            ui::tip_on(&look, words, path.clone())
+        };
+        container(words)
+            .width(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .into()
+    })
+    .height(Length::Shrink)
+    .into()
+}
 
 impl<'a> Page<'a> {
     fn title_bar(&self, path: &str) -> Element<'a, Msg> {
@@ -27,13 +47,9 @@ impl<'a> Page<'a> {
             ],
         );
         container(
-            row![
-                Space::new().width(Length::Fill),
-                ui::line(look, Role::MonoSm, Ink::Text2, path.to_string()),
-                layouts,
-            ]
-            .spacing(ui::tokens::SP3)
-            .align_y(iced::Alignment::Center),
+            row![path_words(look, path.to_string()), layouts,]
+                .spacing(ui::tokens::SP3)
+                .align_y(iced::Alignment::Center),
         )
         .padding(Padding::from([6.0, ui::tokens::SP4]))
         .into()

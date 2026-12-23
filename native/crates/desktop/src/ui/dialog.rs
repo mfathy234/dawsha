@@ -6,7 +6,7 @@ use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{tc, Role};
 use iced::alignment::Horizontal;
-use iced::widget::{column, container, mouse_area, opaque, rich_text, row, span, stack, Space};
+use iced::widget::{column, container, mouse_area, opaque, rich_text, row, span, stack};
 use iced::{Element, Length};
 
 /// The action a confirmation asks about.
@@ -195,8 +195,19 @@ pub fn dialog_frame<'a, M: 'a>(
     body: Element<'a, M>,
     actions: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
+    dialog_frame_sized(look, title, body, actions, DIALOG)
+}
+
+/// A [`dialog_frame`] of another width, for a dialog whose rows need more room.
+pub fn dialog_frame_sized<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    body: Element<'a, M>,
+    actions: Vec<Element<'a, M>>,
+    width: f32,
+) -> Element<'a, M> {
     let look = *look;
-    let mut buttons = row![Space::new().width(Length::Fill)].spacing(SP2);
+    let mut buttons = row![].spacing(SP2);
     for action in actions {
         buttons = buttons.push(action);
     }
@@ -204,11 +215,11 @@ pub fn dialog_frame<'a, M: 'a>(
         column![
             tc(&look, Role::DialogTitle, Ink::Text, title.into()),
             body,
-            buttons
+            container(buttons.wrap().align_x(Horizontal::Right)).align_right(Length::Fill)
         ]
         .spacing(SP3),
     )
-    .width(Length::Fixed(DIALOG))
+    .width(Length::Fixed(width))
     .padding(SP6)
     .style(move |_| super::card::dialog_style(&look))
     .into()
@@ -237,7 +248,7 @@ pub fn modal<'a, M: Clone + 'a>(
 /// A dialog over the whole window behind a fading scrim, rising into place. Clicks outside it
 /// do nothing; the dialog's own buttons close it.
 pub fn dialog_layer<'a, M: 'a>(look: &Look, dialog: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    let centred = container(opaque(dialog)).center(Length::Fill);
+    let centred = container(opaque(dialog)).center(Length::Fill).padding(SP4);
     opaque(super::enter::enter(centred, 8.0, super::motion::ARRIVE).scrim(look.p.scrim))
 }
 

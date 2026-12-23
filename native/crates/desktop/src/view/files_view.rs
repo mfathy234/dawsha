@@ -290,7 +290,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
             ui::segment(
                 changes_label(state, path),
                 state.mode == FilesMode::SourceControl,
-                Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
+                Msg::Files(FilesMsg::ShowChanges(path.to_string())),
             ),
         ],
     );

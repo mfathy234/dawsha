@@ -56,6 +56,7 @@ pub use db::{
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
     COPY_FORMATS,
 };
+mod data_import;
 mod delivery;
 mod delivery_review;
 mod delivery_review_read;
@@ -90,6 +91,7 @@ pub mod layouts;
 pub mod live_info;
 mod mcp;
 mod mcp_details;
+mod memory;
 pub mod merge_back;
 mod mini_state;
 mod missions;
@@ -107,6 +109,7 @@ mod pane_menu_transcript;
 mod pane_sessions;
 mod panel;
 mod panes;
+pub(crate) use panes::rows_window;
 mod paste;
 mod pointer;
 mod pr_actions;
@@ -122,7 +125,7 @@ pub mod resume_closed;
 pub mod resume_picker;
 mod unseen_done;
 pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
-pub use remote::{RemotePhase, RemoteUiMsg};
+pub use remote::{PinEmail, RemotePhase, RemoteUiMsg};
 pub(crate) mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
@@ -191,6 +194,7 @@ pub use agent_state::Control;
 pub(crate) use agent_ui::missions_request;
 pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
+pub use data_import::resume_data_import;
 pub use launch::is_program;
 pub use missions::DETAILS as MISSION_DETAILS;
 pub use missions_wizard::{WizardMsg, BODY as MISSION_BODY};
@@ -261,8 +265,8 @@ use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
 #[cfg(windows)]
 use self::tray::tray_actions;
 use self::update::{
-    ask_restart, cancel_restart, check, checked, confirm_restart, downloaded, first_check_at,
-    pill_pressed,
+    ask_go_back, ask_restart, cancel_go_back, cancel_restart, check, checked, confirm_go_back,
+    confirm_restart, downloaded, first_check_at, pill_pressed,
 };
 use self::windows::{toggle_mini, window_event};
 use self::worktree_flow::{
@@ -599,6 +603,8 @@ pub struct App {
     pub remote_approvals: dawsha_remote::approvals::Tracker,
     /// Chat messages waiting for their Enter.
     pub remote_pending_chat: Vec<crate::remote::PendingChatSend>,
+    /// Sessions a phone's message was just entered in, and when to say the agent did not start.
+    pub remote_prompt_watch: Vec<(SessionId, std::time::Instant)>,
     /// What paired phones did, newest first.
     pub remote_activity: Vec<crate::remote::ActivityEntry>,
     /// A permission waiting for the person to confirm it.
@@ -615,6 +621,7 @@ pub struct App {
     pub remote_history_id: u64,
     /// Waiting for a yes before phones may allow edits to CI and config files.
     pub remote_confirm_config: bool,
+    pub remote_email: remote::PinEmail,
     /// Installing the tunnel program.
     pub remote_install: crate::remote_install::InstallState,
     pub link: Option<Link>,
@@ -718,6 +725,8 @@ pub struct App {
     pub gutters: gutters::GutterState,
     /// The bridge change waiting for the user's confirmation.
     pub confirm_bridge: Option<crate::bridge::BridgeAction>,
+    /// The status line command the question before installing names.
+    pub bridge_previous: Option<String>,
     /// When the panes' activity was last read from their screens.
     pub last_status_scan: Option<std::time::Instant>,
     /// Launchers DAWSHA_NATIVE_AUTOSTART asked for, run once the supervisor had time to send back
@@ -821,8 +830,20 @@ pub struct App {
     pub update_offer: Option<Offer>,
     /// Whether the update offer's Download, release-page and Dismiss actions are open.
     pub update_offer_open: bool,
+    /// The older stable version the person may go back to.
+    pub update_back: Option<Offer>,
+    /// The "go back" question is open.
+    pub update_back_confirm: bool,
+    /// The offered version is older because the person asked for it.
+    pub update_going_back: bool,
+    /// Whether `dawsha-native` is on PATH; `None` where it cannot be offered.
+    pub cli_on_path: Option<bool>,
     /// A validated settings file waiting for Apply or Cancel.
     pub settings_import: Option<crate::settings_transfer::ImportPreview>,
+    /// The import from the released app, while its dialog is open.
+    pub data_import: Option<crate::data_import::Dialog>,
+    /// The released app's data folder; None finds it. Tests pass a temporary one.
+    pub released_folder: Option<PathBuf>,
     /// When the next automatic update check is due; None while one is running or none is scheduled.
     pub update_check_at: Option<std::time::Instant>,
     /// True while the restart question for the ready update is open.
@@ -921,6 +942,8 @@ pub struct App {
     pub pip_life: crate::pip_life::PipLife,
     /// Pip in the hand, its menu, nap and introduction.
     pub pip_ui: PipUi,
+    /// Set while Home draws Pip's card in view, so the floating Pip stays away.
+    pub pip_seated: std::rc::Rc<std::cell::Cell<bool>>,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     pub(crate) dragging: bool,
@@ -1556,7 +1579,7 @@ pub enum Msg {
     /// The check finished: a release to download, or nothing newer, or why it failed. `manual` is a check the user asked for.
     UpdateChecked {
         manual: bool,
-        result: Result<Option<Offer>, String>,
+        result: Result<crate::update_check::Found, String>,
     },
     /// The installer was downloaded and checked, or why it was not.
     UpdateDownloaded(Result<PathBuf, String>),
@@ -1584,12 +1607,18 @@ pub enum Msg {
     SettingsImportReplace(bool),
     /// Cancel the settings import preview.
     CancelSettingsImport,
+    /// The import of everything from the released app.
+    DataImport(Box<crate::data_import::ImportMsg>),
     /// Open a validated HTTP or HTTPS link in the system browser.
     OpenExternal(String),
     /// The browser request finished or failed.
     ExternalOpened(Result<(), String>),
     /// Ask the user to confirm restarting into the ready update.
     AskRestartUpdate,
+    /// Ask before going back to the older stable version.
+    AskGoBack,
+    ConfirmGoBack,
+    CancelGoBack,
     CancelRestartUpdate,
     ConfirmRestartUpdate,
     /// Show the installed skills or agents.
@@ -1871,6 +1900,7 @@ pub enum Msg {
     ),
     TodoFeedScanned(todo_feed::TodoFeedRead),
     /// The status line's files were read.
+    MemoryRead(std::collections::HashMap<SessionId, f64>),
     LiveStatusRead(live_info::StatusRead),
     Quiet(quiet::QuietMsg),
     Drawer(drawer::DrawerMsg),
@@ -1996,6 +2026,8 @@ pub enum Msg {
     MissionLog(String),
     /// Show this tab under the mission's header.
     SetMissionTab(MissionTab),
+    /// Show every mission in the row above the board, or only its first two lines.
+    ListAllMissions(bool),
     /// Open the New mission form.
     NewMission,
     /// Close the New mission form without saving.
@@ -2114,6 +2146,7 @@ impl App {
             remote_permissions,
             remote_approvals: Default::default(),
             remote_pending_chat: Vec::new(),
+            remote_prompt_watch: Vec::new(),
             remote_activity: Vec::new(),
             remote_confirm_permission: None,
             remote_last_url: None,
@@ -2122,6 +2155,7 @@ impl App {
             remote_code_asked: false,
             remote_history_id: 0,
             remote_confirm_config: false,
+            remote_email: Default::default(),
             remote_install: Default::default(),
             link,
             status,
@@ -2177,6 +2211,7 @@ impl App {
             carry: Default::default(),
             gutters: Default::default(),
             confirm_bridge: None,
+            bridge_previous: None,
             last_status_scan: None,
             pending_autostart: Vec::new(),
             started: std::time::Instant::now(),
@@ -2254,8 +2289,14 @@ impl App {
             update: update::initial_state(),
             update_file: None,
             update_offer: None,
+            update_back: None,
+            update_back_confirm: false,
+            update_going_back: false,
+            cli_on_path: None,
             update_offer_open: false,
             settings_import: None,
+            data_import: None,
+            released_folder: None,
             update_check_at: Some(first_check_at(std::time::Instant::now())),
             update_confirm: false,
             confirm_quit: None,
@@ -2310,6 +2351,7 @@ impl App {
             reduced_motion: dawsha_winsafe::reduced_motion(),
             pip_life: Default::default(),
             pip_ui: Default::default(),
+            pip_seated: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,
@@ -2450,11 +2492,35 @@ impl App {
 
     /// The width of the project sidebar: the list, or the rail when folded.
     pub fn sidebar_width(&self) -> f32 {
-        if self.settings.sidebar.collapsed {
+        if self.sidebar_folded() {
             RAIL
         } else {
             SIDEBAR
         }
+    }
+
+    /// Whether the projects list stands as its rail: the person folded it, or the terminal beside the
+    /// open Side panel would be narrower than it can be read.
+    pub fn sidebar_folded(&self) -> bool {
+        self.settings.sidebar.collapsed || (!self.sidebar.keep_open && self.sidebar_crowds())
+    }
+
+    fn sidebar_crowds(&self) -> bool {
+        const TERMINAL_MIN: f32 = 420.0;
+        if !sessions::is_sessions(self.layout) || !(self.panel.open || self.layout == Layout::Panel)
+        {
+            return false;
+        }
+        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
+        let room = self.window.width - SIDEBAR - panel - 2.0 * GAP;
+        room - self.beside_width(room) < TERMINAL_MIN
+    }
+
+    /// Folds or unfolds the projects list, as the person asks; their choice wins over the narrow fold.
+    pub(crate) fn toggle_sidebar(&mut self) {
+        let unfold = self.sidebar_folded();
+        self.sidebar.keep_open = unfold;
+        change_settings(self, |s| s.sidebar.collapsed = !unfold);
     }
 
     /// The pane working on pull request `number` of the project in `folder`: a session in one of its worktrees, on the
@@ -3380,6 +3446,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::CancelSettingsImport => app.settings_import = None,
+        Msg::DataImport(msg) => return data_import::update(app, *msg),
         Msg::OpenExternal(url) => {
             if !crate::external::is_web_url(&url) {
                 app.status = "Only HTTP and HTTPS links can be opened in the browser.".into();
@@ -3393,6 +3460,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ExternalOpened(Err(error)) => app.status = error,
         Msg::ExternalOpened(Ok(())) => {}
         Msg::AskRestartUpdate => ask_restart(app),
+        Msg::AskGoBack => ask_go_back(app),
+        Msg::ConfirmGoBack => return confirm_go_back(app),
+        Msg::CancelGoBack => cancel_go_back(app),
         Msg::CancelRestartUpdate => cancel_restart(app),
         Msg::ConfirmRestartUpdate => return confirm_restart(app),
         Msg::SetSkillKind(kind) => app.panel.skills.kind = kind,
@@ -3770,6 +3840,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
         Msg::ChatCommands(commands) => app.chat.commands = commands,
+        Msg::MemoryRead(totals) => memory::read(app, totals),
         Msg::LiveStatusRead(read) => live_info::read(app, read),
         Msg::Turn(message) => return turns::update(app, message),
         Msg::Quiet(message) => return quiet::update(app, message),
@@ -4042,6 +4113,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MissionNextWorker(index) => app.missions.next_worker = index,
         Msg::MissionLog(key) => missions::toggle_log(app, key),
         Msg::SetMissionTab(tab) => set_tab(app, tab),
+        Msg::ListAllMissions(all) => app.missions.all_listed = all,
         Msg::NewMission => missions_wizard::open(app),
         Msg::CancelNewMission => missions_wizard::cancel(app),
         Msg::MissionGoal(action) => missions_wizard::edit_source(app, action),
@@ -4254,7 +4326,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Wheel(i, delta) => wheel(app, i, delta),
         Msg::AskClose(i) => ask_close(app, i),
         Msg::CancelClose => app.confirm_close = None,
-        Msg::AskBridge(action) => app.confirm_bridge = Some(action),
+        Msg::AskBridge(action) => bridge::ask_bridge(app, action),
         Msg::CancelBridge => app.confirm_bridge = None,
         Msg::ConfirmBridge => confirm_bridge(app),
         Msg::ConfirmClose => confirm_close(app),
@@ -4290,6 +4362,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
+                    app.cli_on_path = crate::cli_path::read();
                     return Task::batch([
                         startup_read(),
                         fonts,
@@ -4301,6 +4374,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         connected,
                     ]);
                 }
+                app.cli_on_path = crate::cli_path::read();
                 return Task::batch([
                     startup_read(),
                     mcp,

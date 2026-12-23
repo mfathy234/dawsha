@@ -91,8 +91,8 @@ fn find_focus(app: &mut App) -> Task<Msg> {
         let show = Msg::Sessions(super::sessions::SessionsMsg::Show);
         tasks.push(super::update(app, show));
     }
-    if app.settings.sidebar.collapsed {
-        super::change_settings(app, |s| s.sidebar.collapsed = false);
+    if app.sidebar_folded() {
+        app.toggle_sidebar();
         super::panes::resize_all(app);
     }
     tasks.push(iced::widget::operation::focus(crate::ui::frame::FIND_ID));
@@ -244,7 +244,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             if app.settings.appearance.framed() && app.layout == super::Layout::Files {
                 app.sidebar.files_expanded = !app.sidebar.files_expanded;
             } else {
-                super::change_settings(app, |s| s.sidebar.collapsed = !s.sidebar.collapsed);
+                app.toggle_sidebar();
             }
             app.sidebar.hover = None;
             super::panes::resize_all(app);

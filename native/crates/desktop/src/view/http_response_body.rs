@@ -296,7 +296,7 @@ fn body_bar<'a>(look: &Look, kind: String, shown: bool, raw: bool) -> Element<'a
             below.extend(actions);
             column![line(vec![modes]), line(below)].into()
         } else {
-            let mut items = vec![modes, content_type(look, kind.clone()), space()];
+            let mut items = vec![modes, content_type(look, kind.clone())];
             items.extend(actions);
             line(items).into()
         }

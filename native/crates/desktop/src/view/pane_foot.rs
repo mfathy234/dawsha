@@ -38,10 +38,10 @@ fn changes(
     ui::tip_on(look, button, "Review and commit changes")
 }
 
-fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<Element<'static, Msg>> {
+fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<(u8, Element<'static, Msg>)> {
     let mut items = Vec::new();
     if let Some(model) = foot.model.clone().filter(|_| fit.model) {
-        items.push(words(look, Ink::Text3, model));
+        items.push((3, words(look, Ink::Text3, model)));
     }
     if let Some(percent) = foot.context {
         let gauge = row![
@@ -51,22 +51,26 @@ fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<Element<'stati
         ]
         .spacing(2)
         .align_y(iced::Alignment::Center);
-        items.push(ui::tip_on(look, gauge, "Context window used"));
+        items.push((1, ui::tip_on(look, gauge, "Context window used")));
     }
     if let Some(elapsed) = foot.elapsed.clone().filter(|_| fit.elapsed) {
-        items.push(words(look, Ink::Text3, elapsed));
+        items.push((6, words(look, Ink::Text3, elapsed)));
+    }
+    if let Some(memory) = foot.memory.clone().filter(|_| fit.memory) {
+        let memory = words(look, Ink::Text3, memory);
+        items.push((8, ui::tip_on(look, memory, "Session process memory")));
     }
     if let Some(cost) = foot.cost.clone().filter(|_| fit.cost) {
-        items.push(words(look, Ink::Text3, cost));
+        items.push((5, words(look, Ink::Text3, cost)));
     }
     if let Some(totals) = foot.changes.filter(|_| fit.changes) {
-        items.push(changes(look, index, totals, fit.files));
+        items.push((2, changes(look, index, totals, fit.files)));
     }
     if let Some(age) = foot.age.clone().filter(|_| fit.age) {
-        items.push(words(look, Ink::Text3, format!("{age} ago")));
+        items.push((7, words(look, Ink::Text3, format!("{age} ago"))));
     }
     if let Some((done, total)) = foot.plan.filter(|_| fit.plan) {
-        items.push(words(look, Ink::Text3, format!("▸ {done}/{total}")));
+        items.push((4, words(look, Ink::Text3, format!("▸ {done}/{total}"))));
     }
     items
 }
@@ -86,17 +90,14 @@ pub(super) fn pane_foot(
     let foot = crate::app::live_info::pane_foot(app, pane)
         .or_else(|| rule.is_some().then(Default::default))?;
     let fit = crate::app::live_info::fit(app, width);
-    let mut left = row![]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center);
-    for item in items(look, index, &foot, fit) {
-        left = left.push(item);
-    }
+    let mut left = items(look, index, &foot, fit);
     if let Some((line, failed)) = rule {
         let ink = if failed { Ink::Danger } else { Ink::Text3 };
-        left = left.push(words(look, ink, line));
+        let line = ui::fit_width(&line, width * 0.5, Role::MonoSm, None);
+        left.push((0, words(look, ink, line)));
     }
-    let mut bar = row![container(left).width(Length::Fill).clip(true)]
+    let left = ui::fit_row::fit_row(ui::tokens::SP2, left);
+    let mut bar = row![container(left).width(Length::Fill)]
         .spacing(ui::tokens::SP3)
         .align_y(iced::Alignment::Center);
     let files = foot.changes.map_or(0, |(count, _, _)| count);

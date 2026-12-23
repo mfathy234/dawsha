@@ -26,9 +26,9 @@ const STACKED: f32 = 600.0;
 pub(in crate::view) fn board(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let projects = sidebar::projects(app);
-    let room = app.window.width - app.sidebar_width() - 2.0 * GAP;
+    let room = app.window.width - app.sidebar_width();
     let peek = app.peeked().map(|i| (i, app.peek_width()));
-    let beside = peek.map_or(0.0, |(_, width)| width + GAP);
+    let beside = peek.map_or(0.0, |(_, width)| width + 2.0 * GAP + 2.0);
     // A narrow window shows the peek over the board.
     if let Some((i, _)) = peek.filter(|_| room - beside < 2.0 * COLUMN_MIN) {
         return container(peeked(app, i, p)).padding(GAP).into();
@@ -85,14 +85,12 @@ fn head<'a>(app: &'a App, look: &Look, projects: &[Project], room: f32) -> Eleme
     }
     let agent = choices("All agents", kinds.into_iter());
     let filters = row![
-        container(ui::picker(look, project, &app.sessions.project, |v| {
+        ui::picker::select_field(look, project, &app.sessions.project, FILTER, |v| {
             send(SessionsMsg::Project(v))
-        }))
-        .width(Length::Fixed(FILTER)),
-        container(ui::picker(look, agent, &app.sessions.agent, |v| {
+        }),
+        ui::picker::select_field(look, agent, &app.sessions.agent, FILTER, |v| {
             send(SessionsMsg::Agent(v))
-        }))
-        .width(Length::Fixed(FILTER)),
+        }),
     ]
     .spacing(ui::tokens::SP2);
     let pad = Padding::from([0.0, ui::tokens::SP2]);
@@ -154,7 +152,7 @@ fn lanes<'a>(app: &'a App, look: &Look, projects: &[Project], room: f32) -> Elem
         lanes = lanes.push(container(element).width(Length::Fixed(width)));
     }
     if 4.0 * width + 3.0 * COLUMN_GAP > inner + 0.5 {
-        ui::sessions::sideways(container(lanes).padding(Padding::ZERO.bottom(10.0)))
+        ui::sessions::sideways(look, container(lanes).padding(Padding::ZERO.bottom(10.0)))
     } else {
         lanes.into()
     }
@@ -168,26 +166,22 @@ fn one<'a>(
     mine: &[&Session],
     width: f32,
 ) -> Element<'a, Msg> {
-    let count = mine.len().to_string();
-    let mut head = row![
-        ui::line(look, Role::SectionTitle, Ink::Text, lane.label()),
-        ui::chip(look, ui::Tone::Muted, count),
-        Space::new().width(Length::Fill),
-    ]
-    .spacing(if width < HEAD_ROOMY {
-        ui::tokens::SP1
-    } else {
-        ui::tokens::SP2
-    })
-    .align_y(Alignment::Center);
-    if lane == Lane::Reviewed && !mine.is_empty() {
-        let ids = mine.iter().map(|s| s.id).collect();
-        let words = if width < HEAD_ROOMY {
-            "Close"
+    let closing = lane == Lane::Reviewed && !mine.is_empty();
+    let mut head = row![ui::line(look, Role::SectionTitle, Ink::Text, lane.label())]
+        .spacing(if width < HEAD_ROOMY {
+            ui::tokens::SP1
         } else {
-            "Close all…"
-        };
-        let close = ui::btn(look, Kind::Ghost, words)
+            ui::tokens::SP2
+        })
+        .align_y(Alignment::Center);
+    // A narrow column keeps the button's words whole and gives up the count beside it.
+    if !closing || width >= HEAD_ROOMY {
+        head = head.push(ui::chip(look, ui::Tone::Muted, mine.len().to_string()));
+    }
+    head = head.push(Space::new().width(Length::Fill));
+    if closing {
+        let ids = mine.iter().map(|s| s.id).collect();
+        let close = ui::btn(look, Kind::Ghost, "Close all…")
             .size(ui::Size::Xs)
             .on_press(send(SessionsMsg::AskClose(ids)));
         head = head.push(close);

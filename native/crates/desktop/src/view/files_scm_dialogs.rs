@@ -2,10 +2,12 @@
 //! stashing before a switch.
 
 use super::{counts, letter, scm};
-use crate::app::files::history::FileCommitDetails;
+
+#[path = "files_scm_commit.rs"]
+mod commit_view;
 use crate::app::Msg;
 use crate::files_ui::{CommitDraft, FilesMsg, ScmState, ScmUi};
-use crate::ui::{self, IconSize, Ink, Kind, Look, Role};
+use crate::ui::{self, Ink, Kind, Look, Role};
 use chrono::{DateTime, Local, Utc};
 use iced::widget::{column, container, row, Space};
 use iced::{Element, Length};
@@ -65,6 +67,9 @@ pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Elem
             ),
         ));
     }
+    if let Some(paths) = &state.discard_many {
+        return Some(ui::dialog_layer(look, discard_dialog(look, state, paths)));
+    }
     if let Some(commit) = &state.panel.commit {
         return Some(ui::dialog_layer(look, commit_dialog(look, state, commit)));
     }
@@ -74,10 +79,12 @@ pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Elem
             branch_dialog(look, &state.branch_name),
         ));
     }
-    state
-        .commit_detail
-        .as_ref()
-        .map(|detail| ui::dialog_layer(look, details_dialog(look, detail, state.panel.commit_text)))
+    state.commit_detail.as_ref().map(|detail| {
+        ui::dialog_layer(
+            look,
+            commit_view::details_dialog(look, detail, &state.panel),
+        )
+    })
 }
 
 fn commit_dialog(look: &Look, state: &ScmState, commit: &CommitDraft) -> Element<'static, Msg> {
@@ -190,6 +197,8 @@ fn commit_dialog(look: &Look, state: &ScmState, commit: &CommitDraft) -> Element
     };
     let close = if commit.unpushed { "Close" } else { "Cancel" };
     let mut actions = row![
+        ui::btn(look, Kind::DangerQuiet, "Discard\u{2026}")
+            .on_press_maybe(ready.then(|| scm(ScmUi::DiscardTicked))),
         Space::new().width(Length::Fill),
         ui::btn(look, Kind::Ghost, close)
             .on_press_maybe((!commit.busy).then(|| scm(ScmUi::CommitClose))),
@@ -222,6 +231,65 @@ fn commit_dialog(look: &Look, state: &ScmState, commit: &CommitDraft) -> Element
     ui::dialog_card(look, 560.0, body)
 }
 
+/// The question about several files: each is named, and the button says how many.
+fn discard_dialog(look: &Look, state: &ScmState, paths: &[String]) -> Element<'static, Msg> {
+    let label = match paths {
+        [path] => format!("Discard {path}"),
+        many => format!("Discard {} files", many.len()),
+    };
+    let new: Vec<&str> = state
+        .status
+        .iter()
+        .flat_map(|status| &status.info.files)
+        .filter(|file| file.untracked && paths.contains(&file.path))
+        .map(|file| file.path.as_str())
+        .collect();
+    let tail = if new.is_empty() {
+        "Your changes in these files will be lost.".to_string()
+    } else {
+        format!(
+            "Untracked files will be deleted from disk: {}. Tracked files go back to the last commit.",
+            new.join(", ")
+        )
+    };
+    let mut names = column![].spacing(ui::tokens::SP1);
+    for path in paths {
+        names = names.push(ui::tc(
+            look,
+            Role::MonoSm,
+            Ink::Text,
+            format!("\u{200E}{path}"),
+        ));
+    }
+    let names: Element<'static, Msg> = if paths.len() > 8 {
+        container(ui::scroll(look, names))
+            .height(Length::Fixed(180.0))
+            .into()
+    } else {
+        names.into()
+    };
+    let heading = if paths.len() == 1 { "File:" } else { "Files:" };
+    let body = column![
+        ui::tc(look, Role::Secondary, Ink::Text2, heading),
+        names,
+        ui::tc(look, Role::Secondary, Ink::Text2, tail),
+    ]
+    .spacing(ui::tokens::SP2);
+    ui::dialog_frame(
+        look,
+        label.clone(),
+        body.into(),
+        vec![
+            ui::btn(look, Kind::Ghost, "Cancel")
+                .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(false)))
+                .into(),
+            ui::btn(look, Kind::Danger, label)
+                .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(true)))
+                .into(),
+        ],
+    )
+}
+
 fn branch_dialog(look: &Look, name: &str) -> Element<'static, Msg> {
     let problem = crate::worktree_picker::branch_name_problem(name.trim());
     let field = ui::field(look, "Branch name", name.to_string())
@@ -244,142 +312,6 @@ fn branch_dialog(look: &Look, name: &str) -> Element<'static, Msg> {
                 .into(),
         ],
     )
-}
-
-fn details_dialog(look: &Look, detail: &FileCommitDetails, whole: bool) -> Element<'static, Msg> {
-    let head = row![
-        ui::btn(look, Kind::Ghost, "Activity")
-            .icon(ui::icons::CHEVRON_LEFT)
-            .size(ui::Size::Sm)
-            .on_press(scm(ScmUi::DetailClose)),
-        container(ui::line(
-            look,
-            Role::CardTitle,
-            Ink::Text,
-            detail
-                .message
-                .lines()
-                .next()
-                .unwrap_or("Commit")
-                .to_string()
-        ))
-        .width(Length::Fill)
-        .clip(true),
-        ui::icon_btn(
-            look,
-            ui::icons::CLOSE_SMALL,
-            "Close",
-            IconSize::Sm,
-            false,
-            Some(scm(ScmUi::DetailClose)),
-        ),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center);
-    let list = |items: &[String]| {
-        if items.is_empty() {
-            "None".to_string()
-        } else {
-            items.join(", ")
-        }
-    };
-    let term = |label: &'static str, value: String| {
-        row![
-            container(ui::tc(look, Role::Secondary, Ink::Text3, label)).width(Length::Fixed(72.0)),
-            container(ui::tc(look, Role::Secondary, Ink::Text, value)).width(Length::Fill),
-        ]
-        .spacing(ui::tokens::SP2)
-    };
-    let mut info = column![
-        term("Author", detail.author.clone()),
-        term("Date", commit_date(detail.authored_at)),
-        term("Parents", list(&detail.parents)),
-        term("Branch", list(&detail.branches)),
-        term("Refs", list(&detail.refs)),
-    ]
-    .spacing(ui::tokens::SP1);
-    info = info.push(
-        row![
-            container(ui::tc(look, Role::Secondary, Ink::Text3, "Hash")).width(Length::Fixed(72.0)),
-            container(ui::line(look, Role::MonoSm, Ink::Text, detail.hash.clone()))
-                .width(Length::Fill)
-                .clip(true),
-            ui::btn(look, Kind::Default, "Copy")
-                .size(ui::Size::Sm)
-                .on_press(scm(ScmUi::Copy(detail.hash.clone()))),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center),
-    );
-    let mut files = column![ui::tc(
-        look,
-        Role::Secondary,
-        Ink::Text3,
-        format!(
-            "{} {} \u{00b7} +{} \u{2212}{}",
-            detail.files_changed,
-            if detail.files_changed == 1 {
-                "file"
-            } else {
-                "files"
-            },
-            detail.added,
-            detail.removed
-        )
-    )]
-    .spacing(ui::tokens::SP1);
-    for file in &detail.files {
-        let count = match (file.added, file.removed) {
-            (Some(added), Some(removed)) => format!("+{added} \u{2212}{removed}"),
-            _ => "binary".to_string(),
-        };
-        files = files.push(row![
-            container(ui::line(look, Role::MonoSm, Ink::Text, file.path.clone()))
-                .width(Length::Fill)
-                .clip(true),
-            ui::tc(look, Role::MonoSm, Ink::Text3, count),
-        ]);
-    }
-    let mut scrolled = column![
-        info,
-        ui::tc(look, Role::Body, Ink::Text, detail.message.clone()),
-        files,
-        row![
-            Space::new().width(Length::Fill),
-            ui::btn(
-                look,
-                Kind::Default,
-                if whole {
-                    "Show the diff"
-                } else {
-                    "Open file at this commit"
-                },
-            )
-            .size(ui::Size::Sm)
-            .on_press_maybe(detail.text.is_some().then(|| scm(ScmUi::CommitText))),
-        ],
-    ]
-    .spacing(ui::tokens::SP3);
-    let text = detail.text.as_ref().filter(|_| whole);
-    if let Some(text) = text {
-        scrolled = scrolled.push(ui::tc(look, Role::MonoSm, Ink::Text, text.clone()));
-    } else if !detail.diff.is_empty() {
-        scrolled = scrolled.push(ui::tc(look, Role::MonoSm, Ink::Text2, detail.diff.clone()));
-    }
-    if detail.truncated && text.is_none() {
-        scrolled = scrolled.push(ui::tc(
-            look,
-            Role::Caption,
-            Ink::Text3,
-            "This diff is shortened to keep the view responsive.",
-        ));
-    }
-    let body = column![
-        head,
-        container(ui::scroll(look, scrolled)).height(Length::Fixed(440.0)),
-    ]
-    .spacing(ui::tokens::SP3);
-    ui::dialog_card(look, 640.0, body)
 }
 
 /// The question asked before switching branch over uncommitted changes, when one is waiting.
