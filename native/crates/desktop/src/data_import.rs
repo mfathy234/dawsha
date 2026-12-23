@@ -104,7 +104,7 @@ fn remap(value: &mut Value, ids: &[(String, String)]) {
     }
 }
 
-fn list<'a>(value: Option<&'a Value>) -> &'a [Value] {
+fn list(value: Option<&Value>) -> &[Value] {
     value.and_then(Value::as_array).map_or(&[], Vec::as_slice)
 }
 
