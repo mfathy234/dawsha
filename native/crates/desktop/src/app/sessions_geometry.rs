@@ -109,6 +109,19 @@ impl App {
         self.panes.iter().position(|p| p.snapshot.session.0 == id)
     }
 
+    /// The pane the person is looking at: the focused one while terminals are on screen, the peeked one on the board, and
+    /// none on any other page. Only this one counts as seen.
+    pub fn watched(&self) -> Option<usize> {
+        if !self.window_focused || self.show_settings {
+            return None;
+        }
+        match self.layout {
+            Layout::Board => self.peeked(),
+            Layout::Grid | Layout::Focus | Layout::Panel | Layout::Chat => Some(self.focused),
+            _ => None,
+        }
+    }
+
     /// The board peek's width.
     pub fn peek_width(&self) -> f32 {
         ((self.window.width - self.sidebar_width()) * 0.42).clamp(320.0, 520.0)

@@ -196,7 +196,7 @@ pub(super) fn loaded(
                             should_announce_done(
                                 pane.activity == Some(dawsha_status::rules::RuleState::Working),
                                 app.window_focused,
-                                index == app.focused,
+                                app.watched() == Some(index),
                             )
                         })
             })

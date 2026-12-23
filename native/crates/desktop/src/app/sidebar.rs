@@ -95,6 +95,8 @@ pub struct SidebarState {
     pub remove: Option<String>,
     /// Each session's state and when it began.
     pub clocks: HashMap<u64, Clock>,
+    /// Finished sessions marked reviewed without being opened; the next look at the states takes them as seen.
+    pub reviewed: HashSet<u64>,
     /// The finished, unseen sessions as saved, read on the first look.
     unseen: Option<Vec<Unseen>>,
     clock_due: Option<Instant>,
@@ -248,6 +250,16 @@ pub fn pane_state(pane: &crate::pane::Pane) -> State {
     }
 }
 
+/// Takes a finished session as seen without opening it.
+pub fn mark_seen(app: &mut App, session: u64) {
+    if let Some(clock) = app.sidebar.clocks.get_mut(&session) {
+        if clock.state == State::Done {
+            clock.state = State::Idle;
+            app.sidebar.reviewed.insert(session);
+        }
+    }
+}
+
 /// Keeps each session's state clock. A session that stops working while unseen is "Done" until it
 /// is focused.
 pub fn time_states(app: &mut App, now: Instant) {
@@ -262,10 +274,11 @@ pub fn time_states(app: &mut App, now: Instant) {
             .unwrap_or_default()
     });
     let mut kept = saved.clone();
+    let reviewed = std::mem::take(&mut app.sidebar.reviewed);
     let mut next = HashMap::with_capacity(app.panes.len());
     for (i, pane) in app.panes.iter().enumerate() {
         let id = pane.snapshot.session.0;
-        let seen = app.window_focused && i == app.focused;
+        let seen = app.watched() == Some(i) || reviewed.contains(&id);
         let old = app.sidebar.clocks.get(&id).copied();
         let mut state = pane_state(pane);
         let started = pane.launch.as_ref().map(|launch| launch.started_at);

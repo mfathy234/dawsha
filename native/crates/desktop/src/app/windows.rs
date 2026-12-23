@@ -39,6 +39,7 @@ pub(super) fn mini_review(app: &mut App, session: SessionId) -> Task<Msg> {
         .map(|launch| launch.cwd.clone())
         .filter(|folder| !folder.is_empty())
         .or_else(|| app.settings.folder.clone());
+    super::sidebar::mark_seen(app, session.0);
     app.focused = index;
     app.layout = super::Layout::Files;
     app.files.set_folder(folder);

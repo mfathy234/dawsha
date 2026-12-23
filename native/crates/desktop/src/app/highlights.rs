@@ -150,9 +150,10 @@ pub(super) fn scan(app: &mut App) {
         return;
     }
     let mut notices = Vec::new();
+    let watched = app.watched();
     for (index, pane) in app.panes.iter_mut().enumerate() {
         let session = pane.snapshot.session;
-        let looking = app.window_focused && index == app.focused;
+        let looking = watched == Some(index);
         let above = usize::from(pane.snapshot.cursor.row);
         let matched: Vec<(String, Trigger)> = pane
             .snapshot

@@ -55,13 +55,13 @@ pub enum CardMood {
     Peeked,
 }
 
-/// A session card. Pressing and releasing send their messages, so a Done card can be dragged.
+/// A session card: a click sends `on_click`; `dragged` holds what a drag sends as it starts and ends.
 pub fn board_card<'a, M: Clone + 'a>(
     look: &Look,
     mood: CardMood,
     content: impl Into<Element<'a, M>>,
-    on_press: M,
-    on_release: M,
+    on_click: M,
+    dragged: Option<(M, M)>,
 ) -> Element<'a, M> {
     let look = *look;
     let (fill, edge) = match mood {
@@ -84,7 +84,7 @@ pub fn board_card<'a, M: Clone + 'a>(
             };
             style
         });
-    let (pressed, released) = (on_press.clone(), on_release.clone());
+    let clicked = on_click.clone();
     let face: Element<'a, M> = if mood == CardMood::Plain {
         let tint = alpha(look.p.text, 4.0);
         let lit = container(Space::new())
@@ -95,13 +95,14 @@ pub fn board_card<'a, M: Clone + 'a>(
     } else {
         face.into()
     };
-    let area = mouse_area(face)
-        .on_press(on_press)
-        .on_release(on_release)
-        .interaction(iced::mouse::Interaction::Pointer);
+    let face = mouse_area(face).interaction(iced::mouse::Interaction::Pointer);
+    let mut area = super::drag::drag(face).on_click(on_click);
+    if let Some((start, drop)) = dragged {
+        area = area.source(start, drop);
+    }
     super::focus::stop(area)
         .radius(R_TILE)
-        .press(move || vec![pressed.clone(), released.clone()])
+        .press(move || vec![clicked.clone()])
         .into()
 }
 
