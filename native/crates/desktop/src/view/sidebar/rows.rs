@@ -72,7 +72,14 @@ fn one<'a>(app: &'a App, look: &Look, data: &Data, at: usize) -> Element<'a, Msg
         Row::Closed(id) => closed_line(app, look, id),
         Row::NoSessions(id) => match care_rows::pinned_above(app, data, id) {
             Some(words) => care_rows::note(look, words),
-            None => no_sessions(look, id, data.missing.contains(id)),
+            None => {
+                let own = data
+                    .projects
+                    .iter()
+                    .find(|p| &p.id == id)
+                    .map_or(1, super::menus::default_launcher);
+                no_sessions(look, id, data.missing.contains(id), own)
+            }
         },
         Row::QuietLabel => column![
             Space::new().height(Length::Fixed(ui::tokens::SP2)),
@@ -215,13 +222,18 @@ fn project<'a>(
     let top = menu_top(app, &data.rows, at, app.sidebar.scroll);
     let menu = open(Menu::Project(id.to_string(), top));
     let actions = hovered.then(|| {
+        let own = super::menus::default_launcher(project);
         let start =
-            (!data.missing.contains(id)).then(|| send(SidebarMsg::Start(id.to_string(), 1)));
+            (!data.missing.contains(id)).then(|| send(SidebarMsg::Start(id.to_string(), own)));
         row![
             ui::icon_btn(
                 look,
                 icons::PLUS,
-                "New Claude session",
+                match own {
+                    2 => "New Codex session",
+                    3 => "New Antigravity session",
+                    _ => "New Claude session",
+                },
                 IconSize::Sm,
                 false,
                 start
@@ -296,8 +308,8 @@ fn missing<'a>(look: &Look, id: &str) -> Element<'a, Msg> {
         .into()
 }
 
-fn no_sessions<'a>(look: &Look, id: &str, gone: bool) -> Element<'a, Msg> {
-    let start = (!gone).then(|| send(SidebarMsg::Start(id.to_string(), 1)));
+fn no_sessions<'a>(look: &Look, id: &str, gone: bool, own: usize) -> Element<'a, Msg> {
+    let start = (!gone).then(|| send(SidebarMsg::Start(id.to_string(), own)));
     container(
         row![
             ui::line(look, Role::Secondary, Ink::Text3, "No sessions."),

@@ -172,6 +172,35 @@ pub fn menu_entry<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A menu row of `height` made of `face`; `current` fills it, without turning its words the accent colour.
+pub fn menu_face<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    height: f32,
+    current: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .menu_row()
+    .width(Length::Fill)
+    .height(Length::Fixed(height))
+    .padding(Padding::from([0.0, SP2]))
+    .on_press(on_press)
+    .style(move |_, status| {
+        let mut style = item_style(&look, false, status);
+        if current {
+            style.background = Some(Background::Color(look.p.pop));
+        }
+        style
+    })
+    .into()
+}
+
 /// A two-line menu option made of `face`, as wide as its menu.
 pub fn menu_press<'a, M: Clone + 'a>(
     look: &Look,

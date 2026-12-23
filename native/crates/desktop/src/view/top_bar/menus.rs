@@ -89,7 +89,12 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         ui::menu_group(&look, "Folder"),
         ui::menu_item(
             &look,
-            Lead::Icon(icons::FOLDER),
+            app.settings
+                .folder
+                .as_deref()
+                .map_or(Lead::Icon(icons::FOLDER), |folder| {
+                    super::super::sidebar::folder_lead(app, folder)
+                }),
             folder,
             Some("Change".into()),
             false,

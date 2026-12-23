@@ -2,41 +2,49 @@
 
 use super::http_kit::{face, hue, method_hue};
 use super::icons::{self, Icon};
-use super::look::{Ink, Look};
+use super::look::{alpha, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
 use iced::alignment::Vertical;
 use iced::border::Radius;
+use iced::font::Weight;
 use iced::widget::{row, Space};
-use iced::{Color, Element, Length, Padding};
+use iced::{Color, Element, Font, Length, Padding};
 
-/// The request's method picker: a raised pill with a thin ring.
+/// The request's method picker: a raised pill with a faint ring.
 pub fn method_button<'a, M: Clone + 'a>(look: &Look, method: &str, on_press: M) -> Element<'a, M> {
+    let face_of = medium_mono();
     let content = row![
-        line(look, Role::Secondary, Ink::Text, method.to_owned())
-            .font(super::fonts::mono())
+        line(look, Role::MonoSm, Ink::Text, method.to_owned())
+            .font(face_of)
             .color(hue(look, method_hue(method))),
         Space::new().width(Length::Fill),
-        super::icon_sized(icons::CHEVRON_DOWN, 12.0, look.p.text3),
+        super::icon_sized(icons::CHEVRON_DOWN, 12.0, alpha(look.p.text, 70.0)),
     ]
     .spacing(6)
     .align_y(Vertical::Center);
-    let wide = if method.chars().count() > 6 {
-        112.0
-    } else {
-        88.0
-    };
+    let words = super::typo::text_width(method, Role::MonoSm, Some(face_of));
+    let wide = (words + 6.0 + 12.0 + 2.0 * METHOD_SIDE).ceil().max(84.0);
     face(
         content,
         Length::Fixed(34.0),
-        Padding::from([0.0, 14.0]),
+        Padding::from([0.0, METHOD_SIDE]),
         Some(on_press),
         (look.p.raised, look.p.pop),
         Radius::from(R_PILL),
-        look.line,
+        look.seam,
     )
     .width(Length::Fixed(wide))
     .into()
+}
+
+const METHOD_SIDE: f32 = 14.0;
+
+fn medium_mono() -> Font {
+    Font {
+        weight: Weight::Medium,
+        ..super::fonts::mono()
+    }
 }
 
 /// The accent pill that sends, with its key beside the word.
