@@ -6,9 +6,6 @@ mod helpers;
 mod tail;
 mod workers;
 
-#[cfg(test)]
-mod tests;
-
 use dawsha_agents::inventory::{
     ChatInventory, GeneratedFile, InventoryAgent, InventoryParser, PullRequest,
 };

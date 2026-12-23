@@ -1,0 +1,29 @@
+//! Explorer selection arguments and window entry points.
+
+#[cfg(windows)]
+#[test]
+fn raw_cmd_line_preserves_a_spaced_script_path() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let folder = std::env::temp_dir().join(format!("dawsha cmd {}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("temp folder should be created");
+    let script = folder.join("capture arg.cmd");
+    let output = folder.join("captured value.txt");
+    std::fs::write(
+        &script,
+        format!("@echo off\r\necho %~1> \"{}\"\r\n", output.display()),
+    )
+    .expect("test script should be written");
+    let line = format!("/d /c \"\"{}\" \"value with spaces\"\"", script.display());
+    let mut command = Command::new(std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into()));
+    command.creation_flags(0x0800_0000).raw_arg(line);
+    let status = command.status().expect("cmd should start");
+    assert!(status.success());
+    assert_eq!(
+        std::fs::read_to_string(output)
+            .expect("output should exist")
+            .trim(),
+        "value with spaces"
+    );
+}
