@@ -179,7 +179,10 @@ pub(in crate::app) fn sync(app: &mut App) {
             continue;
         };
         let group = crate::app::tabs::group_of(&app.panes[first]);
-        let title = title_of(&app.panes[first]);
+        let title = title_of(&app.panes[first]).or_else(|| {
+            let mut others = held.iter().filter_map(|s| pane_at(app, *s));
+            others.find_map(|pane| pane.chat_title.clone())
+        });
         let focused = held.iter().any(|s| position(app, *s) == Some(app.focused));
         for session in &held {
             let Some(at) = position(app, *session) else {

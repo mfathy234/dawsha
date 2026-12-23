@@ -52,9 +52,11 @@ fn divider(draw: &Draw<'_>, place: usize, row: &ThreadRow) -> Element<'static, M
     } else {
         "see what it got"
     };
-    let toggle = ui::btn(look, Kind::Ghost, words)
-        .size(ui::Size::Sm)
-        .on_press(msg(ChatViewMsg::Toggle(key.clone())));
+    let toggle = chat_rows::text_link(
+        look,
+        words.to_string(),
+        msg(ChatViewMsg::Toggle(key.clone())),
+    );
     let head = iced::widget::center_x(
         row![line, toggle]
             .spacing(ui::tokens::SP2)

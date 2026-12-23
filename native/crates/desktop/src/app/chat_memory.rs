@@ -352,8 +352,13 @@ fn restore(app: &mut App, session: SessionId, relay: Relay) -> Task<Msg> {
                 .or_else(|| model.map(|choice| full_name(&choice.model))),
         });
     }
-    if let (Some(title), Some(at)) = (&relay.title, position(app, session)) {
-        app.panes[at].chat_title = Some(title.clone());
+    if let Some(title) = &relay.title {
+        let members: Vec<SessionId> = app.chat.stretches.iter().map(|s| s.session).collect();
+        for member in members {
+            if let Some(at) = position(app, member) {
+                app.panes[at].chat_title = Some(title.clone());
+            }
+        }
     }
     app.chat.relay_id = Some(relay.id);
     app.chat.loaded_at = None;

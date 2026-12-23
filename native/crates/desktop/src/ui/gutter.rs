@@ -113,7 +113,7 @@ pub fn gutter<'a, M: Clone + 'a>(
     on_reset: M,
 ) -> Element<'a, M> {
     iced::widget::canvas(Gutter {
-        color: look.p.accent,
+        color: look.field_focus,
         across,
         focused,
         on_start,

@@ -186,6 +186,13 @@ pub(super) fn answered(app: &mut App, full_answer: bool) -> Task<Msg> {
             .map(|each| each.snapshot.session);
         if let Some(open) = open {
             app.restore.places.insert(open, place);
+            // An agent that says nothing for a while cannot be matched to its log again, so what was known is kept.
+            if let Some(at) = position(app, open) {
+                let known = &mut app.panes[at].agent_session;
+                if known.is_none() {
+                    known.clone_from(&pane.conversation);
+                }
+            }
             join(app, open, pane.tab);
             reopen_chat(app, open, pane.chat.then_some(pane.kind));
         }

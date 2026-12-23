@@ -31,12 +31,13 @@ const DROPPED_BLOCKS: [&str; 16] = [
     "INSTRUCTIONS",
 ];
 
-const NOT_A_REQUEST: [&str; 6] = [
+const NOT_A_REQUEST: [&str; 7] = [
     r"^\[Request interrupted",
     r"^Caveat:",
     r"^This session is being continued from a previous conversation",
     r"^Base directory for this skill:",
-    r"^# AGENTS\.md instructions for ",
+    r"^# AGENTS\.md instructions\b",
+    r"^\[Dawsha relay\]",
     r"^<(?:turn_aborted|permissions instructions)",
 ];
 
