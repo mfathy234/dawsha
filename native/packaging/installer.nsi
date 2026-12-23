@@ -10,6 +10,8 @@ Unicode true
 !define APP "Dawsha Native (preview)"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DawshaNativePreview"
 
+!include "FileFunc.nsh"
+
 Name "${APP}"
 OutFile "${OUTDIR}\Dawsha-Native-Preview-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\DawshaNative"
@@ -28,6 +30,7 @@ Section "Install"
   SetOutPath "$INSTDIR"
   File "..\target\release\dawsha-native.exe"
   File "..\target\release\dawsha-supervisor.exe"
+  File "..\target\release\dawsha.exe"
   SetOutPath "$INSTDIR\request-feed"
   File /r "..\target\release\request-feed\*.*"
   SetOutPath "$INSTDIR"
@@ -40,9 +43,15 @@ Section "Install"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
-  ; A silent install is an in-app update: open the window again afterwards.
-  IfSilent 0 +2
+  ; A silent install is an in-app update: open the window again afterwards, unless it was
+  ; installed while quitting (/NORUN).
+  IfSilent 0 done
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/NORUN" $1
+  IfErrors 0 done
   Exec '"$INSTDIR\dawsha-native.exe"'
+  done:
 SectionEnd
 
 Section "Uninstall"
@@ -50,7 +59,8 @@ Section "Uninstall"
   nsExec::Exec 'taskkill /F /IM dawsha-native.exe'
   Delete "$INSTDIR\dawsha-native.exe"
   Delete "$INSTDIR\dawsha-supervisor.exe"
-  RMDir /r "$INSTDIR\request-feed"
+  Delete "$INSTDIR\dawsha.exe"
+  !include "${OUTDIR}\uninstall-feed.nsh"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}.lnk"

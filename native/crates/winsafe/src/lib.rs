@@ -5,6 +5,7 @@ pub mod agent_processes;
 pub mod listening_tcp;
 pub mod presence;
 pub mod process_tree;
+pub mod shell;
 pub mod sound;
 pub mod taskbar;
 #[cfg(all(windows, feature = "webview"))]
@@ -13,6 +14,7 @@ pub mod webview;
 pub use listening_tcp::{listening_tcp, ListeningTcp};
 pub use presence::{PresenceFacts, PresenceSource, SystemPresenceSource};
 pub use process_tree::{is_running, process_exists, process_tree, TreeProcess};
+pub use shell::{allow_foreground, set_jump_list, JumpEntry};
 pub use sound::play_wav;
 pub use taskbar::{SystemTaskbar, TaskbarController, TaskbarProgress, TaskbarSink, TaskbarState};
 

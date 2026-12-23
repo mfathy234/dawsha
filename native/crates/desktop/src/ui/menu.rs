@@ -413,3 +413,26 @@ pub fn toast<'a, M: Clone + 'a>(
         .align_y(Vertical::Bottom)
         .into()
 }
+
+/// A popup in the middle of the window, `top` from its top; a click outside it sends `on_close`.
+pub fn popup_centered<'a, M: Clone + 'a>(
+    popup: Element<'a, M>,
+    top: f32,
+    on_close: M,
+) -> Element<'a, M> {
+    let backdrop = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(on_close);
+    let placed = container(iced::widget::opaque(popup))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top,
+            ..Padding::ZERO
+        })
+        .align_x(Horizontal::Center);
+    iced::widget::stack![backdrop, placed].into()
+}

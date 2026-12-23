@@ -27,6 +27,8 @@ pub(super) fn terminal_text<'a>(
         pane.selection,
         focused && !pane.ended() && pane.offset == 0,
         Links {
+            zoom: pane.mine.zoom.map(f32::from),
+            found: super::term_find_bar::marks(app, pane),
             web: hovered_web(app, pane, pane_index),
             files: pane
                 .launch
@@ -50,6 +52,10 @@ pub(super) fn hovered_web(
 /// What a terminal's rows lead to; a replay has neither.
 #[derive(Default)]
 pub(super) struct Links<'a> {
+    /// The pane's own text size.
+    zoom: Option<f32>,
+    /// Find's matches on screen: row, characters and whether it is the current one.
+    found: Vec<(usize, usize, usize, bool)>,
     /// The web address under the pointer: its row and characters.
     web: Option<(usize, crate::web_links::Found)>,
     /// The pane's place and folder, for the files its rows name.
@@ -66,9 +72,14 @@ pub(super) fn terminal_snapshot<'a>(
     links: Links<'a>,
     p: Palette,
 ) -> Element<'a, Msg> {
-    let Links { web, files: links } = links;
-    let (_, cell_h) = app.cell();
-    let size = app.settings.font_size;
+    let Links {
+        zoom,
+        found,
+        web,
+        files: links,
+    } = links;
+    let size = zoom.unwrap_or(app.settings.font_size);
+    let cell_h = (size * 1.3).round();
     let dark = !app.settings.theme.is_light();
     let cursor = with_cursor.then_some(snapshot.cursor);
     let ligatures = app.settings.terminal_text.ligatures;
@@ -101,6 +112,17 @@ pub(super) fn terminal_snapshot<'a>(
             let (a, b) = s.ordered();
             !s.is_empty() && (a.row..=b.row).contains(&r)
         });
+        let found_here: Vec<(usize, usize, bool)> = found
+            .iter()
+            .filter(|(row, ..)| *row == r)
+            .map(|&(_, start, end, current)| (start, end, current))
+            .collect();
+        let find_mark = |c: usize| {
+            found_here
+                .iter()
+                .find(|(start, end, _)| (*start..*end).contains(&c))
+                .map(|&(_, _, current)| current)
+        };
         let cursor_col = cursor
             .filter(|c| usize::from(c.row) == r)
             .map(|c| usize::from(c.col));
@@ -138,6 +160,7 @@ pub(super) fn terminal_snapshot<'a>(
                     web: web_range.as_ref().is_some_and(|range| range.contains(&c)),
                     link: None,
                     link_underlined: false,
+                    found: find_mark(c),
                 },
                 cursor_col,
                 style,
@@ -151,6 +174,7 @@ pub(super) fn terminal_snapshot<'a>(
             && is_plain(runs)
             && file_ranges.is_empty()
             && web_range.is_none()
+            && found_here.is_empty()
         {
             // Basic shaping joins nothing; a row that needs the full shaper is kept apart symbol by symbol.
             let line = if ligatures || line.is_ascii() {
@@ -180,6 +204,7 @@ pub(super) fn terminal_snapshot<'a>(
             selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
             cursor: Some(c) == cursor_col,
             web: web_range.as_ref().is_some_and(|range| range.contains(&c)),
+            found: find_mark(c),
             link: file_ranges
                 .iter()
                 .find(|(start, end, _)| (*start..*end).contains(&c))
@@ -291,6 +316,8 @@ pub(super) struct Cell {
     pub(super) link_underlined: bool,
     /// Part of the web address under the pointer.
     pub(super) web: bool,
+    /// Part of one of find's matches; true for the current one.
+    pub(super) found: Option<bool>,
 }
 
 pub(super) struct RowStyle<'a> {
@@ -364,6 +391,11 @@ pub(super) fn cell_span<'a>(
     }
     if cell.cursor {
         return s.background(p.accent).color(p.on_accent);
+    }
+    if let Some(current) = cell.found {
+        return s
+            .background(crate::paint::found(dark, current))
+            .color(look.fg);
     }
     let s = s.color(look.fg);
     match (cell.selected, look.bg) {

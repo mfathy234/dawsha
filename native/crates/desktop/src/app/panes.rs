@@ -32,11 +32,15 @@ pub(super) fn resize_all(app: &mut App) {
                 0.0
             };
             let drawn = super::drawer::height(app, session, rect.h);
-            let (cols, rows) = app.cells_for(Rect {
-                w: (rect.w - 2.0 * chrome.margin).max(1.0),
-                h: (rect.h - foot - chrome.extra_height() - drawn).max(1.0),
-                ..rect
-            });
+            let cell = app.pane_cell(pane);
+            let (cols, rows) = app.cells_at(
+                cell,
+                Rect {
+                    w: (rect.w - 2.0 * chrome.margin).max(1.0),
+                    h: (rect.h - foot - chrome.extra_height() - drawn).max(1.0),
+                    ..rect
+                },
+            );
             let changed = (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows);
             changed.then_some(Message::Resize {
                 session: pane.snapshot.session,
@@ -97,6 +101,7 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
         name_panes(&mut app.panes);
         resize_all(app);
+        super::restore::write(app);
     }
 }
 

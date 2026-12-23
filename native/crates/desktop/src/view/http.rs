@@ -2,15 +2,18 @@
 
 use super::http_drawers::{code_drawer, console, status_bar};
 use super::http_environments::{environment_page, environment_side};
+use super::http_mocks::mocks_page;
 use super::http_runner_page::runner_panel;
-use super::http_runner_view::mock_panel;
 use super::http_side::{section_tabs, side_column};
 use crate::app::http::env_page::EnvMsg;
 use crate::app::http::folders::FolderMsg;
+#[path = "http_dialogs.rs"]
+mod dialogs;
 use crate::app::http::{HttpDiscardAction, HttpMsg, HttpPage};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, Look};
+use dialogs::save_dialog;
 use iced::widget::{column, row};
 use iced::{Element, Length};
 
@@ -23,7 +26,7 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         HttpPage::Environments => environment_page(state, &look),
         HttpPage::History => super::http_history::history_page(state, &look),
         HttpPage::Runner => runner_panel(state, &look),
-        HttpPage::Mocks => mock_panel(state, &look),
+        HttpPage::Mocks => mocks_page(state, &look),
     };
     let mut work = column![];
     if let Some(banner) = disk_view::banner(state, &look) {
@@ -135,6 +138,9 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             Msg::Http(HttpMsg::CancelClearCookies),
         );
     }
+    if let Some((dialog, cancel)) = dialogs::mock_question(state, &look) {
+        return ui::modal(&look, content, dialog, cancel);
+    }
     if let Some(doomed) = &state.delete_folder {
         return ui::modal(
             &look,
@@ -159,7 +165,9 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if let Some(naming) = &state.naming {
         let cancel = Msg::Http(HttpMsg::Folder(FolderMsg::Cancel));
-        let title = if naming.folder.is_some() {
+        let title = if naming.request.is_some() {
+            "Request name"
+        } else if naming.folder.is_some() {
             "Folder name"
         } else {
             "Collection name"
@@ -183,6 +191,9 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             .spacing(ui::tokens::SP3),
         );
         return ui::modal(&look, content, dialog, cancel);
+    }
+    if let Some(ask) = &state.save_as {
+        return save_dialog(&look, content, ask);
     }
     if let Some(ask) = state.disk_state.ask {
         return disk_view::question(state, &look, content, ask);

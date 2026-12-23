@@ -173,6 +173,17 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
     }
+    if app.layout == super::Layout::Chat {
+        if app.chat.compose.clearing.is_some() {
+            return Some(Msg::Compose(super::ComposeMsg::CancelClear));
+        }
+        if app.chat.compose.viewing.is_some() {
+            return Some(Msg::Compose(super::ComposeMsg::View(None)));
+        }
+        if app.chat.compose.preview.is_some() {
+            return Some(Msg::Compose(super::ComposeMsg::ClosePreview));
+        }
+    }
     let rewind = &app.turns.rewind;
     let rewind_close = if rewind.ask.is_some() {
         Some(super::turns::RewindMsg::Cancel)
@@ -263,6 +274,16 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if let Some(message) = super::db::dismiss(app) {
         return Some(message);
+    }
+    if app.http.mocks.delete.is_some() || app.http.mocks.remove_route.is_some() {
+        return Some(Msg::Http(super::http::HttpMsg::Mock(
+            super::http::mocks::MockMsg::Cancel,
+        )));
+    }
+    if app.http.save_as.is_some() {
+        return Some(Msg::Http(super::http::HttpMsg::Tree(
+            super::http::tree_ops::TreeMsg::SaveCancel,
+        )));
     }
     if app.http.delete_request.is_some() {
         return Some(Msg::Http(super::http::HttpMsg::CancelDelete));

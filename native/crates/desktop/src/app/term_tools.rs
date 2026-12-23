@@ -9,7 +9,7 @@ use crate::term_blocks::{self, BlockKind};
 use crate::term_state::{Cache, Open, Summary, Want};
 use crate::theme::PANE_PAD;
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::{window_features, HistoryRow, Message, FEATURES};
+use dawsha_core::message::{window_features, HistoryRow, Message, FEATURES, PASTES};
 use iced::widget::operation;
 use iced::Task;
 use std::time::{Duration, Instant};
@@ -51,6 +51,11 @@ pub enum TermMsg {
     SummaryRead(SessionId, Result<Vec<dawsha_chat::Turn>, String>),
     Decoded(SessionId, u32, Option<Decoded>),
     FlashDone,
+    Find(super::term_find::FindMsg),
+    JumpPrompt(i8),
+    CopyReply,
+    CopyPrompt,
+    ReplyRead(SessionId, Option<String>),
 }
 
 pub fn reading_id() -> iced::widget::Id {
@@ -80,11 +85,13 @@ pub(super) fn sync(app: &mut App) {
     if !current {
         app.term.told = None;
         app.term.rich = false;
+        app.term.pastes = false;
         return;
     }
     let images = app.settings.terminal_text.images;
     let (w, h) = app.cell();
     let want = (images, w.round() as u16, h.round() as u16);
+    super::term_find::refresh(app);
     if app.term.told != Some(want) {
         app.term.told = Some(want);
         if !images {
@@ -140,7 +147,10 @@ pub(super) fn ask(app: &mut App, session: SessionId, want: Want) {
 /// Takes the supervisor's messages meant for the terminal tools; returns the others.
 pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) -> Option<Message> {
     match message {
-        Message::Welcome { generation } if generation & FEATURES != 0 => app.term.rich = true,
+        Message::Welcome { generation } if generation & FEATURES != 0 => {
+            app.term.rich = true;
+            app.term.pastes = generation & PASTES != 0;
+        }
         Message::Image {
             session,
             id,
@@ -229,12 +239,23 @@ fn arrived(
     };
     let top = cache.top(offset);
     app.term.parse(session, cache);
+    super::term_find::arrived(app, session);
     let at_row = |row: usize| {
         let blocks = app.term.blocks(session);
         term_blocks::at_row(blocks, top + row).filter(|&i| top + row <= blocks[i].end)
     };
     match want {
         Want::Bars => Task::none(),
+        Want::Find => super::term_find::reveal(app, session),
+        Want::CopyReply => super::term_copy::screen_reply(app, session),
+        Want::Prompt(direction) => {
+            let target = super::term_copy::prompt_row(app.term.blocks(session), top, direction);
+            match target {
+                Some(row) => show_row(app, session, row, row, row),
+                None if direction > 0 => scroll_to(app, session, 0),
+                None => Task::none(),
+            }
+        }
         Want::Reading => {
             let unfolded = app
                 .term
@@ -315,7 +336,7 @@ fn select_block(app: &mut App, session: SessionId, index: usize, tall_only: bool
 }
 
 /// Scrolls a session so `offset` rows of history are above the live screen's bottom.
-fn scroll_to(app: &mut App, session: SessionId, offset: u32) -> Task<Msg> {
+pub(super) fn scroll_to(app: &mut App, session: SessionId, offset: u32) -> Task<Msg> {
     let now = pane_of(app, session).map_or(0, |p| p.offset);
     let delta = i64::from(offset) - i64::from(now);
     let lines = if offset == 0 {
@@ -549,7 +570,11 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             app.term.origin =
                 iced::Point::new(app.cursor_position.x - at.x, app.cursor_position.y - at.y);
             app.term.open = Some((session, Open::Menu { at, block: None }));
-            let row = ((at.y - PANE_PAD) / app.cell().1).max(0.0) as usize;
+            let cell = app
+                .panes
+                .get(i)
+                .map_or_else(|| app.cell(), |p| app.pane_cell(p));
+            let row = ((at.y - PANE_PAD) / cell.1).max(0.0) as usize;
             ask(app, session, Want::Menu(row));
             Task::none()
         }
@@ -680,6 +705,16 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             }
             Task::none()
         }
+        TermMsg::Find(message) => super::term_find::update(app, message),
+        TermMsg::JumpPrompt(direction) => {
+            if let Some((session, _)) = focused(app) {
+                ask(app, session, Want::Prompt(direction));
+            }
+            Task::none()
+        }
+        TermMsg::CopyReply => super::term_copy::reply(app),
+        TermMsg::CopyPrompt => super::term_copy::prompt(app),
+        TermMsg::ReplyRead(session, text) => super::term_copy::reply_read(app, session, text),
         TermMsg::FlashDone => {
             app.term.flash = None;
             Task::none()
@@ -724,7 +759,7 @@ fn summary(app: &mut App) -> Task<Msg> {
 fn selection_rect(app: &App) -> Option<iced::Rectangle> {
     let pane = app.panes.get(app.focused)?;
     let (start, end) = pane.selection?.ordered();
-    let (w, h) = app.cell();
+    let (w, h) = app.pane_cell(pane);
     Some(iced::Rectangle {
         x: app.term.origin.x + PANE_PAD,
         y: app.term.origin.y + PANE_PAD + start.row as f32 * h,

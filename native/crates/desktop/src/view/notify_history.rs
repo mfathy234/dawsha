@@ -18,7 +18,7 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let source = app.notes.source.clone();
     let mut items: Vec<Element<'_, Msg>> = vec![
         ui::menu_group(&look, "Notifications"),
-        ui::segmented(
+        inset(ui::segmented(
             &look,
             SegStyle::Quiet,
             true,
@@ -34,11 +34,11 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                     Msg::Notes(NotesMsg::SetUnreadOnly(true)),
                 ),
             ],
-        ),
+        )),
     ];
     let present = notify_history::sources_present(rows);
     if present.len() > 1 {
-        items.push(source_filter(&look, &present, source.as_deref()));
+        items.push(inset(source_filter(&look, &present, source.as_deref())));
     }
     let filter = notify_history::NotesFilter {
         source,
@@ -78,6 +78,13 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         Anchor::TopEnd(ui::tokens::SP4),
         Msg::Notes(NotesMsg::Toggle),
     )
+}
+
+/// Lines a control up with the words of the rows.
+fn inset(content: Element<'_, Msg>) -> Element<'_, Msg> {
+    iced::widget::container(content)
+        .padding([0.0, ui::tokens::SP3])
+        .into()
 }
 
 /// One chip per source that has entries; the chosen one is filled. "All sources" clears the choice.

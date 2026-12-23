@@ -1,11 +1,9 @@
 //! The Clipboard history panel and the Notifications list: what they show, the copy, paste and delete
 //! of a clip, and the confirmed clears. Copies made inside the window are recorded here.
 
-use super::keys::send_input;
 use super::notes_history::Live;
 use super::{App, Msg};
 use crate::clipboard_history::{clip_name, ClipboardHistory, ClipboardSink};
-use crate::input::paste_bytes;
 use crate::notify_history::{self, HistoryRow};
 use crate::services::now_millis;
 use dawsha_supervisor::paths::data_dir;
@@ -194,7 +192,7 @@ fn paste_clip(app: &mut App, id: &str) -> Task<Msg> {
         return Task::none();
     }
     app.clips.open = false;
-    send_input(app, paste_bytes(&text))
+    super::paste::focused(app, text)
 }
 
 fn confirm_ask(app: &mut App) {
