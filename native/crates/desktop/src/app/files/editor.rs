@@ -249,6 +249,11 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             return Some(task);
         }
     }
+    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
+        if let Some(task) = super::review_keys::key(app, key, *modifiers) {
+            return Some(task);
+        }
+    }
     if !app.files.editor_focus {
         return None;
     }
@@ -435,7 +440,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     Some(Task::none())
 }
 
-fn read_only_edit_key(key: &Key, modifiers: keyboard::Modifiers) -> bool {
+pub(super) fn read_only_edit_key(key: &Key, modifiers: keyboard::Modifiers) -> bool {
     if modifiers.control() && !modifiers.alt() {
         return matches!(key, Key::Character(value) if matches!(value.to_lowercase().as_str(), "s" | "z" | "y" | "x" | "v" | "/"));
     }

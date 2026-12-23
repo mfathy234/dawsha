@@ -8,6 +8,8 @@ use crate::ui::{self, IconSize, Look, Role};
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
+#[path = "files_encoding_menu.rs"]
+mod files_encoding_menu;
 #[path = "files_view_dialogs.rs"]
 mod files_view_dialogs;
 #[path = "files_view_helpers.rs"]
@@ -162,7 +164,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         screen
     };
     screen = if app.files.encoding_menu_open {
-        match files_viewer::encoding_picker(&app.files, p) {
+        match files_encoding_menu::encoding_picker(&app.files, p) {
             Some(encoding) => iced::widget::stack![
                 screen,
                 ui::popup_layer(
