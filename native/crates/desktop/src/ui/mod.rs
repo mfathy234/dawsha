@@ -36,6 +36,7 @@ pub mod frame_icons;
 pub mod grid;
 mod grid_scroll;
 mod height_grip;
+pub mod highlight;
 pub mod hover;
 pub mod http_buttons;
 pub mod http_field;
@@ -133,13 +134,14 @@ pub use field::{
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
+pub use highlight::highlighted;
 pub use hover::{hover_actions, hover_area};
 pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_head, page_header,
     page_scroll, scroll, scroll_fit, scroll_fit_named, scroll_sized, scroll_watched, section,
-    settings_scroll, side_panel, sidebar, top_bar, view_switch, View,
+    settings_scroll, side_panel, sidebar, top_bar, view_switch, View, SIDE_SCROLL,
 };
 pub use list::{
     data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,
@@ -183,9 +185,10 @@ pub use states::{
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{
-    clamp_lines, fill_line, fit_text, fit_width, line, ltr, sample, t, tc, text_width, Role,
+    clamp_lines, fill_line, fit_text, fit_width, isolate, line, ltr, sample, t, tc, text_width,
+    Role,
 };
-pub use watch::{on_escape, on_release_anywhere};
+pub use watch::{on_escape, on_escape_maybe, on_release_anywhere};
 pub use well::{area, json_area, Ground};
 
 use iced::widget::svg;

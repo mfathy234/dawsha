@@ -24,6 +24,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         }
         HttpMsg::Folder(message) => super::folders::update(app, message),
         HttpMsg::Env(message) => super::env_page::update(app, message),
+        HttpMsg::Quick(message) => super::quick::update(app, message),
         HttpMsg::Search(value) => {
             app.http.search = value;
             Task::none()

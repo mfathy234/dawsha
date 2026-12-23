@@ -1,21 +1,43 @@
-//! The Timeline tab: what the session did, newest at the bottom, with filters and a search.
+//! The Timeline tab: what the session did, newest at the bottom, with the time in each state, the
+//! insights, filters, a search of this session or all of them, and replay.
 
-use crate::app::session_timeline::{clock, Filter, TimelineMsg};
+#[path = "session_timeline_search.rs"]
+mod search;
+#[path = "session_timeline_summary.rs"]
+mod summary;
+
+use crate::app::session_timeline::{clock, match_id, Filter, TimelineMsg, SHOWN};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Ink, Kind, Look, Role};
-use dawsha_timeline::timeline::{TimelineEvent, TimelineKind};
-use iced::widget::{column, row, Column, Row};
+use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Size};
+use dawsha_timeline::timeline::{relative_path, search_events, TimelineEvent, TimelineKind};
+use iced::widget::{column, container, row, Column, Row, Space};
 use iced::{Alignment, Element, Length};
-
-/// The newest events drawn; older ones are reached by searching.
-const SHOWN: usize = 300;
 
 fn send(message: TimelineMsg) -> Msg {
     Msg::Timeline(message)
 }
 
-fn event_row<'a>(look: &Look, event: &TimelineEvent) -> Element<'a, Msg> {
+/// The folder the listed session works in, so paths are shown from it.
+fn folder(app: &App) -> String {
+    match &app.panel.timeline.past {
+        Some(past) => past.folder.clone(),
+        None => app
+            .panes
+            .get(app.focused)
+            .and_then(|pane| pane.launch.as_ref())
+            .map(|launch| launch.cwd.clone())
+            .unwrap_or_default(),
+    }
+}
+
+fn event_row<'a>(
+    look: &Look,
+    event: &TimelineEvent,
+    folder: &str,
+    query: &str,
+    current: bool,
+) -> Element<'a, Msg> {
     let (icon, ink) = match event.kind {
         TimelineKind::Prompt => (icons::CHEVRON_RIGHT, Ink::Accent),
         TimelineKind::Reply => (icons::INFO, Ink::Text2),
@@ -27,64 +49,215 @@ fn event_row<'a>(look: &Look, event: &TimelineEvent) -> Element<'a, Msg> {
         TimelineKind::Error => (icons::CIRCLE_ALERT, Ink::Danger),
         TimelineKind::Approval => (icons::CIRCLE_CHECK, Ink::Needs),
     };
-    row![
+    let edited = event
+        .path
+        .as_deref()
+        .filter(|_| event.kind == TimelineKind::Edit);
+    let words = edited.map_or_else(|| event.text.clone(), |path| relative_path(path, folder));
+    let mut under =
+        row![ui::line(look, Role::Caption, Ink::Text3, clock(event.at))].spacing(ui::tokens::SP2);
+    if edited.is_some() {
+        under = under
+            .push(ui::line(
+                look,
+                Role::Caption,
+                Ink::Done,
+                format!("+{}", event.added.unwrap_or(0)),
+            ))
+            .push(ui::line(
+                look,
+                Role::Caption,
+                Ink::Danger,
+                format!("−{}", event.removed.unwrap_or(0)),
+            ));
+    }
+    let content = row![
         ui::icon_ink(look, icon, ui::tokens::ICON_MD, ink),
         column![
-            ui::tc(look, Role::Body, Ink::Text, event.text.clone()).width(Length::Fill),
-            ui::line(look, Role::Caption, Ink::Text3, clock(event.at)),
+            ui::highlighted(look, Role::Body, Ink::Text, &words, query),
+            under,
         ]
         .spacing(2)
         .width(Length::Fill),
     ]
-    .spacing(ui::tokens::SP2)
-    .into()
+    .spacing(ui::tokens::SP2);
+    let row: Element<'a, Msg> = match edited {
+        Some(path) => {
+            let theme = *look;
+            ui::press::press(content)
+                .width(Length::Fill)
+                .padding(ui::tokens::SP1)
+                .on_press(send(TimelineMsg::Edit(path.to_owned())))
+                .style(move |_, status| ui::menu::item_style(&theme, current, status))
+                .into()
+        }
+        None if current => ui::tile(look, ui::Tile::Well, content)
+            .width(Length::Fill)
+            .into(),
+        None => container(content).padding(ui::tokens::SP1).into(),
+    };
+    if current {
+        container(row).id(match_id()).width(Length::Fill).into()
+    } else {
+        row
+    }
+}
+
+fn chips<'a, T: PartialEq + Copy + 'a>(
+    look: &Look,
+    items: &[(T, &'static str)],
+    selected: T,
+    message: impl Fn(T) -> TimelineMsg,
+) -> Row<'a, Msg> {
+    Row::with_children(items.iter().map(|&(value, label)| {
+        let kind = if value == selected {
+            Kind::Default
+        } else {
+            Kind::Ghost
+        };
+        ui::btn(look, kind, label)
+            .size(Size::Sm)
+            .on_press(send(message(value)))
+            .into()
+    }))
+    .spacing(ui::tokens::SP_H)
+}
+
+fn search_row<'a>(app: &'a App, look: &Look, hits: usize) -> Element<'a, Msg> {
+    let state = &app.panel.timeline;
+    let hint = if state.all {
+        "Search every session"
+    } else {
+        "Search prompts, files and commands"
+    };
+    let field = ui::field(look, hint, state.search.clone())
+        .on_input(|text| send(TimelineMsg::Search(text)))
+        .on_submit(send(TimelineMsg::Step(true)));
+    let mut line = row![field]
+        .spacing(ui::tokens::SP1)
+        .align_y(Alignment::Center);
+    if !state.all && !state.search.trim().is_empty() {
+        let count = if hits == 0 {
+            "No matches".to_owned()
+        } else {
+            format!("{} of {hits}", state.match_at.min(hits - 1) + 1)
+        };
+        line = line.push(ui::line(look, Role::Caption, Ink::Text3, count));
+        for (icon, label, forward) in [
+            (icons::CHEVRON_UP, "Previous match", false),
+            (icons::CHEVRON_DOWN, "Next match (Enter)", true),
+        ] {
+            line = line.push(ui::icon_btn(
+                look,
+                icon,
+                label,
+                IconSize::Sm,
+                false,
+                (hits > 0).then(|| send(TimelineMsg::Step(forward))),
+            ));
+        }
+    }
+    line.into()
+}
+
+fn events<'a>(app: &'a App, look: &Look, shown: &[TimelineEvent]) -> Column<'a, Msg> {
+    let state = &app.panel.timeline;
+    let mut list = Column::new().spacing(ui::tokens::SP2);
+    if shown.is_empty() {
+        let words = if !state.events.is_empty() {
+            "No events match."
+        } else if state.past.is_some() {
+            "Loading the session log…"
+        } else {
+            "Nothing yet. It fills in after your first message."
+        };
+        return list.push(ui::empty_line(look, words));
+    }
+    let current = state.current(shown);
+    // The match being stood on stays listed even when it is older than the newest events.
+    let start = shown
+        .len()
+        .saturating_sub(SHOWN)
+        .min(current.unwrap_or(usize::MAX));
+    if start > 0 {
+        list = list.push(ui::tc(
+            look,
+            Role::Caption,
+            Ink::Text3,
+            format!("{start} earlier events are not listed."),
+        ));
+    }
+    let folder = folder(app);
+    for (index, event) in shown.iter().enumerate().skip(start).take(SHOWN) {
+        list = list.push(event_row(
+            look,
+            event,
+            &folder,
+            &state.search,
+            current == Some(index),
+        ));
+    }
+    list
 }
 
 pub(super) fn timeline_body(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.panel.timeline;
-    let filters = Row::with_children(Filter::ALL.into_iter().map(|(filter, label)| {
-        let kind = if state.filter == filter {
-            Kind::Default
-        } else {
-            Kind::Ghost
-        };
-        ui::btn(&look, kind, label)
-            .size(ui::Size::Sm)
-            .on_press(send(TimelineMsg::Filter(filter)))
-            .into()
-    }))
-    .spacing(ui::tokens::SP_H)
-    .wrap();
-    let search = ui::field(&look, "Search the timeline", state.search.clone())
-        .on_input(|text| send(TimelineMsg::Search(text)));
-    let events = state.shown();
-    let mut list = Column::new().spacing(ui::tokens::SP3);
-    if events.is_empty() {
-        let words = if state.events.is_empty() {
-            "Nothing yet. It fills in after your first message."
-        } else {
-            "Nothing matches."
-        };
-        list = list.push(ui::empty_line(&look, words));
+    let mut body = Column::new().spacing(ui::tokens::SP3);
+    if let Some(past) = &state.past {
+        body = body.push(
+            column![
+                ui::tc(
+                    &look,
+                    Role::Label,
+                    Ink::Text,
+                    format!("Past session: {}", ui::isolate(&past.title))
+                )
+                .width(Length::Fill),
+                row![
+                    ui::btn(&look, Kind::Default, "Back to results")
+                        .size(Size::Sm)
+                        .on_press(send(TimelineMsg::LeavePast)),
+                    Space::new().width(Length::Fill),
+                    ui::btn(&look, Kind::Primary, "Resume session")
+                        .size(Size::Sm)
+                        .on_press(send(TimelineMsg::ResumePast)),
+                ],
+            ]
+            .spacing(ui::tokens::SP2),
+        );
     }
-    let skipped = events.len().saturating_sub(SHOWN);
-    if skipped > 0 {
-        list = list.push(ui::tc(
-            &look,
-            Role::Caption,
-            Ink::Text3,
-            format!("{skipped} earlier events are not listed."),
-        ));
+    let shown = state.shown();
+    if !state.all {
+        body = body.push(summary::head(app, &look));
+        if state.past.is_none() {
+            if let Some(bar) = summary::bar(app, &look) {
+                body = body.push(bar);
+            }
+        }
     }
-    for event in &events[skipped..] {
-        list = list.push(event_row(&look, event));
+    let filters: Vec<(Filter, &'static str)> = Filter::ALL
+        .into_iter()
+        .filter(|(filter, _)| !state.all || *filter != Filter::Approvals)
+        .collect();
+    body = body.push(chips(&look, &filters, state.filter, TimelineMsg::Filter).wrap());
+    body = body.push(chips(
+        &look,
+        &[(false, "This session"), (true, "All sessions")],
+        state.all,
+        TimelineMsg::Scope,
+    ));
+    let hits = search_events(&shown, &state.search).len();
+    body = body.push(search_row(app, &look, hits));
+    if state.all {
+        return body.push(search::results(app, &look)).into();
     }
+    if let Some(insights) = summary::insights(app, &look, &folder(app)) {
+        body = body.push(insights);
+    }
+    body = body.push(events(app, &look, &shown));
     let export = ui::btn(&look, Kind::Default, "Export as Markdown")
-        .size(ui::Size::Sm)
-        .on_press_maybe((!events.is_empty()).then(|| send(TimelineMsg::Export)));
-    column![filters, search, list, export]
-        .spacing(ui::tokens::SP3)
-        .align_x(Alignment::Start)
-        .into()
+        .size(Size::Sm)
+        .on_press_maybe((!shown.is_empty()).then(|| send(TimelineMsg::Export)));
+    body.push(export).into()
 }

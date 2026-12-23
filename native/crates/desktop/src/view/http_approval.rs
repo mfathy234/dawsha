@@ -1,6 +1,6 @@
 //! The question an agent's HTTP request waits on: who asks, where to, with what, and Allow or Deny.
 
-use crate::app::http::agents::HttpAgentMsg;
+use crate::app::http::agents::{HttpAgentMsg, Pending};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Size, Tone};
@@ -33,84 +33,29 @@ fn mono(look: &Look, content: String, height: f32) -> Element<'static, Msg> {
 }
 
 /// The prompt for the oldest waiting request, in the bottom-right corner.
+/// True while the Side panel's HTTP tab of the asking session is open, which asks in place.
+fn asked_in_side_panel(app: &App, pending: &Pending) -> bool {
+    app.layout == crate::app::Layout::Panel
+        && app.settings.sessions.panel_open
+        && app.settings.sessions.panel_tab == crate::sessions_prefs::SideTab::Http
+        && app
+            .panes
+            .get(app.focused)
+            .is_some_and(|pane| pane.snapshot.session.0.to_string() == pending.approval.pane_id)
+}
+
 pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let (pending, waiting) = app.http_agents.hub.front()?;
-    let id = pending.id;
-    let ask = pending.approval;
-    let look = Look::new(p);
-    let folder = std::path::Path::new(&ask.project).file_name().map_or_else(
-        || ask.project.clone(),
-        |name| name.to_string_lossy().into_owned(),
-    );
-    let head = column![
-        ui::t(
-            &look,
-            Role::CardTitle,
-            format!("{} wants to send a request", agent_name(&ask.agent)),
-        )
-        .width(Length::Fill),
-        row![
-            ui::tc(&look, Role::Caption, Ink::Text2, ui::fit_text(&folder, 34)),
-            Space::new().width(Length::Fill),
-            ui::chip::<Msg>(&look, Tone::Needs, ui::fit_text(&ask.environment_name, 30)),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center),
-    ]
-    .spacing(ui::tokens::SP1);
-    let mut body = column![
-        head,
-        row![ui::method_chip::<Msg>(&look, ask.method.clone())],
-        mono(&look, ask.url.clone(), URL_HEIGHT),
-    ]
-    .spacing(ui::tokens::SP2);
-    if !ask.body_preview.is_empty() {
-        let mut shown: String = ask.body_preview.chars().take(BODY_SHOWN).collect();
-        if shown.len() < ask.body_preview.len() {
-            shown.push_str("\n… (more not shown)");
-        }
-        body = body.push(mono(&look, shown, BODY_HEIGHT));
-    }
-    if let Some(name) = &ask.request_name {
-        body = body.push(ui::tc(
-            &look,
-            Role::Caption,
-            Ink::Text2,
-            format!("From: {}", ui::fit_text(name, 60)),
-        ));
-    }
-    if ask.environment_id.is_some() {
-        body = body.push(ui::check(
-            &look,
-            format!(
-                "Always allow writes on {}",
-                ui::fit_text(&ask.environment_name, 30)
-            ),
-            app.http_agents.remember == Some(id),
-            move |on| Msg::HttpAgents(HttpAgentMsg::Remember(id, on)),
-        ));
+    if asked_in_side_panel(app, &pending) {
+        return None;
     }
     let more = if waiting > 1 {
         format!("{} more waiting", waiting - 1)
     } else {
         String::new()
     };
-    let answer = |kind, label: &'static str, message| {
-        ui::btn(&look, kind, label)
-            .size(Size::Sm)
-            .on_press(Msg::HttpAgents(message))
-    };
-    body = body.push(
-        row![
-            ui::tc(&look, Role::Caption, Ink::Text2, more),
-            Space::new().width(Length::Fill),
-            answer(Kind::Default, "Deny", HttpAgentMsg::Deny(id)),
-            answer(Kind::Primary, "Allow", HttpAgentMsg::Allow(id)),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center),
-    );
-    let card = container(body)
+    let look = Look::new(p);
+    let card = container(question(app, &look, pending, more, true))
         .padding(ui::tokens::SP4)
         .width(Length::Fixed(WIDTH))
         .style(move |_| ui::card::overlay_style(&look, ui::tokens::R_CARD));
@@ -123,4 +68,88 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
             .align_y(Vertical::Bottom)
             .into(),
     )
+}
+
+/// The question itself with its answers. `can_allow` is off for a request that is not at the front of the queue.
+pub(in crate::view) fn question(
+    app: &App,
+    look: &Look,
+    pending: Pending,
+    more: String,
+    can_allow: bool,
+) -> Element<'static, Msg> {
+    let id = pending.id;
+    let ask = pending.approval;
+    let folder = std::path::Path::new(&ask.project).file_name().map_or_else(
+        || ask.project.clone(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let head = column![
+        ui::t(
+            look,
+            Role::CardTitle,
+            format!("{} wants to send a request", agent_name(&ask.agent)),
+        )
+        .width(Length::Fill),
+        row![
+            ui::tc(look, Role::Caption, Ink::Text2, ui::fit_text(&folder, 34)),
+            Space::new().width(Length::Fill),
+            ui::chip::<Msg>(look, Tone::Needs, ui::fit_text(&ask.environment_name, 30)),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Vertical::Center),
+    ]
+    .spacing(ui::tokens::SP1);
+    let mut body = column![
+        head,
+        row![ui::method_chip::<Msg>(look, ask.method.clone())],
+        mono(look, ask.url.clone(), URL_HEIGHT),
+    ]
+    .spacing(ui::tokens::SP2);
+    if !ask.body_preview.is_empty() {
+        let mut shown: String = ask.body_preview.chars().take(BODY_SHOWN).collect();
+        if shown.len() < ask.body_preview.len() {
+            shown.push_str("\n… (more not shown)");
+        }
+        body = body.push(mono(look, shown, BODY_HEIGHT));
+    }
+    if let Some(name) = &ask.request_name {
+        body = body.push(ui::tc(
+            look,
+            Role::Caption,
+            Ink::Text2,
+            format!("From: {}", ui::fit_text(name, 60)),
+        ));
+    }
+    if ask.environment_id.is_some() {
+        body = body.push(ui::check(
+            look,
+            format!(
+                "Always allow writes on {}",
+                ui::fit_text(&ask.environment_name, 30)
+            ),
+            app.http_agents.remember == Some(id),
+            move |on| Msg::HttpAgents(HttpAgentMsg::Remember(id, on)),
+        ));
+    }
+    let answer = |kind, label: &'static str, message: Option<HttpAgentMsg>| {
+        ui::btn(look, kind, label)
+            .size(Size::Sm)
+            .on_press_maybe(message.map(Msg::HttpAgents))
+    };
+    body = body.push(
+        row![
+            ui::tc(look, Role::Caption, Ink::Text2, more),
+            Space::new().width(Length::Fill),
+            answer(Kind::Default, "Deny", Some(HttpAgentMsg::Deny(id))),
+            answer(
+                Kind::Primary,
+                "Allow",
+                can_allow.then_some(HttpAgentMsg::Allow(id))
+            ),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Vertical::Center),
+    );
+    body.into()
 }

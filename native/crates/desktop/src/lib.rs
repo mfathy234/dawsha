@@ -131,6 +131,7 @@ pub mod team_board_saved;
 pub mod team_board_text;
 pub mod team_board_ui;
 pub mod theme;
+pub mod timeline_insights;
 pub mod timeline_tools;
 #[cfg(windows)]
 pub mod tray;

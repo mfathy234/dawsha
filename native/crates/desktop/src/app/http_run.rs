@@ -108,7 +108,7 @@ pub(super) fn jar(state: &super::http::HttpState) -> Vec<dawsha_http::Cookie> {
         .collect()
 }
 
-fn cookie_value(cookie: &dawsha_http::Cookie) -> Value {
+pub(super) fn cookie_value(cookie: &dawsha_http::Cookie) -> Value {
     serde_json::json!({
         "name": cookie.name,
         "value": cookie.value,

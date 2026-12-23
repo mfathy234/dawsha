@@ -8,7 +8,7 @@ use crate::ui::{self, icons, Ink, Kind, Look, Role};
 use dawsha_chat::ToolCall;
 use dawsha_turns::checks::{status_text, CheckResult, CheckStatus};
 use iced::alignment::Alignment;
-use iced::widget::{column, container, row, Column, Space};
+use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
 
 /// The widest a card with a diff, a commit box or checks grows; command output stops at the same edge.
@@ -387,13 +387,13 @@ pub(super) fn check_row(look: &Look, result: &CheckResult) -> Element<'static, M
     };
     let mut body = column![row![
         ui::swatch(color, 8.0, 8.0, 4.0),
-        ui::line(
+        iced::widget::container(ui::fit_line(
             look,
             Role::MonoSm,
             Ink::Text,
             ui::fit_text(&result.display, TARGET_CHARS)
-        ),
-        Space::new().width(Length::Fill),
+        ))
+        .width(Length::Fill),
         ui::line(look, Role::Caption, ink, status_text(result)),
     ]
     .spacing(ui::tokens::SP2)

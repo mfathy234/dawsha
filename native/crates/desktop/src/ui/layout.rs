@@ -311,6 +311,23 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// The widget id of the right side panel's scroll area.
+pub const SIDE_SCROLL: &str = "side-panel-body";
+
+fn named_scroll<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .id(iced::widget::Id::new(id))
+        .direction(thin())
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 /// The Settings page's scroll area: the column starts under the header and keeps one gutter.
 pub fn settings_scroll<'a, M: 'a>(
     look: &Look,
@@ -523,7 +540,12 @@ pub fn side_panel<'a, M: 'a>(
             .align_y(Vertical::Center),
         tabs,
         super::card::seam(look),
-        container(scroll(look, container(body).padding(SP4))).height(Length::Fill),
+        container(named_scroll(
+            look,
+            SIDE_SCROLL,
+            container(body).padding(SP4)
+        ))
+        .height(Length::Fill),
     ];
     if let Some(foot) = foot {
         col = col.push(super::card::seam(look)).push(

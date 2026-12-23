@@ -1,0 +1,449 @@
+//! The quick request line of the Side panel's HTTP tab: a URL, a curl or the name of a saved request, sent from the
+//! session without touching what the HTTP screen has open.
+
+use super::http_update_runtime::{apply_effects, history_entry, remember};
+use super::*;
+use dawsha_core::ids::SessionId;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::atomic::AtomicBool;
+
+pub const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+
+/// The most saved names offered while typing.
+const SUGGESTED: usize = 5;
+
+/// The line's text and what goes with it.
+#[derive(Default)]
+pub struct Quick {
+    pub text: String,
+    method: Option<&'static str>,
+    pub method_open: bool,
+    pub env_open: bool,
+    /// The calls of the list that show their response.
+    pub open: HashSet<String>,
+    pub hint: String,
+    pub failed: bool,
+    /// The headers, body and secrets of a pasted curl.
+    draft: Option<Draft>,
+    cancel: Option<Arc<AtomicBool>>,
+    seq: u64,
+}
+
+#[derive(Clone)]
+struct Draft {
+    request: Value,
+    secrets: BTreeMap<String, String>,
+}
+
+impl Quick {
+    pub fn method(&self) -> &'static str {
+        self.method.unwrap_or("GET")
+    }
+
+    pub fn sending(&self) -> bool {
+        self.cancel.is_some()
+    }
+
+    fn say(&mut self, hint: impl Into<String>, failed: bool) {
+        self.hint = hint.into();
+        self.failed = failed;
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum QuickMsg {
+    Text(String),
+    Pasted(String),
+    MethodMenu(bool),
+    Method(&'static str),
+    EnvMenu(bool),
+    Environment(Option<String>),
+    Send(SessionId),
+    Cancel,
+    Done(Box<Done>),
+    /// Shows or hides the response of a listed call.
+    Call(String),
+    /// Opens a listed call on the HTTP screen.
+    OpenCall(String),
+}
+
+/// What a finished quick send brings back.
+#[derive(Debug, Clone)]
+pub struct Done {
+    seq: u64,
+    pane: String,
+    request_id: Option<String>,
+    send: SendDone,
+}
+
+fn is_curl(text: &str) -> bool {
+    let mut words = text.split_whitespace();
+    words.next().is_some_and(|word| {
+        word.eq_ignore_ascii_case("curl") || word.eq_ignore_ascii_case("curl.exe")
+    }) && words.next().is_some()
+}
+
+/// A pasted curl reaches a one-line field without its line breaks, leaving the `\` that joined them.
+fn joined(text: &str) -> String {
+    text.split(' ')
+        .filter(|word| *word != "\\")
+        .map(|word| {
+            word.strip_prefix("\\-")
+                .map_or_else(|| word.to_owned(), |rest| format!("-{rest}"))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The saved requests of the workspace as (collection, id, name).
+fn saved(workspace: &Value) -> Vec<(String, String, String)> {
+    let mut all = Vec::new();
+    for collection in workspace["collections"].as_array().into_iter().flatten() {
+        let Some(id) = collection["id"].as_str() else {
+            continue;
+        };
+        for (request, value) in collection["requests"].as_object().into_iter().flatten() {
+            if let Some(name) = value["name"].as_str() {
+                all.push((id.to_owned(), request.clone(), name.to_owned()));
+            }
+        }
+    }
+    all
+}
+
+fn is_address(text: &str) -> bool {
+    let lower = text.to_lowercase();
+    ["http://", "https://", "{{", "/"]
+        .iter()
+        .any(|start| lower.starts_with(start))
+}
+
+/// The saved names that hold what is typed.
+pub fn suggestions(state: &HttpState) -> Vec<String> {
+    let text = state.quick.text.trim().to_lowercase();
+    let Some(workspace) = state.workspace.as_ref() else {
+        return Vec::new();
+    };
+    if text.is_empty() || is_address(&text) || text.starts_with("curl") {
+        return Vec::new();
+    }
+    saved(workspace)
+        .into_iter()
+        .map(|(_, _, name)| name)
+        .filter(|name| name.to_lowercase().contains(&text) && name.to_lowercase() != text)
+        .take(SUGGESTED)
+        .collect()
+}
+
+/// What the line asks to send.
+struct Planned {
+    request: Value,
+    collection_id: Option<String>,
+    secrets: BTreeMap<String, String>,
+}
+
+fn saved_named(workspace: &Value, text: &str) -> Option<Planned> {
+    if is_address(text) || text.contains('.') {
+        return None;
+    }
+    let lower = text.to_lowercase();
+    let all = saved(workspace);
+    let (collection, id, _) = all
+        .iter()
+        .find(|item| item.2.to_lowercase() == lower)
+        .or_else(|| {
+            all.iter()
+                .find(|item| item.2.to_lowercase().starts_with(&lower))
+        })?;
+    let request = workspace["collections"]
+        .as_array()?
+        .iter()
+        .find(|item| item["id"].as_str() == Some(collection.as_str()))?["requests"][id.as_str()]
+    .clone();
+    Some(Planned {
+        request,
+        collection_id: Some(collection.clone()),
+        secrets: BTreeMap::new(),
+    })
+}
+
+fn plan(workspace: &Value, quick: &Quick, text: &str) -> Result<Planned, String> {
+    if is_curl(text) {
+        let parsed = dawsha_http::parse_curl(&joined(text), false)?;
+        return Ok(Planned {
+            request: parsed.request,
+            collection_id: None,
+            secrets: parsed.secrets,
+        });
+    }
+    let typed = text
+        .split_once(char::is_whitespace)
+        .and_then(|(first, rest)| {
+            let method = METHODS.iter().find(|m| m.eq_ignore_ascii_case(first))?;
+            Some((*method, rest.trim()))
+        });
+    if typed.is_none() {
+        if let Some(found) = saved_named(workspace, text) {
+            return Ok(found);
+        }
+    }
+    let (method, url) = typed.unwrap_or((quick.method(), text));
+    let (mut request, secrets) = quick.draft.as_ref().map_or_else(
+        || {
+            let blank = json!({"kind":"http","params":[],"pathVariables":[],"headers":[],
+                "body":{"type":"none"},"auth":{"type":"none"},
+                "scripts":{"preRequest":"","postResponse":""}});
+            (blank, BTreeMap::new())
+        },
+        |draft| (draft.request.clone(), draft.secrets.clone()),
+    );
+    request["id"] = json!(fresh_id("request"));
+    request["name"] = json!(url);
+    request["method"] = json!(method);
+    request["url"] = json!(url);
+    Ok(Planned {
+        request,
+        collection_id: None,
+        secrets,
+    })
+}
+
+fn pasted(app: &mut crate::app::App, text: String) {
+    let quick = &mut app.http.quick;
+    if !is_curl(&text) {
+        quick.text = text;
+        return;
+    }
+    match dawsha_http::parse_curl(&joined(&text), false) {
+        Ok(parsed) => {
+            let method = parsed.request["method"].as_str().unwrap_or("GET");
+            quick.method = METHODS.into_iter().find(|m| *m == method);
+            quick.text = parsed.request["url"].as_str().unwrap_or("").to_owned();
+            quick.draft = Some(Draft {
+                request: parsed.request,
+                secrets: parsed.secrets,
+            });
+            quick.say("Headers and body come from the curl. Press Send.", false);
+        }
+        Err(error) => {
+            quick.text = text;
+            quick.say(error, true);
+        }
+    }
+}
+
+fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> {
+    let text = app.http.quick.text.trim().to_owned();
+    if text.is_empty() || app.http.quick.sending() {
+        return Task::none();
+    }
+    // The history is written whole, so nothing is sent before it has been read.
+    let Some(workspace) = app.http.workspace.clone() else {
+        return Task::none();
+    };
+    let planned = match plan(&workspace, &app.http.quick, &text) {
+        Ok(planned) => planned,
+        Err(error) => {
+            app.http.quick.say(error, true);
+            return Task::none();
+        }
+    };
+    if planned.request["url"].as_str().is_none_or(str::is_empty) {
+        app.http.quick.say("That request has no URL.", true);
+        return Task::none();
+    }
+    let cancel = Arc::new(AtomicBool::new(false));
+    let signal = Arc::clone(&cancel);
+    app.http.quick.seq = app.http.quick.seq.wrapping_add(1);
+    app.http.quick.cancel = Some(cancel);
+    app.http.quick.say("", false);
+    let seq = app.http.quick.seq;
+    let pane = session.0.to_string();
+    let project_dir = app.settings.folder.clone();
+    let environment_id = crate::app::http_run::active_environment(&workspace);
+    let mut cookies = crate::app::http_run::jar(&app.http);
+    Task::perform(
+        async move {
+            std::thread::spawn(move || {
+                let Planned {
+                    request,
+                    collection_id,
+                    secrets: variables,
+                } = planned;
+                let mut after = workspace.clone();
+                let done = dawsha_http::run_exchange(
+                    &dawsha_http::Exchange {
+                        request: &request,
+                        collection_id: collection_id.as_deref(),
+                        environment_id: environment_id.as_deref(),
+                        variables: &variables,
+                        scripts: true,
+                        body_cap_bytes: crate::app::http_run::BODY_CAP,
+                        project_dir: project_dir.as_deref(),
+                        cancelled: Some(&signal),
+                    },
+                    &mut after,
+                    &mut cookies,
+                );
+                // A token moved out of a curl is not one of the workspace's secrets, so it is masked here.
+                let mut secrets = done.secrets;
+                secrets.extend(variables.into_values().filter(|value| !value.is_empty()));
+                Box::new(Done {
+                    seq,
+                    pane,
+                    request_id: request["id"].as_str().map(str::to_owned),
+                    send: SendDone {
+                        seq,
+                        response: done
+                            .response
+                            .map(|response| dawsha_http::mask_secrets(&response, &secrets))
+                            .map_err(|error| dawsha_http::mask_text(&error, &secrets)),
+                        request: dawsha_http::mask_secrets(&done.request, &secrets),
+                        secrets,
+                        effects: Effects {
+                            before: workspace,
+                            after,
+                            collection_id,
+                            environment_id,
+                        },
+                        cookies: cookies
+                            .iter()
+                            .map(crate::app::http_run::cookie_value)
+                            .collect(),
+                    },
+                })
+            })
+            .join()
+            .ok()
+        },
+        |done| {
+            crate::app::Msg::Http(HttpMsg::Quick(
+                done.map_or(QuickMsg::Cancel, QuickMsg::Done),
+            ))
+        },
+    )
+}
+
+fn outcome(response: &Value) -> String {
+    let status = response["status"].as_u64().unwrap_or_default();
+    let words = response["statusText"].as_str().unwrap_or_default();
+    let took = response["timing"]["totalMs"].as_f64().unwrap_or_default();
+    format!("Sent. {status} {words} in {took:.0} ms")
+}
+
+fn done(app: &mut crate::app::App, done: Done) -> Task<crate::app::Msg> {
+    if done.seq != app.http.quick.seq || !app.http.quick.sending() {
+        return Task::none();
+    }
+    app.http.quick.cancel = None;
+    let SendDone {
+        response,
+        request,
+        secrets,
+        effects,
+        cookies,
+        ..
+    } = done.send;
+    let saved = apply_effects(app, &effects);
+    let jar = if cookies == app.http.cookies {
+        Task::none()
+    } else {
+        app.http.cookies = cookies;
+        persist_cookies(app)
+    };
+    let response = match response {
+        Ok(response) => {
+            app.http.quick.say(outcome(&response), false);
+            response
+        }
+        Err(error) => {
+            app.http.quick.say(error.clone(), true);
+            json!({"error": error})
+        }
+    };
+    let entry = history_entry(
+        &response,
+        &request,
+        &secrets,
+        (done.request_id, effects.collection_id),
+        Some(&done.pane),
+    );
+    Task::batch([saved, jar, remember(app, entry)])
+}
+
+fn open_call(app: &mut crate::app::App, id: &str) -> Task<crate::app::Msg> {
+    let Some(at) = app
+        .http
+        .history
+        .iter()
+        .position(|entry| entry["id"].as_str() == Some(id))
+    else {
+        return Task::none();
+    };
+    let entry = &app.http.history[at];
+    let of = |key: &str| entry[key].as_str().map(str::to_owned);
+    let saved_request = of("collectionId")
+        .zip(of("requestId"))
+        .filter(|(collection, request)| {
+            app.http.workspace.as_ref().is_some_and(|workspace| {
+                saved(workspace)
+                    .iter()
+                    .any(|item| &item.0 == collection && &item.1 == request)
+            })
+        });
+    let shown = crate::app::update(app, crate::app::Msg::SetLayout(crate::app::Layout::Http));
+    let opened = match saved_request {
+        Some((collection, request)) => {
+            app.http.page = HttpPage::Collections;
+            super::update(app, HttpMsg::SelectRequestInCollection(collection, request))
+        }
+        None => {
+            // The History page counts in its filtered list, so the filters are cleared first.
+            app.http.history_search.clear();
+            app.http.history_status.clear();
+            app.http.history_method.clear();
+            app.http.history_who.clear();
+            super::update(app, HttpMsg::SelectHistory(at))
+        }
+    };
+    Task::batch([shown, opened])
+}
+
+pub(super) fn update(app: &mut crate::app::App, message: QuickMsg) -> Task<crate::app::Msg> {
+    let quick = &mut app.http.quick;
+    match message {
+        QuickMsg::Text(text) => {
+            if text.is_empty() {
+                quick.draft = None;
+                quick.say("", false);
+            }
+            quick.text = text;
+        }
+        QuickMsg::Pasted(text) => pasted(app, text),
+        QuickMsg::MethodMenu(open) => quick.method_open = open,
+        QuickMsg::Method(method) => {
+            quick.method = Some(method);
+            quick.method_open = false;
+        }
+        QuickMsg::EnvMenu(open) => quick.env_open = open,
+        QuickMsg::Environment(id) => {
+            quick.env_open = false;
+            return super::update(app, HttpMsg::SetEnvironment(id));
+        }
+        QuickMsg::Send(session) => return send(app, session),
+        QuickMsg::Cancel => {
+            if let Some(cancel) = quick.cancel.take() {
+                cancel.store(true, Ordering::Relaxed);
+                quick.say("Request cancelled.", false);
+            }
+        }
+        QuickMsg::Done(answer) => return done(app, *answer),
+        QuickMsg::Call(id) => {
+            if !quick.open.remove(&id) {
+                quick.open.insert(id);
+            }
+        }
+        QuickMsg::OpenCall(id) => return open_call(app, &id),
+    }
+    Task::none()
+}

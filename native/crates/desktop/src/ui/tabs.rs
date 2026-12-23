@@ -174,7 +174,11 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     super::slide::slide(strip.width(strip_width), chosen, underline).into()
 }
 
+/// The least room between two words of the side panel's tabs.
+const LABEL_GAP: f32 = 6.0;
+
 /// One tab of the side panel: an icon over a short word.
+#[derive(Clone)]
 pub struct PanelTabItem<M> {
     /// The picture above the word.
     pub icon: super::icons::Icon,
@@ -188,9 +192,28 @@ pub struct PanelTabItem<M> {
     pub on_press: M,
 }
 
-/// The side panel's tabs: equal shares of the width, so none is ever cut off.
+/// The side panel's tabs: equal shares of the width, so none is ever cut off. When two words would
+/// touch, only the open tab keeps its word and the others say theirs in a tooltip.
 pub fn panel_tabs<'a, M: Clone + 'a>(look: &Look, items: Vec<PanelTabItem<M>>) -> Element<'a, M> {
     let look = *look;
+    container(iced::widget::responsive(move |size| {
+        let share = (size.width - 2.0 * SP_H) / items.len().max(1) as f32;
+        let wide =
+            |item: &PanelTabItem<M>| super::typo::text_width(item.label, Role::Caption, None);
+        let words = items
+            .windows(2)
+            .all(|pair| share - (wide(&pair[0]) + wide(&pair[1])) / 2.0 >= LABEL_GAP);
+        panel_strip(look, items.clone(), words)
+    }))
+    .height(Length::Fixed(PANEL_TAB))
+    .into()
+}
+
+fn panel_strip<'a, M: Clone + 'a>(
+    look: Look,
+    items: Vec<PanelTabItem<M>>,
+    words: bool,
+) -> Element<'a, M> {
     let chosen = items.iter().position(|item| item.selected);
     let mut strip = row![].width(Length::Fill);
     for item in items {
@@ -203,39 +226,49 @@ pub fn panel_tabs<'a, M: Clone + 'a>(look: &Look, items: Vec<PanelTabItem<M>>) -
             let count = super::typo::plain(Role::Caption, item.count).color(look.accent_ink);
             top = top.push(count);
         }
-        let face = container(
-            iced::widget::column![top, super::typo::plain(Role::Caption, item.label),]
-                .spacing(SP1)
-                .align_x(Horizontal::Center),
-        )
-        .center(Length::Fill);
-        strip = strip.push(
-            super::press::press(face)
+        let mut face = iced::widget::column![top]
+            .spacing(SP1)
+            .align_x(Horizontal::Center);
+        face = if words || selected {
+            face.push(super::typo::plain(Role::Caption, item.label))
+        } else {
+            // Keeps the icons of all tabs on one line.
+            face.push(iced::widget::Space::new().height(Length::Fixed(Role::Caption.metrics().1)))
+        };
+        let face = container(face).center(Length::Fill);
+        let tab: Element<'a, M> = super::press::press(face)
+            .width(Length::FillPortion(1))
+            .height(Length::Fixed(PANEL_TAB))
+            .padding(0)
+            .on_press(item.on_press)
+            .style(move |_, status| {
+                use iced::widget::button::Status::{Hovered, Pressed};
+                iced::widget::button::Style {
+                    background: Some(Background::Color(match status {
+                        Hovered => look.hover,
+                        Pressed => look.press,
+                        _ => Color::TRANSPARENT,
+                    })),
+                    text_color: if selected || matches!(status, Hovered | Pressed) {
+                        look.p.text
+                    } else {
+                        look.p.text2
+                    },
+                    border: Border {
+                        radius: R_CONTROL.into(),
+                        ..Border::default()
+                    },
+                    ..iced::widget::button::Style::default()
+                }
+            })
+            .into();
+        strip = strip.push(if words || selected {
+            tab
+        } else {
+            container(super::tip_on(&look, tab, item.label))
                 .width(Length::FillPortion(1))
-                .height(Length::Fixed(PANEL_TAB))
-                .padding(0)
-                .on_press(item.on_press)
-                .style(move |_, status| {
-                    use iced::widget::button::Status::{Hovered, Pressed};
-                    iced::widget::button::Style {
-                        background: Some(Background::Color(match status {
-                            Hovered => look.hover,
-                            Pressed => look.press,
-                            _ => Color::TRANSPARENT,
-                        })),
-                        text_color: if selected || matches!(status, Hovered | Pressed) {
-                            look.p.text
-                        } else {
-                            look.p.text2
-                        },
-                        border: Border {
-                            radius: R_CONTROL.into(),
-                            ..Border::default()
-                        },
-                        ..iced::widget::button::Style::default()
-                    }
-                }),
-        );
+                .into()
+        });
     }
     let underline = super::slide::Mark::Underline {
         color: look.p.accent,

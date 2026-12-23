@@ -268,6 +268,21 @@ pub fn seam<'a, M: 'a>(look: &Look) -> Element<'a, M> {
     rule(look.seam)
 }
 
+/// The gap above or below a draggable card, marked while the dragged one would land there.
+pub fn drop_slot<'a, M: 'a>(look: &Look, marked: bool) -> Element<'a, M> {
+    let color = if marked {
+        look.p.accent
+    } else {
+        Color::TRANSPARENT
+    };
+    container(Space::new().width(Length::Fill).height(Length::Fixed(2.0)))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A 1 px horizontal line in `color`.
 pub(crate) fn rule<'a, M: 'a>(color: Color) -> Element<'a, M> {
     container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
