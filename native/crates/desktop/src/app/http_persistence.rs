@@ -62,8 +62,10 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     let mut left = Task::none();
     if app.http.owner != folder {
         left = leave(app);
+        super::parked::park(&mut app.http);
         forget(&mut app.http);
         app.http.owner = folder.clone();
+        super::parked::resume(&mut app.http);
     } else if app.http.loading {
         return Task::none();
     }
@@ -71,6 +73,7 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     app.http.error = None;
     let (root, machine, secrets) = paths(app);
     let guard = app.http.disk.clone();
+    let asked = folder.clone();
     let read = Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
@@ -108,7 +111,7 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
                 .unwrap_or(stored_layout == "code");
             Ok((workspace, cookies, history, layout, code_open, tabs))
         },
-        |result| crate::app::Msg::Http(HttpMsg::Loaded(result)),
+        move |result| for_project(asked.clone(), HttpMsg::Loaded(result)),
     );
     Task::batch([left, read])
 }
@@ -116,6 +119,7 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
 pub(super) fn persist_history(app: &crate::app::App) -> Task<crate::app::Msg> {
     let history = app.http.history.clone();
     let (_, machine, secrets) = paths(app);
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -128,7 +132,7 @@ pub(super) fn persist_history(app: &crate::app::App) -> Task<crate::app::Msg> {
             .join()
             .unwrap_or_else(|_| Err("The HTTP history worker stopped unexpectedly.".to_owned()))
         },
-        |result| crate::app::Msg::Http(HttpMsg::HistorySaved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::HistorySaved(result)),
     )
 }
 
@@ -141,6 +145,7 @@ pub(super) fn persist_layout(app: &crate::app::App) -> Task<crate::app::Msg> {
     .to_owned();
     let code_open = app.http.code_open;
     let (_, machine, secrets) = paths(app);
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -154,7 +159,7 @@ pub(super) fn persist_layout(app: &crate::app::App) -> Task<crate::app::Msg> {
             .join()
             .unwrap_or_else(|_| Err("The HTTP layout worker stopped unexpectedly.".to_owned()))
         },
-        |result| crate::app::Msg::Http(HttpMsg::LayoutSaved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::LayoutSaved(result)),
     )
 }
 
@@ -180,6 +185,7 @@ pub(super) fn persist_tabs(app: &crate::app::App) -> Task<crate::app::Msg> {
     let tabs = tabs_value(&app.http);
     let (_, machine, secrets) = paths(app);
     let version = next_tab_version(&machine);
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             std::thread::spawn(move || {
@@ -195,7 +201,7 @@ pub(super) fn persist_tabs(app: &crate::app::App) -> Task<crate::app::Msg> {
             .join()
             .unwrap_or_else(|_| Err("The HTTP tab save worker stopped unexpectedly.".to_owned()))
         },
-        |result| crate::app::Msg::Http(HttpMsg::TabsSaved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::TabsSaved(result)),
     )
 }
 
@@ -237,6 +243,27 @@ pub(super) fn update_cookies(
 }
 
 pub(super) fn save(app: &mut crate::app::App) -> Task<crate::app::Msg> {
+    save_into(app, None)
+}
+
+/// Saves the open request; a new one goes into `folder` of its collection.
+pub(super) fn save_into(
+    app: &mut crate::app::App,
+    folder: Option<String>,
+) -> Task<crate::app::Msg> {
+    let known = app.http.collection_id.as_deref().is_some_and(|id| {
+        app.http.workspace.as_ref().is_some_and(|workspace| {
+            workspace["collections"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|collection| collection["id"] == id)
+        })
+    });
+    if !known && app.http.request_is_new {
+        super::tree_ops::ask_save(app);
+        return Task::none();
+    }
     let Some(mut workspace) = app.http.workspace.clone() else {
         return Task::none();
     };
@@ -263,12 +290,6 @@ pub(super) fn save(app: &mut crate::app::App) -> Task<crate::app::Msg> {
         .clone()
         .unwrap_or_else(|| fresh_id("request"));
     let previous_tab_id = app.http.request_tab_id.clone();
-    let existing_request_id = app.http.request_id.clone();
-    let previous_id = if app.http.request_is_new {
-        None
-    } else {
-        existing_request_id.as_deref()
-    };
     request["id"] = Value::String(request_id.clone());
     let Some(collection) = workspace
         .get_mut("collections")
@@ -282,7 +303,12 @@ pub(super) fn save(app: &mut crate::app::App) -> Task<crate::app::Msg> {
         app.http.error = Some("The selected collection was not found.".to_owned());
         return Task::none();
     };
-    if let Err(error) = dawsha_http::save_request(collection, previous_id, request.clone()) {
+    // A saved request is replaced where it is, so it keeps its folder and place.
+    if collection["requests"].get(&request_id).is_some() {
+        collection["requests"][request_id.as_str()] = request.clone();
+    } else if let Err(error) =
+        dawsha_http::save_request(collection, folder.as_deref(), request.clone())
+    {
         app.http.error = Some(error);
         return Task::none();
     }
@@ -291,6 +317,7 @@ pub(super) fn save(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     app.http.request_is_new = false;
     app.http.request_is_dirty = false;
     if let Some(previous_tab_id) = previous_tab_id.filter(|id| id != &request_id) {
+        app.http.diff.moved(&previous_tab_id, &request_id);
         app.http.request_tabs.remove(&previous_tab_id);
         app.http.open_requests.retain(|id| id != &previous_tab_id);
     }
@@ -414,6 +441,14 @@ fn forget(state: &mut HttpState) {
     state.request_tabs.clear();
     state.request_is_dirty = false;
     state.response = None;
+    state.diff.forget();
+    state.tools = Default::default();
+    state.mocks = Default::default();
+    state.matrix = None;
+    state.save_as = None;
+    state.variable_card = None;
+    state.request_variables.clear();
+    state.drag = None;
     state.history.clear();
     state.history_selected = None;
     state.cookies.clear();

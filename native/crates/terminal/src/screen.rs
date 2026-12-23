@@ -56,7 +56,7 @@ pub struct Screen {
 /// The scheme of the link runs that mark an image's cells: `dawsha-image:<id>:<image row>:<first column>`.
 pub const IMAGE_SCHEME: &str = "dawsha-image:";
 /// What one pane keeps of the images it was sent.
-const PICTURE_BYTES: usize = 16 * 1024 * 1024;
+const PICTURE_BYTES: usize = 32 * 1024 * 1024;
 const PICTURE_COUNT: usize = 64;
 const IMAGE_CELLS_PER_READ: usize = 100_000;
 const STAMP_GAP_MS: u64 = 400;
@@ -319,6 +319,17 @@ impl Screen {
             .join("\n")
     }
 
+    /// Drops the lines that scrolled off; the screen itself stays.
+    pub fn clear_history(&mut self) {
+        self.term.scroll_display(Scroll::Bottom);
+        let gone = self.term.grid().history_size();
+        self.stamps.retain(|(row, _)| *row >= gone);
+        for (row, _) in &mut self.stamps {
+            *row -= gone;
+        }
+        self.term.grid_mut().clear_history();
+    }
+
     /// Scrolls the view into the history: positive `lines` go back (up), negative come forward.
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));
@@ -524,6 +535,21 @@ fn named_index(named: NamedColor) -> Option<u8> {
         Foreground | Background | Cursor | BrightForeground | DimForeground => return None,
     };
     Some(index)
+}
+
+/// Clipboard text as the released app's terminal pastes it: line breaks are Enter, bracketed when the program asked.
+/// Escape and the other control characters go, so nothing inside the text can end the paste.
+pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let clean: String = text
+        .replace("\r\n", "\n")
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'))
+        .map(|c| if c == '\n' { '\r' } else { c })
+        .collect();
+    if bracketed && !clean.is_empty() {
+        return format!("\x1b[200~{clean}\x1b[201~").into_bytes();
+    }
+    clean.into_bytes()
 }
 
 /// Text to type into a program as one insertion, as Electron's `insertionData` builds it. Control characters go, so

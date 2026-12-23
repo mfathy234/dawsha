@@ -34,6 +34,8 @@ pub enum Verb {
     Clear,
     /// Install a newer version of a program.
     Update,
+    /// Put another session in a pane's place.
+    Replace,
 }
 
 impl Verb {
@@ -51,6 +53,7 @@ impl Verb {
             Verb::Run => "Run",
             Verb::Clear => "Clear",
             Verb::Update => "Update",
+            Verb::Replace => "Replace",
         }
     }
 

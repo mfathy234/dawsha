@@ -17,7 +17,12 @@ mod ask_menu;
 mod background;
 mod branch_picker;
 mod chat;
+mod chat_ask;
+mod chat_box;
 mod chat_commit;
+mod chat_dock;
+mod chat_head;
+mod chat_strip;
 mod chat_thread;
 mod chat_turns;
 mod clips;
@@ -74,17 +79,19 @@ mod http_drawers;
 mod http_environments;
 pub mod http_geometry;
 mod http_history;
+mod http_mocks;
 mod http_more_tabs;
+mod http_projects;
 mod http_request;
 mod http_request_sections;
 mod http_response;
 mod http_run_results;
 mod http_runner_page;
-mod http_runner_view;
 mod http_side;
 mod http_support;
 mod http_tabsbar;
 mod http_tree;
+mod http_variables;
 mod in_chat;
 #[cfg(test)]
 mod layout_check;
@@ -109,6 +116,7 @@ pub(crate) mod palette;
 mod pane_drawer;
 mod pane_foot;
 mod pane_head;
+mod pane_menu;
 mod pane_quiet;
 mod pane_words;
 mod panel;
@@ -119,6 +127,9 @@ pub(crate) mod presets;
 mod recordings;
 mod release_notes;
 mod replay;
+mod restore;
+mod resume;
+mod resume_preview;
 mod rewind;
 mod saved_prompts;
 mod scheduled;
@@ -153,6 +164,7 @@ pub(crate) mod team_board_filters;
 mod team_board_items;
 mod team_board_notice;
 mod team_board_pulls;
+mod term_find_bar;
 mod term_panels;
 mod term_tools;
 mod terminal;
@@ -175,7 +187,7 @@ use self::dialogs::{
     account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
     recordings_all_dialog, update_dialog,
 };
-use self::menus::{folder_menu, resume_menu, shell_history_menu};
+use self::menus::{folder_menu, shell_history_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
@@ -231,7 +243,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(folder_menu(app, p));
     }
     if app.show_resume {
-        layers.push(resume_menu(app, p));
+        layers.push(resume::picker(app, p));
     }
     if app.shell_history.open {
         layers.push(shell_history_menu(app, p));
@@ -307,7 +319,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(toast);
     }
     let now = crate::services_ui::now_millis();
-    for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
+    for layer in delivery::delivery_dialogs(&app.delivery, app.settings.full_access, now, p) {
         layers.push(layer);
     }
     for layer in scheduled_dialogs::layers(app, p) {
@@ -419,6 +431,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             layers.push(dialog);
         }
     }
+    if let Some(dialog) = chat_head::dialogs(app, p) {
+        layers.push(dialog);
+    }
     if let Some(layer) = merge_back::layer(app, p) {
         layers.push(layer);
     }
@@ -431,10 +446,16 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(toast) = nudge_toast(app, p) {
         layers.push(toast);
     }
+    if app.restore.skipped {
+        layers.push(restore::skipped_notice(p));
+    }
     for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
         layers.push(layer);
     }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
+        layers.push(dialog);
+    }
+    if let Some(dialog) = session_timeline::search_dialog(app, p) {
         layers.push(dialog);
     }
     if app.panel.skills.confirm_remove {
@@ -929,6 +950,9 @@ fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
 
 /// A pane's live terminal with its mouse input, used by the pane and by the board's peek.
 fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
+    if let Some(folder) = pane.missing.as_deref() {
+        return restore::missing_folder(pane.snapshot.session, i, folder, p);
+    }
     let focused = i == app.focused;
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))
@@ -973,4 +997,8 @@ fn pane_view<'a>(
         body = column![body, drawer].into();
     }
     pane_quiet::frame(app, pane, i, focused, rect, &look, header, body)
+}
+
+pub(crate) fn pane_menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {
+    pane_head::menu_extras(app, i)
 }

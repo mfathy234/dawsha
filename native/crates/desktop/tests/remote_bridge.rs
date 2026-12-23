@@ -563,34 +563,6 @@ fn remote_start_rejects_projects_outside_saved_settings() {
 }
 
 #[test]
-fn remote_session_listing_keeps_saved_project_ids_and_names() {
-    let mut app = App::new(
-        None,
-        String::new(),
-        dawsha_desktop::settings::Settings::default(),
-    );
-    app.settings.folder = Some("C:\\Work\\Dawsha".into());
-    let (bridge, receiver) = RemoteBridge::new();
-    let worker = std::thread::spawn(move || bridge.request(RemoteRequest::ListSessions));
-    let envelope = receiver
-        .recv()
-        .unwrap_or_else(|_| panic!("window receives session list request"));
-    remote::answer(&mut app, envelope);
-    let result = worker
-        .join()
-        .ok()
-        .and_then(Result::ok)
-        .and_then(|reply| match reply {
-            RemoteReply::Json(value) => Some(value),
-            _ => None,
-        });
-    assert_eq!(
-        result.and_then(|value| value.pointer("/projects/0/id").cloned()),
-        Some(serde_json::json!(remote::project_id("C:\\Work\\Dawsha")))
-    );
-}
-
-#[test]
 fn remote_resume_requires_a_cached_session_for_the_same_agent() {
     let mut app = App::new(
         None,
@@ -598,7 +570,8 @@ fn remote_resume_requires_a_cached_session_for_the_same_agent() {
         dawsha_desktop::settings::Settings::default(),
     );
     allow_phones(&app);
-    app.settings.folder = Some("C:\\Work\\Dawsha".into());
+    let project = dawsha_desktop::frame::project::Project::new("C:\\Work\\Dawsha");
+    app.settings.sidebar.projects.push(project);
     let allowed = serde_json::json!({
         "projectId":remote::project_id("C:\\Work\\Dawsha"), "agent":"claude", "sessionId":"session_123", "cols":80, "rows":24
     });

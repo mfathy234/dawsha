@@ -123,6 +123,30 @@ pub enum HttpMsg {
     CopyCode(String),
     /// Formats a valid JSON request body.
     FormatJsonBody,
+    /// Keeps the shown response as the baseline of its tab.
+    PinBaseline,
+    /// Stops comparing with the pinned response.
+    UnpinBaseline,
+    /// Keeps the shown response as an example of the request.
+    SaveExample,
+    /// Types in the response search field.
+    ResponseSearch(String),
+    /// Folds or opens the block starting at this line.
+    ToggleFold(usize),
+    /// Which test results are listed.
+    FilterTests(crate::app::http::response_tools::TestFilter),
+    /// The "All projects" tree.
+    Projects(crate::app::http::projects::ProjectsMsg),
+    /// Opens or closes the card of a variable in the address.
+    VariableCard(Option<String>),
+    /// Opens the environment (or Globals) a variable is edited in.
+    EditVariable(Option<String>),
+    /// The variable matrix.
+    Matrix(crate::app::http::matrix::MatrixMsg),
+    /// The tree, the save dialog, pasting, finding and going back.
+    Tree(crate::app::http::tree_ops::TreeMsg),
+    /// Draws unchanged lines in the Diff tab too.
+    DiffAll(bool),
     /// Selects a response detail section.
     SetResponseSection(ResponseSection),
     /// Switches between pretty and raw response body text.
@@ -237,10 +261,8 @@ pub enum HttpMsg {
     PickRunnerData,
     /// Runner data file selection completed.
     RunnerDataPicked(Result<Option<String>, String>),
-    /// Starts the selected collection mock server.
-    StartMock,
-    /// Stops the active mock server.
-    StopMock,
+    /// The mock servers page.
+    Mock(crate::app::http::mocks::MockMsg),
     /// Opens cookie clearing confirmation.
     AskClearCookies,
     /// Closes cookie clearing confirmation.

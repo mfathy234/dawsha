@@ -120,7 +120,11 @@ pub(super) fn restore(app: &mut App, i: usize) {
     };
     match app.settings.care.mine(&key) {
         Some(mine) => {
+            let zoomed = mine.zoom.is_some();
             app.panes[i].mine = mine;
+            if zoomed {
+                super::panes::resize_all(app);
+            }
             name_panes(&mut app.panes);
             if app.focused == i && app.panes[i].mine.snooze.is_some() {
                 app.focused = awake(app).unwrap_or(i);

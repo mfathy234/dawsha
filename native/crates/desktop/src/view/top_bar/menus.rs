@@ -100,7 +100,7 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
             lead,
             kind.label(),
             None,
-            false,
+            app.new_other == Some(i),
             linked.then_some(Msg::Start(i)),
         ));
     }

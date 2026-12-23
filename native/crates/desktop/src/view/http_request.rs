@@ -230,12 +230,16 @@ fn address_line<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
             Msg::Http(HttpMsg::Send),
         ));
     }
-    container(line)
-        .padding(Padding {
-            top: ui::tokens::SP2,
-            right: ui::tokens::SP3,
-            bottom: 10.0,
-            left: ui::tokens::SP3,
-        })
-        .into()
+    container(
+        column![line]
+            .push(super::http_variables::chips(state, look))
+            .spacing(ui::tokens::SP1),
+    )
+    .padding(Padding {
+        top: ui::tokens::SP2,
+        right: ui::tokens::SP3,
+        bottom: 10.0,
+        left: ui::tokens::SP3,
+    })
+    .into()
 }

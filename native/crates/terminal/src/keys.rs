@@ -33,7 +33,7 @@ pub fn encode_key(key: Key, mods: Mods) -> Vec<u8> {
 
     match key {
         Key::Char(c) => encode_char(c, &mods),
-        Key::Enter => encode_special(0x0d, mods.alt),
+        Key::Enter => encode_special(0x0d, mods.alt || (mods.shift && !mods.ctrl)),
         Key::Backspace => encode_special(0x7f, mods.alt),
         Key::Escape => encode_special(0x1b, mods.alt),
         Key::Tab => {
