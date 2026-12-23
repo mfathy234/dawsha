@@ -10,7 +10,22 @@ use std::sync::Arc;
 
 /// Sends the currently edited request on a worker thread.
 pub(super) fn send(app: &mut App) -> Task<Msg> {
-    send_trusting(app, false)
+    let completed = match with_scheme(&app.http.request_url) {
+        Some(url) => super::update(
+            app,
+            Msg::Http(crate::app::http::HttpMsg::SetRequestUrl(url)),
+        ),
+        None => Task::none(),
+    };
+    Task::batch([completed, send_trusting(app, false)])
+}
+
+/// An address typed without a scheme, such as `localhost:3000/orders`, with `http://` before it. An address that
+/// starts with a variable is left alone, since the variable may hold the scheme.
+fn with_scheme(url: &str) -> Option<String> {
+    let url = url.trim();
+    let host = url.starts_with(|first: char| first.is_alphanumeric() || first == '[');
+    (host && !url.contains("://")).then(|| format!("http://{url}"))
 }
 
 /// Sends, asking first when the scripts are not trusted; `skip` sends without them.
