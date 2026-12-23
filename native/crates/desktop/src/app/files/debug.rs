@@ -1,11 +1,14 @@
 //! Project configuration and breakpoint actions for the Files Run and Debug panel.
 
 use super::super::{App, Msg};
-use crate::files_ui::FilesMsg;
+use crate::files_ui::{DebugFound, FilesDebugState, FilesMsg};
 use dawsha_debug::configs::{config_list, remove_config, save_config};
 use dawsha_debug::model::CustomConfigInput;
 use iced::Task;
 use std::sync::Arc;
+
+/// The id of the configuration picker's search box.
+pub const PICKER_FIELD: &str = "files-run-config-search";
 
 fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
@@ -37,14 +40,101 @@ pub(super) fn read(folder: String, runtime: Arc<super::debug_runtime::DebugRunti
     )
 }
 
+/// Detects the shown project's run configurations again, off the window's thread. Nothing is started.
+pub(super) fn detect(app: &mut App) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    if app.files.debug.detecting {
+        app.files.debug.detect_again = true;
+        return Task::none();
+    }
+    app.files.debug.detecting = true;
+    let runtime = super::debug_runtime::DebugRuntime::for_app(app);
+    let key = folder.clone();
+    crate::work::perform(
+        async move {
+            let selected = runtime.selected.get(&folder);
+            config_list(&folder, selected.as_deref())
+                .map(|list| DebugFound {
+                    configs: list.configs,
+                    warnings: list.warnings,
+                    selected: list.selected,
+                })
+                .map_err(|error| error.to_string())
+        },
+        move |result| wrap(FilesMsg::DebugDetected(key.clone(), result)),
+    )
+}
+
+/// Keeps a detection's answer in its project's state; a chosen configuration that still exists stays.
+fn detected(state: &mut FilesDebugState, result: Result<DebugFound, String>) {
+    state.detecting = false;
+    let found = match result {
+        Ok(found) => found,
+        Err(error) => {
+            state.error = Some(error);
+            return;
+        }
+    };
+    let kept = state
+        .selected
+        .take()
+        .filter(|id| found.configs.iter().any(|config| &config.id == id));
+    state.selected = kept.or(found.selected);
+    state.configs = found.configs;
+    state.warnings = found.warnings;
+}
+
+fn picker_toggle(app: &mut App) -> Task<Msg> {
+    app.files.debug.picker_open = !app.files.debug.picker_open;
+    app.files.debug.picker_query.clear();
+    if !app.files.debug.picker_open {
+        return Task::none();
+    }
+    let focus = iced::widget::operation::focus(iced::widget::Id::new(PICKER_FIELD));
+    Task::batch([detect(app), focus])
+}
+
 /// Applies Run and Debug panel messages.
 pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
     if let Some(task) = super::debug_run::update(app, &message) {
         return Some(task);
     }
     match message {
-        FilesMsg::DebugPickerToggle => {
-            app.files.debug.picker_open = !app.files.debug.picker_open;
+        FilesMsg::DebugPickerToggle => Some(picker_toggle(app)),
+        FilesMsg::DebugPickerQuery(query) => {
+            app.files.debug.picker_query = query;
+            Some(Task::none())
+        }
+        FilesMsg::DebugPickerSubmit => {
+            let first =
+                crate::run_menu::groups(&app.files.debug.configs, &app.files.debug.picker_query)
+                    .into_iter()
+                    .flat_map(|group| group.items)
+                    .next();
+            match first {
+                Some(item) => update(app, FilesMsg::DebugSelect(item.id)),
+                None => Some(Task::none()),
+            }
+        }
+        FilesMsg::DebugPickerAdd => {
+            app.files.debug.picker_open = false;
+            let mode = crate::files_ui::FilesMode::Debug;
+            let shown = super::files_update(app, FilesMsg::SetMode(mode));
+            let added = update(app, FilesMsg::DebugAdd).unwrap_or_else(Task::none);
+            Some(Task::batch([shown, added]))
+        }
+        FilesMsg::DebugDetected(folder, result) => {
+            if app.files.folder.as_deref() == Some(folder.as_str()) {
+                detected(&mut app.files.debug, result);
+                if std::mem::take(&mut app.files.debug.detect_again) {
+                    return Some(detect(app));
+                }
+            } else if let Some(state) = app.files.hidden_state_mut(&folder) {
+                detected(&mut state.debug, result);
+                state.debug.detect_again = false;
+            }
             Some(Task::none())
         }
         FilesMsg::DebugRead => Some(read_for_app(app)),
@@ -105,6 +195,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::DebugAdd => {
             let state = &mut app.files.debug;
             state.editing = None;
+            state.adding = true;
             state.config_name.clear();
             state.config_command.clear();
             state.config_args.clear();
@@ -167,6 +258,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 "cwd" => state.config_cwd = value,
                 "cancel" => {
                     state.editing = None;
+                    state.adding = false;
                     state.config_name.clear();
                     state.error = None;
                 }
@@ -193,6 +285,9 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 if let Err(error) = result {
                     app.files.debug.error = Some(error);
                 } else {
+                    app.files.debug.adding = false;
+                    app.files.debug.editing = None;
+                    app.files.debug.config_name.clear();
                     return Some(read_for_app(app));
                 }
             }

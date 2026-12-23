@@ -47,6 +47,11 @@ pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a,
     let look = Look::new(p);
     let mut prompt = column![].spacing(ui::tokens::SP2);
     if let Some(config) = &state.trust_prompt {
+        let file = state
+            .configs
+            .iter()
+            .find(|item| item.id == config.config_id && !item.custom)
+            .map_or(".dawsha/run.json", |item| item.source.as_str());
         let history = if config.reason == dawsha_debug::model::TrustReason::Changed {
             "It has changed since it was last trusted."
         } else {
@@ -54,7 +59,7 @@ pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a,
         };
         let mut card = column![
             ui::tc(&look, Role::CardTitle, Ink::Text, format!("Run {}?", config.name)),
-            ui::tc(&look, Role::Body, Ink::Text2, format!("This configuration is shared through .dawsha/run.json. {history} Check what it will run before you continue.")),
+            ui::tc(&look, Role::Body, Ink::Text2, format!("This configuration is shared through {file}. {history} Check what it will run before you continue.")),
             ui::tc(&look, Role::MonoSm, Ink::Text2, format!("{} {}\nWorking folder: {}", config.command, config.args, config.cwd)),
         ].spacing(ui::tokens::SP2);
         let environment = if config.env.is_empty() {

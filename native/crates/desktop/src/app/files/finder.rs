@@ -1,5 +1,7 @@
 //! Quick open and Go to Everything: one list over files, symbols and commands.
 
+use std::sync::Arc;
+
 use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::Task;
 use serde_json::{json, Value};
@@ -7,6 +9,7 @@ use serde_json::{json, Value};
 use super::{explorer, nav, wrap};
 use crate::app::{App, Layout, Msg};
 use crate::file_actions::FileAction;
+use crate::file_rank;
 use crate::files_shell::{Finder, FinderMode, FinderTab, OpenHow, ShellMsg, Symbol, FINDER_TABS};
 use crate::files_ui::FilesMsg;
 use crate::palette::fuzzy_match;
@@ -16,6 +19,8 @@ pub const LIST_ID: &str = "files-finder";
 const PREVIEW_LINES: usize = 200;
 const PER_KIND: usize = 6;
 const PER_TAB: usize = 100;
+/// Up to this many files are ranked at once; more are ranked off the window's thread.
+const SEARCH_AT_ONCE: usize = 2_000;
 
 /// What picking a row does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +88,7 @@ fn ranked<T>(items: impl Iterator<Item = T>, query: &str, text: impl Fn(&T) -> &
     let mut found = items
         .filter_map(|item| fuzzy_match(query, text(&item)).map(|found| (found.score, item)))
         .collect::<Vec<_>>();
-    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
     found
         .into_iter()
         .take(PER_TAB)
@@ -91,11 +96,68 @@ fn ranked<T>(items: impl Iterator<Item = T>, query: &str, text: impl Fn(&T) -> &
         .collect()
 }
 
-/// The files that match, best first.
-pub(super) fn matching_files(files: &[String], query: &str, most: usize) -> Vec<String> {
-    let mut found = ranked(files.iter(), query, |path| path.as_str());
-    found.truncate(most);
-    found.into_iter().cloned().collect()
+/// The words the listed names are matched against: the query without its filter prefix.
+pub fn needle(app: &App) -> &str {
+    let query = app.files.go_to_query.as_str();
+    match app.files.shell.finder.mode {
+        FinderMode::Goto => parse(query, app.files.shell.finder.tab).2,
+        _ => query.trim(),
+    }
+}
+
+/// The tab the query shows: the one its prefix names, else the chosen one.
+pub fn shown_tab(app: &App) -> FinderTab {
+    parse(&app.files.go_to_query, app.files.shell.finder.tab).1
+}
+
+/// The open files, newest first, then the rest of the list.
+fn recent_first(app: &App, files: Vec<String>) -> Vec<String> {
+    let mut found: Vec<String> = app
+        .files
+        .tabs
+        .iter()
+        .rev()
+        .map(|open| open.path.clone())
+        .collect();
+    let open: std::collections::HashSet<String> = found.iter().cloned().collect();
+    found.extend(files.into_iter().filter(|path| !open.contains(path)));
+    found.truncate(PER_TAB);
+    found
+}
+
+/// Ranks the project's files for what is typed. A big project is searched off the window's thread;
+/// the files of the last answer stay listed until the new one arrives.
+pub(super) fn search(app: &mut App) -> Task<Msg> {
+    if !app.files.go_to_open {
+        return Task::none();
+    }
+    let query = needle(app).to_string();
+    app.files.shell.finder.ranked_run += 1;
+    let run = app.files.shell.finder.ranked_run;
+    let Some(listing) = app.files.listing.as_ref() else {
+        app.files.go_to_results.clear();
+        return Task::none();
+    };
+    if query.is_empty() {
+        let first = listing.files.iter().take(PER_TAB * 2).cloned().collect();
+        app.files.go_to_results = recent_first(app, first);
+        return Task::none();
+    }
+    if listing.files.len() <= SEARCH_AT_ONCE {
+        app.files.go_to_results = file_rank::rank(&listing.files, &query, PER_TAB);
+        return Task::none();
+    }
+    let files = app
+        .files
+        .shell
+        .finder
+        .index
+        .get_or_insert_with(|| Arc::new(listing.files.clone()))
+        .clone();
+    crate::work::perform(
+        async move { file_rank::rank(&files, &query, PER_TAB) },
+        move |found| message(ShellMsg::FinderRanked(run, found)),
+    )
 }
 
 fn outline_rows(app: &App, query: &str) -> Vec<Row> {
@@ -122,12 +184,20 @@ pub fn rows(app: &App) -> Vec<Row> {
     let query = app.files.go_to_query.as_str();
     match finder.mode {
         FinderMode::Quick => {
+            let open = |path: &str| app.files.tabs.iter().any(|tab| tab.path == path);
             return app
                 .files
                 .go_to_results
                 .iter()
-                .map(|path| file_row("", path))
-                .collect()
+                .map(|path| {
+                    let group = match query.trim().is_empty() {
+                        true if open(path) => "Recent",
+                        true => "Files",
+                        false => "",
+                    };
+                    file_row(group, path)
+                })
+                .collect();
         }
         FinderMode::FileSymbols => return outline_rows(app, query.trim()),
         FinderMode::Goto => {}
@@ -185,14 +255,11 @@ pub fn rows(app: &App) -> Vec<Row> {
         add_symbols(true, "Types", &mut found);
     }
     if matches!(tab, FinderTab::All | FinderTab::Files) {
-        let files = app
-            .files
-            .listing
-            .as_ref()
-            .map_or(&[][..], |listing| &listing.files);
         found.extend(
-            matching_files(files, rest, most)
+            app.files
+                .go_to_results
                 .iter()
+                .take(most)
                 .map(|path| file_row("Files", path)),
         );
     }
@@ -225,9 +292,23 @@ pub(super) fn update(app: &mut App, sent: ShellMsg) -> Task<Msg> {
     match sent {
         ShellMsg::FinderOpen(mode, tab, query) => return open(app, mode, tab, query),
         ShellMsg::FinderTabSelect(tab) => {
+            // A chosen tab replaces a typed prefix, which would otherwise keep its own tab shown.
+            let (prefix, _, rest) = parse(&app.files.go_to_query, tab);
+            if prefix.is_some() {
+                app.files.go_to_query = rest.to_string();
+            }
             app.files.shell.finder.tab = tab;
-            app.files.shell.finder.selected = 0;
-            return iced::widget::operation::focus(super::go_to_id());
+            return Task::batch([
+                typed(app),
+                iced::widget::operation::focus(super::go_to_id()),
+            ]);
+        }
+        ShellMsg::FinderRanked(run, found) => {
+            if run == app.files.shell.finder.ranked_run && app.files.go_to_open {
+                app.files.go_to_results = found;
+                app.files.shell.finder.selected = 0;
+                return preview(app);
+            }
         }
         ShellMsg::FinderPick(index, how) => return pick(app, index, how),
         ShellMsg::FinderPreview(path, text) => {
@@ -272,11 +353,12 @@ pub(super) fn open(app: &mut App, mode: FinderMode, tab: FinderTab, query: Strin
         mode,
         tab,
         symbol_run: run,
+        ranked_run: app.files.shell.finder.ranked_run,
         ..Finder::default()
     };
     app.files.go_to_open = true;
     app.files.go_to_query = query;
-    explorer::update_go_to_results(&mut app.files);
+    tasks.push(search(app));
     app.files.editor_focus = false;
     tasks.push(iced::widget::operation::focus(super::go_to_id()));
     tasks.push(iced::widget::operation::move_cursor_to_end(
@@ -289,7 +371,8 @@ pub(super) fn open(app: &mut App, mode: FinderMode, tab: FinderTab, query: Strin
 /// What the finder reads after its query or selection changed.
 pub(super) fn typed(app: &mut App) -> Task<Msg> {
     app.files.shell.finder.selected = 0;
-    Task::batch([preview(app), symbols(app)])
+    let search = search(app);
+    Task::batch([search, preview(app), symbols(app)])
 }
 
 fn preview(app: &mut App) -> Task<Msg> {
@@ -407,6 +490,7 @@ pub(super) fn close(app: &mut App) {
     app.files.go_to_results.clear();
     app.files.shell.finder.projects_open = false;
     app.files.shell.finder.preview = None;
+    app.files.shell.finder.index = None;
 }
 
 fn pick(app: &mut App, index: usize, how: OpenHow) -> Task<Msg> {
@@ -489,8 +573,7 @@ pub(super) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Option<Task
                 1
             };
             let tab = FINDER_TABS[(at + by) % FINDER_TABS.len()].0;
-            app.files.shell.finder.tab = tab;
-            return Some(typed(app));
+            return Some(update(app, ShellMsg::FinderTabSelect(tab)));
         }
         Key::Named(Named::Enter) => {
             let how = if quick && modifiers.alt() {

@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 /// The most files listed for a repository.
-pub const MAX_LISTED: usize = 20_000;
+pub const MAX_LISTED: usize = 200_000;
 const MAX_WALKED: usize = 5_000;
 const SKIPPED_DIRS: [&str; 2] = [".git", "node_modules"];
 

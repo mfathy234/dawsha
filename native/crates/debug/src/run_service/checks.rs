@@ -11,7 +11,7 @@ impl RunService {
         let Some(trust) = &self.inner.deps.trust else {
             return Ok(());
         };
-        if !config.base.custom {
+        if !config.base.custom && !config.needs_trust {
             return Ok(());
         }
         let hash = config_hash(&fields_of(config));

@@ -160,7 +160,8 @@ pub use columns::{stacked, Stack};
 pub use composer::composer;
 pub use context_area::context_area;
 pub use dialog::{
-    confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, shorten, Verb,
+    confirm, confirm_many, dialog_card, dialog_card_dense, dialog_frame, dialog_layer, modal,
+    modal_top, shorten, Verb,
 };
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
@@ -169,17 +170,17 @@ pub use field::{
     toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark, MARK_WIDTH};
-pub use file_row::{file_row, FileRow};
+pub use file_row::{file_row, found_row, shorten_folder, FileRow, FoundRow, FOUND_H};
 pub use height_grip::height_grip;
 pub use highlight::{found_text, hit_row};
 pub use hover::{hover_actions, hover_area};
 pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
-    hero_header, inline_views, logo, logo_button, named_scroll, page, page_fixed, page_head,
-    page_header, page_scroll, scroll, scroll_bare, scroll_fit, scroll_fit_named, scroll_sized,
-    scroll_watched, section, settings_scroll, side_panel, sidebar, top_bar, view_switch, View,
-    SIDE_SCROLL,
+    hero_header, inline_views, logo, logo_button, named_scroll, named_scroll_fit, page, page_fixed,
+    page_head, page_header, page_scroll, scroll, scroll_bare, scroll_fit, scroll_fit_named,
+    scroll_sized, scroll_watched, section, settings_scroll, side_panel, sidebar, top_bar,
+    view_switch, View, SIDE_SCROLL,
 };
 pub use list::{
     data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,

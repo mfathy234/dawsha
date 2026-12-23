@@ -55,7 +55,8 @@ pub(super) fn update(app: &mut App, message: ShellMsg) -> Task<Msg> {
         | ShellMsg::FinderPreview(..)
         | ShellMsg::FinderSymbols(..)
         | ShellMsg::FinderProjects
-        | ShellMsg::FinderProject(_) => return super::finder::update(app, message),
+        | ShellMsg::FinderProject(_)
+        | ShellMsg::FinderRanked(..) => return super::finder::update(app, message),
         ShellMsg::TabMenu(path) => {
             app.files.shell.tab_menu = Some((path, app.cursor_position));
         }

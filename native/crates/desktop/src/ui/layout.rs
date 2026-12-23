@@ -347,6 +347,20 @@ pub fn named_scroll<'a, M: 'a>(
         .into()
 }
 
+/// [`named_scroll`] only as tall as what it holds, for a list inside a panel that shrinks to it.
+pub fn named_scroll_fit<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .id(iced::widget::Id::new(id))
+        .direction(thin())
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 /// The Settings page's scroll area: the column starts under the header and keeps one gutter.
 pub fn settings_scroll<'a, M: 'a>(
     look: &Look,

@@ -31,12 +31,20 @@ pub struct Segment<M> {
     pub lead: Option<Icon>,
     /// An icon after the word.
     pub trail: Option<Icon>,
+    /// A key shown quietly after the word.
+    pub key: Option<&'static str>,
 }
 
 impl<M> Segment<M> {
     /// Puts an icon before the word.
     pub fn lead(mut self, icon: Icon) -> Self {
         self.lead = Some(icon);
+        self
+    }
+
+    /// Puts a quiet key after the word.
+    pub fn key(mut self, key: &'static str) -> Self {
+        self.key = Some(key);
         self
     }
 
@@ -64,6 +72,7 @@ pub fn segment_maybe<M>(
         on_press,
         lead: None,
         trail: None,
+        key: None,
     }
 }
 
@@ -90,6 +99,14 @@ pub fn segmented<'a, M: Clone + 'a>(
             words = words.push(super::icon_sized(icon, ICON_SM, ink));
         }
         words = words.push(super::typo::plain(Role::Label, item.label));
+        if let Some(key) = item.key {
+            words = words.push(super::typo::line(
+                &look,
+                Role::MonoSm,
+                super::Ink::Text3,
+                key,
+            ));
+        }
         if let Some(icon) = item.trail {
             words = words.push(super::icon_sized(icon, ICON_SM, ink));
         }

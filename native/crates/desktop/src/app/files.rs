@@ -6,6 +6,7 @@ pub mod assist_lsp;
 pub mod breakpoints;
 mod config;
 mod debug;
+pub use debug::PICKER_FIELD;
 pub(crate) mod debug_run;
 pub(crate) mod debug_runtime;
 mod disk;
@@ -343,6 +344,7 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
     }
     if app.files.mode == crate::files_ui::FilesMode::Debug
         && !app.files.debug.loading
+        && !app.files.debug.loaded
         && app.files.debug.configs.is_empty()
         && app.files.debug.error.is_none()
     {

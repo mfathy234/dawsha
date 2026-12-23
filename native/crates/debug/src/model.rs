@@ -29,6 +29,7 @@ pub enum ConfigKind {
     Node,
     Python,
     Docker,
+    Cargo,
     Custom,
 }
 

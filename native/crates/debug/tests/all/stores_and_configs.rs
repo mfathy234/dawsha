@@ -187,3 +187,24 @@ fn a_run_json_that_was_not_fully_read_is_never_rewritten() {
         assert_eq!(fs::read(root.join(RUN_FILE)).expect("read"), bytes);
     }
 }
+
+#[test]
+fn a_committed_launch_json_entry_is_asked_about_before_it_runs() {
+    let root = temp_folder("launch-trust");
+    fs::create_dir_all(root.join(".vscode")).expect("folder");
+    fs::write(
+        root.join(".vscode/launch.json"),
+        r#"{ "configurations": [
+            { "name": "Server", "type": "node", "request": "launch", "program": "${workspaceFolder}/server.js" },
+            { "name": "Outside", "type": "node", "request": "launch", "program": "${workspaceFolder}/../other.js" }
+        ] }"#,
+    )
+    .expect("launch.json");
+    let (configs, _) = list_configs(&folder_text(&root)).expect("list");
+    assert_eq!(
+        configs.len(),
+        1,
+        "a program outside the checkout is not offered"
+    );
+    assert!(configs[0].needs_trust);
+}

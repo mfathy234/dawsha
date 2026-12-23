@@ -8,8 +8,8 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
 
-/// The most bytes of paths one listing returns to the renderer.
-pub const LIST_MAX_BYTES: usize = 5 * 1024 * 1024;
+/// The most bytes of paths one listing holds; every file below it can be found.
+pub const LIST_MAX_BYTES: usize = 64 * 1024 * 1024;
 /// The most git-ignored files one listing returns.
 pub const IGNORED_MAX: usize = 2000;
 /// The most paths one probe checks.
