@@ -1,4 +1,5 @@
 //! The second half of the desktop tests, built as one program.
+mod file_holders;
 mod fit_text;
 mod font_list;
 mod frame_model;

@@ -2,6 +2,7 @@
 //! web view calls of the built-in browser.
 
 pub mod agent_processes;
+pub mod file_holders;
 pub mod listening_tcp;
 pub mod presence;
 pub mod process_tree;
@@ -11,6 +12,7 @@ pub mod taskbar;
 #[cfg(all(windows, feature = "webview"))]
 pub mod webview;
 
+pub use file_holders::file_holders;
 pub use listening_tcp::{listening_tcp, ListeningTcp};
 pub use presence::{PresenceFacts, PresenceSource, SystemPresenceSource};
 pub use process_tree::{is_running, process_exists, process_tree, TreeProcess};

@@ -4,7 +4,8 @@
 use dawsha_core::ids::SessionId;
 use dawsha_desktop::pane::Kind;
 use dawsha_desktop::pane_session::{
-    match_claude, match_rollouts, resolve, with_owners, ClaudeFile, Homes, Rollout, Term,
+    match_claude, match_rollouts, resolve, with_holders, with_owners, ClaudeFile, Homes, Rollout,
+    Term,
 };
 use dawsha_winsafe::process_tree::ProcessEntry;
 use std::fs;
@@ -229,6 +230,45 @@ fn codex_panes_that_share_a_folder_are_not_guessed_and_a_kept_session_stays() {
         Some("two"),
         "the session the kept pane does not own"
     );
+}
+
+/// The process that holds a Codex log open says whose chat it is, even for panes that share a folder.
+#[test]
+fn codex_panes_take_the_log_their_own_process_holds() {
+    let folder = "C:\\Work\\app";
+    let rollout = |id: &str, after: i64| Rollout {
+        id: id.into(),
+        cwd: folder.into(),
+        started_at: LAUNCH + after,
+        headless: false,
+    };
+    let process = |pid, parent_pid| ProcessEntry {
+        pid,
+        parent_pid,
+        created: Some(u64::from(pid)),
+        image: "x.exe".into(),
+    };
+    let processes = [
+        process(5, 1),
+        process(10, 5),
+        process(20, 5),
+        process(11, 10),
+        process(31, 5),
+    ];
+    // The second pane had been given the first one's chat.
+    let mut wrong = term(2, Kind::Codex, folder, 20, LAUNCH);
+    wrong.session = Some("first".into());
+    let terms = vec![term(1, Kind::Codex, folder, 10, LAUNCH), wrong];
+    let holders = [
+        ("first".to_string(), vec![11]),
+        ("outside".to_string(), vec![31]),
+    ]
+    .into();
+    let rollouts = vec![rollout("first", 100), rollout("outside", 200)];
+    let (terms, rollouts) = with_holders(terms, rollouts, &holders, &processes);
+    let found = match_rollouts(&terms, &rollouts);
+    assert_eq!(found.get(&SessionId(1)).map(String::as_str), Some("first"));
+    assert_eq!(found.get(&SessionId(2)), None, "nothing is guessed");
 }
 
 fn parse(text: &str) -> i64 {

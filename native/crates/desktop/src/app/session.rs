@@ -3,8 +3,10 @@
 
 use super::{App, Msg};
 use crate::pane::{Kind, Pane};
+use crate::panel::PanelOf;
 use crate::session_outputs::SessionOutput;
 use crate::session_service::load_outputs;
+use crate::sessions_prefs::SideTab;
 use dawsha_agents::inventory::ChatInventory;
 use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
@@ -19,14 +21,64 @@ pub(super) fn session_read(app: &mut App) -> Task<Msg> {
     app.panel.session.loading = true;
     let homes = app.locations.sessions.clone();
     let request = focused_request(app);
+    let of = shown_in_panel(app);
     crate::work::perform(
         async move { load_outputs(homes.as_ref(), request) },
-        Msg::SessionLoaded,
+        move |result| Msg::SessionLoaded(of.clone(), result),
     )
 }
 
+/// The pane and agent session the panel tells about: the focused one's.
+fn shown_in_panel(app: &App) -> Option<PanelOf> {
+    let pane = app.panes.get(app.focused)?;
+    Some((pane.snapshot.session, pane.agent_session.clone()))
+}
+
+/// However the focus moved, or when a pane turns out to run another session, what the panel showed of the last one goes.
+pub(super) fn follow_focus(app: &mut App) -> Task<Msg> {
+    let now = shown_in_panel(app);
+    if app.panel.session.of == now {
+        return Task::none();
+    }
+    let first = app.panel.session.of.is_none();
+    let state = &mut app.panel.session;
+    let other_pane = state.of.as_ref().map(|of| of.0) != now.as_ref().map(|of| of.0);
+    state.of = now;
+    if first {
+        return Task::none();
+    }
+    state.outputs.clear();
+    state.loaded = false;
+    state.loading = false;
+    state.loaded_at = None;
+    state.error = None;
+    state.menu = None;
+    state.workers.clear();
+    state.workers_loaded_at = None;
+    state.workers_error = None;
+    state.open_worker = None;
+    state.inventory = ChatInventory::default();
+    state.inventory_loaded_at = None;
+    state.inventory_error = None;
+    if other_pane {
+        state.ui.leave_session();
+    }
+    super::panel::invalidate_hidden_reads(app);
+    match app.side_tab_on_screen() {
+        Some(tab @ (SideTab::Session | SideTab::InChat)) => super::sessions::read_side(app, tab),
+        _ => Task::none(),
+    }
+}
+
 /// The read finished: the files the session wrote, or why the log could not be read.
-pub(super) fn session_loaded(app: &mut App, result: Result<Vec<SessionOutput>, String>) {
+pub(super) fn session_loaded(
+    app: &mut App,
+    of: Option<&PanelOf>,
+    result: Result<Vec<SessionOutput>, String>,
+) {
+    if of != shown_in_panel(app).as_ref() {
+        return;
+    }
     let state = &mut app.panel.session;
     state.loading = false;
     state.loaded = true;
