@@ -35,6 +35,8 @@ pub struct EditorUi {
     pub find: dawsha_editor::FindOptions,
     pub git: HashMap<String, GitMarks>,
     pub coverage: HashMap<String, Arc<BTreeMap<usize, Coverage>>>,
+    /// The completion list, the signature and the quick fixes.
+    pub assist: super::assist::Assist,
 }
 
 /// An entry of the editor's right-click menu.
@@ -50,6 +52,8 @@ pub enum MenuAction {
     Copy,
     Paste,
     Reveal,
+    QuickFix,
+    Format,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +81,7 @@ pub enum EditorMsg {
     GitUnavailable(String),
     GitLoaded(String, String, Vec<crate::files_ui::ScmHunk>),
     CoverageLoaded(String, Vec<dawsha_testing::model::TestCoverageLine>),
+    Assist(super::assist::AssistMsg),
 }
 
 fn wrap(message: EditorMsg) -> Msg {
@@ -87,6 +92,7 @@ pub(super) fn update(app: &mut App, message: EditorMsg) -> Task<Msg> {
     match message {
         EditorMsg::Pointer(event) => return pointer(app, event),
         EditorMsg::MenuClose => app.files.editor_ui.menu = None,
+        EditorMsg::Assist(message) => return super::assist::update(app, message),
         EditorMsg::Menu(action) => {
             app.files.editor_ui.menu = None;
             app.files.editor_focus = true;
@@ -158,6 +164,12 @@ pub(super) fn update(app: &mut App, message: EditorMsg) -> Task<Msg> {
 }
 
 fn pointer(app: &mut App, event: Event) -> Task<Msg> {
+    if matches!(
+        event,
+        Event::Press { .. } | Event::Context { .. } | Event::Gutter { .. } | Event::Blur
+    ) {
+        super::assist::close(&mut app.files);
+    }
     match event {
         Event::Press { offset, clicks } => return press(app, offset, clicks),
         Event::Drag { offset } => {
@@ -253,6 +265,9 @@ fn gutter(app: &mut App, line: usize, part: Part, at: Point) -> Task<Msg> {
         Part::Breakpoint => {
             return Task::done(Msg::Files(FilesMsg::DebugToggleBreakpoint(path, line + 1)))
         }
+        Part::Menu => {
+            app.files.debug.line_menu = Some((path, line + 1, at));
+        }
         Part::Test => {
             let test = app.files.testing.tests.iter().find(|test| {
                 test.file.as_deref() == Some(path.as_str())
@@ -281,6 +296,8 @@ fn gutter(app: &mut App, line: usize, part: Part, at: Point) -> Task<Msg> {
 fn menu(app: &mut App, action: MenuAction) -> Task<Msg> {
     let send = |message| Task::done(Msg::Files(message));
     match action {
+        MenuAction::QuickFix => super::assist::update(app, super::assist::AssistMsg::QuickFix),
+        MenuAction::Format => super::assist::update(app, super::assist::AssistMsg::Format),
         MenuAction::Definition => navigation::navigation_go(app, NavQuery::Definition),
         MenuAction::Implementations => navigation::navigation_go(app, NavQuery::Implementation),
         MenuAction::References => navigation::navigation_go(app, NavQuery::References),

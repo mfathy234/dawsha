@@ -12,11 +12,7 @@ use iced::widget::{column, row};
 use iced::Element;
 
 /// Draws Run and Debug controls using the shared design system.
-pub(super) fn panel<'a>(
-    state: &'a FilesDebugState,
-    active_file: Option<&str>,
-    p: Palette,
-) -> Element<'a, Msg> {
+pub(super) fn panel<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
     let look = Look::new(p);
     let mut body =
         column![ui::tc(&look, Role::PageTitle, Ink::Text, "Run & Debug")].spacing(ui::tokens::SP4);
@@ -38,6 +34,9 @@ pub(super) fn panel<'a>(
     body = body.push(config_actions(state, &look));
     body = body.push(run::controls(state, p));
     body = body.push(run::prompts(state, p));
+    if let Some(notices) = run::restarts(state, &look) {
+        body = body.push(notices);
+    }
     if !state.toolchains.is_empty() {
         let mut rows = column![].spacing(ui::tokens::SP1);
         for toolchain in &state.toolchains {
@@ -82,7 +81,7 @@ pub(super) fn panel<'a>(
         ));
     }
     body = body.push(config_form(state, &look));
-    body = body.push(breakpoints(state, active_file, &look));
+    body = body.push(super::files_breakpoints::section(state, &look));
     body = body.push(call_stack(state, &look));
     if let Some(session) = &state.session {
         if session.state == dawsha_debug::model::SessionState::Paused {
@@ -119,35 +118,6 @@ pub(super) fn panel<'a>(
                 Msg::Files(FilesMsg::DebugCancelRemove),
             ),
             Msg::Files(FilesMsg::DebugCancelRemove),
-        );
-    }
-    if state.confirm_stop_all {
-        let names = state
-            .apps
-            .iter()
-            .filter(|app| {
-                matches!(
-                    app.status,
-                    dawsha_debug::model::AppStatus::Building
-                        | dawsha_debug::model::AppStatus::Starting
-                        | dawsha_debug::model::AppStatus::Running
-                        | dawsha_debug::model::AppStatus::Stopping
-                )
-            })
-            .map(|app| app.name.clone())
-            .collect::<Vec<_>>();
-        return ui::modal(
-            &look,
-            content,
-            ui::confirm_many(
-                &look,
-                ui::Verb::Stop,
-                "running apps",
-                &names,
-                Msg::Files(FilesMsg::DebugConfirmStopAll(true)),
-                Msg::Files(FilesMsg::DebugConfirmStopAll(false)),
-            ),
-            Msg::Files(FilesMsg::DebugConfirmStopAll(false)),
         );
     }
     if state.confirm_stop_owner {
@@ -262,54 +232,6 @@ fn config_form<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> 
     ui::card_headed(look, title, vec![], fields).into()
 }
 
-fn breakpoints<'a>(
-    state: &'a FilesDebugState,
-    active_file: Option<&str>,
-    look: &Look,
-) -> Element<'a, Msg> {
-    let mut rows = column![].spacing(ui::tokens::SP1);
-    if state.breakpoints.is_empty() {
-        rows = rows.push(ui::empty_line(look, "No breakpoints in this checkout."));
-        if let Some(file) = active_file {
-            rows = rows.push(
-                ui::btn(look, Kind::Default, "Add breakpoint on line 1")
-                    .size(Size::Sm)
-                    .on_press(Msg::Files(FilesMsg::DebugToggleBreakpoint(
-                        file.to_owned(),
-                        1,
-                    ))),
-            );
-        }
-    } else {
-        for (file, points) in &state.breakpoints {
-            for point in points {
-                let file_for_toggle = file.clone();
-                let line = point.line;
-                let check = ui::check(look, format!("{file}:{line}"), point.enabled, move |_| {
-                    Msg::Files(FilesMsg::DebugToggleBreakpoint(
-                        file_for_toggle.clone(),
-                        line,
-                    ))
-                });
-                rows = rows.push(
-                    row![
-                        check,
-                        ui::btn(look, Kind::DangerQuiet, "Remove")
-                            .size(Size::Sm)
-                            .on_press(Msg::Files(FilesMsg::DebugRemoveBreakpoint(
-                                file.clone(),
-                                point.line
-                            )))
-                    ]
-                    .spacing(ui::tokens::SP2)
-                    .wrap(),
-                );
-            }
-        }
-    }
-    ui::section(look, "Breakpoints", None, rows)
-}
-
 fn call_stack<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> {
     let mut rows = column![].spacing(ui::tokens::SP1);
     if state.stack.is_empty() {
@@ -411,7 +333,7 @@ fn control_button(label: &'static str, action: DebugControl, look: &Look) -> Ele
         DebugControl::StepOver | DebugControl::StepInto | DebugControl::StepOut => {
             ui::icons::SKIP_FORWARD
         }
-        DebugControl::Stop => ui::icons::CLOSE,
+        DebugControl::Stop => ui::files_icons::STOP,
         _ => ui::icons::PLAY,
     };
     ui::icon_btn(

@@ -28,7 +28,11 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let explorer = match app.files.mode {
         FilesMode::Explorer | FilesMode::Debug => files_explorer::explorer(&app.files, p),
         FilesMode::Search => files_explorer::search(&app.files, p),
-        FilesMode::Tests => super::files_testing::testing_view(&app.files.testing, p),
+        FilesMode::Tests => super::files_testing::testing_view(
+            &app.files.testing,
+            app.settings.files_tests_rerun,
+            p,
+        ),
         FilesMode::Profiler => super::files_profiler::profiler_view(&app.files, p),
         FilesMode::SourceControl => files_scm::source_control(app, p),
         FilesMode::History => files_explorer::history(&app.files, p),
@@ -183,6 +187,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     screen = super::files_side_tools::with_dialogs(app, &look, screen);
     screen = super::files_profiler_stage::with_confirm(&app.files.profiler, &look, screen);
     screen = super::files_preview::with_confirm(app, &look, screen);
+    screen = super::files_breakpoints::with_dialogs(app, &look, screen);
     if app.files.go_to_open {
         screen = ui::modal(
             &look,
@@ -235,6 +240,11 @@ pub(super) fn overlaid(app: &App) -> bool {
         || files.deps.ask.is_some()
         || files.profiler.confirm.is_some()
         || files.previews.ask_download
+        || files.debug.running_open
+        || files.debug.line_menu.is_some()
+        || files.debug.prompt.is_some()
+        || files.debug.confirm_remove_all
+        || files.debug.confirm_stop_all
 }
 
 fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {

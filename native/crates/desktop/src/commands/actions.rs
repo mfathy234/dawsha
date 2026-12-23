@@ -2,6 +2,7 @@
 
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::files::breakpoints::BreakpointMsg;
 use crate::app::files::preview::PreviewMsg;
 use crate::app::layouts::LayoutMsg;
 use crate::app::project_care::ProjectMsg;
@@ -22,6 +23,7 @@ use crate::panel::PanelTab;
 use crate::sessions_prefs::GridStyle;
 use crate::updates::{UpdateMode, UpdateStatus};
 use dawsha_core::ids::SessionId;
+use dawsha_debug::model::{DebugControl, SessionState};
 use dawsha_lsp::nav_client::NavQuery;
 use dawsha_lsp::nav_extras::CallDirection;
 
@@ -81,6 +83,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "view.sidebar" => app.layout != Layout::Files,
         "files.back" | "files.forward" | "files.replace" => files,
         "view.sessionSearch" => !files,
+        _ if id.starts_with("debug.") => files && !app.show_settings && debug_enabled(app, id),
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
         "files.copyDiagram" | "files.saveDiagram" => {
             files
@@ -118,6 +121,50 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         }
         _ => true,
     }
+}
+
+fn debug_enabled(app: &App, id: &str) -> bool {
+    let state = app
+        .files
+        .debug
+        .session
+        .as_ref()
+        .map(|session| session.state);
+    let paused = state == Some(SessionState::Paused);
+    match id {
+        "debug.continue" | "debug.step-over" | "debug.step-into" | "debug.step-out" => paused,
+        "debug.pause" => state == Some(SessionState::Running),
+        "debug.start" => !paused && app.files.folder.is_some(),
+        "debug.breakpoint" => app.files.active_path().is_some(),
+        _ => app.files.folder.is_some(),
+    }
+}
+
+fn debug_messages(id: &str) -> Vec<Msg> {
+    let control = |action| FilesMsg::DebugControl(action);
+    let dialog = |message| {
+        vec![
+            Msg::Files(FilesMsg::SetMode(FilesMode::Debug)),
+            Msg::Files(message),
+        ]
+    };
+    let message = match id {
+        "debug.run" => FilesMsg::DebugRun,
+        "debug.start" => FilesMsg::DebugStart,
+        "debug.hot" => FilesMsg::DebugHot,
+        "debug.stop" => FilesMsg::DebugStop,
+        "debug.restart" => FilesMsg::DebugRestart,
+        "debug.add-config" => return dialog(FilesMsg::DebugAdd),
+        "debug.edit-config" => return dialog(FilesMsg::DebugEdit),
+        "debug.breakpoint" => FilesMsg::Breakpoint(BreakpointMsg::ToggleHere),
+        "debug.continue" => control(DebugControl::Continue),
+        "debug.pause" => control(DebugControl::Pause),
+        "debug.step-over" => control(DebugControl::StepOver),
+        "debug.step-into" => control(DebugControl::StepInto),
+        "debug.step-out" => control(DebugControl::StepOut),
+        _ => return Vec::new(),
+    };
+    vec![Msg::Files(message)]
 }
 
 fn terminal_open(app: &App) -> bool {
@@ -329,6 +376,7 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         }
         "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
         _ if id.starts_with("files.") => files_messages(id),
+        _ if id.starts_with("debug.") => debug_messages(id),
         _ => view_messages(app, id),
     }
 }

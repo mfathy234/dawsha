@@ -38,6 +38,7 @@ mod delivery_review_diff;
 mod dialogs;
 mod dialogs_transfer;
 mod files_bottom_panel;
+mod files_breakpoints;
 mod files_browser;
 mod files_debug;
 mod files_editor;

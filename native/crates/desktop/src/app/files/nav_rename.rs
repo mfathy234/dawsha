@@ -20,6 +20,8 @@ pub struct FilePreview {
 /// Rename dialog and preview state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenamePreview {
+    /// The name of a quick fix whose edits are previewed here; a rename has none.
+    pub title: Option<String>,
     /// Current symbol name.
     pub old_name: String,
     /// Proposed symbol name.

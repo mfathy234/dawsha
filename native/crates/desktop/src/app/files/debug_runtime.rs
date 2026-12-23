@@ -3,14 +3,15 @@
 use super::super::App;
 use dawsha_debug::breakpoints::BreakpointStore;
 use dawsha_debug::dap::launcher::{AdapterOpener, ProcessOpener};
-use dawsha_debug::model::DebugEvent;
+use dawsha_debug::model::{DebugEvent, SourceBreakpoint};
 use dawsha_debug::run_service::{io::SystemSpawner, PortsPort, RunDeps, RunService};
 use dawsha_debug::selected::SelectedStore;
 use dawsha_debug::sessions::DebugSessions;
 use dawsha_debug::toolchain::{Toolchain, ToolchainOptions, ToolchainService};
 use dawsha_debug::trust::TrustStore;
 use dawsha_services::dev_port_scan::StopTarget;
-use std::sync::{mpsc, Arc, Mutex};
+use std::collections::HashMap;
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
 
 /// Services shared by every run and debug action in the window.
 pub(crate) struct DebugRuntime {
@@ -19,6 +20,9 @@ pub(crate) struct DebugRuntime {
     pub(crate) toolchain: Arc<ToolchainService>,
     pub(crate) selected: SelectedStore,
     events: Mutex<mpsc::Receiver<DebugEvent>>,
+    /// The newest change asked for each file, so a slower save never overwrites a later one.
+    turns: Mutex<HashMap<(String, String), u64>>,
+    saving: Mutex<()>,
 }
 
 struct SystemPortOwner(Arc<crate::services_ui_runtime::Runtime>);
@@ -88,7 +92,41 @@ impl DebugRuntime {
             toolchain,
             selected,
             events: Mutex::new(receiver),
+            turns: Mutex::default(),
+            saving: Mutex::default(),
         })
+    }
+
+    pub(crate) fn breakpoint_turn(&self, folder: &str, file: &str) -> u64 {
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        let turn = turns
+            .entry((folder.to_string(), file.to_string()))
+            .or_default();
+        *turn += 1;
+        *turn
+    }
+
+    /// Saves a file's breakpoints and hands them to the live sessions, unless a newer list is already on its way.
+    pub(crate) fn save_breakpoints(
+        &self,
+        folder: &str,
+        file: &str,
+        items: Vec<SourceBreakpoint>,
+        turn: u64,
+    ) -> Result<(), String> {
+        let _one = self.saving.lock().unwrap_or_else(PoisonError::into_inner);
+        let newest = self
+            .turns
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&(folder.to_string(), file.to_string()))
+            .copied();
+        if newest != Some(turn) {
+            return Ok(());
+        }
+        let saved = self.sessions.set_breakpoints(None, folder, file, items);
+        self.sessions.flush();
+        saved.map_err(|error| error.to_string())
     }
 
     /// Constructs the services once, when the panel first needs them.

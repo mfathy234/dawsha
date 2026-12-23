@@ -338,6 +338,8 @@ pub struct Settings {
     pub files_editor_font_size: u8,
     /// Whether the Files editor wraps long lines.
     pub files_editor_wrap: bool,
+    /// Whether saving a file reruns its tests.
+    pub files_tests_rerun: bool,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Electron's `turnChecks`).
@@ -492,6 +494,7 @@ impl Default for Settings {
             files_inspector_width: 260.0,
             files_editor_font_size: crate::app::files::editor_actions::FONT_DEFAULT,
             files_editor_wrap: false,
+            files_tests_rerun: false,
             session_baselines: BTreeMap::new(),
             review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
@@ -977,6 +980,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(wrap) = obj.get("filesEditorWrap").and_then(Value::as_bool) {
         settings.files_editor_wrap = wrap;
     }
+    if let Some(rerun) = obj.get("filesTestsRerun").and_then(Value::as_bool) {
+        settings.files_tests_rerun = rerun;
+    }
     for (key, target, min, max, fallback) in [
         (
             "filesExplorerWidth",
@@ -1308,6 +1314,7 @@ pub fn to_json(settings: &Settings) -> String {
         "filesInspectorWidth": settings.files_inspector_width,
         "filesEditorFontSize": settings.files_editor_font_size,
         "filesEditorWrap": settings.files_editor_wrap,
+        "filesTestsRerun": settings.files_tests_rerun,
         "backgroundImage": {
             "enabled": settings.background_image.enabled,
             "path": settings.background_image.path,

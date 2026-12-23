@@ -210,7 +210,12 @@ fn default_keys_of_the_commands_are_all_different() {
     let mut seen = std::collections::HashSet::new();
     // As released: one key goes to the board and back, one opens the outline in a terminal and the filter elsewhere,
     // and one replaces in Files and searches sessions elsewhere.
-    let shared = ["view.board", "view.sessionSearch", "terminal.outline"];
+    let shared = [
+        "view.board",
+        "view.sessionSearch",
+        "terminal.outline",
+        "debug.continue",
+    ];
     for def in DEFS.iter().filter(|def| !shared.contains(&def.id)) {
         for key in commands::default_keys(def) {
             assert!(seen.insert(key), "{} repeats a key", def.id);

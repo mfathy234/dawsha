@@ -170,8 +170,8 @@ pub use markdown::{
 };
 pub use marks::{agent_color, highlighted};
 pub use menu::{
-    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row, menu_separator,
-    popup_centered, popup_layer, press_row, toast, Anchor,
+    float, menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row,
+    menu_separator, popup_centered, popup_layer, press_row, toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};

@@ -259,10 +259,32 @@ fn event_queue() -> &'static Mutex<Vec<Event>> {
     EVENTS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
+type RawDiagnostics = std::collections::HashMap<(String, String), Vec<Value>>;
+static RAW: OnceLock<Mutex<RawDiagnostics>> = OnceLock::new();
+
+fn raw_store() -> &'static Mutex<RawDiagnostics> {
+    RAW.get_or_init(Default::default)
+}
+
+/// A document's problems as the server sent them, codes included, for asking it to fix one.
+pub fn raw_diagnostics(folder: &str, path: &str) -> Vec<Value> {
+    raw_store()
+        .lock()
+        .ok()
+        .and_then(|held| held.get(&(folder.to_string(), path.to_string())).cloned())
+        .unwrap_or_default()
+}
+
 struct FilesSink;
 
 impl ServiceSink for FilesSink {
     fn diagnostics(&self, event: DiagnosticsEvent) {
+        if let Ok(mut held) = raw_store().lock() {
+            held.insert(
+                (event.folder.clone(), event.path.replace('\\', "/")),
+                event.diagnostics.clone(),
+            );
+        }
         if let Ok(mut events) = event_queue().lock() {
             events.push(Event::Diagnostics(event));
         }

@@ -1,6 +1,9 @@
 //! The Files layout's glue: project watching and message dispatch for the explorer, editor, navigation, tests, and profiler.
 
 mod ask_agent;
+pub mod assist;
+pub mod assist_lsp;
+pub mod breakpoints;
 mod config;
 mod debug;
 pub(crate) mod debug_run;
@@ -195,7 +198,12 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         Some(folder) => tag_folder_task(task, folder),
         None => task,
     };
-    Task::batch([task, follow_preview(app)])
+    Task::batch([
+        task,
+        follow_preview(app),
+        breakpoints::follow(app),
+        breakpoints::load_once(app),
+    ])
 }
 
 fn files_tick_inner(app: &mut App) -> Task<Msg> {
@@ -488,7 +496,7 @@ fn refresh(app: &mut App) -> Task<Msg> {
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     let follows = scm_panel::follows(&message);
     let task = files_update_folder(app, message);
-    let task = Task::batch([task, follow_preview(app)]);
+    let task = Task::batch([task, follow_preview(app), breakpoints::follow(app)]);
     if follows {
         Task::batch([task, scm_panel::follow(app)])
     } else {

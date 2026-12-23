@@ -42,3 +42,7 @@ pub const PICK: Icon =
 /// The browser bar's "Send errors", where the bar is too narrow for its words.
 pub const ERRORS: Icon =
     explorer(r#"<path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>"#);
+/// Stop a run.
+pub const STOP: Icon = explorer(r#"<rect x="6" y="6" width="12" height="12" rx="1.5"/>"#);
+/// Start a run again.
+pub const RESTART: Icon = explorer(r#"<path d="M20 12a8 8 0 1 1-2.5-5.8 M20 4v5h-5"/>"#);

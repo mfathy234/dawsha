@@ -157,3 +157,79 @@ pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a,
     }
     prompt.into()
 }
+
+/// Says what became of files saved under a running app: apply them by restarting, or what Hot Reload did.
+pub(super) fn restarts<'a>(state: &'a FilesDebugState, look: &Look) -> Option<Element<'a, Msg>> {
+    let mut notices = column![].spacing(ui::tokens::SP2);
+    let mut any = false;
+    for app in state.apps.iter().filter(|app| {
+        app.restart_needed
+            && app.mode == dawsha_debug::model::RunMode::Debug
+            && !state.restart_later.contains(&app.id)
+    }) {
+        let actions = row![
+            ui::btn(look, Kind::Primary, "Restart now")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::DebugRestartApp(app.id.clone()))),
+            ui::btn(look, Kind::Ghost, "Later")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::DebugRestartLater(app.id.clone()))),
+        ]
+        .spacing(ui::tokens::SP2);
+        any = true;
+        notices = notices.push(ui::callout_stacked(
+            look,
+            ui::Severity::Warning,
+            format!(
+                "Restart to apply. You saved a file while debugging {}. These changes cannot be applied to a running debug session.",
+                app.name
+            ),
+            actions.into(),
+        ));
+    }
+    for app in state
+        .apps
+        .iter()
+        .filter(|app| app.mode == dawsha_debug::model::RunMode::Hot)
+    {
+        let address = app
+            .url
+            .as_ref()
+            .map_or_else(String::new, |url| format!(" on {url}"));
+        any = true;
+        notices = notices.push(ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text2,
+            format!(
+                "{} runs with dotnet watch and no debugger, so breakpoints are off. Saved edits apply to the running app{address}. It is a separate mode from debugging.",
+                app.name
+            ),
+        ));
+    }
+    if let Some(report) = &state.hot {
+        let severity = if report.outcome == dawsha_debug::model::HotOutcome::CannotApply {
+            ui::Severity::Warning
+        } else {
+            ui::Severity::Info
+        };
+        any = true;
+        notices = notices.push(ui::callout(look, severity, hot_line(report), None));
+    }
+    any.then(|| notices.into())
+}
+
+/// The sentence for the latest Hot Reload report.
+pub(super) fn hot_line(report: &dawsha_debug::model::HotReloadEvent) -> String {
+    use dawsha_debug::model::HotOutcome;
+    let head = match report.outcome {
+        HotOutcome::Applied => "Hot Reload applied",
+        HotOutcome::CannotApply => "Hot Reload cannot apply this change",
+        HotOutcome::Building => "Hot Reload is building",
+    };
+    if report.message.is_empty() {
+        head.to_string()
+    } else {
+        format!("{head}: {}", report.message)
+    }
+}

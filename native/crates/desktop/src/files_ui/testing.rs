@@ -1,10 +1,49 @@
 //! The Files screen's discovered tests, run status, results and coverage summary.
 
-use dawsha_testing::model::{TestCase, TestEvent, TestOutcome, TestResult};
+use dawsha_testing::model::{TestCase, TestEvent, TestFramework, TestOutcome, TestResult};
 use dawsha_testing::service::TestingService;
 use dawsha_testing::{exec::TestExec, lane::BuildLane, system_exec::SystemExec};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+
+/// How a test, or the worst test under a row, stands. Later values win over earlier ones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Status {
+    #[default]
+    NotRun,
+    Skipped,
+    Passed,
+    Running,
+    Failed,
+}
+
+/// One row of the tests tree.
+#[derive(Debug, Clone, Default)]
+pub struct Node {
+    pub key: String,
+    pub label: String,
+    pub line: u32,
+    pub status: Status,
+    pub children: Vec<Node>,
+    /// Every test under this row.
+    pub ids: Vec<String>,
+    pub ms: Option<u64>,
+}
+
+fn child<'a>(nodes: &'a mut Vec<Node>, key: &str, label: impl FnOnce() -> String) -> &'a mut Node {
+    let at = match nodes.iter().position(|node| node.key == key) {
+        Some(at) => at,
+        None => {
+            nodes.push(Node {
+                key: key.to_owned(),
+                label: label(),
+                ..Node::default()
+            });
+            nodes.len() - 1
+        }
+    };
+    &mut nodes[at]
+}
 
 /// Test results shown in the Files screen.
 #[derive(Default)]
@@ -29,6 +68,23 @@ pub struct TestingState {
     pub covered_lines: usize,
     /// Executable lines in the latest coverage report.
     pub total_lines: usize,
+    /// What the filter field holds.
+    pub filter: String,
+    /// The row picked in the tree.
+    pub selected: String,
+    /// The projects and groups that are closed.
+    pub collapsed: HashSet<String>,
+    /// The tests of the active run that have not reported yet.
+    pub pending: HashSet<String>,
+    /// What the last run ran; `None` is everything.
+    pub last_run: Option<Vec<String>>,
+    /// Whether anything has been run.
+    pub has_run: bool,
+    /// The last row pressed and when, to tell a second press that opens the test.
+    pub pressed: Option<(String, std::time::Instant)>,
+    /// The files saved since the last rerun, and which save the wait belongs to.
+    pub saved: Vec<String>,
+    pub save_turn: u64,
     pub(crate) service: Option<Arc<TestingService>>,
     pub(crate) events: Arc<Mutex<Vec<TestEvent>>>,
 }
@@ -67,6 +123,7 @@ impl TestingState {
     /// Replaces results for the tests reported by a runner.
     pub fn apply_results(&mut self, results: Vec<TestResult>) {
         for result in results {
+            self.pending.remove(&result.id);
             self.results.insert(result.id.clone(), result);
         }
     }
@@ -82,6 +139,98 @@ impl TestingState {
             })
             .map(|test| test.id.clone())
             .collect()
+    }
+
+    /// The tests declared in any of the files.
+    pub fn ids_in_files(&self, files: &[String]) -> Vec<String> {
+        self.tests
+            .iter()
+            .filter(|test| test.file.as_ref().is_some_and(|file| files.contains(file)))
+            .map(|test| test.id.clone())
+            .collect()
+    }
+
+    fn status(&self, id: &str) -> Status {
+        if self.pending.contains(id) {
+            return Status::Running;
+        }
+        match self.results.get(id).map(|result| result.outcome) {
+            None => Status::NotRun,
+            Some(TestOutcome::Skip) => Status::Skipped,
+            Some(TestOutcome::Pass) => Status::Passed,
+            Some(TestOutcome::Fail) => Status::Failed,
+        }
+    }
+
+    /// The tree the view draws: project, then class or file, then test. The filter keeps the tests whose name,
+    /// group or file holds it.
+    pub fn tree(&self) -> Vec<Node> {
+        let needle = self.filter.trim().to_lowercase();
+        let mut roots: Vec<Node> = Vec::new();
+        for test in &self.tests {
+            let file = test.file.as_deref().unwrap_or_default();
+            if !needle.is_empty()
+                && !format!("{} {} {file}", test.name, test.group)
+                    .to_lowercase()
+                    .contains(&needle)
+            {
+                continue;
+            }
+            let language = match test.framework {
+                TestFramework::Dotnet => "C#",
+                TestFramework::Vitest => "TypeScript",
+                TestFramework::Jest => "JavaScript",
+                TestFramework::Pytest => "Python",
+            };
+            let project = test.project.as_deref();
+            let root_key = format!("{}|{language}", project.unwrap_or_default());
+            let root = child(&mut roots, &root_key, || match project {
+                None if test.framework != TestFramework::Dotnet => language.to_owned(),
+                _ => {
+                    let name = project
+                        .or_else(|| file.split('/').next().filter(|part| !part.is_empty()))
+                        .unwrap_or("Tests");
+                    format!("{name} ({language})")
+                }
+            });
+            let group = if test.group.is_empty() {
+                file
+            } else {
+                &test.group
+            };
+            let group_key = format!("{root_key}|{group}");
+            let status = self.status(&test.id);
+            let held = child(&mut root.children, &group_key, || {
+                if group.is_empty() {
+                    "Tests".to_owned()
+                } else {
+                    group.to_owned()
+                }
+            });
+            held.children.push(Node {
+                key: test.id.clone(),
+                label: test.name.clone(),
+                line: test.line.unwrap_or(0),
+                status,
+                children: Vec::new(),
+                ids: vec![test.id.clone()],
+                ms: self.results.get(&test.id).map(|result| result.ms),
+            });
+            held.ids.push(test.id.clone());
+            held.status = held.status.max(status);
+            root.ids.push(test.id.clone());
+            root.status = root.status.max(status);
+        }
+        roots.sort_by(|a, b| a.label.cmp(&b.label));
+        for root in &mut roots {
+            root.children.sort_by(|a, b| a.label.cmp(&b.label));
+            for group in &mut root.children {
+                group
+                    .children
+                    .sort_by(|a, b| a.line.cmp(&b.line).then_with(|| a.label.cmp(&b.label)));
+            }
+        }
+        roots
     }
 
     /// The number of passing, failing and skipped test results.
@@ -123,6 +272,7 @@ impl TestingState {
         }
         if let Some(done) = event.done {
             self.running = false;
+            self.pending.clear();
             self.run_id = None;
             self.coverage = done.coverage;
             self.message = done
