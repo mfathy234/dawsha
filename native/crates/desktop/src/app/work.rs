@@ -83,7 +83,7 @@ fn read(app: &mut App) -> Task<Msg> {
             .map(|usage| usage.history.clone()),
         now: now_millis(),
     };
-    Task::perform(
+    crate::work::perform(
         async move { load_work(service.as_deref(), &input) },
         move |load| {
             Msg::Work(Wm::Loaded {
@@ -104,7 +104,7 @@ fn show_period(app: &mut App, period: WorkPeriod, offset: i64) -> Task<Msg> {
 }
 
 fn copy(text: String) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             arboard::Clipboard::new()
                 .and_then(|mut clipboard| clipboard.set_text(text))

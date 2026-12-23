@@ -27,7 +27,7 @@ pub struct ShellHistoryState {
 /// Loads this project's history from Dawsha's data folder.
 pub(super) fn load(folder: String, request: u64) -> Task<Msg> {
     let project = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let root = dawsha_supervisor::paths::data_dir();
             let history = ShellHistory::open(&root)
@@ -49,7 +49,7 @@ pub(super) fn command_finished(
     command: String,
     cwd: String,
 ) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             let root: PathBuf = dawsha_supervisor::paths::data_dir();
             let mut history = ShellHistory::open(&root)

@@ -104,7 +104,7 @@ fn show(app: &mut App, folder: String, file: FileRef, preview: bool) -> Task<Msg
 /// Runs a file action off the window's thread and says only why it failed.
 fn launch(app: &App, folder: String, path: String, action: FileAction) -> Task<Msg> {
     let launcher = app.file_launcher.clone();
-    Task::perform(
+    crate::work::perform(
         async move { run_file_action(launcher.as_ref(), Path::new(&folder), Some(&path), &action) },
         |result| wrap(FilesMsg::PathRan(result)),
     )

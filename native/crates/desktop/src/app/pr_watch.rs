@@ -293,7 +293,7 @@ fn notice_task(app: &mut App, key: &str, state: Option<&WatchState>) -> Task<Msg
     if !app.settings.notify_needs {
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move { notify_toast::show(&text, false, session, None) },
         Msg::Notified,
     )
@@ -343,7 +343,7 @@ fn read_projects(app: &mut App, folders: impl Iterator<Item = String>) -> Task<M
     let tasks = new.into_iter().map(|folder| {
         app.pr_watch.reading.insert(folder.clone());
         let asked = folder.clone();
-        Task::perform(
+        crate::work::perform(
             async move { crate::pr_tidy::project_of(&asked) },
             move |project| {
                 Msg::PrWatch(PrWatchMsg::Rooted {

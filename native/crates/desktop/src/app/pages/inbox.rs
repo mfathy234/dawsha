@@ -144,7 +144,7 @@ fn read_detail(app: &mut App) -> Task<Msg> {
     if request.is_none() {
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             let log = crate::chat_log::read_log(homes.as_ref(), request, None)?;
             let last = |role: &str| {
@@ -256,7 +256,7 @@ fn reply(app: &mut App, session: u64) -> Task<Msg> {
     app.pages.inbox.drafts.remove(&session);
     app.pages.inbox.sending = Some(session);
     let delay = submit_delay(kind);
-    let later = Task::perform(
+    let later = crate::work::perform(
         async move {
             std::thread::sleep(delay);
             session

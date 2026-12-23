@@ -67,7 +67,7 @@ pub(in crate::app) fn check(app: &mut App, now: i64) -> Task<Msg> {
         .map(|text| done_text(agent, &folder, text))
         .collect();
     let silent = !app.settings.notification_sound;
-    Task::perform(
+    crate::work::perform(
         async move {
             notices
                 .iter()

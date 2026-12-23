@@ -7,6 +7,7 @@ use dawsha_desktop::link::Link;
 use dawsha_desktop::single::{self, Ask, Claim};
 use dawsha_desktop::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_desktop::view::view;
+use dawsha_desktop::wake;
 use iced::{keyboard, time, window, Size, Subscription, Task};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
@@ -55,6 +56,7 @@ fn boot() -> (App, Task<Msg>) {
                             out: "dawsha: the window is unavailable.".into(),
                         };
                     }
+                    wake::now();
                     match receiver.recv() {
                         Ok(reply) => reply,
                         Err(_) => dawsha_cli::Reply {
@@ -209,14 +211,14 @@ fn boot() -> (App, Task<Msg>) {
     // when Settings opens.
     // DAWSHA_NATIVE_SETTINGS=fonts also scrolls Settings to the font rows once it has drawn.
     if std::env::var("DAWSHA_NATIVE_SETTINGS").as_deref() == Ok("fonts") {
-        tasks.push(Task::perform(
+        tasks.push(dawsha_desktop::work::perform(
             tokio::time::sleep(std::time::Duration::from_millis(800)),
             |()| Msg::SettingsScroll(480.0),
         ));
     }
     if app.settings.code_font.is_some() {
         app.font_families_loading = true;
-        tasks.push(Task::perform(
+        tasks.push(dawsha_desktop::work::perform(
             async { dawsha_desktop::font_list::load_system_families() },
             Msg::FontsLoaded,
         ));
@@ -226,7 +228,8 @@ fn boot() -> (App, Task<Msg>) {
 
 fn subscription(app: &App) -> Subscription<Msg> {
     let mut parts = vec![
-        time::every(Duration::from_millis(16)).map(|_| Msg::Tick),
+        time::every(wake::pace(app)).map(|_| Msg::Tick),
+        Subscription::run_with(wake::output_gap(app), wake::arrivals).map(|()| Msg::Tick),
         keys(app),
         window::events().map(|(id, event)| Msg::Window(id, event)),
         away_subscription(),
@@ -391,6 +394,7 @@ fn main() -> iced::Result {
         move |asks| {
             // A closing window has nobody left to act on it.
             let _ = sender.send(asks);
+            wake::now();
         },
     );
     match claim {

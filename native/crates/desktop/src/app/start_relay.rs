@@ -74,7 +74,7 @@ fn probe(app: &mut App) -> Task<Msg> {
         }
         return Task::none();
     };
-    Task::perform(async move { probe_repo(&folder) }, move |found| {
+    crate::work::perform(async move { probe_repo(&folder) }, move |found| {
         Msg::StartUi(StartMsg::Relay(RelayMsg::Probed(project.clone(), found)))
     })
 }
@@ -162,7 +162,7 @@ fn start(app: &mut App) -> Task<Msg> {
         return shown;
     }
     let short = crate::worktree_launch::short_id(SystemTime::now());
-    Task::perform(
+    crate::work::perform(
         async move { crate::worktree_launch::create_worktree(&folder, &short, None) },
         move |result| Msg::StartUi(StartMsg::Made(what.clone(), result)),
     )

@@ -75,9 +75,10 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
             let open = app.chat.compose.menu;
             app.chat.compose.menu = if open == menu { None } else { menu };
             if app.chat.compose.menu == Some(ChatMenu::Agents) {
-                return Task::perform(async { crate::agent_versions::missing() }, |agents| {
-                    Msg::Compose(ComposeMsg::Missing(agents))
-                });
+                return crate::work::perform(
+                    async { crate::agent_versions::missing() },
+                    |agents| Msg::Compose(ComposeMsg::Missing(agents)),
+                );
             }
         }
         ComposeMsg::Model(id) => return model(app, id),
@@ -247,7 +248,7 @@ fn files_of(app: &mut App, at: usize) -> (Option<Arc<Listing>>, Task<Msg>) {
     }
     compose.files_loading = true;
     compose.listed_at = Some(at);
-    let read = Task::perform(
+    let read = crate::work::perform(
         async move {
             let listing = Arc::new(list_files(&folder));
             (folder, listing)

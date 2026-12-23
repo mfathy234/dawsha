@@ -9,7 +9,7 @@ use iced::Task;
 
 /// Decodes an image away from the window's thread.
 pub(super) fn decode(session: SessionId, id: u32, picture: Sent) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             // One at a time, so a burst of images costs one image's memory.
             static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());

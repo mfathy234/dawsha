@@ -22,7 +22,7 @@ pub(super) fn command_action(app: &mut App, id: String, action: Action) -> Task<
     let selection = found.selection_id.clone();
     app.services.busy = true;
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
+    crate::work::perform(
         async move { run_command(&runtime, &folder, &selection, &command, action) },
         |result| wrap(ServicesMsg::Done(result)),
     )
@@ -58,7 +58,7 @@ pub(super) fn stop_run(app: &mut App, id: String) -> Task<Msg> {
         .unwrap_or_default();
     app.services.busy = true;
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .stop(&id)
@@ -83,7 +83,7 @@ pub(super) fn check_packages(app: &mut App) -> Task<Msg> {
     }
     app.services.deps_busy = true;
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
+    crate::work::perform(
         async move { runtime.check(&folder, &project_id) },
         |result| wrap(ServicesMsg::Checked(result)),
     )
@@ -148,5 +148,5 @@ pub(super) fn confirm(app: &mut App) -> Task<Msg> {
             Ask::RemoveLocal { .. } => Err("Nothing was removed.".to_string()),
         }
     };
-    Task::perform(work, |result| wrap(ServicesMsg::Done(result)))
+    crate::work::perform(work, |result| wrap(ServicesMsg::Done(result)))
 }

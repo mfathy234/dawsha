@@ -47,7 +47,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .iter()
         .filter_map(|pane| pane.launch.as_ref().map(|launch| launch.cwd.clone()))
         .collect();
-    Task::perform(
+    crate::work::perform(
         async move {
             projects
                 .into_iter()

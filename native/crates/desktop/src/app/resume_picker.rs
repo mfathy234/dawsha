@@ -292,7 +292,7 @@ pub(super) fn load_details(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let text = app.resume_query.trim().to_string();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::sleep(SEARCH_DELAY);
             let projects: Vec<Project> = folders

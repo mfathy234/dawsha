@@ -27,7 +27,7 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
     app.http.disk_state.checked = Some(Instant::now());
     let (root, ..) = paths(app);
     let guard = app.http.disk.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || guard.changed(&root))
                 .join()
@@ -53,7 +53,7 @@ fn reload(app: &mut App) -> Task<Msg> {
     app.http.disk_state.busy = true;
     let (root, machine, secrets) = paths(app);
     let owner = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let store = crate::secrets::WindowsSecretStore::new(secrets);

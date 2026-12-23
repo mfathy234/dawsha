@@ -138,7 +138,7 @@ pub(super) fn snapshot_then_submit(
         return submit_later(session, kind);
     };
     let store = Arc::clone(&app.turns.store);
-    let taken = Task::perform(
+    let taken = crate::work::perform(
         async move {
             let (done, wait) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
@@ -232,7 +232,7 @@ pub(super) fn store_snapshot(
         return Task::none();
     };
     let store = Arc::clone(&app.turns.store);
-    Task::perform(
+    crate::work::perform(
         async move {
             store
                 .lock()
@@ -272,7 +272,7 @@ fn card<'a>(app: &'a mut App, key: &CardKey) -> &'a mut Card {
 
 /// Selects a file the session wrote in the file manager. A path outside its folder is refused.
 fn reveal(folder: String, path: String) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             let joined = Path::new(&folder).join(&path);
             if !is_local(Path::new(&folder)) || !is_local(&joined) {

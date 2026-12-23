@@ -2748,7 +2748,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
         .map(|(session, (folder, seq, rows))| {
             let result_folder = folder.clone();
             let generation = app.file_link_generation;
-            iced::Task::perform(
+            crate::work::perform(
                 async move {
                     let (output, checks) = crate::file_links::existing_file_segments_for_rows(
                         std::path::Path::new(&folder),
@@ -3462,7 +3462,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             if !crate::external::is_web_url(&url) {
                 app.status = "Only HTTP and HTTPS links can be opened in the browser.".into();
             } else {
-                return Task::perform(
+                return crate::work::perform(
                     async move { crate::external::open_web_url(&url) },
                     Msg::ExternalOpened,
                 );
@@ -3526,7 +3526,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let config = app.agent_settings.claude_config.clone();
             let previous = app.agent_settings.rules.clone();
             app.agent_settings.loading = true;
-            return Task::perform(
+            return crate::work::perform(
                 async move { crate::agent_settings::load(&user_data, config.as_deref(), &previous) },
                 Msg::AgentSettingsLoaded,
             );
@@ -3544,7 +3544,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return Task::none();
             };
             app.agent_settings.rules_busy = true;
-            return Task::perform(
+            return crate::work::perform(
                 async move { crate::agent_settings::open_rules(&path) },
                 Msg::AgentRulesOpened,
             );
@@ -3567,7 +3567,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.agent_settings.rules_busy = true;
             let path = path.to_path_buf();
             let previous = app.agent_settings.rules.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { crate::agent_settings::reload_rules(&path, &previous) },
                 Msg::AgentRulesReloaded,
             );
@@ -3587,7 +3587,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return Task::none();
             };
             app.agent_settings.busy = Some(id);
-            return Task::perform(
+            return crate::work::perform(
                 async move { crate::agent_settings::set_feature(&path, id, on) },
                 Msg::AgentFeatureUpdated,
             );
@@ -3604,14 +3604,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::CheckAgentVersions => {
             app.agent_versions.checking = true;
-            return Task::perform(
+            return crate::work::perform(
                 async { crate::agent_versions::check(false) },
                 Msg::AgentVersionsLoaded,
             );
         }
         Msg::CheckAgentVersionsAgain => {
             app.agent_versions.checking = true;
-            return Task::perform(
+            return crate::work::perform(
                 async { crate::agent_versions::check(true) },
                 Msg::AgentVersionsLoaded,
             );
@@ -4373,7 +4373,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 if !app.font_families_loading {
                     app.font_families = None;
                     app.font_families_loading = true;
-                    let fonts = Task::perform(
+                    let fonts = crate::work::perform(
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );

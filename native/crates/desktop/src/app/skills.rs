@@ -35,7 +35,7 @@ pub(super) fn skills_read(app: &mut App) -> Task<Msg> {
     let Some((locations, projects)) = begin(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { load_skills(locations.as_ref(), &projects) },
         Msg::SkillsLoaded,
     )
@@ -69,7 +69,7 @@ pub(super) fn change_skill(app: &mut App, op: SkillOp) -> Task<Msg> {
         return Task::none();
     };
     let for_task = op.clone();
-    Task::perform(
+    crate::work::perform(
         async move { change_dawsha_skill(locations.as_ref(), &for_task, &projects) },
         move |result| Msg::SkillChanged(op, result),
     )
@@ -129,7 +129,7 @@ pub(super) fn export_skill(app: &mut App, id: String) -> Task<Msg> {
     let Some((locations, projects)) = begin(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(folder) = pick_export_folder("Export skill to folder").await else {
                 return Ok(None);
@@ -146,7 +146,7 @@ pub(super) fn export_skills(app: &mut App, ids: Vec<String>) -> Task<Msg> {
     let Some((locations, projects)) = begin(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(folder) = pick_export_folder("Export skills to folder").await else {
                 return Ok(None);
@@ -163,7 +163,7 @@ pub(super) fn open_skill(app: &mut App, id: String) -> Task<Msg> {
     let Some((locations, projects)) = begin(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { crate::skills_service::open_skill(locations.as_ref(), &id, &projects) },
         Msg::SkillOpened,
     )

@@ -84,7 +84,7 @@ pub(super) fn keep(
 pub(super) fn list_runs(app: &App) -> Task<Msg> {
     let (_, machine, secrets_dir) = paths(app);
     let owner = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let store = crate::secrets::WindowsSecretStore::new(secrets_dir);
@@ -117,7 +117,7 @@ pub(super) fn export(app: &App) -> Task<Msg> {
     document["total"] = json!(progress.total);
     document["completed"] = json!(progress.completed);
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Export run results")

@@ -100,7 +100,7 @@ pub(super) fn list(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.turns.rewind.listed = listed;
-    Task::perform(
+    crate::work::perform(
         async move { list_checkpoints(&folder, &id, &ids) },
         move |found| wrap(RewindMsg::Listed(session, found)),
     )
@@ -168,7 +168,7 @@ fn look_up(
     ) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { preview(session, &folder, &agent, &reference, message, plan) },
         move |result| wrap(then(result)),
     )
@@ -251,7 +251,7 @@ fn restore(app: &mut App, ask: RestoreAsk) -> Task<Msg> {
     }
     app.turns.rewind.busy = true;
     let held = ask.clone();
-    Task::perform(
+    crate::work::perform(
         async move { restore_checkpoint(&ask.folder, &ask.agent, &ask.reference, &ask.paths) },
         move |result| wrap(RewindMsg::Restored(Box::new(held.clone()), result)),
     )
@@ -517,7 +517,7 @@ fn edit_send(app: &mut App) -> Task<Msg> {
     ) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { preview(session, &folder, &agent, &reference, message, plan) },
         move |result| wrap(RewindMsg::EditChecked(result, text.clone())),
     )

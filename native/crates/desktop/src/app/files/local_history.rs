@@ -184,7 +184,7 @@ pub(super) fn flush_next(app: &mut App) -> Task<Msg> {
     app.local_history_running = true;
     app.local_history_current = Some(record.clone());
     let store = app.local_history.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 store.record(
@@ -225,7 +225,7 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
     app.files.history.list_request = Some(request.clone());
     app.files.history.requested = Some((folder.clone(), path.clone()));
     let store = app.local_history.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let saved = dawsha_files::history_versions(&store, &folder, &path, false);
             (saved, super::history::commit_versions(&folder, &path))
@@ -287,7 +287,7 @@ fn read(app: &mut App, id: String) -> Task<Msg> {
     }
     let read_id = id.clone();
     let store = app.local_history.clone();
-    Task::perform(
+    crate::work::perform(
         async move { dawsha_files::history_read(&store, &folder, &path, &read_id) },
         move |result| Msg::Files(FilesMsg::HistoryRead(request, result)),
     )
@@ -318,7 +318,7 @@ fn read_comparison(app: &mut App, id: String) -> Task<Msg> {
     }
     let read_id = id.clone();
     let store = app.local_history.clone();
-    Task::perform(
+    crate::work::perform(
         async move { dawsha_files::history_read(&store, &folder, &path, &read_id) },
         move |result| Msg::Files(FilesMsg::HistoryCompared(request, result)),
     )
@@ -396,7 +396,7 @@ fn restore(app: &mut App, id: String, request: HistoryRequest) -> Task<Msg> {
     let current = document.editor.text();
     let snapshot_text = current.clone();
     let store = app.local_history.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             dawsha_files::history_snapshot(
                 &store,

@@ -24,7 +24,7 @@ pub(super) fn scan_sessions(app: &mut App) -> Task<Msg> {
     }
     app.last_session_scan = Some(Instant::now());
     app.session_scan_running = true;
-    Task::perform(
+    crate::work::perform(
         async move { resolve(&terms, &Homes::from_env(), now_millis()) },
         Msg::PaneSessions,
     )

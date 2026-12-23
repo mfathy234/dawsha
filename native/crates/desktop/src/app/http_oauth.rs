@@ -12,7 +12,7 @@ pub(super) fn fetch_token(app: &crate::app::App) -> Task<crate::app::Msg> {
     let collection_id = app.http.collection_id.clone();
     let environment_id = crate::app::http_run::active_environment(&workspace);
     let owner = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let mut after = workspace.clone();

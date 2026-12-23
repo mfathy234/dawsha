@@ -74,7 +74,7 @@ pub(super) fn load_once(app: &mut App) -> Task<Msg> {
     app.files.debug.asked = true;
     let runtime = super::debug_runtime::DebugRuntime::for_app(app);
     let key = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .sessions
@@ -101,7 +101,7 @@ pub(super) fn save(app: &mut App, file: String) -> Task<Msg> {
     let items = of_file(&app.files.debug, &file).to_vec();
     let runtime = super::debug_runtime::DebugRuntime::for_app(app);
     let turn = runtime.breakpoint_turn(&folder, &file);
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::task::spawn_blocking(move || {
                 runtime.save_breakpoints(&folder, &file, items, turn)

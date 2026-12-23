@@ -108,7 +108,7 @@ pub(in crate::app) fn connect_websocket(app: &mut crate::app::App) -> Task<crate
     socket.connecting = true;
     socket.connection = Some(id.clone());
     let attempt = id.clone();
-    let connect = Task::perform(
+    let connect = crate::work::perform(
         async move {
             let (session, _opened) =
                 dawsha_http::ws_connect_with_options(&url, id, &headers, &secrets, options).await?;

@@ -59,7 +59,7 @@ fn write(
     let data = dawsha_supervisor::paths::data_dir();
     let limit = app.settings.http.history_limit;
     let asked = effects.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let owner = effects.owner.as_deref();

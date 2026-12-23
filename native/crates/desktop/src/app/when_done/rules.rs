@@ -85,7 +85,7 @@ fn run(app: &mut App, index: usize, ticket: u64, rule: &DoneRule) -> Task<Msg> {
     }
     let ids = rule.command_ids.clone();
     let saved = app.settings.run_commands.clone();
-    Task::perform(
+    crate::work::perform(
         async move { turns::checks::planned(&folder, &saved, &ids) },
         move |result| msg(RuleMsg::Planned(session, ticket, result)),
     )
@@ -152,7 +152,7 @@ fn say(app: &mut App, session: SessionId, text: &str) -> Task<Msg> {
         .get(&session)
         .map_or(0, |chain| chain.ticket);
     app.send(Message::Input { session, bytes });
-    Task::perform(async move { std::thread::sleep(delay) }, move |()| {
+    crate::work::perform(async move { std::thread::sleep(delay) }, move |()| {
         msg(RuleMsg::Submit(session, ticket))
     })
 }
@@ -199,7 +199,7 @@ fn notify(app: &mut App, index: usize) -> Task<Msg> {
     };
     let sound = app.settings.notification_sound;
     let now = crate::services::now_millis();
-    Task::perform(
+    crate::work::perform(
         async move {
             append_history(&folder, |id| {
                 serde_json::json!({

@@ -289,7 +289,7 @@ fn read(app: &mut App, now: Instant) -> Task<Msg> {
     app.mini.reading = true;
     app.mini.read_at = Some(now);
     let homes = app.locations.sessions.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             crate::chat_log::read_log(homes.as_ref(), Some(request), None)
                 .map(|log| exchange(&log.turns))

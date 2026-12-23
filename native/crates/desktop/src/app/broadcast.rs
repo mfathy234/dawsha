@@ -148,7 +148,7 @@ fn deliver(app: &mut App, session: u64, text: &str) -> Result<Task<Msg>, String>
     let kind = app.panes[index].kind;
     super::pr_watch::insert_into_pane(app, index, text)?;
     let delay = crate::chat::submit_delay(kind);
-    Ok(Task::perform(
+    Ok(crate::work::perform(
         async move {
             std::thread::sleep(delay);
             session

@@ -82,7 +82,7 @@ pub(super) fn missions_read(app: &mut App) -> Task<Msg> {
     let existing = app.missions.engine.clone();
     let folders = app.missions.folders.clone();
     let readings = app.missions.readings.clone();
-    Task::perform(
+    crate::work::perform(
         async move { load(existing, &missions_dir(), folders, &readings) },
         Msg::MissionsLoaded,
     )
@@ -229,7 +229,7 @@ fn command_task(app: &mut App, id: String, revision: i64, command: Command) -> T
         app.missions.notice = Some("The Missions engine is not running yet.".into());
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { engine.0.command(&id, revision, command) },
         Msg::MissionCommanded,
     )
@@ -266,7 +266,7 @@ fn request_diff(app: &mut App, index: usize, merge: bool) -> Task<Msg> {
     };
     let mission_id = m.id.clone();
     let read = refs.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             diff_task(&read).map(|diff| ShownDiff {
                 mission_id,
@@ -313,7 +313,7 @@ pub(super) fn diff_read(
 
 fn merge_now(refs: TaskRefs, mission_id: String) -> Task<Msg> {
     let root = missions_dir();
-    Task::perform(
+    crate::work::perform(
         async move {
             let merged: TaskMerge = merge_task(&refs)?;
             let note = record_merge(&root, &mission_id, &refs.task_id).err();

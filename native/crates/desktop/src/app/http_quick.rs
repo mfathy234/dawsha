@@ -400,7 +400,7 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
             .collect()
     };
     let project_dir = folder;
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let Planned {

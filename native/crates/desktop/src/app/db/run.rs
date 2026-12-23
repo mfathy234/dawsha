@@ -64,7 +64,7 @@ pub(super) fn send(app: &mut App, op: DbOp, doc: Option<u64>) -> Task<Msg> {
         outcome: Err("The database worker stopped before the request finished.".into()),
         failed_change: None,
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::task::spawn_blocking(move || perform(job))
                 .await

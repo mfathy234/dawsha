@@ -217,7 +217,7 @@ fn begin(app: &mut App, wanted: Vec<(usize, SavedPane)>) -> Task<Msg> {
     let text = restore::encode(&app.restore.saved);
     write_text(app, text);
     app.restore.phase = Phase::Checking;
-    Task::perform(
+    crate::work::perform(
         async move {
             wanted
                 .into_iter()
@@ -690,7 +690,7 @@ pub(super) fn update(app: &mut App, message: RestoreMsg) -> Task<Msg> {
         RestoreMsg::DismissSkipped => app.restore.skipped = false,
         RestoreMsg::Choose(session) => {
             let dialog = rfd::AsyncFileDialog::new().set_title("Choose folder");
-            return Task::perform(dialog.pick_folder(), move |picked| {
+            return crate::work::perform(dialog.pick_folder(), move |picked| {
                 let folder = picked.map(|handle| handle.path().to_string_lossy().into_owned());
                 send(RestoreMsg::Chosen(session, folder))
             });
@@ -701,7 +701,7 @@ pub(super) fn update(app: &mut App, message: RestoreMsg) -> Task<Msg> {
             else {
                 return Task::none();
             };
-            return Task::perform(
+            return crate::work::perform(
                 async move { restore::usable_folder(&folder) },
                 move |folder| send(RestoreMsg::FolderChecked(old.clone(), folder)),
             );

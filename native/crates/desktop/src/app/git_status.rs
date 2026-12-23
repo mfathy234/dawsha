@@ -94,7 +94,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     }
     let jobs = grouped.into_values().map(|pending| {
         let failed_folders = pending.clone();
-        Task::perform(
+        crate::work::perform(
             async move {
                 read_on_worker(move || read_status_batch(pending))
                     .await

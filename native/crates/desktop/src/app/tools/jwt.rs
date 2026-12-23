@@ -27,7 +27,7 @@ pub(super) fn from_request(app: &mut App) -> Task<Msg> {
     let workspace = app.http.workspace.clone();
     let collection_id = app.http.collection_id.clone();
     let generation = app.tools.next_generation(ToolPage::Jwt);
-    Task::perform(
+    crate::work::perform(
         async move {
             let token =
                 request_bearer_from_parts(&text, workspace.as_ref(), collection_id.as_deref())
@@ -42,7 +42,7 @@ pub(super) fn from_request(app: &mut App) -> Task<Msg> {
 pub(super) fn from_response(app: &mut App) -> Task<Msg> {
     let response = app.http.response.clone();
     let generation = app.tools.next_generation(ToolPage::Jwt);
-    Task::perform(
+    crate::work::perform(
         async move {
             let response = response.ok_or_else(|| "Send a request first.".to_owned())?;
             dawsha_devtools::find_jwt_in_text(&response.to_string())

@@ -62,6 +62,7 @@ impl Link {
                 if tx.send(message).is_err() {
                     return;
                 }
+                crate::wake::now();
             }
         });
         Ok(Some(Self {

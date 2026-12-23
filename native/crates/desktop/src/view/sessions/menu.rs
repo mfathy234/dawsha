@@ -85,7 +85,7 @@ pub(in crate::view) fn view_items<'a>(app: &'a App, look: &Look) -> Vec<Element<
         ),
         ui::menu_item(
             look,
-            Lead::None,
+            Lead::Icon(icons::DIM),
             "Dim other sessions",
             Some(if prefs.dim_others { "On" } else { "Off" }.to_string()),
             false,

@@ -84,7 +84,7 @@ fn search(app: &mut App, generation: u64, cancel: Arc<AtomicBool>) -> Task<Msg> 
     let agent = app.files.timeline.agent;
     app.files.timeline.loading = true;
     app.files.timeline.error = None;
-    Task::perform(
+    crate::work::perform(
         async move {
             timeline_tools::search_timelines_cancellable(
                 &homes, &projects, &query, agent, filter, &cancel,
@@ -125,7 +125,7 @@ fn projects(app: &App) -> Vec<Project> {
 }
 
 fn export(title: &'static str, name: &'static str, text: String) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             let selected = std::env::var_os("DAWSHA_SAVE_PATH").map(PathBuf::from);
             let selected = if let Some(path) = selected {
@@ -150,7 +150,7 @@ fn export(title: &'static str, name: &'static str, text: String) -> Task<Msg> {
 }
 
 fn export_transcript(group: timeline_tools::TimelineSearchGroup) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             let selected = std::env::var_os("DAWSHA_SAVE_PATH").map(PathBuf::from);
             let selected = if let Some(path) = selected {

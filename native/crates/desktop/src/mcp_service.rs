@@ -7,8 +7,10 @@ use dawsha_mcp::{
     remove_server, replace_server, set_enabled, McpPaths, McpStatusReport, Server, ServerDraft,
     StatusCache, StatusCommandRunner, StatusProject, StatusRefreshOptions,
 };
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The sentence shown when the home folder cannot be found.
 const NO_HOME: &str = "Could not find your home folder.";
@@ -305,13 +307,54 @@ impl StatusCommandRunner for ClaudeMcpList {
                 .as_deref(),
             &search,
         )?;
-        let output = Command::new(program)
-            .args(["mcp", "list"])
-            .current_dir(cwd)
-            .output()
-            .map_err(|_| "Claude Code could not report its servers.".to_string())?;
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+        let mut command = Command::new(program);
+        command.args(["mcp", "list"]).current_dir(cwd);
+        list_output(command, LIST_WITHIN)
     }
+}
+
+/// Every server is contacted, so this is slow; past it the list counts as unanswered.
+const LIST_WITHIN: Duration = Duration::from_secs(60);
+const LIST_POLL: Duration = Duration::from_millis(50);
+const LIST_MAX: u64 = 1024 * 1024;
+
+/// What the command printed. Something it left running can hold the output open, so nothing waits
+/// for the output longer than for the command.
+fn list_output(mut command: Command, within: Duration) -> Result<String, String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let failed = || "Claude Code could not report its servers.".to_string();
+    let mut child = command.spawn().map_err(|_| failed())?;
+    let stdout = child.stdout.take().ok_or_else(failed)?;
+    let (sender, printed) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = stdout.take(LIST_MAX).read_to_end(&mut bytes);
+        let _ = sender.send(read.map(|_| bytes));
+    });
+    let deadline = Instant::now() + within;
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Claude Code took too long to report its servers.".to_string());
+        }
+        std::thread::sleep(LIST_POLL);
+    }
+    let left = deadline.saturating_duration_since(Instant::now());
+    let bytes = printed
+        .recv_timeout(left.min(Duration::from_secs(5)))
+        .map_err(|_| failed())?
+        .map_err(|_| failed())?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// Everything the Edit form needs about one server: its definition, and where it lives.

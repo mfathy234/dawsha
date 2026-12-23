@@ -200,7 +200,7 @@ fn later(app: &mut crate::app::App) -> Task<crate::app::Msg> {
         std::thread::sleep(SAVE_AFTER);
         let _ = done.send(());
     });
-    Task::perform(rested, move |_| {
+    crate::work::perform(rested, move |_| {
         crate::app::Msg::Http(HttpMsg::Env(EnvMsg::Save(seq)))
     })
 }

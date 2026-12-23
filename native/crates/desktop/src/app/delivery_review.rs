@@ -55,7 +55,7 @@ pub(super) fn open(
     app.delivery.detail = Some(pane);
     let (user_data, folders) = read_inputs(app);
     let folder = folder.to_string();
-    Task::perform(
+    crate::work::perform(
         async move { load_pull_request(user_data.as_deref(), &folders, &folder, number).map(Box::new) },
         |result| wrap(Dm::DetailRead(result)),
     )
@@ -337,7 +337,7 @@ fn confirmed(app: &mut App) -> Task<Msg> {
     let asked = folder.clone();
     let number = pane.number;
     let (user_data, folders) = read_inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut sent = Vec::new();
             for (action, drafts) in plan {

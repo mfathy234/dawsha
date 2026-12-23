@@ -148,7 +148,10 @@ fn card(entry: &SkillEntry, busy: bool, look: &Look) -> Element<'static, Msg> {
     let name = name.wrap();
     let path = entry.path.display().to_string();
     let shown_path = match &entry.link_target {
-        Some(target) => format!("{path} → {}", target.display()),
+        Some(target) => format!(
+            "{path} → {}",
+            crate::path_utils::plain_path(target).display()
+        ),
         None => path.clone(),
     };
     let mut details = column![name].spacing(SP1).width(Length::Fill);

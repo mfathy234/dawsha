@@ -58,6 +58,18 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
     );
     assert_eq!(until(|| r1.recv().ok()), Some(Message::Bye));
 
+    // A pane made taller must tell the window, or everything drawn on the new rows is lost.
+    w2.send(&Message::Resize {
+        session,
+        cols: 100,
+        rows: 40,
+    })
+    .unwrap();
+    until(|| match r2.recv().unwrap() {
+        Some(Message::Snapshot(s)) if (s.cols, s.rows) == (100, 40) => Some(()),
+        _ => None,
+    });
+
     w2.send(&Message::Input {
         session,
         bytes: b"echo after-restart\r\nexit 0\r\n".to_vec(),

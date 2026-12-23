@@ -164,7 +164,7 @@ pub(super) fn home_read(app: &mut App) -> Task<Msg> {
         }
     }
     let cached_reports = app.home.reports.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             load_home(
                 work.as_deref(),
@@ -194,7 +194,7 @@ pub(super) fn pr_read(app: &mut App) -> Task<Msg> {
         .as_ref()
         .map(|locations| locations.user_data.clone());
     let folders = app.settings.recent_folders.clone();
-    Task::perform(
+    crate::work::perform(
         async move { load_pull_requests(user_data.as_deref(), &folders) },
         Msg::HomePrLoaded,
     )
@@ -306,7 +306,7 @@ pub(super) fn pick_project_icon(app: &mut App, folder: String) -> Task<Msg> {
         return Task::none();
     }
     let project_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Choose a project icon")

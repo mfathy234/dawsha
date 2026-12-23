@@ -90,7 +90,7 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
     };
     let rows = instruction_files::load(app);
     let read = folder.clone();
-    let preview = Task::perform(async move { read_files(&read) }, move |files| {
+    let preview = crate::work::perform(async move { read_files(&read) }, move |files| {
         Msg::Page(PageMsg::Instructions(InstructionsMsg::Read(
             folder.clone(),
             files,
@@ -155,7 +155,7 @@ fn apply(app: &mut App) -> Task<Msg> {
     state.applying = true;
     state.applied = None;
     let target = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut written = 0;
             for (name, content, stamp) in writes {

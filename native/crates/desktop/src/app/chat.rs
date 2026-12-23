@@ -87,7 +87,7 @@ pub(super) fn read_active(app: &mut App) -> Task<Msg> {
     let homes = app.locations.sessions.clone();
     let cached_images = app.chat.image_cache(session);
     let image_start = (app.chat.image_count_total > 0).then_some(app.chat.image_window_start);
-    Task::perform(
+    crate::work::perform(
         async move {
             crate::chat_log::read_log_with_cache(
                 homes.as_ref(),
@@ -137,7 +137,7 @@ pub(super) fn commands_for_active(app: &App) -> Task<Msg> {
             .map(skill_commands)
             .unwrap_or_default(),
     );
-    Task::perform(
+    crate::work::perform(
         async move { list_with_skills(agent, &folder, &user_root, &skills) },
         Msg::ChatCommands,
     )
@@ -229,7 +229,7 @@ pub(super) fn pick_image(app: &mut App) -> Task<Msg> {
     };
     app.chat.attachment_request = app.chat.attachment_request.saturating_add(1);
     let request = app.chat.attachment_request;
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Attach an image")
@@ -334,7 +334,7 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
     // Several files dropped together each come alone, so a drop keeps the request the box is on.
     let request = app.chat.attachment_request;
     if !is_picture(&path) {
-        return Task::perform(
+        return crate::work::perform(
             async move { check_file_attachment(&path).map(Some) },
             move |result| Msg::ChatImagePicked(session, request, result),
         );
@@ -349,7 +349,7 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
         app.chat.error = Some("The project folder is not ready for image attachments.".into());
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move { check_image_attachment(&folder, &path).map(Some) },
         move |result| Msg::ChatImagePicked(session, request, result),
     )
@@ -357,7 +357,7 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
 
 /// Reads clipboard image data on a worker, then sends the saved image through normal attachment checks.
 pub(super) fn paste_image() -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move { crate::clipboard_image::copied_or_image() },
         Msg::ChatClipboardImage,
     )
@@ -400,7 +400,7 @@ pub(super) fn image_action(
         .find(|pane| pane.snapshot.session == session)
         .and_then(|pane| pane.launch.as_ref())
         .map(|launch| PathBuf::from(&launch.cwd));
-    Task::perform(
+    crate::work::perform(
         async move { crate::chat_image_action::run(action, bytes, source, project) },
         Msg::ChatImageActionDone,
     )
@@ -573,7 +573,7 @@ pub(super) fn submit_delay_of(kind: Kind) -> std::time::Duration {
 /// Presses Enter in the agent's terminal after its delay; the delay lets the agent take the text as one message.
 pub(super) fn submit_later(session: SessionId, kind: Kind) -> Task<Msg> {
     let delay = submit_delay(kind);
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::sleep(delay);
             session
@@ -615,7 +615,7 @@ pub(super) fn reveal_handover(app: &App) -> Task<Msg> {
     let Some(path) = app.chat.handover_file.clone() else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let allowed_root = std::env::temp_dir()
                 .join(HANDOVER_DIR)

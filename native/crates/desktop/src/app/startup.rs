@@ -38,7 +38,7 @@ fn startup_task(change: Option<bool>, hidden: Option<bool>) -> Task<Msg> {
     // A portable copy never registers anything with Windows.
     let supported = is_supported(true, &path) && dawsha_core::portable::root().is_none();
     let executable = path.to_string_lossy().into_owned();
-    Task::perform(
+    crate::work::perform(
         async move {
             let state = run(&WindowsRegistry, &executable, supported, change)?;
             if let Some(hidden) = hidden.filter(|_| supported) {

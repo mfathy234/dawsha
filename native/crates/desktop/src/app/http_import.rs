@@ -12,7 +12,7 @@ const IMPORT_MAX: u64 = 20 * 1024 * 1024;
 pub(super) fn pick(app: &mut App, format: &'static str) -> Task<Msg> {
     app.http.menu = None;
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Import HTTP requests")
@@ -277,7 +277,7 @@ pub(super) fn export(app: &mut App, id: &str) -> Task<Msg> {
     };
     let secrets = secret_values(workspace);
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Export HTTP collection")
@@ -348,7 +348,7 @@ pub(super) fn save_body(app: &App) -> Task<Msg> {
     let whole = response["bodyFile"].as_str().map(str::to_owned);
     let text = response["bodyText"].as_str().unwrap_or("").to_owned();
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Save response body")

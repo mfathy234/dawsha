@@ -30,7 +30,7 @@ fn look(app: &mut App) -> Task<Msg> {
         .clone()
         .unwrap_or_else(dawsha_recordings::paths::user_data_dir);
     app.data_import = Some(Dialog::Looking);
-    Task::perform(
+    crate::work::perform(
         async move { scan(&source).map(|found| (Box::new(found), undo_list(&native).is_some())) },
         |result| message(ImportMsg::Looked(result)),
     )
@@ -106,7 +106,7 @@ pub(super) fn update(app: &mut App, msg: ImportMsg) -> Task<Msg> {
                 return Task::none();
             }
             app.data_import = Some(Dialog::Copying);
-            return Task::perform(
+            return crate::work::perform(
                 async move { stage(&scan, &ticked, &native).map(Box::new) },
                 |result| message(ImportMsg::Copied(result)),
             );

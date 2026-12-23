@@ -400,7 +400,7 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             socket.connecting = false;
             if let Some(session) = socket.session.take() {
                 let id = session.id.clone();
-                return Task::perform(
+                return crate::work::perform(
                     async move { dawsha_http::ws_close(&session).await },
                     move |event| {
                         crate::app::Msg::Http(HttpMsg::WebSocketEvent(event.unwrap_or_else(
@@ -429,7 +429,7 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                 return Task::none();
             }
             let id = session.id.clone();
-            Task::perform(
+            crate::work::perform(
                 async move { dawsha_http::ws_send(&session, &message).await },
                 move |event| {
                     crate::app::Msg::Http(HttpMsg::WebSocketEvent(event.unwrap_or_else(

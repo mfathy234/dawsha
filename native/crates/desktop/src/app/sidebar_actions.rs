@@ -359,7 +359,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             let dialog =
                 rfd::AsyncFileDialog::new().set_title(format!("Where is {} now?", project.name));
             let old = project.folder;
-            return Task::perform(dialog.pick_folder(), move |picked| {
+            return crate::work::perform(dialog.pick_folder(), move |picked| {
                 let picked = picked.map(|f| f.path().display().to_string());
                 Msg::Sidebar(SidebarMsg::Located(id.clone(), old.clone(), picked))
             });

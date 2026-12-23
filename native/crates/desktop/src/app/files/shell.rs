@@ -317,7 +317,7 @@ fn answer(app: &mut App) -> Task<Msg> {
     };
     let mut projects = app.settings.recent_folders.clone();
     projects.extend(app.settings.folder.clone());
-    Task::perform(async move { run(&folder, &projects, question) }, |result| {
+    crate::work::perform(async move { run(&folder, &projects, question) }, |result| {
         shell(ShellMsg::TreeDone(result))
     })
 }

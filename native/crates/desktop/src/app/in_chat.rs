@@ -103,7 +103,7 @@ fn stop_port(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let runtime = std::sync::Arc::clone(&app.services.runtime);
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .free_port(target)
@@ -180,7 +180,7 @@ fn reveal_saved(app: &App) -> Task<Msg> {
         return Task::none();
     };
     let launcher = app.file_launcher.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let dir = dawsha_supervisor::paths::data_dir().join("handoffs");
             let name = path.file_name().and_then(|name| name.to_str());

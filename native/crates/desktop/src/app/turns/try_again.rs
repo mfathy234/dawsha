@@ -151,7 +151,7 @@ pub(super) fn start(app: &mut App) -> Task<Msg> {
         name: project.name,
         folder: project.folder,
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let short = crate::worktree_launch::short_id(std::time::SystemTime::now());
             let worktree = crate::worktree_launch::create_worktree(&project.folder, &short, None)?;

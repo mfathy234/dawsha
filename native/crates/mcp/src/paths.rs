@@ -200,7 +200,9 @@ pub fn can_write(path: &Path) -> bool {
     }
     path.ancestors()
         .find(|candidate| candidate.is_dir())
-        .is_some_and(|parent| OpenOptions::new().write(true).open(parent).is_ok())
+        .and_then(|parent| parent.metadata().ok())
+        // Windows never opens a folder for writing, so only a folder marked read-only is refused.
+        .is_some_and(|parent| cfg!(windows) || !parent.permissions().readonly())
 }
 
 /// Saves beside the target, preserving a backup and refusing a stale snapshot.

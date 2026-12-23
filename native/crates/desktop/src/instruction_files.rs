@@ -84,7 +84,7 @@ pub fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     };
     app.instructions.loading = true;
     let read_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             [FileName::Claude, FileName::Agents]
                 .into_iter()
@@ -105,7 +105,7 @@ pub fn edit(app: &mut crate::app::App, name: FileName) -> Task<crate::app::Msg> 
     app.instructions.opening = Some((folder.clone(), name));
     app.instructions.opening_text = Some(app.instructions.editor.text());
     let read_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { read(Path::new(&read_folder), name) },
         move |result| crate::app::Msg::InstructionOpenedFor {
             folder,
@@ -128,7 +128,7 @@ pub fn save_task(app: &mut crate::app::App, overwrite: bool) -> Task<crate::app:
     app.instructions.saving_content = Some(sent.clone());
     let expected = app.instructions.stamp;
     let save_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             crate::instruction_files::save(
                 Path::new(&save_folder),
@@ -154,7 +154,7 @@ pub fn open_task(app: &crate::app::App, name: FileName) -> Task<crate::app::Msg>
             "Choose a project folder to manage its instruction files.".into(),
         ));
     };
-    Task::perform(
+    crate::work::perform(
         async move { open(Path::new(&folder), name) },
         crate::app::Msg::InstructionOpenedExternally,
     )

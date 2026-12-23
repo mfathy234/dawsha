@@ -381,12 +381,15 @@ pub fn popup_layer<'a, M: Clone + 'a>(
     anchor: Anchor,
     on_close: M,
 ) -> Element<'a, M> {
-    let backdrop = mouse_area(
-        container(Space::new())
-            .width(Length::Fill)
-            .height(Length::Fill),
-    )
-    .on_press(on_close.clone());
+    // Opaque, so what lies under an open menu no longer feels the pointer: no tooltip stays up.
+    let backdrop = iced::widget::opaque(
+        mouse_area(
+            container(Space::new())
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .on_press(on_close.clone()),
+    );
     let (padding, align, vertical) = match anchor {
         Anchor::TopStart(inset) => (
             Padding {

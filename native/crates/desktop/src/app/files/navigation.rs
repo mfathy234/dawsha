@@ -70,7 +70,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.language_restart = Some((id, folder.clone(), path.clone()));
             let target_folder = folder.clone();
             let target_path = path.clone();
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async move {
                     nav::service(&target_folder)
                         .restart(&target_folder, &target_path)
@@ -105,7 +105,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             };
             app.files.language_install = Some((id, folder.clone()));
             let target = folder.clone();
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async move {
                     match nav::service(&target).install_csharp() {
                         dawsha_lsp::csharp::InstallResult::Ok => Ok(()),
@@ -134,7 +134,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             }
             app.files.workspace_typescript_read_pending = Some(folder.clone());
             let target = folder.clone();
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async move { nav::workspace_typescript_status(std::path::Path::new(&target)) },
                 move |result| {
                     Msg::Files(FilesMsg::NavigationWorkspaceTypescriptLoaded(
@@ -171,7 +171,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             nav::mark_workspace_typescript_choice(id);
             let target = folder.clone();
             let open_path = open_typescript_path(&app.files, &folder);
-            return Some(Task::perform(
+            return Some(crate::work::perform(
                 async move {
                     let result = nav::choose_workspace_typescript_request(
                         std::path::Path::new(&target),
@@ -315,7 +315,7 @@ pub(super) fn outline_refresh(app: &mut App) -> Task<Msg> {
     app.files.outline_loading = app.files.outline_symbols.is_empty();
     app.files.outline_error = None;
     let result_path = path.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             tokio::task::spawn_blocking(move || nav::outline_symbols(&folder, &path))
                 .await
@@ -428,7 +428,7 @@ pub(super) fn navigation_go(app: &mut App, kind: dawsha_lsp::nav_client::NavQuer
     app.files.nav_panel = None;
     let request_folder = folder.clone();
     let request_path = path.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let locations = nav::query_cancellable(
                 &request_folder,

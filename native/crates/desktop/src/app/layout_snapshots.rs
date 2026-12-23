@@ -52,7 +52,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     };
     let enabled = app.settings.agent_status.layout_snapshots;
     let workspace = current(app, false);
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut store = store.lock().map_err(|_| "it is busy".to_string())?;
             store
@@ -79,7 +79,7 @@ pub(super) fn read_list(app: &mut App) -> Task<Msg> {
             Ok((Vec::new(), None)),
         )));
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let store = store.lock().map_err(|_| "it is busy".to_string())?;
             store.read().map_err(|error| error.to_string())

@@ -23,7 +23,7 @@ pub(super) fn read_diff(app: &mut App, key: CardKey, path: String) -> Task<Msg> 
     }
     let file = path.clone();
     let reference = checkpoint_ref(&id, &checkpoint_key(&key.1));
-    Task::perform(
+    crate::work::perform(
         async move {
             if !is_local(Path::new(&file)) {
                 return Err("Network and device paths are not read.".to_string());

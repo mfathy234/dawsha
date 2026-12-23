@@ -111,7 +111,7 @@ pub(super) fn sync(app: &mut App) -> Task<Msg> {
     app.taskbar.busy = true;
     app.taskbar.shown = Some(state);
     let update = window::run(main, handle).then(move |hwnd| {
-        Task::perform(
+        crate::work::perform(
             async move {
                 let hwnd = hwnd?;
                 tokio::task::spawn_blocking(move || {

@@ -6,6 +6,7 @@ use super::motion;
 use iced::mouse;
 use iced::widget::canvas::{self, path::Arc, Frame, LineCap, Path, Stroke};
 use iced::widget::Canvas;
+use iced::{window, Event};
 use iced::{Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
@@ -18,6 +19,8 @@ pub const TURN: Duration = Duration::from_millis(900);
 /// The arc covers three quarters of the circle, so the turning reads.
 const SWEEP: f32 = PI * 1.5;
 const WIDTH: f32 = 2.0;
+/// The time between two pictures of the turning arc.
+const FRAME: Duration = Duration::from_millis(33);
 
 static START: OnceLock<Instant> = OnceLock::new();
 
@@ -46,6 +49,18 @@ struct Spinner {
 
 impl<M> canvas::Program<M> for Spinner {
     type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<M>> {
+        let drawn = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
+        (drawn && !motion::reduced())
+            .then(|| canvas::Action::request_redraw_at(Instant::now() + FRAME))
+    }
 
     fn draw(
         &self,

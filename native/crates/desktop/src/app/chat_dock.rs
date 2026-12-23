@@ -245,7 +245,7 @@ fn press(
     if steps.is_empty() {
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::sleep(Duration::from_millis(wait));
             (session, questions, exact, steps)

@@ -51,7 +51,7 @@ pub(super) fn check_folder(
     let projects = app.settings.recent_folders.clone();
     job.stage = Stage::Folder(spec);
     app.control.jobs.push(job);
-    Task::perform(
+    crate::work::perform(
         async move { check_start_folder(requested.as_deref(), &from, &caller_cwd, &projects) },
         move |result| Msg::Agent(AgentMsg::Folder(id, result)),
     )

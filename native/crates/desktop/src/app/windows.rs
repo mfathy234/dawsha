@@ -523,7 +523,7 @@ pub(super) fn quit(app: &mut App) -> Task<Msg> {
     if let Some(current) = app.local_history_current.clone() {
         records.push_front(current);
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 for record in records {

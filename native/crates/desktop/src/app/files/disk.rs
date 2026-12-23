@@ -21,7 +21,7 @@ pub(super) fn check(state: &FilesState) -> Task<Msg> {
         return Task::none();
     }
     let key = folder.clone();
-    Task::perform(async move { read_open_files(&folder, open) }, move |seen| {
+    crate::work::perform(async move { read_open_files(&folder, open) }, move |seen| {
         wrap(FilesMsg::DiskRead(key.clone(), seen))
     })
 }

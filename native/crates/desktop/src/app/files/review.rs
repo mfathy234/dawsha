@@ -416,7 +416,7 @@ fn load_groups(app: &App) -> Task<Msg> {
     };
     let sessions = sessions(app);
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { read_groups(&folder, &sessions) },
         move |groups| scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::Groups(groups))),
     )
@@ -496,7 +496,7 @@ pub(super) fn load_blame(app: &App, path: String) -> Task<Msg> {
     }
     let result_folder = folder.clone();
     let wanted = path.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let root = dawsha_git::repo_root(&folder).unwrap_or(folder);
             let mut locate = dawsha_sessions::timeline::log_locator(homes);

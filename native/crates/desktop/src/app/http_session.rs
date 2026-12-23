@@ -145,7 +145,7 @@ pub(crate) fn follow(app: &mut App) -> Task<Msg> {
 
 fn read(seq: u64, folder: Option<String>) -> Task<Msg> {
     let data = dawsha_supervisor::paths::data_dir();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || load(&data, folder.as_deref()))
                 .join()
@@ -211,7 +211,7 @@ pub(super) fn set_environment(
     workspace["activeEnvironmentId"] = chosen.clone();
     let data: PathBuf = dawsha_supervisor::paths::data_dir();
     let asked = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let machine = dawsha_http::machine_file(&data, folder.as_deref());

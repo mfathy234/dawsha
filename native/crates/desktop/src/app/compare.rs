@@ -131,7 +131,7 @@ fn probe(app: &mut App) -> Task<Msg> {
         }
         return Task::none();
     };
-    Task::perform(async move { probe_repo(&folder) }, move |found| {
+    crate::work::perform(async move { probe_repo(&folder) }, move |found| {
         wrap(CompareMsg::Probed(project.clone(), found))
     })
 }
@@ -196,7 +196,7 @@ fn start(app: &mut App) -> Task<Msg> {
         begin(app, None);
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut store = store_at(pending_path());
             create_compare_worktrees(&mut store, &folder, &short, Instant::now())
@@ -583,7 +583,7 @@ fn close_confirmed(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let (repo, side) = (pair.repo, sides[other].clone());
-    Task::perform(
+    crate::work::perform(
         async move {
             let status = compare_status(&repo, &side);
             (repo, side, status)
@@ -605,7 +605,7 @@ fn remove_confirmed(app: &mut App) -> Task<Msg> {
                 .into();
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             let now = compare_status(&repo, &side);
             let grew = now.dirty_files > status.dirty_files || now.commits > status.commits;
@@ -635,7 +635,7 @@ fn diff(app: &mut App, short: String) -> Task<Msg> {
         return Task::none();
     };
     let repo = pair.repo.clone();
-    Task::perform(
+    crate::work::perform(
         async move { sides.map(|side| compare_status(&repo, &side)) },
         move |status| wrap(CompareMsg::DiffRead(short.clone(), status)),
     )

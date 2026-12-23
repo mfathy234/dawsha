@@ -62,7 +62,7 @@ pub(super) fn services_show(app: &mut App) -> Task<Msg> {
 fn discover(app: &mut App, folder: String) -> Task<Msg> {
     app.services.discovering = true;
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
+    crate::work::perform(
         async move {
             runtime
                 .discover(&folder)
@@ -97,7 +97,7 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             app.services.discovering = true;
             let runtime = Arc::clone(&app.services.runtime);
             let pick_folder = folder.clone();
-            Task::perform(
+            crate::work::perform(
                 async move {
                     let Some(file) = rfd::AsyncFileDialog::new()
                         .set_title("Choose solution/project or package.json")
@@ -155,7 +155,7 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             app.services.service_log_request = Some((request_id, pid, port));
             let runtime = Arc::clone(&app.services.runtime);
             let owner = std::process::id();
-            Task::perform(
+            crate::work::perform(
                 async move {
                     let Some(file) = rfd::AsyncFileDialog::new()
                         .set_title("Choose a service log file")
@@ -331,7 +331,7 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             };
             let runtime = Arc::clone(&app.services.runtime);
             let result_key = key.clone();
-            let activity = Task::perform(
+            let activity = crate::work::perform(
                 async move { runtime.process_activity(&key, pid, started_at) },
                 move |result| {
                     wrap(ServicesMsg::PerfActivityLoaded {
@@ -344,7 +344,7 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
                 let runtime = Arc::clone(&app.services.runtime);
                 Task::batch(vec![
                     activity,
-                    Task::perform(
+                    crate::work::perform(
                         async move {
                             stopped_ticket
                                 .map_or(Ok(()), |ticket| runtime.stop_live_requests(ticket))
@@ -380,7 +380,7 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             app.services.live_requests_ticket = request_id;
             app.services.live_requests_next = Some(std::time::Instant::now() + ui::SAMPLE_EVERY);
             let result_key = key.clone();
-            Task::perform(
+            crate::work::perform(
                 async move { runtime.live_requests(request_id, pid, port, started_at) },
                 move |result| {
                     wrap(ServicesMsg::LiveRequestsLoaded {
@@ -424,7 +424,7 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             if let Some(ticket) = ticket {
                 app.services.live_requests_ticket = ticket;
             }
-            Task::perform(
+            crate::work::perform(
                 async move { ticket.map_or(Ok(()), |ticket| runtime.stop_live_requests(ticket)) },
                 |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
             )

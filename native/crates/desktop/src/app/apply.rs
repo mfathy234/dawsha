@@ -187,7 +187,13 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Delta(delta) => {
             super::ask::output(app, delta.session);
             if let Some(i) = position(app, delta.session) {
-                match app.panes[i].snapshot.apply(&delta) {
+                let known = &mut app.panes[i].snapshot;
+                // A supervisor from an older build resizes without saying so.
+                let lowest = delta.rows.iter().map(|(row, _)| *row).max();
+                let lowest = lowest.unwrap_or(0).max(delta.cursor.row);
+                known.rows = known.rows.max(lowest.saturating_add(1));
+                known.cols = known.cols.max(delta.cursor.col);
+                match known.apply(&delta) {
                     Ok(next) => app.panes[i].snapshot = next,
                     Err(_) => app.panes[i].snapshot.seq = delta.seq,
                 }
@@ -303,7 +309,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     "Recording resumed.".into()
                 };
             } else {
-                app.status = "This session is not being recorded.".into();
+                // Said for every unrecorded session when the window connects, so it is no news.
+                app.recording_paused.remove(&session);
             }
         }
         Message::RecordingTitleResult {

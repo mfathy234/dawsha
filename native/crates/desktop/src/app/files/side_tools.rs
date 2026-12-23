@@ -44,7 +44,7 @@ pub(super) fn ensure(app: &mut App) -> Task<Msg> {
             if app.files.deps.projects.is_none() && !app.files.deps.looking =>
         {
             app.files.deps.looking = true;
-            Task::perform(
+            crate::work::perform(
                 async move {
                     if Path::new(&folder).is_dir() {
                         Ok(dawsha_services::deps_scan::detect_projects_in(Path::new(
@@ -71,7 +71,7 @@ fn read(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.files.pr.reading = true;
-    Task::perform(
+    crate::work::perform(
         async move {
             match flow(&PrRequest::Overview { folder }) {
                 FlowReply::Overview(overview) => *overview,
@@ -141,9 +141,10 @@ pub(super) fn update(app: &mut App, message: T) -> Task<Msg> {
             let id = deps.project.clone();
             let runtime = Arc::clone(&app.services.runtime);
             let result_id = id.clone();
-            return Task::perform(async move { runtime.check(&folder, &id) }, move |result| {
-                wrap(T::Checked(result_id, result))
-            });
+            return crate::work::perform(
+                async move { runtime.check(&folder, &id) },
+                move |result| wrap(T::Checked(result_id, result)),
+            );
         }
         T::Checked(id, result) => {
             app.files.deps.checking = false;
@@ -179,7 +180,7 @@ pub(super) fn update(app: &mut App, message: T) -> Task<Msg> {
             let id = app.files.deps.project.clone();
             let runtime = Arc::clone(&app.services.runtime);
             let result_id = id.clone();
-            return Task::perform(
+            return crate::work::perform(
                 async move { runtime.update(&folder, &id, &targets) },
                 move |result| wrap(T::Updated(result_id, result)),
             );
@@ -235,7 +236,7 @@ pub(super) fn update(app: &mut App, message: T) -> Task<Msg> {
                 base: pr.base.trim().to_string(),
                 draft: pr.draft,
             };
-            return Task::perform(async move { action(flow(&request)) }, |result| {
+            return crate::work::perform(async move { action(flow(&request)) }, |result| {
                 wrap(T::Created(result))
             });
         }
@@ -268,7 +269,7 @@ pub(super) fn update(app: &mut App, message: T) -> Task<Msg> {
                 method: pr.method.unwrap_or(MergeMethod::Squash),
             };
             pr.busy = true;
-            return Task::perform(
+            return crate::work::perform(
                 async move {
                     match action(flow(&request)) {
                         ActionResult::Done { message, .. } => Ok(message),

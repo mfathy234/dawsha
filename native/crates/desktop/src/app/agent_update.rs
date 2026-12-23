@@ -44,7 +44,7 @@ pub(crate) fn request(app: &mut App, reply: Sender<Reply>) -> Task<Msg> {
     }
     app.agent_update.looking = true;
     app.agent_update.reply = Some(reply);
-    Task::perform(async { agent_update::look() }, |found| {
+    crate::work::perform(async { agent_update::look() }, |found| {
         Msg::AgentUpdate(AgentUpdateMsg::Looked(found))
     })
 }

@@ -181,7 +181,7 @@ fn read_target(app: &mut App, to: SessionId) -> Task<Msg> {
     app.chat.switch_request = app.chat.switch_request.saturating_add(1);
     let switch_request = app.chat.switch_request;
     let homes = app.locations.sessions.clone();
-    Task::perform(
+    crate::work::perform(
         async move { read_log(homes.as_ref(), request, None) },
         move |result| Msg::ChatSwitched(to, switch_request, result),
     )
@@ -243,7 +243,7 @@ pub(super) fn finish(
         .unwrap_or_else(|| format!("session-{}", to.0));
     let folder = std::env::temp_dir().join(HANDOVER_DIR);
     let text = handover.text.clone();
-    Task::perform(
+    crate::work::perform(
         async move { write_handover(&folder, &relay, &name, &text).map_err(|error| error.to_string()) },
         move |result| Msg::HandoverWritten(to, request, read, handover, result),
     )

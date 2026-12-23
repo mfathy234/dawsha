@@ -45,7 +45,7 @@ pub(super) fn image(app: &App) -> Task<Msg> {
     let Some(session) = target(app) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async { crate::clipboard_image::save_clipboard_image() },
         move |saved| Msg::PastedImage(session, saved),
     )

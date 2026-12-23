@@ -34,7 +34,7 @@ fn refresh(app: &mut App) -> Task<Msg> {
     let request = start_request(app);
     app.connected_accounts.error = None;
     let (user_data, folders) = inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move { devops_snapshot(user_data.as_deref(), &folders) },
         move |result| Msg::ConnectedAccounts(Message::Loaded { request, result }),
     )
@@ -59,7 +59,7 @@ fn save_token(app: &mut App) -> Task<Msg> {
     }
     let request = start_request(app);
     let (user_data, folders) = inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move { devops_save_token(user_data.as_deref(), &folders, &account, token.expose()) },
         move |result| Msg::ConnectedAccounts(Message::TokenSaved { request, result }),
     )
@@ -74,7 +74,7 @@ fn remove_token(app: &mut App) -> Task<Msg> {
     };
     let request = start_request(app);
     let (user_data, folders) = inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move { devops_remove_token(user_data.as_deref(), &folders, &account) },
         move |result| Msg::ConnectedAccounts(Message::TokenRemoved { request, result }),
     )

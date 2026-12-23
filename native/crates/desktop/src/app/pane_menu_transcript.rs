@@ -97,7 +97,7 @@ pub(super) fn export(app: &mut App, session: SessionId, rows: &[HistoryRow]) -> 
     let Some(source) = source(app, session, rows) else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(doc) = document(&source) else {
                 return Err("There is nothing to export yet.".to_owned());
@@ -226,7 +226,7 @@ pub(super) fn handoff(
         app.status = "A new session cannot start in this folder.".into();
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             let saved = save_transcript(&source);
             let text = handoff_text(&source, saved.as_deref());

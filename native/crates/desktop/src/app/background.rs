@@ -107,7 +107,7 @@ pub enum CardRow {
 
 /// Opens the system picker with the image types Electron offers.
 pub(super) fn pick() -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async {
             rfd::AsyncFileDialog::new()
                 .set_title("Choose a background image")
@@ -148,7 +148,7 @@ fn start(app: &mut App, path: String, origin: Origin) -> Task<Msg> {
         blur,
     });
     let file = PathBuf::from(&path);
-    Task::perform(
+    crate::work::perform(
         async move {
             match tokio::task::spawn_blocking(move || background_image::load_blurred(&file, blur))
                 .await

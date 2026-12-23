@@ -241,7 +241,7 @@ fn read_sessions(
     resume: Option<Option<String>>,
     reply: Sender<Reply>,
 ) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move { cli_sessions::sessions_for(&folders) },
         move |found| Msg::CliSessions(reply.clone(), resume.clone(), found),
     )

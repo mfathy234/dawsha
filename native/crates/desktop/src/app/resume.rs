@@ -28,7 +28,7 @@ pub(super) fn resume(app: &mut App, entry: &ResumeEntry) -> Task<Msg> {
     let entry = entry.clone();
     app.resume_check_request = app.resume_check_request.saturating_add(1);
     let request = app.resume_check_request;
-    Task::perform(
+    crate::work::perform(
         async move {
             let result = checked_folder(&entry.folder);
             (entry, result)
@@ -94,7 +94,7 @@ pub(super) fn resume_checked(
 
 /// Lists the sessions saved for the current folder, off the window's thread.
 pub(super) fn load_resumable(folders: Vec<String>, request: u64) -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move { scan(&folders) },
         move |(entries, stamps, missing)| Msg::ResumeList {
             request,
@@ -256,7 +256,7 @@ pub(super) fn refresh_due(app: &mut App, now: Instant) -> Task<Msg> {
             app.resume_loading = true;
             let request = app.resume_request;
             let projects = folders(app);
-            Task::perform(
+            crate::work::perform(
                 async move {
                     let missing = projects
                         .iter()

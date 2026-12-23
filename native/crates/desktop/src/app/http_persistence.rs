@@ -21,7 +21,7 @@ pub(super) fn machine_state_lock() -> Result<MutexGuard<'static, ()>, String> {
 pub(super) fn pick_runner_data(app: &crate::app::App) -> Task<crate::app::Msg> {
     let root = dawsha_http::workspace_root(app.http.owner.as_deref());
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Choose runner data file")
@@ -74,7 +74,7 @@ pub(super) fn load(app: &mut crate::app::App) -> Task<crate::app::Msg> {
     let (root, machine, secrets) = paths(app);
     let guard = app.http.disk.clone();
     let asked = folder.clone();
-    let read = Task::perform(
+    let read = crate::work::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
             let scoped = dawsha_http::WorkspaceSecrets::new(&store, folder.as_deref());
@@ -120,7 +120,7 @@ pub(super) fn persist_history(app: &crate::app::App) -> Task<crate::app::Msg> {
     let history = app.http.history.clone();
     let (_, machine, secrets) = paths(app);
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let store = crate::secrets::WindowsSecretStore::new(secrets);
@@ -146,7 +146,7 @@ pub(super) fn persist_layout(app: &crate::app::App) -> Task<crate::app::Msg> {
     let code_open = app.http.code_open;
     let (_, machine, secrets) = paths(app);
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let store = crate::secrets::WindowsSecretStore::new(secrets);
@@ -186,7 +186,7 @@ pub(super) fn persist_tabs(app: &crate::app::App) -> Task<crate::app::Msg> {
     let (_, machine, secrets) = paths(app);
     let version = next_tab_version(&machine);
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let _machine_lock = machine_state_lock()?;
@@ -211,7 +211,7 @@ pub(super) fn update_cookies(
 ) -> Task<crate::app::Msg> {
     let (_, machine, secrets) = paths(app);
     let owner = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let _machine_lock = machine_state_lock()?;
@@ -346,7 +346,7 @@ pub(super) fn save_workspace(app: &mut crate::app::App) -> Task<crate::app::Msg>
     let guard = app.http.disk.clone();
     let owner = app.http.owner.clone();
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
             let scoped = dawsha_http::WorkspaceSecrets::new(&store, owner.as_deref());
@@ -365,7 +365,7 @@ pub(super) fn persist_cookies(app: &crate::app::App) -> Task<crate::app::Msg> {
     let cookies = app.http.cookies.clone();
     let (_, machine, secrets) = paths(app);
     let owner = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let _machine_lock = machine_state_lock()?;
@@ -385,7 +385,7 @@ pub(super) fn persist_cookies(app: &crate::app::App) -> Task<crate::app::Msg> {
 pub(super) fn persist_trust(app: &crate::app::App, entry: String) -> Task<crate::app::Msg> {
     let (_, machine, secrets) = paths(app);
     let asked = app.http.owner.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             std::thread::spawn(move || {
                 let _machine_lock = machine_state_lock()?;

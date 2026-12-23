@@ -28,12 +28,13 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let unpinned = page.all - page.pinned;
     let mut items: Vec<Element<'_, Msg>> = vec![
         ui::menu_group(&look, "Clipboard history"),
-        ui::field(&look, "Search clipboard history", app.clips.query.clone())
-            .search()
-            .compact()
-            .on_input(|query| Msg::Clips(ClipsMsg::Search(query)))
-            .into(),
-        ui::segmented(
+        inset(
+            ui::field(&look, "Search clipboard history", app.clips.query.clone())
+                .search()
+                .compact()
+                .on_input(|query| Msg::Clips(ClipsMsg::Search(query))),
+        ),
+        inset(ui::segmented(
             &look,
             SegStyle::Quiet,
             true,
@@ -49,7 +50,7 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                     Msg::Clips(ClipsMsg::ShowPinned(true)),
                 ),
             ],
-        ),
+        )),
     ];
     if page.items.is_empty() {
         let sentence = if !app.clips.query.is_empty() {
@@ -59,7 +60,7 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         } else {
             "Text you copy in Dawsha appears here."
         };
-        items.push(ui::empty_line(&look, sentence));
+        items.push(inset(ui::empty_line(&look, sentence)));
     }
     let now = crate::services_ui::now_millis();
     let mut rows: Vec<Element<'_, Msg>> = page
@@ -94,6 +95,13 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         Anchor::TopEnd(ui::tokens::SP4),
         Msg::Clips(ClipsMsg::Toggle),
     )
+}
+
+/// Lines a control up with the panel's title, with a little air around it.
+fn inset<'a>(content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
+    container(content)
+        .padding([ui::tokens::SP1, ui::tokens::SP3])
+        .into()
 }
 
 /// One clip: its kind and age with Pin, Copy and Delete, its text, and Paste.

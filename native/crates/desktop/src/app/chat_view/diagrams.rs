@@ -80,7 +80,7 @@ pub fn draw(app: &mut App) -> Task<Msg> {
                 Language::PlantUml => plantuml(jar, text).await,
             }
         };
-        tasks.push(Task::perform(drawn, move |result| {
+        tasks.push(crate::work::perform(drawn, move |result| {
             msg(ChatViewMsg::DiagramDrawn(dark, source.clone(), result))
         }));
     }
@@ -161,7 +161,7 @@ pub(super) fn save(app: &App, source: String) -> Task<Msg> {
     let Data::Bytes(picture) = picture.data().clone() else {
         return Task::none();
     };
-    Task::perform(
+    crate::work::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Save diagram")

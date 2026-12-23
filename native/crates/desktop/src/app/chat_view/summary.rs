@@ -47,7 +47,7 @@ pub(super) fn open(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let homes = app.locations.sessions.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             crate::chat_log::read_log(homes.as_ref(), Some(log), None)
                 .map(|read| build(&read.turns))

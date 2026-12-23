@@ -141,7 +141,7 @@ fn start(app: &mut App, title: String, workspace: &Value) -> Task<Msg> {
     let request = app.layouts.open_request;
     let entries = layouts::entries(workspace);
     let projects = app.settings.sidebar.projects.clone();
-    Task::perform(
+    crate::work::perform(
         async move { layouts::check(&entries, &projects) },
         move |checked| Msg::Layouts(LayoutMsg::Checked(request, title.clone(), checked)),
     )

@@ -76,7 +76,7 @@ pub(super) fn refresh_threads(app: &mut App) -> Task<Msg> {
     let asked = folder.clone();
     let number = pane.number;
     let (user_data, folders) = read_inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move { load_review_threads(user_data.as_deref(), &folders, &asked, number) },
         move |result| {
             wrap(Dm::ReviewThreadsRead {
@@ -129,7 +129,7 @@ pub(super) fn refresh_detail(app: &mut App) -> Task<Msg> {
     let asked = folder.clone();
     let number = pane.number;
     let (user_data, folders) = read_inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move { load_pull_request(user_data.as_deref(), &folders, &asked, number).map(Box::new) },
         move |result| {
             wrap(Dm::ReviewDetailRead {

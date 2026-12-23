@@ -18,7 +18,7 @@ fn record(
     if folder.is_none() && !toast {
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async move {
             let mut failures = Vec::new();
             if toast {

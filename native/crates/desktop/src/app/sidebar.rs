@@ -211,7 +211,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         return spending;
     }
     app.sidebar.checking = true;
-    let checked = Task::perform(
+    let checked = crate::work::perform(
         async move {
             let check = move || {
                 folders

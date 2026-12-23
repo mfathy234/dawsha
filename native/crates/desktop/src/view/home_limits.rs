@@ -68,12 +68,16 @@ pub(super) fn limits_column(
         items.push(dash::plain_card(
             &look,
             framed,
-            ui::tc(
-                &look,
-                Role::Secondary,
-                Ink::Text3,
-                "No agents are installed.",
-            ),
+            column![
+                ui::t(&look, Role::CardTitle, "Limits"),
+                ui::tc(
+                    &look,
+                    Role::Secondary,
+                    Ink::Text3,
+                    "No agents are installed.",
+                )
+            ]
+            .spacing(ui::tokens::SP3),
         ));
     } else if items.is_empty() {
         items.push(account_card(

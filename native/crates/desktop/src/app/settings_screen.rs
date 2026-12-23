@@ -305,7 +305,7 @@ pub(super) fn entered(app: &mut App) -> Task<Msg> {
 
 /// Opens the data folder in the file explorer.
 pub(super) fn open_data_folder() -> Task<Msg> {
-    Task::perform(
+    crate::work::perform(
         async move {
             std::process::Command::new("explorer.exe")
                 .arg(dawsha_supervisor::paths::data_dir())

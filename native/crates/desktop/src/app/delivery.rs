@@ -70,7 +70,7 @@ fn refresh(app: &mut App) -> Task<Msg> {
     }
     app.delivery.loading = true;
     let (user_data, folders) = read_inputs(app);
-    Task::perform(
+    crate::work::perform(
         async move { load_delivery(user_data.as_deref(), &folders) },
         |load| wrap(Dm::Loaded(load)),
     )
@@ -114,7 +114,7 @@ fn armed_check(app: &mut App) -> Task<Msg> {
     };
     app.delivery.merging = true;
     app.delivery.notice = Some(format!("Merging PR #{}…", armed.number));
-    Task::perform(
+    crate::work::perform(
         async move { merge_pull_request(&armed.folder, armed.number, &armed.head_sha) },
         |result| wrap(Dm::Merged(result)),
     )
@@ -184,7 +184,7 @@ fn open_cleanup(app: &mut App) -> Task<Msg> {
     };
     let open = open_paths(app);
     let merged = merged_heads(app);
-    Task::perform(
+    crate::work::perform(
         async move {
             let result = list_worktrees(&folder, &open, false, merged);
             (folder, result)
@@ -225,7 +225,7 @@ fn refresh_cleanup(app: &mut App) -> Task<Msg> {
     }
     state.status = "Fetching from the remote...".to_string();
     let folder = state.folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { list_worktrees(&folder, &open, true, merged) },
         |result| wrap(Dm::CleanupRefreshed(result)),
     )
@@ -291,7 +291,7 @@ fn run_removal(app: &mut App, items: Vec<CleanupItem>) -> Task<Msg> {
     state.busy = true;
     state.status = "Removing…".to_string();
     let folder = state.folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { remove_worktrees(&folder, &open, items, merged) },
         |result| wrap(Dm::CleanupRemoved(result)),
     )
@@ -473,7 +473,7 @@ fn open_pr_tool(app: &mut App) -> Task<Msg> {
     state.request = state.request.saturating_add(1);
     let request = state.request;
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { pull_request_overview(&folder) },
         move |overview| {
             wrap(Dm::PrOverviewRead {
@@ -509,7 +509,7 @@ fn create_pr(app: &mut App) -> Task<Msg> {
     state.request = state.request.saturating_add(1);
     let request = state.request;
     let result_folder = folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move { create_pull_request(&folder, &title, &body, &base, draft) },
         move |result| {
             wrap(Dm::PrCreated {

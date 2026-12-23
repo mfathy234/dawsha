@@ -88,7 +88,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .collect::<Vec<_>>();
     let homes = app.locations.sessions.clone();
     let cached = app.todo_cache.clone();
-    Task::perform(
+    crate::work::perform(
         async move { read(homes, sessions, cached) },
         Msg::TodoFeedScanned,
     )
@@ -227,7 +227,7 @@ pub(super) fn loaded(
         return Task::none();
     }
     let sound = app.settings.notification_sound;
-    Task::perform(
+    crate::work::perform(
         async move { deliver(&folder, notices, sound) },
         Msg::Notified,
     )

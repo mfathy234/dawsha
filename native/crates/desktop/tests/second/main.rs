@@ -98,6 +98,7 @@ mod updates;
 mod usage_window;
 mod view_buttons_styled;
 mod when_done_rule;
+mod window_thread;
 mod windows;
 mod work_notes;
 mod workspace_typescript_window;

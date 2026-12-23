@@ -108,7 +108,7 @@ pub fn prepare_mcp(app: &App) -> Task<Msg> {
     if !app.settings.mission_agent_access {
         return Task::none();
     }
-    Task::perform(
+    crate::work::perform(
         async {
             let program = std::env::current_exe()
                 .map_err(|error| format!("Could not find Dawsha's own folder: {error}"))?
@@ -148,7 +148,7 @@ pub(crate) fn missions_request(app: &mut App, request: Request, reply: Sender<Re
         return Task::none();
     }
     let bridge = app.agents.bridge.clone();
-    Task::perform(
+    crate::work::perform(
         async move { answer_missions(&bridge, request) },
         move |answer| Msg::Agent(AgentMsg::MissionsAnswered(reply.clone(), answer)),
     )

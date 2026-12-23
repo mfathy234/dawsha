@@ -52,7 +52,7 @@ pub(super) fn start_in_worktree(app: &mut App, index: usize) -> Task<Msg> {
         return Task::none();
     };
     let listed = folder.clone();
-    Task::perform(async move { list_branches(&listed) }, move |result| {
+    crate::work::perform(async move { list_branches(&listed) }, move |result| {
         Msg::BranchPicker(BranchMsg::Listed {
             index,
             folder,
@@ -107,7 +107,7 @@ fn pick(app: &mut App, row: PickRow) -> Task<Msg> {
     let folder = picker.folder.clone();
     let index = picker.index;
     let made_in = picker.folder;
-    Task::perform(
+    crate::work::perform(
         async move {
             let start = start_for(&folder, &row)?;
             create_worktree(&folder, &short, Some(&start))
@@ -128,7 +128,7 @@ fn pick_existing(app: &mut App, row: PickRow) -> Task<Msg> {
     let folder = picker.folder;
     let made_in = folder.clone();
     let index = picker.index;
-    Task::perform(
+    crate::work::perform(
         async move { create_existing_worktree(&folder, &short, &name) },
         move |result| Msg::WorktreeMade(index, made_in, result),
     )

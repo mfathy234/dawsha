@@ -38,7 +38,7 @@ impl Send {
     fn fit(state: &HttpState, width: f32) -> Self {
         let method = ui::text_width(method_label(state), Role::Label, None) + 64.0;
         let room = width - 2.0 * ui::tokens::SP3 - method - 12.0;
-        if room - 124.0 >= ADDRESS_MIN {
+        if room - 144.0 >= ADDRESS_MIN {
             Self::Hinted
         } else if room - 72.0 >= ADDRESS_MIN {
             Self::Plain
@@ -282,7 +282,7 @@ fn address_line<'a>(state: &'a HttpState, look: &Look, send: Send) -> Element<'a
     let go = if state.sending {
         Some(pill("Cancel", "Esc", Msg::Http(HttpMsg::CancelSend)))
     } else {
-        (!socket).then(|| pill("Send", "Ctrl ⏎", Msg::Http(HttpMsg::Send)))
+        (!socket).then(|| pill("Send", "Ctrl Enter", Msg::Http(HttpMsg::Send)))
     };
     let line: Element<'a, Msg> = if send == Send::Above && go.is_some() {
         let first = row![method, Space::new().width(Length::Fill)]

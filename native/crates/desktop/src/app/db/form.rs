@@ -194,7 +194,7 @@ fn pick_candidate(app: &mut App, index: usize) {
 
 fn browse(app: &App) -> Task<Msg> {
     let root = app.settings.folder.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             let dialog = rfd::AsyncFileDialog::new()
                 .set_title("Choose a SQLite database")

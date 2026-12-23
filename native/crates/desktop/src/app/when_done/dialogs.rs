@@ -57,7 +57,7 @@ fn open_rule(
         existing: rule.is_some(),
     });
     let saved = app.settings.run_commands.clone();
-    Task::perform(
+    crate::work::perform(
         async move {
             turns::checks::commands_of(&folder, &saved).map(|all| {
                 all.into_iter()
