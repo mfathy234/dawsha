@@ -102,8 +102,7 @@ fn live(app: &App) -> Vec<&RunApp> {
 }
 
 fn elapsed(started_at: i64) -> String {
-    let seconds =
-        (i64::try_from(crate::services_ui::now_millis()).unwrap_or(0) - started_at).max(0) / 1000;
+    let seconds = (crate::services_ui::now_millis() - started_at).max(0) / 1000;
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {
         format!("{hours}:{minutes:02}:{seconds:02}")

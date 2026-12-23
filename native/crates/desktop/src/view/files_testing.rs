@@ -29,7 +29,7 @@ fn mark<'a>(look: &Look, status: TestStatus) -> Element<'a, Msg> {
     };
     let content: Element<'a, Msg> = icon.map_or_else(
         || Space::new().into(),
-        |(icon, ink)| ui::icon_sized(icon, ui::tokens::ICON_SM, ink).into(),
+        |(icon, ink)| ui::icon_sized(icon, ui::tokens::ICON_SM, ink),
     );
     container(content).center_x(Length::Fixed(MARK)).into()
 }
