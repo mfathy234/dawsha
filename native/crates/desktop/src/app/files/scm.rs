@@ -123,7 +123,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             return Task::batch([refresh(app, Some(path.clone())), history_load(app, path)]);
         }
         FilesMsg::ScmMessage(message) => app.files.scm.commit_message = message,
-        FilesMsg::ScmLayout => app.files.scm.inline = !app.files.scm.inline,
+        FilesMsg::ScmLayout => app.files.scm.side_by_side = !app.files.scm.side_by_side,
         FilesMsg::ScmAction(ScmAction::Discard(path)) => {
             app.files.scm.discard = Some(path);
         }

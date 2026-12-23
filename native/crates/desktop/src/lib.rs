@@ -101,6 +101,7 @@ pub mod prompt_guard;
 pub mod recent;
 pub mod recording_replay;
 pub mod recordings;
+pub mod review_drafts;
 pub mod rewind_plan;
 pub mod run_output;
 pub mod saved_prompts;

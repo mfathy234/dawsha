@@ -20,10 +20,12 @@ pub mod navigation;
 mod ops;
 mod profiler;
 mod rename_ops;
+pub mod review;
 mod row_menu;
 pub mod scm;
 pub mod scm_panel;
 mod search;
+pub mod side_tools;
 mod stale;
 mod testing_profiler;
 mod timeline;
@@ -460,7 +462,10 @@ fn list(state: &mut FilesState, folder: String) -> Task<Msg> {
 
 fn refresh(app: &mut App) -> Task<Msg> {
     match app.files.folder.clone() {
-        Some(folder) => list(&mut app.files, folder),
+        Some(folder) => {
+            let listed = list(&mut app.files, folder);
+            Task::batch([listed, side_tools::ensure(app)])
+        }
         None => Task::none(),
     }
 }
@@ -543,6 +548,9 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         }
         other => other,
     };
+    if let FilesMsg::ToolTab(message) = message {
+        return side_tools::update(app, message);
+    }
     if let Some(task) = row_menu::update(app, message.clone()) {
         return task;
     }
@@ -640,11 +648,14 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::BottomPanelSelect(tab) => {
             app.files.bottom_panel = tab;
             app.files.bottom_panel_open = true;
+            app.files.tabs_menu = None;
             save_panel_settings(app);
+            return side_tools::ensure(app);
         }
         FilesMsg::BottomPanelToggle => {
             app.files.bottom_panel_open = !app.files.bottom_panel_open;
             save_panel_settings(app);
+            return side_tools::ensure(app);
         }
         FilesMsg::BottomPanelResizeStart => {
             if app.files.bottom_panel_open {

@@ -4,11 +4,16 @@
 
 mod profiler;
 mod scm_panel;
+mod side_tools;
 mod testing;
 pub use profiler::{
     HotSort, ProfilerConfirm, ProfilerState, ProfilerTab, ProfilerWork, COUNTER_POINTS,
 };
-pub use scm_panel::{CommitDraft, ImagePair, ImageView, ScmMenu, ScmPanel, ScmUi};
+pub use scm_panel::{
+    letter_code, CommitDraft, ImagePair, ImageView, ReviewFile, ReviewGroup, ReviewSession,
+    ScmMenu, ScmPanel, ScmUi,
+};
+pub use side_tools::{DepsTab, PrTab, ToolTabMsg};
 pub use testing::TestingState;
 
 use crate::app::files::editor::EditorDocument;
@@ -73,6 +78,10 @@ pub enum FilesBottomPanel {
     Problems,
     /// Project configuration.
     Config,
+    /// Outdated packages.
+    Dependencies,
+    /// The current branch's pull request.
+    PullRequest,
     /// Discovered tests and their latest results.
     TestResults,
 }
@@ -232,6 +241,14 @@ pub struct FilesState {
     pub mode: FilesMode,
     /// Selected panel tab below the editor.
     pub bottom_panel: FilesBottomPanel,
+    /// The Dependencies tab.
+    pub deps: DepsTab,
+    /// The Pull request tab.
+    pub pr: PrTab,
+    /// Where the list of sessions for the feedback is open.
+    pub pr_send_menu: Option<iced::Point>,
+    /// The bottom panel tabs that did not fit, while their list is open.
+    pub tabs_menu: Option<(iced::Point, Vec<FilesBottomPanel>)>,
     /// Whether the bottom panel body is expanded.
     pub bottom_panel_open: bool,
     /// The preferred expanded panel height.
@@ -827,8 +844,8 @@ pub struct ScmState {
     pub selected: Option<String>,
     /// Diff text for the selected file.
     pub diff: Option<ScmDiff>,
-    /// Whether the diff is inline.
-    pub inline: bool,
+    /// Whether the diff shows the two versions next to each other instead of in one column.
+    pub side_by_side: bool,
     /// Commit message text.
     pub commit_message: String,
     /// Feedback from the latest action.
@@ -983,7 +1000,7 @@ impl FilesState {
     }
 
     /// Copies what belongs to the window, not to a project.
-    fn hand_window_to(&self, next: &mut Self) {
+    fn hand_window_to(&mut self, next: &mut Self) {
         next.show_ignored = self.show_ignored;
         next.mode = self.mode;
         next.bottom_panel = self.bottom_panel;
@@ -995,6 +1012,8 @@ impl FilesState {
         next.column_drag_start = self.column_drag_start;
         next.inspector_tab = self.inspector_tab;
         next.inspector_hidden = self.inspector_hidden;
+        // A half-typed comment travels along, so it can be saved for the checkout it was written in.
+        next.scm.panel.editing = self.scm.panel.editing.take();
     }
 
     fn should_retain_when_hidden(&self) -> bool {
@@ -1129,7 +1148,7 @@ impl FilesState {
     }
 }
 
-fn same_folder(left: Option<&str>, right: Option<&str>) -> bool {
+pub(crate) fn same_folder(left: Option<&str>, right: Option<&str>) -> bool {
     match (left, right) {
         (None, None) => true,
         (Some(left), Some(right)) => {
@@ -1872,6 +1891,14 @@ pub enum FilesMsg {
     ProfilerOpenTrace(String),
     /// A trace was opened.
     ProfilerTraceOpened(Result<dawsha_profiler::model::OpenTrace, String>),
+    /// Dims the flame graph's frames that do not hold these words.
+    ProfilerSearch(String),
+    /// Picks a frame of the flame graph.
+    ProfilerPickNode(usize),
+    /// Zooms the flame graph to a frame.
+    ProfilerZoom(usize),
+    /// Escape on the profiler document: the zoom first, then the document.
+    ProfilerEscape,
     /// Shows the profiler frame and inclusive time under the pointer.
     ProfilerFrameHovered(Option<(String, f64)>),
     /// Opens a profiler frame's project source when it resolves inside the project.
@@ -1910,6 +1937,8 @@ pub enum FilesMsg {
     ProfilerOperationDone(Result<(), String>),
     /// The Source control screen.
     Scm(ScmUi),
+    /// The Dependencies and Pull request tabs.
+    ToolTab(ToolTabMsg),
 }
 
 /// The project-local TypeScript server candidate and its approval state.

@@ -285,6 +285,8 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Electron's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
+    /// Review comments on changed lines (Electron's `reviewDrafts`).
+    pub review_drafts: Vec<crate::review_drafts::ReviewDraft>,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
@@ -403,6 +405,7 @@ impl Default for Settings {
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
@@ -877,6 +880,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
     settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
+    settings.review_drafts = crate::review_drafts::parse(obj.get("reviewDrafts"));
     settings.care = crate::care::Store::parse(obj, &mut warnings);
     settings.tasks = crate::project_tasks::parse(obj);
 
@@ -1142,6 +1146,7 @@ pub fn to_json(settings: &Settings) -> String {
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
+        "reviewDrafts": crate::review_drafts::to_json(&settings.review_drafts),
         "keybindings": settings.keybindings,
         "paletteShortcut": settings.palette_shortcut,
         "paletteRecent": settings.palette_recent,

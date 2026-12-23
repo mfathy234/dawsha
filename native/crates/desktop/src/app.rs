@@ -2348,6 +2348,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
+    files::review::settle(app);
     // The HTTP page reads its workspace whichever way it was opened.
     let load = if app.layout == Layout::Http
         && app.http.workspace.is_none()

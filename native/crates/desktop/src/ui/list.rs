@@ -27,6 +27,7 @@ pub struct ListRow<'a, M> {
     lead: Lead<'a, M>,
     title: String,
     strong: bool,
+    plain: Option<Ink>,
     secondary: Option<String>,
     meta: Option<String>,
     trailing: Vec<Element<'a, M>>,
@@ -44,6 +45,7 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         lead: Lead::None,
         title: title.into(),
         strong: true,
+        plain: None,
         secondary: None,
         meta: None,
         trailing: Vec::new(),
@@ -64,6 +66,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// A medium-weight title, for lighter lists.
     pub fn light(mut self) -> Self {
         self.strong = false;
+        self
+    }
+    /// A regular-weight title in `ink`, for rows of running text.
+    pub fn plain(mut self, ink: Ink) -> Self {
+        self.plain = Some(ink);
         self
     }
     /// A second line; the row becomes 52 px.
@@ -178,7 +185,8 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         } else {
             Role::Label
         };
-        let title = title_line(&look, role, Ink::Text, r.title, r.font);
+        let (role, ink) = r.plain.map_or((role, Ink::Text), |ink| (Role::Body, ink));
+        let title = title_line(&look, role, ink, r.title, r.font);
         let mut words = column![title];
         if let Some(secondary) = r.secondary {
             words = words.push(title_line(
