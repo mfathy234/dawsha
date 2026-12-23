@@ -49,6 +49,7 @@ Dawsha 1 updates to 2.0 like to any other version. Dawsha 2 installs beside it, 
 ### Sessions
 
 - Claude Code, Codex, Antigravity and plain shells in real terminals, in a grid, on a board or with a side panel. Read any session as a chat instead.
+- One chat, any model: change between Claude, Codex, Antigravity and models on this PC in the message box, and the chat comes with you.
 - A session that needs you is marked in amber and sends an alert. Allow or open it from the alert.
 - Resume, search across prompts and replies, hand a session to another agent, or ask two agents the same thing in two worktrees.
 - To-dos, changed files, checks, commands and HTTP calls of each session in its side panel. Review, commit and push from there.

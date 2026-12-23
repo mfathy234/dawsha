@@ -171,8 +171,8 @@ pub(super) fn relay_in_menu<'a>(app: &App, look: &Look) -> Item<'a> {
     let on = app.settings.more.relay_in_menu;
     toggle(
         look,
-        "Relay chat",
-        Some("Show Relay chat in the New session menu. One chat that several agents take turns in; Ctrl+Shift+M and the command palette still start one when this is off.".into()),
+        "New chat",
+        Some("Show New chat in the New session menu. One chat whose model you can change; Ctrl+Shift+M and the command palette still start one when this is off.".into()),
         on,
         Some(send(MoreMsg::RelayInMenu(!on))),
     )

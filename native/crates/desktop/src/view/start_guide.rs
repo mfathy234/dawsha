@@ -3,9 +3,9 @@
 use super::home_marks::agent_mark;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::{MoreMsg, STARTERS};
+use crate::app::start_chat::version_name;
 use crate::app::start_flow::StartMsg;
 use crate::app::start_new::AGENTS;
-use crate::app::start_relay::version_name;
 use crate::app::{App, Msg};
 use crate::data_import::ImportMsg;
 use crate::pane::Kind;

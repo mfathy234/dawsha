@@ -11,9 +11,9 @@ use crate::app::sessions::SessionsMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::MoreMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::start_chat::ChatMsg;
 use crate::app::start_flow::{PaneFolder, StartMsg};
 use crate::app::start_new::NewMsg;
-use crate::app::start_relay::RelayMsg;
 use crate::app::tabs::{Place, TabsMsg};
 use crate::app::term_find::FindMsg;
 use crate::app::term_tools::TermMsg;
@@ -335,7 +335,7 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
 /// The messages that run the command, in order.
 pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
-        "relay.open" => vec![Msg::StartUi(StartMsg::Relay(RelayMsg::Open))],
+        "relay.open" => vec![Msg::StartUi(StartMsg::Chat(ChatMsg::Open))],
         "timeline.search-all" => vec![
             Msg::Timeline(crate::app::session_timeline::TimelineMsg::Open),
             Msg::Timeline(crate::app::session_timeline::TimelineMsg::Scope(true)),

@@ -57,27 +57,6 @@ pub(super) fn mini_review(app: &mut App, session: SessionId) -> Task<Msg> {
     Task::batch([refresh, show_main(app.main_window)])
 }
 
-/// Opens Chat on the selected agent or hands an existing chat over to it.
-pub(super) fn mini_switch_agent(app: &mut App, session: SessionId) -> Task<Msg> {
-    let Some(index) = app.panes.iter().position(|pane| {
-        pane.snapshot.session == session && pane.kind.agent().is_some() && !pane.ended()
-    }) else {
-        app.status = "That agent is no longer available.".into();
-        return Task::none();
-    };
-    let handing = app.chat.of(app
-        .panes
-        .get(app.focused)
-        .map_or(session, |p| p.snapshot.session));
-    let chat = if handing.is_some_and(|chat| chat.shown) && app.focused != index {
-        super::update(app, Msg::Switch(super::SwitchMsg::Pick(session)))
-    } else {
-        app.focused = index;
-        super::update(app, Msg::SetLayout(super::Layout::Chat))
-    };
-    Task::batch([chat, show_main(app.main_window)])
-}
-
 fn open_mini(app: &mut App) -> Task<Msg> {
     let (id, open) = window::open(mini::window_settings(app.settings.mini_bounds));
     app.mini_window = Some(id);

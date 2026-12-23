@@ -217,7 +217,7 @@ fn a_chat_relay_keeps_one_storage_id_across_agent_switches() {
     app.chat.start(FIRST, Kind::Claude);
     let relay = app.chat.relay_id.clone();
     app.chat
-        .switch(SECOND, Kind::Codex, 0, "Switched to Codex".into());
+        .switch(SECOND, Kind::Codex, 0, "Switched to Codex".into(), None);
     assert_eq!(app.chat.relay_id, relay);
 }
 

@@ -32,6 +32,8 @@ pub struct Join {
     batch: Option<(u64, usize)>,
     /// It was the tab in front of a saved pane.
     front: bool,
+    /// An agent started for a chat.
+    member: Option<super::chat_switch::Joining>,
 }
 
 /// The sessions just closed that can be opened again, in tab order.
@@ -106,6 +108,14 @@ pub fn members(app: &App, group: SessionId) -> Vec<usize> {
         .collect()
 }
 
+/// The tabs of `group` that show: a chat's other agents do not.
+pub fn listed(app: &App, group: SessionId) -> Vec<usize> {
+    members(app, group)
+        .into_iter()
+        .filter(|&i| !app.panes[i].aside)
+        .collect()
+}
+
 /// The front tab of every pane, in grid order.
 pub fn fronts(app: &App) -> Vec<usize> {
     (0..app.panes.len())
@@ -127,7 +137,7 @@ pub fn bar_height(app: &App, i: usize) -> f32 {
     let several = app
         .panes
         .get(i)
-        .is_some_and(|pane| members(app, group_of(pane)).len() > 1);
+        .is_some_and(|pane| listed(app, group_of(pane)).len() > 1);
     if several {
         BAR
     } else {
@@ -281,6 +291,21 @@ pub(super) fn add_tab(app: &mut App, i: usize, launcher: usize) -> bool {
     ask_session(app, launcher, Vec::new(), folder, join)
 }
 
+/// Starts launcher `index` in `cwd` as a hidden agent of a chat.
+pub(super) fn join_chat(
+    app: &mut App,
+    index: usize,
+    extra: Vec<String>,
+    cwd: String,
+    member: super::chat_switch::Joining,
+) -> bool {
+    let join = Join {
+        member: Some(member),
+        ..Join::default()
+    };
+    ask_session(app, index, extra, cwd, join)
+}
+
 /// The first of the batch numbers for one saved layout's panes.
 pub(super) fn batch(app: &mut App) -> u64 {
     app.tabs.requests += 1;
@@ -327,6 +352,9 @@ pub(super) fn appeared(app: &mut App, session: SessionId) {
     let Some(i) = position(app, session) else {
         return;
     };
+    if let Some(member) = &join.member {
+        return super::chat_switch::arrived(app, session, member);
+    }
     if join.resumed.is_some() {
         app.panes[i].agent_session = join.resumed.clone();
     }
@@ -589,6 +617,7 @@ fn reopen(app: &mut App, offer: Offer) -> iced::Task<Msg> {
             resumed: Some(closed.session.clone()),
             batch: offer.group.is_none().then_some((batch, order)),
             front: false,
+            member: None,
         };
         open = resume(app, closed, folder, join).or(open);
     }
@@ -637,7 +666,9 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
             };
             let group = group_of(&app.panes[i]);
             let tabs = members(app, group);
-            if tabs.len() < 2 {
+            let shown = listed(app, group);
+            if shown.len() < 2 {
+                let i = shown.first().copied().unwrap_or(i);
                 return super::update(app, Msg::AskClose(i));
             }
             let running = tabs.iter().any(|&t| !app.panes[t].ended());
@@ -657,7 +688,7 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
             let Some(pane) = app.panes.get(app.focused) else {
                 return iced::Task::none();
             };
-            let tabs = members(app, group_of(pane));
+            let tabs = listed(app, group_of(pane));
             let at = tabs.iter().position(|&t| t == app.focused);
             if let Some(at) = at.filter(|_| tabs.len() > 1) {
                 let step = if forward { 1 } else { tabs.len() - 1 };

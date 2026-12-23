@@ -2,10 +2,11 @@
 //! kept message under it.
 
 use crate::app::{App, ComposeMsg, DockMsg, Msg, SwitchMsg};
-use crate::chat_compose::{limit_of, Limit, Pending};
-use crate::pane::Kind;
+use crate::chat_compose::{Limit, Pending};
+use crate::model_list::{full_name, maker_name, same_model, short_name, Stage};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role};
 use dawsha_core::ids::SessionId;
+use dawsha_models::Maker;
 use iced::alignment::Alignment;
 use iced::widget::{column, container, row, Column, Row};
 use iced::{Element, Length};
@@ -108,7 +109,7 @@ pub(super) fn cards<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let words = format!("Starting {name}… Your message is sent when it is ready.");
         body = body.push(ui::tc(look, Role::Secondary, Ink::Text2, words));
     }
-    if let Some(line) = switching_line(app, look, name) {
+    if let Some(line) = switching_card(app, look) {
         body = body.push(line);
     }
     if let Some(permission) = &screen.permission {
@@ -134,7 +135,7 @@ pub(super) fn cards<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         crate::chat_log::limit_in(turns, now)
     };
     if let Some(limit) = screen.limit.or_else(logged) {
-        body = body.push(limit_card(app, look, session, name, limit));
+        body = body.push(limit_card(app, look, session, limit));
     }
     let held = if starting {
         "Waiting to start"
@@ -147,27 +148,74 @@ pub(super) fn cards<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     body.into()
 }
 
-/// A switch that waits for an agent, with the way to call it off.
-fn switching_line(app: &App, look: &Look, name: &str) -> Option<Element<'static, Msg>> {
-    let words = if let Some(to) = app.chat.switch_waiting {
-        let target = app.panes.iter().find(|p| p.snapshot.session == to)?;
-        format!(
-            "Will switch to {} when {name} finishes.",
-            target.kind.label()
-        )
-    } else {
-        let wanted = app.chat.starting.as_ref()?;
-        let kind = wanted.kind.label();
-        format!("Starting {kind}… The chat moves to it when it is ready.")
-    };
+/// Where the message waiting for another model stands, with the way to call it off.
+fn switching_card(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
+    let next = app.chat.next.as_ref();
+    let active = app.chat.active_session()?;
+    let wanted = next
+        .map(|n| n.to.clone())
+        .or_else(|| app.chat.choice.clone())?;
+    let has = crate::app::current_model(app, active);
+    let other = !same_model(&wanted.model, &has.model);
+    let target = short_name(&wanted.model);
     let cancel = ui::btn(look, ui::Kind::Ghost, "Cancel")
         .size(ui::Size::Sm)
         .on_press(Msg::Switch(SwitchMsg::Cancel));
+    let waits = next.is_none_or(|n| n.stage == Stage::Waiting);
+    if waits {
+        if !app.chat.compose.screen.working || (next.is_none() && !other) {
+            return None;
+        }
+        let from = short_name(&has.model);
+        let stop = ui::btn(look, ui::Kind::Default, format!("Stop {from}, start now"))
+            .size(ui::Size::Sm)
+            .on_press(Msg::Switch(SwitchMsg::StopAndStart));
+        let body = column![
+            ui::t(look, Role::CardTitle, format!("{target} is next")),
+            ui::tc(
+                look,
+                Role::Secondary,
+                Ink::Text2,
+                format!("It starts when {from} finishes, so two agents never edit the same files.")
+            ),
+            row![stop, cancel].spacing(ui::tokens::SP2),
+        ]
+        .spacing(ui::tokens::SP2);
+        return Some(ui::card(look, body).width(Length::Fill).into());
+    }
+    if next?.stage == Stage::Loading {
+        let words = format!("Loading {target}…");
+        return Some(ui::callout(
+            look,
+            ui::Severity::Info,
+            words,
+            Some(cancel.into()),
+        ));
+    }
+    let asking = matches!(next?.stage, Stage::Starting { session: Some(joining), .. }
+    if joining != active && app.panes.iter().any(|pane| {
+        pane.snapshot.session == joining
+            && pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
+    }));
+    let (words, actions) = if asking {
+        let show = ui::btn(look, ui::Kind::Default, "Show its terminal")
+            .size(ui::Size::Sm)
+            .on_press(Msg::Switch(SwitchMsg::ShowJoining));
+        (
+            format!("{target} is asking something before it can start."),
+            row![show, cancel].spacing(ui::tokens::SP2),
+        )
+    } else {
+        (
+            format!("Starting {target}… Your message is sent when it is ready."),
+            row![cancel],
+        )
+    };
     Some(ui::callout(
         look,
         ui::Severity::Info,
         words,
-        Some(cancel.into()),
+        Some(actions.into()),
     ))
 }
 
@@ -215,13 +263,7 @@ fn reset_line(resets_at: Option<i64>, now: i64, stopped: bool) -> String {
     }
 }
 
-fn limit_card<'a>(
-    app: &'a App,
-    look: &Look,
-    session: SessionId,
-    name: &str,
-    limit: Limit,
-) -> Element<'a, Msg> {
+fn limit_card<'a>(app: &'a App, look: &Look, session: SessionId, limit: Limit) -> Element<'a, Msg> {
     let compose = &app.chat.compose;
     let scheduled = compose
         .pending
@@ -229,11 +271,11 @@ fn limit_card<'a>(
         .any(|p| p.session == session && p.send_at.is_some());
     let stopped = app.chat.stopped_message().is_some();
     let now = chrono::Utc::now().timestamp_millis();
-    let mut actions = continue_in(app, look, session, now);
+    let mut actions = Row::new().spacing(ui::tokens::SP2);
     if let Some(at) = limit.resets_at {
         if stopped && !scheduled {
             actions = actions.push(
-                ui::btn(look, ui::Kind::Default, format!("Send at {}", clock(at)))
+                ui::btn(look, ui::Kind::Ghost, format!("Send at {}", clock(at)))
                     .size(ui::Size::Sm)
                     .on_press(Msg::Dock(DockMsg::SendAtReset(at))),
             );
@@ -245,71 +287,57 @@ fn limit_card<'a>(
             format!("Notify me at {}", clock(at))
         };
         actions = actions.push(
-            ui::btn(look, ui::Kind::Default, label)
+            ui::btn(look, ui::Kind::Ghost, label)
                 .size(ui::Size::Sm)
                 .on_press_maybe((!reminded).then_some(Msg::Dock(DockMsg::NotifyAtReset(at)))),
         );
     }
-    let body = column![
-        ui::t(
-            look,
-            Role::CardTitle,
-            format!("{name}'s usage limit is reached.")
-        ),
+    let has = crate::app::current_model(app, session).model;
+    let title = format!("{} has reached its limit", maker_name(has.maker));
+    let reset = reset_line(limit.resets_at, now, stopped && !scheduled);
+    let mut body = column![column![
+        ui::t(look, Role::CardTitle, title),
         ui::tc(
             look,
             Role::Secondary,
             Ink::Text2,
-            reset_line(limit.resets_at, now, stopped && !scheduled)
+            format!("{reset} Continue in this chat with:")
         ),
-        actions.wrap(),
     ]
+    .spacing(ui::tokens::SP1),]
     .spacing(ui::tokens::SP2);
-    ui::card(look, body).width(Length::Fill).into()
-}
-
-/// Every other agent: the open one, or a new one, with those at their own limit marked.
-fn continue_in<'a>(app: &'a App, look: &Look, session: SessionId, now: i64) -> Row<'a, Msg> {
-    let current = app.chat.active_kind();
-    let mut actions = Row::new().spacing(ui::tokens::SP2);
-    let mut first = true;
-    let others = [Kind::Claude, Kind::Codex, Kind::Antigravity]
-        .into_iter()
-        .filter(|kind| Some(*kind) != current && !app.chat.compose.missing.contains(kind));
-    for kind in others {
-        let open = app
-            .panes
-            .iter()
-            .find(|p| p.kind == kind && !p.ended() && p.snapshot.session != session);
-        let status = open
-            .and_then(|pane| pane.agent_session.as_ref())
-            .and_then(|id| app.live.statuses.get(id));
-        let label = format!("Continue in {}", kind.label());
-        let button = match limit_of(status, now) {
-            Some(own) => {
-                let back = own
-                    .resets_at
-                    .map(|at| format!(", back {}", clock(at)))
-                    .unwrap_or_default();
-                let words = format!("{label} · limit reached{back}");
-                ui::btn(look, ui::Kind::Default, words)
-            }
-            None => {
-                let style = if first {
-                    ui::Kind::Primary
-                } else {
-                    ui::Kind::Default
-                };
-                first = false;
-                let press = open.map_or(SwitchMsg::Start(kind), |p| {
-                    SwitchMsg::Pick(p.snapshot.session)
-                });
-                ui::btn(look, style, label).on_press(Msg::Switch(press))
-            }
+    let mut offered: Vec<Maker> = Vec::new();
+    for model in app.models.now().models {
+        let maker = model.maker;
+        if maker == has.maker
+            || offered.contains(&maker)
+            || !super::chat_picker::has_room(app, maker)
+        {
+            continue;
+        }
+        offered.push(maker);
+        let left = match maker {
+            Maker::Local => Some("Free".to_string()),
+            _ => super::chat_picker::left_words(app, maker),
         };
-        actions = actions.push(button.size(ui::Size::Sm));
+        let mut face = row![
+            super::chat_picker::mark(app, look, maker),
+            container(ui::t(look, Role::Label, full_name(&model))).width(Length::Fill),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center);
+        if let Some(left) = left {
+            face = face.push(ui::tc(look, Role::Caption, Ink::Text3, left));
+        }
+        body = body.push(ui::press_row(
+            look,
+            face,
+            false,
+            Msg::Switch(SwitchMsg::Continue(model)),
+        ));
     }
-    actions
+    body = body.push(actions.wrap());
+    ui::card(look, body).width(Length::Fill).into()
 }
 
 fn pending(look: &Look, item: &Pending, held: &str) -> Element<'static, Msg> {

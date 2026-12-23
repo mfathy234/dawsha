@@ -2,9 +2,9 @@
 
 use super::home_marks::agent_mark;
 use super::top_bar::limits;
+use crate::app::start_chat::version_name;
 use crate::app::start_flow::StartMsg;
 use crate::app::start_new::{agent_of, matches, NewDialog, NewMsg, AGENTS, SEARCH_ID};
-use crate::app::start_relay::version_name;
 use crate::app::{App, Msg};
 use crate::frame::project::Project;
 use crate::pane::Kind;

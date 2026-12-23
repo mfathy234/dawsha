@@ -6,6 +6,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
+- **One chat, any model:** pick the model in the message box, across Claude, Codex, Antigravity and models on this PC. Your next message goes to it with the chat so far, and the chat stays one entry. Type **@** and a model's name to ask it once. **New chat** (Ctrl+Shift+M) replaces Relay chat.
 - **Rewritten in Rust:** the whole app is native now, and lighter. With nine agents printing at once it needs about a third of the memory Dawsha 1.16.6 needed, and far less processor time.
 - **Bring everything over from Dawsha 1:** the start guide and Settings, Import list your projects, layouts, prompts, preferences, missions and history, and copy what you tick. Dawsha 1's files are only read, passwords are not copied, and you can undo.
 - **A second companion:** Mishmish, an apricot cat with coats of its own. Pick Pip or Mishmish in Settings.

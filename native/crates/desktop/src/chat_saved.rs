@@ -18,12 +18,16 @@ pub struct Leg {
     pub part: Option<usize>,
     pub divider: Option<String>,
     pub seen: usize,
+    /// The model's maker, id and name, when the chat set one.
+    pub model: Option<[String; 3]>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Relay {
     pub id: String,
     pub legs: Vec<Leg>,
+    /// The chat's name, kept while other agents answer.
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -31,10 +35,13 @@ pub struct Sent {
     pub conversation: String,
     pub history: Vec<String>,
     pub effort: Option<String>,
+    pub model: Option<[String; 3]>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Saved {
+    /// The model last picked in each project folder.
+    pub last: Vec<(String, [String; 3])>,
     pub relays: Vec<Relay>,
     pub boxes: Vec<Sent>,
 }
@@ -56,6 +63,13 @@ fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
         .flatten()
 }
 
+fn model(value: &Value) -> Option<[String; 3]> {
+    let parts: Vec<String> = list(value, "model")
+        .filter_map(|part| part.as_str().map(str::to_owned))
+        .collect();
+    parts.try_into().ok()
+}
+
 fn leg(value: &Value) -> Option<Leg> {
     Some(Leg {
         agent: text(value, "agent")?,
@@ -64,6 +78,7 @@ fn leg(value: &Value) -> Option<Leg> {
         part: number(value, "part"),
         divider: text(value, "divider"),
         seen: number(value, "seen").unwrap_or(0),
+        model: model(value),
     })
 }
 
@@ -74,6 +89,7 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
         Some(Relay {
             id: text(relay, "id")?,
             legs: list(relay, "legs").filter_map(leg).collect(),
+            title: text(relay, "title"),
         })
     });
     let boxes = list(&root, "boxes").filter_map(|held| {
@@ -83,9 +99,12 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                 .filter_map(|line| line.as_str().map(str::to_owned))
                 .collect(),
             effort: text(held, "effort"),
+            model: model(held),
         })
     });
+    let last = list(&root, "last").filter_map(|held| Some((text(held, "folder")?, model(held)?)));
     Some(Saved {
+        last: last.collect(),
         relays: relays.collect(),
         boxes: boxes.collect(),
     })
@@ -101,20 +120,26 @@ pub fn encode(saved: &Saved) -> String {
                 .iter()
                 .map(|leg| {
                     json!({"agent": leg.agent, "conversation": leg.conversation, "folder": leg.folder,
-                        "part": leg.part, "divider": leg.divider, "seen": leg.seen})
+                        "part": leg.part, "divider": leg.divider, "seen": leg.seen, "model": leg.model})
                 })
                 .collect();
-            json!({"id": relay.id, "legs": legs})
+            json!({"id": relay.id, "legs": legs, "title": relay.title})
         })
         .collect();
     let boxes: Vec<Value> = saved
         .boxes
         .iter()
         .map(|held| {
-            json!({"conversation": held.conversation, "history": held.history, "effort": held.effort})
+            json!({"conversation": held.conversation, "history": held.history, "effort": held.effort, "model": held.model})
         })
         .collect();
     let mut root = Map::new();
+    let last: Vec<Value> = saved
+        .last
+        .iter()
+        .map(|(folder, model)| json!({"folder": folder, "model": model}))
+        .collect();
+    root.insert("last".into(), Value::Array(last));
     root.insert("relays".into(), Value::Array(relays));
     root.insert("boxes".into(), Value::Array(boxes));
     Value::Object(root).to_string()

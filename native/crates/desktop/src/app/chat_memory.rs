@@ -1,11 +1,13 @@
 //! Keeps the chats across restarts and puts a saved one back when its agent's pane returns.
 
-use super::{App, Msg};
+use super::{position, App, Msg};
 use crate::chat::Stretch;
 use crate::chat_log::{read_log, LogRead};
 use crate::chat_saved::{self, Leg, Relay, Saved, Sent, BOXES_MAX, RELAYS_MAX};
+use crate::model_list::{as_set, full_name, Choice};
 use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
+use dawsha_models::{Maker, Model};
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use iced::Task;
 use std::collections::{HashMap, HashSet};
@@ -90,6 +92,11 @@ pub(super) fn hydrate(app: &mut App, session: SessionId) -> Task<Msg> {
         if history.is_empty() {
             history.clone_from(&held.history);
         }
+        if let Some(model) = &held.model {
+            let choice = choice_of(model, held.effort.clone());
+            mark_local(app, session, &choice);
+            app.chat.running.entry(session).or_insert(choice);
+        }
         if let Some(effort) = &held.effort {
             app.chat.compose.effort.insert(session, effort.clone());
         }
@@ -104,6 +111,123 @@ pub(super) fn hydrate(app: &mut App, session: SessionId) -> Task<Msg> {
         Some(relay) if app.chat.stretches.len() == 1 => restore(app, session, relay),
         _ => Task::none(),
     }
+}
+
+const MAKERS: [(&str, Maker); 4] = [
+    ("claude", Maker::Claude),
+    ("codex", Maker::Codex),
+    ("agy", Maker::Antigravity),
+    ("local", Maker::Local),
+];
+
+fn stored(model: &Model) -> [String; 3] {
+    let maker = MAKERS
+        .iter()
+        .find(|(_, maker)| *maker == model.maker)
+        .map_or("claude", |(word, _)| word);
+    [maker.into(), model.id.clone(), model.name.clone()]
+}
+
+fn choice_of([maker, id, name]: &[String; 3], effort: Option<String>) -> Choice {
+    let maker = MAKERS
+        .iter()
+        .find(|(word, _)| word == maker)
+        .map_or(Maker::Claude, |(_, maker)| *maker);
+    let mut model = as_set(maker);
+    model.id.clone_from(id);
+    model.name.clone_from(name);
+    Choice { model, effort }
+}
+
+fn mark_local(app: &mut App, session: SessionId, choice: &Choice) {
+    if let Some(at) = position(app, session) {
+        app.panes[at].local = choice.model.maker == Maker::Local;
+    }
+}
+
+/// Keeps the model picked for this chat as its project's last one.
+pub(super) fn remember_model(app: &mut App, model: &Model) {
+    let folder = app
+        .chat
+        .active_session()
+        .and_then(|session| position(app, session))
+        .and_then(|at| app.panes[at].launch.as_ref())
+        .map(|launch| launch.cwd.clone());
+    if let Some(folder) = folder {
+        remember_in(app, &folder, model);
+    }
+}
+
+pub(super) fn remember_in(app: &mut App, folder: &str, model: &Model) {
+    ensure_read(app);
+    let Some(saved) = app.chat.memory.saved.as_mut() else {
+        return;
+    };
+    saved.last.retain(|(held, _)| held != folder);
+    saved.last.push((folder.to_string(), stored(model)));
+    let extra = saved.last.len().saturating_sub(RELAYS_MAX);
+    saved.last.drain(..extra);
+    // The next tick writes it.
+    app.chat.memory.written.clear();
+}
+
+/// The model last picked in `folder`.
+pub(super) fn last_model(app: &mut App, folder: &str) -> Option<Model> {
+    ensure_read(app);
+    let saved = app.chat.memory.saved.as_ref()?;
+    let (_, model) = saved.last.iter().find(|(held, _)| held == folder)?;
+    Some(choice_of(model, None).model)
+}
+
+/// Opens the chat of a returning agent that had others with it, and finds the others as their panes come back.
+pub(super) fn revive(app: &mut App) -> Task<Msg> {
+    let mut tasks = Vec::new();
+    let waiting: Vec<SessionId> = {
+        let Some(saved) = app.chat.memory.saved.as_ref() else {
+            return Task::none();
+        };
+        app.panes
+            .iter()
+            .filter(|pane| app.chat.of(pane.snapshot.session).is_none() && !pane.member)
+            .filter(|pane| {
+                let id = pane.agent_session.as_deref();
+                id.is_some()
+                    && saved
+                        .relays
+                        .iter()
+                        .any(|relay| relay.legs.last().map(|leg| leg.conversation.as_str()) == id)
+            })
+            .map(|pane| pane.snapshot.session)
+            .collect()
+    };
+    for session in waiting {
+        let Some(kind) = position(app, session).map(|at| app.panes[at].kind) else {
+            continue;
+        };
+        app.chat.ensure(session).start(session, kind);
+        let before = app.chat.selected();
+        app.chat.select(Some(session));
+        tasks.push(super::chat_panes::tagged(session, hydrate(app, session)));
+        app.chat.select(before);
+    }
+    let found: Vec<(SessionId, SessionId)> = app
+        .chat
+        .memory
+        .away
+        .iter()
+        .filter_map(|(away, (conversation, _))| {
+            let pane = app
+                .panes
+                .iter()
+                .find(|p| p.agent_session.as_deref() == Some(conversation.as_str()))?;
+            Some((*away, pane.snapshot.session))
+        })
+        .collect();
+    for (away, live) in found {
+        app.chat.memory.away.remove(&away);
+        super::chat_switch::renamed(app, away, live);
+    }
+    Task::batch(tasks)
 }
 
 fn restore(app: &mut App, session: SessionId, relay: Relay) -> Task<Msg> {
@@ -132,6 +256,11 @@ fn restore(app: &mut App, session: SessionId, relay: Relay) -> Task<Msg> {
             }
         };
         app.chat.seen.insert(owner, leg.seen);
+        let model = leg.model.as_ref().map(|held| choice_of(held, None));
+        if let Some(choice) = &model {
+            mark_local(app, owner, choice);
+            app.chat.running.insert(owner, choice.clone());
+        }
         let turns = if place == last {
             active.turns.clone()
         } else {
@@ -156,7 +285,11 @@ fn restore(app: &mut App, session: SessionId, relay: Relay) -> Task<Msg> {
             part: leg.part,
             turns,
             divider: leg.divider.clone(),
+            model: model.map(|choice| full_name(&choice.model)),
         });
+    }
+    if let (Some(title), Some(at)) = (&relay.title, position(app, session)) {
+        app.panes[at].chat_title = Some(title.clone());
     }
     app.chat.relay_id = Some(relay.id);
     app.chat.loaded_at = None;
@@ -194,9 +327,12 @@ fn relay_of(app: &App, session: SessionId) -> Option<Relay> {
             part: stretch.part,
             divider: stretch.divider.clone(),
             seen: chat.seen.get(&stretch.session).copied().unwrap_or(0),
+            model: chat.running.get(&stretch.session).map(|c| stored(&c.model)),
         })
     });
+    let title = position(app, session).and_then(|at| app.panes[at].chat_title.clone());
     Some(Relay {
+        title,
         id: chat.relay_id.clone()?,
         legs: legs.collect::<Option<Vec<_>>>()?,
     })
@@ -219,7 +355,8 @@ fn gathered(app: &App, mut saved: Saved) -> Saved {
         };
         let history = chat.compose.history.get(&session).cloned();
         let effort = chat.compose.effort.get(&session).cloned();
-        if history.is_none() && effort.is_none() {
+        let model = chat.running.get(&session).map(|c| stored(&c.model));
+        if history.is_none() && effort.is_none() && model.is_none() {
             continue;
         }
         saved.boxes.retain(|b| b.conversation != conversation);
@@ -227,6 +364,7 @@ fn gathered(app: &App, mut saved: Saved) -> Saved {
             conversation,
             history: history.unwrap_or_default(),
             effort,
+            model,
         });
     }
     let extra = saved.relays.len().saturating_sub(RELAYS_MAX);
@@ -256,45 +394,6 @@ pub(super) fn earlier_legs(app: &App, listed: &HashSet<&str>) -> HashSet<String>
                 .map(|leg| leg.conversation.clone())
         })
         .collect()
-}
-
-/// The agents that joined the relay chat `pane` is part of, in the order they did; empty for any other pane.
-pub(crate) fn relay_agents(app: &App, pane: &crate::pane::Pane) -> Vec<Kind> {
-    let session = pane.snapshot.session;
-    let live = app.chat.sessions().into_iter().find_map(|owner| {
-        let stretches = &app.chat.of(owner)?.stretches;
-        let ours = stretches.iter().any(|stretch| stretch.session == session);
-        (ours && stretches.len() > 1).then(|| {
-            stretches
-                .iter()
-                .map(|stretch| stretch.kind)
-                .collect::<Vec<_>>()
-        })
-    });
-    let kept = || {
-        let conversation = pane.agent_session.as_deref()?;
-        let relays = &app.chat.memory.saved.as_ref()?.relays;
-        let relay = relays.iter().find(|relay| {
-            relay
-                .legs
-                .iter()
-                .any(|leg| leg.conversation == conversation)
-        })?;
-        Some(
-            relay
-                .legs
-                .iter()
-                .filter_map(|leg| kind_of(&leg.agent))
-                .collect(),
-        )
-    };
-    let mut joined: Vec<Kind> = Vec::new();
-    for kind in live.or_else(kept).unwrap_or_default() {
-        if !joined.contains(&kind) {
-            joined.push(kind);
-        }
-    }
-    joined
 }
 
 /// Writes what changed, a few seconds apart.

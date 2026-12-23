@@ -359,7 +359,7 @@ fn keys(app: &App) -> Subscription<Msg> {
         || app.when_done.dialog.is_some()
         || app.show_resume
         || app.start.new.is_some()
-        || app.start.relay.is_some()
+        || app.start.chat.is_some()
         || app.start.tour.is_some();
     if app.keyboard.wants_all_keys() || field {
         iced::event::listen_with(|event, status, _| match event {

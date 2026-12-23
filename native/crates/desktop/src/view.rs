@@ -24,6 +24,7 @@ mod chat_commit;
 mod chat_dock;
 mod chat_head;
 mod chat_permission;
+mod chat_picker;
 mod chat_strip;
 mod chat_thread;
 mod chat_turns;
@@ -168,9 +169,9 @@ mod services_toolbar;
 mod session;
 mod session_timeline;
 mod sessions;
+mod start_chat;
 mod start_guide;
 mod start_new;
-mod start_relay;
 mod start_tour;
 mod stops;
 
@@ -328,7 +329,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(new_session_menu(app, p));
     }
     layers.extend(start_new::layer(app, p));
-    layers.extend(start_relay::layer(app, p));
+    layers.extend(start_chat::layer(app, p));
     if let Some(ask) = app.ask.picking() {
         layers.push(ask_menu::ask_menu(app, ask, p));
     }
@@ -456,7 +457,11 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     layers.extend(start_tour::layer(app, p));
     if let Some(name) = confirm_name(app) {
-        layers.push(confirm_dialog(name, p));
+        let agents = app
+            .confirm_close
+            .and_then(|session| app.panes.iter().position(|p| p.snapshot.session == session))
+            .map_or(1, |at| crate::app::agents_of(app, at));
+        layers.push(confirm_dialog(name, agents, p));
     }
     layers.extend(dialogs::close_tabs_dialog(app, p));
     if let Some(action) = app.confirm_bridge {

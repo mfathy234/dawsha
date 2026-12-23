@@ -5,16 +5,18 @@ use super::{position, App, Msg};
 use crate::chat::{composer_bytes, suggestions};
 use crate::chat_compose::{
     completion_token, list_files, ranked, ChatMenu, Complete, Listing, Row, RowAction, TokenKind,
-    CLAUDE_EFFORTS,
 };
-use crate::pane::Kind;
+use crate::model_list::{handle, kind_of, maker_of, same_model, short_name, shown, Picker};
 use crate::saved_prompts::{one_line, text_to_save};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_models::Model;
 use iced::widget::text_editor::{Action, Edit};
 use iced::Task;
 use std::collections::HashSet;
 use std::sync::Arc;
+
+pub const PICKER_SEARCH: &str = "model-search";
 
 /// A key the message box treats its own way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,23 +39,21 @@ pub enum ComposeMsg {
     Pick(usize),
     Files(String, Arc<Listing>),
     Menu(Option<ChatMenu>),
-    Model(&'static str),
-    Effort(&'static str),
-    ModelInAgent,
+    /// The model list's search field.
+    Search(String),
+    PickerEnter,
     Compact,
     AskClear(SessionId),
     Clear,
     CancelClear,
     DismissNote,
-    Preview(SessionId),
+    Preview(Model),
     ClosePreview,
     TogglePlan,
     EditPending(u64),
     CancelPending(u64),
     /// Shows an attached picture large, or closes it.
     View(Option<String>),
-    /// The agents whose command was not found.
-    Missing(Vec<Kind>),
 }
 
 pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
@@ -72,18 +72,20 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
             return complete(app);
         }
         ComposeMsg::Menu(menu) => {
+            if menu == Some(ChatMenu::Model) {
+                return picker(app);
+            }
             let open = app.chat.compose.menu;
             app.chat.compose.menu = if open == menu { None } else { menu };
-            if app.chat.compose.menu == Some(ChatMenu::Agents) {
-                return crate::work::perform(
-                    async { crate::agent_versions::missing() },
-                    |agents| Msg::Compose(ComposeMsg::Missing(agents)),
-                );
+            app.chat.picker = None;
+        }
+        ComposeMsg::Search(query) => {
+            if let Some(picker) = app.chat.picker.as_mut() {
+                picker.query = query;
+                picker.selected = 0;
             }
         }
-        ComposeMsg::Model(id) => return model(app, id),
-        ComposeMsg::Effort(level) => return effort(app, level),
-        ComposeMsg::ModelInAgent => return command(app, "/model"),
+        ComposeMsg::PickerEnter => return picker_key(app, BoxKey::Enter),
         ComposeMsg::Compact => {
             app.chat.compose.note_dismissed = true;
             return command(app, "/compact");
@@ -100,7 +102,7 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
         }
         ComposeMsg::CancelClear => app.chat.compose.clearing = None,
         ComposeMsg::DismissNote => app.chat.compose.note_dismissed = true,
-        ComposeMsg::Preview(to) => preview(app, to),
+        ComposeMsg::Preview(model) => preview(app, &model),
         ComposeMsg::ClosePreview => app.chat.compose.preview = None,
         ComposeMsg::TogglePlan => app.chat.compose.plan_open ^= true,
         ComposeMsg::EditPending(id) => {
@@ -110,20 +112,24 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
             }
         }
         ComposeMsg::View(path) => app.chat.compose.viewing = path,
-        ComposeMsg::Missing(agents) => app.chat.compose.missing = agents,
         ComposeMsg::CancelPending(id) => app.chat.compose.pending.retain(|p| p.id != id),
     }
     Task::none()
 }
 
-/// What another agent would be handed, to read before switching.
-fn preview(app: &mut App, to: SessionId) {
+/// What another model would be handed, to read before switching.
+fn preview(app: &mut App, model: &Model) {
     app.chat.compose.menu = None;
-    let Some(at) = position(app, to) else {
-        return;
-    };
-    let handover = super::chat::build_handover(app, to, app.panes[at].kind);
-    app.chat.compose.preview = Some((to, handover.text));
+    app.chat.picker = None;
+    let kind = kind_of(model.maker);
+    let member = super::chat_switch::members(app)
+        .into_iter()
+        .find(|session| {
+            position(app, *session)
+                .is_some_and(|at| maker_of(app.panes[at].kind, app.panes[at].local) == model.maker)
+        });
+    let handover = super::chat::build_handover(app, member.unwrap_or(SessionId(0)), kind);
+    app.chat.compose.preview = Some((short_name(model), handover.text));
 }
 
 fn edited(app: &mut App, action: Action) -> Task<Msg> {
@@ -176,6 +182,7 @@ fn pressed(app: &mut App, key: BoxKey) -> Task<Msg> {
 }
 
 fn escape(app: &mut App) -> Task<Msg> {
+    app.chat.picker = None;
     if app.chat.compose.menu.take().is_some() {
         return Task::none();
     }
@@ -213,7 +220,8 @@ pub(super) fn complete(app: &mut App) -> Task<Msg> {
                 return task;
             };
             refresh = task;
-            ranked(&listing, &token.query, &recent_files(app))
+            let files = ranked(&listing, &token.query, &recent_files(app));
+            with_models(app, &token.query, files)
         }
     };
     let same = app
@@ -229,6 +237,30 @@ pub(super) fn complete(app: &mut App) -> Task<Msg> {
         selected,
     });
     refresh
+}
+
+/// The models that can be asked once, over the files that match.
+fn with_models(app: &App, query: &str, mut files: Vec<Row>) -> Vec<Row> {
+    let all = app.models.now().models;
+    let mut rows: Vec<Row> = all
+        .iter()
+        .filter(|model| crate::chat::fuzzy_score(query, &handle(model, &all)).is_some())
+        .map(|model| Row {
+            group: None,
+            name: handle(model, &all),
+            description: crate::model_list::full_name(model),
+            kind: String::new(),
+            action: RowAction::Insert(format!("@{} ", handle(model, &all))),
+        })
+        .collect();
+    if let Some(first) = rows.first_mut() {
+        first.group = Some("Ask once");
+        if let Some(file) = files.first_mut() {
+            file.group = Some("Files");
+        }
+    }
+    rows.append(&mut files);
+    rows
 }
 
 /// The listing held for the session's folder, and a fresh read when the box has just opened.
@@ -379,30 +411,58 @@ fn command(app: &mut App, text: &str) -> Task<Msg> {
     super::chat::submit_later(session, kind)
 }
 
-fn model(app: &mut App, id: &'static str) -> Task<Msg> {
-    if app.chat.compose.screen.working || app.chat.active_kind() != Some(Kind::Claude) {
+/// Opens or closes the model list, reading what there is to pick.
+fn picker(app: &mut App) -> Task<Msg> {
+    if app.chat.picker.take().is_some() {
+        app.chat.compose.menu = None;
         return Task::none();
     }
-    note(app, format!("Model set to {id}"));
-    command(app, &format!("/model {id}"))
+    app.chat.compose.menu = Some(ChatMenu::Model);
+    let chosen = super::chat_switch::chosen(app).model;
+    let selected = shown(&app.models.now(), "")
+        .iter()
+        .position(|model| same_model(model, &chosen) && !chosen.id.is_empty())
+        .unwrap_or(0);
+    app.chat.picker = Some(Picker {
+        query: String::new(),
+        selected,
+    });
+    Task::batch([
+        read_models(app),
+        iced::widget::operation::focus(iced::widget::Id::new(PICKER_SEARCH)),
+    ])
 }
 
-fn effort(app: &mut App, level: &'static str) -> Task<Msg> {
-    let session = app.chat.active_session();
-    if app.chat.compose.screen.working || !CLAUDE_EFFORTS.contains(&level) {
+/// Reads the model list off the window's thread, unless a read runs.
+pub(super) fn read_models(app: &mut App) -> Task<Msg> {
+    if app.models.loading {
         return Task::none();
     }
-    if let Some(session) = session {
-        app.chat.compose.effort.insert(session, level.to_string());
-    }
-    note(app, format!("Effort set to {level}"));
-    command(app, &format!("/effort {level}"))
+    app.models.loading = true;
+    crate::work::perform(async { crate::model_list::read_catalog() }, Msg::Models)
 }
 
-fn note(app: &mut App, text: String) {
-    if let Some(session) = app.chat.active_session() {
-        app.chat.compose.quiet.push((session, text));
-        let extra = app.chat.compose.quiet.len().saturating_sub(3);
-        app.chat.compose.quiet.drain(..extra);
+/// The arrows and Enter of the open model list.
+pub(super) fn picker_key(app: &mut App, key: BoxKey) -> Task<Msg> {
+    let catalog = app.models.now();
+    let Some(picker) = app.chat.picker.as_mut() else {
+        return Task::none();
+    };
+    let listed = shown(&catalog, &picker.query);
+    match key {
+        BoxKey::Up => picker.selected = picker.selected.saturating_sub(1),
+        BoxKey::Down => {
+            picker.selected = (picker.selected + 1).min(listed.len().saturating_sub(1));
+        }
+        BoxKey::Enter => {
+            if let Some(model) = listed.into_iter().nth(picker.selected) {
+                return super::chat_switch::update(app, super::SwitchMsg::Choose(model));
+            }
+        }
+        _ => {
+            app.chat.picker = None;
+            app.chat.compose.menu = None;
+        }
     }
+    Task::none()
 }

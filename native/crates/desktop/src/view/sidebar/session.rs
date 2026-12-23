@@ -37,7 +37,7 @@ pub(super) fn session<'a>(
     };
     let hover = Hover::Session(session.id);
     let hovered = app.sidebar.hover.as_ref() == Some(&hover) && listing != Listing::Waiting;
-    let (mark, _) = super::super::pane_head::session_mark(look, app, pane, Ink::Text2);
+    let (mark, _) = super::super::pane_head::session_mark(look, app, pane);
     let renaming = app.sidebar.care.renaming.as_ref();
     let typed = renaming.filter(|(id, _)| *id == session.id && listing != Listing::Waiting);
     if let Some((_, typed)) = typed {

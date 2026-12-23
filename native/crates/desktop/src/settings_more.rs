@@ -67,7 +67,7 @@ pub fn agy_override() -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct More {
     pub show_recap: bool,
-    /// Whether "Relay chat…" is offered in the New session menu.
+    /// Whether "New chat…" is offered in the New session menu.
     pub relay_in_menu: bool,
     /// Whether the setup guide was closed once.
     pub onboarding_dismissed: bool,

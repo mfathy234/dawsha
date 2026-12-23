@@ -52,7 +52,9 @@ pub(super) fn spawn_request(
 
 /// Starts launcher `index` in `cwd` the way one dialog asked, for this launch only.
 pub(super) fn spawn_opening(app: &mut App, index: usize, cwd: String, opening: Opening) {
-    spawn(app, index, Vec::new(), cwd, None, None, opening);
+    let asked = app.start.args.take_if(|(folder, _)| *folder == cwd);
+    let extra = asked.map(|(_, args)| args).unwrap_or_default();
+    spawn(app, index, extra, cwd, None, None, opening);
 }
 
 /// Starts a launcher at the size a phone asked for.

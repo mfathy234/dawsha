@@ -34,12 +34,6 @@ pub const EDITOR_MAX: f32 = 140.0;
 pub const HISTORY_MAX: usize = 50;
 /// From this share of the context window the note offers to compact.
 pub const CONTEXT_NOTE_AT: u8 = 85;
-/// The models Claude Code takes after `/model`, with the hint shown beside them.
-pub const CLAUDE_MODELS: [(&str, &str, &str); 3] = [
-    ("opus", "Opus", "default"),
-    ("sonnet", "Sonnet", ""),
-    ("haiku", "Haiku", ""),
-];
 /// The effort levels Claude Code takes after `/effort`.
 pub const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -47,8 +41,8 @@ pub const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatMenu {
     Model,
+    Effort,
     Context,
-    Agents,
 }
 
 /// A message kept by Dawsha until the agent can take it.
@@ -84,8 +78,8 @@ pub struct Compose {
     pub note_dismissed: bool,
     /// The clear confirmation is open for this session.
     pub clearing: Option<SessionId>,
-    /// The agent whose handover is being previewed, with the text it would get.
-    pub preview: Option<(SessionId, String)>,
+    /// The model whose handover is being previewed, with the text it would get.
+    pub preview: Option<(String, String)>,
     pub plan: Vec<PlanLine>,
     pub plan_open: bool,
     pub screen: Screen,
@@ -97,8 +91,6 @@ pub struct Compose {
     pub background: Vec<Work>,
     pub background_open: bool,
     pub background_shown: HashSet<String>,
-    /// The agents whose command was not found.
-    pub missing: Vec<crate::pane::Kind>,
     /// The attached picture shown large.
     pub viewing: Option<String>,
 }

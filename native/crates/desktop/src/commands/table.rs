@@ -91,8 +91,8 @@ pub const DEFS: &[Def] = &[
     def("pane.find", "Find in the terminal (in Files: search files)", "search text output find in files", &["Ctrl+Shift+F"]),
     def(
         "relay.open",
-        "Relay chat",
-        "relay chat switch agent claude codex baton one chat",
+        "New chat",
+        "new chat model claude codex antigravity local",
         &["Ctrl+Shift+M"],
     ),
     def("pane.vscode", "Open in VS Code", "editor folder", &[]),

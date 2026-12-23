@@ -145,6 +145,16 @@ pub const PANE_PAD: f32 = 8.0;
 /// Pip's size in the main window, in pixels: Dawsha 1's medium companion.
 pub const COMPANION_SIZE: f32 = 64.0;
 
+/// A model maker's mark; this PC's models have their own.
+pub fn maker_mark(maker: dawsha_models::Maker, theme: Theme) -> (&'static str, Color, Color) {
+    use dawsha_models::Maker;
+    match maker {
+        Maker::Local if theme.is_light() => ("L", hex(0x7a_4b_c4), hex(0xff_ff_ff)),
+        Maker::Local => ("L", hex(0xc4_a7_ff), hex(0x1f_10_3d)),
+        maker => mark(crate::model_list::kind_of(maker), theme),
+    }
+}
+
 /// The colored letter mark for an agent kind, as (letter, background, foreground).
 pub fn mark(kind: crate::pane::Kind, theme: Theme) -> (&'static str, Color, Color) {
     use crate::pane::Kind;

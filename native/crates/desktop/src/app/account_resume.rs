@@ -166,6 +166,7 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
     pane.agent_session = pending.conversation;
     pane.mine = app.panes[old].mine.clone();
     carry_opener(app, pending.old, &pane);
+    super::chat_switch::renamed(app, pending.old, pane.snapshot.session);
     super::care::forget(app, old);
     app.panes[old] = pane;
     super::care::persist(app, old);

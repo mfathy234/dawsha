@@ -74,7 +74,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         )
     });
     let ink = if selected { Ink::Text } else { Ink::Text2 };
-    let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane, Ink::Accent);
+    let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane);
     let mut face = row![
         ui::line(
             look,

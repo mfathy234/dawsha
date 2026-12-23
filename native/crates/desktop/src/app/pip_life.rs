@@ -403,7 +403,7 @@ fn nudge(app: &mut App, now: Instant) {
         kind: NoteKind::Nudge,
         title: None,
         lines: vec![format!(
-            "Claude is at {percent:.0}% of its 5-hour limit. Switch this relay to Codex?"
+            "Claude is at {percent:.0}% of its 5-hour limit. Continue this chat with Codex?"
         )],
         actions: vec![
             ("Switch".to_string(), PipAct::Switch(other)),
@@ -443,8 +443,13 @@ pub(super) fn act(app: &mut App, act: PipAct) -> Task<Msg> {
         }
         PipAct::Switch(to) => {
             let shown = update(app, Msg::SetLayout(Layout::Chat));
-            let target = dawsha_core::ids::SessionId(to);
-            let pick = Msg::Switch(crate::app::SwitchMsg::Pick(target));
+            let local = app
+                .panes
+                .iter()
+                .any(|pane| pane.snapshot.session.0 == to && pane.local);
+            let maker = crate::model_list::maker_of(crate::pane::Kind::Codex, local);
+            let model = crate::model_list::as_set(maker);
+            let pick = Msg::Switch(crate::app::SwitchMsg::Choose(model));
             let switch = update(app, pick);
             Task::batch([shown, switch])
         }

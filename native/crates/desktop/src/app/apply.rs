@@ -181,6 +181,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 }
                 super::restore::appeared(app, session);
                 super::resume_picker::take_place(app, session);
+                super::start_chat::appeared(app, session);
                 return true;
             }
         },

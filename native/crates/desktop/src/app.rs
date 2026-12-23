@@ -146,9 +146,9 @@ pub mod settings_screen;
 mod settings_transfer;
 pub mod settings_typed;
 mod shell_history;
+pub mod start_chat;
 pub mod start_flow;
 pub mod start_new;
-pub mod start_relay;
 pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
@@ -182,7 +182,9 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
-pub use self::chat_switch::{Starting, SwitchMsg};
+pub use self::chat_box::PICKER_SEARCH;
+pub(crate) use self::chat_switch::{chosen as chosen_model, current as current_model};
+pub use self::chat_switch::{Joining, SwitchMsg};
 pub use self::home::HomeBoardMsg;
 pub(crate) use self::home_cards::day_facts;
 pub use self::home_cards::HomeCardMsg;
@@ -250,6 +252,11 @@ use self::panel::{
     toggle as toggle_panel, usage_loaded,
 };
 use self::panes::{ask_close, confirm_close, resize_all};
+
+/// How many agents close together with pane `i`.
+pub(crate) fn agents_of(app: &App, i: usize) -> usize {
+    panes::chat_of(app, i).len()
+}
 use self::pointer::{hover, press, select_word, wheel};
 use self::prefs::change_settings;
 use self::recordings::{
@@ -884,6 +891,8 @@ pub struct App {
     pub background_unsaved: Option<background::Unsaved>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: crate::chats::Chats,
+    /// The models a chat can use.
+    pub models: crate::model_list::ModelList,
     /// The panes' secrets and the mission tools' bridge.
     pub agents: AgentHub,
     /// The commands agents in panes are running, and what the person is asked about them.
@@ -1195,7 +1204,7 @@ pub enum Msg {
         Result<dawsha_git::SessionBaseline, String>,
     ),
     Start(usize),
-    /// The New session and Relay chat dialogs, the first run and the tour.
+    /// The New session and New chat dialogs, the first run and the tour.
     StartUi(start_flow::StartMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
@@ -1234,8 +1243,6 @@ pub enum Msg {
     MiniSend,
     /// Open Source Control to review the selected session's project changes.
     MiniReview(SessionId),
-    /// Switch the Chat view to the selected agent session.
-    MiniSwitchAgent(SessionId),
     /// Hide one session from the Mini list while it continues running.
     MiniHide(usize),
     /// Show all sessions hidden from the Mini list again.
@@ -1821,6 +1828,10 @@ pub enum Msg {
     PaneChat(SessionId, Box<Msg>),
     /// Handing a chat over to another agent.
     Switch(SwitchMsg),
+    /// A local model was loaded for the waiting message.
+    ModelLoaded(u64, Result<u32, String>),
+    /// The model list was read.
+    Models(crate::model_list::Catalog),
     /// An earlier agent's part of a saved chat was read.
     ChatStretch(usize, Result<LogRead, String>),
     /// The chat's message box and its menus.
@@ -1873,8 +1884,6 @@ pub enum Msg {
     ChatRead(SessionId, Option<String>, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
     ChatCommands(Vec<Command>),
-    /// Hand the chat over to this agent pane.
-    ChatSwitch(SessionId),
     /// The agent taking over was read: its handover is typed in and the chat moves to it.
     ChatSwitched(SessionId, u64, Result<LogRead, String>),
     /// A long handover transcript was written, or why the switch could not finish.
@@ -2214,6 +2223,7 @@ impl App {
             show_resume: false,
             show_new: false,
             start: Default::default(),
+            models: Default::default(),
             new_other: None,
             ask: AskState::default(),
             show_more: false,
@@ -3925,8 +3935,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Quiet(message) => return quiet::update(app, message),
         Msg::Drawer(message) => return drawer::update(app, message),
         Msg::WhenDone(message) => return when_done::update(app, message),
-        Msg::ChatSwitch(to) => return chat_switch::begin(app, to),
         Msg::Switch(message) => return chat_switch::update(app, message),
+        Msg::ModelLoaded(request, result) => return chat_switch::loaded(app, request, result),
+        Msg::Models(catalog) => {
+            app.models.catalog = Some(catalog);
+            app.models.loading = false;
+        }
         Msg::ChatStretch(place, result) => chat_memory::stretch_read(app, place, result),
         Msg::ChatSwitched(to, request, result) => {
             return chat_switch::finish(app, to, request, result)
@@ -4354,7 +4368,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MiniSend => return mini_state::send(app),
         Msg::Mini(message) => return mini_state::update_mini(app, message),
         Msg::MiniReview(session) => return windows::mini_review(app, session),
-        Msg::MiniSwitchAgent(session) => return windows::mini_switch_agent(app, session),
         Msg::MiniHide(index) => {
             if let Some(session) = app.panes.get(index).map(|pane| pane.snapshot.session.0) {
                 app.mini_hidden.insert(session);

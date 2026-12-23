@@ -108,6 +108,8 @@ pub struct Stretch {
     pub turns: Vec<Turn>,
     /// The divider shown before this stretch; None for the first one.
     pub divider: Option<String>,
+    /// The model that answered, as its replies are headed; None when nothing says which.
+    pub model: Option<String>,
 }
 
 /// A checked file waiting to be typed into the active agent's composer.
@@ -130,14 +132,16 @@ pub struct ChatState {
     pub read_seq: u64,
     /// What was kept across restarts has been put back.
     pub hydrated: bool,
-    /// The session a handover is being asked about.
-    pub confirm_to: Option<SessionId>,
-    /// The target picked while the agent that leaves is still working.
-    pub ask_working: Option<SessionId>,
-    /// The target that takes over once that agent stops.
-    pub switch_waiting: Option<SessionId>,
-    /// An agent started for this chat that is not ready yet.
-    pub starting: Option<crate::app::Starting>,
+    /// The model picked for the next message, when it was picked here.
+    pub choice: Option<crate::model_list::Choice>,
+    /// The message on its way to another model.
+    pub next: Option<crate::model_list::Outgoing>,
+    /// What each agent of this chat was last set to.
+    pub running: HashMap<SessionId, crate::model_list::Choice>,
+    /// The agent whose terminal is shown although another one answers.
+    pub peek: Option<SessionId>,
+    /// The open model list.
+    pub picker: Option<crate::model_list::Picker>,
     /// What each switch typed, by the stretch it began.
     pub got: HashMap<usize, String>,
     /// Stable identifier for this relay, preserved as the active agent changes.
@@ -261,14 +265,16 @@ impl ChatState {
             part: None,
             turns: Vec::new(),
             divider: None,
+            model: None,
         }];
         self.view = crate::chat_view_state::ViewState::default();
         self.hydrated = false;
         self.got.clear();
-        self.confirm_to = None;
-        self.ask_working = None;
-        self.switch_waiting = None;
-        self.starting = None;
+        self.choice = None;
+        self.next = None;
+        self.running.clear();
+        self.peek = None;
+        self.picker = None;
         self.relay_id = Some(format!("session-{}", session.0));
         self.seen.clear();
         self.todo = None;
@@ -289,7 +295,13 @@ impl ChatState {
         kind: Kind,
         prompts_before: usize,
         divider: String,
+        model: Option<String>,
     ) {
+        for stretch in &mut self.stretches {
+            if stretch.session == session && stretch.part.is_none() {
+                stretch.part = Some(0);
+            }
+        }
         let total = self.user_turns();
         if let Some(leaving) = self.active_session() {
             self.seen.insert(leaving, total);
@@ -301,6 +313,7 @@ impl ChatState {
             part: Some(prompts_before + 1),
             turns: Vec::new(),
             divider: Some(divider),
+            model,
         });
         self.todo = None;
         self.loaded_at = None;
@@ -433,14 +446,22 @@ impl ChatState {
                             .map(|handle| (image_index, handle))
                     })
                     .unzip();
-                row_of(
+                let mut row = row_of(
                     turn,
                     stretch.kind,
                     stretch.session,
                     turn_index,
                     image_indices,
                     images,
-                )
+                );
+                if let Some(model) = stretch
+                    .model
+                    .as_ref()
+                    .filter(|_| row.kind == RowKind::Reply)
+                {
+                    row.who.clone_from(model);
+                }
+                row
             }));
         }
         rows
@@ -664,6 +685,12 @@ pub fn part_of(turns: &[Turn], part: Option<usize>) -> Vec<Turn> {
     for turn in turns {
         if is_handover(turn) {
             seen_handovers += 1;
+            let asked = turn.text.split_once(crate::model_list::MESSAGE_MARK);
+            if let Some((_, message)) = asked.filter(|_| part.is_none_or(|k| k == seen_handovers)) {
+                let mut own = turn.clone();
+                own.text = message.trim().to_string();
+                out.push(own);
+            }
         } else if part.is_none_or(|k| k == seen_handovers) {
             out.push(turn.clone());
         }

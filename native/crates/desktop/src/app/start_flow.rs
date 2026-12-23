@@ -1,13 +1,15 @@
-//! Starting sessions: the New session dialog, a new Relay chat, the first run and the guided tour.
+//! Starting sessions: the New session dialog, a new chat, the first run and the guided tour.
 
+use super::start_chat::{ChatDialog, ChatMsg};
 use super::start_new::{NewDialog, NewMsg};
-use super::start_relay::{RelayDialog, RelayMsg};
 use super::start_tour::{Tour, TourMsg};
 use super::{change_settings, App, Msg};
 use crate::file_actions::{run_file_action, FileAction};
+use crate::model_list::Choice;
 use crate::pane::Kind;
 use crate::settings::Settings;
 use crate::worktree_setup::Opening;
+use dawsha_models::start_args;
 use dawsha_workspace::SessionWorktree;
 use iced::Task;
 use std::path::Path;
@@ -15,8 +17,12 @@ use std::path::Path;
 #[derive(Default)]
 pub struct StartState {
     pub new: Option<NewDialog>,
-    pub relay: Option<RelayDialog>,
+    pub chat: Option<ChatDialog>,
     pub tour: Option<Tour>,
+    /// The arguments for the next start in this folder.
+    pub args: Option<(String, Vec<String>)>,
+    /// The models asked for, until their panes are there.
+    pub made: Vec<(String, Choice)>,
 }
 
 /// A worktree asked for by one of the dialogs, and what to start in it.
@@ -28,6 +34,8 @@ pub struct Launch {
     pub chat: Option<bool>,
     pub full_access: bool,
     pub prompt: Option<String>,
+    /// The model picked for a new chat.
+    pub model: Option<Choice>,
 }
 
 /// What the command palette does with the focused session's folder.
@@ -41,7 +49,7 @@ pub enum PaneFolder {
 #[derive(Debug, Clone)]
 pub enum StartMsg {
     New(NewMsg),
-    Relay(RelayMsg),
+    Chat(ChatMsg),
     Tour(TourMsg),
     /// Opens the setup guide on an empty install.
     FirstRun,
@@ -54,7 +62,7 @@ pub enum StartMsg {
 pub(super) fn update(app: &mut App, message: StartMsg) -> Task<Msg> {
     match message {
         StartMsg::New(message) => super::start_new::update(app, message),
-        StartMsg::Relay(message) => super::start_relay::update(app, message),
+        StartMsg::Chat(message) => super::start_chat::update(app, message),
         StartMsg::Tour(message) => super::start_tour::update(app, message),
         StartMsg::FirstRun => {
             app.settings_screen.typed.guide = Some(None);
@@ -133,6 +141,11 @@ pub(super) fn launch(app: &mut App, launch: Launch, cwd: String, worktree: bool)
         chat: launch.chat,
         full_access: launch.full_access,
     };
+    if let Some(choice) = launch.model {
+        let args = start_args(&choice.model, choice.effort.as_deref(), None);
+        app.start.args = Some((cwd.clone(), args));
+        app.start.made.push((cwd.clone(), choice));
+    }
     if worktree {
         super::worktree_flow::launch_in_worktree_as(
             app,
@@ -160,13 +173,13 @@ fn made(app: &mut App, launch_of: Launch, result: Result<SessionWorktree, String
     match result {
         Ok(made) => {
             app.status = crate::worktree_launch::started_text(&made.branch);
-            app.start.relay = None;
+            app.start.chat = None;
             let shown = show_sessions(app);
             launch(app, launch_of, made.path, true);
             shown
         }
         Err(error) => {
-            match app.start.relay.as_mut() {
+            match app.start.chat.as_mut() {
                 Some(dialog) => {
                     dialog.busy = false;
                     dialog.error = Some(error);

@@ -119,6 +119,14 @@ pub struct Pane {
     pub group: Option<dawsha_core::ids::SessionId>,
     /// Whether another tab of its pane is in front.
     pub behind: bool,
+    /// One of several agents of a chat, which shows as one entry.
+    pub member: bool,
+    /// An agent of a chat that another one answers for now: it is in no list.
+    pub aside: bool,
+    /// A Codex session on a model served by this PC.
+    pub local: bool,
+    /// The chat's name, kept while other agents answer.
+    pub chat_title: Option<String>,
     /// The cells that inline images cover, as link runs of their own scheme.
     pub images: Vec<dawsha_core::snapshot::LinkRun>,
     /// The saved folder that cannot be opened; set on a restored pane that has no program.
@@ -147,6 +155,10 @@ impl Pane {
             links: Vec::new(),
             group: None,
             behind: false,
+            member: false,
+            aside: false,
+            local: false,
+            chat_title: None,
             images: Vec::new(),
             missing: None,
         }
@@ -226,7 +238,12 @@ pub fn name_panes(panes: &mut [Pane]) {
         if let Some(title) = &topic {
             taken.insert((place, title.clone()));
         }
-        panes[i].name = match panes[i].mine.name.clone().or(topic) {
+        let given = panes[i]
+            .mine
+            .name
+            .clone()
+            .or_else(|| panes[i].chat_title.clone());
+        panes[i].name = match given.or(topic) {
             Some(given) => given,
             None if *n == 1 => panes[i].kind.label().to_string(),
             None => format!("{} {}", panes[i].kind.label(), n),
@@ -272,6 +289,6 @@ pub fn read_activity(
 pub fn waiting_count(panes: &[Pane]) -> usize {
     panes
         .iter()
-        .filter(|p| p.activity == Some(dawsha_status::rules::RuleState::Blocked))
+        .filter(|p| !p.aside && p.activity == Some(dawsha_status::rules::RuleState::Blocked))
         .count()
 }

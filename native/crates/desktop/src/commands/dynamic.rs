@@ -180,30 +180,6 @@ fn next_account<'a>(app: &App, rows: &'a [AccountRow]) -> Option<&'a AccountRow>
     }
 }
 
-/// In the chat: move it to another agent's session.
-fn chat_switches(app: &App) -> Vec<Command> {
-    if !app.chat_shown() {
-        return Vec::new();
-    }
-    let active_kind = app.chat.active_kind();
-    AGENTS
-        .iter()
-        .filter(|(kind, ..)| Some(*kind) != active_kind)
-        .filter_map(|&(kind, id, name, _)| {
-            let pane = app.panes.iter().find(|p| p.kind == kind && !p.ended())?;
-            let mut command = entry(
-                format!("relay.switch:{id}"),
-                format!("Switch to {name}"),
-                "Actions",
-                Msg::ChatSwitch(pane.snapshot.session),
-            );
-            command.keywords = Some("relay chat agent switch active baton".into());
-            command.mark = Some(kind);
-            Some(command)
-        })
-        .collect()
-}
-
 /// Every command of this kind, in Dawsha 1's order.
 fn turn_checks(app: &App) -> Vec<Command> {
     sidebar::projects(app)
@@ -298,7 +274,6 @@ pub(super) fn commands(app: &App) -> Vec<Command> {
     commands.extend(projects(app));
     commands.extend(presets(app));
     commands.extend(accounts(app));
-    commands.extend(chat_switches(app));
     commands.extend(turn_checks(app));
     commands.extend(saved_layouts(app));
     commands

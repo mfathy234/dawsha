@@ -306,7 +306,10 @@ fn who(draw: &Draw<'_>, row_: &ThreadRow) -> Option<Element<'static, Msg>> {
     let session = row_.session.filter(|_| draw.relay)?;
     let stretches = &draw.app.chat.stretches;
     let kind = stretches.iter().find(|s| s.session == session)?.kind;
-    let (letter, bg, fg) = crate::theme::mark(kind, draw.app.settings.theme);
+    let local = draw.app.chat.running.get(&session);
+    let local = local.is_some_and(|c| c.model.maker == dawsha_models::Maker::Local);
+    let maker = crate::model_list::maker_of(kind, local);
+    let (letter, bg, fg) = crate::theme::maker_mark(maker, draw.app.settings.theme);
     let name = row_.who.clone();
     Some(chat_rows::who(&draw.look, letter, (bg, fg), name))
 }

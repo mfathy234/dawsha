@@ -131,11 +131,11 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         items.push(ui::menu_item(
             &look,
             Lead::Icon(icons::RELAY),
-            "Relay chat…",
+            "New chat…",
             Some("Ctrl+Shift+M".into()),
             false,
-            linked.then_some(Msg::StartUi(crate::app::start_flow::StartMsg::Relay(
-                crate::app::start_relay::RelayMsg::Open,
+            linked.then_some(Msg::StartUi(crate::app::start_flow::StartMsg::Chat(
+                crate::app::start_chat::ChatMsg::Open,
             ))),
         ));
     }

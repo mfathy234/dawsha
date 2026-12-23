@@ -34,7 +34,7 @@ fn reply(who: &str, text: &str) -> Row {
     row(RowKind::Reply, who, text)
 }
 
-const ENDING: &str = "Reply with one short line saying you are caught up, then wait for the user.";
+const ENDING: &str = "The user's next message is below.";
 
 #[test]
 fn a_first_join_gets_the_whole_chat_and_names_who_answered() {
