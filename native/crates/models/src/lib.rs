@@ -1,6 +1,19 @@
 //! The models a chat can use: what each installed agent offers and what the local model servers hold, and how an agent is
 //! started on one of them.
 
+mod address;
+mod agents;
+mod args;
+pub mod catalog;
+mod http;
+pub mod local;
+mod run;
+mod servers;
+
+pub use address::{local_address, Addresses};
+pub use run::{Program, Search, Tool};
+pub use servers::{ask, Reply};
+
 /// Who a model belongs to, in the order the list shows them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Maker {
@@ -53,6 +66,8 @@ pub struct Catalog {
 
 /// The arguments that start `model`'s agent on it, before any other: a new session, or `resume` with a conversation id.
 pub fn start_args(model: &Model, effort: Option<&str>, resume: Option<&str>) -> Vec<String> {
-    let _ = (model, effort, resume);
-    Vec::new()
+    args::build(model, effort, resume)
 }
+
+#[cfg(test)]
+mod tests;

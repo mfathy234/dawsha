@@ -86,6 +86,40 @@ pub(super) fn agy<'a>(app: &App, look: &Look) -> Item<'a> {
     )
 }
 
+pub(super) fn local_server<'a>(app: &App, look: &Look, which: Typed) -> Item<'a> {
+    let found = &app.settings_screen.local_models;
+    let (title, usual, address, said) = match which {
+        Typed::OllamaAddress => (
+            "Ollama",
+            "Found by itself",
+            &app.settings.more.ollama_address,
+            &found.ollama,
+        ),
+        _ => (
+            "LM Studio",
+            "Found by itself",
+            &app.settings.more.lm_studio_address,
+            &found.lm_studio,
+        ),
+    };
+    let said = match said {
+        _ if found.checking => "Checking\u{2026}".to_string(),
+        Some(said) => said.clone(),
+        None => "Not checked yet".to_string(),
+    };
+    typed(
+        app,
+        look,
+        which,
+        title,
+        said,
+        usual,
+        address.clone(),
+        PATH,
+        None,
+    )
+}
+
 pub(super) fn drawer_height<'a>(app: &App, look: &Look) -> Item<'a> {
     typed(
         app,

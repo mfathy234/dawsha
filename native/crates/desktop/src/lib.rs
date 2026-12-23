@@ -103,6 +103,7 @@ pub mod mcp_form;
 pub mod mcp_service;
 pub mod mini;
 pub mod missions_ui;
+pub mod model_search;
 pub mod notify;
 pub mod notify_history;
 pub mod notify_toast;

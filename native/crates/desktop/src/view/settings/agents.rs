@@ -2,6 +2,8 @@
 
 use super::{action, line, subhead, Block, Item, Keys};
 use crate::app::presets::PresetMsg;
+use crate::app::settings_screen::SettingsMsg;
+use crate::app::settings_typed::{MoreMsg, Typed};
 use crate::app::{App, Msg};
 use crate::pane::Kind;
 use crate::settings_start::{full_access_flag, preset_summary};
@@ -78,6 +80,26 @@ fn preset_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     items
 }
 
+fn local_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
+    let checking = app.settings_screen.local_models.checking;
+    let check = Msg::SettingsScreen(SettingsMsg::More(MoreMsg::CheckLocal));
+    vec![
+        super::behaviour::local_server(app, look, Typed::LmStudioAddress),
+        super::behaviour::local_server(app, look, Typed::OllamaAddress),
+        action(
+            look,
+            "Local servers",
+            Some("Leave an address empty and Dawsha finds the server itself.".into()),
+            if checking {
+                "Checking\u{2026}"
+            } else {
+                "Check again"
+            },
+            (!checking).then_some(check),
+        ),
+    ]
+}
+
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let state = &app.agent_versions;
     let mut items = access_rows(app, look);
@@ -132,5 +154,9 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         },
         (!state.checking).then_some(Msg::CheckAgentVersionsAgain),
     ));
-    vec![Block::Panel(items), Block::Panel(preset_rows(app, look))]
+    vec![
+        Block::Panel(items),
+        Block::Titled("Models on this PC", local_rows(app, look)),
+        Block::Panel(preset_rows(app, look)),
+    ]
 }
