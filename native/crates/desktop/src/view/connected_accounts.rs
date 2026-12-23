@@ -155,7 +155,30 @@ fn account_row(
             content = content.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
         }
     }
-    inset(column![content, ui::seam(look)].spacing(ui::tokens::SP2))
+    ruled(look, content)
+}
+
+/// A row of the accounts card, ruled off from the one under it.
+fn ruled(look: &Look, content: impl Into<Element<'static, Msg>>) -> Element<'static, Msg> {
+    inset(column![content.into(), ui::seam(look)].spacing(ui::tokens::SP2))
+}
+
+/// A title and its sentence with the control at the end, spaced as an account's words are.
+fn described(
+    look: &Look,
+    title: String,
+    detail: String,
+    control: impl Into<Element<'static, Msg>>,
+) -> Element<'static, Msg> {
+    let words = column![
+        ui::t(look, Role::Label, title),
+        ui::t(look, Role::Secondary, detail),
+    ]
+    .spacing(ui::tokens::SP1);
+    row![words.width(Length::Fill), control.into()]
+        .spacing(ui::tokens::SP4)
+        .align_y(iced::Alignment::Center)
+        .into()
 }
 
 /// Stands content where the card's setting rows have theirs.
@@ -226,28 +249,26 @@ pub(super) fn stopped_section(app: &App, p: Palette, stops: &Stops) -> Element<'
         for project in &snapshot.projects {
             let visible = !app.settings.devops_hidden_project_ids.contains(&project.id);
             let project_id = project.id.clone();
-            body = body.push(ui::setting_row(
+            let control = stops.stop(
                 &look,
-                project.name.clone(),
-                Some(
-                    project
-                        .host
-                        .clone()
-                        .unwrap_or_else(|| "No supported remote".into()),
-                ),
-                stops.stop(
-                    &look,
-                    ui::toggle(&look, visible, move |show| {
-                        message(CMsg::ShowProject {
-                            id: project_id.clone(),
-                            show,
-                        })
-                    }),
-                    Some(message(CMsg::ShowProject {
-                        id: project.id.clone(),
-                        show: !visible,
-                    })),
-                ),
+                ui::toggle(&look, visible, move |show| {
+                    message(CMsg::ShowProject {
+                        id: project_id.clone(),
+                        show,
+                    })
+                }),
+                Some(message(CMsg::ShowProject {
+                    id: project.id.clone(),
+                    show: !visible,
+                })),
+            );
+            let host = project
+                .host
+                .clone()
+                .unwrap_or_else(|| "No supported remote".into());
+            body = body.push(ruled(
+                &look,
+                described(&look, project.name.clone(), host, control),
             ));
         }
     } else if state.busy {
@@ -279,10 +300,10 @@ pub(super) fn stopped_section(app: &App, p: Palette, stops: &Stops) -> Element<'
     let trigger = ui::btn(&look, Kind::Default, interval(minutes))
         .trailing(ui::icons::CHEVRON_DOWN)
         .on_press(Msg::SettingsScreen(SettingsMsg::RefreshMenu(!open)));
-    body = body.push(ui::setting_row(
+    body = body.push(inset(described(
         &look,
-        "Refresh",
-        Some("Background refresh is read-only. Dawsha asks before posting a review, commenting, resolving a thread or rerunning a pipeline.".into()),
+        "Refresh".into(),
+        "Background refresh is read-only. Dawsha asks before posting a review, commenting, resolving a thread or rerunning a pipeline.".into(),
         stops.stop(
             &look,
             ui::dropdown(
@@ -298,7 +319,7 @@ pub(super) fn stopped_section(app: &App, p: Palette, stops: &Stops) -> Element<'
                     .map_or(0, |at| (at + 1) % REFRESH_MINUTES.len())],
             ))),
         ),
-    ));
+    )));
     let panel = ui::card_rows(&look, "Accounts", vec![check], body);
     if let Some(account) = state.remove_account.as_ref() {
         let confirm = ui::confirm(
