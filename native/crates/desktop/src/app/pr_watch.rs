@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 
+use super::pr_links;
 use super::{chat, pr_actions, pr_tidy, prefs::change_settings, App, Msg};
 use crate::notify_toast;
 use crate::pane::{Kind, Pane, STATUS_TAIL_ROWS};
@@ -27,7 +28,7 @@ pub(super) fn key_of(session: SessionId) -> String {
     session.0.to_string()
 }
 
-fn watched_panes(app: &App) -> impl Iterator<Item = (&Pane, String)> {
+pub(super) fn watched_panes(app: &App) -> impl Iterator<Item = (&Pane, String)> {
     app.panes
         .iter()
         .filter(|pane| pane.kind != Kind::Shell && !pane.ended())
@@ -141,6 +142,7 @@ pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
         // Dropping the worker ends its gh calls; what it last reported is forgotten.
         app.pr_watch.worker = None;
         app.pr_watch.states.clear();
+        app.pr_watch.links.clear();
         app.pr_watch.looked_at = None;
         return Task::none();
     }
@@ -153,7 +155,15 @@ pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
     pw::forget_missing(&mut app.pr_watch, &alive);
     let targets = sessions
         .iter()
-        .map(|(key, folder)| pw::target(key, folder))
+        .filter_map(|(key, folder)| {
+            let mut target = pw::target(key, folder);
+            match app.pr_watch.links.get(key) {
+                Some(link) if link.watched == Some(false) => return None,
+                Some(link) if link.watched == Some(true) => target.number = Some(link.number),
+                _ => {}
+            }
+            Some(target)
+        })
         .collect();
     if app.pr_watch.worker.is_some() && !pw::sync_targets(&mut app.pr_watch, targets) {
         // Nobody asked for anything: kept quiet, and said when the user acts on a pull request.
@@ -170,6 +180,7 @@ pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
         .into_iter()
         .map(|event| apply_event(app, event))
         .collect();
+    pr_links::show_link_only(app);
     run_due_merges(app);
     let now = Instant::now();
     let due = !app.pr_watch.exited.is_empty()
@@ -179,6 +190,7 @@ pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
             .is_none_or(|at| now.saturating_duration_since(at) >= LOOK_EVERY);
     if due {
         app.pr_watch.looked_at = Some(now);
+        tasks.push(pr_links::scan(app));
         tasks.push(read_projects(
             app,
             sessions.into_iter().map(|(_, folder)| folder),
@@ -240,21 +252,38 @@ pub(super) fn apply_state(app: &mut App, update: WatchUpdate) {
     }
 }
 
-/// The toast for a pull request whose phase changed, when the window's notifications setting is on.
-fn notice_task(app: &App, key: &str, state: Option<&WatchState>) -> Task<Msg> {
+/// A pull request whose phase changed: written into the history, and shown as a toast when the window's
+/// notifications setting is on.
+fn notice_task(app: &mut App, key: &str, state: Option<&WatchState>) -> Task<Msg> {
     let (Some(state), Some(before), Ok(session)) =
         (state, app.pr_watch.states.get(key), key.parse::<u64>())
     else {
         return Task::none();
     };
-    if !app.settings.notify_needs {
-        return Task::none();
-    }
     let project = folder_of(app, key).unwrap_or_default();
     let attribution = last_segment(&project).to_string();
     let Some(text) = pw::notice_text(Some(&before.phase), state, &attribution) else {
         return Task::none();
     };
+    let message = format!("{}. {}", text.title, text.body);
+    super::notes_history::add(app, |id| {
+        let mut entry = serde_json::json!({
+            "id": id,
+            "message": message,
+            "kind": "info",
+            "source": "pr",
+            "at": crate::services::now_millis(),
+            "read": false,
+            "target": {"type": "pane", "paneId": session.to_string()},
+        });
+        if !attribution.is_empty() {
+            entry["group"] = serde_json::json!(attribution);
+        }
+        entry
+    });
+    if !app.settings.notify_needs {
+        return Task::none();
+    }
     Task::perform(
         async move { notify_toast::show(&text, false, session, None) },
         Msg::Notified,
@@ -398,6 +427,7 @@ pub(super) fn pr_watch_update(app: &mut App, message: PrWatchMsg) -> Task<Msg> {
         message,
         PrWatchMsg::ToggleMenu(_)
             | PrWatchMsg::Rooted { .. }
+            | PrWatchMsg::Linked { .. }
             | PrWatchMsg::Due
             | PrWatchMsg::TidyChecked { .. }
             | PrWatchMsg::TidyRemoved { .. }
@@ -453,6 +483,9 @@ pub(super) fn pr_watch_update(app: &mut App, message: PrWatchMsg) -> Task<Msg> {
             if let Some(key) = key {
                 app.pr_watch.projects.insert(folder, key);
             }
+        }
+        PrWatchMsg::Linked { key, url, origin } => {
+            pr_links::answered(app, &key, &url, origin.as_deref());
         }
         PrWatchMsg::Due => {
             auto_fix(app);

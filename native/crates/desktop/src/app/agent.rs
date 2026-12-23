@@ -224,10 +224,11 @@ pub(super) fn ask_or_run(app: &mut App, job: Job, ask: Ask, wanted: bool, then: 
         return allowed(app, job, then);
     }
     let title = ask.title();
+    let caller = ask.caller.clone();
     match app.control.broker.ask(ask, Instant::now()) {
         Answer::Always => allowed(app, job, then),
         Answer::Pending(request) => {
-            let shown = super::agent_notes::request(app, title);
+            let shown = super::agent_notes::request(app, title, caller);
             Task::batch([shown, push(app, job, Stage::Approval { request, then })])
         }
     }
@@ -314,7 +315,6 @@ pub(super) fn pane_gone(app: &mut App, session: SessionId) {
     let id = session.0.to_string();
     app.control.broker.cancel_for(&id);
     app.control.limiter.forget(&id);
-    app.control.names.remove(&session);
     if app
         .control
         .notice

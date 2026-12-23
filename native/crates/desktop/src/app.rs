@@ -31,6 +31,7 @@ pub mod clips;
 mod companion;
 pub mod compare;
 mod connected_accounts;
+mod context_watch;
 pub(crate) mod db;
 pub(crate) mod pip_life;
 pub mod term_decode;
@@ -61,6 +62,7 @@ pub mod in_chat;
 pub mod inventory_service;
 mod item_start;
 mod keys;
+pub(crate) use self::keys::escape_request;
 mod launch;
 mod layout_snapshots;
 pub use layout_snapshots::{snapshot_name, when};
@@ -70,6 +72,8 @@ mod mcp;
 pub mod merge_back;
 mod missions;
 mod missions_wizard;
+mod notes_history;
+pub(crate) use self::notes_history::action as notice_action;
 mod notify;
 mod ops;
 pub mod pages;
@@ -79,6 +83,7 @@ mod panel;
 mod panes;
 mod pointer;
 mod pr_actions;
+mod pr_links;
 mod pr_tidy;
 mod pr_watch;
 mod prefs;
@@ -86,6 +91,7 @@ pub mod project_care;
 pub mod quiet;
 mod recordings;
 mod remote;
+mod unseen_done;
 pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
 pub use remote::{RemotePhase, RemoteUiMsg};
 pub(crate) mod resume;
@@ -173,6 +179,7 @@ use self::mcp::{
     mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, open_config, request_edit, reveal,
     revealed, save_form, toggle as toggle_mcp_switch,
 };
+pub use self::missions::missions_start;
 use self::missions::{
     ask_action, cancel_ask, command_done, confirm_ask, diff_read, inspect_diff, merge_request,
     merged, missions_loaded, missions_read, missions_show, missions_tick, select_mission,
@@ -270,6 +277,33 @@ pub const LAUNCHERS: [(Kind, &str, &str); 4] = [
     (Kind::Codex, "DAWSHA_NATIVE_CODEX", "codex"),
     (Kind::Antigravity, "DAWSHA_NATIVE_AGY", "agy"),
 ];
+
+/// Whether starting this launcher really adds the full access flag: a command put in place of the
+/// agent gets none.
+pub fn starts_with_full_access(access: crate::settings_start::FullAccess, index: usize) -> bool {
+    LAUNCHERS.get(index).is_some_and(|(kind, var, _)| {
+        access.on(*kind)
+            && std::env::var(var)
+                .ok()
+                .is_none_or(|program| program.is_empty())
+    })
+}
+
+/// Starts a launcher in the focused pane's folder when that pane works in `project`; false when it does
+/// not. Native panes hold one session each, so this opens a pane there instead of a tab.
+pub(crate) fn start_here(app: &mut App, index: usize, project: &str) -> bool {
+    let Some(cwd) = app
+        .panes
+        .get(app.focused)
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone())
+    else {
+        return false;
+    };
+    let owner = crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, &cwd);
+    owner.is_some_and(|owner| crate::recent::same(owner, project))
+        && launch::spawn_launcher(app, index, Vec::new(), cwd).is_some()
+}
 
 /// The launchers named in `list` (comma separated: shell, claude, codex, agy), as `Start`
 /// messages, for starting sessions when the window opens (`DAWSHA_NATIVE_AUTOSTART`).
@@ -2540,8 +2574,12 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    let said = notes_history::said(app);
     let task = handle_message(app, msg);
     files::review::settle(app);
+    if let Some(said) = said {
+        notes_history::keep(app, said);
+    }
     // The HTTP page reads its workspace whichever way it was opened.
     let load = if http::follows_elsewhere(app) {
         http::update(app, http::HttpMsg::Load)
@@ -2714,6 +2752,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Automation(message) => return automation::update(app, message),
         Msg::Tick => {
+            notes_history::tick(app);
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
             }
@@ -2726,6 +2765,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 .into_iter()
                 .map(|(request, reply)| crate::cli::handle(app, request, reply))
                 .collect::<Vec<_>>();
+            cli_tasks.push(context_watch::tick(app));
             self::remote::tick(app);
             let rules_startup =
                 if app.agent_settings.rules_info.is_none() && !app.agent_settings.loading {

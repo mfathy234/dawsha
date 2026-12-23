@@ -2,6 +2,7 @@
 //! of a clip, and the confirmed clears. Copies made inside the window are recorded here.
 
 use super::keys::send_input;
+use super::notes_history::Live;
 use super::{App, Msg};
 use crate::clipboard_history::{clip_name, ClipboardHistory, ClipboardSink};
 use crate::input::paste_bytes;
@@ -9,7 +10,7 @@ use crate::notify_history::{self, HistoryRow};
 use crate::services::now_millis;
 use dawsha_supervisor::paths::data_dir;
 use iced::Task;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// How many clips the panel lists before the person searches.
 pub const PANEL_ROWS: usize = 50;
@@ -43,6 +44,10 @@ pub struct NotesState {
     /// Ids that were unread when the list was opened; they stay unread until the list closes or is marked read.
     pub fresh: HashSet<i64>,
     pub ask_clear: bool,
+    /// The undos this window's notices still offer, by notice id.
+    pub live: BTreeMap<i64, Live>,
+    /// The history writes the rows already show.
+    pub seen_changes: Option<u64>,
     /// Why the last system notification could not be shown.
     pub problem: Option<String>,
 }
@@ -238,7 +243,7 @@ fn open_notes_toggle(app: &mut App) {
     }
     app.clips.open = false;
     close_other_menus(app);
-    let folder = data_dir();
+    let folder = app.notification_folder.clone().unwrap_or_else(data_dir);
     let loaded = notify_history::rows(&folder);
     app.notes.fresh = loaded
         .iter()
@@ -265,12 +270,13 @@ pub fn notice_pane(app: &App, entry: &HistoryRow) -> Option<usize> {
     })
 }
 
-/// Closes the list and focuses the pane a notice belongs to, when that session is still open.
+/// Closes the list and does what the notice's button says: goes to its session or screen, or undoes it.
 fn jump_to_notice(app: &mut App, id: i64) -> Task<Msg> {
     let entry = app.notes.rows.iter().find(|row| row.id == id);
-    let Some(index) = entry.and_then(|entry| notice_pane(app, entry)) else {
+    let Some((_, msg)) = entry.and_then(|entry| super::notes_history::action(app, entry)) else {
         return Task::none();
     };
     app.notes.open = false;
-    super::update(app, Msg::Focus(index))
+    app.notes.live.remove(&id);
+    super::update(app, msg)
 }

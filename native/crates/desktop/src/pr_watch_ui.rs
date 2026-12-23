@@ -86,6 +86,17 @@ pub struct PrWatchState {
     pub sent: Vec<WatchTarget>,
     /// The commit each session's merge last ran on, so a merge is tried once per commit and again after a new push.
     pub tried: BTreeMap<String, String>,
+    /// The newest pull request link of each session that printed or opened one.
+    pub links: BTreeMap<String, PrLink>,
+}
+
+/// A pull request link a session holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrLink {
+    pub number: u64,
+    pub url: String,
+    /// Watched by number, or shown only; `None` while the folder's repository is being read.
+    pub watched: Option<bool>,
 }
 
 /// The merge command being edited in its dialog.
@@ -147,6 +158,12 @@ pub enum PrWatchMsg {
     Rooted {
         folder: String,
         project: Option<String>,
+    },
+    /// The folder's `origin` was read for a session's new pull request link.
+    Linked {
+        key: String,
+        url: String,
+        origin: Option<String>,
     },
     /// Look at the automatic actions: tidy-up and Fix CI.
     Due,
@@ -320,7 +337,7 @@ pub fn fix_failed(state: Option<&WatchState>) -> Option<Vec<WatchCheck>> {
 
 /// Whether merge-when-green can be armed: the pull request is open and the provider is GitHub.
 pub fn can_merge(state: Option<&WatchState>) -> bool {
-    state.is_some_and(|state| state.state == "OPEN" && !is_azure(state))
+    state.is_some_and(|state| state.state == "OPEN" && state.phase != "link" && !is_azure(state))
 }
 
 /// The confirm copy for merge-when-green on a session's pull request.
@@ -403,6 +420,7 @@ pub fn forget_missing(state: &mut PrWatchState, alive: &BTreeSet<String>) {
     state.tidy_tried.retain(|(key, _)| alive.contains(key));
     state.fix_auto.retain(|key, _| alive.contains(key));
     state.tried.retain(|key, _| alive.contains(key));
+    state.links.retain(|key, _| alive.contains(key));
 }
 
 /// Sends the watch targets when they changed since the last send. Returns false when the worker has stopped.

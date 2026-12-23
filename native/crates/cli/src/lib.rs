@@ -340,19 +340,7 @@ fn parse_start_words(
                 } else {
                     words[i].split_once('=').map(|(_, v)| v)
                 };
-                agent = Some(
-                    match value {
-                        Some("claude") => "claude",
-                        Some("codex") => "codex",
-                        Some("shell") => "shell",
-                        Some("agy") => "agy",
-                        Some(value) => {
-                            return Err(format!("Unknown agent '{value}'. Use claude or codex."))
-                        }
-                        None => return Err("--agent needs a value.".into()),
-                    }
-                    .to_string(),
-                );
+                agent = Some(agent_value(value)?);
             }
             a if a.starts_with('-') => return Err(format!("Unknown option '{a}'.")),
             value if target.is_none() => target = Some(value.to_string()),
@@ -378,6 +366,14 @@ fn parse_start_words(
         agent,
         here,
     })
+}
+
+fn agent_value(value: Option<&str>) -> Result<String, String> {
+    match value {
+        Some(agent @ ("claude" | "codex" | "shell" | "agy")) => Ok(agent.to_string()),
+        Some(value) => Err(format!("Unknown agent '{value}'. Use claude or codex.")),
+        None => Err("--agent needs a value.".into()),
+    }
 }
 
 fn parse_open(args: &[String]) -> Result<CliCommand, String> {
@@ -409,10 +405,11 @@ fn parse_resume(args: &[String], cwd: &str) -> Result<CliCommand, String> {
     let mut path = Some(cwd.to_string());
     let mut last = false;
     let mut agent = None;
-    for arg in &args[1..] {
+    let mut words = args[1..].iter();
+    while let Some(arg) = words.next() {
         match arg.as_str() {
             "--last" => last = true,
-            "--agent" => return Err("--agent needs a value.".into()),
+            "--agent" => agent = Some(agent_value(words.next().map(String::as_str))?),
             "--agent=claude" => agent = Some("claude".into()),
             "--agent=codex" => agent = Some("codex".into()),
             "--agent=shell" => agent = Some("shell".into()),

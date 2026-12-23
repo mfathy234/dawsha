@@ -5,6 +5,7 @@ use super::panes::{remove_pane, resize_all};
 use super::pointer::scroll_focused;
 use super::review_nav::review_key;
 use super::{Layout, Msg};
+use crate::agent_control::approvals::Decision;
 use crate::app::App;
 use crate::commands;
 use crate::input::{bytes_for, is_paste};
@@ -90,6 +91,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if let Some(task) = super::pages::inbox_key(app, event) {
         return task;
     }
+    if let Some(request) = escape_request(app).filter(|_| is_escape(event)) {
+        return super::update(
+            app,
+            Msg::Agent(super::AgentMsg::Decide(request, Decision::Deny)),
+        );
+    }
     if app.layout == Layout::Chat {
         if let Some(task) = chat_key(app, event) {
             return task;
@@ -119,6 +126,59 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return send_input(app, bytes);
     }
     Task::none()
+}
+
+fn is_escape(event: &keyboard::Event) -> bool {
+    matches!(
+        event,
+        keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Escape),
+            ..
+        }
+    )
+}
+
+/// The agent's request Escape denies: the one on the focused pane's card, else on another card on
+/// screen. None while a menu, a dialog or the chat's find has the key.
+pub(crate) fn escape_request(app: &App) -> Option<u64> {
+    let elsewhere = app.notes.open
+        || app.clips.open
+        || app.show_new
+        || app.show_folders
+        || app.show_resume
+        || app.show_more
+        || app.show_settings
+        || app.shell_history.open
+        || app.pr_watch.menu.is_some()
+        || app.font_menu.is_some()
+        || app.sidebar.menu.is_some()
+        || app.dialog_open()
+        || app.keyboard.wants_all_keys()
+        || (app.layout == Layout::Chat && app.chat.view.find.is_some());
+    if elsewhere {
+        return None;
+    }
+    let pending = app.control.broker.pending();
+    if pending.is_empty() {
+        return None;
+    }
+    let visible = if terminal_shown(app) {
+        app.visible()
+    } else {
+        Vec::new()
+    };
+    let mut order: Vec<usize> = (0..app.panes.len()).collect();
+    order.sort_by_key(|at| {
+        let shown = visible.iter().any(|(i, _)| i == at);
+        (!shown, *at != app.focused)
+    });
+    order.into_iter().find_map(|at| {
+        let session = app.panes[at].snapshot.session.0.to_string();
+        pending
+            .iter()
+            .find(|(_, ask)| ask.caller == session)
+            .map(|(request, _)| *request)
+    })
 }
 
 /// Ctrl+F finds in the chat; Esc closes find, and otherwise stops a working agent.

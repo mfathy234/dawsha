@@ -3,6 +3,7 @@
 
 use super::settings::{action, line, subhead, toggle, Item, Keys};
 use crate::agent_control::approvals::Decision;
+use crate::app::escape_request;
 use crate::app::{AgentMsg, App, Msg};
 use crate::skills_service::SkillOp;
 use crate::skills_view;
@@ -160,11 +161,17 @@ pub(super) fn request_for(app: &App, pane: SessionId, p: Palette) -> Option<Elem
             .on_press(msg(AgentMsg::Decide(request, decision)))
     };
     let buttons = row![
-        answer(Kind::Default, "Deny".into(), Decision::Deny),
+        ui::focus_ring(
+            &look,
+            escape_request(app) == Some(request),
+            ui::tokens::R_PILL,
+            answer(Kind::Default, "Deny".into(), Decision::Deny),
+        ),
         answer(Kind::Primary, "Allow once".into(), Decision::Once),
         answer(Kind::Ghost, "Always allow".into(), Decision::Always),
     ]
-    .spacing(ui::tokens::SP2);
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
     body = body
         .push(buttons)
         .push(ui::tc(&look, Role::Caption, Ink::Text2, ask.always_label()));

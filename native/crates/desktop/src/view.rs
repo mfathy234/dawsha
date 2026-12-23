@@ -304,7 +304,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(toast);
     }
     let now = crate::services_ui::now_millis();
-    for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
+    for layer in delivery::delivery_dialogs(&app.delivery, app.settings.full_access, now, p) {
         layers.push(layer);
     }
     for layer in scheduled_dialogs::layers(app, p) {
