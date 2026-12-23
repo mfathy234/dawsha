@@ -86,7 +86,32 @@ fn found<'a>(look: &Look, scan: &Scan, ticked: &[Store]) -> Element<'a, Msg> {
     scrolled(look, body)
 }
 
-pub(super) fn data_import_dialog(dialog: &Dialog, p: Palette) -> Element<'static, Msg> {
+fn ask_remove<'a>(look: &Look, name: &str) -> Element<'a, Msg> {
+    let data = [
+        "Its data folder, %APPDATA%\\Dawsha, so Dawsha 1 can be installed again.".to_string(),
+        "Recordings, accounts, usage history and HTTP collections keep working here.".to_string(),
+    ];
+    let lost = [
+        "Saved database passwords and queries, DevOps tokens, encryption keys, clipboard history and paired phones. They stay in that folder, and only Dawsha 1 can read them.".to_string(),
+        "The dawsha command goes too. Here it is dawsha-native, turned on in Settings, General.".to_string(),
+    ];
+    let body = Column::new()
+        .spacing(SP3)
+        .push(ui::t(
+            look,
+            Role::Body,
+            format!("{name} and its shortcuts are removed by its own uninstaller."),
+        ))
+        .push(section(look, "Stays", &data))
+        .push(section(look, "Not in Dawsha 2", &lost));
+    scrolled(look, body)
+}
+
+pub(super) fn data_import_dialog(
+    dialog: &Dialog,
+    installed: bool,
+    p: Palette,
+) -> Element<'static, Msg> {
     let look = Look::new(p);
     let close = |label| act(&look, Kind::Ghost, label, ImportMsg::Close);
     let words = |text: &str| Element::from(ui::t(&look, Role::Body, text.to_string()));
@@ -162,6 +187,14 @@ pub(super) fn data_import_dialog(dialog: &Dialog, p: Palette) -> Element<'static
                     ));
                     actions.push(act(&look, Kind::Default, "Undo import", ImportMsg::AskUndo));
                 }
+                if installed {
+                    actions.push(act(
+                        &look,
+                        Kind::Default,
+                        "Remove Dawsha 1",
+                        ImportMsg::AskRemove,
+                    ));
+                }
                 actions.push(act(&look, Kind::Primary, "Done", ImportMsg::Close));
                 ("Import finished", scrolled(&look, body), actions)
             }
@@ -198,6 +231,51 @@ pub(super) fn data_import_dialog(dialog: &Dialog, p: Palette) -> Element<'static
                     vec![act(&look, Kind::Primary, "Done", ImportMsg::Close)],
                 )
             }
+            Dialog::AskRemove(name) => {
+                return ui::dialog_layer(
+                    &look,
+                    ui::dialog_frame(
+                        &look,
+                        format!("Remove {name}?"),
+                        ask_remove(&look, name),
+                        vec![
+                            close("Cancel"),
+                            ui::btn(&look, Kind::Danger, format!("Remove {name}"))
+                                .on_press(send(ImportMsg::Remove))
+                                .into(),
+                        ],
+                    ),
+                )
+            }
+            Dialog::Removing(name) => (
+                "Removing Dawsha 1",
+                Element::from(ui::t(
+                    &look,
+                    Role::Body,
+                    format!("Waiting for the uninstaller of {name}…"),
+                )),
+                Vec::new(),
+            ),
+            Dialog::Removed { name, note } => {
+                let mut body = Column::new().spacing(SP3).push(ui::t(
+                    &look,
+                    Role::Body,
+                    format!("{name} is removed. Its data folder is still there."),
+                ));
+                if let Some(note) = note {
+                    body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, note.clone()));
+                }
+                (
+                    "Dawsha 1 removed",
+                    body.into(),
+                    vec![act(&look, Kind::Primary, "Done", ImportMsg::Close)],
+                )
+            }
+            Dialog::NotRemoved(why) => (
+                "Dawsha 1 was not removed",
+                Element::from(ui::tc(&look, Role::Body, Ink::Danger, why.clone())),
+                vec![act(&look, Kind::Primary, "Close", ImportMsg::Close)],
+            ),
             Dialog::Failed(why) => (
                 "The import did not finish",
                 Element::from(ui::tc(&look, Role::Body, Ink::Danger, why.clone())),

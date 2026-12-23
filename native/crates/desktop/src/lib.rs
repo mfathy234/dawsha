@@ -105,6 +105,7 @@ pub mod missions_ui;
 pub mod notify;
 pub mod notify_history;
 pub mod notify_toast;
+pub mod old_app;
 pub mod ops_feed;
 pub mod outline;
 pub mod paint;

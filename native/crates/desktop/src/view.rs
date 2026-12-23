@@ -600,7 +600,11 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(dialogs_transfer::settings_import_dialog(preview, p));
     }
     if let Some(dialog) = &app.data_import {
-        layers.push(dialogs_import::data_import_dialog(dialog, p));
+        layers.push(dialogs_import::data_import_dialog(
+            dialog,
+            app.old_app.is_some(),
+            p,
+        ));
     }
     if let Some(catch_up) = &app.catch_up {
         layers.push(dialogs::catch_up_dialog(catch_up, p));

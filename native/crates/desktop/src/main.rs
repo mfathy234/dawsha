@@ -132,7 +132,12 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::SetLayout(layout));
     }
     starts.extend(demo_starts());
-    if dawsha_desktop::app::start_flow::first_run(&settings, &warnings) {
+    let greets = dawsha_desktop::old_app::take_greeting() && warnings.is_empty();
+    if greets {
+        starts.push(Msg::DataImport(Box::new(
+            dawsha_desktop::data_import::ImportMsg::Greet,
+        )));
+    } else if dawsha_desktop::app::start_flow::first_run(&settings, &warnings) {
         starts.push(Msg::StartUi(
             dawsha_desktop::app::start_flow::StartMsg::FirstRun,
         ));
@@ -173,6 +178,7 @@ fn boot() -> (App, Task<Msg>) {
     app.remote_status_receiver = Some(remote_status_receiver);
     app.remote_cancel_generation = Some(remote_cancel_generation);
     app.tray_ready = tray_ready;
+    app.old_app = dawsha_desktop::old_app::installed_name();
     app.window_visible = !start_hidden;
     app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);

@@ -15,8 +15,11 @@ Unicode true
 !ifndef OUTDIR
   !define OUTDIR "${TARGET}\dist"
 !endif
-; The Start menu and the list of installed apps say 2, so nobody mixes it up with Dawsha 1 beside it.
-!define APP "Dawsha 2"
+; The Start menu and the list of installed apps say 2 while Dawsha 1 is installed beside it, and
+; "Dawsha" once it is gone. The window does the same after it removes Dawsha 1 (old_app.rs).
+!define APP "Dawsha"
+!define APP_BESIDE "Dawsha 2"
+!define OLD_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\c6cd1757-5d34-516a-8aec-6259feb82845"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Dawsha2"
 !define POWERSHELL '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\setup-helper.ps1"'
 
@@ -26,7 +29,9 @@ Unicode true
 
 Name "Dawsha"
 OutFile "${OUTDIR}\Dawsha-Setup-${VERSION}.exe"
-InstallDir "$LOCALAPPDATA\Programs\DawshaNative"
+; Not a name beginning with "Dawsha": Dawsha 1's uninstaller ends every program whose path begins with
+; its own folder's, ...\Programs\Dawsha.
+InstallDir "$LOCALAPPDATA\Programs\NativeDawsha"
 ; An update goes where the person installed it.
 InstallDirRegKey HKCU "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel user
@@ -40,10 +45,38 @@ UninstPage instfiles
 
 Var FromApp
 Var Reopen
+Var FirstFromOld
+Var ShownName
 
 ; Leaves the helper's exit code in $0 and what it printed in $1.
 !macro Helper MODE
   nsExec::ExecToStack '${POWERSHELL} -Mode ${MODE} -Dir "$INSTDIR"'
+  Pop $0
+  Pop $1
+!macroend
+
+; Leaves in $ShownName what the Start menu and the list of installed apps call this app.
+!macro NameFunction UN
+Function ${UN}ChooseName
+  ReadRegStr $R2 HKCU "${OLD_KEY}" "DisplayName"
+  ${If} $R2 == ""
+    SetRegView 64
+    ReadRegStr $R2 HKLM "${OLD_KEY}" "DisplayName"
+    SetRegView lastused
+  ${EndIf}
+  ${If} $R2 == ""
+    StrCpy $ShownName "${APP}"
+  ${Else}
+    StrCpy $ShownName "${APP_BESIDE}"
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro NameFunction ""
+!insertmacro NameFunction "un."
+
+; Removes the "Dawsha" shortcut only when it opens this installation; Dawsha 1 has one of the same name.
+!macro Unname
+  nsExec::ExecToStack '${POWERSHELL} -Mode Unname -Dir "$INSTDIR" -Shortcut "$SMPROGRAMS\${APP}.lnk"'
   Pop $0
   Pop $1
 !macroend
@@ -80,9 +113,13 @@ Section "Install"
   ${If} ${Errors}
     StrCpy $Reopen 1
   ${EndIf}
+  StrCpy $FirstFromOld 0
   ClearErrors
   ${GetOptions} $R0 "--updated" $R1
   ${IfNot} ${Errors}
+    ${IfNot} ${FileExists} "$INSTDIR\dawsha-native.exe"
+      StrCpy $FirstFromOld 1
+    ${EndIf}
     ClearErrors
     ${GetOptions} $R0 "--force-run" $R1
     ${If} ${Errors}
@@ -170,8 +207,19 @@ Section "Install"
   ${EndIf}
 
   SetOutPath "$INSTDIR"
-  CreateShortCut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\dawsha-native.exe"
-  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP}"
+  Call ChooseName
+  ${If} $ShownName == "${APP}"
+    Delete "$SMPROGRAMS\${APP_BESIDE}.lnk"
+  ${Else}
+    !insertmacro Unname
+  ${EndIf}
+  CreateShortCut "$SMPROGRAMS\$ShownName.lnk" "$INSTDIR\dawsha-native.exe"
+  ; The first window after Dawsha 1's update lists what can be brought over, also when it opens later.
+  ${If} $FirstFromOld == 1
+    FileOpen $2 "$INSTDIR\from-dawsha-1" w
+    FileClose $2
+  ${EndIf}
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "$ShownName"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Dawsha"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\dawsha-native.exe"
@@ -218,9 +266,17 @@ Section "Uninstall"
   Delete "$INSTDIR\bin\dawsha-native.cmd"
   RMDir "$INSTDIR\bin"
   !include "${OUTDIR}\uninstall-feed.nsh"
+  Delete "$INSTDIR\from-dawsha-1"
   Delete "$INSTDIR\Uninstall.exe"
+  Delete "$SMPROGRAMS\${APP_BESIDE}.lnk"
+  !insertmacro Unname
+  ${If} $0 != 0
+    Call un.ChooseName
+    ${If} $ShownName == "${APP}"
+      Delete "$SMPROGRAMS\${APP}.lnk"
+    ${EndIf}
+  ${EndIf}
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\${APP}.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
   MessageBox MB_OK|MB_ICONINFORMATION "Your Dawsha data stays in $LOCALAPPDATA\DawshaNative. Delete that folder yourself if you no longer want it." /SD IDOK
 SectionEnd
