@@ -33,6 +33,31 @@ pub fn menu_item<'a, M: Clone + 'a>(
     option(look, lead, label.into(), hint, (checked, false), on_press)
 }
 
+/// A menu option that removes something, in the error colour.
+pub fn menu_danger<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(super::fit_line(
+            &look,
+            Role::Body,
+            Ink::Danger,
+            label.into(),
+        ))
+        .height(Length::Fill)
+        .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, 10.0]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| item_style(&look, false, status))
+    .into()
+}
+
 fn option<'a, M: Clone + 'a>(
     look: &Look,
     lead: Lead<'a, M>,
@@ -86,6 +111,17 @@ fn option<'a, M: Clone + 'a>(
         item_style(&look, checked, status)
     })
     .into()
+}
+
+/// A menu row that may be checked, marked when the keyboard is on it.
+pub fn menu_item_at<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: impl Into<String>,
+    state: (bool, bool),
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    option(look, lead, label.into(), None, state, on_press)
 }
 
 /// A menu row with a second line saying what it does. A checked row shows a check; a row without a message is dimmed

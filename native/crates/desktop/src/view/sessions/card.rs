@@ -12,6 +12,8 @@ use crate::ui::{self, BarSize, Ink, Kind, Level, Look, Role};
 use iced::widget::{column, row, Column, Space};
 use iced::{Alignment, Element, Length};
 
+/// The room a test tag takes beside the project and branch.
+const TAG: f32 = 96.0;
 /// The tray's padding, the card's padding and borders.
 const EDGES: f32 = 2.0 + 2.0 * ui::tokens::SP2 + 2.0 * ui::tokens::SP3 + 2.0;
 
@@ -44,9 +46,19 @@ pub(super) fn card<'a>(
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
-    if !meta.is_empty() {
-        let meta = ui::fit_width(&meta, room, Role::Secondary, None);
-        body = body.push(ui::line(look, Role::Secondary, Ink::Text3, meta));
+    let tag = test_tag(app, look, pane);
+    if !meta.is_empty() || tag.is_some() {
+        let space = if tag.is_some() { room - TAG } else { room };
+        let meta = ui::fit_width(&meta, space, Role::Secondary, None);
+        let mut line = row![
+            ui::line(look, Role::Secondary, Ink::Text3, meta),
+            Space::new().width(Length::Fill),
+        ]
+        .align_y(Alignment::Center);
+        if let Some(tag) = tag {
+            line = line.push(tag);
+        }
+        body = body.push(line);
     }
     if lane != Lane::Reviewed {
         if let Some(todo) = todo(app, look, pane, room) {
@@ -73,6 +85,23 @@ pub(super) fn card<'a>(
         send(SessionsMsg::Click(session.id)),
     );
     ui::sessions::board_card(look, mood, body, down, up)
+}
+
+/// How the session's last test run went, from its operations snapshot.
+fn test_tag<'a>(app: &App, look: &Look, pane: &Pane) -> Option<Element<'a, Msg>> {
+    let session = pane.agent_session.as_deref()?;
+    let snapshot = app
+        .ops
+        .snapshots
+        .iter()
+        .find(|snapshot| snapshot.session_id == session)?;
+    let (_, ok, _) = snapshot.latest_check.as_ref().filter(|c| c.0 == "test")?;
+    let (tone, words) = if *ok {
+        (ui::Tone::Done, "Tests passed")
+    } else {
+        (ui::Tone::Error, "Tests failed")
+    };
+    Some(ui::chip(look, tone, words).size(ui::ChipSize::Sm).into())
 }
 
 fn head<'a>(

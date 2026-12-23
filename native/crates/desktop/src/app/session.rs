@@ -42,10 +42,7 @@ pub(super) fn session_loaded(app: &mut App, result: Result<Vec<SessionOutput>, S
 
 /// Reads cross-agent workers in a blocking worker task, only for the visible In this chat tab.
 pub(super) fn workers_read(app: &mut App) -> Task<Msg> {
-    if app.panel.tab != crate::panel::PanelTab::InChat
-        || !app.panel.open
-        || app.panel.session.workers_loading
-    {
+    if !app.panel.chat_shown() || app.panel.session.workers_loading {
         return Task::none();
     }
     app.panel.session.workers_loading = true;
@@ -138,10 +135,7 @@ pub(super) fn workers_loaded(
 
 /// Reads the focused transcript inventory while In this chat is visible.
 pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
-    if app.panel.tab != crate::panel::PanelTab::InChat
-        || !app.panel.open
-        || app.panel.session.inventory_loading
-    {
+    if !app.panel.chat_shown() || app.panel.session.inventory_loading {
         return Task::none();
     }
     app.panel.session.inventory_loading = true;

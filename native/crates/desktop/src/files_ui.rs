@@ -269,6 +269,9 @@ pub struct FilesState {
     /// Whether the path bar's more menu is open.
     pub path_menu_open: bool,
     pub tabs: Vec<OpenTab>,
+    /// The tab under the pointer, and the one being dragged.
+    pub tab_hover: Option<usize>,
+    pub tab_drag: Option<usize>,
     /// A file open requested before the project's folder listing arrived.
     pub pending_open: Option<(String, Option<usize>, Option<usize>)>,
     /// The editable document for each loaded text tab.
@@ -1558,6 +1561,10 @@ pub enum FilesMsg {
     EncodingMenuToggle,
     ActivateTab(usize),
     CloseTab(usize),
+    /// The pointer is over this open file's tab.
+    TabHover(Option<usize>),
+    /// The left button went down somewhere in Files.
+    TabPress,
     /// The file of a tab was read.
     Viewed(String, Result<ViewFile, String>),
     /// An editable text file finished loading.

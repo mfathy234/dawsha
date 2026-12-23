@@ -194,7 +194,7 @@ fn spawn_setup(app: &mut App, command: &SetupCommand, cwd: &str) {
     });
 }
 
-fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>) {
+pub(super) fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>) {
     spawn_launcher(app, index, Vec::new(), cwd.clone());
     if let Some(text) = prompt {
         app.pending_prompts.push(PendingPrompt {

@@ -126,7 +126,7 @@ fn pane_days(app: &App) -> Vec<PaneDay> {
     app.panes
         .iter()
         .enumerate()
-        .filter(|(_, pane)| pane.kind.agent().is_some())
+        .filter(|(_, pane)| pane.kind.agent().is_some() && pane.mine.snooze.is_none())
         .map(|(index, pane)| PaneDay {
             pane: index,
             kind: pane.kind,

@@ -1,9 +1,12 @@
 //! This module provides functionality for parsing and serializing application settings.
 
 use crate::background_image::{clamp_dim, BLUR_DEFAULT, BLUR_MAX, DIM_DEFAULT, DIM_MAX};
+use crate::highlights::Highlights;
+use crate::saved_prompts::SavedPrompt;
 use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
 pub use crate::settings_agent::{AgentOpened, AgentStatus};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
+use dawsha_system::CloseBehavior;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -208,12 +211,32 @@ pub struct Settings {
     pub catch_up: bool,
     /// Whether Windows startup launches the main window hidden with the tray icon available.
     pub start_hidden: bool,
+    /// What the main window's close button does (Electron's `desktop.closeBehavior`).
+    pub close_behavior: CloseBehavior,
+    /// Words and patterns that colour terminal lines.
+    pub highlights: Highlights,
+    /// Whether a finished to-do list is announced.
+    pub notify_todo_done: bool,
+    /// Whether a to-do step that looks stuck is announced.
+    pub notify_todo_stuck: bool,
+    /// Whether pull requests of open sessions are checked.
+    pub watch_pull_requests: bool,
+    /// Prompts kept by name for every chat.
+    pub saved_prompts: Vec<SavedPrompt>,
+    /// Whether a session's tag word takes the tag's colour.
+    pub color_sessions_by_tag: bool,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
+    /// Whether system and background ports are listed with the dev ports.
+    pub show_all_ports: bool,
+    /// The Board's tab and filters.
+    pub board_filters: crate::team_board_saved::BoardFilters,
+    /// How Pip looks and behaves.
+    pub pip: crate::companion_prefs::PipPrefs,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// Pip's counters for today and its streak.
@@ -272,6 +295,8 @@ pub struct Settings {
     pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
+    /// The Projects page's tasks (Electron's `tasks`).
+    pub tasks: Vec<crate::project_tasks::Task>,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
     pub keybindings: crate::shortcuts::Overrides,
     /// The key that opens the command palette (Electron's `paletteShortcut`).
@@ -347,9 +372,19 @@ impl Default for Settings {
             notify_long_commands: true,
             catch_up: false,
             start_hidden: false,
+            close_behavior: CloseBehavior::Quit,
+            highlights: Highlights::default(),
+            notify_todo_done: true,
+            notify_todo_stuck: true,
+            watch_pull_requests: true,
+            saved_prompts: Vec::new(),
+            color_sessions_by_tag: true,
             clipboard_history: true,
             record_sessions: false,
             companion: true,
+            pip: Default::default(),
+            show_all_ports: false,
+            board_filters: Default::default(),
             home_layout: Default::default(),
             pip_stats: Default::default(),
             mini_bounds: None,
@@ -379,6 +414,7 @@ impl Default for Settings {
             compares: Vec::new(),
             cleanup_offered: BTreeMap::new(),
             sidebar: Default::default(),
+            tasks: Vec::new(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
             palette_recent: Vec::new(),
@@ -578,6 +614,35 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("desktop") {
+        settings.close_behavior = dawsha_system::sanitize_desktop_settings(v).close_behavior;
+    }
+
+    if let Some(v) = obj.get("highlights") {
+        settings.highlights = crate::highlights::sanitize(v);
+    }
+    for (key, target) in [
+        ("notifyTodoDone", &mut settings.notify_todo_done),
+        ("notifyTodoStuck", &mut settings.notify_todo_stuck),
+        ("watchPullRequests", &mut settings.watch_pull_requests),
+    ] {
+        if let Some(value) = obj.get(key) {
+            match value.as_bool() {
+                Some(on) => *target = on,
+                None => warnings.push(format!("{key} must be a boolean")),
+            }
+        }
+    }
+    if let Some(v) = obj.get("savedPrompts") {
+        settings.saved_prompts = crate::saved_prompts::sanitize(v);
+    }
+    if let Some(v) = obj.get("colorSessionsByTag") {
+        match v.as_bool() {
+            Some(b) => settings.color_sessions_by_tag = b,
+            None => warnings.push("colorSessionsByTag must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("clipboardHistory") {
         match v.as_bool() {
             Some(b) => settings.clipboard_history = b,
@@ -644,6 +709,15 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
 
     if let Some(v) = obj.get("homeLayout") {
         settings.home_layout = crate::home_layout::HomeLayout::from_value(v);
+    }
+    if let Some(v) = obj.get("showAllPorts") {
+        settings.show_all_ports = v.as_bool().unwrap_or(false);
+    }
+    if let Some(v) = obj.get("boardFilters") {
+        settings.board_filters = crate::team_board_saved::BoardFilters::from_value(v);
+    }
+    if let Some(v) = obj.get("companion") {
+        settings.pip = crate::companion_prefs::PipPrefs::from_value(v);
     }
     if let Some(v) = obj.get("pipStats") {
         settings.pip_stats = crate::pip_stats::PipStats::from_value(v);
@@ -808,6 +882,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     parse_shortcuts(obj, &mut settings);
     settings.review_drafts = crate::review_drafts::parse(obj.get("reviewDrafts"));
     settings.care = crate::care::Store::parse(obj, &mut warnings);
+    settings.tasks = crate::project_tasks::parse(obj);
 
     settings.sidebar = crate::frame::project::SidebarPrefs::parse(
         obj,
@@ -1039,9 +1114,25 @@ pub fn to_json(settings: &Settings) -> String {
         "notifyLongCommands": settings.notify_long_commands,
         "catchUp": settings.catch_up,
         "startHidden": settings.start_hidden,
+        "desktop": {
+            "closeBehavior": match settings.close_behavior {
+                CloseBehavior::Quit => "quit",
+                CloseBehavior::Tray => "tray",
+            },
+            "startHidden": settings.start_hidden
+        },
+        "highlights": crate::highlights::to_value(&settings.highlights),
+        "notifyTodoDone": settings.notify_todo_done,
+        "notifyTodoStuck": settings.notify_todo_stuck,
+        "watchPullRequests": settings.watch_pull_requests,
+        "savedPrompts": crate::saved_prompts::to_value(&settings.saved_prompts),
+        "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
+        "companion": settings.pip.to_value(),
+        "showAllPorts": settings.show_all_ports,
+        "boardFilters": settings.board_filters.to_value(),
         "homeLayout": settings.home_layout.to_value(),
         "pipStats": settings.pip_stats.to_value(),
         "miniBounds": settings.mini_bounds.map(|b| json!({
@@ -1086,6 +1177,7 @@ pub fn to_json(settings: &Settings) -> String {
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
         settings.care.write(object);
+        crate::project_tasks::write(&settings.tasks, object);
         settings.automation.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
         settings.ticket_notes.write(object);

@@ -668,7 +668,10 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 save_panel_settings(app);
             }
         }
+        FilesMsg::TabHover(index) => app.files.tab_hover = index,
+        FilesMsg::TabPress => app.files.tab_drag = app.files.tab_hover,
         FilesMsg::DragEnd => {
+            drop_tab(&mut app.files);
             let panel_dragged = app.files.bottom_panel_drag_start.take().is_some();
             let column_dragged = app.files.column_drag_start.take().is_some();
             if panel_dragged || column_dragged {
@@ -781,4 +784,18 @@ fn save_panel_settings(app: &mut App) {
         settings.files_explorer_width = explorer_width;
         settings.files_inspector_width = inspector_width;
     });
+}
+
+/// Moves the dragged tab to the place of the one it was let go on; the open file stays open.
+fn drop_tab(state: &mut crate::files_ui::FilesState) {
+    let (Some(from), Some(to)) = (state.tab_drag.take(), state.tab_hover) else {
+        return;
+    };
+    if from == to || from >= state.tabs.len() || to >= state.tabs.len() {
+        return;
+    }
+    let active = state.active_path().map(str::to_string);
+    let tab = state.tabs.remove(from);
+    state.tabs.insert(to, tab);
+    state.active = active.and_then(|path| state.tabs.iter().position(|t| t.path == path));
 }

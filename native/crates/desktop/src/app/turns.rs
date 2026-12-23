@@ -55,6 +55,8 @@ pub enum TurnMsg {
     DiffRead(CardKey, String, Result<DiffRead, String>),
     DiffAll(CardKey, String),
     Review(String),
+    /// Opens the pull request form for this folder's branch.
+    PullRequest(String),
     OpenFile(String, String),
     OutputMenu(String),
     RetrySession,
@@ -281,6 +283,15 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
             app.files.set_folder(Some(folder));
             app.files.mode = crate::files_ui::FilesMode::SourceControl;
             return super::update(app, Msg::SetLayout(Layout::Files));
+        }
+        TurnMsg::PullRequest(folder) => {
+            if !dawsha_core::local_path::is_local(std::path::Path::new(&folder)) {
+                app.status = "Network and device paths are not used.".to_owned();
+                return Task::none();
+            }
+            let shown = super::update(app, Msg::SetLayout(Layout::Delivery));
+            let form = super::delivery::open_pr_for(app, folder);
+            return Task::batch([shown, form]);
         }
         TurnMsg::OpenFile(folder, path) => {
             app.panel.session.menu = None;

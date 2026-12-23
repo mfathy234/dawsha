@@ -18,7 +18,11 @@ pub(super) fn companion_tick(app: &mut App) {
     let slept = app.companion.asleep;
     app.companion.observe(needs, working, now);
     app.companion.advance(now, animates(app.reduced_motion));
-    app.companion.asleep = app.companion.mood(now) == Mood::Sleeping;
+    let shown = app.settings.pip.mood(
+        app.companion.mood(now),
+        crate::companion_prefs::minute_of_day(),
+    );
+    app.companion.asleep = shown == Mood::Sleeping;
     if !app.settings.companion {
         return;
     }

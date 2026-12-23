@@ -22,6 +22,8 @@ pub struct Tab<'a, M> {
     pub selected: bool,
     /// Opens the tab.
     pub on_press: Option<M>,
+    /// Sent when the pointer enters and leaves the tab, for tabs that can be dragged.
+    pub on_hover: Option<(M, M)>,
 }
 
 /// A tab saying `label`.
@@ -42,6 +44,7 @@ pub fn tab_maybe<'a, M>(
         italic: false,
         selected,
         on_press,
+        on_hover: None,
     }
 }
 
@@ -114,43 +117,49 @@ fn tabs_with_width<'a, M: Clone + 'a>(
             })
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, SP3]));
-        strip = strip.push(
-            super::press::press(face)
-                .height(Length::Fixed(H_XL))
-                .width(if equal_width {
-                    Length::FillPortion(1)
-                } else {
-                    Length::Shrink
-                })
-                .padding(0)
-                .on_press_maybe(item.on_press)
-                .style(move |_, status| {
-                    let bg = match (selected, status) {
-                        (true, _) if filled => look.p.surface,
-                        (false, iced::widget::button::Status::Hovered) => look.hover,
-                        (false, iced::widget::button::Status::Pressed) => look.press,
-                        _ => Color::TRANSPARENT,
-                    };
-                    iced::widget::button::Style {
-                        background: Some(Background::Color(bg)),
-                        text_color: if selected || status != iced::widget::button::Status::Active {
-                            look.p.text
-                        } else {
-                            look.p.text2
+        let button: Element<'a, M> = super::press::press(face)
+            .height(Length::Fixed(H_XL))
+            .width(if equal_width {
+                Length::FillPortion(1)
+            } else {
+                Length::Shrink
+            })
+            .padding(0)
+            .on_press_maybe(item.on_press)
+            .style(move |_, status| {
+                let bg = match (selected, status) {
+                    (true, _) if filled => look.p.surface,
+                    (false, iced::widget::button::Status::Hovered) => look.hover,
+                    (false, iced::widget::button::Status::Pressed) => look.press,
+                    _ => Color::TRANSPARENT,
+                };
+                iced::widget::button::Style {
+                    background: Some(Background::Color(bg)),
+                    text_color: if selected || status != iced::widget::button::Status::Active {
+                        look.p.text
+                    } else {
+                        look.p.text2
+                    },
+                    border: Border {
+                        radius: Radius {
+                            top_left: R_TILE,
+                            top_right: R_TILE,
+                            bottom_left: 0.0,
+                            bottom_right: 0.0,
                         },
-                        border: Border {
-                            radius: Radius {
-                                top_left: R_TILE,
-                                top_right: R_TILE,
-                                bottom_left: 0.0,
-                                bottom_right: 0.0,
-                            },
-                            ..Border::default()
-                        },
-                        ..iced::widget::button::Style::default()
-                    }
-                }),
-        );
+                        ..Border::default()
+                    },
+                    ..iced::widget::button::Style::default()
+                }
+            })
+            .into();
+        strip = strip.push(match item.on_hover {
+            Some((enter, exit)) => iced::widget::mouse_area(button)
+                .on_enter(enter)
+                .on_exit(exit)
+                .into(),
+            None => button,
+        });
     }
     let underline = super::slide::Mark::Underline {
         color: look.p.accent,
@@ -173,6 +182,8 @@ pub struct PanelTabItem<M> {
     pub label: &'static str,
     /// Whether this is the open tab.
     pub selected: bool,
+    /// What waits in the tab; empty for none.
+    pub count: String,
     /// Opens the tab.
     pub on_press: M,
 }
@@ -185,13 +196,17 @@ pub fn panel_tabs<'a, M: Clone + 'a>(look: &Look, items: Vec<PanelTabItem<M>>) -
     for item in items {
         let selected = item.selected;
         let ink = if selected { look.p.text } else { look.p.text2 };
+        let mut top = row![super::icon_sized(item.icon, ICON_MD, ink)]
+            .spacing(SP_H)
+            .align_y(iced::alignment::Vertical::Center);
+        if !item.count.is_empty() {
+            let count = super::typo::plain(Role::Caption, item.count).color(look.accent_ink);
+            top = top.push(count);
+        }
         let face = container(
-            iced::widget::column![
-                super::icon_sized(item.icon, ICON_MD, ink),
-                super::typo::plain(Role::Caption, item.label),
-            ]
-            .spacing(SP1)
-            .align_x(Horizontal::Center),
+            iced::widget::column![top, super::typo::plain(Role::Caption, item.label),]
+                .spacing(SP1)
+                .align_x(Horizontal::Center),
         )
         .center(Length::Fill);
         strip = strip.push(

@@ -3,7 +3,7 @@
 use crate::app::{App, HomeBoardMsg, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, dash, icons, Ink, Kind, Look, Role};
-use iced::widget::{column, container, row, Row, Space};
+use iced::widget::{column, container, row, Row};
 use iced::{Element, Length};
 
 fn send(message: HomeBoardMsg) -> Msg {
@@ -39,13 +39,25 @@ pub(super) fn remove_tool(
 pub(super) fn edit_bar(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let head = row![
-        ui::tc(
+        container(ui::tc(
             &look,
             Role::Secondary,
             Ink::Text3,
-            "Drag a card by its handle to move it.",
+            "Drag a card by its handle to move it and drag its corner to resize.",
+        ))
+        .width(Length::Fill),
+        ui::segmented(
+            &look,
+            ui::SegStyle::Quiet,
+            true,
+            [("Comfortable", false), ("Compact", true)]
+                .into_iter()
+                .map(|(label, compact)| {
+                    let on = app.settings.home_layout.compact == compact;
+                    ui::segment(label, on, send(HomeBoardMsg::Compact(compact)))
+                })
+                .collect(),
         ),
-        Space::new().width(Length::Fill),
         ui::btn(&look, Kind::Ghost, "Reset")
             .icon(icons::REFRESH)
             .size(ui::Size::Sm)

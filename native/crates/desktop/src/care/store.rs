@@ -228,6 +228,21 @@ impl Store {
         }
     }
 
+    /// How many sessions of the project were closed and kept, and when the last one was.
+    pub fn closed(&self, project: &str) -> (usize, Option<i64>) {
+        let found = self
+            .raw
+            .get("keptSessions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|k| text(k, "projectId") == Some(project));
+        found.fold((0, None), |(count, last), kept| {
+            let at = kept.get("closedAt").and_then(Value::as_i64);
+            (count + 1, last.max(at))
+        })
+    }
+
     /// The saved session's given name and tag.
     pub fn kept(&self, agent: &str, session: &str) -> Option<(Option<String>, Option<Tag>)> {
         let found =

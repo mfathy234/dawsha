@@ -253,6 +253,52 @@ pub fn row_style(
     }
 }
 
+/// A row of any height that is one target; the selected one is raised.
+pub fn tall_row<'a, M: Clone + 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    selected: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(content)
+        .width(Length::Fill)
+        .padding(SP3)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut style = row_style(&look, selected, true, status);
+            style.border.width = 0.0;
+            style
+        })
+        .into()
+}
+
+/// An answer offered as a full-width raised bar.
+pub fn option_row<'a, M: Clone + 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(content)
+            .align_y(Vertical::Center)
+            .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(super::tokens::H_XL))
+    .padding(Padding::from([0.0, SP3]))
+    .on_press(on_press)
+    .style(move |_, status| {
+        let mut style = row_style(&look, false, false, status);
+        if status == iced::widget::button::Status::Active {
+            style.background = Some(Background::Color(look.p.raised));
+        }
+        style
+    })
+    .into()
+}
+
 /// A 28 px group header: a medium tertiary label, an optional count and trailing tools.
 pub fn group_header<'a, M: 'a>(
     look: &Look,
@@ -478,6 +524,48 @@ pub fn head_cell<'a, M: 'a>(
     .padding(Padding::from([0.0, 10.0]))
     .align_y(Vertical::Center)
     .clip(true);
+    super::surface::head_band(bg, cell)
+}
+
+/// A [`head_cell`] that orders its column when pressed; `right` sets numbers' heads to the end.
+pub fn sort_head<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    width: Length,
+    right: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
+    let words = container(
+        line(&look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .align_y(Vertical::Center)
+    .align_x(if right {
+        iced::alignment::Horizontal::Right
+    } else {
+        iced::alignment::Horizontal::Left
+    });
+    let press = super::press::press(words)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding::from([0.0, 10.0]))
+        .on_press(on_press)
+        .style(move |_, status| iced::widget::button::Style {
+            background: Some(Background::Color(match status {
+                iced::widget::button::Status::Hovered => look.hover,
+                iced::widget::button::Status::Pressed => look.press,
+                _ => Color::TRANSPARENT,
+            })),
+            text_color: look.p.text,
+            ..iced::widget::button::Style::default()
+        });
+    let cell = container(press)
+        .width(width)
+        .height(Length::Fixed(34.0))
+        .clip(true);
     super::surface::head_band(bg, cell)
 }
 

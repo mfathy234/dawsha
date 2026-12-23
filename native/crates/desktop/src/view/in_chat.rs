@@ -1,5 +1,6 @@
 //! The In this chat tab: what the focused session planned, used and started, one foldable card per kind.
 
+pub(super) mod extra;
 mod files;
 mod helpers;
 mod lists;
@@ -13,7 +14,7 @@ use iced::widget::{column, row, Column};
 use iced::{Alignment, Element, Length};
 
 /// The body of the In this chat tab.
-pub(super) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
+pub(in crate::view) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.panel.session;
     let mut body = Column::new().spacing(ui::tokens::SP3);
@@ -37,14 +38,31 @@ pub(super) fn in_chat_body(app: &App, p: Palette) -> Element<'_, Msg> {
         .map_or("", |launch| launch.cwd.as_str());
     let helpers = helpers::helpers(state);
     body = body.push(tiles(&look, state, helpers.running));
-    body = body.push(todo_card(&look, state, todo));
-    body = body.push(connectors_card(&look, state));
-    body = body.push(files::files_card(&look, state, folder));
-    body = body.push(lists::skills_card(&look, state));
-    body = body.push(lists::artifacts_card(&look, state));
-    body = body.push(lists::pulls_card(&look, state));
-    body.push(helpers::helpers_card(&look, state, helpers))
-        .into()
+    let mut helpers = Some(helpers);
+    for kind in &app.settings.sessions.chat_order {
+        let next = match kind {
+            ChatCard::Todo => Some(todo_card(&look, state, todo)),
+            ChatCard::Connectors => Some(connectors_card(&look, state)),
+            ChatCard::Files => Some(files::files_card(&look, state, folder)),
+            ChatCard::Commands => Some(extra::commands_card(&look, state)),
+            ChatCard::Skills => Some(lists::skills_card(&look, state)),
+            ChatCard::Artifacts => Some(lists::artifacts_card(&look, state)),
+            ChatCard::Pulls => Some(lists::pulls_card(&look, state)),
+            ChatCard::Helpers => helpers
+                .take()
+                .map(|found| helpers::helpers_card(&look, state, found)),
+            ChatCard::Ports => Some(extra::ports_card(app, &look)),
+        };
+        if let Some(next) = next {
+            body = body.push(next);
+        }
+    }
+    body = body.push(
+        ui::btn(&look, ui::Kind::Default, "Continue in a new session")
+            .size(ui::Size::Sm)
+            .on_press(Msg::InChat(InChatMsg::Continue)),
+    );
+    body.into()
 }
 
 fn supported(app: &App) -> bool {
@@ -92,6 +110,8 @@ fn card(
         ChatCard::Artifacts => ("Artifacts", icons::LAYOUT),
         ChatCard::Pulls => ("Pull requests", icons::PR_OPEN),
         ChatCard::Helpers => ("Helpers", icons::TOOL_AGENT),
+        ChatCard::Commands => ("Commands", icons::TERMINAL),
+        ChatCard::Ports => ("Dev ports", icons::PLUG),
     };
     let folded = state.ui.folded.contains(&kind);
     let mut head = ui::list_row(look, title)
@@ -108,6 +128,14 @@ fn card(
     if !count.is_empty() {
         head = head.trailing(ui::counter(look, Tone::Neutral, count));
     }
+    head = head.trailing(ui::icon_btn(
+        look,
+        icons::MORE,
+        "Move this card",
+        ui::IconSize::Sm,
+        false,
+        Some(Msg::InChat(InChatMsg::CardMenu(kind))),
+    ));
     head = head.trailing(ui::icon_ink(
         look,
         if folded {

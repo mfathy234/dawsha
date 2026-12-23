@@ -13,8 +13,17 @@ fn hex(value: u32) -> Color {
     Color::from_rgb8(r, g, b)
 }
 
-/// The colour of a tag's word on this theme.
+/// The colour of a tag's word on this theme's surfaces.
 pub fn tag_color(look: &Look, tag: Tag) -> Color {
+    shade(tag, look.light)
+}
+
+/// The colour of a tag's word on the focused pane's header, which is dark in every theme.
+pub fn anchor_tag_color(tag: Tag) -> Color {
+    shade(tag, false)
+}
+
+fn shade(tag: Tag, on_light: bool) -> Color {
     let (dark, light) = match tag {
         Tag::Bug => (0xd6b392, 0x7d4f33),
         Tag::Feature => (0x98c7b0, 0x2f6a50),
@@ -22,7 +31,7 @@ pub fn tag_color(look: &Look, tag: Tag) -> Color {
         Tag::Research => (0x96b9db, 0x33608f),
         Tag::Docs => (0xc6c0a8, 0x5d5942),
     };
-    hex(if look.light { light } else { dark })
+    hex(if on_light { light } else { dark })
 }
 
 /// The menu row "Tag as Bug", the word in the tag's colour and a check when it is the session's.

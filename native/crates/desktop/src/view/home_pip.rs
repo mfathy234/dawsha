@@ -62,9 +62,10 @@ fn line(groups: &CardGroups) -> (String, Option<usize>) {
 pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = Instant::now();
-    let mood = app.companion.mood(now);
-    let shown = app.settings.companion;
     let picture = pip_for(app, now);
+    let mood = picture.mood;
+    let coat = format!("{} · ", picture.coat.label());
+    let shown = app.settings.companion;
     let today = chrono::Local::now().date_naive();
     let stats = app.settings.pip_stats.on(today);
     let streak = app.settings.pip_stats.streak_on(today);
@@ -95,7 +96,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
         ]
         .spacing(ui::tokens::SP2);
         let foot = row![
-            ui::tc(&look, Role::Secondary, Ink::AnchorMuted, "Mint · "),
+            ui::tc(&look, Role::Secondary, Ink::AnchorMuted, coat.clone()),
             dash::glow_link(
                 &look,
                 "Customize Pip",
