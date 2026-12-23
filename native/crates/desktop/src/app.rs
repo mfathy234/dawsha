@@ -1031,6 +1031,10 @@ pub struct App {
     pub window_visible: bool,
     /// When something other than the clock last reached the window; it ticks slower after a while.
     pub stirred: std::time::Instant,
+    /// The frames in a row whose budget left supervisor messages for the next one.
+    pub drains_behind: u8,
+    /// The panes on screen, worked out once while a view is built and empty at any other time.
+    pub visible_now: std::cell::RefCell<Option<Vec<(usize, Rect)>>>,
     /// Whether the tray icon exists; without it the window is never hidden.
     pub tray_ready: bool,
     /// The highlight rule being typed and the lines its triggers have seen.
@@ -1178,6 +1182,8 @@ pub enum Msg {
         Vec<ResumeEntry>,
     ),
     Tick,
+    /// The supervisor's messages arrived.
+    Output,
     /// The Scheduled view.
     Automation(automation::AutomationMsg),
     /// Send a question to the only live agent session, or offer the sessions.
@@ -2425,6 +2431,8 @@ impl App {
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
             stirred: std::time::Instant::now(),
+            drains_behind: 0,
+            visible_now: Default::default(),
             tray_ready: false,
             saved_dialog: None,
             preset_dialog: None,
@@ -2598,6 +2606,23 @@ impl App {
     /// The panes on screen and where each sits: all of them in a grid, or only the focused one,
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
+        match self.visible_now.borrow().as_ref() {
+            Some(shown) => shown.clone(),
+            None => self.work_out_visible(),
+        }
+    }
+
+    /// Whether something is being dragged that needs every pointer move.
+    pub fn drags_pointer(&self) -> bool {
+        self.pip_ui.drag.is_some()
+            || self.sessions.resize.is_some()
+            || self.files.bottom_panel_drag_start.is_some()
+            || self.files.column_drag_start.is_some()
+            || self.files.shell.drag.is_some()
+            || self.files.previews.dragging()
+    }
+
+    pub(crate) fn work_out_visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
             Layout::Grid => {
                 let awake: Vec<usize> = (0..self.panes.len())
@@ -2879,10 +2904,23 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     if !routine(&msg) {
         app.stirred = std::time::Instant::now();
     }
+    if let Some(pointer) = crate::wake::pointer() {
+        app.cursor_position = pointer;
+    }
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
     let opened = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
-    let task = handle_message(app, msg);
+    let task = if matches!(msg, Msg::Output) {
+        let (text_only, task) = apply::drain_output(app);
+        // Terminal text changes no pane, chat or layout, so nothing below has anything to do.
+        if text_only {
+            chat_panes::release(app, routed);
+            return Task::batch([moved, task]);
+        }
+        task
+    } else {
+        handle_message(app, msg)
+    };
     files::review::settle(app);
     tabs::settle(app);
     if let Some(said) = said {
@@ -3247,6 +3285,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return Task::batch(cli_tasks);
             }
         }
+        Msg::Output => return drain(app),
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
         Msg::Work(message) => return work::work_update(app, message),

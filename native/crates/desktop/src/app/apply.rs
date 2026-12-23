@@ -6,18 +6,43 @@ use crate::pane::{kind_of, name_panes, Kind, Pane};
 use dawsha_core::message::{Message, TerminalEventData};
 use dawsha_supervisor::pane_env::Launch;
 use iced::Task;
+use std::time::{Duration, Instant};
+
+/// What one frame may spend on the supervisor's messages before the rest waits for the next.
+const BUDGET: Duration = Duration::from_millis(2);
 
 pub(super) fn drain(app: &mut App) -> Task<Msg> {
-    let Some(link) = app.link.as_ref() else {
-        return Task::none();
-    };
-    let messages: Vec<Message> = link.inbox.try_iter().collect();
+    drain_output(app).1
+}
+
+/// How long this drain may take: each frame that left messages behind doubles it, and the third
+/// reads them all, so output never falls further behind. A hidden window reads all at once.
+fn budget(app: &App) -> Option<Duration> {
+    (crate::wake::seen(app) && app.drains_behind < 3).then(|| BUDGET * (1 << app.drains_behind))
+}
+
+/// Applies the messages that arrived, as far as the frame's budget goes. The first value is true
+/// when only terminal text changed: no pane, chat or layout did.
+pub(super) fn drain_output(app: &mut App) -> (bool, Task<Msg>) {
+    if app.link.is_none() {
+        return (true, Task::none());
+    }
+    let budget = budget(app);
+    let began = Instant::now();
+    let mut behind = false;
+    let mut text_only = true;
     let mut changed = false;
     let mut tasks = Vec::new();
     let mut ended_sessions = std::collections::HashSet::new();
     let mut started_keys = std::collections::HashMap::new();
     let mut full_answer = false;
-    for message in messages {
+    while let Some(message) = app
+        .link
+        .as_ref()
+        .and_then(|link| link.inbox.try_recv().ok())
+    {
+        let text = matches!(message, Message::Delta(_) | Message::Links { .. });
+        text_only &= text;
         full_answer |= matches!(
             message,
             Message::Welcome { generation } if generation & dawsha_core::message::FEATURES != 0
@@ -90,6 +115,17 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
                 session, command, folder,
             ));
         }
+        // Only between lines of output: the supervisor's answer and the panes it lists are read whole.
+        if text && !full_answer && budget.is_some_and(|budget| began.elapsed() >= budget) {
+            behind = true;
+            break;
+        }
+    }
+    if behind {
+        app.drains_behind = app.drains_behind.saturating_add(1);
+        crate::wake::printed();
+    } else {
+        app.drains_behind = 0;
     }
     if changed {
         name_panes(&mut app.panes);
@@ -101,7 +137,7 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
     if full_answer || !current {
         tasks.push(super::restore::answered(app, current));
     }
-    Task::batch(tasks)
+    (text_only && current, Task::batch(tasks))
 }
 
 fn prune_session_baselines(
@@ -194,9 +230,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let lowest = lowest.unwrap_or(0).max(delta.cursor.row);
                 known.rows = known.rows.max(lowest.saturating_add(1));
                 known.cols = known.cols.max(delta.cursor.col);
-                match known.apply(&delta) {
-                    Ok(next) => app.panes[i].snapshot = next,
-                    Err(_) => app.panes[i].snapshot.seq = delta.seq,
+                if known.apply_in_place(&delta).is_err() {
+                    known.seq = delta.seq;
                 }
                 crate::remote::screen_changed(app, delta.session);
             }

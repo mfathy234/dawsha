@@ -151,6 +151,16 @@ pub(super) fn route(app: &mut App, message: Msg) -> (Routed, Msg, Task<Msg>) {
     (routed, message, moved)
 }
 
+/// Ends a message that only brought terminal text, so no chat has anything to catch up on.
+pub(super) fn release(app: &mut App, routed: Routed) {
+    app.chat.depth = app.chat.depth.saturating_sub(1);
+    if app.chat.depth > 0 {
+        app.chat.select(routed.before);
+    } else {
+        app.select_focused_chat();
+    }
+}
+
 /// Sends what the update asked for back to the same chat, and moves the keyboard with the focus.
 pub(super) fn settle(app: &mut App, routed: Routed, task: Task<Msg>) -> Task<Msg> {
     app.chat.depth = app.chat.depth.saturating_sub(1);

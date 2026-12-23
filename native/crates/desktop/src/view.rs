@@ -142,6 +142,7 @@ mod pane_tabs;
 mod pane_words;
 mod panel;
 mod pip_dialog;
+mod pip_follow;
 mod pip_note;
 mod pip_over;
 mod pr_watch;
@@ -229,7 +230,10 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
         mini_window(app)
     } else {
         app.pip_seated.set(false);
-        crate::ui::notice_clear(&app.notice_reach, main_view(app))
+        app.visible_now.replace(Some(app.work_out_visible()));
+        let page = crate::ui::notice_clear(&app.notice_reach, main_view(app));
+        app.visible_now.replace(None);
+        page
     };
     crate::ui::ime::host(shown, Msg::ImeCommit)
 }
@@ -258,9 +262,11 @@ fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, M
 fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     let mut cards = Vec::new();
     if pip_talks(app) {
-        cards.extend(pip_over::intro_card(app, p));
+        cards.extend(pip_over::intro_card(app, p).map(|card| pip_follow::follow(app, card)));
         cards.extend(
-            pip_note::layer(app, p).map(|note| crate::ui::seat_give_way(&app.pip_seated, note)),
+            pip_note::layer(app, p).map(|note| {
+                crate::ui::seat_give_way(&app.pip_seated, pip_follow::follow(app, note))
+            }),
         );
     }
     let mut layers = vec![one_layer(cards)];
@@ -913,7 +919,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
     let now = std::time::Instant::now();
     let size = app.settings.pip.size.pixels();
     let (mut left, mut top) = crate::app::pip_place(app, now);
-    let mut body = column![floating(app, (left, top), now)].align_x(iced::Alignment::Center);
+    let mut body = column![floating(app, now)].align_x(iced::Alignment::Center);
     let until = app.settings.pip.focus_until;
     if until > 0 {
         let look = crate::ui::Look::new(crate::theme::palette_of(&app.settings));
@@ -945,15 +951,15 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
             .max(0.0);
         top = (top - FOCUS_CHIP.1).max(0.0);
     }
-    container(body)
+    let placed = container(body)
         .padding(Padding {
             left,
             top,
             ..Padding::ZERO
         })
         .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+        .height(Length::Fill);
+    pip_follow::follow(app, placed.into())
 }
 
 /// The focus countdown's width and the height it takes over Pip.
@@ -961,14 +967,13 @@ pub(crate) const FOCUS_CHIP: (f32, f32) = (124.0, 48.0);
 
 /// What flies above Pip, from where Pip stands now.
 fn companion_effects(app: &App) -> Element<'_, Msg> {
-    let now = std::time::Instant::now();
-    let (x, y) = crate::app::pip_place(app, now);
-    crate::ui::pip_fx::effects(
+    let (x, y) = crate::app::pip_place(app, std::time::Instant::now());
+    let effects = crate::ui::pip_fx::effects(
         app.pip_life.fx.particles.clone(),
         iced::Point::new(x, y),
         app.settings.pip.size.pixels(),
-        now,
-    )
+    );
+    pip_follow::follow(app, effects)
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
