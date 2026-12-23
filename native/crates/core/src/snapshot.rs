@@ -99,6 +99,13 @@ impl Snapshot {
 
     /// Applies a delta to the current snapshot to produce a new one.
     pub fn apply(&self, delta: &Delta) -> Result<Snapshot, ApplyError> {
+        let mut next = self.clone();
+        next.apply_in_place(delta)?;
+        Ok(next)
+    }
+
+    /// Applies a delta to this snapshot, which stays as it was when the delta is refused.
+    pub fn apply_in_place(&mut self, delta: &Delta) -> Result<(), ApplyError> {
         if delta.session != self.session {
             return Err(ApplyError::WrongSession);
         }
@@ -123,28 +130,21 @@ impl Snapshot {
             return Err(ApplyError::CursorOutOfRange);
         }
 
-        let mut new_lines = self.lines.clone();
-        new_lines.resize(usize::from(self.rows), String::new());
-        let mut new_styles = self.styles.clone();
-        new_styles.resize(usize::from(self.rows), Vec::new());
+        self.lines.resize(usize::from(self.rows), String::new());
+        self.styles.resize(usize::from(self.rows), Vec::new());
         for (i, (idx, content)) in delta.rows.iter().enumerate() {
-            if let Some(line) = new_lines.get_mut(usize::from(*idx)) {
+            if let Some(line) = self.lines.get_mut(usize::from(*idx)) {
                 line.clone_from(content);
             }
-            if let Some(runs) = new_styles.get_mut(usize::from(*idx)) {
-                runs.clone_from(delta.styles.get(i).unwrap_or(&Vec::new()));
+            if let Some(runs) = self.styles.get_mut(usize::from(*idx)) {
+                match delta.styles.get(i) {
+                    Some(new) => runs.clone_from(new),
+                    None => runs.clear(),
+                }
             }
         }
-
-        Ok(Snapshot {
-            session: self.session,
-            generation: self.generation,
-            seq: delta.seq,
-            cols: self.cols,
-            rows: self.rows,
-            lines: new_lines,
-            styles: new_styles,
-            cursor: delta.cursor,
-        })
+        self.seq = delta.seq;
+        self.cursor = delta.cursor;
+        Ok(())
     }
 }

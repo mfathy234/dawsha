@@ -252,6 +252,11 @@ impl Play {
         })
     }
 
+    /// The gesture that was started last and when.
+    pub fn current(&self) -> Option<(Gesture, Instant)> {
+        self.running
+    }
+
     pub fn running(&self) -> bool {
         self.running.is_some()
     }

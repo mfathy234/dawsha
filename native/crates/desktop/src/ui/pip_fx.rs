@@ -3,7 +3,9 @@
 use crate::pip_fx::Particle;
 use iced::widget::canvas as canvas_widget;
 use iced::widget::canvas::{self, Frame, Path};
-use iced::{mouse, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{
+    mouse, window, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector,
+};
 use std::time::Instant;
 
 const CHEEK: Color = Color::from_rgb8(0xff, 0x9f, 0xb2);
@@ -16,17 +18,11 @@ const CONFETTI: [Color; 5] = [
 ];
 
 /// The particles of a Pip `size` pixels square whose top left is at `origin`.
-pub fn effects<'a, M: 'a>(
-    particles: Vec<Particle>,
-    origin: Point,
-    size: f32,
-    now: Instant,
-) -> Element<'a, M> {
+pub fn effects<'a, M: 'a>(particles: Vec<Particle>, origin: Point, size: f32) -> Element<'a, M> {
     canvas_widget(Fx {
         particles,
         origin,
         size,
-        now,
     })
     .width(Length::Fill)
     .height(Length::Fill)
@@ -37,11 +33,26 @@ struct Fx {
     particles: Vec<Particle>,
     origin: Point,
     size: f32,
-    now: Instant,
 }
 
 impl<M> canvas::Program<M> for Fx {
     type State = ();
+
+    fn update(
+        &self,
+        _state: &mut (),
+        event: &Event,
+        _bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Option<canvas::Action<M>> {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return None;
+        };
+        self.particles
+            .iter()
+            .any(|p| now.saturating_duration_since(p.born) < p.life())
+            .then(canvas::Action::request_redraw)
+    }
 
     fn draw(
         &self,
@@ -51,12 +62,13 @@ impl<M> canvas::Program<M> for Fx {
         bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
+        let now = Instant::now();
         let mut frame = Frame::new(renderer, bounds.size());
         for particle in &self.particles {
-            if self.now < particle.born {
+            if now < particle.born {
                 continue;
             }
-            let age = self.now.duration_since(particle.born).as_secs_f32();
+            let age = now.duration_since(particle.born).as_secs_f32();
             let done = (age / particle.life().as_secs_f32()).min(1.0);
             // Fast at first, then settling.
             let moved = 1.0 - (1.0 - done) * (1.0 - done);

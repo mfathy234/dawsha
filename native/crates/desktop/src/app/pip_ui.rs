@@ -45,6 +45,8 @@ pub struct PipUi {
 #[derive(Debug, Clone)]
 pub enum PipMsg {
     Cursor(window::Id, Point),
+    /// Where the pointer is as a companion is pressed.
+    At(Point),
     Press,
     Release,
     Menu,
@@ -120,6 +122,7 @@ pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
                 drag_to(app, point, now);
             }
         }
+        PipMsg::At(point) => app.pip_ui.cursor = Some(point),
         PipMsg::Press => {
             if let Some(cursor) = app.pip_ui.cursor {
                 let at = place(app, now);

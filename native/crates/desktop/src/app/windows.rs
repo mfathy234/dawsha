@@ -559,6 +559,9 @@ pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<M
         let _ = sender.send(crate::remote_service::RemoteCommand::Shutdown);
     }
     super::update::install_on_quit(app);
+    if let Some(link) = app.link.as_ref() {
+        link.flush();
+    }
     iced::exit()
 }
 

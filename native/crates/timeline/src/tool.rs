@@ -73,7 +73,9 @@ pub fn line_count(text: &str) -> u64 {
 
 fn is_wrapper(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    let base = lower.strip_suffix(".exe").unwrap_or(&lower);
+    // Codex names the shell by its full path.
+    let file = lower.rsplit(['/', '\\']).next().unwrap_or(&lower);
+    let base = file.strip_suffix(".exe").unwrap_or(file);
     SHELL_WRAPPERS.contains(&base)
 }
 

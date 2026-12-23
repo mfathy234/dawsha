@@ -6,7 +6,7 @@ use crate::companion_prefs::Who;
 use crate::home::CardGroups;
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Look, Role};
-use crate::view::companion::{pip, pip_for};
+use crate::view::companion::{motion, pip, pip_for};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, mouse_area, row, stack, Space};
 use iced::{Element, Length, Padding};
@@ -65,6 +65,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
     let look = Look::new(p);
     let now = Instant::now();
     let picture = pip_for(app, now);
+    let moving = motion(app);
     let mood = picture.mood;
     let coat = format!("{} · ", picture.coat.label());
     let shown = app.settings.companion;
@@ -137,7 +138,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
             container(ui::speech(&look, words.clone(), target.map(Msg::HomeOpen))).max_width(200.0);
         // Never two Pips: the card's own is drawn only once the floating one has given way.
         let art = |size: f32| -> Element<'static, Msg> {
-            let art = mouse_area(pip(picture, size)).on_right_press(Msg::Pip(PipMsg::Menu));
+            let art = mouse_area(pip(picture, moving, size)).on_right_press(Msg::Pip(PipMsg::Menu));
             if seated {
                 ui::seat_take(&seat, art)
             } else {
