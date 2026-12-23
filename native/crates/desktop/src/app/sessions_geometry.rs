@@ -4,14 +4,47 @@
 use super::sessions::{PANEL_RAIL, PEEK_HEAD, PEEK_REPLY};
 use super::{App, Layout};
 use crate::layout::{grid_fit, Rect};
-use crate::sessions_prefs::{GridStyle, PANEL_MIN, SESSION_MIN};
-use crate::theme::{GAP, PANE_PAD};
+use crate::panel::PanelTab;
+use crate::sessions_prefs::{GridStyle, SideTab, PANEL_MIN, SESSION_MIN};
+use crate::theme::{GAP, PANEL_WIDTH, PANE_PAD, RAIL};
 
 impl App {
+    /// Whether the docked panel stands at the right: beside the sessions only, and the timeline anywhere.
+    pub fn drawer_shown(&self) -> bool {
+        self.panel.open
+            && (self.panel.tab == PanelTab::Timeline
+                || matches!(self.layout, Layout::Grid | Layout::Focus | Layout::Chat))
+    }
+
+    /// The docked session panel's width, narrowed so the sessions keep their least.
+    pub fn drawer_width(&self) -> f32 {
+        let most = self.window.width - RAIL - SESSION_MIN - 3.0 * GAP;
+        self.settings.sessions.panel_width.min(most.max(PANEL_MIN))
+    }
+
+    /// The room the docked panel takes from the window.
+    pub fn drawer_span(&self) -> f32 {
+        match (self.drawer_shown(), self.panel.tab) {
+            (false, _) => 0.0,
+            (true, PanelTab::Timeline) => PANEL_WIDTH,
+            (true, _) => self.drawer_width() + 2.0 * GAP,
+        }
+    }
+
+    /// The session tab a person can see now, in the Side panel layout or docked beside the sessions.
+    pub(crate) fn side_tab_on_screen(&self) -> Option<SideTab> {
+        let shown = if self.layout == Layout::Panel {
+            self.side_shown(self.sessions_room())
+        } else {
+            self.drawer_shown() && self.panel.tab != PanelTab::Timeline
+        };
+        shown.then_some(self.settings.sessions.panel_tab)
+    }
+
     /// Whether the Side panel is unfolded. It folds to its rail while the other panel leaves no room for both.
     pub fn side_shown(&self, room: f32) -> bool {
         self.settings.sessions.panel_open
-            && !(self.panel.open && room < SESSION_MIN + PANEL_MIN + GAP)
+            && !(self.drawer_shown() && room < SESSION_MIN + PANEL_MIN + GAP)
     }
 
     /// How much width the Side panel takes beside the session, its gap included.

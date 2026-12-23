@@ -16,26 +16,24 @@ use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
 use std::time::{Duration, Instant};
 
-/// How long the Usage tab waits before it reads the usage again while it is open (the Electron Usage view refreshes every 30 s).
-pub const USAGE_REFRESH: Duration = Duration::from_secs(30);
 /// How long the Session tab waits before it reads the session log again while it is open (the Electron Session tab refreshes every 3 s).
 pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
 /// How often the In this chat tab refreshes cross-agent workers (Electron scans every 10 seconds).
 pub const WORKERS_REFRESH: Duration = Duration::from_secs(10);
-/// How long the Accounts tab waits before it asks for the limits again while it is open (Electron's limits tick is a minute).
+/// How long Settings > Accounts waits before it asks for the limits again while it is open (Electron's limits tick is a minute).
 pub const LIMITS_REFRESH: Duration = Duration::from_secs(60);
 
-/// The side panel's tabs.
+/// What the panel holds, and the places its older tabs lead to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PanelTab {
     /// The saved Claude accounts.
-    #[default]
     Accounts,
     /// Today's and this week's usage.
     Usage,
     /// The installed skills and agents, and the Dawsha skill.
     Skills,
     /// The focused session's context and the files it wrote.
+    #[default]
     Session,
     /// The focused session's live chat inventory.
     InChat,
@@ -438,7 +436,7 @@ pub struct InChatUi {
     /// What each row said at the last read, to tell what moved.
     seen: Option<std::collections::HashMap<String, String>>,
     /// The rows that moved, and when.
-    fresh: std::collections::HashMap<String, std::time::Instant>,
+    fresh: std::collections::HashMap<String, (std::time::Instant, bool)>,
 }
 
 /// How long a row that moved stays marked.
@@ -466,16 +464,34 @@ impl InChatUi {
             .pulls
             .iter()
             .map(|p| (format!("pull:{}", p.url), p.state.clone()));
+        let commands = inventory
+            .commands
+            .recent
+            .iter()
+            .map(|c| (format!("command:{}", c.id), c.failed.to_string()));
+        let skills = inventory
+            .skills
+            .iter()
+            .map(|s| (format!("skill:{}", s.name), s.uses.to_string()));
+        let steps = inventory
+            .plan
+            .iter()
+            .map(|s| (format!("todo:{}", s.label), s.status.clone()));
         let next: std::collections::HashMap<String, String> = connectors
             .chain(files)
             .chain(artifacts)
             .chain(pulls)
+            .chain(commands)
+            .chain(skills)
+            .chain(steps)
             .collect();
-        self.fresh.retain(|_, at| now.duration_since(*at) < LIVE);
+        self.fresh
+            .retain(|_, (at, _)| now.duration_since(*at) < LIVE);
         if let Some(seen) = &self.seen {
             for (key, value) in &next {
-                if seen.get(key) != Some(value) {
-                    self.fresh.insert(key.clone(), now);
+                let was = seen.get(key);
+                if was != Some(value) {
+                    self.fresh.insert(key.clone(), (now, was.is_none()));
                 }
             }
         }
@@ -488,8 +504,18 @@ impl InChatUi {
         self.fresh.clear();
     }
 
-    pub fn is_fresh(&self, key: &str) -> bool {
-        self.live && self.fresh.get(key).is_some_and(|at| at.elapsed() < LIVE)
+    /// When the row moved and whether it is new, while it stays marked. Never with the setting
+    /// off or with reduced motion.
+    pub fn moved(&self, key: &str) -> Option<(std::time::Instant, bool)> {
+        self.fresh
+            .get(key)
+            .copied()
+            .filter(|(at, _)| self.moving() && at.elapsed() < LIVE)
+    }
+
+    /// Whether the tab may animate what changed.
+    pub fn moving(&self) -> bool {
+        self.live && !crate::ui::motion::reduced()
     }
 }
 
@@ -654,22 +680,9 @@ pub struct RecordingDelete {
 }
 
 impl Panel {
-    /// True when the Usage tab is open and its last read is older than [`USAGE_REFRESH`] (or it has never been read).
-    pub fn usage_due(&self, now: Instant) -> bool {
-        self.open
-            && self.tab == PanelTab::Usage
-            && !self.usage.loading
-            && self
-                .usage
-                .loaded_at
-                .is_none_or(|at| now.duration_since(at) >= USAGE_REFRESH)
-    }
-
-    /// True when the Accounts tab is open, idle, and its last refresh is older than [`LIMITS_REFRESH`] (or it has never run).
+    /// True when the accounts are idle and their last refresh is older than [`LIMITS_REFRESH`] (or has never run).
     pub fn limits_due(&self, now: Instant) -> bool {
-        self.open
-            && self.tab == PanelTab::Accounts
-            && !self.accounts.busy
+        !self.accounts.busy
             && self
                 .accounts
                 .refreshed_at
@@ -683,17 +696,6 @@ impl Panel {
                 .accounts
                 .watched_at
                 .is_none_or(|at| now.duration_since(at) >= every)
-    }
-
-    /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).
-    pub fn session_due(&self, now: Instant) -> bool {
-        self.open
-            && self.tab == PanelTab::Session
-            && !self.session.loading
-            && self
-                .session
-                .loaded_at
-                .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
     }
 
     /// True when In this chat is on screen, in either panel.

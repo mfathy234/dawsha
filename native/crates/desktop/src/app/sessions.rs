@@ -4,6 +4,7 @@
 
 use super::panes::{remove_pane, resize_all};
 use super::{App, Layout, Msg};
+use crate::panel::PanelTab;
 use crate::sessions_prefs::{GridStyle, SessionsPrefs, SideTab, PANEL_MAX, PANEL_MIN};
 use crate::theme::GAP;
 use dawsha_core::ids::SessionId;
@@ -160,7 +161,7 @@ pub(super) fn focused(app: &mut App, before: usize) -> Task<Msg> {
     if single(app.layout) || calm {
         resize_all(app);
     }
-    if app.layout == Layout::Panel && before != app.focused {
+    if app.side_tab_on_screen() == Some(SideTab::Session) && before != app.focused {
         return read_session(app);
     }
     Task::none()
@@ -172,15 +173,45 @@ fn read_session(app: &mut App) -> Task<Msg> {
     super::session::session_read(app)
 }
 
-/// Says whether the Side panel shows In this chat, which is read only while it is on screen.
-fn sync_side(app: &mut App) {
-    app.panel.side_chat = app.layout == Layout::Panel
-        && app.settings.sessions.panel_open
-        && app.settings.sessions.panel_tab == SideTab::InChat;
+/// Says whether a panel shows In this chat, which is read only while it is on screen.
+pub(super) fn sync_side(app: &mut App) {
+    app.panel.side_chat = app.side_tab_on_screen() == Some(SideTab::InChat);
+}
+
+/// Shows a tab of the focused session's panel as Electron does: docked beside the grid in the
+/// Sidebar frame, otherwise in the Side panel layout.
+pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
+    if !is_sessions(app.layout) {
+        let open = super::update(app, Msg::Sessions(SessionsMsg::Open));
+        if !is_sessions(app.layout) {
+            return open;
+        }
+        return Task::batch([open, show_side(app, tab)]);
+    }
+    if app.settings.sessions.panel_tab != tab || app.panel.tab != PanelTab::Session {
+        super::panel::invalidate_hidden_reads(app);
+    }
+    app.panel.tab = PanelTab::Session;
+    let docks = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat)
+        && (app.settings.appearance.framed() || app.panel.open);
+    let switch = if docks {
+        app.panel.open = true;
+        Task::none()
+    } else if app.layout != Layout::Panel {
+        super::update(app, Msg::SetLayout(Layout::Panel))
+    } else {
+        Task::none()
+    };
+    prefs(app, |p| {
+        p.panel_tab = tab;
+        p.panel_open |= !docks;
+    });
+    resize_all(app);
+    Task::batch([switch, read_side(app, tab)])
 }
 
 /// Reads what the picked tab shows.
-fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
+pub(super) fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
     sync_side(app);
     match tab {
         SideTab::Session => read_session(app),
@@ -199,9 +230,8 @@ fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     sync_side(app);
     let due =
-        app.layout == Layout::Panel
-            && app.settings.sessions.panel_open
-            && app.settings.sessions.panel_tab == SideTab::Session
+        app.side_tab_on_screen() == Some(SideTab::Session)
+            && !app.panel.session.loading
             && app.panel.session.loaded_at.is_none_or(|at| {
                 now.saturating_duration_since(at) >= crate::panel::SESSION_REFRESH
             });
@@ -370,14 +400,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
                 review(app, session);
             }
         }
-        SessionsMsg::Tab(tab) => {
-            prefs(app, |p| {
-                p.panel_tab = tab;
-                p.panel_open = true;
-            });
-            resize_all(app);
-            return read_side(app, tab);
-        }
+        SessionsMsg::Tab(tab) => return show_side(app, tab),
         SessionsMsg::PanelOpen(open) => {
             // Folded only for want of room: the other panel makes way.
             if open && app.panel.open && !app.side_shown(app.sessions_room()) {

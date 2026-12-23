@@ -1,9 +1,9 @@
-//! The Side panel beside the one session of the Side panel layout: its context, changes and plan.
+//! The session's panel, beside the one session of the Side panel layout or docked beside the grid.
 
 use super::send;
 use crate::app::sessions::SessionsMsg;
 use crate::app::turns::TurnMsg;
-use crate::app::{App, Msg, PaneGitStatus};
+use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::pane::Pane;
 use crate::sessions_prefs::SideTab;
 use crate::theme::Palette;
@@ -25,7 +25,8 @@ fn icon_of(tab: SideTab) -> icons::Icon {
 /// The panel, `width` wide: the card with its resize edge, or the folded rail.
 pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Element<'a, Msg> {
     let look = Look::new(p);
-    if !app.side_shown(app.sessions_room()) {
+    let docked = app.layout != Layout::Panel;
+    if !docked && !app.side_shown(app.sessions_room()) {
         let show = ui::icon_btn(
             &look,
             icons::CHEVRON_LEFT,
@@ -41,24 +42,30 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
             .into();
     }
     let tab = app.settings.sessions.panel_tab;
-    let fold = ui::icon_btn(
+    let close = ui::icon_btn(
         &look,
-        icons::PANEL_RIGHT,
-        "Hide the session panel",
-        IconSize::Md,
+        icons::CLOSE,
+        "Close the session panel",
+        IconSize::Sm,
         false,
-        Some(send(SessionsMsg::PanelOpen(false))),
+        Some(if docked {
+            Msg::TogglePanel
+        } else {
+            send(SessionsMsg::PanelOpen(false))
+        }),
     );
-    let grid = ui::btn(&look, Kind::Ghost, "Back to grid")
-        .size(ui::Size::Sm)
-        .on_press(Msg::SetLayout(crate::app::Layout::Grid));
-    let head = row![
+    let mut head = row![
         ui::line(&look, Role::SectionTitle, Ink::Text, tab.label()),
         Space::new().width(Length::Fill),
-        grid,
-        fold
     ]
     .align_y(Alignment::Center);
+    if !docked {
+        let grid = ui::btn(&look, Kind::Ghost, "Back to grid")
+            .size(ui::Size::Sm)
+            .on_press(Msg::SetLayout(Layout::Grid));
+        head = head.push(grid);
+    }
+    let head = head.push(close);
     let tabs = ui::panel_tabs(
         &look,
         SideTab::ALL

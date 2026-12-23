@@ -64,5 +64,6 @@ fn stat(app: &App, kind: ChatCard, running: usize) -> Stat {
         label,
         empty: count == 0,
         pill: (kind == ChatCard::Todo && active > 0).then(|| format!("{active} in progress")),
+        animate: app.panel.session.ui.moving(),
     }
 }

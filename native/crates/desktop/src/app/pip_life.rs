@@ -234,11 +234,7 @@ fn button_room(app: &App) -> f32 {
 /// Pip's place: where it was left, or the bottom right corner; never over the page's corner button.
 pub(crate) fn corner(app: &App) -> (f32, f32) {
     let size = app.settings.pip.size.pixels();
-    let panel = if app.panel.open {
-        crate::theme::PANEL_WIDTH
-    } else {
-        0.0
-    };
+    let panel = app.drawer_span();
     let keep = button_room(app);
     let (left, mut top) = match app.settings.pip.spot {
         Some(spot) => super::pip_ui::from_spot(app, spot),

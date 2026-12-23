@@ -2,7 +2,7 @@
 
 use crate::app::{day_facts, App, HomeCardMsg, Msg};
 use crate::home::span_text;
-use crate::home_summary::{hourly_minutes, sentences};
+use crate::home_summary::{hourly_minutes, sentences, DayFacts};
 use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::ui::{self, dash, icons, BarSize, Ink, Kind, Level, Look, Role};
@@ -32,26 +32,20 @@ pub(super) fn summary_tools(p: Palette) -> Vec<Element<'static, Msg>> {
     ]
 }
 
-pub(super) fn summary_body<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
-    let look = Look::new(p);
-    let facts = day_facts(app);
-    let mut words = sentences(&facts).into_iter();
-    let mut body: Column<'a, Msg> = Column::new().spacing(ui::tokens::SP3);
-    if let Some(error) = &app.home.recap_error {
-        body = body
-            .push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()))
-            .push(
-                ui::btn(&look, Kind::Default, "Try again")
-                    .size(ui::Size::Sm)
-                    .on_press(send(HomeCardMsg::Reload)),
-            );
-    }
+/// The day in words and its minutes by hour.
+fn day_words<'a>(
+    app: &'a App,
+    facts: &DayFacts,
+    mut body: Column<'a, Msg>,
+    look: &Look,
+) -> Column<'a, Msg> {
+    let mut words = sentences(facts).into_iter();
     if let Some(lead) = words.next() {
-        body = body.push(ui::tc(&look, Role::CardTitle, Ink::Text, lead));
+        body = body.push(ui::tc(look, Role::CardTitle, Ink::Text, lead));
     }
     let rest = words.collect::<Vec<_>>().join(" ");
     if !rest.is_empty() {
-        body = body.push(ui::tc(&look, Role::Secondary, Ink::Text2, rest));
+        body = body.push(ui::tc(look, Role::Secondary, Ink::Text2, rest));
     }
     let now = now_millis();
     let start = crate::home_day::day_start(now);
@@ -72,14 +66,33 @@ pub(super) fn summary_body<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
             current: at == hour,
         })
         .collect();
-    body = body
-        .push(ui::tc(
+    body.push(ui::tc(
+        look,
+        Role::Caption,
+        Ink::Text3,
+        "Your day, hour by hour",
+    ))
+    .push(dash::column_chart(look, columns, CHART_PX))
+}
+
+pub(super) fn summary_body<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
+    let look = Look::new(p);
+    let facts = day_facts(app);
+    let mut body: Column<'a, Msg> = Column::new().spacing(ui::tokens::SP3);
+    if let Some(error) = &app.home.recap_error {
+        body = body.push(ui::card_failed(
             &look,
-            Role::Caption,
-            Ink::Text3,
-            "Your day, hour by hour",
-        ))
-        .push(dash::column_chart(&look, columns, CHART_PX));
+            error.clone(),
+            send(HomeCardMsg::Reload),
+        ));
+    }
+    if app.home.recap.is_none() && app.home.recap_error.is_none() {
+        body = body
+            .push(ui::card_loading(&look, ui::Shape::Lines))
+            .push(ui::card_loading(&look, ui::Shape::Chart(CHART_PX)));
+    } else if app.home.recap.is_some() {
+        body = day_words(app, &facts, body, &look);
+    }
     let total: i64 = facts.projects.iter().map(|(_, ms)| ms).sum();
     if total > 0 {
         body = body.push(ui::tc(&look, Role::Caption, Ink::Text3, "Time by project"));

@@ -1,7 +1,7 @@
 //! The limit cards on Home: one for each saved account, then Codex's and Antigravity's once they have a reading,
 //! each with the window closest to its cap.
 
-use crate::app::{App, Msg};
+use crate::app::{App, HomeCardMsg, Msg};
 use crate::home_layout::Cell;
 use crate::home_limits::{installed, LeadBar, LimitCard};
 use crate::theme::Palette;
@@ -29,28 +29,38 @@ pub(super) fn limits_column(
     let look = Look::new(p);
     let accounts = &app.panel.accounts;
     let cards = all_limits(app);
-    let message = if let Some(error) = &accounts.error {
-        Some((error.clone(), Ink::Danger))
-    } else {
-        match &accounts.view {
-            None if cards.is_empty() => Some(("Reading limits…".to_string(), Ink::Text3)),
-            Some(view) if !view.available && cards.is_empty() => Some((
-                view.reason
-                    .clone()
-                    .unwrap_or_else(|| "Accounts are not available here.".to_string()),
-                Ink::Text3,
-            )),
-            _ => None,
-        }
-    };
     let framed = !app.home.board.editing;
     let mut items: Vec<Element<'static, Msg>> = Vec::new();
-    if let Some((words, ink)) = message {
-        items.push(dash::plain_card(
+    if let Some(error) = &accounts.error {
+        let failed = ui::card_failed(
             &look,
-            framed,
-            ui::tc(&look, Role::Secondary, ink, words),
-        ));
+            error.clone(),
+            Msg::HomeCard(HomeCardMsg::RetryLimits),
+        );
+        items.push(dash::plain_card(&look, framed, failed));
+    } else if cards.is_empty() {
+        match &accounts.view {
+            None => {
+                let waiting = column![
+                    ui::t(&look, Role::CardTitle, "Limits"),
+                    ui::card_loading(&look, ui::Shape::Lines),
+                ]
+                .spacing(ui::tokens::SP2);
+                items.push(dash::plain_card(&look, framed, waiting));
+            }
+            Some(view) if !view.available => {
+                let reason = view
+                    .reason
+                    .clone()
+                    .unwrap_or_else(|| "Accounts are not available here.".to_string());
+                items.push(dash::plain_card(
+                    &look,
+                    framed,
+                    ui::tc(&look, Role::Secondary, Ink::Text3, reason),
+                ));
+            }
+            Some(_) => {}
+        }
     }
     let theme = app.settings.theme;
     // "In use" only says something when there is more than one account to tell apart.

@@ -59,6 +59,7 @@ pub mod inventory;
 pub mod key_card;
 pub mod layout;
 pub mod list;
+pub mod live;
 pub mod look;
 pub mod markdown;
 pub mod marks;
@@ -71,6 +72,7 @@ pub mod overlay;
 pub mod palette;
 pub mod pane;
 pub mod pane_split;
+mod pending;
 pub mod picker;
 pub mod pieces;
 pub mod pip;
@@ -146,8 +148,8 @@ pub use button::{
     Kind, Size,
 };
 pub use card::{
-    anchor, card, card_button, card_headed, card_rows, filled, floating_card, region, seam, seam_v,
-    slab, speech, tile, Tile,
+    anchor, card, card_button, card_headed, card_raised, card_rows, filled, floating_card, region,
+    seam, seam_v, slab, speech, tile, Tile,
 };
 pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
@@ -194,6 +196,7 @@ pub use menu::{
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;
+pub use pending::{card_failed, card_loading, skeleton, Shape};
 pub use picker::{compact_picker, picker, select_field, Choice};
 pub use pieces::{
     band, choice, flag, flat_card, framed, list_button, marked, mono_block, pill, surface_card,
@@ -215,7 +218,7 @@ pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};
 pub use states::{
     callout, callout_stacked, empty, empty_line, empty_page, error_block, error_block_flush,
-    loading, skeleton, Severity,
+    loading, Severity,
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{file_tabs, panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};

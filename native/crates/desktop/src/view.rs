@@ -13,7 +13,6 @@ pub(crate) const COMPARE_HEAD: f32 = 40.0;
 pub(crate) const COMPARE_FOOT: f32 = 48.0;
 
 mod account_card;
-mod accounts;
 mod agent_control;
 mod ask_menu;
 mod background;
@@ -145,7 +144,6 @@ mod pip_note;
 mod pip_over;
 mod pr_watch;
 pub(crate) mod presets;
-mod recordings;
 mod release_notes;
 mod replay;
 mod restore;
@@ -198,7 +196,6 @@ mod terminal_arabic;
 pub mod tools;
 mod top_bar;
 mod turn_dialogs;
-mod usage;
 mod whats_new;
 mod when_done;
 mod work;
@@ -628,7 +625,7 @@ fn window_clear(app: &App) -> bool {
     let p = crate::theme::palette_of(&app.settings);
     !app.show_settings
         && app.recording_replay.is_none()
-        && !(app.panel.open && app.panel.accounts.account_menu.is_some())
+        && !(app.show_settings && app.panel.accounts.account_menu.is_some())
         && covering(app, p).is_empty()
 }
 
@@ -703,7 +700,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     };
     // The panes left their own chats selected; the panel reads the focused one.
     app.select_focused_chat();
-    if app.panel.open && !replaying && !app.show_settings {
+    if app.drawer_shown() && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
     let content = if app.settings.appearance.framed() {

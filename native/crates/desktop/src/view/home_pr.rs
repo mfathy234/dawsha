@@ -1,10 +1,10 @@
 //! The Pull request card on Home: the open pull request that leads, its checks, review and merge steps.
 
-use crate::app::{App, Msg};
+use crate::app::{App, HomeCardMsg, Msg};
 use crate::home_pr::{number_text, pick_pull_request, pr_steps, subtitle, PrListed, StepState};
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Kind, Look, Role, Tone};
-use iced::widget::{column, row, Column, Space};
+use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
 fn leading(app: &App) -> Option<&PrListed> {
@@ -28,20 +28,15 @@ pub(super) fn pr_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
 pub(super) fn pr_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let Some(load) = &app.home.pr else {
-        return ui::empty_line(&look, "Reading pull requests…");
+        return ui::card_loading(&look, ui::Shape::Lines);
     };
     if let Some(listed) = leading(app) {
         return pr_view(&look, listed);
     }
-    let mut body = Column::new().spacing(ui::tokens::SP3);
     if let Some(error) = &load.error {
-        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
+        return ui::card_failed(&look, error.clone(), Msg::HomeCard(HomeCardMsg::RetryPrs));
     }
-    body.push(ui::empty_line(
-        &look,
-        "No open pull request from your sessions.",
-    ))
-    .into()
+    ui::empty_line(&look, "No open pull request from your sessions.")
 }
 
 fn step(state: StepState) -> dash::Step {

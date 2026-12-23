@@ -5,7 +5,7 @@ use super::agents::same_folder;
 use super::http_persistence::machine_state_lock;
 use super::quick::QuickMsg;
 use super::{HttpMsg, HttpState};
-use crate::app::{App, Layout, Msg};
+use crate::app::{App, Msg};
 use dawsha_core::ids::SessionId;
 use iced::Task;
 use serde_json::Value;
@@ -104,9 +104,7 @@ pub fn calls<'a>(state: &'a HttpState, pane_id: &str) -> Vec<&'a Value> {
 
 /// The session whose HTTP tab the Side panel shows.
 pub(crate) fn shown(app: &App) -> Option<SessionId> {
-    let panel = app.layout == Layout::Panel
-        && app.settings.sessions.panel_open
-        && app.settings.sessions.panel_tab == crate::sessions_prefs::SideTab::Http;
+    let panel = app.side_tab_on_screen() == Some(crate::sessions_prefs::SideTab::Http);
     panel
         .then(|| app.panes.get(app.focused))
         .flatten()

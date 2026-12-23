@@ -5,14 +5,13 @@ use super::account_resume::{resume_timeouts, running_claude_tabs};
 use super::account_switch::{account_suggestion, finish_account_change, watch_accounts};
 use super::panes::resize_all;
 use super::prefs::change_settings;
-use super::recordings::recordings_show;
-use super::session::{inventory_read, session_read, workers_read};
-use super::skills::skills_show;
-use super::{App, Msg};
+use super::sessions::SessionsMsg;
+use super::{App, Layout, Msg, SettingsSection};
 use crate::accounts_worker::AccountsJob;
 use crate::missions_ui::quota;
 use crate::panel::{Confirm, PanelTab};
-use crate::services::{load_usage, now_millis, AccountOp, AccountsUpdate};
+use crate::services::{now_millis, AccountOp, AccountsUpdate};
+use crate::sessions_prefs::SideTab;
 use crate::usage_view::UsageView;
 use dawsha_system::{
     plan_limit_warnings, AgentLimitEntry, AgentLimitStore, LimitDelivery, LimitWarningSettings,
@@ -23,74 +22,62 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 pub(super) fn toggle(app: &mut App) -> Task<Msg> {
+    if app.layout == Layout::Panel && app.panel.tab != PanelTab::Timeline {
+        let open = !app.settings.sessions.panel_open;
+        return super::update(app, Msg::Sessions(SessionsMsg::PanelOpen(open)));
+    }
     app.panel.open = !app.panel.open;
     invalidate_hidden_reads(app);
+    let shown = if app.panel.open {
+        show_tab(app)
+    } else {
+        app.panel.tab = PanelTab::Session;
+        super::sessions::sync_side(app);
+        Task::none()
+    };
     resize_all(app);
-    if app.panel.open {
-        show_tab(app)
-    } else {
-        Task::none()
-    }
+    shown
 }
 
-/// Opens the Accounts panel from the optional top-bar account entry.
-pub(super) fn open_account_switcher(app: &mut App) -> Task<Msg> {
-    app.panel.tab = PanelTab::Accounts;
-    if app.panel.open {
-        accounts_read(app);
-        Task::none()
-    } else {
-        toggle(app)
-    }
-}
-
+/// Goes where a tab lives: the session's tabs in its panel, the others on their own pages.
 pub(super) fn select_tab(app: &mut App, tab: PanelTab) -> Task<Msg> {
-    if app.panel.tab != tab {
-        invalidate_hidden_reads(app);
-    }
     app.panel.accounts.account_menu = None;
-    app.panel.tab = tab;
-    if app.panel.open {
-        show_tab(app)
-    } else {
-        Task::none()
+    match tab {
+        PanelTab::Accounts => super::update(app, Msg::ManageAccounts),
+        PanelTab::Usage => super::update(app, Msg::SetLayout(Layout::Usage)),
+        PanelTab::Skills => super::update(app, Msg::SetLayout(Layout::Skills)),
+        PanelTab::Recordings => super::update(
+            app,
+            Msg::Commands(super::palette::CommandMsg::OpenRecordings),
+        ),
+        PanelTab::Session => super::sessions::show_side(app, SideTab::Session),
+        PanelTab::InChat => super::sessions::show_side(app, SideTab::InChat),
+        PanelTab::Timeline => {
+            invalidate_hidden_reads(app);
+            app.panel.tab = tab;
+            if app.panel.open {
+                resize_all(app);
+                show_tab(app)
+            } else {
+                Task::none()
+            }
+        }
     }
 }
 
 fn show_tab(app: &mut App) -> Task<Msg> {
-    match app.panel.tab {
-        PanelTab::Accounts => {
-            accounts_read(app);
-            Task::none()
-        }
-        PanelTab::Usage => usage_read(app),
-        PanelTab::Skills => skills_show(app),
-        PanelTab::Session => session_read(app),
-        PanelTab::InChat => Task::batch([workers_read(app), inventory_read(app)]),
-        PanelTab::Recordings => recordings_show(app),
-        PanelTab::Timeline => super::session_timeline::tick(app, Instant::now()),
+    if app.panel.tab == PanelTab::Timeline {
+        super::session_timeline::tick(app, Instant::now())
+    } else {
+        super::sessions::read_side(app, app.settings.sessions.panel_tab)
     }
 }
 
-fn invalidate_hidden_reads(app: &mut App) {
+pub(super) fn invalidate_hidden_reads(app: &mut App) {
     app.panel.session.workers_generation = app.panel.session.workers_generation.wrapping_add(1);
     app.panel.session.workers_loading = false;
     app.panel.session.inventory_generation = app.panel.session.inventory_generation.wrapping_add(1);
     app.panel.session.inventory_loading = false;
-}
-
-pub(super) fn usage_read(app: &mut App) -> Task<Msg> {
-    if app.panel.usage.loading {
-        return Task::none();
-    }
-    app.panel.usage.loading = true;
-    let locations = app.locations.usage.clone();
-    let now = now_millis();
-    let folders = app.settings.recent_folders.clone();
-    crate::work::perform(
-        async move { load_usage(locations.as_ref(), now, &folders) },
-        Msg::UsageLoaded,
-    )
 }
 
 pub(super) fn usage_loaded(app: &mut App, result: Result<UsageView, String>) {
@@ -234,14 +221,15 @@ fn submit_account(app: &mut App, job: AccountsJob) -> Option<u64> {
     accepted
 }
 
-/// Collects the accounts worker's answers, runs the near-limit check, and, while the Accounts tab is open, asks for the limits once a minute.
+/// Collects the accounts worker's answers, runs the near-limit check, and, while Settings > Accounts is open, asks for the limits once a minute.
 pub(super) fn accounts_tick(app: &mut App, now: Instant) -> Vec<Task<Msg>> {
     let mut tasks = Vec::new();
     for (request_id, reply) in app.accounts.poll() {
         tasks.push(Task::done(Msg::AccountsUpdated(request_id, reply)));
     }
     app.panel.accounts.busy = app.accounts.busy();
-    if app.panel.limits_due(now) {
+    let looking = app.show_settings && app.settings_section == SettingsSection::Accounts;
+    if looking && app.panel.limits_due(now) {
         accounts_refresh(app, false);
     }
     if tasks.is_empty() {

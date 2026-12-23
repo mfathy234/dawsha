@@ -228,9 +228,9 @@ pub(super) fn pane_header<'a>(
         }
     }
     if fit.inventory {
-        let on =
-            app.panel.open && app.panel.tab == crate::panel::PanelTab::Session && i == app.focused;
-        let message = send(SidebarMsg::PaneInfo(session));
+        let on = app.side_tab_on_screen() == Some(crate::sessions_prefs::SideTab::InChat)
+            && i == app.focused;
+        let message = send(SidebarMsg::ToggleInventory(session));
         add(
             icon_button(&look, icons::INVENTORY, "In this chat", on, message),
             BUTTON,

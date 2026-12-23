@@ -86,6 +86,19 @@ fn header<'a>(
     ]
     .spacing(SP3)
     .align_y(Alignment::Center);
+    if entry.is_some_and(|entry| !entry.live) {
+        bar = bar.push(ui::icon_btn(
+            look,
+            icons::ERASER,
+            "Delete recording",
+            IconSize::Md,
+            false,
+            Some(Msg::AskDeleteRecording {
+                id: replay.id.clone(),
+                title: replay.title.clone(),
+            }),
+        ));
+    }
     if !narrow {
         bar = bar.push(ui::tc(
             look,

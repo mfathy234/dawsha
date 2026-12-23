@@ -56,16 +56,16 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
                 .clone()
                 .filter(|_| running)
                 .unwrap_or_else(|| step.label.clone());
-            content = content.push(
-                container(
-                    row![
-                        mark,
-                        ui::tc(look, Role::Body, ink, label).width(Length::Fill)
-                    ]
-                    .spacing(ui::tokens::SP2),
-                )
-                .padding([ui::tokens::SP1, ui::tokens::SP3]),
-            );
+            let line = container(
+                row![
+                    mark,
+                    ui::tc(look, Role::Body, ink, label).width(Length::Fill)
+                ]
+                .spacing(ui::tokens::SP2),
+            )
+            .padding([ui::tokens::SP1, ui::tokens::SP3]);
+            let moved = state.ui.moved(&format!("todo:{}", step.label));
+            content = content.push(ui::live::arrived(look, line, moved));
         }
         format!("{done} of {}", plan.len())
     };

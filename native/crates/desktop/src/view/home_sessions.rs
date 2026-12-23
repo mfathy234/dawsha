@@ -4,14 +4,12 @@ use super::*;
 use crate::home::{card_state, group_cards, CardState, SessionCard};
 use crate::home_peek::preview_lines;
 use crate::ui::{self, Ink, Look, Role};
-use iced::widget::{column, Column};
+use iced::widget::{column, row, Column};
 
 use super::super::home_marks::agent_mark;
 
-/// Under this width a session row has no room for its state beside the name.
-const NARROW: f32 = 300.0;
 /// Where a row's title starts.
-const INSET: f32 = 40.0;
+const INSET: f32 = 56.0;
 
 pub(super) fn session_groups(app: &App) -> CardGroups {
     let cards = app
@@ -29,15 +27,24 @@ pub(super) fn session_groups(app: &App) -> CardGroups {
     group_cards(cards)
 }
 
+pub(super) fn sessions_tools(p: Palette) -> Vec<Element<'static, Msg>> {
+    vec![ui::btn(&Look::new(p), ui::Kind::Ghost, "New")
+        .icon(ui::icons::PLUS)
+        .size(ui::Size::Sm)
+        .on_press(Msg::ToggleNew)
+        .into()]
+}
+
 pub(super) fn sessions_body(app: &App, groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
     let theme = app.settings.theme;
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if groups.is_empty() {
-        body = body.push(ui::empty_line(
-            &look,
-            "No agent sessions open. Start one with New session.",
-        ));
+        body = body.push(ui::empty_line(&look, "No sessions open.")).push(
+            ui::btn(&look, ui::Kind::Primary, "Start a session")
+                .size(ui::Size::Sm)
+                .on_press(Msg::ToggleNew),
+        );
     }
     for state in [
         CardState::Needs,
@@ -49,15 +56,7 @@ pub(super) fn sessions_body(app: &App, groups: &CardGroups, p: Palette) -> Eleme
         if cards.is_empty() {
             continue;
         }
-        let mut list = Column::new().spacing(2).push(ui::group_header(
-            &look,
-            state.label(),
-            vec![ui::counter(
-                &look,
-                ui::Tone::Neutral,
-                cards.len().to_string(),
-            )],
-        ));
+        let mut list = Column::new().spacing(2);
         for card in cards {
             let kind = app.panes.get(card.pane).map(|pane| pane.kind);
             let todo = app
@@ -66,7 +65,12 @@ pub(super) fn sessions_body(app: &App, groups: &CardGroups, p: Palette) -> Eleme
                 .and_then(|pane| app.todo_feed.get(&pane.snapshot.session))
                 .map(crate::app::todo_feed::progress_line);
             let peek = peek_lines(app, card, state);
-            list = list.push(session_button(kind, theme, card, todo, &peek, p));
+            let folder = app
+                .panes
+                .get(card.pane)
+                .and_then(|pane| pane.launch.as_ref())
+                .map(|launch| crate::recent::label(&launch.cwd));
+            list = list.push(session_button(kind, theme, card, folder, todo, &peek, p));
         }
         body = body.push(list);
     }
@@ -87,44 +91,33 @@ fn session_button(
     kind: Option<crate::pane::Kind>,
     theme: crate::settings::Theme,
     card: &SessionCard,
+    folder: Option<String>,
     todo: Option<String>,
     peek: &[String],
     p: Palette,
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let tone = match card.state {
-        CardState::Needs => ui::Tone::Needs,
-        CardState::Working => ui::Tone::Accent,
-        CardState::Done => ui::Tone::Done,
-        CardState::Idle => ui::Tone::Muted,
+    let ink = match card.state {
+        CardState::Needs => Ink::Needs,
+        CardState::Working => Ink::Working,
+        CardState::Done => Ink::Done,
+        CardState::Idle => Ink::Text3,
     };
-    let secondary = todo.map_or_else(
-        || card.agent.to_string(),
-        |line| format!("{} · {line}", card.agent),
-    );
-    let (title, pane, label) = (card.title.clone(), card.pane, card.state.label());
-    // A narrow card gives the name the whole row and puts the state under it.
-    let row = iced::widget::responsive(move |size| {
-        let chip = ui::chip(&look, tone, label).size(ui::ChipSize::Sm);
-        let mut row = ui::list_row(&look, title.clone())
-            .secondary(secondary.clone())
-            .on_press(Msg::HomeOpen(pane));
-        if let Some(kind) = kind {
-            row = row.lead(ui::Lead::Element(agent_mark(&look, kind, theme)));
-        }
-        if size.width >= NARROW {
-            return row.trailing(chip).into();
-        }
-        column![
-            row,
-            iced::widget::container(chip).padding(iced::Padding {
-                left: INSET,
-                ..iced::Padding::ZERO
-            })
-        ]
-        .into()
-    })
-    .height(iced::Length::Shrink);
+    let secondary = match (folder, todo) {
+        (Some(folder), Some(line)) => format!("{folder} · {line}"),
+        (folder, line) => folder.or(line).unwrap_or_else(|| card.agent.to_string()),
+    };
+    let mut lead = row![ui::inventory::status_dot(&look, ink, false)]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
+    if let Some(kind) = kind {
+        lead = lead.push(agent_mark(&look, kind, theme));
+    }
+    let row = ui::list_row(&look, card.title.clone())
+        .lead(ui::Lead::Element(lead.into()))
+        .secondary(secondary)
+        .meta(card.state.label())
+        .on_press(Msg::HomeOpen(card.pane));
     let mut item = column![row].spacing(2);
     for line in peek {
         item = item.push(

@@ -106,12 +106,13 @@ pub(super) fn workers_loaded(
     folder: &str,
     result: Result<Vec<WorkerRow>, String>,
 ) {
+    let shown = app.panel.chat_shown();
     let state = &mut app.panel.session;
     if generation != state.workers_generation {
         return;
     }
     state.workers_loading = false;
-    if !app.panel.open || app.panel.tab != crate::panel::PanelTab::InChat {
+    if !shown {
         return;
     }
     let current = app.panes.get(app.focused).and_then(request_for);
@@ -192,12 +193,13 @@ pub(super) fn inventory_loaded(
     folder: &str,
     result: Result<ChatInventory, String>,
 ) {
+    let shown = app.panel.chat_shown();
     let state = &mut app.panel.session;
     if generation != state.inventory_generation {
         return;
     }
     state.inventory_loading = false;
-    if !app.panel.open || app.panel.tab != crate::panel::PanelTab::InChat {
+    if !shown {
         return;
     }
     let current = app.panes.get(app.focused).and_then(request_for);

@@ -75,10 +75,6 @@ pub(super) fn read_recordings(app: &mut App) -> Task<Msg> {
     recording_stats(app)
 }
 
-pub(super) fn recordings_show(app: &mut App) -> Task<Msg> {
-    read_recordings(app)
-}
-
 /// Asks the user to confirm deleting one recording; nothing is deleted until they confirm.
 pub(super) fn ask_delete_recording(app: &mut App, id: String, title: String) {
     app.panel.recordings.confirm = Some(RecordingDelete { id, title });
@@ -93,6 +89,13 @@ pub(super) fn confirm_delete_recording(app: &mut App) {
     let Some(delete) = app.panel.recordings.confirm.take() else {
         return;
     };
+    if app
+        .recording_replay
+        .as_ref()
+        .is_some_and(|replay| replay.id == delete.id)
+    {
+        close_replay(app);
+    }
     app.send(Message::DeleteRecordings {
         ids: vec![delete.id],
     });

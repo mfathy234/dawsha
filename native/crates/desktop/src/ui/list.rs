@@ -30,6 +30,7 @@ pub struct ListRow<'a, M> {
     strong: bool,
     plain: Option<Ink>,
     secondary: Option<String>,
+    secondary_ink: Ink,
     meta: Option<String>,
     trailing: Vec<Element<'a, M>>,
     selected: bool,
@@ -48,6 +49,7 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         strong: true,
         plain: None,
         secondary: None,
+        secondary_ink: Ink::Text3,
         meta: None,
         trailing: Vec::new(),
         selected: false,
@@ -77,6 +79,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// A second line; the row becomes 52 px.
     pub fn secondary(mut self, text: impl Into<String>) -> Self {
         self.secondary = Some(text.into());
+        self
+    }
+    /// The second line's colour, for one that says something is wrong.
+    pub fn secondary_ink(mut self, ink: Ink) -> Self {
+        self.secondary_ink = ink;
         self
     }
     /// Trailing meta text (a time, a size).
@@ -198,7 +205,7 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
             words = words.push(title_line(
                 &look,
                 Role::Secondary,
-                Ink::Text3,
+                r.secondary_ink,
                 secondary,
                 None,
             ));

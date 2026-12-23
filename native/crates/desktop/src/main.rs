@@ -110,7 +110,6 @@ fn boot() -> (App, Task<Msg>) {
         .ok()
         .and_then(|t| dawsha_desktop::panel::PanelTab::from_name(&t))
     {
-        starts.push(Msg::TogglePanel);
         starts.push(Msg::SelectTab(tab));
     }
     // DAWSHA_NATIVE_FOLDER=<path> starts in that folder (for screenshots and demos).

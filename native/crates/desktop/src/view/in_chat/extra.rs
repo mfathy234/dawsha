@@ -51,7 +51,12 @@ pub(super) fn commands_card(look: &Look, state: &SessionState) -> Element<'stati
         if run.failed {
             row = row.trailing(ui::chip(look, Tone::Error, "failed").size(ui::ChipSize::Sm));
         }
-        content = content.push(row);
+        content = content.push(super::live_row(
+            look,
+            state,
+            &format!("command:{}", run.id),
+            row,
+        ));
     }
     if shown < commands.recent.len() {
         content = content.push(

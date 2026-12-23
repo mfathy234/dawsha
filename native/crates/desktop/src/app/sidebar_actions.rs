@@ -3,7 +3,7 @@
 use super::sidebar::{projects, sessions, SidebarMsg, RENAME_ID};
 use super::{App, Layout, Msg};
 use crate::frame::project::Project;
-use crate::panel::PanelTab;
+use crate::sessions_prefs::SideTab;
 use iced::Task;
 
 /// Two presses on a session's row this close together rename it.
@@ -275,23 +275,27 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
         }
         SidebarMsg::Restore => return super::update(app, Msg::SetLayout(Layout::Grid)),
         SidebarMsg::PaneInfo(session) => {
-            // The Side panel layout already has the session's panel beside it.
-            let next = if app.layout == Layout::Panel {
-                let tab = crate::sessions_prefs::SideTab::Session;
-                Msg::Sessions(super::sessions::SessionsMsg::Tab(tab))
-            } else {
-                Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Session))
-            };
+            let next = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::Session));
             return on_pane(app, session, next);
+        }
+        SidebarMsg::PaneInventory(session) => {
+            let next = Msg::Sessions(super::sessions::SessionsMsg::Tab(SideTab::InChat));
+            return on_pane(app, session, next);
+        }
+        SidebarMsg::ToggleInventory(session) => {
+            let open = app.side_tab_on_screen() == Some(SideTab::InChat)
+                && app
+                    .panes
+                    .get(app.focused)
+                    .is_some_and(|p| p.snapshot.session.0 == session);
+            if open {
+                return super::update(app, Msg::TogglePanel);
+            }
+            return super::update(app, Msg::Sidebar(SidebarMsg::PaneInventory(session)));
         }
         SidebarMsg::ShowPanel(tab) => {
             app.show_more = false;
-            let mut tasks = Vec::new();
-            if !app.panel.open {
-                tasks.push(super::update(app, Msg::TogglePanel));
-            }
-            tasks.push(super::update(app, Msg::SelectTab(tab)));
-            return Task::batch(tasks);
+            return super::update(app, Msg::SelectTab(tab));
         }
         SidebarMsg::Start(id, launcher) => {
             if let Some(opened) = use_project(app, &id) {

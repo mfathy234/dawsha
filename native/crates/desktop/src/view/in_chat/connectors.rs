@@ -1,6 +1,6 @@
 //! The Connectors card.
 
-use super::{card, clock, empty, live_dot};
+use super::{card, clock, empty};
 use crate::app::{Msg, SettingsSection};
 use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
@@ -11,7 +11,11 @@ use iced::Element;
 /// How long "Sent /mcp" stands instead of the Reconnect button.
 const SENT: std::time::Duration = std::time::Duration::from_secs(4);
 
-pub(super) fn connectors_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
+pub(super) fn connectors_card(
+    look: &Look,
+    state: &SessionState,
+    narrow: bool,
+) -> Element<'static, Msg> {
     let inventory = &state.inventory;
     let mut content = Column::new().spacing(ui::tokens::SP1);
     if inventory.connectors.is_empty() && inventory.failed_servers.is_empty() {
@@ -23,25 +27,38 @@ pub(super) fn connectors_card(look: &Look, state: &SessionState) -> Element<'sta
     let sent = state.ui.mcp_sent.is_some_and(|at| at.elapsed() < SENT);
     for server in &inventory.failed_servers {
         let reconnect: Element<'static, Msg> = if sent {
-            ui::tc(look, Role::Caption, Ink::Text3, "Sent /mcp").into()
+            ui::tc(look, Role::Secondary, Ink::Text3, "Sent /mcp").into()
+        } else if narrow {
+            ui::icon_btn(
+                look,
+                icons::REFRESH,
+                "Reconnect",
+                ui::IconSize::Sm,
+                false,
+                Some(Msg::InChat(InChatMsg::Do(RowAction::Reconnect))),
+            )
         } else {
-            ui::btn(look, ui::Kind::Default, "Reconnect")
+            ui::btn(look, ui::Kind::Ghost, "Reconnect")
+                .icon(icons::REFRESH)
                 .size(ui::Size::Sm)
                 .on_press(Msg::InChat(InChatMsg::Do(RowAction::Reconnect)))
                 .into()
         };
-        let mut row = ui::list_row(look, server.name.clone())
-            .lead(Lead::Icon(icons::LINK_DROPPED))
+        let row = ui::list_row(look, server.name.clone())
+            .lead(Lead::Element(ui::inventory::status_dot(
+                look,
+                Ink::Needs,
+                true,
+            )))
+            .secondary("Not connected")
+            .secondary_ink(Ink::Needs)
             .trailing(reconnect);
-        if !server.error.is_empty() {
-            row = row.secondary(server.error.clone());
-        }
         content = content.push(row);
     }
     content = footer(look, !inventory.failed_servers.is_empty(), content);
     let calls: usize = inventory.connectors.iter().map(|entry| entry.calls).sum();
     let count = if calls > 0 {
-        calls.to_string()
+        inventory.connectors.len().to_string()
     } else {
         String::new()
     };
@@ -57,7 +74,13 @@ fn connector(
     mut content: Column<'static, Msg>,
 ) -> Column<'static, Msg> {
     let open = state.ui.open_connector.as_deref() == Some(entry.name.as_str());
+    let moved = state.ui.moved(&format!("connector:{}", entry.name));
+    let dot = match moved {
+        Some((at, _)) => ui::live::ping(look, at),
+        None => ui::inventory::status_dot(look, Ink::Done, false),
+    };
     let mut row = ui::list_row(look, entry.name.clone())
+        .lead(Lead::Element(dot))
         .meta(entry.calls.to_string())
         .dense(state.ui.compact)
         .on_press(Msg::InChat(InChatMsg::Connector(entry.name.clone())));
@@ -69,9 +92,6 @@ fn connector(
             ui::chip(look, Tone::Error, format!("{} failed", entry.failed)).size(ui::ChipSize::Sm),
         );
     }
-    if state.ui.is_fresh(&format!("connector:{}", entry.name)) {
-        row = row.trailing(live_dot(look));
-    }
     row = row.trailing(ui::icon_ink(
         look,
         if open {
@@ -82,7 +102,7 @@ fn connector(
         ui::tokens::ICON_SM,
         Ink::Text3,
     ));
-    content = content.push(row);
+    content = content.push(ui::live::arrived(look, row, moved));
     if !open {
         return content;
     }
@@ -114,19 +134,21 @@ fn connector(
 }
 
 fn footer(look: &Look, failed: bool, mut content: Column<'static, Msg>) -> Column<'static, Msg> {
-    if failed {
-        content = content.push(empty(
-            look,
-            "Reconnect opens /mcp in this session, where you pick the server.",
-        ));
-    }
-    let open = RowAction::Settings(SettingsSection::Mcp);
-    content.push(
-        container(
+    let open = Msg::InChat(InChatMsg::Do(RowAction::Settings(SettingsSection::Mcp)));
+    if !failed {
+        return content.push(
             ui::btn(look, ui::Kind::Ghost, "Manage servers")
+                .icon(icons::SETTINGS)
                 .size(ui::Size::Sm)
-                .on_press(Msg::InChat(InChatMsg::Do(open))),
-        )
-        .padding([0.0, ui::tokens::SP1]),
+                .on_press(open),
+        );
+    }
+    content = content.push(empty(
+        look,
+        "Reconnect opens /mcp in this session, where you pick the server.",
+    ));
+    content.push(
+        container(ui::inventory::link(look, "Manage servers", open))
+            .padding([0.0, ui::tokens::SP3]),
     )
 }
