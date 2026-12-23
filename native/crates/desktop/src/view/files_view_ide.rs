@@ -71,6 +71,13 @@ pub(in crate::view) fn typescript_switch(
 }
 
 /// Puts whichever of the two dialogs is open over the whole screen.
+/// Whether [`with_dialogs`] draws one.
+pub(super) fn has_dialog(state: &FilesState) -> bool {
+    state.stale_callers_request.is_some()
+        || state.stale_callers.is_some()
+        || (state.workspace_typescript_prompt.is_some() && state.workspace_typescript.is_some())
+}
+
 pub(super) fn with_dialogs<'a>(
     state: &FilesState,
     look: &Look,

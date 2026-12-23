@@ -172,8 +172,32 @@ fn read_session(app: &mut App) -> Task<Msg> {
     super::session::session_read(app)
 }
 
+/// Says whether the Side panel shows In this chat, which is read only while it is on screen.
+fn sync_side(app: &mut App) {
+    app.panel.side_chat = app.layout == Layout::Panel
+        && app.settings.sessions.panel_open
+        && app.settings.sessions.panel_tab == SideTab::InChat;
+}
+
+/// Reads what the picked tab shows.
+fn read_side(app: &mut App, tab: SideTab) -> Task<Msg> {
+    sync_side(app);
+    match tab {
+        SideTab::Session => read_session(app),
+        SideTab::InChat => Task::batch([
+            super::session::workers_read(app),
+            super::session::inventory_read(app),
+        ]),
+        SideTab::Http if app.http.workspace.is_none() => {
+            super::update(app, Msg::Http(super::http::HttpMsg::Load))
+        }
+        _ => Task::none(),
+    }
+}
+
 /// The Side panel's Session tab reads again when it is due, as the other panel does.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    sync_side(app);
     let due =
         app.layout == Layout::Panel
             && app.settings.sessions.panel_open
@@ -351,13 +375,17 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
                 p.panel_open = true;
             });
             resize_all(app);
-            if tab == SideTab::Session {
-                return read_session(app);
-            }
+            return read_side(app, tab);
         }
         SessionsMsg::PanelOpen(open) => {
+            // Folded only for want of room: the other panel makes way.
+            if open && app.panel.open && !app.side_shown(app.sessions_room()) {
+                // Closing reads nothing, so there is no task to keep.
+                let _ = super::panel::toggle(app);
+            }
             prefs(app, |p| p.panel_open = open);
             resize_all(app);
+            sync_side(app);
         }
         SessionsMsg::ResizeStart => {
             app.sessions.resize = Some((-1.0, app.settings.sessions.panel_width));

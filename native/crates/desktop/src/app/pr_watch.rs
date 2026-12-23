@@ -65,6 +65,19 @@ pub(super) fn refusal_of(pane: &Pane) -> Option<String> {
     )
 }
 
+/// Whether the agent in `pane` is waiting for an approval that an Enter would answer.
+pub(super) fn asks_now(pane: &Pane) -> bool {
+    let Some(agent) = pane.kind.agent() else {
+        return false;
+    };
+    let start = pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS);
+    pane.activity == Some(RuleState::Blocked)
+        || dawsha_status::rules::detect_permission_prompt(
+            &pane.snapshot.lines[start..].join("\n"),
+            agent,
+        )
+}
+
 /// Types text into the pane at `index` and submits it, the way the chat box does. A refused pane keeps the text and shows
 /// the reason; None means nothing was typed.
 pub(super) fn type_into_pane(app: &mut App, index: usize, text: &str) -> Option<Task<Msg>> {
@@ -90,9 +103,13 @@ pub(super) fn insert_into_pane(app: &mut App, index: usize, text: &str) -> Resul
         return Err(refusal);
     }
     let (session, name) = (pane.snapshot.session, pane.name.clone());
-    let bytes =
-        crate::chat::composer_bytes(text).ok_or_else(|| "There is nothing to add.".to_owned())?;
-    app.send(Message::Input { session, bytes });
+    if text.trim().is_empty() {
+        return Err("There is nothing to add.".to_owned());
+    }
+    app.send(Message::PasteText {
+        session,
+        text: text.to_owned(),
+    });
     Ok(name)
 }
 
@@ -119,6 +136,13 @@ pub(super) fn send(app: &mut App, command: WatchCommand) {
 
 /// Keeps the watch in step with the sessions, applies what the worker reported, and sends any merge that is now due.
 pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
+    if !app.settings.watch_pull_requests {
+        // Dropping the worker ends its gh calls; what it last reported is forgotten.
+        app.pr_watch.worker = None;
+        app.pr_watch.states.clear();
+        app.pr_watch.looked_at = None;
+        return Task::none();
+    }
     ensure_worker(app);
     let sessions: Vec<(String, String)> = watched_panes(app)
         .map(|(pane, folder)| (key_of(pane.snapshot.session), folder))
@@ -181,6 +205,9 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
             }
         }
         WatchEvent::Merged { key: _, result } => {
+            if result.is_ok() {
+                super::pip_life::happened(app, crate::pip_life::PipEvent::Merged { number: None });
+            }
             app.status = match result {
                 Ok(message) | Err(message) => message,
             };

@@ -1,11 +1,48 @@
 //! This module provides functionality for parsing and serializing application settings.
 
 use crate::background_image::{clamp_dim, BLUR_DEFAULT, BLUR_MAX, DIM_DEFAULT, DIM_MAX};
+use crate::highlights::Highlights;
+use crate::saved_prompts::SavedPrompt;
 use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
 pub use crate::settings_agent::{AgentOpened, AgentStatus};
+use crate::settings_start::{FullAccess, SessionPreset};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
+use dawsha_system::CloseBehavior;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// A compared pair whose sides are worktrees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedCompare {
+    pub short: String,
+    pub repo: String,
+    pub project: String,
+    pub prompt: String,
+}
+
+impl SavedCompare {
+    fn parse(value: &Value) -> Option<Self> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        let saved = Self {
+            short: text("short")?,
+            repo: text("repo")?,
+            project: text("project")?,
+            prompt: text("prompt")?,
+        };
+        (dawsha_workspace::is_short_id(&saved.short)
+            && dawsha_core::local_path::is_local(std::path::Path::new(&saved.repo)))
+        .then_some(saved)
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "short": self.short,
+            "repo": self.repo,
+            "project": self.project,
+            "prompt": self.prompt,
+        })
+    }
+}
 
 /// Represents one of the visual themes offered by the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,12 +212,32 @@ pub struct Settings {
     pub catch_up: bool,
     /// Whether Windows startup launches the main window hidden with the tray icon available.
     pub start_hidden: bool,
+    /// What the main window's close button does (Electron's `desktop.closeBehavior`).
+    pub close_behavior: CloseBehavior,
+    /// Words and patterns that colour terminal lines.
+    pub highlights: Highlights,
+    /// Whether a finished to-do list is announced.
+    pub notify_todo_done: bool,
+    /// Whether a to-do step that looks stuck is announced.
+    pub notify_todo_stuck: bool,
+    /// Whether pull requests of open sessions are checked.
+    pub watch_pull_requests: bool,
+    /// Prompts kept by name for every chat.
+    pub saved_prompts: Vec<SavedPrompt>,
+    /// Whether a session's tag word takes the tag's colour.
+    pub color_sessions_by_tag: bool,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
+    /// Whether system and background ports are listed with the dev ports.
+    pub show_all_ports: bool,
+    /// The Board's tab and filters.
+    pub board_filters: crate::team_board_saved::BoardFilters,
+    /// How Pip looks and behaves.
+    pub pip: crate::companion_prefs::PipPrefs,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// Pip's counters for today and its streak.
@@ -209,6 +266,8 @@ pub struct Settings {
     pub devops_hidden_project_ids: Vec<String>,
     /// Minutes between private provider refreshes.
     pub devops_refresh_minutes: u64,
+    /// The person's names and links for tickets on the Work page.
+    pub ticket_notes: crate::work_notes::TicketNotes,
     /// Height of the Files bottom panel in pixels.
     pub files_panel_height: f32,
     /// Whether the Files bottom panel is expanded.
@@ -221,14 +280,36 @@ pub struct Settings {
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Electron's `turnChecks`).
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+    /// Which agents start without their permission questions.
+    pub full_access: FullAccess,
+    /// Sessions kept under a name to start again.
+    pub presets: Vec<SessionPreset>,
+    /// Line length and ligatures.
+    pub terminal_text: crate::settings_terminal::TerminalText,
+    /// Electron's warm tone: neutral greys in place of blue greys.
+    pub warm_tone: bool,
+    /// Whether installed builds look for new versions by themselves.
+    pub auto_update_check: bool,
+    /// The newest version whose release notes were offered.
+    pub last_seen_version: Option<String>,
     /// The "Agents controlling Dawsha" switches.
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
     pub mission_agent_access: bool,
+    /// Electron's `http`: what agents may do with the HTTP workspace.
+    pub http: dawsha_http::agent::AgentSettings,
+    /// Review comments on changed lines (Electron's `reviewDrafts`).
+    pub review_drafts: Vec<crate::review_drafts::ReviewDraft>,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
+    /// Compared pairs that started in their own worktrees, so their bar survives a restart.
+    pub compares: Vec<SavedCompare>,
+    /// The leftover-worktree count each project was last offered a cleanup at.
+    pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
+    /// The Projects page's tasks (Electron's `tasks`).
+    pub tasks: Vec<crate::project_tasks::Task>,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
     pub keybindings: crate::shortcuts::Overrides,
     /// The key that opens the command palette (Electron's `paletteShortcut`).
@@ -237,10 +318,14 @@ pub struct Settings {
     pub palette_recent: Vec<String>,
     /// The picture behind the session panes (Electron's `theme.image`).
     pub background_image: BackgroundImage,
+    /// Session names, tags, pins, notes, snoozes and spending limits.
+    pub care: crate::care::Store,
     /// The Sessions page: its layout, grid style, dimming and Side panel.
     pub sessions: crate::sessions_prefs::SessionsPrefs,
     /// The saved named layouts (Electron's `layouts`), kept as they were written.
     pub layouts: Vec<Value>,
+    /// Scheduled runs and the prompt queue.
+    pub automation: crate::automation::saved::Automation,
 }
 
 /// The background picture: the file it comes from, whether it shows, and how much the panes dim it.
@@ -302,9 +387,19 @@ impl Default for Settings {
             notify_long_commands: true,
             catch_up: false,
             start_hidden: false,
+            close_behavior: CloseBehavior::Quit,
+            highlights: Highlights::default(),
+            notify_todo_done: true,
+            notify_todo_stuck: true,
+            watch_pull_requests: true,
+            saved_prompts: Vec::new(),
+            color_sessions_by_tag: true,
             clipboard_history: true,
             record_sessions: false,
             companion: true,
+            pip: Default::default(),
+            show_all_ports: false,
+            board_filters: Default::default(),
             home_layout: Default::default(),
             pip_stats: Default::default(),
             mini_bounds: None,
@@ -319,22 +414,36 @@ impl Default for Settings {
             run_commands: Vec::new(),
             devops_hidden_project_ids: Vec::new(),
             devops_refresh_minutes: 5,
+            ticket_notes: Default::default(),
             files_panel_height: 220.0,
             files_panel_open: false,
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
+            full_access: Default::default(),
+            presets: Vec::new(),
+            terminal_text: Default::default(),
+            warm_tone: false,
+            auto_update_check: true,
+            last_seen_version: None,
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
+            http: Default::default(),
             agent_opened: BTreeMap::new(),
+            compares: Vec::new(),
+            cleanup_offered: BTreeMap::new(),
             sidebar: Default::default(),
+            tasks: Vec::new(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
             palette_recent: Vec::new(),
             background_image: BackgroundImage::default(),
+            care: Default::default(),
             sessions: Default::default(),
             layouts: Vec::new(),
+            automation: Default::default(),
         }
     }
 }
@@ -528,6 +637,35 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("desktop") {
+        settings.close_behavior = dawsha_system::sanitize_desktop_settings(v).close_behavior;
+    }
+
+    if let Some(v) = obj.get("highlights") {
+        settings.highlights = crate::highlights::sanitize(v);
+    }
+    for (key, target) in [
+        ("notifyTodoDone", &mut settings.notify_todo_done),
+        ("notifyTodoStuck", &mut settings.notify_todo_stuck),
+        ("watchPullRequests", &mut settings.watch_pull_requests),
+    ] {
+        if let Some(value) = obj.get(key) {
+            match value.as_bool() {
+                Some(on) => *target = on,
+                None => warnings.push(format!("{key} must be a boolean")),
+            }
+        }
+    }
+    if let Some(v) = obj.get("savedPrompts") {
+        settings.saved_prompts = crate::saved_prompts::sanitize(v);
+    }
+    if let Some(v) = obj.get("colorSessionsByTag") {
+        match v.as_bool() {
+            Some(b) => settings.color_sessions_by_tag = b,
+            None => warnings.push("colorSessionsByTag must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("clipboardHistory") {
         match v.as_bool() {
             Some(b) => settings.clipboard_history = b,
@@ -594,6 +732,15 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
 
     if let Some(v) = obj.get("homeLayout") {
         settings.home_layout = crate::home_layout::HomeLayout::from_value(v);
+    }
+    if let Some(v) = obj.get("showAllPorts") {
+        settings.show_all_ports = v.as_bool().unwrap_or(false);
+    }
+    if let Some(v) = obj.get("boardFilters") {
+        settings.board_filters = crate::team_board_saved::BoardFilters::from_value(v);
+    }
+    if let Some(v) = obj.get("companion") {
+        settings.pip = crate::companion_prefs::PipPrefs::from_value(v);
     }
     if let Some(v) = obj.get("pipStats") {
         settings.pip_stats = crate::pip_stats::PipStats::from_value(v);
@@ -754,7 +901,11 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
         }
     }
+    settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
+    settings.review_drafts = crate::review_drafts::parse(obj.get("reviewDrafts"));
+    settings.care = crate::care::Store::parse(obj, &mut warnings);
+    settings.tasks = crate::project_tasks::parse(obj);
 
     settings.sidebar = crate::frame::project::SidebarPrefs::parse(
         obj,
@@ -762,6 +913,10 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         settings.folder.as_deref(),
         &mut warnings,
     );
+    (settings.full_access, settings.presets) = crate::settings_start::parse(obj);
+    settings.terminal_text = crate::settings_terminal::parse(obj);
+    settings.warm_tone = crate::theme::tone::parse(obj);
+    (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
     if let Some(v) = obj.get("agentStatus") {
         match v.as_object() {
             Some(entries) => {
@@ -779,12 +934,31 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("missionAgentAccess must be a boolean".into()),
         }
     }
+    if let Some(v) = obj.get("http") {
+        settings.http = crate::settings_http::parse(v, &mut warnings);
+    }
     if let Some(v) = obj.get("agentOpened") {
         match v.as_object() {
             Some(entries) => settings.agent_opened = parse_opened(entries),
             None => warnings.push("agentOpened must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("nativeCompares") {
+        match v.as_array() {
+            Some(entries) => {
+                settings.compares = entries.iter().filter_map(SavedCompare::parse).collect();
+            }
+            None => warnings.push("nativeCompares must be an array".into()),
+        }
+    }
+    if let Some(entries) = obj.get("worktreeCleanupOffered").and_then(Value::as_object) {
+        settings.cleanup_offered = entries
+            .iter()
+            .filter_map(|(id, count)| Some((id.clone(), count.as_u64()?)))
+            .collect();
+    }
+
+    settings.automation = crate::automation::saved::Automation::parse(obj, &mut warnings);
 
     (settings, warnings)
 }
@@ -968,9 +1142,25 @@ pub fn to_json(settings: &Settings) -> String {
         "notifyLongCommands": settings.notify_long_commands,
         "catchUp": settings.catch_up,
         "startHidden": settings.start_hidden,
+        "desktop": {
+            "closeBehavior": match settings.close_behavior {
+                CloseBehavior::Quit => "quit",
+                CloseBehavior::Tray => "tray",
+            },
+            "startHidden": settings.start_hidden
+        },
+        "highlights": crate::highlights::to_value(&settings.highlights),
+        "notifyTodoDone": settings.notify_todo_done,
+        "notifyTodoStuck": settings.notify_todo_stuck,
+        "watchPullRequests": settings.watch_pull_requests,
+        "savedPrompts": crate::saved_prompts::to_value(&settings.saved_prompts),
+        "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
+        "companion": settings.pip.to_value(),
+        "showAllPorts": settings.show_all_ports,
+        "boardFilters": settings.board_filters.to_value(),
         "homeLayout": settings.home_layout.to_value(),
         "pipStats": settings.pip_stats.to_value(),
         "miniBounds": settings.mini_bounds.map(|b| json!({
@@ -984,6 +1174,7 @@ pub fn to_json(settings: &Settings) -> String {
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
+        "reviewDrafts": crate::review_drafts::to_json(&settings.review_drafts),
         "keybindings": settings.keybindings,
         "paletteShortcut": settings.palette_shortcut,
         "paletteRecent": settings.palette_recent,
@@ -991,7 +1182,10 @@ pub fn to_json(settings: &Settings) -> String {
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
+        "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
+        "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),
+        "worktreeCleanupOffered": settings.cleanup_offered,
         "devops": {
             "refreshMinutes": settings.devops_refresh_minutes,
             "hiddenProjectIds": settings.devops_hidden_project_ids
@@ -1010,7 +1204,19 @@ pub fn to_json(settings: &Settings) -> String {
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
+        crate::whats_new::write(
+            settings.auto_update_check,
+            settings.last_seen_version.as_deref(),
+            object,
+        );
+        crate::theme::tone::write(settings.warm_tone, object);
+        crate::settings_terminal::write(settings.terminal_text, object);
+        crate::settings_start::write(settings.full_access, &settings.presets, object);
+        settings.care.write(object);
+        crate::project_tasks::write(&settings.tasks, object);
+        settings.automation.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
+        settings.ticket_notes.write(object);
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

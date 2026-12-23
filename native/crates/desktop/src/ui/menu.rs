@@ -33,6 +33,31 @@ pub fn menu_item<'a, M: Clone + 'a>(
     option(look, lead, label.into(), hint, (checked, false), on_press)
 }
 
+/// A menu option that removes something, in the error colour.
+pub fn menu_danger<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(super::fit_line(
+            &look,
+            Role::Body,
+            Ink::Danger,
+            label.into(),
+        ))
+        .height(Length::Fill)
+        .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, 10.0]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| item_style(&look, false, status))
+    .into()
+}
+
 fn option<'a, M: Clone + 'a>(
     look: &Look,
     lead: Lead<'a, M>,
@@ -88,6 +113,17 @@ fn option<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A menu row that may be checked, marked when the keyboard is on it.
+pub fn menu_item_at<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: impl Into<String>,
+    state: (bool, bool),
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    option(look, lead, label.into(), None, state, on_press)
+}
+
 /// A menu row with a second line saying what it does. A checked row shows a check; a row without a message is dimmed
 /// and cannot be pressed.
 pub fn menu_entry<'a, M: Clone + 'a>(
@@ -130,6 +166,42 @@ pub fn menu_entry<'a, M: Clone + 'a>(
     .on_press_maybe(on_press)
     .style(move |_, status| item_style(&look, false, status))
     .into()
+}
+
+/// A two-line menu option made of `face`, as wide as its menu.
+pub fn menu_press<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(iced::Alignment::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(super::tokens::ROW_TALL))
+    .padding(iced::Padding::from([0.0, 10.0]))
+    .on_press(on_press)
+    .style(move |_, status| item_style(&look, false, status))
+    .into()
+}
+
+/// A line of a list that is pressed like a menu option; `chosen` keeps it lit.
+pub fn press_row<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    chosen: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(face)
+        .width(Length::Fill)
+        .padding(super::tokens::SP1)
+        .on_press(on_press)
+        .style(move |_, status| item_style(&look, chosen, status))
+        .into()
 }
 
 /// The style of a menu option.

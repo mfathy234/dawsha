@@ -1,22 +1,25 @@
 //! The Home board: the header with the greeting and the counts, then the cards the person arranged on a grid.
 //! The numbers come from `home`, `home_data` and `home_layout`; these files lay them out with the design system.
 
-use crate::app::{App, Msg};
+use crate::app::{App, HomeBoardMsg, Msg};
 use crate::home::CardGroups;
-use crate::home_layout::{columns_for, place, widget_info, Cell};
+use crate::home_layout::{columns_for, place, widget_info, Cell, GRID_COLUMNS};
 use crate::theme::Palette;
+use crate::ui::resize_grip::resize_grip;
 use crate::ui::{self, dash, placed, Look};
-use iced::widget::{column, container, mouse_area, responsive};
+use iced::widget::{column, container, mouse_area, responsive, stack};
 use iced::{Element, Length, Padding};
 
 use super::home_board::{board_header, welcome_card};
 use super::home_day::{day_body, day_tools};
+pub(super) use super::home_edit::undo_toast;
 use super::home_edit::{edit_bar, handle, remove_tool};
 use super::home_limits::limits_column;
 use super::home_needs::{needs_body, needs_tools};
 use super::home_pip::pip_card;
 use super::home_ports::ports_body;
 use super::home_pr::{pr_body, pr_tools};
+use super::home_scheduled::{scheduled_body, scheduled_tools};
 use super::home_tokens::tokens_body;
 use super::home_upnext::{upnext_body, upnext_tools};
 
@@ -45,10 +48,11 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 bottom: 0.0,
             }));
         }
-        let page = page.push(ui::page(&look, board(app, &groups, columns_for(width), p)));
+        let columns = columns_for(width);
+        let page = page.push(ui::page(&look, board(app, &groups, columns, width, p)));
         if app.home.board.editing {
             // A card let go between cards, or dragged off the page, still ends the drag and is saved.
-            let drop = || Msg::HomeBoard(crate::app::HomeBoardMsg::Drop);
+            let drop = || Msg::HomeBoard(HomeBoardMsg::Drop);
             mouse_area(page).on_release(drop()).on_exit(drop()).into()
         } else {
             page.into()
@@ -58,12 +62,20 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
 }
 
 /// The cards, each on its cells.
-fn board(app: &App, groups: &CardGroups, columns: u16, p: Palette) -> Element<'static, Msg> {
+fn board(
+    app: &App,
+    groups: &CardGroups,
+    columns: u16,
+    width: f32,
+    p: Palette,
+) -> Element<'static, Msg> {
     let layout = &app.settings.home_layout;
     let (row, gap) = ROWS[usize::from(layout.compact)];
+    // One column and one row with their gap, and how many columns the grid has.
+    let pitch = ((width + gap) / f32::from(columns), row + gap, columns);
     let cards = place(layout, columns)
         .into_iter()
-        .map(|(id, cell)| (spot(cell), widget(app, groups, id, cell, p)))
+        .map(|(id, cell)| (spot(cell), widget(app, groups, id, cell, pitch, p)))
         .collect::<Vec<_>>();
     if cards.is_empty() {
         let look = Look::new(p);
@@ -87,6 +99,7 @@ fn widget(
     groups: &CardGroups,
     id: &'static str,
     cell: Cell,
+    pitch: (f32, f32, u16),
     p: Palette,
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
@@ -98,7 +111,7 @@ fn widget(
                 &look,
                 Some(handle(id, p)),
                 title,
-                vec![remove_tool(id, title, p)],
+                vec![remove_tool(id, p)],
                 content,
                 true,
             )
@@ -109,7 +122,7 @@ fn widget(
     let card = |mut tools: Vec<Element<'static, Msg>>, body: Element<'static, Msg>| {
         let lead = editing.then(|| handle(id, p));
         if editing {
-            tools = vec![remove_tool(id, title, p)];
+            tools = vec![remove_tool(id, p)];
         }
         dash::panel_card(&look, lead, title, tools, body, editing)
     };
@@ -132,6 +145,7 @@ fn widget(
         "needs" => card(needs_tools(app, p), list(needs_body(app, p))),
         "pr" => card(pr_tools(app, p), list(pr_body(app, p))),
         "upnext" => card(upnext_tools(app, p), list(upnext_body(app, p))),
+        "scheduled" => card(scheduled_tools(p), list(scheduled_body(app, p))),
         "tokens" => card(Vec::new(), list(tokens_body(app, p))),
         "sessions" => card(Vec::new(), list(sessions_body(app, groups, p))),
         "recap" => card(Vec::new(), list(recap_body(app, p))),
@@ -140,10 +154,30 @@ fn widget(
         _ => card(Vec::new(), list(ports_body(app, p))),
     };
     if editing {
+        let picked = app.home.board.selected == Some(id);
+        let content = stack![
+            content,
+            container(resize_grip(
+                &look,
+                Msg::HomeBoard(HomeBoardMsg::ResizeStart(id)),
+                move |moved| {
+                    let columns = (moved.x / pitch.0).round() * f32::from(GRID_COLUMNS / pitch.2);
+                    let rows = (moved.y / pitch.1).round();
+                    Msg::HomeBoard(HomeBoardMsg::ResizeBy(columns as i32, rows as i32))
+                },
+                Msg::HomeBoard(HomeBoardMsg::ResizeEnd),
+            ))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_right(Length::Fill)
+            .align_bottom(Length::Fill),
+        ]
+        .push(picked.then(|| dash::picked_ring(&look)))
+        .into();
         dash::drop_zone(
             content,
-            Msg::HomeBoard(crate::app::HomeBoardMsg::Over(id)),
-            Msg::HomeBoard(crate::app::HomeBoardMsg::Drop),
+            Msg::HomeBoard(HomeBoardMsg::Over(id)),
+            Msg::HomeBoard(HomeBoardMsg::Drop),
         )
     } else {
         content

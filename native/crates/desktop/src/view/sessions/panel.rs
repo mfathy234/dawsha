@@ -15,13 +15,16 @@ fn icon_of(tab: SideTab) -> icons::Icon {
         SideTab::Session => icons::INFO,
         SideTab::Changes => icons::DIFF,
         SideTab::Plan => icons::TAB_LIST,
+        SideTab::Checks => icons::CIRCLE_CHECK,
+        SideTab::InChat => icons::INVENTORY,
+        SideTab::Http => icons::NAV_HTTP,
     }
 }
 
 /// The panel, `width` wide: the card with its resize edge, or the folded rail.
 pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Element<'a, Msg> {
     let look = Look::new(p);
-    if !app.settings.sessions.panel_open {
+    if !app.side_shown(app.sessions_room()) {
         let show = ui::icon_btn(
             &look,
             icons::CHEVRON_LEFT,
@@ -45,9 +48,13 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         false,
         Some(send(SessionsMsg::PanelOpen(false))),
     );
+    let grid = ui::btn(&look, Kind::Ghost, "Back to grid")
+        .size(ui::Size::Sm)
+        .on_press(Msg::SetLayout(crate::app::Layout::Grid));
     let head = row![
         ui::line(&look, Role::SectionTitle, Ink::Text, tab.label()),
         Space::new().width(Length::Fill),
+        grid,
         fold
     ]
     .align_y(Alignment::Center);
@@ -57,8 +64,9 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
             .into_iter()
             .map(|each| ui::PanelTabItem {
                 icon: icon_of(each),
-                label: each.label(),
+                label: each.short(),
                 selected: each == tab,
+                count: count_of(app, each),
                 on_press: send(SessionsMsg::Tab(each)),
             })
             .collect(),
@@ -68,6 +76,9 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         (Some(_), SideTab::Session) => crate::view::session::session_body(app, p),
         (Some(pane), SideTab::Changes) => changes(app, pane, &look),
         (Some(pane), SideTab::Plan) => plan(app, pane, &look),
+        (Some(pane), SideTab::Checks) => super::checks::checks(app, pane, &look),
+        (Some(_), SideTab::InChat) => crate::view::in_chat::in_chat_body(app, p),
+        (Some(pane), SideTab::Http) => super::http::calls(app, pane, &look),
     };
     let edge =
         ui::sessions::resize_edge(send(SessionsMsg::ResizeStart), send(SessionsMsg::ResizeEnd));
@@ -78,6 +89,39 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     .width(Length::Fixed(width + crate::theme::GAP))
     .height(Length::Fill)
     .into()
+}
+
+/// The small number beside a tab's icon.
+fn count_of(app: &App, tab: SideTab) -> String {
+    let Some(pane) = app.panes.get(app.focused) else {
+        return String::new();
+    };
+    let session = pane.snapshot.session;
+    match tab {
+        SideTab::Changes => match status(app, pane) {
+            Some(PaneGitStatus::Ready(status)) if !status.info.files.is_empty() => {
+                status.info.files.len().to_string()
+            }
+            _ => String::new(),
+        },
+        SideTab::Plan => app
+            .todo_plans
+            .get(&session)
+            .filter(|steps| !steps.is_empty())
+            .map_or_else(String::new, |steps| {
+                let done = steps
+                    .iter()
+                    .filter(|step| step.status == "completed")
+                    .count();
+                format!("{done}/{}", steps.len())
+            }),
+        SideTab::Checks if super::checks::running(app, session) => "…".to_owned(),
+        SideTab::Http => match super::http::waiting(app, session) {
+            0 => String::new(),
+            n => n.to_string(),
+        },
+        _ => String::new(),
+    }
 }
 
 /// The git status of the pane's folder, as the header reads it.

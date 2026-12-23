@@ -120,6 +120,7 @@ pub fn prepare_mcp(app: &App) -> Task<Msg> {
 
 /// Copies what a request reads from the window, so turning access off or removing a project takes effect at once.
 pub(super) fn sync_hub(app: &App) {
+    super::http::agents::sync(app);
     let mut shared = app.agents.host.lock();
     shared.access = app.settings.mission_agent_access;
     shared.projects = app.settings.recent_folders.clone();
@@ -154,7 +155,10 @@ pub(super) fn observe(app: &mut App, message: &Message) {
     match message {
         Message::Exit { session, .. } => pane_gone(app, *session),
         Message::Tail { request, text } => agent_jobs::tail(app, *request, text),
-        Message::Bye => app.agents.host.lock().panes.clear(),
+        Message::Bye => {
+            app.agents.host.lock().panes.clear();
+            app.http_agents.hub.close_all();
+        }
         _ => {}
     }
 }

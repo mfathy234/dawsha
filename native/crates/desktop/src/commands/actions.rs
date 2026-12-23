@@ -167,8 +167,11 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.gridTiles" => vec![Msg::Sessions(SessionsMsg::Style(GridStyle::Tiles))],
         "view.grid" if super::is_sessions(app.layout) => layout(app.layout),
         "view.grid" => vec![Msg::Sessions(SessionsMsg::Open)],
-        "view.skills" => panel(PanelTab::Skills),
-        "view.usage" => panel(PanelTab::Usage),
+        "view.skills" => layout(Layout::Skills),
+        "view.usage" => layout(Layout::Usage),
+        "view.projects" => layout(Layout::Projects),
+        "view.inbox" if app.layout == Layout::Inbox => layout(Layout::Grid),
+        "view.inbox" => layout(Layout::Inbox),
         "view.session-panel" if app.panel.open => vec![Msg::TogglePanel],
         "view.session-panel" => panel(PanelTab::Session),
         "view.settings" => settings().into_iter().collect(),
@@ -184,11 +187,18 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
 /// The messages that run the command, in order.
 pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
+        "session.broadcast" => vec![Msg::Sidebar(SidebarMsg::Broadcast(
+            crate::app::broadcast::BroadcastMsg::Open(None),
+        ))],
+        "session.timeline" => vec![Msg::Timeline(
+            crate::app::session_timeline::TimelineMsg::Open,
+        )],
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
         "layout.restore-earlier" => vec![Msg::Layouts(LayoutMsg::RestoreEarlier)],
         "layout.save" => vec![Msg::Layouts(LayoutMsg::Save)],
         "layout.manage" if !app.sessions.layouts_open => vec![Msg::Sessions(SessionsMsg::Layouts)],
+        "compare.open" => vec![Msg::Compare(crate::app::compare::CompareMsg::Open)],
         "files.branch" => vec![
             Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
             Msg::Files(FilesMsg::ScmBranches),

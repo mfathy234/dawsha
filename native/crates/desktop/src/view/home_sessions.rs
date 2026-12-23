@@ -13,7 +13,7 @@ pub(super) fn session_groups(app: &App) -> CardGroups {
         .panes
         .iter()
         .enumerate()
-        .filter(|(_, pane)| pane.kind.agent().is_some())
+        .filter(|(_, pane)| pane.kind.agent().is_some() && pane.mine.snooze.is_none())
         .map(|(index, pane)| SessionCard {
             pane: index,
             title: pane.name.clone(),

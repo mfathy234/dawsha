@@ -78,6 +78,24 @@ fn projects(app: &App) -> Vec<Command> {
         .collect()
 }
 
+fn presets(app: &App) -> Vec<Command> {
+    app.settings
+        .presets
+        .iter()
+        .map(|preset| {
+            let start = crate::app::presets::PresetMsg::Start(preset.id.clone());
+            let mut command = entry(
+                format!("preset:{}", preset.id),
+                format!("Start preset: {}", preset.name),
+                "Projects",
+                Msg::Preset(start),
+            );
+            command.mark = Some(preset.agent).filter(|kind| *kind != Kind::Shell);
+            command
+        })
+        .collect()
+}
+
 fn accounts(app: &App) -> Vec<Command> {
     let Some(view) = app.panel.accounts.view.as_ref().filter(|v| v.available) else {
         return Vec::new();
@@ -180,6 +198,7 @@ fn saved_layouts(app: &App) -> Vec<Command> {
 pub(super) fn commands(app: &App) -> Vec<Command> {
     let mut commands = sessions(app);
     commands.extend(projects(app));
+    commands.extend(presets(app));
     commands.extend(accounts(app));
     commands.extend(chat_switches(app));
     commands.extend(turn_checks(app));

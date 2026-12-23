@@ -4,9 +4,16 @@
 
 mod profiler;
 mod scm_panel;
+mod side_tools;
 mod testing;
-pub use profiler::ProfilerState;
-pub use scm_panel::{CommitDraft, ImagePair, ImageView, ScmMenu, ScmPanel, ScmUi};
+pub use profiler::{
+    HotSort, ProfilerConfirm, ProfilerState, ProfilerTab, ProfilerWork, COUNTER_POINTS,
+};
+pub use scm_panel::{
+    letter_code, CommitDraft, ImagePair, ImageView, ReviewFile, ReviewGroup, ReviewSession,
+    ScmMenu, ScmPanel, ScmUi,
+};
+pub use side_tools::{DepsTab, PrTab, ToolTabMsg};
 pub use testing::TestingState;
 
 use crate::app::files::editor::EditorDocument;
@@ -71,8 +78,14 @@ pub enum FilesBottomPanel {
     Problems,
     /// Project configuration.
     Config,
+    /// Outdated packages.
+    Dependencies,
+    /// The current branch's pull request.
+    PullRequest,
     /// Discovered tests and their latest results.
     TestResults,
+    /// A local development server's page, in the built-in browser.
+    Browser,
 }
 
 /// The content shown in the Files inspector.
@@ -230,6 +243,14 @@ pub struct FilesState {
     pub mode: FilesMode,
     /// Selected panel tab below the editor.
     pub bottom_panel: FilesBottomPanel,
+    /// The Dependencies tab.
+    pub deps: DepsTab,
+    /// The Pull request tab.
+    pub pr: PrTab,
+    /// Where the list of sessions for the feedback is open.
+    pub pr_send_menu: Option<iced::Point>,
+    /// The bottom panel tabs that did not fit, while their list is open.
+    pub tabs_menu: Option<(iced::Point, Vec<FilesBottomPanel>)>,
     /// Whether the bottom panel body is expanded.
     pub bottom_panel_open: bool,
     /// The preferred expanded panel height.
@@ -250,6 +271,9 @@ pub struct FilesState {
     /// Whether the path bar's more menu is open.
     pub path_menu_open: bool,
     pub tabs: Vec<OpenTab>,
+    /// The tab under the pointer, and the one being dragged.
+    pub tab_hover: Option<usize>,
+    pub tab_drag: Option<usize>,
     /// A file open requested before the project's folder listing arrived.
     pub pending_open: Option<(String, Option<usize>, Option<usize>)>,
     /// The editable document for each loaded text tab.
@@ -309,6 +333,8 @@ pub struct FilesState {
     pub disk_dialog: Option<DiskDialog>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
+    /// The latest "Ask agent" collection request; late results are ignored.
+    pub ask_agent_run: u64,
     /// Increasing id for Explorer and editor launch requests.
     pub action_request_number: u64,
     /// Local and committed versions shown in the History pane.
@@ -820,8 +846,8 @@ pub struct ScmState {
     pub selected: Option<String>,
     /// Diff text for the selected file.
     pub diff: Option<ScmDiff>,
-    /// Whether the diff is inline.
-    pub inline: bool,
+    /// Whether the diff shows the two versions next to each other instead of in one column.
+    pub side_by_side: bool,
     /// Commit message text.
     pub commit_message: String,
     /// Feedback from the latest action.
@@ -976,7 +1002,7 @@ impl FilesState {
     }
 
     /// Copies what belongs to the window, not to a project.
-    fn hand_window_to(&self, next: &mut Self) {
+    fn hand_window_to(&mut self, next: &mut Self) {
         next.show_ignored = self.show_ignored;
         next.mode = self.mode;
         next.bottom_panel = self.bottom_panel;
@@ -988,6 +1014,8 @@ impl FilesState {
         next.column_drag_start = self.column_drag_start;
         next.inspector_tab = self.inspector_tab;
         next.inspector_hidden = self.inspector_hidden;
+        // A half-typed comment travels along, so it can be saved for the checkout it was written in.
+        next.scm.panel.editing = self.scm.panel.editing.take();
     }
 
     fn should_retain_when_hidden(&self) -> bool {
@@ -1003,6 +1031,7 @@ impl FilesState {
             || self.profiler.busy
             || self.profiler.counters_running
             || self.profiler.counter_read_pending
+            || self.profiler.work.is_some()
             || self.scm.busy
             || self.scm.baseline_busy
             || self.scm.history_busy
@@ -1121,7 +1150,7 @@ impl FilesState {
     }
 }
 
-fn same_folder(left: Option<&str>, right: Option<&str>) -> bool {
+pub(crate) fn same_folder(left: Option<&str>, right: Option<&str>) -> bool {
     match (left, right) {
         (None, None) => true,
         (Some(left), Some(right)) => {
@@ -1534,6 +1563,10 @@ pub enum FilesMsg {
     EncodingMenuToggle,
     ActivateTab(usize),
     CloseTab(usize),
+    /// The pointer is over this open file's tab.
+    TabHover(Option<usize>),
+    /// The left button went down somewhere in Files.
+    TabPress,
     /// The file of a tab was read.
     Viewed(String, Result<ViewFile, String>),
     /// An editable text file finished loading.
@@ -1748,6 +1781,12 @@ pub enum FilesMsg {
     ),
     /// Run code navigation at the active editor caret.
     NavigationGo(dawsha_lsp::nav_client::NavQuery),
+    /// Add the active selection or symbol and its references to an agent prompt.
+    AskAgent,
+    /// The code context was collected for this request and folder.
+    AskAgentDone(u64, String, String, Result<String, String>),
+    /// Ask an agent about the open profiler trace or heap comparison.
+    ProfilerAsk,
     /// A code navigation query completed for its originating file.
     NavigationGoLoaded(
         u64,
@@ -1854,6 +1893,14 @@ pub enum FilesMsg {
     ProfilerOpenTrace(String),
     /// A trace was opened.
     ProfilerTraceOpened(Result<dawsha_profiler::model::OpenTrace, String>),
+    /// Dims the flame graph's frames that do not hold these words.
+    ProfilerSearch(String),
+    /// Picks a frame of the flame graph.
+    ProfilerPickNode(usize),
+    /// Zooms the flame graph to a frame.
+    ProfilerZoom(usize),
+    /// Escape on the profiler document: the zoom first, then the document.
+    ProfilerEscape,
     /// Shows the profiler frame and inclusive time under the pointer.
     ProfilerFrameHovered(Option<(String, f64)>),
     /// Opens a profiler frame's project source when it resolves inside the project.
@@ -1868,12 +1915,32 @@ pub enum FilesMsg {
         String,
         Result<dawsha_profiler::gcdump::HeapDiff, String>,
     ),
+    /// Opens the profiler's document on a view, or closes it.
+    ProfilerStage(Option<ProfilerTab>),
+    /// Opens or closes the process list.
+    ProfilerTargetToggle,
+    /// Opens a saved trace in the document.
+    ProfilerPickTrace(String),
+    /// Opens the heap view on a snapshot and the one before it.
+    ProfilerPickHeap(String),
+    /// Pauses or resumes the live counters.
+    ProfilerPause,
+    /// Sorts the hot spots.
+    ProfilerSort(HotSort),
+    /// Answers the profiler's question.
+    ProfilerConfirm(bool),
+    /// A recording started, or did not.
+    ProfilerRecordStarted(Result<(), String>),
+    /// A heap snapshot was taken, or was not.
+    ProfilerHeapTaken(Result<(), String>),
     /// Export the open trace or its hot paths through a save dialog.
     ProfilerExport(String, bool),
     /// A profiler operation completed.
     ProfilerOperationDone(Result<(), String>),
     /// The Source control screen.
     Scm(ScmUi),
+    /// The Dependencies and Pull request tabs.
+    ToolTab(ToolTabMsg),
 }
 
 /// The project-local TypeScript server candidate and its approval state.

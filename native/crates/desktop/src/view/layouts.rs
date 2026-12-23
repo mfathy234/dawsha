@@ -14,6 +14,14 @@ use iced::{Alignment, Element, Length, Padding};
 use serde_json::Value;
 
 const LIST_HEIGHT: f32 = 320.0;
+const LIST_MIN: f32 = 120.0;
+/// What the popover holds beside the saved list, with the top bar above it.
+const POPOVER_REST: f32 = 400.0;
+
+/// The tallest the saved list gets: a short window scrolls it instead of cutting the popover off.
+fn saved_height(app: &App) -> f32 {
+    (app.window.height - POPOVER_REST).clamp(LIST_MIN, LIST_HEIGHT)
+}
 
 fn send(message: LayoutMsg) -> Msg {
     Msg::Layouts(message)
@@ -149,7 +157,7 @@ pub(super) fn saved_section<'a>(app: &App, look: &Look) -> Vec<Element<'a, Msg>>
         items.push(container(words).padding(Padding::from([SP2, SP3])).into());
     } else {
         let rows = column(saved.iter().map(|layout| saved_row(app, look, layout))).spacing(SP2);
-        items.push(ui::scroll_fit(look, rows, LIST_HEIGHT));
+        items.push(ui::scroll_fit(look, rows, saved_height(app)));
     }
     let can_save = app.panes.iter().any(|pane| !pane.ended());
     let save = small(
@@ -161,27 +169,6 @@ pub(super) fn saved_section<'a>(app: &App, look: &Look) -> Vec<Element<'a, Msg>>
     items.push(ui::menu_separator(look));
     items.push(container(save).padding(Padding::from([SP1, SP2])).into());
     items
-}
-
-/// The "Your layout" card of Settings, Agent status.
-pub(super) fn settings_card<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
-    let restore = ui::btn(look, Kind::Default, "Restore an earlier layout…")
-        .size(Size::Sm)
-        .icon(icons::HISTORY)
-        .on_press(send(LayoutMsg::RestoreEarlier));
-    let body = column![
-        ui::setting_row_flush(
-            look,
-            "Keep layout snapshots",
-            Some("Dawsha saves your layout as you work, so a crash or a wrong close can be undone. The last 48 are kept, one every 15 minutes at most.".into()),
-            ui::toggle(look, app.settings.agent_status.layout_snapshots, |on| send(
-                LayoutMsg::Snapshots(on)
-            )),
-        ),
-        restore,
-    ]
-    .spacing(SP2);
-    ui::card_headed(look, "Your layout", vec![], body).into()
 }
 
 fn earlier<'a>(app: &App, look: &Look, list: &[LayoutSnapshot]) -> Element<'a, Msg> {

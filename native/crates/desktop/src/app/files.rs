@@ -1,5 +1,6 @@
 //! The Files layout's glue: project watching and message dispatch for the explorer, editor, navigation, tests, and profiler.
 
+mod ask_agent;
 mod config;
 mod debug;
 pub(crate) mod debug_run;
@@ -19,10 +20,12 @@ pub mod navigation;
 mod ops;
 mod profiler;
 mod rename_ops;
+pub mod review;
 mod row_menu;
 pub mod scm;
 pub mod scm_panel;
 mod search;
+pub mod side_tools;
 mod stale;
 mod testing_profiler;
 mod timeline;
@@ -196,11 +199,8 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         app.files.bottom_panel_drag_start = None;
         app.files.column_drag_start = None;
         if app.files.profiler.counters_running {
-            app.files.profiler.counters_running = false;
-            app.files.profiler.counter_due = None;
-            if let Some(service) = &app.files.profiler.service {
-                service.counters_stop();
-            }
+            profiler::stop_counters(&mut app.files);
+            app.files.profiler.resume_counters = true;
         }
         return Task::none();
     }
@@ -334,6 +334,11 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
     for event in events {
         app.files.testing.apply_event(event);
     }
+    if std::mem::take(&mut app.files.profiler.resume_counters)
+        && app.files.mode == crate::files_ui::FilesMode::Profiler
+    {
+        return profiler::show(&mut app.files);
+    }
     if app.files.mode == crate::files_ui::FilesMode::Profiler
         && app.files.profiler.counters_running
         && !app.files.profiler.counter_read_pending
@@ -457,7 +462,10 @@ fn list(state: &mut FilesState, folder: String) -> Task<Msg> {
 
 fn refresh(app: &mut App) -> Task<Msg> {
     match app.files.folder.clone() {
-        Some(folder) => list(&mut app.files, folder),
+        Some(folder) => {
+            let listed = list(&mut app.files, folder);
+            Task::batch([listed, side_tools::ensure(app)])
+        }
         None => Task::none(),
     }
 }
@@ -540,6 +548,9 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         }
         other => other,
     };
+    if let FilesMsg::ToolTab(message) = message {
+        return side_tools::update(app, message);
+    }
     if let Some(task) = row_menu::update(app, message.clone()) {
         return task;
     }
@@ -637,11 +648,21 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::BottomPanelSelect(tab) => {
             app.files.bottom_panel = tab;
             app.files.bottom_panel_open = true;
+            app.files.tabs_menu = None;
             save_panel_settings(app);
+            let ready = side_tools::ensure(app);
+            if tab == crate::files_ui::FilesBottomPanel::Browser {
+                return Task::batch([
+                    ready,
+                    iced::widget::operation::focus(crate::browser_ui::address_id()),
+                ]);
+            }
+            return ready;
         }
         FilesMsg::BottomPanelToggle => {
             app.files.bottom_panel_open = !app.files.bottom_panel_open;
             save_panel_settings(app);
+            return side_tools::ensure(app);
         }
         FilesMsg::BottomPanelResizeStart => {
             if app.files.bottom_panel_open {
@@ -654,7 +675,10 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 save_panel_settings(app);
             }
         }
+        FilesMsg::TabHover(index) => app.files.tab_hover = index,
+        FilesMsg::TabPress => app.files.tab_drag = app.files.tab_hover,
         FilesMsg::DragEnd => {
+            drop_tab(&mut app.files);
             let panel_dragged = app.files.bottom_panel_drag_start.take().is_some();
             let column_dragged = app.files.column_drag_start.take().is_some();
             if panel_dragged || column_dragged {
@@ -686,6 +710,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.encoding_menu_open = !app.files.encoding_menu_open;
         }
         FilesMsg::PathMenuToggle => app.files.path_menu_open = !app.files.path_menu_open,
+        FilesMsg::ProfilerAsk => return super::ask_profiler(app),
         FilesMsg::SetMode(mode) => {
             app.files.path_menu_open = false;
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
@@ -699,11 +724,15 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
             app.files.mode = mode;
             if was_profiler && mode != crate::files_ui::FilesMode::Profiler {
-                app.files.profiler.counters_running = false;
-                app.files.profiler.counter_due = None;
-                if let Some(service) = &app.files.profiler.service {
-                    service.counters_stop();
-                }
+                app.files.profiler.target_open = false;
+                profiler::stop_counters(&mut app.files);
+            }
+            if mode == crate::files_ui::FilesMode::Profiler {
+                return if app.files.profiler.loaded_folder != app.files.folder {
+                    testing_profiler::profiler_refresh(&mut app.files)
+                } else {
+                    profiler::show(&mut app.files)
+                };
             }
             if mode == crate::files_ui::FilesMode::Debug {
                 return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
@@ -727,6 +756,25 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
         }
         FilesMsg::DismissNotice => app.files.notice = None,
+        FilesMsg::AskAgent => {
+            app.files.path_menu_open = false;
+            return ask_agent::ask_agent(app);
+        }
+        FilesMsg::AskAgentDone(run, folder, path, result) => {
+            if run != app.files.ask_agent_run
+                || app.files.folder.as_deref() != Some(folder.as_str())
+                || app.files.active_path() != Some(path.as_str())
+            {
+                return Task::none();
+            }
+            match result {
+                Ok(prompt) => {
+                    app.files.notice = None;
+                    return super::ask::ask(app, prompt, Some(folder), true);
+                }
+                Err(error) => app.files.notice = Some(error),
+            }
+        }
         _ => {}
     }
     Task::none()
@@ -743,4 +791,18 @@ fn save_panel_settings(app: &mut App) {
         settings.files_explorer_width = explorer_width;
         settings.files_inspector_width = inspector_width;
     });
+}
+
+/// Moves the dragged tab to the place of the one it was let go on; the open file stays open.
+fn drop_tab(state: &mut crate::files_ui::FilesState) {
+    let (Some(from), Some(to)) = (state.tab_drag.take(), state.tab_hover) else {
+        return;
+    };
+    if from == to || from >= state.tabs.len() || to >= state.tabs.len() {
+        return;
+    }
+    let active = state.active_path().map(str::to_string);
+    let tab = state.tabs.remove(from);
+    state.tabs.insert(to, tab);
+    state.active = active.and_then(|path| state.tabs.iter().position(|t| t.path == path));
 }

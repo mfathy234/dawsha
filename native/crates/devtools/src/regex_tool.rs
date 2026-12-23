@@ -1,7 +1,65 @@
 //! Regex evaluation with bounded output, match groups, and JavaScript-style flags.
 
-use fancy_regex::RegexBuilder;
+use rquickjs::{Context, Exception, Runtime};
+use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const TIME_LIMIT: Duration = Duration::from_millis(500);
+const MEMORY_LIMIT: usize = 48 * 1024 * 1024;
+const REGEX_SCRIPT: &str = r#"(() => {
+  const pattern = globalThis.__dawshaPattern;
+  const flags = globalThis.__dawshaFlags;
+  const input = globalThis.__dawshaInput;
+  const replacement = globalThis.__dawshaReplacement;
+  const replaceEnabled = globalThis.__dawshaReplaceEnabled;
+  const regex = new RegExp(pattern, flags);
+  const matches = [];
+  let truncated = false;
+
+  if (pattern !== '') {
+    if (!regex.global) {
+      const match = regex.exec(input);
+      if (match) matches.push(matchValue(match, 0));
+    } else {
+      while (matches.length < 500) {
+        const match = regex.exec(input);
+        if (match === null) break;
+        matches.push(matchValue(match, matches.length));
+        if (match[0].length === 0) {
+          if (regex.lastIndex >= input.length) break;
+          const point = input.codePointAt(regex.lastIndex) ?? 0;
+          regex.lastIndex += (regex.unicode || regex.unicodeSets) && point > 0xffff ? 2 : 1;
+        }
+      }
+      if (matches.length === 500 && regex.lastIndex <= input.length) {
+        truncated = regex.exec(input) !== null;
+      }
+    }
+  }
+
+  function matchValue(match, index) {
+    const named = Object.fromEntries(
+      Object.entries(match.groups ?? {}).map(([name, value]) => [name, value ?? null])
+    );
+    return {
+      index,
+      start: match.index,
+      end: match.index + match[0].length,
+      matched: match[0],
+      groups: match.slice(1).map(value => value ?? null),
+      named_groups: named
+    };
+  }
+
+  return JSON.stringify({
+    matches,
+    truncated,
+    replaced: replaceEnabled ? (pattern === '' ? input : input.replace(new RegExp(pattern, flags), replacement)) : null
+  });
+})()"#;
 
 /// A named regex preset shown by the Electron Regex tester.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,14 +88,14 @@ pub fn regex_presets() -> &'static [RegexPreset] {
     ]
 }
 
-/// One match and its byte offsets into the input string.
+/// One match and its JavaScript-compatible UTF-16 offsets into the input string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegexMatch {
     /// Zero-based match index.
     pub index: usize,
-    /// Starting byte offset in the Rust UTF-8 input string.
+    /// Starting UTF-16 code unit offset, matching JavaScript string indices.
     pub start: usize,
-    /// Ending byte offset in the Rust UTF-8 input string.
+    /// Ending UTF-16 code unit offset, matching JavaScript string indices.
     pub end: usize,
     /// Full matched text.
     pub matched: String,
@@ -64,92 +122,71 @@ pub fn evaluate_regex(
     input: &str,
     replacement: Option<&str>,
 ) -> Result<RegexEvaluation, String> {
-    let mut seen = String::new();
-    for flag in flags.chars() {
-        if !"gimsu".contains(flag) {
-            return Err(format!("Invalid regular expression flag: {flag}"));
+    let normalized_flags = normalize_flags(flags);
+    let started = Instant::now();
+    let timeout = Arc::new(AtomicBool::new(false));
+    let runtime = Runtime::new().map_err(|_| "The pattern could not be tested here.".to_owned())?;
+    runtime.set_memory_limit(MEMORY_LIMIT);
+    let handler_timeout = Arc::clone(&timeout);
+    runtime.set_interrupt_handler(Some(Box::new(move || {
+        let is_over_time = started.elapsed() >= TIME_LIMIT;
+        if is_over_time {
+            handler_timeout.store(true, Ordering::Relaxed);
         }
-        if seen.contains(flag) {
-            return Err(format!("Duplicate regular expression flag: {flag}"));
-        }
-        seen.push(flag);
-    }
-    if pattern.is_empty() {
-        return Ok(RegexEvaluation {
-            matches: Vec::new(),
-            truncated: false,
-            replaced: replacement.map(|_| input.to_string()),
-        });
-    }
-    let regex = RegexBuilder::new(pattern)
-        .case_insensitive(seen.contains('i'))
-        .multi_line(seen.contains('m'))
-        .dot_matches_new_line(seen.contains('s'))
-        .build()
-        .map_err(|error| error.to_string())?;
-    let mut matches = Vec::new();
-    let mut cursor = 0;
-    while let Some(captures) = regex
-        .captures_from_pos(input, cursor)
-        .map_err(|error| error.to_string())?
-    {
-        let whole = captures
-            .get(0)
-            .ok_or_else(|| "A regex match was missing its text.".to_string())?;
-        let index = matches.len();
-        let groups = (1..captures.len())
-            .map(|group| captures.get(group).map(|m| m.as_str().to_string()))
-            .collect();
-        let mut named_groups = BTreeMap::new();
-        for name in regex.capture_names().flatten() {
-            named_groups.insert(
-                name.to_string(),
-                captures.name(name).map(|m| m.as_str().to_string()),
-            );
-        }
-        matches.push(RegexMatch {
-            index,
-            start: whole.start(),
-            end: whole.end(),
-            matched: whole.as_str().to_string(),
-            groups,
-            named_groups,
-        });
-        if !seen.contains('g') || matches.len() >= 500 {
-            break;
-        }
-        cursor = if whole.end() == whole.start() {
-            next_char_boundary(input, whole.end())
-        } else {
-            whole.end()
-        };
-        if cursor > input.len() {
-            break;
-        }
-    }
-    let truncated = if seen.contains('g') && matches.len() == 500 {
-        let cursor = matches.last().map_or(0, |item| {
-            if item.end == item.start {
-                next_char_boundary(input, item.end)
-            } else {
-                item.end
-            }
-        });
-        cursor <= input.len()
-            && regex
-                .captures_from_pos(input, cursor)
-                .map_err(|error| error.to_string())?
-                .is_some()
-    } else {
-        false
-    };
-    let replaced = replacement.map(|value| {
-        if seen.contains('g') {
-            regex.replace_all(input, value).to_string()
-        } else {
-            regex.replace(input, value).to_string()
-        }
+        is_over_time
+    })));
+    let context =
+        Context::full(&runtime).map_err(|_| "The pattern could not be tested here.".to_owned())?;
+    let encoded = context.with(|ctx| {
+        let globals = ctx.globals();
+        globals
+            .set("__dawshaPattern", pattern)
+            .map_err(|_| "The pattern could not be tested here.".to_owned())?;
+        globals
+            .set("__dawshaFlags", normalized_flags.as_str())
+            .map_err(|_| "The pattern could not be tested here.".to_owned())?;
+        globals
+            .set("__dawshaInput", input)
+            .map_err(|_| "The pattern could not be tested here.".to_owned())?;
+        globals
+            .set("__dawshaReplaceEnabled", replacement.is_some())
+            .map_err(|_| "The pattern could not be tested here.".to_owned())?;
+        globals
+            .set("__dawshaReplacement", replacement.unwrap_or(""))
+            .map_err(|_| "The pattern could not be tested here.".to_owned())?;
+        ctx.eval::<String, _>(REGEX_SCRIPT).map_err(|_| {
+            ctx.catch()
+                .into_object()
+                .and_then(Exception::from_object)
+                .and_then(|exception| exception.message())
+                .unwrap_or_else(|| "Invalid regular expression.".into())
+        })
     });
+    let encoded = match encoded {
+        Ok(encoded) => encoded,
+        Err(_) if timeout.load(Ordering::Relaxed) => return Err("Pattern too slow".into()),
+        Err(error) => return Err(error),
+    };
+    if timeout.load(Ordering::Relaxed) {
+        return Err("Pattern too slow".into());
+    }
+    let value: Value = serde_json::from_str(&encoded)
+        .map_err(|_| "The regex result could not be read.".to_owned())?;
+    let matches = value
+        .get("matches")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "The regex result did not include matches.".to_owned())?
+        .iter()
+        .map(decode_match)
+        .collect::<Result<Vec<_>, _>>()?;
+    let truncated = value
+        .get("truncated")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| "The regex result did not include its match limit.".to_owned())?;
+    let replaced = value
+        .get("replaced")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     Ok(RegexEvaluation {
         matches,
         truncated,
@@ -157,8 +194,61 @@ pub fn evaluate_regex(
     })
 }
 
-fn next_char_boundary(text: &str, at: usize) -> usize {
-    text.get(at..)
-        .and_then(|tail| tail.chars().next())
-        .map_or(text.len().saturating_add(1), |ch| at + ch.len_utf8())
+fn normalize_flags(flags: &str) -> String {
+    let mut normalized = String::new();
+    for flag in flags.chars() {
+        if !normalized.contains(flag) {
+            normalized.push(flag);
+        }
+    }
+    normalized
+}
+
+fn decode_match(value: &Value) -> Result<RegexMatch, String> {
+    let index = value
+        .get("index")
+        .and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok())
+        .ok_or_else(|| "The regex match had an invalid index.".to_owned())?;
+    let start = value
+        .get("start")
+        .and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok())
+        .ok_or_else(|| "The regex match had an invalid start position.".to_owned())?;
+    let end = value
+        .get("end")
+        .and_then(Value::as_u64)
+        .and_then(|number| usize::try_from(number).ok())
+        .ok_or_else(|| "The regex match had an invalid end position.".to_owned())?;
+    let matched = value
+        .get("matched")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "The regex match had no text.".to_owned())?
+        .to_owned();
+    let groups = value
+        .get("groups")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "The regex match had invalid capture groups.".to_owned())?
+        .iter()
+        .map(optional_text)
+        .collect();
+    let named_groups = value
+        .get("named_groups")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "The regex match had invalid named capture groups.".to_owned())?
+        .iter()
+        .map(|(name, text)| (name.clone(), optional_text(text)))
+        .collect::<BTreeMap<_, _>>();
+    Ok(RegexMatch {
+        index,
+        start,
+        end,
+        matched,
+        groups,
+        named_groups,
+    })
+}
+
+fn optional_text(value: &Value) -> Option<String> {
+    value.as_str().map(str::to_owned)
 }

@@ -195,6 +195,33 @@ pub fn page_header<'a, M: 'a>(
     .into()
 }
 
+/// The header of a full page: the title, one line about it and end-aligned actions, over a seam.
+pub fn page_head<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    subtitle: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let words = column![
+        tc(look, Role::PageTitle, Ink::Text, title.into()),
+        tc(look, Role::Body, Ink::Text2, subtitle.into()),
+    ]
+    .spacing(SP1);
+    let mut head = row![container(words).width(Length::Fill)]
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    column![
+        container(head)
+            .padding(Padding::from([SP5, SP7]))
+            .width(Length::Fill),
+        super::card::seam(look)
+    ]
+    .into()
+}
+
 /// The tall Home header: the greeting in display type over a soft accent wash.
 pub fn hero_header<'a, M: 'a>(
     look: &Look,
@@ -284,6 +311,63 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// The widget id of the right side panel's scroll area.
+pub const SIDE_SCROLL: &str = "side-panel-body";
+
+fn named_scroll<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .id(iced::widget::Id::new(id))
+        .direction(thin())
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
+/// The Settings page's scroll area: the column starts under the header and keeps one gutter.
+pub fn settings_scroll<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(
+        container(content)
+            .padding(Padding {
+                top: SP4,
+                right: SP7,
+                bottom: SP7,
+                left: SP7,
+            })
+            .width(Length::Fill),
+    )
+    .id(id)
+    .direction(thin())
+    .height(Length::Fill)
+    .style(move |theme, status| scroll_style(&look, theme, status))
+    .into()
+}
+
+/// A plain vertical scroll area sized as one pane in a split view.
+pub fn scroll_sized<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    width: Length,
+    height: Length,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .direction(thin())
+        .width(width)
+        .height(height)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 /// A scroll region that fills its place and can be scrolled by `id`.
 pub fn scroll_named<'a, M: 'a>(
     look: &Look,
@@ -323,6 +407,24 @@ pub fn scroll_fit<'a, M: 'a>(
     let look = *look;
     container(
         scrollable(content)
+            .direction(thin())
+            .style(move |theme, status| scroll_style(&look, theme, status)),
+    )
+    .max_height(height)
+    .into()
+}
+
+/// [`scroll_fit`] with an id, so it can be scrolled from code.
+pub fn scroll_fit_named<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(
+        scrollable(content)
+            .id(iced::widget::Id::new(id))
             .direction(thin())
             .style(move |theme, status| scroll_style(&look, theme, status)),
     )
@@ -438,7 +540,12 @@ pub fn side_panel<'a, M: 'a>(
             .align_y(Vertical::Center),
         tabs,
         super::card::seam(look),
-        container(scroll(look, container(body).padding(SP4))).height(Length::Fill),
+        container(named_scroll(
+            look,
+            SIDE_SCROLL,
+            container(body).padding(SP4)
+        ))
+        .height(Length::Fill),
     ];
     if let Some(foot) = foot {
         col = col.push(super::card::seam(look)).push(

@@ -105,7 +105,9 @@ pub(super) fn refresh_workspaces(app: &App) -> Task<Msg> {
     })
 }
 
-fn read_worktrees(folder: &str) -> Result<(bool, Vec<crate::files_ui::CheckoutEntry>), String> {
+pub(super) fn read_worktrees(
+    folder: &str,
+) -> Result<(bool, Vec<crate::files_ui::CheckoutEntry>), String> {
     let output = dawsha_git::run_git(
         Path::new(folder),
         &["worktree", "list", "--porcelain", "-z"],

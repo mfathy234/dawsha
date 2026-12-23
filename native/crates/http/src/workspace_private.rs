@@ -32,14 +32,11 @@ pub fn save_workspace_with_secrets(
         }
         values.insert(scope.to_owned(), Value::Object(scoped));
     }
-    save_machine_state(
-        machine_file,
-        &Value::Object(Map::from_iter([(
-            String::from("values"),
-            Value::Object(values),
-        )])),
-        cipher,
-    )?;
+    // History, tabs and cookies live in the same file and are kept.
+    let mut state = load_machine_state(machine_file, cipher)?;
+    state["values"] = Value::Object(values);
+    state["activeEnvironmentId"] = workspace["activeEnvironmentId"].clone();
+    save_machine_state(machine_file, &state, cipher)?;
     let collected = collect_secrets(&normalized, provider)?;
     protect_request_values(&mut normalized, &collected, provider)?;
     crate::save_workspace(root, &normalized)
@@ -115,7 +112,59 @@ pub fn load_workspace_with_secrets(
             }
         }
     }
+    if let Some(active) = state["activeEnvironmentId"].as_str() {
+        if crate::resolve::by_id(&workspace, "environments", Some(active)).is_some() {
+            workspace["activeEnvironmentId"] = Value::String(active.to_owned());
+        }
+    }
+    let mut stored = Map::new();
+    stored_references(&workspace["collections"], provider, &mut stored)?;
+    workspace["storedSecrets"] = Value::Object(stored);
+    workspace["trustedScripts"] = state["trusted"].clone();
     Ok(workspace)
+}
+
+/// Records on this computer that the person trusts the scripts behind `entry`.
+pub fn save_script_trust(
+    machine_file: &Path,
+    cipher: &dyn MachineCipher,
+    entry: &str,
+) -> Result<(), String> {
+    let mut state = load_machine_state(machine_file, cipher)?;
+    crate::add_trust(&mut state["trusted"], entry);
+    save_machine_state(machine_file, &state, cipher)
+}
+
+/// The `{{globals:name}}` references that saving left in place of literal credentials.
+fn stored_references(
+    value: &Value,
+    provider: &dyn SecretProvider,
+    found: &mut Map<String, Value>,
+) -> Result<(), String> {
+    match value {
+        Value::String(text) => {
+            for part in text.split("{{globals:").skip(1) {
+                let Some((key, _)) = part.split_once("}}") else {
+                    continue;
+                };
+                if let Some(secret) = provider.get("globals", key)? {
+                    found.insert(format!("globals:{key}"), Value::String(secret));
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                stored_references(item, provider, found)?;
+            }
+        }
+        Value::Object(items) => {
+            for item in items.values() {
+                stored_references(item, provider, found)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn restore_scope(

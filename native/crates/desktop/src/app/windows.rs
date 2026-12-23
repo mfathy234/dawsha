@@ -5,10 +5,11 @@ use super::missions::close_engine;
 use super::panes::resize_all;
 use super::{prefs::change_settings, App, Msg};
 use crate::mini;
-use crate::settings::MiniBounds;
+use crate::settings::{MiniBounds, Settings};
 use crate::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
 use iced::{Point, Task};
 
@@ -115,7 +116,6 @@ pub fn show_main(main: Option<window::Id>) -> Task<Msg> {
             window::set_mode(id, window::Mode::Windowed),
             window::minimize(id, false),
             window::gain_focus(id),
-            Task::done(Msg::WindowVisible(true)),
         ]),
         None => Task::none(),
     }
@@ -135,14 +135,22 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         window::Event::FileDropped(path) if app.layout == super::Layout::Chat => {
             super::chat::attach_path(app, path)
         }
-        window::Event::CloseRequested => super::request_quit(app),
+        window::Event::CloseRequested => close_main(app, id),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
+            if !app.window_visible {
+                app.taskbar.made_anew();
+            }
+            app.window_visible = true;
+            app.window_is_focused = true;
             let task = focus_changed(app, true);
             set_reduced(system_reduced_motion());
             task
         }
-        window::Event::Unfocused => focus_changed(app, false),
+        window::Event::Unfocused => {
+            app.window_is_focused = false;
+            focus_changed(app, false)
+        }
         window::Event::Resized(size) => {
             app.window = size;
             resize_all(app);
@@ -179,6 +187,35 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             Task::none()
         }
         _ => Task::none(),
+    }
+}
+
+/// Hides the window in the tray when the person asked for that, and quits otherwise.
+fn close_main(app: &mut App, id: window::Id) -> Task<Msg> {
+    let action = close_action(app.settings.close_behavior, false, app.tray_ready);
+    if action == CloseAction::Quit {
+        return super::request_quit(app);
+    }
+    app.window_visible = false;
+    app.window_is_focused = false;
+    Task::batch([
+        focus_changed(app, false),
+        window::set_mode(id, window::Mode::Hidden),
+    ])
+}
+
+/// Whether the sign-in entry starts the window hidden.
+pub(super) fn hides_at_login(settings: &Settings) -> bool {
+    settings.start_hidden && settings.close_behavior == CloseBehavior::Tray
+}
+
+/// Rewrites an enabled sign-in entry after one of the choices behind it changed.
+pub(super) fn refresh_login_entry(app: &App) -> Task<Msg> {
+    match app.startup.filter(|state| state.enabled) {
+        Some(state) => {
+            super::startup::startup_hidden_set(hides_at_login(&app.settings), state.enabled)
+        }
+        None => Task::none(),
     }
 }
 
@@ -298,14 +335,20 @@ pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
 
 /// Applies Electron's five-second focus, lock, suspend and idle presence sample.
 pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) -> Task<Msg> {
+    let facts = dawsha_system::away::AwayFacts {
+        window_focused: app.window_is_focused,
+        ..facts
+    };
     let away = dawsha_system::away::is_away(facts) || !app.window_visible;
     if away {
         if app.away_since.is_none() && app.settings.catch_up {
             let task = focus_changed(app, false);
-            if facts.window_focused && !facts.locked && !facts.suspended {
-                app.away_since = Some(
-                    std::time::Instant::now() - std::time::Duration::from_secs(facts.idle_seconds),
-                );
+            // After a sleep the time away began before the PC woke, even to its lock screen.
+            if facts.window_focused && (!facts.locked || facts.suspended) {
+                let idle = std::time::Duration::from_secs(facts.idle_seconds);
+                app.away_since = std::time::Instant::now()
+                    .checked_sub(idle)
+                    .or(app.away_since);
             }
             return task;
         }
@@ -385,6 +428,8 @@ pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
 
 /// Stops the Missions engine before the app exits.
 pub(super) fn quit(app: &mut App) -> Task<Msg> {
+    // A closing window answers every waiting agent request with Deny.
+    app.http_agents.hub.close_all();
     let store = app.local_history.clone();
     let mut records = app.local_history_queue.clone();
     if let Some(current) = app.local_history_current.clone() {

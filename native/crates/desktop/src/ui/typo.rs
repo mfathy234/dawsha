@@ -4,9 +4,9 @@ use super::fonts;
 use super::look::{Ink, Look};
 use iced::advanced::text::{Alignment, Paragraph as _, Renderer as TextRenderer, Shaping};
 use iced::alignment::Vertical;
-use iced::widget::text::{IntoFragment, LineHeight, Wrapping};
+use iced::widget::text::{Fragment, IntoFragment, LineHeight, Wrapping};
 use iced::widget::{text, Text};
-use iced::{Font, Pixels, Size};
+use iced::{Color, Element, Font, Length, Pixels, Size};
 
 /// A text role from the design's type scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +98,49 @@ fn is_arabic(character: char) -> bool {
         || ('\u{08a0}'..='\u{08ff}').contains(&character)
 }
 
+/// `content` marked left-to-right, so a line that starts with Arabic keeps its place and order.
+pub fn ltr(content: &str) -> String {
+    format!("\u{200E}{content}")
+}
+
+/// Whether the first letter of `content` belongs to a right-to-left script.
+fn starts_rtl(content: &str) -> bool {
+    content
+        .chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(|c| is_arabic(c) || is_hebrew(c))
+}
+
+fn is_hebrew(character: char) -> bool {
+    ('\u{0590}'..='\u{05ff}').contains(&character)
+}
+
+/// A one-line name that starts in a right-to-left script would turn the whole line round
+/// ("فواتير.md" read as "md.فواتير"), so it is marked left-to-right.
+fn anchored<'a>(content: impl IntoFragment<'a>) -> Fragment<'a> {
+    let content = content.into_fragment();
+    if starts_rtl(&content) {
+        Fragment::Owned(ltr(&content))
+    } else {
+        content
+    }
+}
+
+/// A right-to-left name set inside other words, kept together so the words around it keep their order.
+pub fn isolate(name: &str) -> String {
+    if name.chars().any(|c| is_arabic(c) || is_hebrew(c)) {
+        format!("\u{2068}{name}\u{2069}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// A name kept in its own place when words follow it: without the mark after it, a number that comes next is drawn
+/// inside the Arabic name ("hour-5").
+pub fn joined(name: &str) -> String {
+    format!("\u{200E}{name}\u{200E}")
+}
+
 /// `text` cut to at most `max_chars` characters, ending in "…" when it is longer. Cuts only between
 /// characters, so a multi-byte or Arabic character is never split.
 pub fn fit_text(text: &str, max_chars: usize) -> String {
@@ -149,15 +192,29 @@ pub fn fit_width(content: &str, width: f32, role: Role, font: Option<Font>) -> S
     fit_text(content, fits)
 }
 
+/// One line in `color` that takes the width it is given and ends in an ellipsis when the words are longer.
+pub fn fitted<'a, M: 'a>(look: &Look, role: Role, color: Color, content: String) -> Element<'a, M> {
+    let look = *look;
+    let (_, height, font) = role.metrics();
+    iced::widget::responsive(move |size| {
+        let font = font_for(&content, font);
+        let shown = fit_width(&content, size.width, role, Some(font));
+        line(&look, role, Ink::Text, shown).color(color).into()
+    })
+    .width(Length::Fill)
+    .height(Length::Fixed(height))
+    .into()
+}
+
 /// One line of text in `role` that never wraps (labels inside controls).
 pub fn line<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>) -> Text<'a> {
-    tc(look, role, ink, content).wrapping(Wrapping::None)
+    tc(look, role, ink, anchored(content)).wrapping(Wrapping::None)
 }
 
 /// One line in `role` that takes its colour from the control it sits in, so it eases with the control's state.
 pub fn plain<'a>(role: Role, content: impl IntoFragment<'a>) -> Text<'a> {
     let (size, line, font) = role.metrics();
-    text(content)
+    text(anchored(content))
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(font)

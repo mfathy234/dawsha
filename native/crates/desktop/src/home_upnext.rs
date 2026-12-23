@@ -1,5 +1,5 @@
-//! Home's "Up next" widget: the limit windows that reset later on, soonest first. Scheduled runs are not in the native app yet,
-//! so the list holds resets only. Pure, so the order and the wording are tested without a window.
+//! Home's "Up next" widget: the limit windows that reset later on, soonest first. Scheduled runs join them
+//! through [`with_runs`]. Pure, so the order and the wording are tested without a window.
 
 use crate::accounts_view::AccountsView;
 use chrono::{Local, TimeZone};
@@ -31,6 +31,13 @@ pub fn up_next(view: Option<&AccountsView>, now: i64) -> Vec<Slot> {
             })
             .collect()
     });
+    slots.sort_by_key(|slot| slot.at);
+    slots
+}
+
+/// The resets and the scheduled runs as one list, soonest first.
+pub fn with_runs(mut slots: Vec<Slot>, runs: Vec<Slot>) -> Vec<Slot> {
+    slots.extend(runs);
     slots.sort_by_key(|slot| slot.at);
     slots
 }

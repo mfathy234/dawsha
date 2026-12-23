@@ -1,10 +1,11 @@
 //! The header of a terminal pane: mark, number and name, state, the Terminal and Chat switch and the
 //! pane's buttons. What does not fit the pane's width falls away, or moves into the "…" menu.
 
-use super::pane_words::{git_line, note};
+use super::pane_words::{branch_of, git_line, note};
 use super::{home_marks, pr_watch};
 use crate::app::sidebar::{pane_state, Menu, SidebarMsg};
 use crate::app::{App, Layout, Msg};
+use crate::care::{auto_tag, Tag};
 use crate::frame::model::State;
 use crate::pane::{Kind as Agent, Pane};
 use crate::pr_watch_ui::PrWatchMsg;
@@ -122,6 +123,17 @@ pub(super) fn pane_header<'a>(
             add(chip, chip_width(&words) + CHIP_ICON, &mut used);
             branch_at = 1;
         }
+    }
+    if let Some((_, slot)) = crate::app::compare::side_of(app, pane.snapshot.session) {
+        let words = crate::app::compare::slot_label(slot);
+        let tone = if focused { Tone::Accent } else { Tone::Muted };
+        let chip = ui::tip_on(
+            &look,
+            ui::chip(&look, tone, words),
+            format!("Side {words} of a comparison"),
+        );
+        add(chip, chip_width(words), &mut used);
+        branch_at += 1;
     }
     // The branch goes here, sized last: it takes only what the buttons and the name leave.
     if let Some(words) = note(pane, fit.long_note) {
@@ -258,11 +270,37 @@ pub(super) fn pane_header<'a>(
         spare -= ui::text_width(&words, Role::Secondary, None) + SP2;
         lead.push(ui::line(&look, Role::Secondary, ink, words).into());
     }
+    if let Some(tag) = tag_of(app, pane) {
+        let word = tag.label().to_lowercase();
+        let width = ui::text_width(&word, Role::Secondary, None) + SP2;
+        if spare >= width {
+            spare -= width;
+            let word = ui::line(&look, Role::Secondary, ink, word);
+            let word = match (app.settings.color_sessions_by_tag, focused) {
+                (false, _) => word,
+                (true, true) => word.color(ui::tags::anchor_tag_color(tag)),
+                (true, false) => word.color(ui::tags::tag_color(&look, tag)),
+            };
+            lead.push(word.into());
+        }
+    }
     let fresh = "new session";
     if !renamed && fit.fresh && spare >= ui::text_width(fresh, Role::Secondary, None) {
         lead.push(ui::line(&look, Role::Secondary, ink, fresh).into());
     }
     ui::pane_header(&look, focused, lead, trailing, Msg::Focus(i))
+}
+
+/// The tag given to the session, else the one its branch or name suggests.
+fn tag_of(app: &App, pane: &Pane) -> Option<Tag> {
+    pane.mine.tag.or_else(|| {
+        let name = match &pane.mine.name {
+            Some(given) => given.as_str(),
+            None if generic_name(pane) => "",
+            None => pane.name.as_str(),
+        };
+        auto_tag(branch_of(app, pane), name)
+    })
 }
 
 /// Whether the pane still carries the name it was given by its kind and number.
@@ -323,6 +361,10 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
         let press = send(SidebarMsg::PaneInfo(session));
         items.push(item("In this chat".into(), Some(press)));
     }
+    if agent {
+        let open = Msg::Timeline(crate::app::session_timeline::TimelineMsg::Open);
+        items.push(item("Timeline".into(), Some(open)));
+    }
     // Listed here too while the header may have had no room to show it.
     if !fit.branch || rect.1.w < 640.0 {
         if let Some((words, ready)) = git_line(app, pane) {
@@ -342,6 +384,36 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
             .into_iter()
             .map(|(label, press)| item(label, press)),
     );
+    if crate::app::merge_back::pane_worktree(pane).is_some() {
+        let merge = Msg::Merge(crate::app::merge_back::MergeMsg::Open(session));
+        items.push(ui::menu_item(
+            look,
+            ui::Lead::Icon(icons::COMMIT),
+            "Merge back…",
+            None,
+            false,
+            Some(merge),
+        ));
+    }
+    if let Some((pair, _)) = crate::app::compare::side_of(app, pane.snapshot.session) {
+        use crate::app::compare::CompareMsg;
+        // A pair side by side has these in its footer.
+        let footer = crate::app::compare::groups(app)
+            .iter()
+            .any(|(grouped, _)| grouped.short == pair.short);
+        if !footer {
+            let short = pair.short.clone();
+            let mut pair_item = |label: &str, message: CompareMsg| {
+                items.push(item(label.into(), Some(Msg::Compare(message))));
+            };
+            pair_item("Keep A", CompareMsg::Keep(short.clone(), 0));
+            pair_item("Keep B", CompareMsg::Keep(short.clone(), 1));
+            pair_item("Keep both", CompareMsg::KeepBoth(short.clone()));
+            if pair.sides.is_some() {
+                pair_item("Diff A vs B", CompareMsg::Diff(short));
+            }
+        }
+    }
     items
 }
 

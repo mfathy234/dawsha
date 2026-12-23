@@ -12,14 +12,26 @@ mod agent_panes;
 mod agent_send;
 mod agent_state;
 mod agent_ui;
+mod agent_update;
+pub(crate) use self::agent_update::request as agent_update_request;
+pub use self::agent_update::AgentUpdateMsg;
 mod apply;
+mod ask;
+pub mod automation;
 pub mod background;
 mod bridge;
+pub mod broadcast;
+pub mod browser;
+pub mod care;
 pub mod chat;
+pub(crate) mod chat_reader;
+pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
+pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
+pub(crate) mod pip_life;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
@@ -31,11 +43,17 @@ mod delivery_review_read;
 mod dialog_keys;
 pub mod files;
 mod folders;
+mod git_inventory;
 pub mod git_status;
 mod home;
+mod home_arrange;
 pub mod http;
 mod http_editor;
+pub mod http_json;
 mod http_run;
+pub mod http_view_data;
+pub mod in_chat;
+pub mod inventory_service;
 mod item_start;
 mod keys;
 mod launch;
@@ -44,9 +62,12 @@ pub use layout_snapshots::{snapshot_name, when};
 pub mod layouts;
 pub mod live_info;
 mod mcp;
+pub mod merge_back;
 mod missions;
+mod missions_wizard;
 mod notify;
 mod ops;
+pub mod pages;
 pub mod palette;
 mod pane_sessions;
 mod panel;
@@ -56,18 +77,26 @@ mod pr_actions;
 mod pr_tidy;
 mod pr_watch;
 mod prefs;
+pub mod project_care;
 mod recordings;
 pub(crate) mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
+pub mod highlights;
+pub mod presets;
+pub mod saved_prompts;
 mod services_pages_ui;
 mod services_ui;
+pub(crate) mod services_view_ui;
 mod session;
+pub mod session_timeline;
+pub mod settings_screen;
 mod settings_transfer;
 mod shell_history;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+mod leaving;
 pub mod sessions;
 mod sessions_geometry;
 pub mod shortcut_settings;
@@ -77,16 +106,18 @@ mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
+pub mod taskbar;
 mod team_board;
 mod team_board_keys;
 mod terminal;
 pub mod todo_feed;
-pub(super) mod tools;
+pub mod tools;
 #[cfg(windows)]
 mod tray;
 pub mod turns;
 mod update;
 mod windows;
+mod work;
 mod worktree_flow;
 
 use std::sync::Arc;
@@ -102,6 +133,8 @@ pub(crate) use agent_ui::missions_request;
 pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
 pub use launch::is_program;
+pub use missions::DETAILS as MISSION_DETAILS;
+pub use missions_wizard::{WizardMsg, BODY as MISSION_BODY};
 pub use panes::confirm_name;
 pub use prefs::{load_settings, load_settings_from, settings_path};
 pub use recordings::write_recording_title;
@@ -110,13 +143,16 @@ pub use terminal::should_notify_terminal_command;
 pub use windows::show_main;
 
 use self::apply::drain;
+use self::ask::{db_error, profiler as ask_profiler};
+pub(crate) use self::ask::{sessions as ask_sessions, short_name};
+pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
 use self::companion::{companion_tick, pet_counted};
-use self::delivery::{delivery_show, delivery_tick, delivery_update};
+use self::delivery::{delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
 use self::folders::{add_project, pick_folder, use_folder};
-use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
+use self::home::{home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
@@ -127,10 +163,9 @@ use self::mcp::{
     revealed, save_form, toggle as toggle_mcp_switch,
 };
 use self::missions::{
-    ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
-    edit_plan, edit_wizard, inspect_diff, merge_request, merged, missions_loaded, missions_read,
-    missions_show, missions_tick, open_wizard, save_wizard, select_mission, select_task, set_tab,
-    wizard_saved,
+    ask_action, cancel_ask, command_done, confirm_ask, diff_read, inspect_diff, merge_request,
+    merged, missions_loaded, missions_read, missions_show, missions_tick, select_mission,
+    select_task, set_tab,
 };
 pub use self::notify::done_notices;
 use self::notify::{needs_scan, notify_clicks};
@@ -151,13 +186,15 @@ pub use self::resume::checked_folder;
 pub use self::resume::ResumeEntry;
 use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
-use self::session::{session_loaded, session_read};
+use self::session::{
+    inventory_loaded, inventory_read, session_loaded, session_read, workers_loaded, workers_read,
+};
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
-    skills_read,
+    skills_read, skills_show,
 };
-use self::startup::{startup_hidden_set, startup_loaded, startup_read, startup_set};
+use self::startup::{startup_loaded, startup_read, startup_set};
 use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
 #[cfg(windows)]
 use self::tray::tray_actions;
@@ -201,6 +238,7 @@ use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Agent;
+use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
@@ -339,6 +377,14 @@ pub enum Layout {
     Board,
     /// One session with the Side panel beside it.
     Panel,
+    /// The installed skills and agent definitions.
+    Skills,
+    /// Token use, cost and limits over time.
+    Usage,
+    /// The folders sessions run in, their tasks and their instruction files.
+    Projects,
+    /// The sessions that wait for the user or finished unseen.
+    Inbox,
 }
 
 impl Layout {
@@ -360,6 +406,10 @@ impl Layout {
             "http" => Some(Layout::Http),
             "gallery" => Some(Layout::Gallery),
             "databases" => Some(Layout::Databases),
+            "skills" => Some(Layout::Skills),
+            "usage" => Some(Layout::Usage),
+            "projects" => Some(Layout::Projects),
+            "inbox" => Some(Layout::Inbox),
             _ => None,
         }
     }
@@ -423,6 +473,8 @@ pub struct App {
         )>,
     >,
     pub link: Option<Link>,
+    /// The Scheduled view and the scheduled and queued starts.
+    pub automation: automation::State,
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
     pub panes: Vec<Pane>,
@@ -444,6 +496,8 @@ pub struct App {
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
     pub show_settings: bool,
+    /// The Settings screen's search, keyboard row and last save error.
+    pub settings_screen: settings_screen::SettingsScreen,
     /// Installed font families loaded once after Settings first opens.
     pub font_families: Option<Vec<crate::font_list::FontFamily>>,
     /// Font list loading state, used by an open picker.
@@ -458,8 +512,14 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    /// The "Ask agent" question on its way to a session.
+    pub ask: AskState,
     /// Whether the top bar's More menu of folded views is open.
     pub show_more: bool,
+    /// "Limits by agent" is open under the top bar.
+    pub show_limits: bool,
+    /// `dawsha update-agents`, while it looks and asks.
+    pub agent_update: self::agent_update::AgentUpdate,
     /// The saved sessions for the current folder, once listed; None while loading.
     pub resumable: Option<Vec<ResumeEntry>>,
     /// Project folders whose native session directories are missing.
@@ -513,6 +573,12 @@ pub struct App {
     pub bridge: Option<dawsha_status::BridgeStatus>,
     /// The status line's readings, and which panes show a footer.
     pub live: crate::live_info::LiveInfo,
+    /// The open "Merge back" dialog.
+    pub merge: Option<merge_back::MergeDialog>,
+    /// "Ask two agents": its dialog, the pairs and their confirmations.
+    pub compare: compare::CompareState,
+    /// The notice about leftover worktrees.
+    pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
     pub turns: crate::turns_state::Turns,
     pub layout: Layout,
@@ -621,18 +687,24 @@ pub struct App {
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
     pub delivery: crate::delivery_ui::DeliveryState,
+    /// The Work page: the report of what got done, its tabs and the ticket being edited.
+    pub work: crate::work_ui::WorkState,
     /// The Team Board's provider snapshot, work item detail and stale request guards.
     pub team_board: crate::team_board_ui::TeamBoardState,
     /// Connected DevOps accounts shown in Settings.
     pub connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
+    /// The built-in browser. One page for the window, whatever project Files shows.
+    pub browser: crate::browser_ui::BrowserUiState,
     /// Starts external file actions; tests can replace this with a recording launcher.
     pub file_launcher: Arc<dyn crate::file_actions::ProgramLauncher>,
     /// Per-user local history store; tests replace it with a temp-folder store.
     pub local_history: Arc<dawsha_files::HistoryStore>,
     /// The HTTP workspace, request editor, response, and runner.
     pub http: http::HttpState,
+    /// Agent requests to the HTTP workspace and their approvals.
+    pub http_agents: http::agents::HttpAgents,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -663,17 +735,31 @@ pub struct App {
     pub mini_hidden: std::collections::HashSet<u64>,
     /// Whether the View menu is open.
     pub show_view_menu: bool,
+    /// What the Usage, Projects and Inbox pages have loaded and have open.
+    pub pages: pages::Pages,
     /// Whether the Mini window options menu is open.
     pub show_mini_menu: bool,
     /// Pip, the companion: its mood and motion.
     pub companion: Companion,
     /// Whether Windows asks for reduced motion, which keeps Pip still.
     pub reduced_motion: bool,
+    /// Pip's walk, note and events.
+    pub pip_life: crate::pip_life::PipLife,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// The last focus state from the native window event, preserved across idle-away transitions.
+    pub window_is_focused: bool,
+    /// The taskbar button of the main window.
+    pub taskbar: taskbar::TaskbarButton,
+    /// Whether a failed presence sample was already logged.
+    pub presence_failure_logged: bool,
+    /// The running work the leaving question says will stop.
+    pub quit_stops: Vec<String>,
+    /// Whether everything the leaving question lists is a file.
+    pub quit_only_files: bool,
     /// Keyboard modifiers last reported by the window, used by terminal and chat file links.
     pub modifiers: keyboard::Modifiers,
     /// Number of files accepted from the current native drop gesture.
@@ -716,6 +802,18 @@ pub struct App {
     pub suggestion_gate: dawsha_accounts::SuggestionGate,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
+    /// Whether the tray icon exists; without it the window is never hidden.
+    pub tray_ready: bool,
+    /// The highlight rule being typed and the lines its triggers have seen.
+    pub highlights: highlights::State,
+    /// Steps already reported as stuck, by session.
+    todo_stalled: HashMap<SessionId, String>,
+    /// The open dialog about a saved prompt.
+    pub saved_dialog: Option<crate::saved_prompts::Dialog>,
+    /// The open release notes; true also shows the older versions.
+    pub whats_new: Option<bool>,
+    /// The open full-access or preset dialog.
+    pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
     /// Sessions observed working during this absence.
@@ -768,48 +866,60 @@ pub struct App {
 /// A section in the native Settings navigator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SettingsSection {
-    /// Window, startup, notifications, recordings and general controls.
+    /// Startup, the palette key, recordings and general controls.
     #[default]
     General,
     /// The user's own keys.
     Shortcuts,
-    /// Theme and fonts.
+    /// Theme, layout, fonts and the background picture.
     Appearance,
-    /// Project and worktree setup.
-    ProjectSetup,
-    /// What agents in panes may do with Dawsha.
+    /// What Dawsha tells the user while sessions run.
+    Notifications,
+    /// The installed agent tools.
+    Agents,
+    /// Detection rules and what agents in panes may do with Dawsha.
     AgentStatus,
-    /// Saved account switching preferences.
+    /// Agent access, history and cookies of the HTTP workspace.
+    Http,
+    /// Saved Claude accounts and switching preferences.
     Accounts,
     /// GitHub and Azure DevOps sign-ins and the projects on the Board.
     ConnectedAccounts,
     /// Model Context Protocol servers.
     Mcp,
-    /// Project instruction file controls.
-    Instructions,
     /// Claude Code feature switches.
     ClaudeFeatures,
-    /// Agent rules.
-    AgentRules,
-    /// Installed agent versions.
-    AgentVersions,
+    /// Project and worktree setup.
+    ProjectSetup,
+    /// Project instruction file controls.
+    Instructions,
+    /// Bringing settings in and taking them out.
+    Import,
+    /// The version and updating it.
+    Updates,
+    /// Version, links and where the data lives.
+    About,
 }
 
 impl SettingsSection {
-    /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 12] = [
+    /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
+    pub const ALL: [Self; 16] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
+        Self::Notifications,
+        Self::Agents,
         Self::AgentStatus,
+        Self::Http,
         Self::Accounts,
         Self::ConnectedAccounts,
         Self::Mcp,
         Self::ClaudeFeatures,
         Self::ProjectSetup,
         Self::Instructions,
-        Self::AgentRules,
-        Self::AgentVersions,
+        Self::Import,
+        Self::Updates,
+        Self::About,
     ];
 }
 
@@ -830,6 +940,16 @@ pub enum Msg {
         Vec<ResumeEntry>,
     ),
     Tick,
+    /// The Scheduled view.
+    Automation(automation::AutomationMsg),
+    /// Send a question to the only live agent session, or offer the sessions.
+    AskAgent(String, Option<String>),
+    /// Send the pending question to this session.
+    AskAgentTo(SessionId),
+    /// Start a session with this launcher for the pending question.
+    StartAskAgent(usize),
+    /// Close the session menu and drop the question.
+    CancelAskAgent,
     /// The main-window pointer moved.
     CursorMoved(iced::Point),
     /// Open the selected pane's folder in Files/SCM from its branch chip.
@@ -897,12 +1017,22 @@ pub enum Msg {
     SetCompanion(bool),
     /// A message of the Services layout.
     Services(crate::services_ui::Msg),
+    /// The "Merge back" dialog of a session in a worktree.
+    Merge(merge_back::MergeMsg),
+    /// "Ask two agents" and its pairs.
+    Compare(compare::CompareMsg),
+    /// The leftover-worktree notice.
+    Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
+    /// A message of the Work page.
+    Work(crate::work_ui::WorkMsg),
     /// A Team Board interaction or provider response.
     TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
+    /// A control or an event of the built-in browser.
+    Browser(crate::browser_ui::BrowserMsg),
     /// Opens a verified terminal or chat file reference in the Files layout.
     FileLinkClick(String, crate::file_links::FileRef),
     /// A background file-link probe completed for one project row.
@@ -944,6 +1074,8 @@ pub enum Msg {
     },
     /// A message from the HTTP workspace.
     Http(http::HttpMsg),
+    /// The approval prompt of agent HTTP requests.
+    HttpAgents(http::agents::HttpAgentMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -970,6 +1102,10 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// The Settings screen's own controls.
+    SettingsScreen(settings_screen::SettingsMsg),
+    /// Show the folder Dawsha keeps its data in.
+    OpenDataFolder,
     /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
     SettingsScroll(f32),
     /// Open or close one searchable font picker.
@@ -1115,6 +1251,8 @@ pub enum Msg {
     Layouts(self::layouts::LayoutMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
+    /// A message of the Usage, Projects or Inbox page.
+    Page(pages::PageMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
@@ -1127,6 +1265,8 @@ pub enum Msg {
     ExportUsage,
     /// The CSV export finished.
     UsageExported(Result<Option<PathBuf>, String>),
+    UsageExportPicked(Option<PathBuf>),
+    UsageExportReplace(bool),
     /// Reveal the CSV file exported most recently by this window.
     RevealUsageExport,
     /// The CSV export folder was opened or could not be opened.
@@ -1157,6 +1297,14 @@ pub enum Msg {
     AccountAction(AccountOp),
     /// Open or close an account's rare actions menu.
     AccountMenu(Option<String>),
+    /// Opens or closes "Limits by agent" under the top bar's rings.
+    ToggleLimits,
+    /// The question of `dawsha update-agents`.
+    AgentUpdate(self::agent_update::AgentUpdateMsg),
+    /// Something pressed inside that popover: it closes and the message is handled.
+    FromLimits(Box<Msg>),
+    /// Settings, on the Accounts page.
+    ManageAccounts,
     /// Start dragging a saved account card.
     AccountDragStart(String),
     /// Point a dragged account at another card.
@@ -1358,6 +1506,27 @@ pub enum Msg {
     CopySkillPath(String),
     /// The focused session's log was read: the files it wrote, or why it could not be read.
     SessionLoaded(Result<Vec<SessionOutput>, String>),
+    /// The focused session's linked worker transcripts.
+    WorkersLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<Vec<WorkerRow>, String>,
+    },
+    /// The focused session's incrementally read chat inventory.
+    InventoryLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<dawsha_agents::inventory::ChatInventory, String>,
+    },
+    /// Opens or closes one worker's details.
+    ToggleWorker(String),
+    /// A press in the In this chat tab.
+    InChat(crate::panel::InChatMsg),
+    Timeline(session_timeline::TimelineMsg),
     /// The composer's text changed.
     ChatDraft(String),
     /// Text pasted by the focused Chat composer.
@@ -1394,6 +1563,14 @@ pub enum Msg {
     ChatSubmit(SessionId),
     /// A slash command was picked from the suggestions.
     ChatPick(String),
+    /// Saved prompts.
+    Saved(saved_prompts::SavedMsg),
+    /// Opens the release notes (with the older ones when true), or closes them.
+    WhatsNew(Option<bool>),
+    /// Full access and session presets.
+    Preset(presets::PresetMsg),
+    /// Highlight rules.
+    Highlight(highlights::HighlightMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
     ChatRead(SessionId, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
@@ -1434,6 +1611,12 @@ pub enum Msg {
     WindowVisible(bool),
     /// Five-second system presence observation used by catch-up.
     AwayPoll(dawsha_system::away::AwayFacts),
+    /// A system presence observation could not be read.
+    AwayPollError(String),
+    /// Tries a failed taskbar update again.
+    TaskbarPoll,
+    /// A taskbar update failed.
+    TaskbarUpdated(Result<(), String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
     /// To-do progress from the open agent logs.
@@ -1561,6 +1744,10 @@ pub enum Msg {
     SelectMission(String),
     /// Show this task's details on the Missions board.
     SelectMissionTask(usize),
+    /// The worker a task would be handed to.
+    MissionNextWorker(usize),
+    /// Open or close an output or a file's patch.
+    MissionLog(String),
     /// Show this tab under the mission's header.
     SetMissionTab(MissionTab),
     /// Open the New mission form.
@@ -1583,22 +1770,16 @@ pub enum Msg {
     },
     /// The merge finished: what it did and any note about recording it, or why it failed.
     MissionMerged(Result<(TaskMerge, Option<String>), String>),
-    /// The repository folder changed.
+    /// A repository of the New mission form was ticked or unticked.
     MissionFolder(String),
-    /// Analyze the goal against selected repositories without saving it.
+    /// Read the chosen repositories and draft the tasks, without saving.
     AnalyzeMission,
-    /// Load unfinished tasks from a saved mission into the goal editor.
+    /// Add a saved mission's unfinished tasks to the New mission form's text.
     LoadSavedMission(String),
-    /// The Analyze step finished and supplied its preview, or an explanation of why it could not.
-    MissionAnalyzed(u64, Result<dawsha_missions::planning::Analysis, String>),
-    /// Replace the typed goal with the saved mission that was chosen.
-    ConfirmLoadSaved,
-    /// Keep the typed goal.
-    CancelLoadSaved,
-    /// The agent changed.
-    MissionAgent(String),
-    /// The number of workers that run at once changed.
-    MissionCap(i64),
+    /// The repositories were read, or why they could not be.
+    MissionAnalyzed(u64, Result<crate::missions_ui::wizard::Inspected, String>),
+    /// One of the New mission form's own controls was used.
+    Wizard(WizardMsg),
     /// Save the New mission form as a draft.
     SaveNewMission,
     /// The draft was saved (its id), or why it could not be.
@@ -1611,12 +1792,12 @@ pub enum Msg {
     ConfirmMissionAsk,
     /// The command finished, or why it did not run.
     MissionCommanded(Result<(), String>),
-    /// A quick reply on Home was clicked: these bytes go to this pane.
-    HomeAnswer(usize, Vec<u8>),
     /// The pull requests Home lists were read (or failed to read).
     HomePrLoaded(crate::home_pr_load::PrLoad),
     /// Customize, the day's filter and Pip's card on Home.
     HomeBoard(HomeBoardMsg),
+    /// A button on Pip's note.
+    PipNote(crate::pip_life::PipAct),
 }
 
 impl App {
@@ -1668,6 +1849,7 @@ impl App {
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
+            settings_screen: settings_screen::SettingsScreen::default(),
             font_families: None,
             font_families_loading: false,
             font_menu: None,
@@ -1676,7 +1858,10 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            ask: AskState::default(),
             show_more: false,
+            show_limits: false,
+            agent_update: Default::default(),
             resumable: None,
             resume_missing: Vec::new(),
             resume_stamps: HashMap::new(),
@@ -1708,6 +1893,9 @@ impl App {
             bridge: None,
             layout: saved_layout,
             live: crate::live_info::LiveInfo::default(),
+            merge: None,
+            compare: compare::CompareState::default(),
+            nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
@@ -1771,6 +1959,7 @@ impl App {
             restart_after_quit: false,
             commands: HashMap::new(),
             unsent: Vec::new(),
+            automation: Default::default(),
             // Only the real app's start sets the real file (main.rs), so a test never writes it.
             settings_file: None,
             background: None,
@@ -1785,14 +1974,17 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
-            team_board: crate::team_board_ui::TeamBoardState::default(),
+            work: crate::work_ui::WorkState::default(),
+            team_board: Default::default(),
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
+            browser: Default::default(),
             file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
             local_history: Arc::new(dawsha_files::HistoryStore::new(
                 dawsha_supervisor::paths::data_dir().join("local-history"),
             )),
             http: http::HttpState::default(),
+            http_agents: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -1808,12 +2000,19 @@ impl App {
             mini_window: None,
             mini_hidden: std::collections::HashSet::new(),
             show_view_menu: false,
+            pages: pages::Pages::default(),
             show_mini_menu: false,
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
+            pip_life: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,
+            window_is_focused: true,
+            taskbar: taskbar::TaskbarButton::default(),
+            presence_failure_logged: false,
+            quit_stops: Vec::new(),
+            quit_only_files: false,
             modifiers: keyboard::Modifiers::default(),
             dropped_file_count: 0,
             dropped_hover_paths: Vec::new(),
@@ -1835,6 +2034,12 @@ impl App {
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
+            tray_ready: false,
+            saved_dialog: None,
+            preset_dialog: None,
+            whats_new: None,
+            highlights: Default::default(),
+            todo_stalled: Default::default(),
             away_since: None,
             away_worked: std::collections::HashSet::new(),
             away_unread: std::collections::HashSet::new(),
@@ -1860,6 +2065,7 @@ impl App {
             home: HomeState::default(),
             ops: crate::ops_feed::OpsState::default(),
         };
+        app.settings.board_filters.apply(&mut app.team_board);
         crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
             ui: app.settings.ui_font.clone(),
             code: app.settings.code_font.clone(),
@@ -1948,11 +2154,13 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => self
-                .grid_rects(self.panes.len())
-                .into_iter()
-                .enumerate()
-                .collect(),
+            Layout::Grid => {
+                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
+                let rects = self.grid_rects(awake.len());
+                let mut shown: Vec<(usize, Rect)> = awake.into_iter().zip(rects).collect();
+                compare::arrange(self, &mut shown);
+                shown
+            }
             Layout::Board => self
                 .peeked()
                 .map(|i| (i, self.peek_rect()))
@@ -1968,10 +2176,18 @@ impl App {
             | Layout::Tools
             | Layout::Http
             | Layout::Gallery
-            | Layout::Databases => Vec::new(),
+            | Layout::Databases
+            | Layout::Skills
+            | Layout::Usage
+            | Layout::Projects
+            | Layout::Inbox => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus | Layout::Panel => {
-                vec![(self.focused.min(self.panes.len() - 1), self.grid_area())]
+                let shown = self.focused.min(self.panes.len() - 1);
+                self.awake(shown)
+                    .then_some((shown, self.grid_area()))
+                    .into_iter()
+                    .collect()
             }
         }
     }
@@ -1996,7 +2212,12 @@ impl App {
             h: (rect.h - PANE_HEADER).max(1.0),
             ..rect
         };
-        term_size(body, w, h, PANE_PAD)
+        let (cols, rows) = term_size(body, w, h, PANE_PAD);
+        if self.settings.terminal_text.limit_line_length && sessions::single(self.layout) {
+            (cols.min(crate::settings_terminal::COLUMN_CAP), rows)
+        } else {
+            (cols, rows)
+        }
     }
 
     fn send(&mut self, message: Message) {
@@ -2008,6 +2229,7 @@ impl App {
         };
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
+            self.automation.note_input(session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
@@ -2024,16 +2246,13 @@ impl App {
     }
 }
 
-/// Asks before quitting when an editor or a database grid has unsaved changes.
+/// Asks before quitting when something would be lost or stopped.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
-    let files = app.files.dirty_paths();
-    app.db.hold_cells();
-    if files.is_empty() && app.db.pending_changes() == 0 {
+    app.restart_after_quit = false;
+    if !leaving::must_ask(app) {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
-    app.restart_after_quit = false;
-    app.confirm_quit = Some(files);
     windows::show_main(app.main_window)
 }
 
@@ -2165,9 +2384,37 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    let task = handle_message(app, msg);
+    files::review::settle(app);
+    // The HTTP page reads its workspace whichever way it was opened.
+    let load = if app.layout == Layout::Http
+        && app.http.workspace.is_none()
+        && !app.http.loading
+        && app.http.error.is_none()
+    {
+        http::update(app, http::HttpMsg::Load)
+    } else {
+        Task::none()
+    };
+    // The native page is placed from the state every message leaves behind.
+    let page = if app.browser.open {
+        browser::sync(app)
+    } else {
+        Task::none()
+    };
+    Task::batch([task, load, taskbar::sync(app), page])
+}
+
+fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
+        Msg::Browser(message) => return browser::update(app, message),
+        Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
+        Msg::AskAgentTo(session) => return ask::to(app, session),
+        Msg::StartAskAgent(launcher) => ask::start(app, launcher),
+        Msg::CancelAskAgent => ask::cancel(app),
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
+        Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
             return crate::cli::sessions_read(app, reply, resume, found);
         }
@@ -2312,6 +2559,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
             return files_tick(app);
         }
+        Msg::Automation(message) => return automation::update(app, message),
         Msg::Tick => {
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
@@ -2331,6 +2579,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 } else {
                     Task::none()
                 };
+            cli_tasks.push(http::agents::tick(app));
+            cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
             cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
@@ -2370,22 +2620,37 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
+            cli_tasks.push(work::tick(app, now));
             let team_board = team_board::tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
             cli_tasks.push(sidebar::tick(app, now));
             cli_tasks.push(background::tick(app, now));
             setup_tick(app);
+            compare::tick(app);
+            turns::name_tried(app);
+            cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
+            let clock = chrono::Utc::now().timestamp_millis();
+            cli_tasks.push(automation::tick(app, clock, now));
+            cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
-            let refresh = if app.panel.usage_due(now) {
-                usage_read(app)
+            cli_tasks.push(session_timeline::tick(app, now));
+            cli_tasks.push(pages::tick(app));
+            let mut refreshes = Vec::new();
+            if app.panel.usage_due(now) {
+                refreshes.push(usage_read(app));
             } else if app.panel.session_due(now) {
-                session_read(app)
-            } else {
-                Task::none()
-            };
+                refreshes.push(session_read(app));
+            }
+            if app.panel.workers_due(now) {
+                refreshes.push(workers_read(app));
+            }
+            if app.panel.inventory_due(now) {
+                refreshes.push(inventory_read(app));
+            }
+            let refresh = Task::batch(refreshes);
             #[cfg(windows)]
             {
                 cli_tasks.extend([
@@ -2444,6 +2709,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::Work(message) => return work::work_update(app, message),
+        Msg::Merge(message) => return merge_back::update(app, message),
+        Msg::Compare(message) => return compare::update(app, message),
+        Msg::Nudge(message) => return cleanup_nudge::update(app, message),
         Msg::TeamBoard(message) => return team_board::update(app, message),
         Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
         Msg::Files(message) => return files_update(app, message),
@@ -2456,6 +2725,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
         Msg::Layouts(message) => return layouts::update(app, message),
+        Msg::Page(message) => return pages::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
@@ -2474,6 +2744,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::UsageExportGrouping(grouping) => app.panel.usage.export_grouping = grouping,
         Msg::ExportUsage => return self::panel::usage_export(app),
         Msg::UsageExported(result) => self::panel::usage_exported(app, result),
+        Msg::UsageExportPicked(folder) => return self::panel::usage_export_picked(app, folder),
+        Msg::UsageExportReplace(replace) => return self::panel::usage_export_replace(app, replace),
         Msg::RevealUsageExport => return self::panel::reveal_usage_export(app),
         Msg::UsageExportRevealed(result) => {
             if let Err(error) = result {
@@ -2481,8 +2753,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::HomeOpen(pane) => return home_open(app, pane),
-        Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
+        Msg::PipNote(act) => return pip_life::act(app, act),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::AccountsUpdated(request_id, result) => {
             let follow_up = self::account_switch::accounts_answer(app, request_id, result);
@@ -2508,10 +2780,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SettingsSectionChanged(section) => {
             app.settings_section = section;
-            if section == SettingsSection::AgentStatus {
-                return skills::skills_read(app);
-            }
+            app.settings_screen.focus = None;
+            app.settings_screen.error = None;
+            app.settings_screen.refresh_menu = false;
+            app.settings_screen.http = Default::default();
+            app.font_menu = None;
+            return settings_screen::entered(app);
         }
+        Msg::SettingsScreen(message) => return settings_screen::apply(app, message),
+        Msg::OpenDataFolder => return settings_screen::open_data_folder(),
         Msg::AskAddAccount(replace_id) => {
             app.panel.accounts.account_menu = None;
             app.panel.accounts.add_replace_id = replace_id;
@@ -2570,6 +2847,26 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let _ = accounts_act(app, op);
         }
         Msg::AccountMenu(id) => app.panel.accounts.account_menu = id,
+        Msg::AgentUpdate(message) => return self::agent_update::update(app, message),
+        Msg::ToggleLimits => {
+            app.show_limits = !app.show_limits;
+            if app.show_limits {
+                self::panel::accounts_read(app);
+            }
+        }
+        Msg::FromLimits(message) => {
+            app.show_limits = false;
+            return update(app, *message);
+        }
+        Msg::ManageAccounts => {
+            let opening = if app.show_settings {
+                Task::none()
+            } else {
+                update(app, Msg::ToggleSettings)
+            };
+            let section = update(app, Msg::SettingsSectionChanged(SettingsSection::Accounts));
+            return Task::batch([opening, section]);
+        }
         Msg::AccountDragStart(id) => {
             if !app.panel.accounts.busy {
                 app.panel.accounts.drag_source = Some(id.clone());
@@ -2815,7 +3112,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.agent_versions.rows = rows;
         }
         Msg::InstructionsLoadedFor { folder, entries } => {
-            if app.settings.folder.as_deref() == Some(folder.as_str()) {
+            if crate::instruction_files::project_folder(app).as_deref() == Some(folder.as_str()) {
                 app.instructions.loading = false;
                 app.instructions.entries = entries
                     .into_iter()
@@ -2851,7 +3148,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             result,
         } => {
             if app.instructions.opening.as_ref() != Some(&(folder.clone(), name))
-                || app.settings.folder.as_deref() != Some(folder.as_str())
+                || crate::instruction_files::project_folder(app).as_deref() != Some(folder.as_str())
             {
                 return Task::none();
             }
@@ -2944,6 +3241,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::CancelDiscardInstruction => {
             app.instructions.confirm_discard = false;
+            app.pages.instructions.pending = None;
             app.instructions.pending_open = None;
             app.instructions.pending_folder = None;
         }
@@ -2954,6 +3252,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.instructions.opening = None;
             app.instructions.conflict = None;
             app.instructions.pending_reload = false;
+            if let Some(folder) = app.pages.instructions.pending.take() {
+                return pages::switch_instructions(app, folder);
+            }
             if let Some(folder) = app.instructions.pending_folder.take() {
                 let opened = use_folder(app, &folder);
                 return Task::batch([opened, crate::instruction_files::load(app)]);
@@ -2979,6 +3280,30 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
+        Msg::WorkersLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => workers_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::InventoryLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => inventory_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::ToggleWorker(id) => {
+            let state = &mut app.panel.session;
+            state.open_worker = if state.open_worker.as_deref() == Some(id.as_str()) {
+                None
+            } else {
+                Some(id)
+            };
+        }
+        Msg::InChat(message) => return in_chat::update(app, message),
+        Msg::Timeline(message) => return session_timeline::update(app, message),
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPaste(text) => app.chat.draft = text,
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
@@ -3002,6 +3327,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::ChatRemoveImage(path) => chat::remove_image(app, &path),
         Msg::ChatPick(name) => chat::pick(app, &name),
+        Msg::Saved(message) => return saved_prompts::apply(app, message),
+        Msg::Preset(message) => return presets::apply(app, message),
+        Msg::WhatsNew(open) => app.whats_new = open,
+        Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
@@ -3057,8 +3386,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 });
             }
         }
-        Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
+        Msg::WindowFocus(focused) => {
+            app.window_is_focused = focused;
+            return windows::focus_changed(app, focused);
+        }
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
+        Msg::AwayPollError(error) => {
+            if !std::mem::replace(&mut app.presence_failure_logged, true) {
+                return taskbar::log(error);
+            }
+        }
+        Msg::TaskbarPoll => app.taskbar.retry(),
+        Msg::TaskbarUpdated(result) => return taskbar::updated(app, result),
         Msg::Notified(Err(error)) => app.notes.problem = Some(error),
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
@@ -3098,12 +3437,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::StartupLoaded(result) => startup_loaded(app, result),
-        Msg::SetStartWithWindows(on) => return startup_set(on, app.settings.start_hidden),
+        Msg::SetStartWithWindows(on) => {
+            return startup_set(on, windows::hides_at_login(&app.settings))
+        }
         Msg::SetStartHidden(hidden) => {
             change_settings(app, |settings| settings.start_hidden = hidden);
-            if let Some(state) = app.startup.filter(|state| state.enabled) {
-                return startup_hidden_set(hidden, state.enabled);
-            }
+            return windows::refresh_login_entry(app);
         }
         Msg::SetRecordSessions(on) => set_record_sessions(app, on),
         Msg::ReadRecordings => return read_recordings(app),
@@ -3242,37 +3581,25 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
-        Msg::SelectMissionTask(index) => select_task(app, index),
+        Msg::SelectMissionTask(index) => return select_task(app, index),
+        Msg::MissionNextWorker(index) => app.missions.next_worker = index,
+        Msg::MissionLog(key) => missions::toggle_log(app, key),
         Msg::SetMissionTab(tab) => set_tab(app, tab),
-        Msg::NewMission => open_wizard(app),
-        Msg::CancelNewMission => cancel_wizard(app),
-        Msg::MissionGoal(action) => edit_goal(app, action),
-        Msg::EditMissionPlan => edit_plan(app),
+        Msg::NewMission => missions_wizard::open(app),
+        Msg::CancelNewMission => missions_wizard::cancel(app),
+        Msg::MissionGoal(action) => missions_wizard::edit_source(app, action),
+        Msg::EditMissionPlan => missions_wizard::edit_plan(app),
+        Msg::Wizard(message) => return missions_wizard::update(app, message),
         Msg::InspectMissionDiff(index) => return inspect_diff(app, index),
         Msg::MergeMissionTask(index) => return merge_request(app, index),
         Msg::MissionDiffed { merge, refs, shown } => diff_read(app, merge, refs, shown),
         Msg::MissionMerged(result) => return merged(app, result),
-        Msg::MissionFolder(folder) => edit_wizard(app, |draft| {
-            if let Some(index) = draft
-                .repositories
-                .iter()
-                .position(|selected| selected == &folder)
-            {
-                draft.repositories.remove(index);
-            } else if draft.repositories.len() < 10 {
-                draft.repositories.push(folder.clone());
-            }
-            draft.folder = draft.repositories.first().cloned();
-        }),
-        Msg::AnalyzeMission => return missions::analyze_wizard(app),
-        Msg::LoadSavedMission(id) => missions::load_saved_mission(app, &id),
-        Msg::MissionAnalyzed(run, result) => missions::wizard_analyzed(app, run, result),
-        Msg::ConfirmLoadSaved => missions::confirm_load(app),
-        Msg::CancelLoadSaved => app.missions.pending_load = None,
-        Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
-        Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),
-        Msg::SaveNewMission => return save_wizard(app),
-        Msg::MissionSaved(result) => return wizard_saved(app, result),
+        Msg::MissionFolder(folder) => missions_wizard::toggle_repository(app, folder),
+        Msg::AnalyzeMission => return missions_wizard::analyze(app),
+        Msg::LoadSavedMission(id) => missions_wizard::load_saved_mission(app, &id),
+        Msg::MissionAnalyzed(run, result) => return missions_wizard::analyzed(app, run, result),
+        Msg::SaveNewMission => return missions_wizard::save(app),
+        Msg::MissionSaved(result) => return missions_wizard::saved(app, result),
         Msg::AskMission(action, index) => ask_action(app, action, index),
         Msg::CancelMissionAsk => cancel_ask(app),
         Msg::ConfirmMissionAsk => return confirm_ask(app),
@@ -3299,8 +3626,24 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
+            care::finish_rename(app, true);
             let before = app.focused;
+            if app.focused != i {
+                app.panel.session.workers_generation =
+                    app.panel.session.workers_generation.wrapping_add(1);
+                app.panel.session.workers_loading = false;
+                app.panel.session.workers_loaded_at = None;
+                app.panel.session.workers.clear();
+                app.panel.session.open_worker = None;
+                app.panel.session.ui.leave_session();
+                app.panel.session.inventory_generation =
+                    app.panel.session.inventory_generation.wrapping_add(1);
+                app.panel.session.inventory_loading = false;
+                app.panel.session.inventory_loaded_at = None;
+                app.panel.session.inventory = Default::default();
+            }
             app.focused = i;
+            care::wake(app, app.panes[i].snapshot.session.0);
             return sessions::focused(app, before);
         }
         Msg::Focus(_) => {}
@@ -3329,6 +3672,19 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.font_menu = None;
                 return Task::none();
             }
+            if let Some(task) = settings_screen::key(app, &event) {
+                return task;
+            }
+            if app.layout == Layout::Home && !app.show_settings {
+                if let Some(task) = home_arrange::key(app, &event) {
+                    return task;
+                }
+            }
+            if app.layout == Layout::Http {
+                if let Some(task) = http::key(app, &event) {
+                    return task;
+                }
+            }
             if app.panel.accounts.editing_id.is_some() && is_escape(&event) {
                 app.panel.accounts.editing_id = None;
                 return Task::none();
@@ -3343,6 +3699,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
+            if visible && !app.window_visible {
+                app.taskbar.made_anew();
+            }
             app.window_visible = visible;
             return windows::focus_changed(app, visible);
         }
@@ -3431,7 +3790,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
-        Msg::Press(i) => press(app, i),
+        Msg::Press(i) => {
+            care::finish_rename(app, true);
+            press(app, i);
+        }
         Msg::Release => app.dragging = false,
         Msg::DoubleClick(i) => select_word(app, i),
         Msg::Wheel(i, delta) => wheel(app, i, delta),
@@ -3463,11 +3825,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 let mcp = mcp_show(app);
                 let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
-                let skill = if app.settings_section == SettingsSection::AgentStatus {
-                    skills::skills_read(app)
-                } else {
-                    Task::none()
-                };
+                let skill = settings_screen::entered(app);
                 let agents = update(app, Msg::ReadAgentSettings);
                 let versions = update(app, Msg::CheckAgentVersions);
                 if !app.font_families_loading {
@@ -3539,6 +3897,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            if app.show_settings {
+                background::close_settings(app);
+            }
+            care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;
                 app.files.column_drag_start = None;
@@ -3557,13 +3919,22 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             app.layout = layout;
             sessions::chosen(app, layout);
+            if let Some(task) = pages::show(app, layout) {
+                app.show_more = false;
+                resize_all(app);
+                return task;
+            }
             if layout == Layout::Databases {
                 app.services.page = crate::services_ui::Page::Databases;
             }
             app.show_more = false;
+            app.show_limits = false;
             resize_all(app);
             if layout == Layout::Chat {
                 return chat::open(app);
+            }
+            if layout == Layout::Skills {
+                return skills_show(app);
             }
             if layout == Layout::Home {
                 return home_show(app);
@@ -3582,7 +3953,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return services_show(app);
             }
             if layout == Layout::Delivery {
-                return delivery_show(app);
+                return work::show(app);
             }
             if layout == Layout::TeamBoard {
                 return team_board::open(app);
@@ -3609,6 +3980,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_new = false;
             app.show_more = false;
+            app.show_limits = false;
             background::close_settings(app);
             if app.show_resume {
                 app.resumable = None;
@@ -3745,6 +4117,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.resume_check_request = app.resume_check_request.saturating_add(1);
             app.show_folders = !app.show_folders;
             app.show_more = false;
+            app.show_limits = false;
             background::close_settings(app);
             app.show_new = false;
         }
@@ -3757,6 +4130,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_resume = false;
             app.show_more = false;
+            app.show_limits = false;
             background::close_settings(app);
         }
         Msg::ToggleMore => clips::toggle_more(app),
@@ -3764,7 +4138,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             return pick_folder(app.settings.folder.clone());
         }
-        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => {
+        Msg::Picked(Some(folder)) => return folders::picked(app, folder),
+        Msg::UseFolder(folder) => {
             if crate::instruction_files::is_dirty(&app.instructions) {
                 app.instructions.pending_folder = Some(folder);
                 app.instructions.pending_open = None;

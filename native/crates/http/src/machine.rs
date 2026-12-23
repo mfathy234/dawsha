@@ -9,6 +9,68 @@ pub const MACHINE_HISTORY_LIMIT: usize = 5_000;
 /// Electron's maximum retained collection run records.
 pub const MACHINE_RUN_LIMIT: usize = 50;
 
+/// Reads saved HTTP tabs from machine state in the Electron-compatible shape.
+pub fn load_tabs(state: &Value) -> Value {
+    let tabs = state
+        .get("tabs")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let saved = state.get("activeTab").and_then(Value::as_str);
+    let active = saved
+        .filter(|id| {
+            tabs.iter()
+                .any(|tab| tab.get("id").and_then(Value::as_str) == Some(*id))
+        })
+        .map_or_else(
+            || {
+                tabs.first()
+                    .and_then(|tab| tab.get("id"))
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            },
+            |id| Value::String(id.to_owned()),
+        );
+    json!({"tabs":tabs,"activeId":active})
+}
+
+/// Replaces saved HTTP tabs in machine state after validating the saved tab container.
+pub fn save_tabs(state: &mut Value, tabs: &Value) -> Result<(), String> {
+    let rows = tabs
+        .get("tabs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "Saved HTTP tabs are invalid.".to_owned())?;
+    if rows
+        .iter()
+        .any(|tab| tab.get("id").and_then(Value::as_str).is_none())
+    {
+        return Err("A saved HTTP tab is missing its id.".into());
+    }
+    if !tabs
+        .get("activeId")
+        .is_some_and(|value| value.is_null() || value.as_str().is_some())
+    {
+        return Err("The active HTTP tab id is invalid.".into());
+    }
+    state["tabs"] = Value::Array(rows.clone());
+    state["activeTab"] = tabs.get("activeId").cloned().unwrap_or(Value::Null);
+    Ok(())
+}
+
+/// Adds a finished run and its history entries, each once, newest first.
+pub fn keep_run(state: &mut Value, record: Value, entries: &[Value], history_limit: usize) {
+    if let Some(history) = state["history"].as_array_mut() {
+        history.retain(|old| entries.iter().all(|entry| entry["id"] != old["id"]));
+        history.splice(0..0, entries.iter().cloned());
+        history.truncate(history_limit);
+    }
+    if let Some(runs) = state["runs"].as_array_mut() {
+        runs.retain(|old| old["runId"] != record["runId"]);
+        runs.insert(0, record);
+        runs.truncate(MACHINE_RUN_LIMIT);
+    }
+}
+
 /// Encrypts and decrypts machine-local JSON through the host application's secure store.
 pub trait MachineCipher {
     /// Encrypts serialized state bytes.

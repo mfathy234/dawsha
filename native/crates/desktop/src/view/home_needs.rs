@@ -1,7 +1,7 @@
 //! The Needs you card on Home: the sessions waiting for the user, what each one asks and its quick replies. A reply is
 //! typed into the pane only when its button is clicked.
 
-use crate::app::clips::NotesMsg;
+use crate::app::pages::{InboxMsg, PageMsg};
 use crate::app::{App, Msg};
 use crate::home::card_state;
 use crate::home::CardState;
@@ -27,7 +27,7 @@ pub(super) fn needs_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
     tools.push(
         ui::btn(&look, Kind::Ghost, "Inbox")
             .size(ui::Size::Sm)
-            .on_press(Msg::Notes(NotesMsg::Toggle))
+            .on_press(Msg::SetLayout(crate::app::Layout::Inbox))
             .into(),
     );
     tools
@@ -35,13 +35,28 @@ pub(super) fn needs_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
 
 pub(super) fn needs_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let items = needs_items(&needs_rows(app));
+    let rows = needs_rows(app);
+    let items = needs_items(&rows);
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if items.is_empty() {
         body = body.push(ui::empty_line(&look, "Nothing needs you right now."));
     }
     for item in items.iter().take(LIST_MAX) {
-        body = body.push(needs_item(&look, item, app.settings.theme));
+        let Some(session) = app.panes.get(item.pane).map(|p| p.snapshot.session.0) else {
+            continue;
+        };
+        let Some(tail) = rows.iter().find(|r| r.pane == item.pane).map(|r| &r.tail) else {
+            continue;
+        };
+        // The reply is typed only while that session still shows this screen.
+        let screen = crate::inbox_page::question(tail).screen;
+        body = body.push(needs_item(
+            &look,
+            item,
+            app.settings.theme,
+            session,
+            &screen,
+        ));
     }
     body.into()
 }
@@ -50,7 +65,7 @@ fn needs_rows(app: &App) -> Vec<NeedsRow> {
     app.panes
         .iter()
         .enumerate()
-        .filter(|(_, pane)| pane.kind.agent().is_some())
+        .filter(|(_, pane)| pane.kind.agent().is_some() && pane.mine.snooze.is_none())
         .map(|(index, pane)| {
             let lines = pane.reading_lines();
             let start = lines.len().saturating_sub(STATUS_TAIL_ROWS);
@@ -69,6 +84,8 @@ fn needs_item(
     look: &Look,
     item: &NeedsItem,
     theme: crate::settings::Theme,
+    session: u64,
+    screen: &str,
 ) -> Element<'static, Msg> {
     // Deny stands before Allow, as on the Electron card.
     let mut ordered = item.replies.clone();
@@ -84,7 +101,11 @@ fn needs_item(
         };
         ui::btn(look, kind, reply.label())
             .size(ui::Size::Sm)
-            .on_press(Msg::HomeAnswer(item.pane, reply.bytes()))
+            .on_press(Msg::Page(PageMsg::Inbox(InboxMsg::Answer(
+                session,
+                screen.to_string(),
+                reply.clone(),
+            ))))
     });
     let replies: Element<'static, Msg> = if numbered {
         replies

@@ -36,6 +36,8 @@ pub struct PendingPrompt {
     pub submit: bool,
     /// Sessions that were already running, which the prompt is not meant for.
     pub skip: Vec<SessionId>,
+    /// Whether the prompt is a command line for a shell, not words for an agent.
+    pub shell: bool,
 }
 
 /// The "In a new worktree" button: lists the folder's branches, and the picker opens with them.
@@ -194,8 +196,10 @@ fn spawn_setup(app: &mut App, command: &SetupCommand, cwd: &str) {
     });
 }
 
-fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>) {
+pub(super) fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>) {
+    let skip = app.panes.iter().map(|p| p.snapshot.session).collect();
     spawn_launcher(app, index, Vec::new(), cwd.clone());
+    let shell = index == 0;
     if let Some(text) = prompt {
         app.pending_prompts.push(PendingPrompt {
             cwd,
@@ -203,7 +207,8 @@ fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>)
             queued: Instant::now(),
             seen: None,
             submit: true,
-            skip: Vec::new(),
+            skip,
+            shell,
         });
     }
 }
@@ -211,6 +216,11 @@ fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>)
 /// Starts launcher `index` in the chosen folder and types `text` into it without sending it.
 pub(super) fn start_unsent(app: &mut App, index: usize, text: String) {
     let cwd = app.settings.folder.clone().unwrap_or_default();
+    start_unsent_in(app, index, text, cwd);
+}
+
+/// [`start_unsent`] in a chosen folder.
+pub(super) fn start_unsent_in(app: &mut App, index: usize, text: String, cwd: String) {
     let skip = app.panes.iter().map(|p| p.snapshot.session).collect();
     spawn_launcher(app, index, Vec::new(), cwd.clone());
     app.pending_prompts.push(PendingPrompt {
@@ -220,6 +230,7 @@ pub(super) fn start_unsent(app: &mut App, index: usize, text: String) {
         seen: None,
         submit: false,
         skip,
+        shell: false,
     });
 }
 
@@ -319,17 +330,24 @@ pub(super) fn start_anyway(app: &mut App, cwd: &str) {
 pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
     let queued = std::mem::take(&mut app.pending_prompts);
     let mut ready = Vec::new();
+    // Two prompts queued for one folder go to two panes, one each.
+    let mut taken = Vec::new();
+    let mut sent = Vec::new();
     for mut item in queued {
         let index = app.panes.iter().position(|pane| {
-            pane.kind.agent().is_some()
+            pane.kind.agent().is_none() == item.shell
                 && !pane.ended()
+                && !taken.contains(&pane.snapshot.session)
                 && !item.skip.contains(&pane.snapshot.session)
                 && (item.cwd.is_empty() || pane_in_folder(pane, &item.cwd))
         });
         match index {
             Some(index) => {
+                let session = app.panes[index].snapshot.session;
+                taken.push(session);
                 let seen = *item.seen.get_or_insert(now);
                 if now.duration_since(seen) >= PROMPT_DELAY {
+                    sent.push((item.cwd.clone(), session));
                     ready.push((index, item.text, item.submit));
                 } else {
                     app.pending_prompts.push(item);
@@ -340,6 +358,10 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
             }
             None => {}
         }
+    }
+    for item in &mut app.pending_prompts {
+        let used = sent.iter().filter(|(cwd, _)| *cwd == item.cwd);
+        item.skip.extend(used.map(|(_, session)| *session));
     }
     let tasks: Vec<Task<Msg>> = ready
         .into_iter()
