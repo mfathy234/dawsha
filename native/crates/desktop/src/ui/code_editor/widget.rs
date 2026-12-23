@@ -411,6 +411,10 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
                 let row = state.row_at(point.y);
                 let (line, sub) = state.rows.line_at(row);
                 if point.x < TEXT_LEFT - 2.0 {
+                    // There is no line there to mark or fold.
+                    if state.below_text(point.y) {
+                        return;
+                    }
                     let foldable = point.x >= draw::FOLD_LEFT
                         && sub == 0
                         && dawsha_editor::structure::foldable(self.buffer, line, self.tab);

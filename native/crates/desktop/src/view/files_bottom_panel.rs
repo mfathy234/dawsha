@@ -129,8 +129,26 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         )
     ]
     .align_y(iced::Alignment::Center);
+    // An open panel is resized by its top edge, like the columns beside it.
+    let edge: Element<'_, Msg> = if app.files.bottom_panel_open {
+        ui::region(
+            p.chrome,
+            ui::splitter(
+                &look,
+                ui::SplitAxis::Horizontal,
+                ui::SeamEdge::Start,
+                "Resize panel",
+                Msg::Files(FilesMsg::BottomPanelResizeStart),
+                Msg::Files(FilesMsg::BottomPanelResizeEnd),
+            ),
+        )
+        .width(Length::Fill)
+        .into()
+    } else {
+        ui::seam(&look)
+    };
     let mut panel = column![
-        ui::seam(&look),
+        edge,
         ui::region(p.chrome, tab_row)
             .align_y(iced::Alignment::Center)
             .height(Length::Fixed(38.0))
@@ -152,15 +170,6 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             }
             FilesBottomPanel::Browser => super::files_browser::view(app, p),
         };
-        panel = panel.push(
-            iced::widget::mouse_area(
-                ui::region(p.chrome, iced::widget::Space::new())
-                    .height(Length::Fixed(5.0))
-                    .width(Length::Fill),
-            )
-            .on_press(Msg::Files(FilesMsg::BottomPanelResizeStart))
-            .on_release(Msg::Files(FilesMsg::BottomPanelResizeEnd)),
-        );
         panel = panel.push(
             ui::region(p.chrome, body)
                 .height(Length::Fixed(
