@@ -74,6 +74,8 @@ pub(super) fn list<'a>(
     let models = shown(catalog, &state.query);
     let mut rows = Column::new().spacing(1);
     let mut at = 0;
+    let mut pushed = 0;
+    let mut lit_child = None;
     for maker in MAKERS {
         let own: Vec<&Model> = models.iter().filter(|model| model.maker == maker).collect();
         let problem = catalog
@@ -84,6 +86,7 @@ pub(super) fn list<'a>(
             continue;
         }
         rows = rows.push(ui::menu_group(look, maker_name(maker)));
+        pushed += 1;
         for model in own {
             let lit = at == state.selected;
             at += 1;
@@ -120,11 +123,16 @@ pub(super) fn list<'a>(
                 .into(),
                 None => pick,
             };
+            if lit {
+                lit_child = Some(pushed);
+            }
             rows = rows.push(item);
+            pushed += 1;
         }
         if let Some((_, why)) = problem {
             let line = ui::tc(look, Role::Secondary, Ink::Text3, why.clone());
             rows = rows.push(container(line).padding([SP1, SP2]));
+            pushed += 1;
         }
     }
     if at == 0 {
@@ -135,6 +143,12 @@ pub(super) fn list<'a>(
         };
         rows = rows.push(container(ui::tc(look, Role::Secondary, Ink::Text3, words)).padding(SP2));
     }
+    let lit = ui::slide::Mark::Row {
+        fill: look.press,
+        inset: 0.0,
+        radius: ui::tokens::R_TILE,
+    };
+    let rows = ui::slide::glide(rows, lit_child, state.selected, lit);
     ui::scroll_fit(look, rows, height)
 }
 

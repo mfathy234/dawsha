@@ -54,23 +54,27 @@ fn divider(draw: &Draw<'_>, place: usize, row: &ThreadRow) -> Element<'static, M
     };
     let toggle = ui::btn(look, Kind::Ghost, words)
         .size(ui::Size::Sm)
-        .on_press(msg(ChatViewMsg::Toggle(key)));
+        .on_press(msg(ChatViewMsg::Toggle(key.clone())));
     let head = iced::widget::center_x(
         row![line, toggle]
             .spacing(ui::tokens::SP2)
             .align_y(Alignment::Center),
     );
-    if !open {
+    let Some(since) = draw.app.chat.view.folded(&key, open) else {
         return head.into();
-    }
+    };
     let text = ui::t(look, Role::MonoSm, got.1.clone());
-    column![head, ui::scroll_fit(look, text, GOT_HEIGHT)]
-        .spacing(ui::tokens::SP2)
-        .into()
+    let got = container(ui::scroll_fit(look, text, GOT_HEIGHT))
+        .padding(iced::Padding::ZERO.top(ui::tokens::SP2));
+    column![head, ui::fold::fold(got, None, since, open)].into()
 }
 
 /// A message that was just typed into the agent, until the agent's log shows it.
-pub(super) fn sending(look: &ui::Look, text: &str) -> Element<'static, Msg> {
+pub(super) fn sending(
+    look: &ui::Look,
+    text: &str,
+    since: std::time::Instant,
+) -> Element<'static, Msg> {
     let mut words: String = text
         .lines()
         .take(SENDING_LINES)
@@ -84,9 +88,12 @@ pub(super) fn sending(look: &ui::Look, text: &str) -> Element<'static, Msg> {
     let body = column![said, note]
         .spacing(ui::tokens::SP1)
         .align_x(Alignment::End);
-    container(chat_rows::bubble(look, body))
-        .align_right(Length::Fill)
-        .into()
+    ui::shift::arrive(
+        container(chat_rows::bubble(look, body)).align_right(Length::Fill),
+        since,
+        ui::motion::ARRIVE,
+        ui::shift::Way::Below(ui::motion::ARRIVE_RISE),
+    )
 }
 
 /// The message's text as blocks, folded to its start when it is long.
@@ -102,11 +109,20 @@ fn words(
     let key = fold_key(session, place);
     let (head, hidden) = draw.fold(place, text);
     let open = view.open.contains(&key);
-    let doc = view.doc(if open || hidden == 0 { text } else { head });
-    let body = formatted(draw, place, (scale, fill), row.text, &doc);
     if hidden == 0 {
-        return body;
+        return formatted(draw, place, (scale, fill), row.text, &view.doc(text));
     }
+    let body = match view.folded(&key, open) {
+        Some(since) => {
+            // Its closed start is only measured, so its text must not take a number for selecting.
+            let start = since
+                .filter(|since| ui::motion::moving(*since, ui::motion::FOLD))
+                .map(|_| blocks(draw, place, (scale, fill), row.text, &view.doc(head), None));
+            let whole = formatted(draw, place, (scale, fill), row.text, &view.doc(text));
+            ui::fold::fold(whole, start, since, open)
+        }
+        None => formatted(draw, place, (scale, fill), row.text, &view.doc(head)),
+    };
     let label = if open {
         "Show less".to_string()
     } else {
@@ -124,6 +140,18 @@ pub(super) fn formatted(
     (scale, fill): (Scale, bool),
     whole: &str,
     doc: &[dawsha_chat::markdown::Block],
+) -> Element<'static, Msg> {
+    let select = Some(&draw.selecting);
+    blocks(draw, place, (scale, fill), whole, doc, select)
+}
+
+fn blocks(
+    draw: &Draw<'_>,
+    place: usize,
+    (scale, fill): (Scale, bool),
+    whole: &str,
+    doc: &[dawsha_chat::markdown::Block],
+    select: Option<&ui::select_text::Selecting>,
 ) -> Element<'static, Msg> {
     let folder = draw.folder.clone().unwrap_or_default();
     let files: Vec<(String, FileRef)> = draw
@@ -157,7 +185,7 @@ pub(super) fn formatted(
         copy: &copy,
         diagram: &picture,
         marks: &marks,
-        select: Some(&draw.selecting),
+        select,
     };
     chat_text::blocks(&ctx, doc)
 }
@@ -377,11 +405,14 @@ fn notice(
     let key = format!("n:{session}:{place}");
     let open = draw.app.chat.view.open.contains(&key);
     let label = if open { "Hide summary" } else { "Show summary" };
+    let since = draw.app.chat.view.folded(&key, open);
     let toggle = chat_rows::text_link(look, label.to_string(), msg(ChatViewMsg::Toggle(key)));
-    let mut body = column![line, toggle].spacing(ui::tokens::SP1);
-    if open {
-        let doc = draw.app.chat.view.doc(detail);
-        body = body.push(formatted(draw, place, (REPLY, true), detail, &doc));
-    }
-    body.into()
+    let body = column![line, toggle].spacing(ui::tokens::SP1);
+    let Some(since) = since else {
+        return body.into();
+    };
+    let doc = draw.app.chat.view.doc(detail);
+    let detail = container(formatted(draw, place, (REPLY, true), detail, &doc))
+        .padding(iced::Padding::ZERO.top(ui::tokens::SP1));
+    column![body, ui::fold::fold(detail, None, since, open)].into()
 }

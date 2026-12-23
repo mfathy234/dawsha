@@ -78,6 +78,7 @@ pub enum MoreMsg {
     RelayInMenu(bool),
     Recap(bool),
     LiveMotion(bool),
+    ReduceMotion(crate::settings_more::ReduceMotion),
     CompactRows(bool),
     OpenAs(crate::pane::Kind, bool),
     ThemePicker(bool),
@@ -105,6 +106,9 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
         MoreMsg::LiveMotion(on) => {
             save(app, |more| more.live_activity_motion = on);
             super::in_chat::sync_looks(app);
+        }
+        MoreMsg::ReduceMotion(choice) => {
+            save(app, |more| more.reduce_motion = choice);
         }
         MoreMsg::CompactRows(on) => {
             save(app, |more| more.compact_inventory = on);

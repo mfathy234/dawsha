@@ -239,8 +239,11 @@ pub fn modal<'a, M: Clone + 'a>(
     let centred = container(super::focus::layer(opaque(dialog)))
         .center(Length::Fill)
         .align_x(Horizontal::Center);
-    let layer = mouse_area(super::enter::enter(centred, 8.0, super::motion::ARRIVE).scrim(scrim))
-        .on_press(on_dismiss);
+    let layer = mouse_area(
+        super::enter::enter(centred, super::motion::ARRIVE_RISE, super::motion::ARRIVE)
+            .scrim(scrim),
+    )
+    .on_press(on_dismiss);
     // Fill the area even when `base` is empty, or the dialog would be laid out at zero size.
     stack![base.into(), opaque(layer)]
         .width(Length::Fill)
@@ -263,8 +266,10 @@ pub fn modal_top<'a, M: Clone + 'a>(
         .height(Length::Fill)
         .padding(iced::Padding::ZERO.top(top))
         .align_x(Horizontal::Center);
-    let layer = mouse_area(super::enter::enter(held, 8.0, super::motion::ARRIVE).scrim(scrim))
-        .on_press(on_dismiss);
+    let layer = mouse_area(
+        super::enter::enter(held, super::motion::ARRIVE_RISE, super::motion::ARRIVE).scrim(scrim),
+    )
+    .on_press(on_dismiss);
     stack![base.into(), opaque(layer)]
         .width(Length::Fill)
         .height(Length::Fill)
@@ -277,7 +282,10 @@ pub fn dialog_layer<'a, M: 'a>(look: &Look, dialog: impl Into<Element<'a, M>>) -
     let centred = container(super::focus::layer(opaque(dialog)))
         .center(Length::Fill)
         .padding(SP4);
-    opaque(super::enter::enter(centred, 8.0, super::motion::ARRIVE).scrim(look.p.scrim))
+    opaque(
+        super::enter::enter(centred, super::motion::ARRIVE_RISE, super::motion::ARRIVE)
+            .scrim(look.p.scrim),
+    )
 }
 
 /// A dialog body in a card of `width`, for content that is not a plain confirmation.

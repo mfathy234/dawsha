@@ -131,9 +131,11 @@ fn chips<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
 fn completion(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
     let list = app.chat.compose.complete.as_ref()?;
     let mut rows = Column::new();
+    let (mut pushed, mut lit) = (0, None);
     for (index, item) in list.rows.iter().enumerate() {
         if let Some(group) = item.group {
             rows = rows.push(ui::menu_group(look, group));
+            pushed += 1;
         }
         let mut face = row![
             ui::t(look, Role::Label, ui::isolate(&item.name)),
@@ -150,13 +152,23 @@ fn completion(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
         if matches!(item.action, RowAction::Insert(_)) && !item.kind.is_empty() {
             face = face.push(ui::tc(look, Role::Caption, Ink::Text3, item.kind.clone()));
         }
-        rows = rows.push(ui::press_row(
+        if index == list.selected {
+            lit = Some(pushed);
+        }
+        rows = rows.push(ui::press_row_lit(
             look,
             container(face).padding([0.0, ui::tokens::SP2]),
             index == list.selected,
             Msg::Compose(ComposeMsg::Pick(index)),
         ));
+        pushed += 1;
     }
+    let mark = ui::slide::Mark::Row {
+        fill: look.accent_soft,
+        inset: 0.0,
+        radius: ui::tokens::R_TILE,
+    };
+    let rows = ui::slide::glide(rows, lit, list.selected, mark);
     let shown = ui::scroll_fit(look, rows, room(app, LIST_HEIGHT));
     Some(
         ui::card(look, shown)

@@ -1,13 +1,17 @@
 //! A small loading spinner: an arc that turns once every 900 ms, drawn on the canvas in the
-//! muted text colour. Under reduced motion it stays still, as a static arc.
+//! muted text colour, once per displayed frame while it is on screen. Under reduced motion it stays still, as a
+//! static arc.
 
 use super::look::Look;
 use super::motion;
-use iced::mouse;
-use iced::widget::canvas::{self, path::Arc, Frame, LineCap, Path, Stroke};
-use iced::widget::Canvas;
-use iced::{window, Event};
-use iced::{Color, Element, Length, Point, Radians, Rectangle, Renderer, Theme};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::tree::Tree;
+use iced::advanced::widget::Widget;
+use iced::advanced::{mouse, renderer, Clipboard, Shell};
+use iced::widget::canvas::{path::Arc, Frame, LineCap, Path, Stroke};
+use iced::{
+    window, Color, Element, Event, Length, Point, Radians, Rectangle, Renderer, Size, Theme, Vector,
+};
 use std::f32::consts::{PI, TAU};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -19,8 +23,6 @@ pub const TURN: Duration = Duration::from_millis(900);
 /// The arc covers three quarters of the circle, so the turning reads.
 const SWEEP: f32 = PI * 1.5;
 const WIDTH: f32 = 2.0;
-/// The time between two pictures of the turning arc.
-const FRAME: Duration = Duration::from_millis(33);
 
 static START: OnceLock<Instant> = OnceLock::new();
 
@@ -35,41 +37,64 @@ pub fn spinner_angle(elapsed: Duration, reduced: bool) -> f32 {
 
 /// The spinner, in the muted text colour.
 pub fn spinner<'a, M: 'a>(look: &Look) -> Element<'a, M> {
-    Canvas::new(Spinner {
+    Element::new(Spinner {
         color: look.p.text3,
     })
-    .width(Length::Fixed(SIZE))
-    .height(Length::Fixed(SIZE))
-    .into()
 }
 
 struct Spinner {
     color: Color,
 }
 
-impl<M> canvas::Program<M> for Spinner {
-    type State = ();
+impl<M> Widget<M, Theme, Renderer> for Spinner {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(SIZE), Length::Fixed(SIZE))
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::Node::new(limits.resolve(SIZE, SIZE, Size::new(SIZE, SIZE)))
+    }
 
     fn update(
-        &self,
-        _state: &mut (),
+        &mut self,
+        _tree: &mut Tree,
         event: &Event,
-        _bounds: Rectangle,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
-    ) -> Option<canvas::Action<M>> {
-        let drawn = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
-        (drawn && !motion::reduced())
-            .then(|| canvas::Action::request_redraw_at(Instant::now() + FRAME))
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        if matches!(event, Event::Window(window::Event::RedrawRequested(_)))
+            && !motion::reduced()
+            && layout.bounds().intersects(viewport)
+        {
+            shell.request_redraw();
+        }
     }
 
     fn draw(
         &self,
-        _state: &(),
-        renderer: &Renderer,
+        _tree: &Tree,
+        renderer: &mut Renderer,
         _theme: &Theme,
-        bounds: Rectangle,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
         _cursor: mouse::Cursor,
-    ) -> Vec<canvas::Geometry> {
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::graphics::geometry::Renderer as _;
+        use iced::advanced::Renderer as _;
+        let bounds = layout.bounds();
+        if !bounds.intersects(viewport) {
+            return;
+        }
         let mut frame = Frame::new(renderer, bounds.size());
         let start = spinner_angle(START.get_or_init(Instant::now).elapsed(), motion::reduced());
         let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
@@ -87,6 +112,9 @@ impl<M> canvas::Program<M> for Spinner {
             .with_width(WIDTH)
             .with_line_cap(LineCap::Round);
         frame.stroke(&arc, stroke);
-        vec![frame.into_geometry()]
+        let geometry = frame.into_geometry();
+        renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
+            renderer.draw_geometry(geometry);
+        });
     }
 }

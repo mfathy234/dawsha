@@ -17,6 +17,13 @@ pub struct Sent {
     settles_at: usize,
 }
 
+impl Sent {
+    /// When it went in.
+    pub fn at(&self) -> Instant {
+        self.at
+    }
+}
+
 fn same(a: &str, b: &str) -> bool {
     a.split_whitespace().eq(b.split_whitespace())
 }

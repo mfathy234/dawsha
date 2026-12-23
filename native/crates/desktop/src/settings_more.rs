@@ -40,6 +40,42 @@ impl ChatViews {
     }
 }
 
+/// Whether the app moves things less: as Windows asks, or whatever the person chose here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReduceMotion {
+    #[default]
+    Windows,
+    On,
+    Off,
+}
+
+impl ReduceMotion {
+    /// The one answer everything reads; `system` is what Windows asks for.
+    pub fn effective(self, system: bool) -> bool {
+        match self {
+            ReduceMotion::Windows => system,
+            ReduceMotion::On => true,
+            ReduceMotion::Off => false,
+        }
+    }
+
+    fn parse(word: Option<&str>) -> Self {
+        match word {
+            Some("on") => ReduceMotion::On,
+            Some("off") => ReduceMotion::Off,
+            _ => ReduceMotion::Windows,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            ReduceMotion::Windows => "windows",
+            ReduceMotion::On => "on",
+            ReduceMotion::Off => "off",
+        }
+    }
+}
+
 /// The recording limits the person chose. An unset one deletes nothing.
 pub use dawsha_recordings::limits::Limits;
 
@@ -72,6 +108,7 @@ pub struct More {
     /// Whether the setup guide was closed once.
     pub onboarding_dismissed: bool,
     pub live_activity_motion: bool,
+    pub reduce_motion: ReduceMotion,
     pub compact_inventory: bool,
     pub chat_views: ChatViews,
     pub shell_drawer_height: u16,
@@ -93,6 +130,7 @@ impl Default for More {
             relay_in_menu: true,
             onboarding_dismissed: false,
             live_activity_motion: true,
+            reduce_motion: ReduceMotion::Windows,
             compact_inventory: false,
             chat_views: ChatViews::default(),
             shell_drawer_height: DRAWER_DEFAULT,
@@ -152,6 +190,7 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> More {
         relay_in_menu: not_off("relayInMenu"),
         onboarding_dismissed: obj.get("onboardingDismissed").and_then(Value::as_bool) == Some(true),
         live_activity_motion: not_off("liveActivityMotion"),
+        reduce_motion: ReduceMotion::parse(obj.get("reduceMotion").and_then(Value::as_str)),
         compact_inventory: obj
             .get("sidePanel")
             .and_then(|v| v.get("inventoryDensity"))
@@ -186,6 +225,7 @@ pub(crate) fn write(more: &More, obj: &mut Map<String, Value>) {
         "liveActivityMotion".into(),
         more.live_activity_motion.into(),
     );
+    obj.insert("reduceMotion".into(), more.reduce_motion.word().into());
     let density = if more.compact_inventory {
         "compact"
     } else {

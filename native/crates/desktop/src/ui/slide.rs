@@ -1,5 +1,7 @@
 //! The selection indicator shared by the view switch, segmented controls and tabs: one pill
 //! (or tab fill) drawn under a row of items that slides to the chosen item instead of jumping.
+//! It moves only when the choice changes; a resize, a new neighbour or a scroll puts it in place at once.
+//! The lit row of a list uses it too ([`glide`]) and moves only when a key chose the row.
 
 use super::motion;
 use iced::advanced::layout::{self, Layout};
@@ -24,6 +26,12 @@ pub enum Mark {
     },
     /// A rounded fill behind the chosen tab, `inset` in from its top and bottom.
     Tab { fill: Color, inset: f32 },
+    /// A list's lit row, `inset` in from its sides.
+    Row {
+        fill: Color,
+        inset: f32,
+        radius: f32,
+    },
 }
 
 /// A row of items with a sliding indicator. Build with [`slide`].
@@ -31,6 +39,8 @@ pub struct Slide<'a, M> {
     content: Element<'a, M>,
     selected: Option<usize>,
     mark: Mark,
+    /// For a list: the lit row's own number, which stays when the rows around it are built or dropped.
+    row: Option<usize>,
 }
 
 /// `items` (a row whose children are the items) with `mark` under item `selected`.
@@ -43,6 +53,21 @@ pub fn slide<'a, M>(
         content: items.into(),
         selected,
         mark,
+        row: None,
+    }
+}
+
+/// `items` (a column of rows) with `mark` under child `selected`, the row numbered `row`. The mark glides
+/// when an arrow or paging key moved it and jumps otherwise.
+pub fn glide<'a, M>(
+    items: impl Into<Element<'a, M>>,
+    selected: Option<usize>,
+    row: usize,
+    mark: Mark,
+) -> Slide<'a, M> {
+    Slide {
+        row: Some(row),
+        ..slide(items, selected, mark)
     }
 }
 
@@ -51,6 +76,39 @@ struct State {
     from: Option<Rectangle>,
     to: Option<Rectangle>,
     progress: Option<Animation<bool>>,
+    /// The choice and the number of items `to` was worked out from.
+    chosen: Option<(Option<usize>, usize)>,
+    /// The last key or pointer move was a key that moves a list's lit row.
+    by_key: bool,
+}
+
+fn steps(event: &Event) -> Option<bool> {
+    use iced::keyboard::{self, key::Named, Key};
+    match event {
+        Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => Some(matches!(
+            key,
+            Key::Named(
+                Named::ArrowUp
+                    | Named::ArrowDown
+                    | Named::Home
+                    | Named::End
+                    | Named::PageUp
+                    | Named::PageDown
+                    | Named::Tab
+            )
+        )),
+        Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::WheelScrolled { .. }) => {
+            Some(false)
+        }
+        _ => None,
+    }
+}
+
+fn count(layout: Layout<'_>) -> usize {
+    layout
+        .children()
+        .next()
+        .map_or(0, |row| row.children().count())
 }
 
 fn lerp(a: Rectangle, b: Rectangle, t: f32) -> Rectangle {
@@ -79,7 +137,7 @@ impl State {
     fn current(&self, now: Instant) -> Option<Rectangle> {
         let to = self.to?;
         match (&self.from, &self.progress) {
-            (Some(from), Some(p)) => Some(lerp(*from, to, p.interpolate(0.0, 1.0, now))),
+            (Some(from), Some(p)) => Some(lerp(*from, to, motion::value(p, now))),
             _ => Some(to),
         }
     }
@@ -153,16 +211,31 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
         );
         let now = Instant::now();
         let state = tree.state.downcast_mut::<State>();
+        if let Some(by_key) = steps(event) {
+            state.by_key = by_key;
+        }
         let goal = target(layout, self.selected);
+        let chosen = match self.row {
+            Some(row) => (Some(row), 0),
+            None => (self.selected, count(layout)),
+        };
+        let switched = state
+            .chosen
+            .is_some_and(|was| was.0 != chosen.0 && was.1 == chosen.1);
+        let moves = switched && (self.row.is_none() || state.by_key);
+        state.chosen = Some(chosen);
         if goal != state.to {
             // Start from wherever the indicator is now, so an interrupted move retargets smoothly.
             state.from = match (state.current(now), goal) {
-                (Some(here), Some(_)) => Some(here),
+                (Some(here), Some(_)) if moves => Some(here),
                 _ => None,
             };
-            state.progress = state
-                .from
-                .map(|_| motion::flag(false, motion::SLIDE).go(true, now));
+            let took = if self.row.is_some() {
+                motion::GLIDE
+            } else {
+                motion::SLIDE
+            };
+            state.progress = state.from.map(|_| motion::flag(false, took).go(true, now));
             state.to = goal;
             shell.request_redraw();
         } else if state.animating(now)
@@ -223,6 +296,22 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                     fill,
                     Border {
                         radius: super::tokens::R_CONTROL.into(),
+                        ..Border::default()
+                    },
+                ),
+                Mark::Row {
+                    fill,
+                    inset,
+                    radius,
+                } => (
+                    Rectangle {
+                        x: r.x + inset,
+                        width: (r.width - inset * 2.0).max(0.0),
+                        ..r
+                    },
+                    fill,
+                    Border {
+                        radius: radius.into(),
                         ..Border::default()
                     },
                 ),

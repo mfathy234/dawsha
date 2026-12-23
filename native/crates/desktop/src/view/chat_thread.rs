@@ -208,7 +208,7 @@ impl<'a> Draw<'a> {
         let session = self.app.chat.active_session();
         let sent = self.app.chat.compose.sent.iter();
         sent.filter(|item| Some(item.session) == session)
-            .map(|item| message::sending(&self.look, &item.text))
+            .map(|item| message::sending(&self.look, &item.text, item.at()))
             .collect()
     }
 
@@ -253,15 +253,20 @@ impl<'a> Draw<'a> {
                 let open = self.app.chat.view.open.contains(key);
                 let toggle = msg(ChatViewMsg::Toggle(key.clone()));
                 let head = chat_rows::group_line(&self.look, label.clone(), open, toggle);
-                if !open {
+                let Some(since) = self.app.chat.view.folded(key, open) else {
                     return Some((head, true));
-                }
+                };
                 let mut inner = Column::new().spacing(1);
                 for place in rows.iter().filter(|row| shown.contains(row)) {
                     inner = inner.push(self.row(*place));
                 }
-                let inner = container(inner).padding(iced::Padding::ZERO.left(ui::tokens::SP3));
-                Some((column![head, inner].spacing(1).into(), true))
+                let inner = container(inner).padding(iced::Padding {
+                    top: 1.0,
+                    left: ui::tokens::SP3,
+                    ..iced::Padding::ZERO
+                });
+                let inner = ui::fold::fold(inner, None, since, open);
+                Some((column![head, inner].into(), true))
             }
             Entry::Row(place) => {
                 let row = self.rows.get(place.checked_sub(self.skipped)?)?;

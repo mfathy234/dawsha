@@ -161,28 +161,14 @@ pub fn panel<'a, M: 'a>(
         .into()
 }
 
-/// The face of a result row, raised when chosen.
-pub fn result_face<'a, M: 'a>(
-    look: &Look,
-    chosen: bool,
-    height: f32,
-    content: impl Into<Element<'a, M>>,
-) -> Element<'a, M> {
-    let look = *look;
+/// The face of a result row. The list draws the chosen row's fill under it.
+pub fn result_face<'a, M: 'a>(height: f32, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let face = container(content)
         .width(Length::Fill)
         .height(Length::Fixed(height))
         .padding(Padding::from([0.0, SP3]))
         .align_y(Vertical::Center)
-        .clip(true)
-        .style(move |_| container::Style {
-            background: chosen.then_some(Background::Color(look.p.raised)),
-            border: Border {
-                radius: R_CONTROL.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
+        .clip(true);
     container(face).padding(Padding::from([0.0, SP2])).into()
 }
 

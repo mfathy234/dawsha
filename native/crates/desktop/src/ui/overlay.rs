@@ -28,7 +28,14 @@ pub fn drop_down<'a, M: Clone + 'a>(
     stack![
         base.into(),
         backdrop,
-        placed(super::focus::layer_closing(opaque(popup), on_close), place)
+        placed(
+            super::enter::enter(
+                super::focus::layer_closing(opaque(popup), on_close),
+                -super::motion::MENU_RISE,
+                super::motion::MENU,
+            ),
+            place
+        )
     ]
     .into()
 }

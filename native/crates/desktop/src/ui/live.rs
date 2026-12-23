@@ -2,6 +2,7 @@
 //! says so, and a number that counts up. Each asks for its own frames only while it moves.
 
 use super::look::Look;
+use super::motion;
 use super::tokens::R_CONTROL;
 use super::typo::Role;
 use iced::advanced::layout::{self, Layout};
@@ -16,17 +17,10 @@ use iced::{
 };
 use std::time::{Duration, Instant};
 
-const FRAME: Duration = Duration::from_millis(33);
-const GLOW: Duration = Duration::from_millis(900);
-const SLIDE_IN: Duration = Duration::from_millis(250);
-const RISE: f32 = 6.0;
-const PING: Duration = Duration::from_millis(1200);
-const PINGS: u32 = 3;
 const STAYS: Duration = Duration::from_secs(6);
-const COUNT: Duration = Duration::from_millis(420);
 const DOT: f32 = 16.0;
 
-/// `content` marked as moved at `since`: a new one slides into place, and both glow and fade.
+/// `content` marked as moved at `since`: a new one slides into place, and a tint behind both fades once.
 pub fn arrived<'a, M: 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
@@ -49,7 +43,7 @@ impl<M> Arrived<'_, M> {
     fn moving(&self) -> Option<(Duration, bool)> {
         self.since
             .map(|(at, new)| (at.elapsed(), new))
-            .filter(|(gone, _)| *gone < GLOW)
+            .filter(|(gone, _)| !motion::reduced() && *gone < motion::TOUCH_TINT)
     }
 }
 
@@ -116,7 +110,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Arrived<'a, M> {
         if self.moving().is_some()
             && matches!(event, Event::Window(window::Event::RedrawRequested(_)))
         {
-            shell.request_redraw_at(Instant::now() + FRAME);
+            shell.request_redraw();
         }
     }
     fn draw(
@@ -132,7 +126,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Arrived<'a, M> {
         use iced::advanced::Renderer as _;
         let mut offset = 0.0;
         if let Some((gone, new)) = self.moving() {
-            let left = 1.0 - gone.as_secs_f32() / GLOW.as_secs_f32();
+            let left = 1.0 - gone.as_secs_f32() / motion::TOUCH_TINT.as_secs_f32();
             let strength = if new { 0.14 } else { 0.22 };
             renderer.fill_quad(
                 renderer::Quad {
@@ -148,9 +142,9 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Arrived<'a, M> {
                     ..self.tint
                 }),
             );
-            if new && gone < SLIDE_IN {
-                let rest = 1.0 - gone.as_secs_f32() / SLIDE_IN.as_secs_f32();
-                offset = RISE * rest * rest;
+            if new && gone < motion::TOUCH_IN {
+                let rest = 1.0 - gone.as_secs_f32() / motion::TOUCH_IN.as_secs_f32();
+                offset = motion::ARRIVE_RISE * rest * rest * rest;
             }
         }
         let child = layout.children().next().unwrap();
@@ -200,7 +194,7 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Arrived<'a, M> {
     }
 }
 
-/// The dot of something the agent just touched: it pings three times and fades as it ages.
+/// The dot of something the agent just touched: one ring goes out from it, then it rests until it is old.
 pub fn ping<'a, M: 'a>(look: &Look, since: Instant) -> Element<'a, M> {
     Canvas::new(Ping {
         color: look.p.accent,
@@ -226,9 +220,16 @@ impl<M> canvas::Program<M> for Ping {
         _bounds: Rectangle,
         _cursor: mouse::Cursor,
     ) -> Option<canvas::Action<M>> {
-        let drawn = matches!(event, Event::Window(window::Event::RedrawRequested(_)));
-        (drawn && self.since.elapsed() < STAYS)
-            .then(|| canvas::Action::request_redraw_at(Instant::now() + FRAME))
+        if !matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
+            return None;
+        }
+        let gone = self.since.elapsed();
+        if gone < motion::PING && !motion::reduced() {
+            Some(canvas::Action::request_redraw())
+        } else {
+            // One more frame when the dot is old, which takes it away.
+            (gone < STAYS).then(|| canvas::Action::request_redraw_at(self.since + STAYS))
+        }
     }
 
     fn draw(
@@ -241,11 +242,12 @@ impl<M> canvas::Program<M> for Ping {
     ) -> Vec<canvas::Geometry> {
         let mut frame = Frame::new(renderer, bounds.size());
         let gone = self.since.elapsed();
-        let life = gone.as_secs_f32() / STAYS.as_secs_f32();
-        let alpha = ((1.0 - life) / 0.3).clamp(0.0, 1.0);
+        if gone >= STAYS {
+            return vec![frame.into_geometry()];
+        }
         let center = Point::new(bounds.width / 2.0, bounds.height / 2.0);
-        if gone < PING * PINGS {
-            let step = (gone.as_secs_f32() / PING.as_secs_f32()).fract();
+        if gone < motion::PING && !motion::reduced() {
+            let step = motion::eased(self.since, motion::PING);
             frame.stroke(
                 &Path::circle(center, 3.5 + 4.0 * step),
                 Stroke::default().with_width(1.0).with_color(Color {
@@ -254,13 +256,7 @@ impl<M> canvas::Program<M> for Ping {
                 }),
             );
         }
-        frame.fill(
-            &Path::circle(center, 3.5),
-            Color {
-                a: alpha,
-                ..self.color
-            },
-        );
+        frame.fill(&Path::circle(center, 3.5), self.color);
         vec![frame.into_geometry()]
     }
 }
@@ -312,8 +308,7 @@ impl Counting {
         let Some(since) = self.since else {
             return target;
         };
-        let step = (since.elapsed().as_secs_f32() / COUNT.as_secs_f32()).min(1.0);
-        let eased = 1.0 - (1.0 - step) * (1.0 - step);
+        let eased = motion::eased(since, motion::COUNT);
         let from = self.from as f64;
         (from + (target as f64 - from) * f64::from(eased)).round() as u64
     }
@@ -335,13 +330,14 @@ impl<M> canvas::Program<M> for Count {
         let target = leading(&self.value)?.0;
         if state.target != Some(target) {
             state.from = state.target.map_or(target, |was| state.at(was));
-            state.since = (self.animate && state.from != target).then(Instant::now);
+            state.since =
+                (self.animate && !motion::reduced() && state.from != target).then(Instant::now);
             state.target = Some(target);
         }
         state
             .since
-            .filter(|since| since.elapsed() < COUNT)
-            .map(|_| canvas::Action::request_redraw_at(Instant::now() + FRAME))
+            .filter(|since| motion::moving(*since, motion::COUNT))
+            .map(|_| canvas::Action::request_redraw())
     }
 
     fn draw(

@@ -73,7 +73,13 @@ pub(super) fn session<'a>(
                 .map_or(String::new(), |p| format!(" · {}", p.name));
             cut_line(look, Role::Secondary, Ink::Needs, format!("{ask}{project}"))
         }
-        Listing::Dimmed => pill(look, Tone::Muted, "Waiting, listed above".into(), false),
+        Listing::Dimmed => pill(
+            look,
+            Tone::Muted,
+            "Waiting, listed above".into(),
+            false,
+            None,
+        ),
         Listing::Own | Listing::Pinned => {
             let tone = match session.state {
                 State::Needs => Tone::Needs,
@@ -93,7 +99,8 @@ pub(super) fn session<'a>(
                 })
                 .flatten();
             if pull.is_none() || session.state != State::Idle {
-                line = line.push(pill(look, tone, words, session.state == State::Working));
+                let dot = session.state == State::Working;
+                line = line.push(pill(look, tone, words, dot, Some(session.id)));
             }
             if let Some(pull) = pull {
                 let ink = if pull.failed_count > 0 {
@@ -210,11 +217,19 @@ fn ops_line(app: &App, pane: &Pane) -> Option<String> {
         .map(|(_, done, total)| format!("Plan {done:.0}/{total:.0}"))
 }
 
-fn pill<'a>(look: &Look, tone: Tone, words: String, dot: bool) -> Element<'a, Msg> {
-    let chip = ui::chip(look, tone, words).size(ui::ChipSize::Sm);
+fn pill<'a>(
+    look: &Look,
+    tone: Tone,
+    words: String,
+    dot: bool,
+    of: Option<u64>,
+) -> Element<'a, Msg> {
+    let mut chip = ui::chip(look, tone, words).size(ui::ChipSize::Sm);
     if dot {
-        chip.dot().into()
-    } else {
-        chip.into()
+        chip = chip.dot();
     }
+    if let Some(of) = of {
+        chip = chip.eases(of);
+    }
+    chip.into()
 }

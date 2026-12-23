@@ -180,6 +180,7 @@ fn boot() -> (App, Task<Msg>) {
     app.remote_cancel_generation = Some(remote_cancel_generation);
     app.tray_ready = tray_ready;
     app.old_app = dawsha_desktop::old_app::installed_name();
+    set_reduced(app.reduced_motion);
     app.window_visible = !start_hidden;
     app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);

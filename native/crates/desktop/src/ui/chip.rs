@@ -2,8 +2,9 @@
 
 use super::icons::Icon;
 use super::look::{alpha, Ink, Look};
+use super::shade::{shade, Tones};
 use super::tokens::*;
-use super::typo::{line, Role};
+use super::typo::{line, plain, Role};
 use iced::alignment::Vertical;
 use iced::widget::{container, row, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
@@ -83,6 +84,7 @@ pub struct Chip<M> {
     dot_color: Option<Color>,
     mono: bool,
     on_press: Option<M>,
+    eases: Option<u64>,
 }
 
 /// A chip saying `label` in `tone`.
@@ -97,6 +99,7 @@ pub fn chip<M>(look: &Look, tone: Tone, label: impl Into<String>) -> Chip<M> {
         dot_color: None,
         mono: false,
         on_press: None,
+        eases: None,
     }
 }
 
@@ -140,6 +143,11 @@ impl<M: Clone> Chip<M> {
         self.mono = true;
         self
     }
+    /// Its tone is the state of `of` (a session), whose change of colour eases. Such a chip is not pressed.
+    pub fn eases(mut self, of: u64) -> Self {
+        self.eases = Some(of);
+        self
+    }
     /// Makes the chip clickable.
     pub fn on_press(mut self, message: M) -> Self {
         self.on_press = Some(message);
@@ -166,26 +174,36 @@ impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
         let mut content = row![].spacing(5).align_y(Vertical::Center);
         if c.dot {
             let dot_ink = c.dot_color.unwrap_or(ink);
-            content = content.push(
-                container(
-                    Space::new()
-                        .width(Length::Fixed(dot))
-                        .height(Length::Fixed(dot)),
-                )
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(dot_ink)),
-                    border: Border {
-                        radius: R_PILL.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                }),
-            );
+            let space = Space::new()
+                .width(Length::Fixed(dot))
+                .height(Length::Fixed(dot));
+            content = content.push(match c.eases {
+                Some(of) => {
+                    let tones = Tones {
+                        ink: dot_ink,
+                        fill: dot_ink,
+                    };
+                    shade(space, of, tones, R_PILL, 0.0)
+                }
+                None => container(space)
+                    .style(move |_| container::Style {
+                        background: Some(Background::Color(dot_ink)),
+                        border: Border {
+                            radius: R_PILL.into(),
+                            ..Border::default()
+                        },
+                        ..container::Style::default()
+                    })
+                    .into(),
+            });
         }
         if let Some(icon) = c.icon {
             content = content.push(super::icon_sized(icon, icon_size, ink));
         }
-        let label = line(&look, role, Ink::Text, c.label).color(ink);
+        let label = match c.eases {
+            Some(_) => plain(role, c.label),
+            None => line(&look, role, Ink::Text, c.label).color(ink),
+        };
         let label = if c.size == ChipSize::Md && !c.mono {
             label.font(super::fonts::ui_medium())
         } else {
@@ -196,6 +214,9 @@ impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
             .height(Length::Fixed(height))
             .padding(Padding::from([0.0, pad]))
             .align_y(Vertical::Center);
+        if let Some(of) = c.eases {
+            return shade(face, of, Tones { ink, fill }, R_PILL, 0.0);
+        }
         match c.on_press {
             None => face.style(move |_| chip_style(&look, tone)).into(),
             Some(message) => super::press::press(face)

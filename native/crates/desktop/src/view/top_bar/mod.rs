@@ -7,7 +7,7 @@ mod menus;
 mod plan;
 
 pub(super) use framed::{frame_bar, rings_room};
-pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
+pub(super) use menus::{more_menu, new_session_menu, status_toast, tone, view_menu};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::{App, Layout, Msg};

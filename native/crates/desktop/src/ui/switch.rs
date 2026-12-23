@@ -12,13 +12,11 @@ use iced::{
     Size, Theme, Vector,
 };
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const WIDTH: f32 = 38.0;
 const HEIGHT: f32 = 22.0;
 const INSET: f32 = 3.0;
-/// The thumb's travel.
-const TRAVEL: Duration = Duration::from_millis(160);
 
 /// An on/off switch. Build with [`switch`].
 pub struct Switch<'a, M> {
@@ -59,7 +57,7 @@ impl<'a, M> Widget<M, Theme, Renderer> for Switch<'a, M> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             shown: None,
-            thumb: motion::flag(self.on, TRAVEL),
+            thumb: motion::flag(self.on, motion::TOGGLE),
             hover: motion::flag(false, motion::HOVER),
             pressed: false,
         })
@@ -144,8 +142,8 @@ impl<'a, M> Widget<M, Theme, Renderer> for Switch<'a, M> {
         use iced::advanced::Renderer as _;
         let state = tree.state.downcast_ref::<State>();
         let now = Instant::now();
-        let t = state.thumb.interpolate(0.0, 1.0, now);
-        let h = state.hover.interpolate(0.0, 1.0, now);
+        let t = motion::value(&state.thumb, now);
+        let h = motion::value(&state.hover, now);
         let look = &self.look;
         let off = mix(look.p.text, look.p.surface, 18.0 + 6.0 * h);
         let on = mix(look.p.accent, look.accent_hover, 100.0 * h);
