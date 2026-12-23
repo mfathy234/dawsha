@@ -4,7 +4,7 @@ use crate::app::http::matrix::{build, Cell, MatrixMsg, MatrixState};
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, Ink, Look, Role};
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, row};
 use iced::{Alignment, Element, Length, Padding};
 
 const KEY: f32 = 160.0;
@@ -65,7 +65,6 @@ pub(super) fn matrix_page<'a>(
                 ),
             ]
         ),
-        Space::new().width(Length::Fill),
         ui::line(
             look,
             Role::Secondary,
@@ -74,7 +73,8 @@ pub(super) fn matrix_page<'a>(
         ),
     ]
     .spacing(ui::tokens::SP2)
-    .align_y(Alignment::Center);
+    .align_y(Alignment::Center)
+    .wrap();
     let width = KEY + COLUMN * u16::try_from(columns.len()).map_or(1.0, f32::from);
     let cell = |role: Role, ink: Ink, words: String, width: f32| {
         container(http_kit::elided(look, role, ink, None, words))
@@ -135,7 +135,7 @@ pub(super) fn matrix_page<'a>(
             "Compare every environment side by side"
         ),
         filters,
-        http_kit::scroll_both(table.width(Length::Fixed(width))),
+        http_kit::scroll_both(look, table.width(Length::Fixed(width))),
         ui::tc(
             look,
             Role::Caption,

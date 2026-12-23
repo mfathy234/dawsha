@@ -130,17 +130,15 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
         field = field.on_submit(go.clone());
     }
     let detail = detail(app, look);
-    let mut body = column![
+    let mut body = column![row![
+        method,
         field,
-        row![
-            method,
-            Space::new().width(Length::Fill),
-            ui::btn(look, Kind::Primary, "Send")
-                .size(Size::Sm)
-                .on_press_maybe(ready.then_some(go)),
-        ]
-        .align_y(Alignment::Center),
+        ui::btn(look, Kind::Primary, "Send")
+            .size(Size::Sm)
+            .on_press_maybe(ready.then_some(go)),
     ]
+    .spacing(ui::tokens::SP1)
+    .align_y(Alignment::Center),]
     .spacing(ui::tokens::SP2);
     body = body.push(detail);
     let suggested = quick::suggestions(&app.http);

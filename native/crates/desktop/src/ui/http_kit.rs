@@ -460,6 +460,7 @@ pub fn diff_line<'a, M: 'a>(look: &Look, tint: Option<Hue>, text: String) -> Ele
     };
     let words = container(
         super::tc(look, Role::MonoSm, ink, text)
+            .font(super::fonts::mono())
             .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
     )
     .width(Length::Fill)
@@ -523,14 +524,16 @@ pub fn drag_row<'a, M: Clone + 'a>(
 }
 
 /// Scrolls a wide table both ways.
-pub fn scroll_both<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+pub fn scroll_both<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     use iced::widget::scrollable::{Direction, Scrollable, Scrollbar};
-    let bar = Scrollbar::new().width(8).scroller_width(8);
+    let look = *look;
+    let bar = Scrollbar::new().width(6).scroller_width(6).spacing(4);
     Scrollable::new(content)
         .direction(Direction::Both {
             vertical: bar,
             horizontal: bar,
         })
+        .style(move |theme, status| super::layout::scroll_style(&look, theme, status))
         .width(Length::Fill)
         .height(Length::Fill)
         .into()

@@ -33,7 +33,7 @@ fn head<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
         .workspace
         .as_ref()
         .and_then(|workspace| workspace["collections"].as_array());
-    let add = ui::btn(look, Kind::Default, "New mock server")
+    let add = ui::btn(look, Kind::Primary, "New mock server")
         .icon(ui::icons::PLUS)
         .on_press(send(MockMsg::Menu(!state.mocks.menu)));
     let popup = state.mocks.menu.then(|| {
@@ -249,7 +249,7 @@ fn editor<'a>(state: &'a HttpState, look: &Look, panel: &'a Panel) -> Element<'a
         );
     }
     let body_id = id.clone();
-    let mut test = ui::btn(look, Kind::Primary, "Send test request").size(Size::Sm);
+    let mut test = ui::btn(look, Kind::Default, "Send test request").size(Size::Sm);
     if panel.live.is_some() {
         test = test.on_press(send(MockMsg::SendTest(id.clone())));
     }

@@ -2,7 +2,7 @@
 
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::Msg;
-use crate::ui::{self, http_kit, Ink, Kind, Look, Role, Size};
+use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use iced::widget::{column, row, text::Wrapping};
 use iced::{Element, Length};
 use serde_json::Value;
@@ -110,35 +110,26 @@ fn card<'a>(state: &HttpState, look: &Look, name: &str) -> Element<'a, Msg> {
     ui::menu(look, 280.0, vec![body.padding(ui::tokens::SP2).into()])
 }
 
-/// The chips under the address, when it holds any variable.
+/// The chips under the address, for every variable the request uses.
 pub(super) fn chips<'a>(state: &HttpState, look: &Look) -> Option<Element<'a, Msg>> {
-    let mut names: Vec<String> = Vec::new();
-    for (token, variable) in
-        ui::http_field::variable_parts(&state.request_url, &state.known_variables)
-    {
-        let name = token.trim_start_matches('{').trim_end_matches('}').trim();
-        if variable.is_some() && !names.iter().any(|seen| seen == name) {
-            names.push(name.to_owned());
-        }
-    }
-    if names.is_empty() {
+    if state.request_variables.is_empty() {
         return None;
     }
     let mut line = row![ui::line(look, Role::Caption, Ink::Text3, "Variables")]
         .spacing(ui::tokens::SP1)
         .align_y(iced::Alignment::Center);
-    for name in names {
+    for name in &state.request_variables {
         let open = state.variable_card.as_deref() == Some(name.as_str());
-        let anchor = ui::btn(look, Kind::Ghost, ui::fit_text(&name, 20))
+        let anchor = ui::btn(look, Kind::Ghost, ui::fit_text(name, 20))
             .size(Size::Sm)
             .on_press(Msg::Http(HttpMsg::VariableCard(
                 (!open).then(|| name.clone()),
             )));
         line = line.push(ui::hung_menu(
             anchor,
-            open.then(|| card(state, look, &name)),
+            open.then(|| card(state, look, name)),
             Msg::Http(HttpMsg::VariableCard(None)),
         ));
     }
-    Some(http_kit::strip(line))
+    Some(line.wrap().into())
 }

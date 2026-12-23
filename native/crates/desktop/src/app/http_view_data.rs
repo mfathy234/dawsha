@@ -27,6 +27,7 @@ pub(super) fn refresh(state: &mut HttpState) {
     refresh_code(state);
     super::http::diff::refresh(state);
     super::http::response_tools::refresh(state);
+    state.request_variables = super::http::response_tools::request_variables(state);
     let body = state
         .response
         .as_ref()

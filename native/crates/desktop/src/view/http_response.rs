@@ -237,10 +237,15 @@ fn answer_bar<'a>(look: &Look, answer: Answer) -> Element<'a, Msg> {
             status_hue(answer.status),
             words,
         )];
-        if room.width >= 240.0 {
-            for fact in [&answer.time, &answer.size].into_iter().flatten() {
-                items.push(ui::line(look, Role::MonoSm, Ink::Text2, fact.clone()).into());
-            }
+        let facts = [&answer.time, &answer.size]
+            .into_iter()
+            .flatten()
+            .map(|fact| Element::from(ui::line(look, Role::MonoSm, Ink::Text2, fact.clone())));
+        let mut below = Vec::new();
+        if room.width < 320.0 {
+            below.extend(facts);
+        } else {
+            items.extend(facts);
         }
         items.push(Space::new().width(Length::Fill).into());
         let act = |icon, words: &'static str, on: bool, message: HttpMsg| {
@@ -276,7 +281,20 @@ fn answer_bar<'a>(look: &Look, answer: Answer) -> Element<'a, Msg> {
                 HttpMsg::PinBaseline,
             )
         });
-        meta(look, items)
+        if below.is_empty() {
+            return meta(look, items);
+        }
+        let line = |items: Vec<Element<'a, Msg>>| {
+            row(items)
+                .spacing(ui::tokens::SP2)
+                .align_y(Vertical::Center)
+        };
+        http_kit::ruled(
+            look,
+            column![line(items), line(below)]
+                .spacing(ui::tokens::SP1)
+                .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP2])),
+        )
     })
     .height(Length::Shrink)
     .into()

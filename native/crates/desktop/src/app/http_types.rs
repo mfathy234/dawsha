@@ -149,6 +149,8 @@ pub struct HttpState {
     pub all_projects: Option<super::projects::AllProjects>,
     /// A request of another project, opened once that project is loaded.
     pub open_after_load: Option<(Option<String>, String, String)>,
+    /// Names used in the address, the sent headers and the body of the open request.
+    pub request_variables: Vec<String>,
     /// The variable whose card is open.
     pub variable_card: Option<String>,
     /// The row being dragged in the tree: collection and item.

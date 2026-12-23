@@ -1,12 +1,12 @@
 //! The Diff tab: the shown response against the one pinned as its baseline.
 
 use super::{format_bytes, format_ms, scroll};
-use crate::app::http::diff::{DiffRow, DiffView};
+use crate::app::http::diff::{DiffRow, DiffView, HeaderChange};
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, http_kit::Hue, Ink, Look, Role};
 use dawsha_editor::LineChange;
-use iced::widget::{column, container, row, text::Wrapping, Space};
+use iced::widget::{column, container, responsive, row, text::Wrapping, Space};
 use iced::{Element, Length, Padding};
 
 fn signed(value: f64, unit: &str) -> String {
@@ -20,6 +20,8 @@ fn signed(value: f64, unit: &str) -> String {
 
 fn stat<'a>(look: &Look, label: &'static str, value: String, changed: bool) -> Element<'a, Msg> {
     let ink = if changed { Ink::Danger } else { Ink::Text };
+    // A number and its unit stay on one line when the column is narrow.
+    let value = value.replace(" ms", "\u{a0}ms").replace(" B)", "\u{a0}B)");
     row![
         container(ui::line(look, Role::Secondary, Ink::Text3, label)).width(Length::Fixed(64.0)),
         ui::tc(look, Role::MonoSm, ink, value)
@@ -89,54 +91,81 @@ fn header_row<'a>(look: &Look, ink: Ink, cells: [String; 3]) -> Element<'a, Msg>
     )
 }
 
+/// Narrower than this and a changed header is stacked: its name, then baseline → now.
+const STACK_BELOW: f32 = 360.0;
+
+fn header_stacked<'a>(look: &Look, name: String, values: String) -> Element<'a, Msg> {
+    let line = |ink: Ink, words: String| {
+        ui::tc(look, Role::MonoSm, ink, words)
+            .wrapping(Wrapping::WordOrGlyph)
+            .width(Length::Fill)
+    };
+    http_kit::ruled(
+        look,
+        container(column![line(Ink::Text3, name), line(Ink::Text, values)])
+            .padding(Padding::from([4.0, ui::tokens::SP3])),
+    )
+}
+
 pub(super) fn diff<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
+    let look = *look;
+    responsive(move |room| page(state, &look, room.width < STACK_BELOW)).into()
+}
+
+fn page<'a>(state: &'a HttpState, look: &Look, narrow: bool) -> Element<'a, Msg> {
     let Some(diff) = state.diff.view.as_ref() else {
         return Space::new().into();
     };
     let mut content = column![summary(look, diff)];
     if !diff.headers.is_empty() {
-        content = content.push(header_row(
-            look,
-            Ink::Text3,
-            ["Header".into(), "Baseline".into(), "Now".into()],
-        ));
-        for change in &diff.headers {
-            let none = || "—".to_owned();
-            content = content.push(header_row(
+        let none = || "—".to_owned();
+        let values = |change: &HeaderChange| {
+            (
+                change.before.clone().unwrap_or_else(none),
+                change.after.clone().unwrap_or_else(none),
+            )
+        };
+        content = content.push(if narrow {
+            header_stacked(look, "Header".to_owned(), "Baseline → Now".to_owned())
+        } else {
+            header_row(
                 look,
-                Ink::Text,
-                [
-                    change.name.clone(),
-                    change.before.clone().unwrap_or_else(none),
-                    change.after.clone().unwrap_or_else(none),
-                ],
-            ));
+                Ink::Text3,
+                ["Header".into(), "Baseline".into(), "Now".into()],
+            )
+        });
+        for change in &diff.headers {
+            let (before, after) = values(change);
+            content = content.push(if narrow {
+                header_stacked(look, change.name.clone(), format!("{before} → {after}"))
+            } else {
+                header_row(look, Ink::Text, [change.name.clone(), before, after])
+            });
         }
     }
-    let modes = http_kit::chips(
-        look,
-        vec![
-            (
-                "Changes only".to_owned(),
-                !state.diff.all,
-                Msg::Http(HttpMsg::DiffAll(false)),
-            ),
-            (
-                "Show unchanged".to_owned(),
-                state.diff.all,
-                Msg::Http(HttpMsg::DiffAll(true)),
-            ),
-        ],
-    );
+    // Two controls that wrap, so neither label is cut in a narrow panel.
+    let mode = |words: &str, all: bool| {
+        http_kit::chips(
+            look,
+            vec![(
+                words.to_owned(),
+                state.diff.all == all,
+                Msg::Http(HttpMsg::DiffAll(all)),
+            )],
+        )
+    };
+    let modes = row![mode("Changes only", false), mode("Show unchanged", true)]
+        .spacing(ui::tokens::SP1)
+        .wrap();
     content = content.push(
         column![
-            http_kit::elided(
+            ui::tc(
                 look,
                 Role::Secondary,
                 Ink::Text3,
-                None,
                 "Body, compared with the pinned baseline"
-            ),
+            )
+            .wrapping(Wrapping::Word),
             modes
         ]
         .spacing(ui::tokens::SP1)

@@ -282,6 +282,8 @@ pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -
             count > 0
         });
         let mut spans = coloured(look, pieces);
+        // Left-to-right mark first, so a line that starts with an Arabic key keeps its indentation.
+        spans.insert(0, Span::new("\u{200E}"));
         if let Some(end) = folded {
             let inside = end - at - 1;
             let close: String = view.lines[end].iter().map(|p| p.text.trim()).collect();

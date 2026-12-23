@@ -447,6 +447,7 @@ fn forget(state: &mut HttpState) {
     state.matrix = None;
     state.save_as = None;
     state.variable_card = None;
+    state.request_variables.clear();
     state.drag = None;
     state.history.clear();
     state.history_selected = None;

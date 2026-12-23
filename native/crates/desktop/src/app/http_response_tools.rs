@@ -67,7 +67,7 @@ pub fn query_path<'a>(value: &'a Value, query: &str) -> Option<&'a Value> {
     Some(found)
 }
 
-fn variable_names(text: &str, names: &mut Vec<String>) {
+pub(in crate::app) fn variable_names(text: &str, names: &mut Vec<String>) {
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
         let Some(end) = rest[start + 2..].find("}}") else {
@@ -79,6 +79,43 @@ fn variable_names(text: &str, names: &mut Vec<String>) {
         }
         rest = &rest[start + 2 + end + 2..];
     }
+}
+
+/// The names the open request uses: in the address, the headers that are sent and the body.
+pub(in crate::app) fn request_variables(state: &HttpState) -> Vec<String> {
+    let mut names = Vec::new();
+    variable_names(&state.request_url, &mut names);
+    let Ok(request) = crate::app::http_editor::edited_request(state) else {
+        return names;
+    };
+    let sent = |rows: &Value| {
+        rows.as_array()
+            .into_iter()
+            .flatten()
+            .filter(|row| row["enabled"] != false)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    for header in sent(&request["headers"]) {
+        for field in ["key", "value"] {
+            variable_names(header[field].as_str().unwrap_or(""), &mut names);
+        }
+    }
+    let body = &request["body"];
+    match body["type"].as_str() {
+        None | Some("none" | "binary") => {}
+        Some("form" | "urlencoded") => {
+            for row in sent(&body["fields"]) {
+                variable_names(row["value"].as_str().unwrap_or(""), &mut names);
+            }
+        }
+        Some(_) => {
+            for field in ["text", "query", "variables"] {
+                variable_names(body[field].as_str().unwrap_or(""), &mut names);
+            }
+        }
+    }
+    names
 }
 
 fn hint(state: &HttpState, error: &str) -> String {
