@@ -128,8 +128,8 @@ pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
-    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
-    field, text_box, toggle, toggle_maybe,
+    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_id,
+    code_editor_with_placeholder, field, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};

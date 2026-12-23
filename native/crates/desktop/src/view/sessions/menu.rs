@@ -7,7 +7,7 @@ use crate::app::{App, Msg};
 use crate::frame::model::State;
 use crate::sessions_prefs::GridStyle;
 use crate::theme::Palette;
-use crate::ui::tokens::{SP2, SP3, SP4, TOP_BAR};
+use crate::ui::tokens::{SP2, SP3, SP4};
 use crate::ui::{self, icons, Anchor, IconSize, Ink, Lead, Look, Role};
 use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Padding};
@@ -156,7 +156,7 @@ pub(in crate::view) fn overlays<'a>(app: &'a App, p: Palette) -> Vec<Element<'a,
         let list = container(list).max_height(360.0);
         layers.push(ui::popup_layer(
             ui::menu(&look, 300.0, vec![list.into()]),
-            Anchor::At(app.sidebar_width() + SP4, TOP_BAR + 44.0),
+            Anchor::At(app.sidebar_width() + SP4, app.top_height() + 44.0),
             send(SessionsMsg::MoreTabs),
         ));
     }

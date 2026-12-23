@@ -61,6 +61,15 @@ pub(super) fn spawn_request(
         Kind::Shell => configured
             .or_else(|| app.settings.shell.clone())
             .unwrap_or_else(default_shell),
+        // The path from Settings, when it still names a program.
+        Kind::Antigravity => configured.unwrap_or_else(|| {
+            let saved = &app.settings.more.agy_path;
+            if is_program(std::path::Path::new(saved)) {
+                saved.clone()
+            } else {
+                default.to_string()
+            }
+        }),
         _ => configured.unwrap_or_else(|| default.to_string()),
     };
     let (cols, rows) = next_size(app);
@@ -79,6 +88,9 @@ pub(super) fn spawn_request(
         .chain(args.iter().map(String::as_str))
         .collect::<Vec<_>>()
         .join(" ");
+    if request.is_none() {
+        super::quiet::starting(app, kind);
+    }
     app.send(match request {
         Some(request) => Message::SpawnAsk {
             request,

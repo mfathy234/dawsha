@@ -315,6 +315,123 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
     tip_on(&look, layers, tile.tip)
 }
 
+/// The height of one of the Sidebar frame's rows.
+pub const NAV_ROW: f32 = 30.0;
+
+/// A row of the Sidebar frame: a mark, its word and a quiet hint; `current` fills it.
+pub fn nav_row<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Element<'a, M>,
+    label: impl Into<String>,
+    hint: Option<String>,
+    current: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = if current { Ink::Text } else { Ink::Text2 };
+    let mut content = row![
+        container(lead).center_x(Length::Fixed(20.0)),
+        container(line(&look, Role::Body, ink, label.into()))
+            .width(Length::Fill)
+            .clip(true),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    if let Some(hint) = hint {
+        content = content.push(line(&look, Role::Caption, Ink::Text3, hint));
+    }
+    super::press::press(
+        container(content)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(NAV_ROW))
+    .padding(Padding::from([0.0, SP2]))
+    .on_press(on_press)
+    .style(move |_, status| {
+        let bg = match status {
+            _ if current => look.press,
+            iced::widget::button::Status::Hovered => look.hover,
+            iced::widget::button::Status::Pressed => look.press,
+            _ => Color::TRANSPARENT,
+        };
+        iced::widget::button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: look.p.text,
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..iced::widget::button::Style::default()
+        }
+    })
+    .into()
+}
+
+/// The tab of the current screen in the Sidebar frame: filled with the accent.
+pub fn nav_current<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: icons::Icon,
+    label: &'static str,
+    on_press: M,
+) -> Element<'a, M> {
+    pill(look, icon, label, NAV_ROW, on_press)
+}
+
+/// The height of the frame's New session button.
+pub const NEW_PILL: f32 = 36.0;
+
+/// The frame's New session: an accent pill.
+pub fn new_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
+    pill(look, icons::PLUS, "New session", NEW_PILL, on_press)
+}
+
+fn pill<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: icons::Icon,
+    label: &'static str,
+    height: f32,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = look.p.on_accent;
+    let (size, _, font) = super::Role::Body.metrics();
+    let content = row![
+        container(super::icon_sized(icon, ICON_MD, ink)).center_x(Length::Fixed(20.0)),
+        iced::widget::text(label).size(size).font(font).color(ink),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    super::press::press(
+        container(content)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(height))
+    .padding(Padding::from([0.0, SP2]))
+    .on_press(on_press)
+    .style(move |_, status| {
+        let bg = match status {
+            iced::widget::button::Status::Hovered => {
+                super::look::mix(Color::WHITE, look.p.accent, 10.0)
+            }
+            _ => look.p.accent,
+        };
+        iced::widget::button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: look.p.on_accent,
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..iced::widget::button::Style::default()
+        }
+    })
+    .into()
+}
+
 /// The sidebar's surface: `width` wide with a seam at its end.
 pub fn column_surface<'a, M: 'a>(
     look: &Look,

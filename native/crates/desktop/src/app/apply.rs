@@ -114,6 +114,9 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    if super::drawer::take(app, &message) {
+        return false;
+    }
     super::agent_ui::observe(app, &message);
     match message {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
@@ -148,6 +151,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
+                super::quiet::appeared(app, kind);
                 super::care::restore(app, app.focused);
                 super::ask::appeared(app, app.focused);
                 if printed {

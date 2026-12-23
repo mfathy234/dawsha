@@ -103,6 +103,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
         self.compact = true;
         self
     }
+    /// [`ListRow::compact`] when `yes`.
+    pub fn dense(mut self, yes: bool) -> Self {
+        self.compact = yes;
+        self
+    }
     /// What pressing the row does.
     pub fn on_press(mut self, message: M) -> Self {
         self.on_press = Some(message);
@@ -204,7 +209,9 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         for item in r.trailing {
             content = content.push(item);
         }
-        let height = if tall {
+        let height = if tall && r.compact {
+            40.0
+        } else if tall {
             ROW_TALL
         } else if r.compact {
             28.0

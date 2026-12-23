@@ -94,6 +94,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 p,
                 !app.settings.theme.is_light(),
                 app.settings.font_size,
+                &app.settings.more.plantuml_jar_path,
             )
         });
         let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {

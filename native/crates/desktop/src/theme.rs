@@ -133,6 +133,8 @@ pub const SIDEBAR: f32 = crate::ui::tokens::SIDEBAR;
 /// Width of the folded session list.
 pub const RAIL: f32 = 64.0;
 /// Height of a pane's header.
+/// The slim row above the work in the Sidebar frame.
+pub const FRAME_BAR: f32 = 40.0;
 pub const PANE_HEADER: f32 = crate::ui::pane::PANE_HEADER;
 /// The height of an agent pane's footer.
 pub const PANE_FOOT: f32 = crate::ui::pane::PANE_FOOT;

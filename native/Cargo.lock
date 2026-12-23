@@ -1805,6 +1805,7 @@ dependencies = [
 name = "dawsha-recordings"
 version = "0.1.0"
 dependencies = [
+ "dawsha-core",
  "serde_json",
  "time",
 ]

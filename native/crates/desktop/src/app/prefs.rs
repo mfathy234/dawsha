@@ -16,6 +16,7 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
         return;
     }
     let previous = std::mem::replace(&mut app.settings, next);
+    crate::settings_more::share_agy_path(&app.settings.more.agy_path);
     super::agent_ui::sync_hub(app);
     if save_now(app) {
         app.settings_screen.error = None;

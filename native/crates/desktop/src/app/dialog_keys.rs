@@ -30,6 +30,42 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.settings_screen.typed.ask.is_some() {
+        return Some(Msg::SettingsScreen(
+            super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::CancelLimit),
+        ));
+    }
+    if app.settings_screen.typed.guide.is_some() {
+        return Some(Msg::SettingsScreen(
+            super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::Guide(None)),
+        ));
+    }
+    if app.show_theme_picker {
+        return Some(Msg::SettingsScreen(
+            super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::ThemePicker(
+                false,
+            )),
+        ));
+    }
+    if app.show_settings {
+        if app.panel.mcp.confirm_remove.is_some() {
+            return Some(Msg::CancelRemoveMcp);
+        }
+        if app.panel.mcp.form.is_some() {
+            return Some(Msg::CloseMcpForm);
+        }
+        if app.connected_accounts.remove_account.is_some() {
+            return Some(Msg::ConnectedAccounts(
+                crate::connected_accounts_ui::ConnectedAccountsMsg::CancelRemove,
+            ));
+        }
+        if app.instructions.confirm_overwrite {
+            return Some(Msg::CancelOverwriteInstruction);
+        }
+        if app.instructions.confirm_discard {
+            return Some(Msg::CancelDiscardInstruction);
+        }
+    }
     if app.keyboard.settings.restore_ask {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }

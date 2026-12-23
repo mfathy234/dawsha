@@ -12,6 +12,10 @@ use iced::{Background, Border, Element, Length, Padding};
 
 /// The pane header's height.
 pub const PANE_HEADER: f32 = 36.0;
+/// A quiet pane's header height, corner and the room round its terminal.
+pub const QUIET_HEADER: f32 = 44.0;
+const R_QUIET: f32 = 14.0;
+pub const QUIET_MARGIN: f32 = 6.0;
 /// The height of an agent pane's footer.
 pub const PANE_FOOT: f32 = 28.0;
 
@@ -92,6 +96,113 @@ pub fn pane_header<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .on_press(on_focus)
         .into()
+}
+
+/// A quiet pane's header: taller, no fill of its own, on the pane's surface.
+pub fn quiet_header<'a, M: Clone + 'a>(
+    lead: Vec<Element<'a, M>>,
+    trailing: Vec<Element<'a, M>>,
+    on_focus: M,
+) -> Element<'a, M> {
+    let mut bar = row![].spacing(SP2).align_y(iced::Alignment::Center);
+    for item in lead {
+        bar = bar.push(item);
+    }
+    bar = bar.push(Space::new().width(Length::Fill));
+    for item in trailing {
+        bar = bar.push(item);
+    }
+    let face = container(bar)
+        .width(Length::Fill)
+        .height(Length::Fixed(QUIET_HEADER))
+        .align_y(iced::alignment::Vertical::Center)
+        .padding(Padding {
+            top: 0.0,
+            right: 6.0,
+            bottom: 0.0,
+            left: 12.0,
+        });
+    super::press::press(face)
+        .padding(0)
+        .width(Length::Fill)
+        .on_press(on_focus)
+        .into()
+}
+
+/// A quiet pane's frame: round, on the surface, with a ring only where it says something. The terminal sits inside it
+/// on its own round ground.
+pub fn quiet_frame<'a, M: 'a>(
+    look: &Look,
+    focused: bool,
+    ended: bool,
+    content: Element<'a, M>,
+    size: (f32, f32),
+    picture: bool,
+) -> Element<'a, M> {
+    let look = *look;
+    let fill = if picture {
+        alpha(look.p.surface, 55.0)
+    } else {
+        look.p.surface
+    };
+    container(content)
+        .width(Length::Fixed(size.0))
+        .height(Length::Fixed(size.1))
+        .clip(true)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            text_color: Some(look.p.term_fg),
+            border: Border {
+                radius: R_QUIET.into(),
+                width: if ended || focused { 1.0 } else { 0.0 },
+                color: if ended {
+                    look.needs_ring
+                } else {
+                    look.pane_ring
+                },
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// The terminal's ground inside a quiet pane.
+pub fn quiet_body<'a, M: 'a>(look: &Look, body: Element<'a, M>, dim: Option<u8>) -> Element<'a, M> {
+    let ground = look.p.terminal.background;
+    let ground = dim.map_or(ground, |dim| alpha(ground, f32::from(dim)));
+    let face = container(body)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .clip(true)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(ground)),
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+    container(face)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: 0.0,
+            right: QUIET_MARGIN,
+            bottom: QUIET_MARGIN,
+            left: QUIET_MARGIN,
+        })
+        .into()
+}
+
+/// A box floating inside a quiet pane.
+pub fn floating<'a, M: 'a>(look: &Look, content: Element<'a, M>) -> Element<'a, M> {
+    let look = *look;
+    iced::widget::opaque(
+        container(content)
+            .padding(SP1)
+            .width(Length::Fill)
+            .style(move |_| super::card::overlay_style(&look, R_QUIET)),
+    )
 }
 
 /// The branch in a pane header: plain monospace text with its icon, filled only under the pointer.

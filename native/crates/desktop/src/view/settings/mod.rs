@@ -4,7 +4,9 @@ mod about;
 mod accounts;
 mod agent_status;
 mod agents;
+mod app_style;
 mod appearance;
+mod behaviour;
 mod features;
 mod general;
 mod highlights;
@@ -18,6 +20,7 @@ mod search;
 mod shortcuts;
 mod updates;
 
+use super::stops::Stops;
 use crate::app::{App, Msg, SettingsSection};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, SegStyle};
@@ -25,6 +28,7 @@ use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
 use search::heading;
 
+pub(super) use behaviour::theme_picker;
 pub use highlights::dialog as highlight_dialog;
 pub use search::first_match;
 
@@ -83,6 +87,15 @@ pub(super) enum Block<'a> {
     Panel(Vec<Item<'a>>),
     /// Anything that stands on its own.
     Free(Element<'a, Msg>),
+    /// The keyboard stops of the free parts before it.
+    Stops(Vec<Msg>),
+}
+
+/// A part that stands on its own, with its keyboard stops.
+fn stopped<'a>(build: impl FnOnce(&Stops) -> Element<'a, Msg>, app: &App) -> Vec<Block<'a>> {
+    let stops = Stops::new(app.settings_screen.focus);
+    let element = build(&stops);
+    vec![Block::Free(element), Block::Stops(stops.into_presses())]
 }
 
 pub(super) fn words(title: &str, hint: Option<&str>) -> String {
@@ -190,13 +203,16 @@ fn blocks<'a>(app: &'a App, p: Palette) -> Vec<Block<'a>> {
         SettingsSection::AgentStatus => agent_status::blocks(app, &look),
         SettingsSection::Http => http::blocks(app, &look),
         SettingsSection::Accounts => accounts::blocks(app, &look),
-        SettingsSection::ConnectedAccounts => {
-            vec![Block::Free(super::connected_accounts::section(app, p))]
-        }
-        SettingsSection::Mcp => vec![Block::Free(super::mcp::mcp_body(app, p))],
+        SettingsSection::ConnectedAccounts => stopped(
+            |stops| super::connected_accounts::stopped_section(app, p, stops),
+            app,
+        ),
+        SettingsSection::Mcp => stopped(|stops| super::mcp::mcp_body(app, p, stops), app),
         SettingsSection::ClaudeFeatures => features::blocks(app, &look),
-        SettingsSection::ProjectSetup => vec![Block::Free(project_setup::card(app, look))],
-        SettingsSection::Instructions => vec![Block::Free(instructions::card(app, p))],
+        SettingsSection::ProjectSetup => {
+            stopped(|stops| project_setup::card(app, look, stops), app)
+        }
+        SettingsSection::Instructions => stopped(|stops| instructions::card(app, p, stops), app),
         SettingsSection::Import => import::blocks(&look),
         SettingsSection::Updates => updates::blocks(app, &look),
         SettingsSection::About => about::blocks(&look),
@@ -216,13 +232,17 @@ pub fn row_keys(app: &App) -> Vec<Keys> {
     let p = crate::theme::palette_of(&app.settings);
     let mut keys = Vec::new();
     for block in blocks(app, p) {
-        if let Block::Panel(items) = block {
-            keys.extend(
+        match block {
+            Block::Panel(items) => keys.extend(
                 items
                     .into_iter()
                     .filter(|item| found(app, item) && item.keys.any())
                     .map(|item| item.keys),
-            );
+            ),
+            Block::Stops(presses) => {
+                keys.extend(presses.into_iter().map(|press| Keys::press(Some(press))))
+            }
+            Block::Free(_) => {}
         }
     }
     keys
@@ -236,6 +256,7 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
     for block in blocks(app, p) {
         match block {
             Block::Free(element) => column = column.push(element),
+            Block::Stops(presses) => position += presses.len(),
             Block::Panel(items) => {
                 let mut rows = Vec::new();
                 for item in items.into_iter().filter(|item| found(app, item)) {

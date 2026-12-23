@@ -173,6 +173,7 @@ fn rows(
         };
         let row = ui::list_row(look, name)
             .light()
+            .dense(state.ui.compact)
             .lead(Lead::Icon(chevron))
             .meta(inside.count().to_string())
             .on_press(Msg::InChat(InChatMsg::Folder(key.clone())));
@@ -190,14 +191,21 @@ fn rows(
         }
     }
     for (name, file) in &folder.files {
-        content = content.push(indented(depth, file_row(look, name, file, root)));
+        content = content.push(indented(depth, file_row(look, state, name, file, root)));
     }
     content
 }
 
-fn file_row(look: &Look, name: &str, file: &FileTouch, root: &str) -> Element<'static, Msg> {
+fn file_row(
+    look: &Look,
+    state: &SessionState,
+    name: &str,
+    file: &FileTouch,
+    root: &str,
+) -> Element<'static, Msg> {
     let mut row = ui::list_row(look, name.to_string())
         .light()
+        .dense(state.ui.compact)
         .lead(Lead::Icon(icons::FILE));
     let tags = [
         (file.by_helper, "helper"),
@@ -239,6 +247,9 @@ fn file_row(look: &Look, name: &str, file: &FileTouch, root: &str) -> Element<'s
     let typed = inside.unwrap_or_else(|| file.path.clone());
     entries.push(("Add to prompt", RowAction::AddToPrompt(typed)));
     entries.push(("Copy path", RowAction::Copy(file.path.clone())));
+    if state.ui.is_fresh(&format!("file:{}", file.path)) {
+        row = row.trailing(super::live_dot(look));
+    }
     row.trailing(ui::chip(look, tone, mark).size(ui::ChipSize::Sm))
         .on_press(Msg::InChat(InChatMsg::Menu(entries)))
         .into()

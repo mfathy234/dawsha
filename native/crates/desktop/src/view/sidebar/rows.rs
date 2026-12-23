@@ -109,7 +109,7 @@ fn head<'a>(look: &Look, label: &'static str, ink: Ink, count: Option<String>) -
 }
 
 fn projects_head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let y = ui::tokens::TOP_BAR + 90.0 - app.sidebar.scroll;
+    let y = super::list_top(app) + 90.0 - app.sidebar.scroll;
     let sort = ui::icon_btn(
         look,
         ui::frame_icons::SORT,
@@ -185,7 +185,7 @@ fn project<'a>(
     } else {
         face = face.push(Space::new().width(Length::Fixed(2.0 * ui::tokens::H_SM)));
     }
-    let top = menu_top(&data.rows, at, app.sidebar.scroll);
+    let top = menu_top(app, &data.rows, at, app.sidebar.scroll);
     let menu = open(Menu::Project(id.to_string(), top));
     let actions = hovered.then(|| {
         let start =

@@ -288,6 +288,10 @@ pub struct Settings {
     pub terminal_text: crate::settings_terminal::TerminalText,
     /// Electron's warm tone: neutral greys in place of blue greys.
     pub warm_tone: bool,
+    /// Electron's pane style and frame.
+    pub appearance: crate::appearance::Appearance,
+    /// The smaller Settings rows.
+    pub more: crate::settings_more::More,
     /// Whether installed builds look for new versions by themselves.
     pub auto_update_check: bool,
     /// The newest version whose release notes were offered.
@@ -424,6 +428,8 @@ impl Default for Settings {
             presets: Vec::new(),
             terminal_text: Default::default(),
             warm_tone: false,
+            appearance: Default::default(),
+            more: Default::default(),
             auto_update_check: true,
             last_seen_version: None,
             agent_status: AgentStatus::default(),
@@ -912,6 +918,8 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     (settings.full_access, settings.presets) = crate::settings_start::parse(obj);
     settings.terminal_text = crate::settings_terminal::parse(obj);
     settings.warm_tone = crate::theme::tone::parse(obj);
+    settings.appearance = crate::appearance::parse(obj);
+    settings.more = crate::settings_more::parse(obj);
     (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
     if let Some(v) = obj.get("agentStatus") {
         match v.as_object() {
@@ -1204,13 +1212,14 @@ pub fn to_json(settings: &Settings) -> String {
             settings.last_seen_version.as_deref(),
             object,
         );
-        crate::theme::tone::write(settings.warm_tone, object);
+        crate::appearance::write(settings.appearance, settings.warm_tone, object);
         crate::settings_terminal::write(settings.terminal_text, object);
         crate::settings_start::write(settings.full_access, &settings.presets, object);
         settings.care.write(object);
         crate::project_tasks::write(&settings.tasks, object);
         settings.automation.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
+        crate::settings_more::write(&settings.more, object);
         settings.ticket_notes.write(object);
     }
 

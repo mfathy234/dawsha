@@ -39,6 +39,7 @@ mod delivery;
 mod delivery_review;
 mod delivery_review_read;
 mod dialog_keys;
+pub mod drawer;
 pub mod files;
 mod folders;
 mod git_inventory;
@@ -72,6 +73,7 @@ mod pr_tidy;
 mod pr_watch;
 mod prefs;
 pub mod project_care;
+pub mod quiet;
 mod recordings;
 mod resume;
 mod review_nav;
@@ -86,6 +88,7 @@ mod session;
 pub mod session_timeline;
 pub mod settings_screen;
 mod settings_transfer;
+pub mod settings_typed;
 mod shell_history;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
@@ -575,6 +578,12 @@ pub struct App {
     pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
     pub turns: crate::turns_state::Turns,
+    /// The shell drawers under the panes.
+    pub drawers: drawer::Drawers,
+    /// Whether the theme picker is over the page.
+    pub show_theme_picker: bool,
+    /// The recap, plan and last-reply lines of the panes.
+    pub quiet: quiet::QuietState,
     pub layout: Layout,
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     pub keyboard: palette::CommandsState,
@@ -1614,6 +1623,8 @@ pub enum Msg {
     TodoFeedScanned(todo_feed::TodoFeedRead),
     /// The status line's files were read.
     LiveStatusRead(live_info::StatusRead),
+    Quiet(quiet::QuietMsg),
+    Drawer(drawer::DrawerMsg),
     /// A reply card, its checks or the Session tab's context actions.
     Turn(turns::TurnMsg),
     /// A Windows notification was opened or one of its approval buttons was pressed.
@@ -1795,6 +1806,7 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        crate::settings_more::share_agy_path(&settings.more.agy_path);
         let saved_layout = match settings.sessions.layout {
             saved if sessions::is_sessions(saved) => saved,
             _ => Layout::Grid,
@@ -1879,6 +1891,9 @@ impl App {
             compare: compare::CompareState::default(),
             nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
+            drawers: Default::default(),
+            show_theme_picker: false,
+            quiet: Default::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             sessions: sessions::SessionsState::default(),
@@ -2051,6 +2066,7 @@ impl App {
             arabic: app.settings.arabic_font.clone(),
         });
         restore_recording(&mut app);
+        in_chat::sync_looks(&mut app);
         app
     }
 
@@ -2092,7 +2108,20 @@ impl App {
             x: 0.0,
             y: strip,
             w: (room - self.beside_width(room)).max(1.0),
-            h: (self.window.height - TOP_BAR - 2.0 * GAP - strip).max(1.0),
+            h: (self.window.height - self.top_height() - 2.0 * GAP - strip).max(1.0),
+        }
+    }
+
+    /// The height above the work: the top bar, or in the Sidebar frame the slim row that carries the layouts.
+    pub fn top_height(&self) -> f32 {
+        if self.settings.appearance.framed() {
+            // Beside the session tabs the frame's parts join the tab row.
+            if sessions::single(self.layout) && !self.panes.is_empty() {
+                return 0.0;
+            }
+            crate::theme::FRAME_BAR
+        } else {
+            TOP_BAR
         }
     }
 
@@ -2556,6 +2585,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let supervisor = drain(app);
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
+            cli_tasks.push(quiet::tick(app, std::time::Instant::now()));
             run_autostart(app);
             scan_status(app);
             windows::track_away_work(app, std::time::Instant::now());
@@ -3306,6 +3336,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::LiveStatusRead(read) => live_info::read(app, read),
         Msg::Turn(message) => return turns::update(app, message),
+        Msg::Quiet(message) => return quiet::update(app, message),
+        Msg::Drawer(message) => return drawer::update(app, message),
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, request, result) => {
             return chat::finish_switch(app, to, request, result)
@@ -3756,6 +3788,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Hover(i, point) => hover(app, i, point),
         Msg::Press(i) => {
             care::finish_rename(app, true);
+            drawer::blur(app);
             press(app, i);
         }
         Msg::Release => app.dragging = false,
