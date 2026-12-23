@@ -42,14 +42,14 @@ pub fn mini_window(app: &App) -> Element<'_, Msg> {
             .map(Vec::as_slice);
         let prompt = pane.and_then(mini::permission_prompt);
         let session_id = pane.map(|pane| pane.snapshot.session.0);
+        let details = with_pull(app, &row, session_id, row_details(todo, plan));
         list = list.push(session_row(
             &look,
             row,
-            row_details(todo, plan),
+            details,
             prompt,
             session_id,
             app.settings.theme,
-            app.settings.mini_compact,
         ));
         if let Some(session_id) = session_id {
             if app.mini_composer == Some(dawsha_core::ids::SessionId(session_id)) {
@@ -187,7 +187,6 @@ fn session_row(
     prompt: Option<String>,
     session_id: Option<u64>,
     theme: Theme,
-    compact: bool,
 ) -> Element<'static, Msg> {
     let tone = match session.pill {
         Pill::NeedsYou => Tone::Needs,
@@ -261,10 +260,8 @@ fn session_row(
         row = row.trailing(actions);
     }
     row = row.on_press(Msg::MiniFocus(session.pane));
-    if !compact {
-        if let Some(details) = details {
-            row = row.secondary(details);
-        }
+    if let Some(details) = details {
+        row = row.secondary(details);
     }
     row.into()
 }
@@ -286,6 +283,24 @@ fn message_composer(
     .spacing(ui::tokens::SP2)
     .wrap();
     ui::card(look, controls).into()
+}
+
+/// An idle session says where its pull request stands, above its plan.
+fn with_pull(
+    app: &App,
+    row: &Row,
+    session_id: Option<u64>,
+    details: Option<String>,
+) -> Option<String> {
+    let pull = session_id
+        .filter(|_| row.pill == Pill::Idle)
+        .and_then(|session| app.pr_watch.states.get(&session.to_string()))
+        .map(dawsha_devops::watch_text::pr_line);
+    let plan = details.filter(|_| !app.settings.mini_compact);
+    match (pull, plan) {
+        (Some(pull), Some(plan)) => Some(format!("{pull}\n{plan}")),
+        (pull, plan) => pull.or(plan),
+    }
 }
 
 fn row_details(

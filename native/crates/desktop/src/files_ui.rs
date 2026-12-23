@@ -271,6 +271,8 @@ pub struct FilesState {
     /// Whether the path bar's more menu is open.
     pub path_menu_open: bool,
     pub tabs: Vec<OpenTab>,
+    /// The Preview / Source choice and the built pages of the tabs.
+    pub previews: crate::app::files::preview::Previews,
     /// The tab under the pointer, and the one being dragged.
     pub tab_hover: Option<usize>,
     pub tab_drag: Option<usize>,
@@ -1322,6 +1324,8 @@ pub enum LocationMenu {
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// The preview of a Markdown, picture or diagram tab.
+    Preview(crate::app::files::preview::PreviewMsg),
     /// Opens or closes the Changes section.
     ToggleChangesSection,
     /// Opens or closes the Open in sessions section.

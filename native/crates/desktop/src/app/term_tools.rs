@@ -9,7 +9,9 @@ use crate::term_blocks::{self, BlockKind};
 use crate::term_state::{Cache, Open, Summary, Want};
 use crate::theme::PANE_PAD;
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::{window_features, HistoryRow, Message, FEATURES, PASTES};
+use dawsha_core::message::{
+    window_features, HistoryRow, Message, FEATURES, FEATURE_CLEAR_HISTORY, PASTES,
+};
 use iced::widget::operation;
 use iced::Task;
 use std::time::{Duration, Instant};
@@ -149,6 +151,7 @@ pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) 
     match message {
         Message::Welcome { generation } if generation & FEATURES != 0 => {
             app.term.rich = true;
+            app.term.can_clear = generation & FEATURE_CLEAR_HISTORY != 0;
             app.term.pastes = generation & PASTES != 0;
         }
         Message::Image {
@@ -230,6 +233,10 @@ fn arrived(
     };
     let running = pane.activity == Some(dawsha_status::rules::RuleState::Working);
     let blocks = term_blocks::parse(&rows, pane.kind, running);
+    let copy = match want {
+        Want::Export | Want::Handoff(_) => rows.clone(),
+        _ => Vec::new(),
+    };
     let cache = Cache {
         rows,
         blocks,
@@ -246,6 +253,10 @@ fn arrived(
     };
     match want {
         Want::Bars => Task::none(),
+        Want::Export => super::pane_menu_transcript::export(app, session, &copy),
+        Want::Handoff(launcher) => {
+            super::pane_menu_transcript::handoff(app, session, launcher, &copy)
+        }
         Want::Find => super::term_find::reveal(app, session),
         Want::CopyReply => super::term_copy::screen_reply(app, session),
         Want::Prompt(direction) => {

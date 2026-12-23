@@ -63,15 +63,7 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
             session_items(app, look, &data, *id),
         ),
         Menu::Pane(id, right, top) => {
-            let mut items = Vec::new();
-            if let Some(i) = app.panes.iter().position(|p| p.snapshot.session.0 == *id) {
-                items = super::super::pane_head::menu_extras(app, look, i);
-            }
-            if !items.is_empty() {
-                items.push(ui::menu_separator(look));
-            }
-            items.extend(session_items(app, look, &data, *id));
-            (right - 240.0, *top, 240.0, items)
+            return super::super::pane_menu::popup(app, look, menu, *id, (*right, *top));
         }
         Menu::Flyout(id, top) => (
             app.sidebar_width() + ui::tokens::SP1,

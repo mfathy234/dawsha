@@ -99,6 +99,14 @@ fn find_focus(app: &mut App) -> Task<Msg> {
     Task::batch(tasks)
 }
 
+/// A dragged project takes the place of the one it was dropped on.
+pub(super) fn reorder(app: &mut App, id: &str, target: &str) {
+    saved(app, id);
+    saved(app, target);
+    let shown = super::sidebar_data::displayed(app);
+    super::change_settings(app, |s| s.sidebar.reorder_from_display(&shown, id, target));
+}
+
 fn remove(app: &mut App) {
     let Some(id) = app.sidebar.remove.take() else {
         return;
@@ -206,6 +214,10 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
                 .as_ref()
                 .is_some_and(|open| open.same_target(&menu));
             app.sidebar.menu = (!same).then_some(menu);
+            app.pane_menu = Default::default();
+            if matches!(app.sidebar.menu, Some(super::sidebar::Menu::Pane(..))) {
+                app.send(dawsha_core::message::Message::ListRecordings);
+            }
         }
         SidebarMsg::Cancel => {
             app.sidebar.rename = None;

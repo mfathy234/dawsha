@@ -6,6 +6,7 @@ use super::pointer::scroll_focused;
 use super::review_nav::review_key;
 use super::term_find::FindMsg;
 use super::{Layout, Msg};
+use crate::agent_control::approvals::Decision;
 use crate::app::App;
 use crate::commands;
 use crate::input::{bytes_for, is_paste};
@@ -61,6 +62,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
                     Named::ArrowRight => {
                         Task::done(Msg::ReplaySeek((position + 5_000.0).min(total)))
                     }
+                    Named::PageUp => Task::done(Msg::ReplaySeek((position - 30_000.0).max(0.0))),
+                    Named::PageDown => {
+                        Task::done(Msg::ReplaySeek((position + 30_000.0).min(total)))
+                    }
+                    Named::Home => Task::done(Msg::ReplaySeek(0.0)),
+                    Named::End => Task::done(Msg::ReplaySeek(total)),
                     _ => Task::none(),
                 };
             }
@@ -83,6 +90,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if super::drawer::is_toggle(event) && terminal_shown(app) {
         return super::drawer::update(app, super::drawer::DrawerMsg::Toggle(app.focused));
     }
+    if let Some(task) = super::pane_menu::key(app, event) {
+        return task;
+    }
     if let Some(task) = super::db::key(app, event) {
         return task;
     }
@@ -90,6 +100,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return task;
     }
     if let Some(task) = shortcut(app, event) {
+        return task;
+    }
+    if let Some(task) = crate::app::files::preview::key(app, event) {
         return task;
     }
     if let Some(task) = crate::app::files::editor::key(app, event) {
@@ -107,6 +120,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     }
     if let Some(task) = super::pages::inbox_key(app, event) {
         return task;
+    }
+    if let Some(request) = escape_request(app).filter(|_| is_escape(event)) {
+        return super::update(
+            app,
+            Msg::Agent(super::AgentMsg::Decide(request, Decision::Deny)),
+        );
     }
     if app.layout == Layout::Chat {
         if let Some(task) = chat_key(app, event) {
@@ -145,6 +164,16 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     Task::none()
 }
 
+fn is_escape(event: &keyboard::Event) -> bool {
+    matches!(
+        event,
+        keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Escape),
+            ..
+        }
+    )
+}
+
 fn search_dialog(open: bool) -> Msg {
     Msg::Timeline(super::session_timeline::TimelineMsg::Dialog(open))
 }
@@ -157,6 +186,51 @@ fn enter_pressed(event: &keyboard::Event) -> bool {
             ..
         }
     )
+}
+
+/// The agent's request Escape denies: the one on the focused pane's card, else on another card on
+/// screen. None while a menu, a dialog or the chat's find has the key.
+pub(crate) fn escape_request(app: &App) -> Option<u64> {
+    let elsewhere = app.notes.open
+        || app.clips.open
+        || app.show_new
+        || app.show_folders
+        || app.show_resume
+        || app.show_more
+        || app.show_settings
+        || app.shell_history.open
+        || app.pr_watch.menu.is_some()
+        || app.font_menu.is_some()
+        || app.sidebar.menu.is_some()
+        || app.dialog_open()
+        || app.keyboard.wants_all_keys()
+        || app.term.find.is_some()
+        || app.term.open.is_some()
+        || (app.layout == Layout::Chat && app.chat.view.find.is_some());
+    if elsewhere {
+        return None;
+    }
+    let pending = app.control.broker.pending();
+    if pending.is_empty() {
+        return None;
+    }
+    let visible = if terminal_shown(app) {
+        app.visible()
+    } else {
+        Vec::new()
+    };
+    let mut order: Vec<usize> = (0..app.panes.len()).collect();
+    order.sort_by_key(|at| {
+        let shown = visible.iter().any(|(i, _)| i == at);
+        (!shown, *at != app.focused)
+    });
+    order.into_iter().find_map(|at| {
+        let session = app.panes[at].snapshot.session.0.to_string();
+        pending
+            .iter()
+            .find(|(_, ask)| ask.caller == session)
+            .map(|(request, _)| *request)
+    })
 }
 
 /// F3 and Shift+F3 while the find bar is over the focused terminal.
@@ -350,7 +424,7 @@ pub(super) fn cycle(app: &mut App, forward: bool) {
     let step = if forward { 1 } else { n - 1 };
     let next = (1..=n)
         .map(|turn| (app.focused + turn * step) % n)
-        .find(|&i| app.panes[i].mine.snooze.is_none());
+        .find(|&i| app.panes[i].mine.snooze.is_none() && !app.panes[i].behind);
     app.focused = next.unwrap_or(app.focused);
     if super::sessions::single(app.layout) {
         resize_all(app);

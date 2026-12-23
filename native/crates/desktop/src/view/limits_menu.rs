@@ -2,6 +2,7 @@
 //! with one press to switch, as the released app's popover has them.
 
 use crate::accounts_view::{AccountRow, AccountsView};
+use crate::agent_accounts::{AccountKind, AgentAccount};
 use crate::app::{App, Layout, Msg};
 use crate::pane::Kind as Agent;
 use crate::panel::Confirm;
@@ -42,40 +43,84 @@ fn resets_in(resets_at: Option<i64>, now: i64) -> String {
     }
 }
 
+/// One agent's block: who it is, how old its reading is and who is signed in.
+struct Section<'b> {
+    agent: Agent,
+    age: String,
+    stale: bool,
+    account: Option<&'b AgentAccount>,
+}
+
+/// "Not signed in", "API key", or the email and plan.
+fn account_words(account: &AgentAccount) -> (String, Ink) {
+    match account.kind {
+        AccountKind::None => ("Not signed in".to_string(), Ink::Text3),
+        AccountKind::ApiKey => ("API key".to_string(), Ink::Text2),
+        AccountKind::Account => (
+            [account.email.clone(), account.plan.clone()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · "),
+            Ink::Text2,
+        ),
+    }
+}
+
 fn section<'a>(
     app: &App,
     look: &Look,
-    agent: Agent,
-    age: String,
+    what: Section<'_>,
     windows: Vec<Window>,
 ) -> iced::widget::Column<'a, Msg> {
-    let head = row![
+    let Section {
+        agent,
+        age,
+        stale,
+        account,
+    } = what;
+    let focused = app.panes.get(app.focused).is_some_and(|p| p.kind == agent);
+    let age = if windows.is_empty() {
+        "no limits reported".to_string()
+    } else if stale && !age.is_empty() {
+        format!("{age} · stale")
+    } else {
+        age
+    };
+    let mut head = row![
         super::home_marks::agent_mark(look, agent, app.settings.theme),
         ui::t(look, Role::CardTitle, agent.label()),
-        Space::new().width(Length::Fill),
-        ui::tc(look, Role::Caption, Ink::Text3, age),
     ]
     .spacing(SP2)
     .align_y(Alignment::Center);
-    let mut block = column![head].spacing(SP2);
-    if windows.is_empty() {
-        block = block.push(ui::tc(
-            look,
-            Role::Secondary,
-            Ink::Text3,
-            "No limits reported.",
-        ));
+    if focused {
+        head = head.push(ui::tc(look, Role::Caption, Ink::Accent, "focused"));
     }
+    let head = head.push(Space::new().width(Length::Fill)).push(ui::tc(
+        look,
+        Role::Caption,
+        Ink::Text3,
+        age,
+    ));
+    let mut block = column![head].spacing(SP2);
+    if let Some(account) = account {
+        let (words, ink) = account_words(account);
+        block = block.push(
+            container(ui::fill_line(look, Role::Caption, ink, words))
+                .padding(Padding::ZERO.left(SP5)),
+        );
+    }
+    let ink = if stale { Ink::Text3 } else { Ink::Text };
     for window in windows {
         block = block.push(
             row![
-                container(ui::fit_line(look, Role::Secondary, Ink::Text, window.label))
+                container(ui::fit_line(look, Role::Secondary, ink, window.label))
                     .width(Length::Fixed(LABEL)),
                 ui::charge(look, window.percent),
                 container(ui::tc(
                     look,
                     Role::Secondary,
-                    Ink::Text,
+                    ink,
                     format!("{:.0}%", window.percent)
                 ))
                 .align_right(Length::Fixed(PERCENT)),
@@ -227,36 +272,55 @@ pub(super) fn limits_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let now = now_millis();
     let title = container(ui::t(&look, Role::CardTitle, "Limits by agent"));
     let mut body = column![title.padding(Padding::from([0.0, SP2]))].spacing(SP4);
-    if let Some(view) = app.panel.accounts.view.as_ref().filter(|v| v.available) {
+    let view = app.panel.accounts.view.as_ref().filter(|v| v.available);
+    if let Some(view) = view {
         let active = view.rows.iter().find(|row| row.active);
-        let windows = active.map_or_else(Vec::new, |row| {
-            row.limits
-                .iter()
-                .map(|bar| Window {
-                    label: bar.label.clone(),
-                    percent: bar.percent,
-                    reset: resets_in(bar.resets_at, now),
-                })
-                .collect()
-        });
-        let age = active.and_then(|row| row.age.clone()).unwrap_or_default();
+        let bars = active.map_or(&[][..], |row| row.limits.as_slice());
+        let resets: Vec<i64> = bars.iter().filter_map(|bar| bar.resets_at).collect();
+        let windows = bars
+            .iter()
+            .map(|bar| Window {
+                label: bar.label.clone(),
+                percent: bar.percent,
+                reset: resets_in(bar.resets_at, now),
+            })
+            .collect();
+        let what = Section {
+            agent: Agent::Claude,
+            age: active.and_then(|row| row.age.clone()).unwrap_or_default(),
+            stale: !resets.is_empty() && resets.iter().all(|at| *at <= now),
+            // The saved accounts below already say who is signed in.
+            account: view.rows.is_empty().then_some(&view.agent_accounts.claude),
+        };
         body = body.push(
             column![
-                section(app, &look, Agent::Claude, age, windows),
+                section(app, &look, what, windows),
                 switcher(app, &look, view)
             ]
             .spacing(SP2),
         );
     }
-    if let Some(known) = app.other_limits.known.as_ref() {
-        for (agent, entry) in [
-            (Agent::Codex, &known.codex),
-            (Agent::Antigravity, &known.agy),
-        ] {
-            let Some(entry) = entry else {
-                continue;
-            };
-            let windows = entry
+    let known = app.other_limits.known.as_ref();
+    let signed = view.map(|view| &view.agent_accounts);
+    for (agent, entry, account) in [
+        (
+            Agent::Codex,
+            known.and_then(|k| k.codex.as_ref()),
+            signed.map(|a| &a.codex),
+        ),
+        (
+            Agent::Antigravity,
+            known.and_then(|k| k.agy.as_ref()),
+            signed.map(|a| &a.agy),
+        ),
+    ] {
+        let focused = app.panes.get(app.focused).is_some_and(|p| p.kind == agent);
+        let signed_in = account.is_some_and(|a| a.kind != AccountKind::None);
+        if entry.is_none() && !signed_in && !focused {
+            continue;
+        }
+        let windows = entry.map_or_else(Vec::new, |entry| {
+            entry
                 .windows
                 .iter()
                 .map(|w| Window {
@@ -264,15 +328,21 @@ pub(super) fn limits_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                     percent: w.percent,
                     reset: resets_in(w.resets_at, now),
                 })
-                .collect();
-            let minutes = (now - entry.at).max(0) / 60_000;
-            let age = if minutes == 0 {
-                "updated just now".to_string()
-            } else {
-                format!("updated {minutes} min ago")
-            };
-            body = body.push(section(app, &look, agent, age, windows));
-        }
+                .collect()
+        });
+        let age = entry.map_or_else(String::new, |entry| {
+            match (now - entry.at).max(0) / 60_000 {
+                0 => "updated just now".to_string(),
+                minutes => format!("updated {minutes} min ago"),
+            }
+        });
+        let what = Section {
+            agent,
+            age,
+            stale: entry.is_some_and(|entry| crate::home_limits::is_stale(entry, now)),
+            account,
+        };
+        body = body.push(section(app, &look, what, windows));
     }
     let usage = ui::btn(&look, Kind::Ghost, "Open Usage")
         .size(Size::Sm)

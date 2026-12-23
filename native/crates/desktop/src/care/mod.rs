@@ -7,7 +7,7 @@ pub mod store;
 
 use chrono::{Datelike, Local, TimeZone, Timelike};
 
-pub use store::Store;
+pub use store::{Kept, Store};
 
 /// The longest name a session may be given, in characters.
 pub const NAME_MAX: usize = 160;
@@ -184,6 +184,8 @@ pub struct Mine {
     pub tag: Option<Tag>,
     /// Pinned to the top of the sidebar.
     pub starred: bool,
+    /// Kept on screen beside a maximised pane.
+    pub pinned: bool,
     pub note: Option<Note>,
     pub snooze: Option<Snooze>,
     /// What runs when a turn finishes.

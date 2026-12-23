@@ -10,6 +10,7 @@ use crate::frame::rows::Row;
 use crate::pane::Pane;
 use crate::ui::frame::{cut_line, row_shell, RowSpec};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, Tone};
+use dawsha_devops::watch_text::pr_line;
 use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Padding};
 
@@ -83,9 +84,26 @@ pub(super) fn session<'a>(
                 State::Idle => Tone::Muted,
             };
             let words = status_line(session.state, running_agents(app, pane));
-            let mut line = row![pill(look, tone, words, session.state == State::Working)]
-                .spacing(ui::tokens::SP2)
-                .align_y(Alignment::Center);
+            let mut line = row![].spacing(ui::tokens::SP2).align_y(Alignment::Center);
+            // The pull request takes the place of "Idle" and follows "Done".
+            let pull = matches!(session.state, State::Done | State::Idle)
+                .then(|| {
+                    app.pr_watch
+                        .states
+                        .get(&pane.snapshot.session.0.to_string())
+                })
+                .flatten();
+            if pull.is_none() || session.state != State::Idle {
+                line = line.push(pill(look, tone, words, session.state == State::Working));
+            }
+            if let Some(pull) = pull {
+                let ink = if pull.failed_count > 0 {
+                    Ink::Danger
+                } else {
+                    Ink::Text2
+                };
+                line = line.push(cut_line(look, Role::Caption, ink, pr_line(pull)));
+            }
             let progress = app
                 .todo_feed
                 .get(&pane.snapshot.session)

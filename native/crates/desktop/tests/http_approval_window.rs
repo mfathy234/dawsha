@@ -80,6 +80,9 @@ fn an_imported_settings_file_cannot_turn_access_on() {
     std::fs::write(&file, export).unwrap();
     let mut current = Settings::default();
     current.http.access = AgentAccess::Off;
-    assert!(dawsha_desktop::settings_transfer::read_import(&file, &current).is_err());
+    use dawsha_desktop::settings_transfer::{apply_import, read_import};
+    let preview = read_import(&file, &current).expect("the file imports without the switch");
+    let merged = apply_import(&current, &preview).expect("applies");
+    assert_eq!(merged.http.access, AgentAccess::Off);
     let _ = std::fs::remove_dir_all(&folder);
 }

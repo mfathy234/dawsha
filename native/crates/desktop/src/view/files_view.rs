@@ -1,6 +1,7 @@
 //! The Files screen: its activity rail, project explorer and open source files.
 
 use super::{files_explorer, files_scm, files_viewer};
+use crate::app::files::preview::{self, FileKind, PreviewMsg};
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMode, FilesMsg, FilesSplitter, FilesState};
 use crate::theme::Palette;
@@ -96,7 +97,6 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 p,
                 !app.settings.theme.is_light(),
                 app.settings.font_size,
-                &app.settings.more.plantuml_jar_path,
             )
         });
         let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {
@@ -182,6 +182,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     screen = files_view_ide::with_dialogs(&app.files, &look, screen);
     screen = super::files_side_tools::with_dialogs(app, &look, screen);
     screen = super::files_profiler_stage::with_confirm(&app.files.profiler, &look, screen);
+    screen = super::files_preview::with_confirm(app, &look, screen);
     if app.files.go_to_open {
         screen = ui::modal(
             &look,
@@ -233,6 +234,7 @@ pub(super) fn overlaid(app: &App) -> bool {
         || files.pr.confirm_merge
         || files.deps.ask.is_some()
         || files.profiler.confirm.is_some()
+        || files.previews.ask_download
 }
 
 fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
@@ -246,12 +248,15 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
         if index > 0 {
             crumbs = crumbs.push(crumb_mark(look));
         }
-        crumbs = crumbs.push(ui::t(look, Role::Secondary, part.to_string()));
+        crumbs = crumbs.push(
+            ui::t(look, Role::Secondary, part.to_string())
+                .wrapping(iced::widget::text::Wrapping::None),
+        );
     }
     if let Some(symbol) = active_symbol(state) {
         crumbs = crumbs
             .push(crumb_mark(look))
-            .push(ui::t(look, Role::Label, symbol));
+            .push(ui::t(look, Role::Label, symbol).wrapping(iced::widget::text::Wrapping::None));
     }
     let mode = ui::segmented(
         look,
@@ -300,8 +305,10 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
             (state.nav_history.forward_len() > 0)
                 .then_some(Msg::Files(FilesMsg::NavigationForward))
         ),
-        crumbs,
-        Space::new().width(Length::Fill),
+        iced::widget::container(crumbs)
+            .width(Length::Fill)
+            .clip(true),
+        preview_switch(state, path, look),
         mode,
         side_by_side,
         ui::anchored(
@@ -325,6 +332,29 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
         .height(Length::Fixed(40.0))
         .width(Length::Fill);
     bar.into()
+}
+
+/// Preview | Source, for the files that have both.
+fn preview_switch<'a>(state: &FilesState, path: &str, look: &Look) -> Element<'a, Msg> {
+    let shown = match preview::file_kind(path) {
+        Some(FileKind::Markdown | FileKind::Svg) => "Preview",
+        Some(FileKind::PlantUml | FileKind::Mermaid) => "Diagram",
+        Some(FileKind::Raster) | None => return Space::new().into(),
+    };
+    if state.mode == FilesMode::SourceControl {
+        return Space::new().into();
+    }
+    let on = preview::previewing(state, path);
+    let show = |value| Msg::Files(FilesMsg::Preview(PreviewMsg::Show(value)));
+    ui::segmented(
+        look,
+        ui::SegStyle::Quiet,
+        true,
+        vec![
+            ui::segment(shown, on, show(true)),
+            ui::segment("Source", !on, show(false)),
+        ],
+    )
 }
 
 /// The path bar's "…" menu.
