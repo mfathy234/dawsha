@@ -42,6 +42,9 @@ fn reload(app: &mut App) {
         return;
     };
     let (settings, warnings) = super::load_settings_from(&path);
+    if super::settings_are_locked(&warnings) {
+        app.settings_file = None;
+    }
     app.settings = settings;
     if let Some(warning) = warnings.first() {
         app.status = warning.clone();

@@ -52,7 +52,13 @@ impl Link {
             dawsha_supervisor::server::connect_version(name, credential.clone(), version)
         }) {
             Ok(result) => result,
-            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Err(error),
+            // A supervisor that has just started may have saved its key after this one was read.
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                return match read_credential() {
+                    Ok(now) if now != credential => Ok(None),
+                    _ => Err(error),
+                }
+            }
             Err(_) => return Ok(None),
         };
         let (mut reader, writer, generation) = connection;

@@ -1,6 +1,6 @@
 # Used by the installer and the uninstaller. It only ever touches what runs from, or names, the folder given.
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('Sessions', 'Window', 'Stop', 'Swap', 'Unregister', 'Unname')][string]$Mode,
+  [Parameter(Mandatory = $true)][ValidateSet('Sessions', 'Window', 'Stop', 'Swap', 'Repair', 'Unregister', 'Unname')][string]$Mode,
   [Parameter(Mandatory = $true)][string]$Dir,
   [string]$Shortcut
 )
@@ -32,14 +32,14 @@ try {
     $running = @(Get-Ours | Where-Object { $_.Name -ine 'dawsha-native.exe' -and $_.Name -ine 'Uninstall.exe' })
     foreach ($process in $running) { Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
     foreach ($process in $running) { Wait-Process -Id $process.ProcessId -Timeout 10 -ErrorAction SilentlyContinue }
-  } elseif ($Mode -eq 'Swap') {
+  } elseif ($Mode -eq 'Swap' -or $Mode -eq 'Repair') {
     # The new files wait in update-new. Each old one is set aside first, and all come back if one step fails.
     $staging = "$Dir\update-new"
     $done = @()
     # bin goes file by file: a folder of that name may hold a person's own files.
     $names = @(Get-ChildItem -LiteralPath $staging -Force | Where-Object { $_.Name -ne 'bin' } | ForEach-Object { $_.Name })
     $names += @(Get-ChildItem -LiteralPath "$staging\bin" -Force | ForEach-Object { "bin\$($_.Name)" })
-    if (-not (Test-Path -LiteralPath "$Dir\dawsha-native.exe")) {
+    if ($Mode -eq 'Swap' -and -not (Test-Path -LiteralPath "$Dir\dawsha-native.exe")) {
       # A first installation replaces nothing: what already has one of these names is not ours.
       foreach ($name in $names) {
         if (Test-Path -LiteralPath "$Dir\$name") { throw "$Dir\$name already exists." }

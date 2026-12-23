@@ -25,6 +25,8 @@ function Confirm-That([string]$What, [scriptblock]$Check) {
   }
   throw "failed: $What"
 }
+# Only the copy this script installed.
+function Close-Two { Get-Process dawsha-native, dawsha-supervisor -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$two\*" } | Stop-Process -Force; Start-Sleep 2 }
 function Get-Names { @(Get-ItemProperty "$uninstall\*" -ErrorAction SilentlyContinue | Where-Object DisplayName -like 'Dawsha*' | ForEach-Object DisplayName) }
 function Get-Shortcuts { @(Get-ChildItem $menu -Recurse -Filter 'Dawsha*.lnk' | ForEach-Object BaseName | Sort-Object) }
 
@@ -38,20 +40,32 @@ foreach ($file in $data) {
 Start-Process $New -ArgumentList '--updated', '/S' -Wait
 Confirm-That 'Dawsha 2 is installed' { (Test-Path "$two\dawsha-native.exe") -and (Test-Path "$two\dawsha-supervisor.exe") }
 Confirm-That 'Dawsha 1 is still there' { Test-Path "$one\Dawsha.exe" }
-Confirm-That 'no window was opened while quitting' { -not (Get-Process dawsha-native -ErrorAction SilentlyContinue) }
-Confirm-That 'the first window will list what can be brought over' { Test-Path "$two\from-dawsha-1" }
+# The window takes the marker away once it has read it.
+Confirm-That 'the first window opens to list what can be brought over' { (Get-Process dawsha-native -ErrorAction SilentlyContinue) -or -not (Test-Path "$two\from-dawsha-1") }
 # Dawsha 1's uninstaller ends every program whose path begins with its folder's text.
 Confirm-That 'Dawsha 1 cannot end Dawsha 2' { -not $two.StartsWith($one, [StringComparison]::OrdinalIgnoreCase) }
 Confirm-That 'each has its own shortcut' { ((Get-Shortcuts) -join ',') -eq 'Dawsha,Dawsha 2' }
+
+# Only a real installation brings this file back.
+$small = "$two\bin\dawsha-native.cmd"
+Remove-Item $small
+Start-Process $New -ArgumentList '--updated', '/S' -Wait
+Confirm-That 'Dawsha 1 updating once more only opens Dawsha 2' { -not (Test-Path $small) }
+Close-Two
 
 Start-Process "$one\Uninstall Dawsha.exe" -ArgumentList '/currentuser', '/S' -Wait
 Confirm-That 'Dawsha 1 is gone' { -not (Test-Path "$one\Dawsha.exe") }
 Confirm-That 'Dawsha 2 is untouched' { (Test-Path "$two\dawsha-native.exe") -and (Test-Path "$two\Uninstall.exe") }
 Confirm-That 'both data folders are kept' { @($data | Where-Object { Test-Path $_ }).Count -eq 2 }
 
-Start-Process $New -ArgumentList '--updated', '/S' -Wait
+Start-Process $New -ArgumentList '/S', '/FROMAPP', '/NORUN' -Wait
+Confirm-That 'an update replaced the program' { Test-Path $small }
 Confirm-That 'one app is listed, as Dawsha' { ((Get-Names) -join ',') -eq 'Dawsha' }
 Confirm-That 'there is one shortcut, Dawsha' { ((Get-Shortcuts) -join ',') -eq 'Dawsha' }
+
+Remove-Item "$two\dawsha-native.exe"
+Start-Process $New -ArgumentList '/S', '/NORUN' -Wait
+Confirm-That 'a lost program is put back' { Test-Path "$two\dawsha-native.exe" }
 
 Start-Process "$two\Uninstall.exe" -ArgumentList '/S' -Wait
 Confirm-That 'Dawsha 2 is gone' { -not (Test-Path "$two\dawsha-native.exe") }

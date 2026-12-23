@@ -70,11 +70,15 @@ fn key_path() -> PathBuf {
 pub fn new_credential() -> io::Result<Credential> {
     let mut key = [0u8; 32];
     getrandom::fill(&mut key).map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(Credential(key))
+}
+
+/// Leaves the credential where a window looks for it. Only for the supervisor that owns the pipe.
+pub fn save_credential(credential: &Credential) -> io::Result<()> {
     std::fs::create_dir_all(data_dir())?;
     let mut file = std::fs::File::create(key_path())?;
-    file.write_all(&key)?;
-    file.sync_all()?;
-    Ok(Credential(key))
+    file.write_all(&credential.0)?;
+    file.sync_all()
 }
 
 /// Reads the credential the running supervisor wrote.

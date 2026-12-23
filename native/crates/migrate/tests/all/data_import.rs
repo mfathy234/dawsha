@@ -221,6 +221,21 @@ fn a_failed_write_takes_the_earlier_ones_back() {
 }
 
 #[test]
+fn an_undo_without_its_backup_changes_nothing_and_does_not_block_the_next_import() {
+    let (source, native) = folders("undo-no-backup");
+    profile(&source);
+    here(&native);
+    run(&source, &native).expect("import");
+    let (notes, connections) = (get(&native, NOTES), get(&native, CONNECTIONS));
+    fs::remove_dir_all(native.join("backups")).expect("the person deletes the backups");
+    assert!(undo(&native).is_err());
+    assert_eq!(get(&native, NOTES), notes);
+    assert_eq!(get(&native, CONNECTIONS), connections);
+    assert_eq!(resume(&native), Ok(None));
+    run(&source, &native).expect("a new import");
+}
+
+#[test]
 fn undo_puts_the_files_back_and_keeps_later_changes() {
     let (source, native) = folders("undo");
     profile(&source);

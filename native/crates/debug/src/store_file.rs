@@ -1,7 +1,7 @@
 //! Small JSON files under the app's data folder: read leniently, written atomically (temp file, then rename).
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use dawsha_services::run_paths::plain_path;
@@ -18,7 +18,11 @@ pub fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let temp = PathBuf::from(format!("{}.tmp", path.display()));
-    fs::write(&temp, text)?;
+    // On disk before the rename: a power cut must not leave an empty file under the real name.
+    let mut file = fs::File::create(&temp)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
     fs::rename(&temp, path)
 }
 

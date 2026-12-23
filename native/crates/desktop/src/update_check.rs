@@ -366,7 +366,20 @@ pub fn download_offer(
         }
         result = download_once(download, offer, dir);
     }
+    if result.is_ok() {
+        remove_older(dir, &offer.asset);
+    }
     result
+}
+
+/// Installers of earlier updates are not needed once a newer one is here.
+fn remove_older(dir: &Path, keep: &str) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name != keep && name.starts_with("Dawsha-Setup-") && name.ends_with(".exe") {
+            discard(&entry.path());
+        }
+    }
 }
 
 /// The installer only gets its real name after it matched, so a half file never looks like one.

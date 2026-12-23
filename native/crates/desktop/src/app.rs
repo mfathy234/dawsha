@@ -207,7 +207,7 @@ pub use launch::is_program;
 pub use missions::DETAILS as MISSION_DETAILS;
 pub use missions_wizard::{WizardMsg, BODY as MISSION_BODY};
 pub use panes::confirm_name;
-pub use prefs::{load_settings, load_settings_from, settings_path};
+pub use prefs::{load_settings, load_settings_from, settings_are_locked, settings_path};
 pub use recordings::write_recording_title;
 pub use status::{scan_status, STATUS_SCAN_EVERY};
 pub use terminal::should_notify_terminal_command;
