@@ -114,3 +114,14 @@ fn ignored_files_make_a_merged_clean_worktree_risky_and_not_pre_ticked() {
         vec!["ok".to_string()]
     );
 }
+
+#[test]
+fn a_folder_that_is_gone_is_safe_whatever_else_is_true() {
+    let mut gone = row("a");
+    gone.missing = true;
+    gone.merged = false;
+    gone.dirty_files = 3;
+    gone.locked = true;
+    gone.status_known = false;
+    assert!(is_safe(&gone));
+}

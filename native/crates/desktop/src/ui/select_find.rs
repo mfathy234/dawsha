@@ -39,7 +39,7 @@ where
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
         let outer = (self.offset, self.clip);
         if let Some((by, clip)) = self.next.take() {
-            self.offset = self.offset + by;
+            self.offset += by;
             self.clip = clip;
         }
         operate(self);

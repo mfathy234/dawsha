@@ -130,3 +130,26 @@ fn editor_saves_utf16_crlf_after_an_edit() {
     assert_eq!(editor.to_bytes(), utf16("xع\r\ny", true));
     assert!(editor.is_dirty());
 }
+
+#[test]
+fn utf16_be_with_bom_round_trips() {
+    let bytes = utf16("ab\ncd", false);
+    let decoded = document::decode(&bytes).expect("utf-16be should decode");
+    assert_eq!(decoded.encoding, Encoding::Utf16Be);
+    assert_eq!(decoded.text, "ab\ncd");
+    assert_eq!(
+        document::encode(&decoded.text, decoded.encoding, decoded.line_ending),
+        bytes
+    );
+}
+
+#[test]
+fn editing_one_line_keeps_an_untouched_lines_ending() {
+    let mut editor = Editor::from_bytes(b"a\r\nb\nc").expect("mixed text should decode");
+    editor.set_selections(dawsha_editor::Selections::single(
+        dawsha_editor::Selection { anchor: 0, head: 1 },
+    ));
+    editor.insert_text("x").expect("replace should apply");
+
+    assert_eq!(editor.to_bytes(), b"x\r\nb\nc");
+}

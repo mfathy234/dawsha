@@ -92,9 +92,9 @@ fn the_composer_sends_its_text_to_the_active_agent_only() {
     let _ = update(&mut app, Msg::ChatSend);
     assert_eq!(app.unsent.len(), 1);
     match app.unsent.as_slice() {
-        [Message::Input { session, bytes }] => {
+        [Message::PasteText { session, text }] => {
             assert_eq!(*session, SECOND);
-            assert_eq!(bytes.as_slice(), b"add a test please");
+            assert_eq!(text, "add a test\nplease");
         }
         other => panic!("unexpected messages: {other:?}"),
     }

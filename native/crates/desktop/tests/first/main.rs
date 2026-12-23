@@ -25,6 +25,7 @@ mod chat_inventory;
 mod chat_log;
 mod chat_panes;
 mod chat_safety;
+mod chat_select;
 mod cli;
 mod clipboard_history;
 mod companion;

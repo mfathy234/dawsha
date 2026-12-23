@@ -2,8 +2,8 @@
 
 use dawsha_workspace::{
     cleanup_plan, confirm_risks_body, confirm_risks_label, is_own_branch, is_own_worktree,
-    is_preset_branch, is_preset_worktree, leftover_worktrees, parse_worktree_list,
-    CleanupCandidate, ListedWorktree,
+    is_preset_branch, is_preset_worktree, is_risky, is_safe, leftover_worktrees,
+    parse_worktree_list, CleanupCandidate, ListedWorktree,
 };
 
 fn candidate(path: &str, branch: &str) -> CleanupCandidate {
@@ -192,4 +192,10 @@ fn recognises_only_dawsha_preset_and_compare_names() {
     assert!(is_own_branch("compare/xyz789-a"));
     assert!(is_own_worktree("C:/work/api-compare-xyz789-b"));
     assert!(!is_own_worktree("C:/work/api-compare-xyz789-c"));
+}
+
+#[test]
+fn risk_is_judged_from_the_candidate_facts() {
+    assert!(!is_risky(&candidate("C:/w/a", "preset/a1")));
+    assert!(is_safe(&candidate("C:/w/a", "preset/a1")));
 }

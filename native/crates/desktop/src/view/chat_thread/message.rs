@@ -337,7 +337,7 @@ fn notice(
         .map(|turn| turn.detail.as_str())
         .filter(|d| !d.is_empty())
     else {
-        return line.into();
+        return line;
     };
     let session = row_.session.map_or(0, |session| session.0);
     let key = format!("n:{session}:{place}");

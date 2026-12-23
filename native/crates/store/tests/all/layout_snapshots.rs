@@ -45,3 +45,51 @@ fn a_broken_file_is_kept_aside_and_never_replaced() {
         .expect("the broken file was kept");
     assert_eq!(std::fs::read_to_string(kept).expect("read"), "not json");
 }
+
+#[test]
+fn a_corrupt_file_is_kept_aside_and_a_fresh_history_starts() {
+    let dir = temp("snapshot-corrupt");
+    let file = dir.join("layout-snapshots.json");
+    std::fs::write(&file, "{broken").expect("write");
+    let mut store = LayoutSnapshotStore::new(file.clone());
+    assert!(store.list().expect("list").is_empty());
+    assert!(!file.exists());
+    let backup = std::fs::read_dir(&dir)
+        .expect("read dir")
+        .filter_map(|entry| entry.ok().map(|e| e.path()))
+        .find(|path| {
+            path.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("layout-snapshots.json.corrupt-"))
+        })
+        .expect("backup");
+    assert_eq!(std::fs::read_to_string(&backup).expect("read"), "{broken");
+    store.capture(true, &workspace(), 5).expect("capture");
+    assert_eq!(store.list().expect("list").len(), 1);
+}
+
+#[test]
+fn a_file_with_a_wrong_shape_is_treated_as_corrupt() {
+    let dir = temp("snapshot-shape");
+    let file = dir.join("layout-snapshots.json");
+    std::fs::write(&file, r#"[{"at": 1, "workspace": {"panes": "no"}}]"#).expect("write");
+    assert!(LayoutSnapshotStore::new(file.clone())
+        .list()
+        .expect("list")
+        .is_empty());
+    assert!(!file.exists());
+}
+
+#[test]
+fn one_invalid_snapshot_rejects_the_whole_file() {
+    let dir = temp("snapshot-mixed");
+    let file = dir.join("layout-snapshots.json");
+    let text = json!([{"at": 1, "workspace": workspace()}, {"at": -1, "workspace": workspace()}])
+        .to_string();
+    std::fs::write(&file, text).expect("write");
+    assert!(LayoutSnapshotStore::new(file.clone())
+        .list()
+        .expect("list")
+        .is_empty());
+    assert!(!file.exists());
+}
