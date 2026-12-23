@@ -9,6 +9,7 @@ use dawsha_desktop::chat_handover::{
     catch_up_handover, estimate_tokens, join_handover, write_handover, BUDGET_TOKENS,
 };
 use dawsha_desktop::chat_log::LogRead;
+use dawsha_desktop::model_list::{as_set, Choice, Outgoing, Stage};
 use dawsha_desktop::pane::{Kind, Pane};
 use dawsha_desktop::settings::Settings;
 
@@ -100,6 +101,20 @@ fn a_written_handover_is_reachable_from_the_chat_view_and_can_be_revealed() {
     *app.chat = ChatState::default();
     app.chat.start(SessionId(1), Kind::Claude);
     app.chat.switching = true;
+    app.chat.next = Some(Outgoing {
+        to: Choice {
+            model: as_set(dawsha_models::Maker::Codex),
+            effort: None,
+        },
+        once: false,
+        text: "continue".into(),
+        draft: "continue".into(),
+        attachments: Vec::new(),
+        resend: false,
+        prepared: false,
+        same: false,
+        stage: Stage::Handing(SessionId(2)),
+    });
     let request = app.chat.switch_request;
     app.panes.push(Pane::new(
         Snapshot {
