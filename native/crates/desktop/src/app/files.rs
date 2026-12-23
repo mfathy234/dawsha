@@ -528,11 +528,11 @@ fn files_update_folder(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let Some(folder) = app.files.folder.clone() else {
                 return files_update_inner(app, message);
             };
-            return tag_folder_task(files_update_inner(app, message), folder);
+            return update_shown(app, message, folder);
         }
     };
     if app.files.shows_folder(Some(&folder)) {
-        return tag_folder_task(files_update_inner(app, message), folder);
+        return update_shown(app, message, folder);
     }
     let Some(shown) = app.files.borrow_folder(&folder) else {
         return Task::none();
@@ -540,6 +540,14 @@ fn files_update_folder(app: &mut App, message: FilesMsg) -> Task<Msg> {
     let task = tag_folder_task(files_update_inner(app, message), folder);
     app.files.return_folder(shown);
     task
+}
+
+/// Handles a message of the shown folder. The answers go to the folder shown afterwards: a message that opens another
+/// checkout asks for that one's files.
+fn update_shown(app: &mut App, message: FilesMsg, folder: String) -> Task<Msg> {
+    let task = files_update_inner(app, message);
+    let folder = app.files.folder.clone().unwrap_or(folder);
+    tag_folder_task(task, folder)
 }
 
 fn tag_folder_task(task: Task<Msg>, folder: String) -> Task<Msg> {
