@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+/// What the command is called.
+pub const COMMAND: &str = "dawsha-native";
 const UNAVAILABLE: &str = "The dawsha-native command comes with the installed app.";
 
 /// The installed copy's `bin` folder; `None` for a portable or development copy, which has none.

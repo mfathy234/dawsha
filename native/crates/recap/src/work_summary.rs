@@ -17,10 +17,12 @@ pub struct SummaryOptions<'a> {
     pub project_id: Option<&'a str>,
 }
 
-/// `12m` or `1h 5m`, as the dashboard writes time.
+/// `0m`, `<1m`, `12m` or `1h 5m`, as the dashboard writes time.
 pub fn work_duration(ms: i64) -> String {
     let minutes = ms.max(0) / 60_000;
-    if minutes < 60 {
+    if ms > 0 && minutes == 0 {
+        "<1m".to_string()
+    } else if minutes < 60 {
         format!("{minutes}m")
     } else {
         format!("{}h {}m", minutes / 60, minutes % 60)

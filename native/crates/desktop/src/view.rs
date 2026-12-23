@@ -3,7 +3,7 @@
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
 use crate::theme::{Palette, GAP, PANE_PAD};
-use iced::widget::{center, column, container, mouse_area, row, stack, text};
+use iced::widget::{center, column, container, mouse_area, row, stack};
 use iced::{window, Element, Length, Padding};
 
 pub(crate) use chat::under_corner as chat_under_corner;
@@ -1020,9 +1020,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         layer = layer.push(placed);
     }
     if app.panes.is_empty() {
-        layer = layer.push(empty_state(app, p));
+        layer = layer.push(container(empty_state(app, p)).width(app.grid_area().w.max(1.0)));
     } else if app.panes.iter().all(|pane| pane.mine.snooze.is_some()) {
-        layer = layer.push(all_snoozed(app, p));
+        layer = layer.push(container(all_snoozed(app, p)).width(app.grid_area().w.max(1.0)));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
         let held = if app.settings.appearance.framed() {
@@ -1146,36 +1146,72 @@ fn nudge_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     ))
 }
 
+/// The widest the empty Sessions page's sentence gets.
+const INVITATION: f32 = 320.0;
+
+/// The Sessions page with nothing open: what to do first, and the button for it.
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
-    let message = if app.link.is_some() {
-        "Start a shell or an agent from the bar above. Sessions keep running when this window closes."
+    let look = crate::ui::Look::new(p);
+    if app.link.is_none() {
+        return center(crate::ui::t(
+            &look,
+            crate::ui::Role::Secondary,
+            "Not connected to the session supervisor.",
+        ))
+        .into();
+    }
+    let (title, words, label, go) = if app.settings.folder.is_some()
+        || !app.settings.sidebar.projects.is_empty()
+    {
+        (
+            "No sessions yet",
+            "Press Ctrl+N or pick a project in the sidebar. The agent starts in its folder right away.",
+            "New session",
+            Msg::ToggleNew,
+        )
     } else {
-        "Not connected to the session supervisor."
+        (
+            "Add a project to get started",
+            "A project is a name and a folder. Starting a session opens the agent in that folder.",
+            "Add a project",
+            Msg::PickFolder,
+        )
     };
-    center(text(message).size(14).color(p.text2)).into()
+    invitation(&look, title, words, label, Some(go))
 }
 
 fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
-    let look = crate::ui::Look::new(p);
-    let start = crate::ui::btn(&look, crate::ui::Kind::Default, "New session")
-        .on_press_maybe(app.link.is_some().then_some(Msg::ToggleNew));
+    invitation(
+        &crate::ui::Look::new(p),
+        "Every session is snoozed",
+        "Wake one from Snoozed in the sidebar, or start a new session.",
+        "New session",
+        app.link.is_some().then_some(Msg::ToggleNew),
+    )
+}
+
+/// A title, a line that wraps, and the one thing to do, in the middle of the room there is.
+fn invitation<'a>(
+    look: &crate::ui::Look,
+    title: &'a str,
+    words: &'a str,
+    label: &'a str,
+    go: Option<Msg>,
+) -> Element<'a, Msg> {
+    use crate::ui::{tokens::*, Kind, Role};
+    let words =
+        crate::ui::t(look, Role::Secondary, words).align_x(iced::alignment::Horizontal::Center);
+    let button = crate::ui::btn(look, Kind::Primary, label).on_press_maybe(go);
     center(
         column![
-            crate::ui::t(
-                &look,
-                crate::ui::Role::CardTitle,
-                "Every session is snoozed"
-            ),
-            crate::ui::t(
-                &look,
-                crate::ui::Role::Secondary,
-                "Wake one from Snoozed in the sidebar, or start a new session."
-            ),
-            start,
+            crate::ui::t(look, Role::CardTitle, title),
+            container(words).max_width(INVITATION),
+            button
         ]
-        .spacing(crate::ui::tokens::SP3)
+        .spacing(SP3)
         .align_x(iced::Alignment::Center),
     )
+    .padding(SP4)
     .into()
 }
 

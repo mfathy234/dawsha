@@ -177,12 +177,14 @@ pub(super) fn saved_section<'a>(app: &App, look: &Look) -> Vec<Element<'a, Msg>>
             look,
             Role::MonoSm,
             Ink::Text2,
-            format!("dawsha open {example}")
+            format!("{} open {example}", crate::cli_path::COMMAND)
         ),
     ]
     .spacing(SP1)
     .align_y(Alignment::Center);
-    let foot = column![save, command].spacing(SP2);
+    let foot = column![save]
+        .push((app.cli_on_path == Some(true)).then_some(command))
+        .spacing(SP2);
     items.push(container(foot).padding(Padding::from([SP1, SP2])).into());
     items
 }

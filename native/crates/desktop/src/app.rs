@@ -2302,7 +2302,7 @@ impl App {
             update_back: None,
             update_back_confirm: false,
             update_going_back: false,
-            cli_on_path: None,
+            cli_on_path: crate::cli_path::read(),
             update_offer_open: false,
             settings_import: None,
             data_import: None,

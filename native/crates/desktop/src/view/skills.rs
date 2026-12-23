@@ -206,7 +206,7 @@ fn list(state: &SkillsState, entries: &[SkillEntry], look: &Look) -> Column<'sta
     if shown.is_empty() {
         return list.push(ui::empty_line(
             look,
-            skills_view::empty_line(state.kind, &state.search),
+            skills_view::empty_line(state.kind, state.filter, &state.search),
         ));
     }
     for entry in &shown {
