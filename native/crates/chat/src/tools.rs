@@ -93,7 +93,7 @@ pub(crate) fn shape(name: &str, input: &Value, folder: &str) -> ToolCall {
             shell_label(&mut call, &command, description.unwrap_or(""), folder);
         }
         None => {
-            let argument = ["description", "query", "url", "prompt"]
+            let argument = ["description", "query", "url", "prompt", "skill"]
                 .iter()
                 .find_map(|key| input.get(key).and_then(Value::as_str));
             call.target = flat(argument.unwrap_or_default());

@@ -227,7 +227,11 @@ fn button_room(app: &App) -> f32 {
         {
             64.0
         }
-        Layout::Grid | Layout::Focus => crate::view::chat_under_corner(app),
+        // The message box stands above the pane's own rows.
+        Layout::Grid | Layout::Focus => match crate::view::chat_under_corner(app) {
+            0.0 => 0.0,
+            message_box => message_box + crate::view::footer_room(app),
+        },
         _ => 0.0,
     }
 }

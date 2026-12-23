@@ -45,9 +45,32 @@ fn icon(verb: &str) -> icons::Icon {
     }
 }
 
+/// `path` from `folder` on, or as it is when it lies elsewhere.
+fn in_folder(path: &str, folder: &str) -> String {
+    let same = |a: char, b: char| {
+        let slash = |c: char| c == '/' || c == '\\';
+        a.eq_ignore_ascii_case(&b) || (slash(a) && slash(b))
+    };
+    let mut rest = path.chars();
+    for wanted in folder.trim_end_matches(['/', '\\']).chars() {
+        if !rest.next().is_some_and(|found| same(found, wanted)) {
+            return path.to_string();
+        }
+    }
+    match rest.next() {
+        Some('/' | '\\') => rest.as_str().replace('\\', "/"),
+        _ => path.to_string(),
+    }
+}
+
 /// The verb and target a row reads for the tools whose log name is not words, and whether the target is mono.
-fn named(call: &ToolCall, verb: &str) -> (String, String, bool) {
+fn named(call: &ToolCall, verb: &str, folder: Option<&str>) -> (String, String, bool) {
     let target = call.target.replace('\n', " ");
+    // A file of the session's own folder reads from there; the whole path would cut off its name.
+    let target = match folder {
+        Some(folder) if call.path.is_some() => in_folder(&target, folder),
+        _ => target,
+    };
     if let Some((server, tool)) = call
         .verb
         .strip_prefix("mcp__")
@@ -115,7 +138,7 @@ fn line_of(draw: &Draw<'_>, place: usize, call: &ToolCall) -> ToolLine {
     } else {
         &call.verb
     };
-    let (verb, mut target, mut mono) = named(call, verb);
+    let (verb, mut target, mut mono) = named(call, verb, draw.folder.as_deref());
     if let Some(label) = &call.label {
         target = label.replace('\n', " ");
         mono = !call.described;
