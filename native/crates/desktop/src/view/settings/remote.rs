@@ -93,7 +93,11 @@ fn status<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         ),
         RemotePhase::Reachable => (
             "Your phone can reach this PC",
-            "Quick Tunnel, checked on its own every minute.".to_owned(),
+            if app.settings.remote_pin_email.is_empty() {
+                "Dawsha pairing is required. Keep this public tunnel URL and its short-lived code private.".to_owned()
+            } else {
+                "Cloudflare email PIN and Dawsha pairing are both required.".to_owned()
+            },
             vec![
                 act(look, Kind::Ghost, "Test from here", Msg::Remote(RemoteUiMsg::Test)),
                 again("Reconnect"),
@@ -191,7 +195,14 @@ fn connect<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
             shown.push(words).into(),
             muted(
                 look,
-                "Anyone with the link still needs a pairing code from this PC.",
+                match app.settings.remote_pin_email.as_str() {
+                    "" => {
+                        "Anyone with the link still needs a pairing code from this PC.".to_owned()
+                    }
+                    email => format!(
+                        "Cloudflare emails a PIN to {email} first, then Dawsha asks for the code."
+                    ),
+                },
             ),
         ],
     )
@@ -368,6 +379,7 @@ pub(super) fn section<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         status(app, look),
         connect(app, look),
         connection(app, look),
+        limits::pin_email(app, look),
         phones(app, look),
         allowed(app, look),
         alerts(app, look),

@@ -265,3 +265,27 @@ fn browser_action_accepts_html_and_rejects_other_file_types() {
         Some("Choose an HTML file to open in the browser.")
     );
 }
+
+#[test]
+fn network_paths_are_refused_and_a_program_is_only_shown() {
+    let root = temp_root();
+    std::fs::write(root.join("setup.cmd"), "echo hi").expect("temp file should be writable");
+    let fake = FakeLauncher::default();
+    let run = |root: &std::path::Path, path: &str| {
+        dawsha_desktop::file_actions::run_file_action(
+            &fake,
+            root,
+            Some(path),
+            &FileAction::OpenDefault,
+        )
+    };
+
+    assert!(run(&root, r"\\server\share\a.txt").is_err());
+    assert!(run(std::path::Path::new(r"\\.\pipe"), "a.txt").is_err());
+    assert!(fake.0.lock().expect("calls should be readable").is_empty());
+
+    run(&root, "setup.cmd").expect("a program is shown in its folder");
+    let calls = fake.0.lock().expect("calls should be readable");
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].1[0].starts_with("/select,") || !calls[0].1[0].ends_with("setup.cmd"));
+}

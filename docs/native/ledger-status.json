@@ -1,0 +1,2342 @@
+{
+ "bridgePreview": {
+  "status": "done",
+  "native": "desktop/app/bridge.rs",
+  "note": ""
+ },
+ "checkpointPrepare": {
+  "status": "done",
+  "native": "desktop/app/turns.rs",
+  "note": ""
+ },
+ "checkpointToWorktree": {
+  "status": "done",
+  "native": "desktop/app/turns/try_again.rs",
+  "note": ""
+ },
+ "compareCreate": {
+  "status": "done",
+  "native": "desktop/app/compare.rs",
+  "note": ""
+ },
+ "compareProbe": {
+  "status": "done",
+  "native": "desktop/app/compare.rs",
+  "note": ""
+ },
+ "compareRemove": {
+  "status": "done",
+  "native": "desktop/app/compare.rs",
+  "note": ""
+ },
+ "compareStatus": {
+  "status": "done",
+  "native": "desktop/app/compare.rs",
+  "note": ""
+ },
+ "detectedProjectIcon": {
+  "status": "done",
+  "native": "desktop/app/project_care.rs",
+  "note": ""
+ },
+ "fileCommitDetails": {
+  "status": "done",
+  "native": "desktop/view/files_scm_commit.rs",
+  "note": ""
+ },
+ "fileCommitFile": {
+  "status": "done",
+  "native": "desktop/view/files_scm_commit.rs",
+  "note": ""
+ },
+ "filePreviewUrl": {
+  "status": "done",
+  "native": "desktop/app/html_view.rs",
+  "note": ""
+ },
+ "gitBaseline": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitBranch": {
+  "status": "done",
+  "native": "desktop/app/pages/projects.rs",
+  "note": ""
+ },
+ "gitBranches": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitChanges": {
+  "status": "done",
+  "native": "desktop/app/git_status.rs",
+  "note": ""
+ },
+ "gitCommit": {
+  "status": "done",
+  "native": "desktop/app/files/scm_panel.rs",
+  "note": ""
+ },
+ "gitDiff": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitDiffSince": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitDirty": {
+  "status": "done",
+  "native": "desktop/app/files/git_extras.rs",
+  "note": ""
+ },
+ "gitDiscard": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitFiles": {
+  "status": "done",
+  "native": "desktop/app/pane_menu_transcript.rs",
+  "note": ""
+ },
+ "gitIgnoreAdd": {
+  "status": "done",
+  "native": "desktop/app/files/git_extras.rs",
+  "note": ""
+ },
+ "gitPush": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitQuick": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitStatus": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "gitSync": {
+  "status": "done",
+  "native": "desktop/view/pane_words.rs",
+  "note": ""
+ },
+ "gitUntrackedFolders": {
+  "status": "done",
+  "native": "desktop/app/files/git_extras.rs",
+  "note": ""
+ },
+ "listCheckpoints": {
+  "status": "done",
+  "native": "desktop/app/turns/rewind.rs",
+  "note": ""
+ },
+ "listProcessActivity": {
+  "status": "partly",
+  "native": "desktop/app/memory.rs",
+  "note": "Shown in the pane footer; there is no meter popover, and reading does not pause while the window is minimised"
+ },
+ "mergeCommit": {
+  "status": "done",
+  "native": "desktop/app/merge_back.rs",
+  "note": ""
+ },
+ "mergeInto": {
+  "status": "done",
+  "native": "desktop/app/merge_back.rs",
+  "note": ""
+ },
+ "mergeOverview": {
+  "status": "done",
+  "native": "desktop/app/merge_back.rs",
+  "note": ""
+ },
+ "mergeRemove": {
+  "status": "done",
+  "native": "desktop/app/merge_back.rs",
+  "note": ""
+ },
+ "pickProjectIcon": {
+  "status": "done",
+  "native": "desktop/app/project_care.rs",
+  "note": ""
+ },
+ "projectFile": {
+  "status": "done",
+  "native": "desktop/app/files/editor.rs",
+  "note": ""
+ },
+ "projectFiles": {
+  "status": "done",
+  "native": "desktop/app/files/explorer.rs",
+  "note": ""
+ },
+ "projectGroups": {
+  "status": "done",
+  "native": "desktop/projects_page.rs",
+  "note": ""
+ },
+ "restoreCheckpoint": {
+  "status": "done",
+  "native": "desktop/app/turns/rewind.rs",
+  "note": ""
+ },
+ "revealProjectPath": {
+  "status": "done",
+  "native": "desktop/file_actions.rs",
+  "note": ""
+ },
+ "revertChange": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "rewindInfo": {
+  "status": "done",
+  "native": "desktop/app/turns/rewind.rs",
+  "note": ""
+ },
+ "runWorktreeCreate": {
+  "status": "done",
+  "native": "desktop/app/automation/run.rs",
+  "note": ""
+ },
+ "stageChange": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "trashProjectPath": {
+  "status": "done",
+  "native": "desktop/app/files/trash_project.rs",
+  "note": ""
+ },
+ "worktreeCleanupCount": {
+  "status": "done",
+  "native": "desktop/app/cleanup_nudge.rs",
+  "note": ""
+ },
+ "worktreeCleanupList": {
+  "status": "done",
+  "native": "desktop/app/delivery.rs",
+  "note": ""
+ },
+ "worktreeCleanupRun": {
+  "status": "done",
+  "native": "desktop/app/delivery.rs",
+  "note": ""
+ },
+ "worktreeCreate": {
+  "status": "done",
+  "native": "desktop/worktree_launch.rs",
+  "note": ""
+ },
+ "worktreeSetupInspect": {
+  "status": "done",
+  "native": "desktop/app/folders.rs",
+  "note": ""
+ },
+ "worktreeSetupSave": {
+  "status": "done",
+  "native": "desktop/app.rs",
+  "note": ""
+ },
+ "addShellHistory": {
+  "status": "done",
+  "native": "desktop/app/shell_history.rs",
+  "note": ""
+ },
+ "agentSkillInstall": {
+  "status": "done",
+  "native": "desktop/skills_service.rs",
+  "note": ""
+ },
+ "agentSkillRemove": {
+  "status": "done",
+  "native": "desktop/view/skills.rs",
+  "note": ""
+ },
+ "agentSkillStatus": {
+  "status": "done",
+  "native": "desktop/skills_service.rs",
+  "note": ""
+ },
+ "appInfo": {
+  "status": "done",
+  "native": "desktop/app_info.rs",
+  "note": ""
+ },
+ "checkFolder": {
+  "status": "done",
+  "native": "desktop/app/sidebar.rs",
+  "note": ""
+ },
+ "cliReady": {
+  "status": "not needed",
+  "native": "",
+  "note": "The CLI talks to the window over a pipe; no ready signal to send"
+ },
+ "deleteAllRecordings": {
+  "status": "done",
+  "native": "desktop/app/recordings.rs",
+  "note": ""
+ },
+ "exportSkill": {
+  "status": "done",
+  "native": "desktop/app/skills.rs",
+  "note": ""
+ },
+ "exportSkills": {
+  "status": "done",
+  "native": "desktop/app/skills.rs",
+  "note": ""
+ },
+ "getTerminalSetup": {
+  "status": "done",
+  "native": "desktop/app/worktree_flow.rs",
+  "note": ""
+ },
+ "gitSessionStatus": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "kill": {
+  "status": "done",
+  "native": "desktop/app/session.rs",
+  "note": ""
+ },
+ "lineSessions": {
+  "status": "done",
+  "native": "desktop/app/files/editor_marks.rs",
+  "note": ""
+ },
+ "linkedRepos": {
+  "status": "done",
+  "native": "desktop/app/files/shell.rs",
+  "note": ""
+ },
+ "listAgySessions": {
+  "status": "done",
+  "native": "desktop/app/resume.rs",
+  "note": ""
+ },
+ "listAllResumable": {
+  "status": "done",
+  "native": "desktop/app/resume_picker.rs",
+  "note": ""
+ },
+ "listCodexSessions": {
+  "status": "done",
+  "native": "desktop/app/resume.rs",
+  "note": ""
+ },
+ "listRecordings": {
+  "status": "done",
+  "native": "desktop/app/recordings.rs",
+  "note": ""
+ },
+ "listResumable": {
+  "status": "not needed",
+  "native": "desktop/app/resume.rs",
+  "note": "Nothing in the released window calls it; the resume list is covered by listAllResumable"
+ },
+ "listSessions": {
+  "status": "done",
+  "native": "desktop/app/pane_sessions.rs",
+  "note": ""
+ },
+ "listSkills": {
+  "status": "done",
+  "native": "desktop/view/pages/skills.rs",
+  "note": ""
+ },
+ "listStatus": {
+  "status": "done",
+  "native": "desktop/app/live_info.rs",
+  "note": ""
+ },
+ "onAgySessions": {
+  "status": "done",
+  "native": "desktop/app/pane_sessions.rs",
+  "note": ""
+ },
+ "onCliNotice": {
+  "status": "partly",
+  "native": "desktop/remote/chat.rs",
+  "note": "Phone-message notices show in the window; CLI words given to the app program itself are not run, so they have no notice. No Settings switch for the did-not-start notice"
+ },
+ "onCloseCheck": {
+  "status": "done",
+  "native": "desktop/app/leaving.rs",
+  "note": ""
+ },
+ "onCodexSessions": {
+  "status": "done",
+  "native": "desktop/app/pane_sessions.rs",
+  "note": ""
+ },
+ "onData": {
+  "status": "done",
+  "native": "desktop/app/apply.rs",
+  "note": ""
+ },
+ "onDesktopNewSession": {
+  "status": "done",
+  "native": "desktop/app/windows.rs",
+  "note": ""
+ },
+ "onExit": {
+  "status": "done",
+  "native": "desktop/app/apply.rs",
+  "note": ""
+ },
+ "onFlushRequest": {
+  "status": "not needed",
+  "native": "",
+  "note": "State is saved by the window itself; no second process to flush"
+ },
+ "onRemoteSessionStarted": {
+  "status": "done",
+  "native": "desktop/app/apply.rs",
+  "note": ""
+ },
+ "onSessions": {
+  "status": "done",
+  "native": "desktop/app/pane_sessions.rs",
+  "note": ""
+ },
+ "onStatus": {
+  "status": "done",
+  "native": "desktop/app/live_info.rs",
+  "note": ""
+ },
+ "onTerminalSetup": {
+  "status": "done",
+  "native": "desktop/app/worktree_flow.rs",
+  "note": ""
+ },
+ "openExternal": {
+  "status": "done",
+  "native": "desktop/external.rs",
+  "note": ""
+ },
+ "openRecordingsFolder": {
+  "status": "done",
+  "native": "desktop/view/recordings.rs",
+  "note": ""
+ },
+ "openSkill": {
+  "status": "done",
+  "native": "desktop/view/pages/skills.rs",
+  "note": ""
+ },
+ "pickFolder": {
+  "status": "done",
+  "native": "desktop/app/folders.rs",
+  "note": ""
+ },
+ "pickImage": {
+  "status": "done",
+  "native": "desktop/view/background.rs",
+  "note": ""
+ },
+ "readRecording": {
+  "status": "done",
+  "native": "desktop/app/recordings.rs",
+  "note": ""
+ },
+ "recordingStats": {
+  "status": "done",
+  "native": "desktop/view/recordings.rs",
+  "note": ""
+ },
+ "resize": {
+  "status": "done",
+  "native": "desktop/app/session.rs",
+  "note": ""
+ },
+ "resolveTerminalSetup": {
+  "status": "done",
+  "native": "desktop/view/top_bar/menus.rs",
+  "note": ""
+ },
+ "sessionTimeline": {
+  "status": "done",
+  "native": "desktop/app/session_timeline.rs",
+  "note": ""
+ },
+ "setRecordingPaused": {
+  "status": "done",
+  "native": "desktop/app/pane_menu.rs",
+  "note": ""
+ },
+ "setRecordingTitle": {
+  "status": "done",
+  "native": "desktop/app/care.rs",
+  "note": ""
+ },
+ "setTerminalProgress": {
+  "status": "done",
+  "native": "desktop/app/taskbar.rs",
+  "note": ""
+ },
+ "shellHistory": {
+  "status": "done",
+  "native": "desktop/view/menus.rs",
+  "note": ""
+ },
+ "spawn": {
+  "status": "done",
+  "native": "desktop/app/launch.rs",
+  "note": ""
+ },
+ "workRecap": {
+  "status": "done",
+  "native": "desktop/view/home_recap.rs",
+  "note": ""
+ },
+ "write": {
+  "status": "done",
+  "native": "desktop/app/terminal.rs",
+  "note": ""
+ },
+ "writeClipboard": {
+  "status": "done",
+  "native": "desktop/app/term_copy.rs",
+  "note": ""
+ },
+ "writeHandoffTranscript": {
+  "status": "done",
+  "native": "desktop/app/turns/try_again.rs",
+  "note": ""
+ },
+ "writeInstruction": {
+  "status": "done",
+  "native": "desktop/instruction_files.rs",
+  "note": ""
+ },
+ "writeProjectFile": {
+  "status": "done",
+  "native": "desktop/app/files/editor.rs",
+  "note": ""
+ },
+ "writeRelayText": {
+  "status": "done",
+  "native": "desktop/chat_handover.rs",
+  "note": ""
+ },
+ "http.onRunProgress": {
+  "status": "done",
+  "native": "desktop/app/http_runs.rs",
+  "note": ""
+ },
+ "turn.fileDiff": {
+  "status": "done",
+  "native": "desktop/app/turns/diff.rs",
+  "note": ""
+ },
+ "turn.inspect": {
+  "status": "done",
+  "native": "desktop/app/turns/commit.rs",
+  "note": ""
+ },
+ "turn.onChecksUpdate": {
+  "status": "done",
+  "native": "desktop/app/turns/checks.rs",
+  "note": ""
+ },
+ "turn.runChecks": {
+  "status": "done",
+  "native": "desktop/app/turns/checks.rs",
+  "note": ""
+ },
+ "turn.stopChecks": {
+  "status": "done",
+  "native": "desktop/app/turns/checks.rs",
+  "note": ""
+ },
+ "workbench.writeFile": {
+  "status": "done",
+  "native": "desktop/app/files/disk.rs",
+  "note": ""
+ },
+ "notify": {
+  "status": "done",
+  "native": "desktop/app/notify.rs",
+  "note": ""
+ },
+ "onAway": {
+  "status": "done",
+  "native": "desktop/app/windows.rs",
+  "note": ""
+ },
+ "onNotifyClick": {
+  "status": "done",
+  "native": "desktop/app/notify.rs",
+  "note": ""
+ },
+ "setAttentionBadge": {
+  "status": "done",
+  "native": "desktop/app/taskbar.rs",
+  "note": ""
+ },
+ "appTools.loadNotifications": {
+  "status": "done",
+  "native": "desktop/notify_history.rs",
+  "note": ""
+ },
+ "appTools.saveNotifications": {
+  "status": "done",
+  "native": "desktop/notify_history.rs",
+  "note": ""
+ },
+ "miniWindow.onAction": {
+  "status": "done",
+  "native": "desktop/view/mini_detail.rs",
+  "note": ""
+ },
+ "miniWindow.onBounds": {
+  "status": "done",
+  "native": "desktop/app/windows.rs",
+  "note": ""
+ },
+ "miniWindow.onVisibility": {
+  "status": "not needed",
+  "native": "",
+  "note": "Mini window state lives in the same process"
+ },
+ "miniWindow.pip": {
+  "status": "done",
+  "native": "desktop/tray.rs",
+  "note": ""
+ },
+ "miniWindow.plans": {
+  "status": "done",
+  "native": "desktop/view/mini_detail.rs",
+  "note": ""
+ },
+ "miniWindow.publish": {
+  "status": "not needed",
+  "native": "",
+  "note": "Mini window reads the app state directly"
+ },
+ "miniWindow.toggle": {
+  "status": "done",
+  "native": "desktop/view/sessions/menu.rs",
+  "note": ""
+ },
+ "checkForUpdate": {
+  "status": "done",
+  "native": "desktop/app/update.rs",
+  "note": ""
+ },
+ "dismissUpdate": {
+  "status": "done",
+  "native": "desktop/view/dialogs_transfer.rs",
+  "note": ""
+ },
+ "downloadUpdate": {
+  "status": "done",
+  "native": "desktop/app/update.rs",
+  "note": ""
+ },
+ "exportSettings": {
+  "status": "done",
+  "native": "desktop/view/settings/import.rs",
+  "note": ""
+ },
+ "getLoginItem": {
+  "status": "done",
+  "native": "desktop/startup.rs",
+  "note": ""
+ },
+ "getSettings": {
+  "status": "done",
+  "native": "desktop/settings.rs",
+  "note": ""
+ },
+ "getUpdateState": {
+  "status": "done",
+  "native": "desktop/updates.rs",
+  "note": ""
+ },
+ "listLayoutSnapshots": {
+  "status": "done",
+  "native": "desktop/view/layouts.rs",
+  "note": ""
+ },
+ "onUpdateState": {
+  "status": "done",
+  "native": "desktop/app/update.rs",
+  "note": ""
+ },
+ "openUpdateLink": {
+  "status": "done",
+  "native": "desktop/view/dialogs_transfer.rs",
+  "note": ""
+ },
+ "quit": {
+  "status": "done",
+  "native": "desktop/view/top_bar/menus.rs",
+  "note": ""
+ },
+ "readSettingsImport": {
+  "status": "done",
+  "native": "desktop/view/settings/import.rs",
+  "note": ""
+ },
+ "restartToUpdate": {
+  "status": "done",
+  "native": "desktop/app/update.rs",
+  "note": ""
+ },
+ "retryUpdate": {
+  "status": "done",
+  "native": "desktop/view/settings/updates.rs",
+  "note": ""
+ },
+ "setLoginItem": {
+  "status": "done",
+  "native": "desktop/view/settings/general.rs",
+  "note": ""
+ },
+ "updateSettings": {
+  "status": "done",
+  "native": "desktop/settings.rs",
+  "note": ""
+ },
+ "http.saveSettings": {
+  "status": "done",
+  "native": "desktop/view/settings/http.rs",
+  "note": ""
+ },
+ "http.settings": {
+  "status": "done",
+  "native": "desktop/settings_http.rs",
+  "note": ""
+ },
+ "prWatch.onUpdate": {
+  "status": "done",
+  "native": "desktop/app/pr_watch.rs",
+  "note": ""
+ },
+ "db.preview": {
+  "status": "done",
+  "native": "desktop/app/db/run.rs",
+  "note": ""
+ },
+ "devops.act": {
+  "status": "done",
+  "native": "desktop/app/delivery_review.rs",
+  "note": ""
+ },
+ "devops.boardItems": {
+  "status": "done",
+  "native": "desktop/app/team_board.rs",
+  "note": ""
+ },
+ "devops.projects": {
+  "status": "done",
+  "native": "desktop/view/connected_accounts.rs",
+  "note": ""
+ },
+ "devops.pullRequest": {
+  "status": "done",
+  "native": "desktop/app/delivery_review.rs",
+  "note": ""
+ },
+ "devops.removeToken": {
+  "status": "done",
+  "native": "desktop/app/connected_accounts.rs",
+  "note": ""
+ },
+ "devops.reviewThreads": {
+  "status": "done",
+  "native": "desktop/app/delivery_review_read.rs",
+  "note": ""
+ },
+ "devops.saveToken": {
+  "status": "done",
+  "native": "desktop/app/connected_accounts.rs",
+  "note": ""
+ },
+ "devops.snapshot": {
+  "status": "done",
+  "native": "desktop/app/connected_accounts.rs",
+  "note": ""
+ },
+ "devops.workItem": {
+  "status": "done",
+  "native": "desktop/app/team_board.rs",
+  "note": ""
+ },
+ "devops.worktree": {
+  "status": "done",
+  "native": "desktop/app/item_start.rs",
+  "note": ""
+ },
+ "explorer.probe": {
+  "status": "not needed",
+  "native": "desktop/app/files.rs",
+  "note": "Only patches the released tree after a change; native reads the tree again"
+ },
+ "http.answerApproval": {
+  "status": "done",
+  "native": "desktop/view/http_approval.rs",
+  "note": ""
+ },
+ "http.approvals": {
+  "status": "done",
+  "native": "desktop/view/http_approval.rs",
+  "note": ""
+ },
+ "http.onApproval": {
+  "status": "done",
+  "native": "desktop/app/http_agents.rs",
+  "note": ""
+ },
+ "http.stopRun": {
+  "status": "done",
+  "native": "desktop/view/http_runner_page.rs",
+  "note": ""
+ },
+ "missions.diff": {
+  "status": "done",
+  "native": "desktop/app/missions.rs",
+  "note": ""
+ },
+ "missions.merge": {
+  "status": "done",
+  "native": "desktop/missions_ui/service.rs",
+  "note": ""
+ },
+ "missions.command": {
+  "status": "done",
+  "native": "desktop/app/missions.rs",
+  "note": ""
+ },
+ "missions.inspect": {
+  "status": "not needed",
+  "native": "",
+  "note": "No caller in the released window"
+ },
+ "missions.list": {
+  "status": "done",
+  "native": "desktop/missions_ui/service.rs",
+  "note": ""
+ },
+ "missions.save": {
+  "status": "done",
+  "native": "desktop/missions_ui/service.rs",
+  "note": ""
+ },
+ "profiler.countersRead": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.countersStart": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.countersStop": {
+  "status": "done",
+  "native": "desktop/app/files/profiler.rs",
+  "note": ""
+ },
+ "profiler.exportTrace": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.heapDiff": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.heapList": {
+  "status": "done",
+  "native": "desktop/app/files/profiler.rs",
+  "note": ""
+ },
+ "profiler.heapTake": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.install": {
+  "status": "done",
+  "native": "desktop/view/files_profiler.rs",
+  "note": ""
+ },
+ "profiler.openTrace": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.processes": {
+  "status": "done",
+  "native": "desktop/app/files/profiler.rs",
+  "note": ""
+ },
+ "profiler.recordCancel": {
+  "status": "done",
+  "native": "desktop/app/files/profiler.rs",
+  "note": ""
+ },
+ "profiler.recordStart": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.recordStop": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.resolveSource": {
+  "status": "done",
+  "native": "desktop/app/files/profiler.rs",
+  "note": ""
+ },
+ "profiler.status": {
+  "status": "done",
+  "native": "desktop/app/files/testing_profiler.rs",
+  "note": ""
+ },
+ "profiler.traces": {
+  "status": "done",
+  "native": "desktop/app/files/profiler.rs",
+  "note": ""
+ },
+ "prWatch.fixCi": {
+  "status": "done",
+  "native": "desktop/app/pr_watch.rs",
+  "note": ""
+ },
+ "prWatch.merge": {
+  "status": "done",
+  "native": "desktop/app/pr_watch.rs",
+  "note": ""
+ },
+ "prWatch.refresh": {
+  "status": "done",
+  "native": "desktop/app/pr_watch.rs",
+  "note": ""
+ },
+ "prWatch.sync": {
+  "status": "done",
+  "native": "desktop/app/pr_watch.rs",
+  "note": ""
+ },
+ "prWatch.tidy": {
+  "status": "done",
+  "native": "desktop/app/pr_tidy.rs",
+  "note": ""
+ },
+ "tools.pullRequest": {
+  "status": "done",
+  "native": "desktop/app/delivery.rs",
+  "note": ""
+ },
+ "workbench.readHead": {
+  "status": "done",
+  "native": "desktop/app/files/editor_marks.rs",
+  "note": ""
+ },
+ "remoteAccess": {
+  "status": "done",
+  "native": "desktop/view/settings/remote/limits.rs",
+  "note": ""
+ },
+ "agentAccounts": {
+  "status": "done",
+  "native": "desktop/agent_accounts.rs",
+  "note": ""
+ },
+ "agentRulesInfo": {
+  "status": "done",
+  "native": "desktop/view/settings/agent_status.rs",
+  "note": ""
+ },
+ "bridgeInstall": {
+  "status": "done",
+  "native": "desktop/bridge.rs",
+  "note": ""
+ },
+ "bridgeStatus": {
+  "status": "done",
+  "native": "desktop/bridge.rs",
+  "note": ""
+ },
+ "bridgeUninstall": {
+  "status": "done",
+  "native": "desktop/bridge.rs",
+  "note": ""
+ },
+ "chatCommands": {
+  "status": "done",
+  "native": "chat/commands.rs",
+  "note": ""
+ },
+ "checkAgents": {
+  "status": "done",
+  "native": "desktop/app/start_flow.rs",
+  "note": ""
+ },
+ "findSolution": {
+  "status": "done",
+  "native": "desktop/file_actions.rs",
+  "note": ""
+ },
+ "knownLimits": {
+  "status": "done",
+  "native": "desktop/limits_worker.rs",
+  "note": ""
+ },
+ "migrateLimitWarned": {
+  "status": "not needed",
+  "native": "",
+  "note": "Moves a value out of the old web page storage"
+ },
+ "onAgentControlLog": {
+  "status": "done",
+  "native": "desktop/app/agent_notes.rs",
+  "note": ""
+ },
+ "onAgentEdits": {
+  "status": "done",
+  "native": "desktop/app/files/touches.rs",
+  "note": ""
+ },
+ "onLimitWarning": {
+  "status": "done",
+  "native": "desktop/app/panel.rs",
+  "note": ""
+ },
+ "openAgentRules": {
+  "status": "done",
+  "native": "desktop/view/settings/agent_status.rs",
+  "note": ""
+ },
+ "openInstruction": {
+  "status": "done",
+  "native": "desktop/view/pages/instructions.rs",
+  "note": ""
+ },
+ "readInstruction": {
+  "status": "done",
+  "native": "desktop/instruction_files.rs",
+  "note": ""
+ },
+ "reloadAgentRules": {
+  "status": "done",
+  "native": "desktop/view/settings/agent_status.rs",
+  "note": ""
+ },
+ "revealHandoff": {
+  "status": "done",
+  "native": "desktop/view/in_chat/extra.rs",
+  "note": ""
+ },
+ "usageExport": {
+  "status": "done",
+  "native": "desktop/app/panel.rs",
+  "note": ""
+ },
+ "usageExportReveal": {
+  "status": "done",
+  "native": "desktop/view/pages/usage.rs",
+  "note": ""
+ },
+ "usageReport": {
+  "status": "done",
+  "native": "desktop/view/pages/usage.rs",
+  "note": ""
+ },
+ "usageSnapshot": {
+  "status": "done",
+  "native": "desktop/view/home_overview.rs",
+  "note": ""
+ },
+ "accounts.beginAdd": {
+  "status": "done",
+  "native": "desktop/view/accounts.rs",
+  "note": ""
+ },
+ "accounts.cancelAdd": {
+  "status": "done",
+  "native": "desktop/view/accounts.rs",
+  "note": ""
+ },
+ "accounts.list": {
+  "status": "done",
+  "native": "desktop/view/accounts.rs",
+  "note": ""
+ },
+ "accounts.onChanged": {
+  "status": "done",
+  "native": "desktop/app/account_switch.rs",
+  "note": ""
+ },
+ "accounts.onSuggestion": {
+  "status": "done",
+  "native": "desktop/app/account_switch.rs",
+  "note": ""
+ },
+ "accounts.refreshLimits": {
+  "status": "done",
+  "native": "desktop/accounts_worker.rs",
+  "note": ""
+ },
+ "accounts.remove": {
+  "status": "done",
+  "native": "desktop/view/account_card.rs",
+  "note": ""
+ },
+ "accounts.reorder": {
+  "status": "done",
+  "native": "desktop/view/account_card.rs",
+  "note": ""
+ },
+ "accounts.saveCurrent": {
+  "status": "done",
+  "native": "desktop/view/accounts.rs",
+  "note": ""
+ },
+ "accounts.switchTo": {
+  "status": "done",
+  "native": "desktop/view/account_card.rs",
+  "note": ""
+ },
+ "accounts.update": {
+  "status": "done",
+  "native": "desktop/view/account_card.rs",
+  "note": ""
+ },
+ "agentFeatures.list": {
+  "status": "done",
+  "native": "desktop/view/agent_control.rs",
+  "note": ""
+ },
+ "agentFeatures.set": {
+  "status": "done",
+  "native": "desktop/view/agent_control.rs",
+  "note": ""
+ },
+ "chat.image": {
+  "status": "done",
+  "native": "desktop/app/chat_reader.rs",
+  "note": ""
+ },
+ "chat.imageAction": {
+  "status": "done",
+  "native": "desktop/chat_image_action.rs",
+  "note": ""
+ },
+ "chat.preview": {
+  "status": "done",
+  "native": "desktop/view/chat_box.rs",
+  "note": ""
+ },
+ "chat.read": {
+  "status": "done",
+  "native": "desktop/app/chat_reader.rs",
+  "note": ""
+ },
+ "chat.release": {
+  "status": "not needed",
+  "native": "",
+  "note": "Frees a cache held by the old app's main process"
+ },
+ "devops.accounts": {
+  "status": "done",
+  "native": "desktop/view/connected_accounts.rs",
+  "note": ""
+ },
+ "inventory.read": {
+  "status": "done",
+  "native": "desktop/app/inventory_service.rs",
+  "note": ""
+ },
+ "todoFeed.onChanges": {
+  "status": "done",
+  "native": "desktop/app/todo_feed.rs",
+  "note": ""
+ },
+ "todoFeed.watch": {
+  "status": "done",
+  "native": "desktop/app/todo_feed.rs",
+  "note": ""
+ },
+ "containerFollow": {
+  "status": "done",
+  "native": "desktop/app/services_view_ui/feed.rs",
+  "note": ""
+ },
+ "containerLog": {
+  "status": "not needed",
+  "native": "",
+  "note": "No caller in the released window"
+ },
+ "exportTimeline": {
+  "status": "done",
+  "native": "desktop/view/session_timeline.rs",
+  "note": ""
+ },
+ "exportTranscript": {
+  "status": "done",
+  "native": "desktop/app/pane_menu_transcript.rs",
+  "note": ""
+ },
+ "fileLog": {
+  "status": "done",
+  "native": "desktop/app/files/history.rs",
+  "note": ""
+ },
+ "listDevPorts": {
+  "status": "done",
+  "native": "desktop/view/services_ports.rs",
+  "note": ""
+ },
+ "listOps": {
+  "status": "done",
+  "native": "desktop/ops_feed.rs",
+  "note": ""
+ },
+ "liveRequests": {
+  "status": "done",
+  "native": "desktop/live_requests.rs",
+  "note": ""
+ },
+ "onCliRun": {
+  "status": "done",
+  "native": "desktop/cli.rs",
+  "note": ""
+ },
+ "onOps": {
+  "status": "done",
+  "native": "desktop/ops_feed.rs",
+  "note": ""
+ },
+ "pickServiceLog": {
+  "status": "done",
+  "native": "desktop/app/services_ui.rs",
+  "note": ""
+ },
+ "readServiceLog": {
+  "status": "not needed",
+  "native": "",
+  "note": "No caller in the released window"
+ },
+ "readServiceLogFrom": {
+  "status": "done",
+  "native": "desktop/app/services_view_ui/feed.rs",
+  "note": ""
+ },
+ "releaseServiceLog": {
+  "status": "done",
+  "native": "desktop/app/services_ui.rs",
+  "note": ""
+ },
+ "reportSlow": {
+  "status": "not needed",
+  "native": "",
+  "note": "Records slow frames of the old web page"
+ },
+ "serviceMetrics": {
+  "status": "done",
+  "native": "desktop/view/services_perf.rs",
+  "note": ""
+ },
+ "serviceResources": {
+  "status": "done",
+  "native": "desktop/view/services_containers.rs",
+  "note": ""
+ },
+ "stopContainerFollow": {
+  "status": "done",
+  "native": "desktop/app/services_view_ui/feed.rs",
+  "note": ""
+ },
+ "stopDevPort": {
+  "status": "done",
+  "native": "desktop/view/services_ports.rs",
+  "note": ""
+ },
+ "stopLiveRequests": {
+  "status": "done",
+  "native": "desktop/live_requests.rs",
+  "note": ""
+ },
+ "trackOps": {
+  "status": "done",
+  "native": "desktop/ops_feed.rs",
+  "note": ""
+ },
+ "workReport": {
+  "status": "done",
+  "native": "desktop/view/work.rs",
+  "note": ""
+ },
+ "cryptoTool.run": {
+  "status": "done",
+  "native": "desktop/app/tools/crypto.rs",
+  "note": ""
+ },
+ "db.exportFile": {
+  "status": "done",
+  "native": "desktop/app/db/export.rs",
+  "note": ""
+ },
+ "debug.run": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.stopPortOwner": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "http.exportCollection": {
+  "status": "done",
+  "native": "desktop/app/http_import.rs",
+  "note": ""
+ },
+ "http.getRun": {
+  "status": "done",
+  "native": "desktop/view/http_run_results.rs",
+  "note": ""
+ },
+ "http.importFrom": {
+  "status": "done",
+  "native": "desktop/app/http_import.rs",
+  "note": ""
+ },
+ "http.listRuns": {
+  "status": "done",
+  "native": "desktop/app/http_run_records.rs",
+  "note": ""
+ },
+ "http.mockLog": {
+  "status": "done",
+  "native": "desktop/view/http_mock_calls.rs",
+  "note": ""
+ },
+ "http.startRun": {
+  "status": "done",
+  "native": "desktop/app/http_runs.rs",
+  "note": ""
+ },
+ "runs.chooseConfig": {
+  "status": "done",
+  "native": "desktop/app/services_ui.rs",
+  "note": ""
+ },
+ "runs.discover": {
+  "status": "done",
+  "native": "desktop/app/services_ui.rs",
+  "note": ""
+ },
+ "runs.list": {
+  "status": "done",
+  "native": "desktop/view/services_runs.rs",
+  "note": ""
+ },
+ "runs.onChanged": {
+  "status": "done",
+  "native": "desktop/app/services_ui/polling.rs",
+  "note": ""
+ },
+ "runs.save": {
+  "status": "done",
+  "native": "desktop/view/services_runs.rs",
+  "note": ""
+ },
+ "runs.start": {
+  "status": "done",
+  "native": "desktop/view/services_runs.rs",
+  "note": ""
+ },
+ "runs.stop": {
+  "status": "done",
+  "native": "desktop/view/services_runs.rs",
+  "note": ""
+ },
+ "testing.run": {
+  "status": "done",
+  "native": "desktop/view/files_testing.rs",
+  "note": ""
+ },
+ "diagramCopy": {
+  "status": "done",
+  "native": "desktop/app/files/preview_diagram.rs",
+  "note": ""
+ },
+ "diagramDownload": {
+  "status": "done",
+  "native": "desktop/view/files_preview_diagram.rs",
+  "note": ""
+ },
+ "diagramRender": {
+  "status": "done",
+  "native": "desktop/app/files/preview_diagram.rs",
+  "note": ""
+ },
+ "diagramRenderText": {
+  "status": "done",
+  "native": "desktop/app/chat_view/diagrams.rs",
+  "note": ""
+ },
+ "diagramSave": {
+  "status": "done",
+  "native": "desktop/app/files/preview_diagram.rs",
+  "note": ""
+ },
+ "diagramStatus": {
+  "status": "done",
+  "native": "desktop/plantuml.rs",
+  "note": ""
+ },
+ "readClipboard": {
+  "status": "done",
+  "native": "desktop/app/keys.rs",
+  "note": ""
+ },
+ "cryptoTool.deleteKey": {
+  "status": "done",
+  "native": "desktop/app/tools/crypto.rs",
+  "note": ""
+ },
+ "cryptoTool.keyPair": {
+  "status": "done",
+  "native": "desktop/app/tools/crypto.rs",
+  "note": ""
+ },
+ "cryptoTool.listKeys": {
+  "status": "done",
+  "native": "desktop/app/tools/crypto.rs",
+  "note": ""
+ },
+ "cryptoTool.loadKey": {
+  "status": "done",
+  "native": "desktop/app/tools/crypto.rs",
+  "note": ""
+ },
+ "cryptoTool.saveKey": {
+  "status": "done",
+  "native": "desktop/app/tools/crypto.rs",
+  "note": ""
+ },
+ "db.apply": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.cancel": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.columns": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.databases": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.discover": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.editInfo": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.explain": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.list": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.query": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.remove": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.save": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.savedList": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.savedRemove": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.savedSave": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.schemas": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "db.tables": {
+  "status": "done",
+  "native": "desktop/app/db/messages.rs",
+  "note": ""
+ },
+ "http.cancel": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.clearCookies": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.cookies": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.deleteCollection": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.deleteEnvironment": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.deleteFolder": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.deleteMock": {
+  "status": "done",
+  "native": "desktop/app/http_mocks.rs",
+  "note": ""
+ },
+ "http.deleteRequest": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.describeVariables": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.fetchOAuthToken": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.load": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.loadTabs": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.mocks": {
+  "status": "done",
+  "native": "desktop/app/http_mocks.rs",
+  "note": ""
+ },
+ "http.move": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.onMockHit": {
+  "status": "done",
+  "native": "desktop/app/http_mocks.rs",
+  "note": ""
+ },
+ "http.onWorkspaceChanged": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.onWsEvent": {
+  "status": "done",
+  "native": "desktop/app/http_websocket.rs",
+  "note": ""
+ },
+ "http.parseCurl": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.revealSecret": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.saveCollection": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.saveEnvironment": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.saveFolder": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.saveGlobals": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.saveMock": {
+  "status": "done",
+  "native": "desktop/app/http_mocks.rs",
+  "note": ""
+ },
+ "http.saveRequest": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.saveTabs": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.send": {
+  "status": "done",
+  "native": "desktop/app/http_run.rs",
+  "note": ""
+ },
+ "http.setActiveEnvironment": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.snippet": {
+  "status": "done",
+  "native": "desktop/view/http.rs",
+  "note": ""
+ },
+ "http.startMock": {
+  "status": "done",
+  "native": "desktop/app/http_mocks.rs",
+  "note": ""
+ },
+ "http.stopMock": {
+  "status": "done",
+  "native": "desktop/app/http_mocks.rs",
+  "note": ""
+ },
+ "http.wsClose": {
+  "status": "done",
+  "native": "desktop/app/http_websocket.rs",
+  "note": ""
+ },
+ "http.wsConnect": {
+  "status": "done",
+  "native": "desktop/app/http_websocket.rs",
+  "note": ""
+ },
+ "http.wsSend": {
+  "status": "done",
+  "native": "desktop/app/http_websocket.rs",
+  "note": ""
+ },
+ "mcp.add": {
+  "status": "done",
+  "native": "desktop/app/mcp.rs",
+  "note": ""
+ },
+ "mcp.edit": {
+  "status": "done",
+  "native": "desktop/app/mcp.rs",
+  "note": ""
+ },
+ "mcp.list": {
+  "status": "done",
+  "native": "desktop/app/mcp.rs",
+  "note": ""
+ },
+ "mcp.remove": {
+  "status": "done",
+  "native": "desktop/app/mcp.rs",
+  "note": ""
+ },
+ "mcp.reveal": {
+  "status": "done",
+  "native": "desktop/app/mcp.rs",
+  "note": ""
+ },
+ "mcp.status": {
+  "status": "done",
+  "native": "desktop/app/mcp.rs",
+  "note": ""
+ },
+ "mcp.toggle": {
+  "status": "done",
+  "native": "desktop/app/mcp.rs",
+  "note": ""
+ },
+ "dawsha add": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha agent-control": {
+  "status": "done",
+  "native": "desktop/cli.rs",
+  "note": ""
+ },
+ "dawsha help": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha layouts": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha ls": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha open": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha open-layout": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha resume": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha sessions": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha start": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha update-agents": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "dawsha version": {
+  "status": "partly",
+  "native": "desktop/cli.rs",
+  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+ },
+ "http_envs": {
+  "status": "done",
+  "native": "cli/http_mcp.rs",
+  "note": ""
+ },
+ "http_last_response": {
+  "status": "done",
+  "native": "cli/http_mcp.rs",
+  "note": ""
+ },
+ "http_list": {
+  "status": "done",
+  "native": "cli/http_mcp.rs",
+  "note": ""
+ },
+ "http_mock": {
+  "status": "done",
+  "native": "cli/http_mcp.rs",
+  "note": ""
+ },
+ "http_run_collection": {
+  "status": "done",
+  "native": "cli/http_mcp.rs",
+  "note": ""
+ },
+ "http_run_request": {
+  "status": "done",
+  "native": "cli/http_mcp.rs",
+  "note": ""
+ },
+ "http_send": {
+  "status": "done",
+  "native": "cli/http_mcp.rs",
+  "note": ""
+ },
+ "missions_draft": {
+  "status": "done",
+  "native": "cli/missions_mcp.rs",
+  "note": ""
+ },
+ "missions_list": {
+  "status": "done",
+  "native": "cli/missions_mcp.rs",
+  "note": ""
+ },
+ "missions_status": {
+  "status": "done",
+  "native": "cli/missions_mcp.rs",
+  "note": ""
+ },
+ "/api/approvals": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/approvals/answer": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/chat": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/chat/send": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/health": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/logout": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/pair": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/session": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/session/stop": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/state": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/terminal": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/terminal/input": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/terminal/output": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": ""
+ },
+ "/api/terminal/resize": {
+  "status": "done",
+  "native": "remote/server.rs",
+  "note": "Accepts the size and keeps the desktop size, as released"
+ },
+ "callHierarchy": {
+  "status": "done",
+  "native": "desktop/app/files/navigation.rs",
+  "note": ""
+ },
+ "codeNav": {
+  "status": "done",
+  "native": "desktop/app/files/nav.rs",
+  "note": ""
+ },
+ "codeNavInstall": {
+  "status": "done",
+  "native": "desktop/view/files_view_ide.rs",
+  "note": ""
+ },
+ "codeNavRestart": {
+  "status": "done",
+  "native": "desktop/view/files_view_ide.rs",
+  "note": ""
+ },
+ "codeNavStatus": {
+  "status": "done",
+  "native": "desktop/app/files/navigation.rs",
+  "note": ""
+ },
+ "editorConfig": {
+  "status": "done",
+  "native": "desktop/files_load.rs",
+  "note": ""
+ },
+ "existingFiles": {
+  "status": "done",
+  "native": "desktop/app/files.rs",
+  "note": ""
+ },
+ "fileAgainstBase": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "fileImage": {
+  "status": "done",
+  "native": "desktop/view/files_preview.rs",
+  "note": ""
+ },
+ "filesWorkspaces": {
+  "status": "done",
+  "native": "desktop/view/files_explorer_workspaces.rs",
+  "note": ""
+ },
+ "hover": {
+  "status": "done",
+  "native": "desktop/app/files/navigation.rs",
+  "note": ""
+ },
+ "onFilesChanged": {
+  "status": "done",
+  "native": "desktop/app/files.rs",
+  "note": ""
+ },
+ "onFilesWatchFailed": {
+  "status": "done",
+  "native": "desktop/app/files.rs",
+  "note": ""
+ },
+ "openFile": {
+  "status": "partly",
+  "native": "desktop/app/files/term_paths.rs",
+  "note": "Terminal paths outside the project folder are not links"
+ },
+ "openFileInBrowser": {
+  "status": "done",
+  "native": "desktop/view/files_menus.rs",
+  "note": ""
+ },
+ "openFileInVsCode": {
+  "status": "done",
+  "native": "desktop/view/files_menus.rs",
+  "note": ""
+ },
+ "pathForFile": {
+  "status": "done",
+  "native": "desktop/app/files.rs",
+  "note": ""
+ },
+ "quickOpen": {
+  "status": "done",
+  "native": "desktop/view/pages/projects.rs",
+  "note": ""
+ },
+ "renameSymbol": {
+  "status": "done",
+  "native": "desktop/app/files/nav_rename.rs",
+  "note": ""
+ },
+ "replaceInFiles": {
+  "status": "done",
+  "native": "desktop/app/files/replace.rs",
+  "note": ""
+ },
+ "searchFiles": {
+  "status": "done",
+  "native": "desktop/view/files_explorer_sections.rs",
+  "note": ""
+ },
+ "searchTimelines": {
+  "status": "done",
+  "native": "desktop/app/session_timeline.rs",
+  "note": ""
+ },
+ "staleCallers": {
+  "status": "done",
+  "native": "desktop/app/files/stale.rs",
+  "note": ""
+ },
+ "unwatchFiles": {
+  "status": "done",
+  "native": "desktop/app/files.rs",
+  "note": ""
+ },
+ "watchFiles": {
+  "status": "done",
+  "native": "desktop/app/files.rs",
+  "note": ""
+ },
+ "db.clearHistory": {
+  "status": "done",
+  "native": "desktop/view/db/menus.rs",
+  "note": ""
+ },
+ "db.history": {
+  "status": "done",
+  "native": "desktop/view/db/menus.rs",
+  "note": ""
+ },
+ "db.test": {
+  "status": "done",
+  "native": "desktop/app/db/form.rs",
+  "note": ""
+ },
+ "debug.apps": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.breakpoints": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.cancelInstall": {
+  "status": "done",
+  "native": "desktop/view/files_debug_run.rs",
+  "note": ""
+ },
+ "debug.configs": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.control": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.evaluate": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.fileSaved": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.installToolchain": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.onEvent": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.output": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.removeConfig": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.restart": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.saveConfig": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.scopes": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.selectConfig": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.setBreakpoints": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.setExceptions": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.stack": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.stop": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.stopAll": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.toolchains": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.trustConfig": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "debug.variables": {
+  "status": "done",
+  "native": "desktop/app/files/debug_run.rs",
+  "note": ""
+ },
+ "explorer.create": {
+  "status": "done",
+  "native": "desktop/view/files_menus.rs",
+  "note": ""
+ },
+ "explorer.list": {
+  "status": "done",
+  "native": "desktop/view/files_explorer_tree.rs",
+  "note": ""
+ },
+ "explorer.move": {
+  "status": "done",
+  "native": "desktop/view/files_explorer_tree.rs",
+  "note": ""
+ },
+ "http.clearHistory": {
+  "status": "done",
+  "native": "desktop/view/http_history.rs",
+  "note": ""
+ },
+ "http.history": {
+  "status": "done",
+  "native": "desktop/view/http_history.rs",
+  "note": ""
+ },
+ "http.historyResponse": {
+  "status": "done",
+  "native": "desktop/view/http_history_detail.rs",
+  "note": ""
+ },
+ "http.onHistory": {
+  "status": "done",
+  "native": "desktop/app/http_past_calls.rs",
+  "note": ""
+ },
+ "http.pickFile": {
+  "status": "done",
+  "native": "desktop/app/http_body_file.rs",
+  "note": ""
+ },
+ "http.saveFile": {
+  "status": "done",
+  "native": "desktop/app/http_body_file.rs",
+  "note": ""
+ },
+ "localHistory.list": {
+  "status": "done",
+  "native": "desktop/view/files_timeline.rs",
+  "note": ""
+ },
+ "localHistory.read": {
+  "status": "done",
+  "native": "desktop/app/files/local_history.rs",
+  "note": ""
+ },
+ "localHistory.snapshot": {
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
+ },
+ "lsp.cancel": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.change": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.close": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.install": {
+  "status": "not needed",
+  "native": "",
+  "note": "No caller in the released window"
+ },
+ "lsp.onDiagnostics": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.onState": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.open": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.request": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.restart": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.state": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "lsp.workspaceTypescript": {
+  "status": "done",
+  "native": "desktop/app/files/assist_lsp.rs",
+  "note": ""
+ },
+ "mcp.openFile": {
+  "status": "done",
+  "native": "desktop/view/mcp_details.rs",
+  "note": ""
+ },
+ "testing.cancel": {
+  "status": "done",
+  "native": "desktop/view/files_testing.rs",
+  "note": ""
+ },
+ "testing.coverage": {
+  "status": "done",
+  "native": "desktop/view/files_testing.rs",
+  "note": ""
+ },
+ "testing.discover": {
+  "status": "done",
+  "native": "desktop/view/files_testing.rs",
+  "note": ""
+ },
+ "testing.onEvent": {
+  "status": "done",
+  "native": "desktop/view/files_testing.rs",
+  "note": ""
+ },
+ "tools.browser": {
+  "status": "done",
+  "native": "desktop/view/files_browser.rs",
+  "note": ""
+ },
+ "tools.browserErrors": {
+  "status": "done",
+  "native": "desktop/view/files_browser.rs",
+  "note": ""
+ },
+ "tools.browserPick": {
+  "status": "done",
+  "native": "desktop/view/files_browser.rs",
+  "note": ""
+ },
+ "tools.browserShot": {
+  "status": "done",
+  "native": "desktop/view/files_browser.rs",
+  "note": ""
+ },
+ "tools.onBrowserState": {
+  "status": "done",
+  "native": "desktop/view/files_browser.rs",
+  "note": ""
+ },
+ "tools.readConfig": {
+  "status": "done",
+  "native": "desktop/app/files/config.rs",
+  "note": ""
+ },
+ "tools.revealConfig": {
+  "status": "done",
+  "native": "desktop/app/files/config.rs",
+  "note": ""
+ },
+ "workbench.readFile": {
+  "status": "done",
+  "native": "desktop/view/files_encoding_menu.rs",
+  "note": ""
+ }
+}

@@ -56,6 +56,10 @@ impl App {
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     use super::start_flow::StartMsg;
+    if app.data_import.is_some() {
+        let close = crate::data_import::ImportMsg::Close;
+        return Some(Msg::DataImport(Box::new(close)));
+    }
     if app.start.tour.is_some() {
         let close = super::start_tour::TourMsg::Close;
         return Some(Msg::StartUi(StartMsg::Tour(close)));
@@ -241,7 +245,7 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if files.scm.conflict.is_some() {
         return Some(Msg::Files(FilesMsg::ScmCancelConflict));
     }
-    if files.scm.discard.is_some() {
+    if files.scm.discard.is_some() || files.scm.discard_many.is_some() {
         return Some(Msg::Files(FilesMsg::ScmDiscardConfirm(false)));
     }
     if files.disk_dialog.is_some() {

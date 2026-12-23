@@ -18,18 +18,25 @@ pub trait Tunnel: Send {
     fn stop(&mut self) -> Result<(), String>;
     /// Reports whether the owned tunnel process is still running.
     fn is_running(&mut self) -> bool;
+    /// Has Cloudflare email a one-time PIN to this address before the next tunnel's link opens. Empty for none.
+    fn set_allowed_email(&mut self, _email: String) {}
 }
 
 /// A Cloudflare Quick Tunnel process found on PATH or in a common install folder.
 #[derive(Default)]
 pub struct CloudflaredTunnel {
     child: Option<Child>,
+    allowed_email: String,
     /// Ends the tunnel program when the app ends, also after a crash.
     #[cfg(windows)]
     job: Option<win32job::Job>,
 }
 
 impl Tunnel for CloudflaredTunnel {
+    fn set_allowed_email(&mut self, email: String) {
+        self.allowed_email = email;
+    }
+
     fn start(&mut self, port: u16) -> Result<String, String> {
         if self.child.is_some() {
             return Err("A remote tunnel is already running.".to_owned());
@@ -38,8 +45,15 @@ impl Tunnel for CloudflaredTunnel {
             "Cloudflare Tunnel is not installed. Install cloudflared and try again.".to_owned()
         })?;
         let mut command = Command::new(executable);
+        command.args(["tunnel", "--url", &format!("http://127.0.0.1:{port}")]);
+        if !self.allowed_email.is_empty() {
+            // An older cloudflared refuses the option and exits, so the link never opens without the PIN.
+            if !valid_email(&self.allowed_email) {
+                return Err("Enter a valid email address for the Cloudflare PIN gate in Remote Access settings, or leave it blank to use Dawsha pairing only.".to_owned());
+            }
+            command.args(["--allowed-mail", &self.allowed_email]);
+        }
         command
-            .args(["tunnel", "--url", &format!("http://127.0.0.1:{port}")])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -112,6 +126,21 @@ fn end_with_app(child: &Child) -> Result<win32job::Job, String> {
     job.assign_process(child.as_raw_handle() as isize)
         .map_err(|_| failed())?;
     Ok(job)
+}
+
+/// Whether text is shaped like one email address.
+pub fn valid_email(email: &str) -> bool {
+    let Some((name, domain)) = email.split_once('@') else {
+        return false;
+    };
+    let dotted = domain
+        .split_once('.')
+        .is_some_and(|(host, rest)| !host.is_empty() && !rest.is_empty());
+    email.len() <= 254
+        && !name.is_empty()
+        && dotted
+        && !domain.contains('@')
+        && !email.chars().any(char::is_whitespace)
 }
 
 fn find_cloudflared() -> Option<PathBuf> {

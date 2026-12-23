@@ -7,6 +7,7 @@ use crate::app::start_flow::StartMsg;
 use crate::app::start_new::AGENTS;
 use crate::app::start_relay::version_name;
 use crate::app::{App, Msg};
+use crate::data_import::ImportMsg;
 use crate::pane::Kind;
 use crate::theme::Palette;
 use crate::ui::start_kit::cover;
@@ -247,6 +248,13 @@ pub(super) fn setup_guide(app: &App, starter: Option<usize>, p: Palette) -> Elem
             !added,
             first_session(app, &look, starter)
         ),
+        ui::btn(
+            &look,
+            ui::Kind::Default,
+            "Bring everything over from Dawsha"
+        )
+        .size(Size::Sm)
+        .on_press(Msg::DataImport(Box::new(ImportMsg::Open))),
         column![
             tip,
             ui::tc(

@@ -161,6 +161,7 @@ pub fn menu<'a, M: Clone + 'a>(
             ]
             .spacing(super::tokens::SP2)
             .align_y(iced::alignment::Vertical::Center)
+            .padding([0.0, super::tokens::SP2])
             .into(),
         );
     }

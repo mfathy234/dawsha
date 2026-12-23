@@ -96,7 +96,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             }
             Some(Task::none())
         }
-        Open::Menu { .. } => {
+        Open::Menu { .. } | Open::Path { .. } => {
             app.term.open = None;
             None
         }

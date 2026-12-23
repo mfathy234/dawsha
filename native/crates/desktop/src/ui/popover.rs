@@ -3,6 +3,8 @@
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
+use iced::widget::scrollable;
+use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::{keyboard, touch, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 
 use super::tokens::{SP1, SP2};
@@ -35,10 +37,19 @@ fn floating<'a, M: Clone + 'a>(
     Element::new(Anchored {
         start,
         anchor: anchor.into(),
-        menu: menu.unwrap_or_else(|| iced::widget::Space::new().into()),
+        menu: menu.map_or_else(|| iced::widget::Space::new().into(), scrolling),
         open,
         on_close,
     })
+}
+
+/// The menu as it is while it fits; in a window too short for it, it scrolls.
+fn scrolling<'a, M: 'a>(menu: Element<'a, M>) -> Element<'a, M> {
+    let bar = Scrollbar::new().width(SP1).scroller_width(SP1);
+    scrollable(menu)
+        .width(Length::Shrink)
+        .direction(Direction::Vertical(bar))
+        .into()
 }
 
 struct Anchored<'a, M> {
@@ -174,20 +185,39 @@ struct Floating<'a, 'b, M> {
     on_close: M,
 }
 
-/// Where a menu of `menu` size goes: under the anchor's end edge, above it when there is no room.
-pub fn place(anchor: Rectangle, menu: Size, window: Size) -> (f32, f32) {
-    let x = (anchor.x + anchor.width - menu.width)
-        .min(window.width - menu.width - SP2)
-        .max(SP2);
-    let below = anchor.y + anchor.height + SP1;
-    let y = if below + menu.height <= window.height {
-        below
+/// An anchor leaving less than this above and below it is a whole panel: its menu may lie over it.
+const LEAST_ROOM: f32 = 160.0;
+
+/// Where a menu of `menu` size goes without covering its anchor: under it, else above it, else beside it.
+/// `None` when it has to shrink first.
+pub fn place(anchor: Rectangle, menu: Size, window: Size, start: bool) -> Option<(f32, f32)> {
+    let edge = if start {
+        anchor.x
     } else {
-        (anchor.y - menu.height - SP1)
-            .min(window.height - menu.height)
-            .max(0.0)
+        anchor.x + anchor.width - menu.width
     };
-    (x, y)
+    let x = edge.min(window.width - menu.width - SP2).max(SP2);
+    let below = anchor.y + anchor.height + SP1;
+    if below + menu.height <= window.height {
+        return Some((x, below));
+    }
+    let above = anchor.y - menu.height - SP1;
+    if above >= 0.0 {
+        return Some((x, above));
+    }
+    if menu.height > window.height {
+        return None;
+    }
+    let before = anchor.x - menu.width - SP1;
+    let after = anchor.x + anchor.width + SP1;
+    let side = if before >= SP2 {
+        before
+    } else if after + menu.width <= window.width - SP2 {
+        after
+    } else {
+        return None;
+    };
+    Some((side, anchor.y.min(window.height - menu.height).max(0.0)))
 }
 
 impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
@@ -197,14 +227,32 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
             .menu
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
-        let (mut x, y) = place(self.anchor, node.size(), bounds);
-        if self.start {
-            x = self
-                .anchor
-                .x
-                .min(bounds.width - node.size().width - SP2)
-                .max(SP2);
+        if let Some((x, y)) = place(self.anchor, node.size(), bounds, self.start) {
+            return node.move_to(iced::Point::new(x, y));
         }
+        let above = self.anchor.y - SP1;
+        let below = bounds.height - self.anchor.y - self.anchor.height - SP1;
+        let room = above.max(below);
+        let room = if room < LEAST_ROOM {
+            bounds.height
+        } else {
+            room
+        };
+        let limits = layout::Limits::new(Size::ZERO, Size::new(bounds.width, room));
+        let node = self
+            .menu
+            .as_widget_mut()
+            .layout(self.tree, renderer, &limits);
+        let size = node.size();
+        let (x, y) = place(self.anchor, size, bounds, self.start).unwrap_or_else(|| {
+            let x = (self.anchor.x + self.anchor.width - size.width)
+                .min(bounds.width - size.width - SP2)
+                .max(SP2);
+            let y = (self.anchor.y - size.height - SP1)
+                .min(bounds.height - size.height)
+                .max(0.0);
+            (x, y)
+        });
         node.move_to(iced::Point::new(x, y))
     }
     fn draw(
