@@ -70,7 +70,7 @@ fn short_name(kind: Agent) -> &'static str {
 }
 
 /// What the session does, as the sidebar says it.
-fn state_of(app: &App, pane: &Pane) -> State {
+pub(super) fn state_of(app: &App, pane: &Pane) -> State {
     app.sidebar
         .clocks
         .get(&pane.snapshot.session.0)
