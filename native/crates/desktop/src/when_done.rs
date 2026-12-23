@@ -195,6 +195,7 @@ pub fn rule_footer(memory: RuleMemory, rule: &DoneRule) -> String {
     match memory.phase {
         Phase::Running => "Running checks…".into(),
         Phase::Sent => format!("Sent the failure back, {} of {}", memory.sent, rule.tries),
-        Phase::Idle | Phase::Committing => "When done: checks on".into(),
+        Phase::Committing => "Asked for a commit".into(),
+        Phase::Idle => "When done: checks on".into(),
     }
 }
