@@ -338,6 +338,10 @@ pub struct Settings {
     pub files_explorer_width: f32,
     /// Width of the Files inspector in pixels.
     pub files_inspector_width: f32,
+    /// The Files editor's own text size.
+    pub files_editor_font_size: u8,
+    /// Whether the Files editor wraps long lines.
+    pub files_editor_wrap: bool,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Electron's `turnChecks`).
@@ -492,6 +496,8 @@ impl Default for Settings {
             files_panel_open: false,
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
+            files_editor_font_size: crate::app::files::editor_actions::FONT_DEFAULT,
+            files_editor_wrap: false,
             session_baselines: BTreeMap::new(),
             review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
@@ -975,6 +981,14 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("filesPanelOpen must be a boolean".into()),
         }
     }
+    if let Some(size) = obj.get("filesEditorFontSize").and_then(Value::as_u64) {
+        let range = crate::app::files::editor_actions::FONT_RANGE;
+        settings.files_editor_font_size =
+            size.clamp(u64::from(*range.start()), u64::from(*range.end())) as u8;
+    }
+    if let Some(wrap) = obj.get("filesEditorWrap").and_then(Value::as_bool) {
+        settings.files_editor_wrap = wrap;
+    }
     for (key, target, min, max, fallback) in [
         (
             "filesExplorerWidth",
@@ -1306,6 +1320,8 @@ pub fn to_json(settings: &Settings) -> String {
         "filesPanelOpen": settings.files_panel_open,
         "filesExplorerWidth": settings.files_explorer_width,
         "filesInspectorWidth": settings.files_inspector_width,
+        "filesEditorFontSize": settings.files_editor_font_size,
+        "filesEditorWrap": settings.files_editor_wrap,
         "backgroundImage": {
             "enabled": settings.background_image.enabled,
             "path": settings.background_image.path,

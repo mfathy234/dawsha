@@ -31,14 +31,20 @@ fn commit_date(timestamp: u64) -> String {
 
 /// The Source control dialog that is open, if any.
 pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Element<'static, Msg>> {
-    if let Some((path, _)) = &state.pending_hunk {
+    if let Some((path, hunk)) = &state.pending_hunk {
+        let [_, _, start, count] = hunk.coordinates;
+        let place = match count {
+            0 => format!("{path}, after line {start}"),
+            1 => format!("{path}, line {start}"),
+            _ => format!("{path}, lines {start}\u{2013}{}", start + count - 1),
+        };
         return Some(ui::dialog_layer(
             look,
             ui::confirm(
                 look,
                 ui::Verb::Discard,
                 "change",
-                path,
+                &place,
                 "This reverts the selected change in the working file.",
                 Msg::Files(FilesMsg::ScmHunkConfirm(true)),
                 Msg::Files(FilesMsg::ScmHunkConfirm(false)),
@@ -71,7 +77,7 @@ pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Elem
     state
         .commit_detail
         .as_ref()
-        .map(|detail| ui::dialog_layer(look, details_dialog(look, detail)))
+        .map(|detail| ui::dialog_layer(look, details_dialog(look, detail, state.panel.commit_text)))
 }
 
 fn commit_dialog(look: &Look, state: &ScmState, commit: &CommitDraft) -> Element<'static, Msg> {
@@ -128,39 +134,76 @@ fn commit_dialog(look: &Look, state: &ScmState, commit: &CommitDraft) -> Element
             .on_input(|text| scm(ScmUi::CommitMessage(text)))
             .on_submit(scm(ScmUi::CommitRun));
     }
-    let mut body = column![
-        ui::t(look, Role::DialogTitle, "Commit changes"),
-        message,
-        ui::tc(look, Role::Secondary, Ink::Text3, "Files to include"),
-        list,
-    ]
-    .spacing(ui::tokens::SP2);
+    let info = state.status.as_ref().map(|status| &status.info);
+    let upstream = info.is_some_and(|info| info.upstream.is_some());
+    let mut body =
+        column![ui::t(look, Role::DialogTitle, "Commit changes")].spacing(ui::tokens::SP2);
+    if let Some(info) = info {
+        let tracking = match &info.upstream {
+            Some(upstream) => format!(
+                "{upstream} \u{00b7} {} ahead, {} behind",
+                info.ahead, info.behind
+            ),
+            None => "no upstream".to_string(),
+        };
+        body = body.push(ui::tc(
+            look,
+            Role::Caption,
+            Ink::Text3,
+            format!(
+                "on {} \u{00b7} {tracking}",
+                info.branch.as_deref().unwrap_or("detached HEAD")
+            ),
+        ));
+    }
+    body = body
+        .push(message)
+        .push(ui::tc(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            "Files to include",
+        ))
+        .push(list);
     if let Some(error) = &commit.error {
         body = body.push(ui::callout(
             look,
             ui::Severity::Error,
-            format!("Not committed. {error}"),
+            if commit.unpushed {
+                error.clone()
+            } else {
+                format!("Not committed. {error}")
+            },
             None,
         ));
     }
-    body = body.push(
-        row![
-            Space::new().width(Length::Fill),
-            ui::btn(look, Kind::Ghost, "Cancel")
-                .on_press_maybe((!commit.busy).then(|| scm(ScmUi::CommitClose))),
-            ui::btn(
-                look,
-                Kind::Primary,
-                if commit.busy {
-                    "Committing\u{2026}".to_string()
-                } else {
-                    label
-                }
-            )
-            .on_press_maybe((!commit.busy && chosen > 0).then(|| scm(ScmUi::CommitRun))),
-        ]
-        .spacing(ui::tokens::SP2),
-    );
+    let ready = !commit.busy && chosen > 0;
+    let commit_only = if upstream {
+        Kind::Default
+    } else {
+        Kind::Primary
+    };
+    let commit_label = if commit.busy {
+        "Committing\u{2026}".to_string()
+    } else {
+        label
+    };
+    let close = if commit.unpushed { "Close" } else { "Cancel" };
+    let mut actions = row![
+        Space::new().width(Length::Fill),
+        ui::btn(look, Kind::Ghost, close)
+            .on_press_maybe((!commit.busy).then(|| scm(ScmUi::CommitClose))),
+        ui::btn(look, commit_only, commit_label)
+            .on_press_maybe(ready.then(|| scm(ScmUi::CommitRun))),
+    ]
+    .spacing(ui::tokens::SP2);
+    if upstream {
+        actions = actions.push(
+            ui::btn(look, Kind::Primary, "Commit and push")
+                .on_press_maybe(ready.then(|| scm(ScmUi::CommitPushRun))),
+        );
+    }
+    body = body.push(actions);
     ui::dialog_card(look, 560.0, body)
 }
 
@@ -188,7 +231,7 @@ fn branch_dialog(look: &Look, name: &str) -> Element<'static, Msg> {
     )
 }
 
-fn details_dialog(look: &Look, detail: &FileCommitDetails) -> Element<'static, Msg> {
+fn details_dialog(look: &Look, detail: &FileCommitDetails, whole: bool) -> Element<'static, Msg> {
     let head = row![
         ui::btn(look, Kind::Ghost, "Activity")
             .icon(ui::icons::CHEVRON_LEFT)
@@ -286,12 +329,29 @@ fn details_dialog(look: &Look, detail: &FileCommitDetails) -> Element<'static, M
         info,
         ui::tc(look, Role::Body, Ink::Text, detail.message.clone()),
         files,
+        row![
+            Space::new().width(Length::Fill),
+            ui::btn(
+                look,
+                Kind::Default,
+                if whole {
+                    "Show the diff"
+                } else {
+                    "Open file at this commit"
+                },
+            )
+            .size(ui::Size::Sm)
+            .on_press_maybe(detail.text.is_some().then(|| scm(ScmUi::CommitText))),
+        ],
     ]
     .spacing(ui::tokens::SP3);
-    if !detail.diff.is_empty() {
+    let text = detail.text.as_ref().filter(|_| whole);
+    if let Some(text) = text {
+        scrolled = scrolled.push(ui::tc(look, Role::MonoSm, Ink::Text, text.clone()));
+    } else if !detail.diff.is_empty() {
         scrolled = scrolled.push(ui::tc(look, Role::MonoSm, Ink::Text2, detail.diff.clone()));
     }
-    if detail.truncated {
+    if detail.truncated && text.is_none() {
         scrolled = scrolled.push(ui::tc(
             look,
             Role::Caption,

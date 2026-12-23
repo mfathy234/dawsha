@@ -132,6 +132,10 @@ pub mod settings_screen;
 mod settings_transfer;
 pub mod settings_typed;
 mod shell_history;
+pub mod start_flow;
+pub mod start_new;
+pub mod start_relay;
+pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
@@ -655,6 +659,7 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    pub start: start_flow::StartState,
     /// The launcher Enter starts while the New session menu is open for the next agent.
     pub new_other: Option<usize>,
     /// The "Ask agent" question on its way to a session.
@@ -1139,6 +1144,8 @@ pub enum Msg {
         Result<dawsha_git::SessionBaseline, String>,
     ),
     Start(usize),
+    /// The New session and Relay chat dialogs, the first run and the tour.
+    StartUi(start_flow::StartMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
     Focus(usize),
@@ -2122,6 +2129,7 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            start: Default::default(),
             new_other: None,
             ask: AskState::default(),
             show_more: false,
@@ -4035,6 +4043,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             start(app, i)
         }
+        Msg::StartUi(message) => return start_flow::update(app, message),
         Msg::StartClaude => {
             app.show_new = false;
             self::launch::start_kind(app, Kind::Claude);

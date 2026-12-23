@@ -181,8 +181,14 @@ fn the_list_holds_electron_ids_sessions_and_projects_and_every_row_does_somethin
     let app = app();
     let listed = commands::list(&app);
     let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(&ids[..2], ["session.new", "session.resume"]);
-    for wanted in ["session:1", "session:2", "view.home", "app.shortcuts"] {
+    assert_eq!(ids[0], "session.new");
+    for wanted in [
+        "session.resume",
+        "session:1",
+        "session:2",
+        "view.home",
+        "app.shortcuts",
+    ] {
         assert!(ids.contains(&wanted), "{wanted}");
     }
     assert_eq!(

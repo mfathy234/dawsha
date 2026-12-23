@@ -3,14 +3,14 @@
 //! Each one names what it acts on in the message and on the button.
 
 use crate::app::settings_screen::SettingsMsg;
-use crate::app::settings_typed::{MoreMsg, STARTERS};
+use crate::app::settings_typed::MoreMsg;
 use crate::app::tabs::TabsMsg;
 use crate::app::{App, Msg};
 use crate::panel::{Confirm, RecordingDelete};
 use crate::services::AccountOp;
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Verb};
-use iced::widget::{column, row, Column};
+use iced::widget::Column;
 use iced::Element;
 
 /// A confirmation: title, one paragraph, Cancel and the named action.
@@ -277,126 +277,6 @@ pub(super) fn recording_limit_dialog(
         answer(MoreMsg::CancelLimit),
     )
 }
-
-/// The setup guide: a project folder, the agents, and a first session.
-pub(super) fn setup_guide(app: &App, starter: Option<usize>, p: Palette) -> Element<'_, Msg> {
-    let look = Look::new(p);
-    let send = |message| Msg::SettingsScreen(SettingsMsg::More(message));
-    let folder = app.settings.folder.as_deref();
-    let present = |name: &str| {
-        app.agent_versions
-            .rows
-            .iter()
-            .find(|row| row.name == name)
-            .and_then(|row| row.installed.clone())
-    };
-    let step = |title: &'static str, hint: String| {
-        column![
-            ui::t(&look, Role::Label, title),
-            ui::t(&look, Role::Secondary, hint)
-        ]
-        .spacing(ui::tokens::SP1)
-    };
-    let project = step(
-        "1. Add a project",
-        folder.map_or_else(
-            || "Pick a folder. Sessions you start open inside it.".to_string(),
-            str::to_string,
-        ),
-    )
-    .push(
-        ui::btn(
-            &look,
-            if folder.is_some() {
-                Kind::Default
-            } else {
-                Kind::Primary
-            },
-            if folder.is_some() {
-                "Add another"
-            } else {
-                "Add project"
-            },
-        )
-        .on_press(Msg::PickFolder),
-    );
-    let mut agents = step(
-        "2. Your agents",
-        if app.agent_versions.checking {
-            "Checking installed agents…".to_string()
-        } else {
-            "Dawsha runs the agent CLIs you already use.".to_string()
-        },
-    );
-    for (_, name) in FIRST_AGENTS {
-        let trailing: Element<'_, Msg> = match present(name) {
-            Some(version) => ui::t(&look, Role::Secondary, format!("Ready {version}")).into(),
-            None if app.agent_versions.checking => ui::t(&look, Role::Secondary, "…").into(),
-            None => ui::t(&look, Role::Secondary, "Not installed").into(),
-        };
-        agents = agents.push(ui::setting_row_flush(&look, name, None, trailing));
-    }
-    let (launcher, agent) = FIRST_AGENTS
-        .into_iter()
-        .find(|(_, name)| present(name).is_some())
-        .unwrap_or(FIRST_AGENTS[0]);
-    let mut chips = row![].spacing(ui::tokens::SP2);
-    for (at, (label, _)) in STARTERS.iter().enumerate() {
-        let picked = starter == Some(at);
-        let chip = ui::btn(&look, Kind::Default, *label).size(ui::Size::Sm);
-        let chip = if picked {
-            chip.icon(ui::icons::CHECK)
-        } else {
-            chip
-        };
-        chips =
-            chips.push(chip.on_press_maybe(
-                folder.map(|_| send(MoreMsg::Guide(Some((!picked).then_some(at))))),
-            ));
-    }
-    let start = step(
-        "3. Start your first session",
-        if folder.is_some() {
-            "Pick a prompt to type for you, or start empty.".to_string()
-        } else {
-            "Add a project first.".to_string()
-        },
-    )
-    .push(chips.wrap());
-    let body = column![
-        project,
-        agents,
-        start,
-        ui::t(
-            &look,
-            Role::Secondary,
-            "Tip: run dawsha . in any folder to open it here. Everything stays on this computer."
-        ),
-    ]
-    .spacing(ui::tokens::SP4);
-    let close = ui::btn(
-        &look,
-        Kind::Default,
-        if folder.is_some() { "Done" } else { "Skip" },
-    )
-    .on_press(send(MoreMsg::Guide(None)));
-    let go = ui::btn(&look, Kind::Primary, format!("Start {agent}")).on_press_maybe(
-        (folder.is_some() && app.link.is_some()).then(|| send(MoreMsg::StartFirst(launcher))),
-    );
-    ui::dialog_layer(
-        &look,
-        ui::dialog_frame(
-            &look,
-            "Set up Dawsha",
-            body.into(),
-            vec![close.into(), go.into()],
-        ),
-    )
-}
-
-/// The agents the guide lists, each with its launcher.
-const FIRST_AGENTS: [(usize, &str); 3] =
-    [(1, "Claude Code"), (2, "Codex CLI"), (3, "Antigravity CLI")];
 
 /// Confirms bulk deletion with the number of stopped recordings named in both places.
 pub(super) fn recordings_all_dialog(count: usize, p: Palette) -> Element<'static, Msg> {

@@ -35,6 +35,10 @@ pub struct ScmPanel {
     pub comments_folded: bool,
     /// The comment waiting for a delete confirmation, and the words that name it.
     pub pending_delete: Option<(String, String)>,
+    /// Who read or edited which files; none while the session logs are read.
+    pub touches: Option<crate::app::files::touches::Touches>,
+    /// Whether the commit details show the file as that commit left it, in place of its diff.
+    pub commit_text: bool,
     /// Which session most likely wrote the lines of the chosen file.
     pub blame: Option<(String, Vec<dawsha_status::activity::BlameSource>)>,
 }
@@ -91,6 +95,8 @@ pub struct CommitDraft {
     pub busy: bool,
     /// Why git refused the last attempt.
     pub error: Option<String>,
+    /// The commit was made and only the push failed.
+    pub unpushed: bool,
 }
 
 /// A changed image, and the version on main once it is read.
@@ -142,6 +148,14 @@ pub enum ScmUi {
     CommitRun,
     /// Git finished committing.
     CommitDone(Result<String, String>),
+    /// Commit the ticked files, then push.
+    CommitPushRun,
+    /// Git finished: the new hash, and why the push failed if it did.
+    CommitPushDone(Result<(String, Option<String>), String>),
+    /// Switch the commit details between the diff and the file at that commit.
+    CommitText,
+    /// The session logs were read for who touched which files.
+    Touched(crate::app::files::touches::Touches),
     /// Close the commit dialog.
     CommitClose,
     /// Open or close the new branch dialog.

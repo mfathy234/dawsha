@@ -24,6 +24,14 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
     let Some(dismiss) = dismiss_message(app) else {
         return skips_intro.then(|| update(app, Msg::Pip(super::PipMsg::IntroSkip)));
     };
+    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
+        if app.start.tour.is_some() && *key != Key::Named(Named::Escape) {
+            return Some(super::start_tour::key(app, key));
+        }
+        if app.start.new.is_some() && *key != Key::Named(Named::Escape) {
+            return Some(super::start_new::key(app, key, *modifiers));
+        }
+    }
     let escape = matches!(
         event,
         keyboard::Event::KeyPressed {
@@ -47,6 +55,19 @@ impl App {
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    use super::start_flow::StartMsg;
+    if app.start.tour.is_some() {
+        let close = super::start_tour::TourMsg::Close;
+        return Some(Msg::StartUi(StartMsg::Tour(close)));
+    }
+    if app.start.new.is_some() {
+        let close = super::start_new::NewMsg::Close;
+        return Some(Msg::StartUi(StartMsg::New(close)));
+    }
+    if app.start.relay.is_some() {
+        let cancel = super::start_relay::RelayMsg::Cancel;
+        return Some(Msg::StartUi(StartMsg::Relay(cancel)));
+    }
     if app.pip_ui.menu.is_some() {
         return Some(Msg::Pip(super::PipMsg::CloseMenu));
     }
@@ -55,7 +76,7 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
             super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::CancelLimit),
         ));
     }
-    if app.settings_screen.typed.guide.is_some() {
+    if app.settings_screen.typed.guide.is_some() && app.agent_update.ask.is_none() {
         return Some(Msg::SettingsScreen(
             super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::Guide(None)),
         ));

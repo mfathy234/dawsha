@@ -2,7 +2,7 @@
 //! Built only from the design system (`crate::ui`).
 
 mod framed;
-mod limits;
+pub(in crate::view) mod limits;
 mod menus;
 mod plan;
 
@@ -209,18 +209,16 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         app.clips.open,
         Msg::Clips(ClipsMsg::Toggle),
     ));
-    utilities.push(bell(app, &look));
+    utilities.push(ui::spotlight::mark("tour-notifications", bell(app, &look)));
     utilities.push(tool(
         icons::SETTINGS,
         "Settings",
         app.show_settings,
         Msg::ToggleSettings,
     ));
-    let main = if app.link.is_some() {
-        Msg::Start(1)
-    } else {
-        Msg::ToggleNew
-    };
+    let main = Msg::StartUi(crate::app::start_flow::StartMsg::New(
+        crate::app::start_new::NewMsg::Open,
+    ));
     let new_session = ui::split(
         &look,
         Kind::Primary,
@@ -243,7 +241,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         views,
         any.then(|| middle.into()),
         utilities,
-        new_session,
+        ui::spotlight::mark("tour-new-session", new_session),
     )
 }
 

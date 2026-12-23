@@ -67,6 +67,10 @@ pub fn agy_override() -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct More {
     pub show_recap: bool,
+    /// Whether "Relay chat…" is offered in the New session menu.
+    pub relay_in_menu: bool,
+    /// Whether the setup guide was closed once.
+    pub onboarding_dismissed: bool,
     pub live_activity_motion: bool,
     pub compact_inventory: bool,
     pub chat_views: ChatViews,
@@ -82,6 +86,8 @@ impl Default for More {
     fn default() -> Self {
         Self {
             show_recap: true,
+            relay_in_menu: true,
+            onboarding_dismissed: false,
             live_activity_motion: true,
             compact_inventory: false,
             chat_views: ChatViews::default(),
@@ -136,6 +142,8 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> More {
     };
     More {
         show_recap: not_off("showRecap"),
+        relay_in_menu: not_off("relayInMenu"),
+        onboarding_dismissed: obj.get("onboardingDismissed").and_then(Value::as_bool) == Some(true),
         live_activity_motion: not_off("liveActivityMotion"),
         compact_inventory: obj
             .get("sidePanel")
@@ -160,6 +168,11 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> More {
 /// Written after the Sessions page's `sidePanel`, so its other keys stay.
 pub(crate) fn write(more: &More, obj: &mut Map<String, Value>) {
     obj.insert("showRecap".into(), more.show_recap.into());
+    obj.insert("relayInMenu".into(), more.relay_in_menu.into());
+    obj.insert(
+        "onboardingDismissed".into(),
+        more.onboarding_dismissed.into(),
+    );
     obj.insert(
         "liveActivityMotion".into(),
         more.live_activity_motion.into(),
