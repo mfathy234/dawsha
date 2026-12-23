@@ -300,6 +300,6 @@ pub fn working(app: &App, session: SessionId) -> bool {
         .any(|pane| pane.snapshot.session == session && pane.activity == Some(RuleState::Working))
 }
 
-pub use diagrams::{draw as draw_diagrams, paint};
+pub use diagrams::{draw as draw_diagrams, drawn as drawn_diagram, language, paint, Language};
 pub(super) use watches::check as check_watches;
 pub use watches::watchable;

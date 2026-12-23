@@ -47,6 +47,11 @@ pub fn drawing(jar: &str, folder: &str, relative: &str, text: &str) -> Option<Dr
     None
 }
 
+/// Draws text that belongs to no file, waiting for Java; `folder` is all it may include from.
+pub fn draw_in(saved: &str, folder: &Path, text: &str) -> Drawing {
+    draw(saved, folder, &folder.join("chat.puml"), text)
+}
+
 /// The jar named in Settings or the environment, else the copy the released app downloaded, checked against its hash.
 fn jar_path(saved: &str) -> Result<PathBuf, String> {
     let named = Some(saved.trim().to_string())

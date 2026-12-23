@@ -5,7 +5,7 @@ use super::super::machine_state_lock;
 use crate::app::agent_hub::Host;
 use crate::secrets::WindowsSecretStore;
 use dawsha_http::agent::{AgentHost, AgentSettings, Approval, PaneIdentity};
-use dawsha_http::{MockServer, MockServers};
+use dawsha_http::{Cookie, MockServer, MockServers};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,10 +23,9 @@ const WAITING_PER_PANE: usize = 5;
 #[derive(Default)]
 pub struct Facts {
     pub settings: AgentSettings,
-    /// The folder the HTTP screen is on, and what is active and running there.
+    /// The folder the HTTP screen is on, and what is active there.
     pub window_folder: Option<String>,
     pub window_environment: Option<String>,
-    pub window_mock: Option<(Arc<MockServers>, MockServer)>,
     /// Where the machine file and secrets are; None uses the native data folder.
     pub data_folder: Option<PathBuf>,
 }
@@ -39,7 +38,13 @@ pub struct Pending {
     answer: Sender<bool>,
 }
 
-type RunningMock = (Arc<MockServers>, MockServer);
+#[derive(Clone)]
+struct RunningMock {
+    manager: Arc<MockServers>,
+    mock: MockServer,
+    /// Started by an agent, so turning agents off stops it.
+    agents: bool,
+}
 
 /// What the window and the request threads share.
 #[derive(Default)]
@@ -47,8 +52,10 @@ pub struct Hub {
     facts: Mutex<Facts>,
     waiting: Mutex<Vec<Pending>>,
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
-    /// Mocks agents started, by project folder and mock id.
+    /// Every running mock, by project folder ("" for the personal workspace) and mock id.
     mocks: Mutex<HashMap<(String, String), RunningMock>>,
+    /// Projects whose cookie jar an agent changed.
+    cookies: Mutex<Vec<(String, Vec<Value>)>>,
     /// History entries the window has not shown yet.
     history: Mutex<Vec<(String, Value)>>,
 }
@@ -104,9 +111,90 @@ impl Hub {
         for pending in lock(&self.waiting).drain(..) {
             let _ = pending.answer.send(false);
         }
-        for ((_, id), (manager, _)) in lock(&self.mocks).drain() {
-            let _ = manager.stop(&id);
+        lock(&self.mocks).retain(|(_, id), running| {
+            if running.agents {
+                let _ = running.manager.stop(id);
+            }
+            !running.agents
+        });
+    }
+
+    fn mock_key(&self, folder: &str, id: &str) -> Option<(String, String)> {
+        let keys: Vec<(String, String)> = lock(&self.mocks).keys().cloned().collect();
+        keys.into_iter().find(|(project, mock)| {
+            mock == id && (project == folder || same_folder(project, folder))
+        })
+    }
+
+    pub fn running_mock(&self, folder: &str, id: &str) -> Option<(Arc<MockServers>, MockServer)> {
+        let key = self.mock_key(folder, id)?;
+        lock(&self.mocks)
+            .get(&key)
+            .filter(|running| running.manager.is_running(id))
+            .map(|running| (running.manager.clone(), running.mock.clone()))
+    }
+
+    /// Starts a mock of a project. Each call reads the collection again, so edited examples are served at once;
+    /// the last one read keeps serving when the files cannot be.
+    pub fn start_mock(
+        &self,
+        folder: &str,
+        mock: MockServer,
+        root: PathBuf,
+        initial: Value,
+        agents: bool,
+    ) -> Result<MockServer, String> {
+        if let Some((_, running)) = self.running_mock(folder, &mock.id) {
+            return Ok(running);
         }
+        let last = Mutex::new(initial);
+        let manager = Arc::new(MockServers::new(
+            move |id| {
+                let fresh = dawsha_http::load_workspace(&root)
+                    .ok()
+                    .and_then(|workspace| {
+                        workspace["collections"]
+                            .as_array()?
+                            .iter()
+                            .find(|c| c["id"] == id)
+                            .cloned()
+                    });
+                let mut last = lock(&last);
+                if let Some(fresh) = fresh {
+                    *last = fresh;
+                }
+                Ok(last.clone())
+            },
+            |_, _| {},
+        ));
+        let id = mock.id.clone();
+        let started = manager.start(mock)?;
+        lock(&self.mocks).insert(
+            (folder.to_owned(), id),
+            RunningMock {
+                manager,
+                mock: started.clone(),
+                agents,
+            },
+        );
+        Ok(started)
+    }
+
+    pub fn stop_mock(&self, folder: &str, id: &str) -> Result<(), String> {
+        let Some(key) = self.mock_key(folder, id) else {
+            return Ok(());
+        };
+        let running = lock(&self.mocks).remove(&key);
+        running.map_or(Ok(()), |running| running.manager.stop(id))
+    }
+
+    /// The jar of `folder` as an agent's last request left it, if one did.
+    pub fn take_cookies(&self, folder: Option<&str>) -> Option<Vec<Value>> {
+        std::mem::take(&mut *lock(&self.cookies))
+            .into_iter()
+            .rev()
+            .find(|(project, _)| folder.is_some_and(|folder| same_folder(folder, project)))
+            .map(|(_, jar)| jar)
     }
 
     /// The new entries of the workspace of `folder`; the others are already in their own files.
@@ -219,12 +307,59 @@ impl AgentHost for WindowHost {
             .clone()
     }
 
+    fn cookies(&self, project: &str) -> Vec<Cookie> {
+        self.machine_state(project)
+            .ok()
+            .and_then(|state| state["cookies"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(crate::app::http::cookie_from_value)
+            .collect()
+    }
+
+    fn keep_cookies(&self, project: &str, before: &[Cookie], after: &[Cookie]) {
+        let (machine, store) = self.files(project);
+        let Ok(_writer) = machine_state_lock() else {
+            return;
+        };
+        let Ok(mut state) = dawsha_http::load_machine_state(&machine, &store) else {
+            return;
+        };
+        let key = |c: &Cookie| (c.name.clone(), c.domain.clone(), c.path.clone());
+        // Only what this request changed, so a send made meanwhile keeps its own cookies.
+        let mut jar: Vec<Cookie> = state["cookies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(crate::app::http::cookie_from_value)
+            .filter(|c| {
+                let removed = before.iter().any(|b| key(b) == key(c))
+                    && !after.iter().any(|a| key(a) == key(c));
+                let replaced = after
+                    .iter()
+                    .any(|a| key(a) == key(c) && !before.contains(a));
+                !removed && !replaced
+            })
+            .collect();
+        jar.extend(after.iter().filter(|a| !before.contains(a)).cloned());
+        let rows: Vec<Value> = jar.iter().map(crate::app::http_run::cookie_value).collect();
+        state["cookies"] = Value::Array(rows.clone());
+        // A jar that cannot be written must not fail a request already sent.
+        if dawsha_http::save_machine_state(&machine, &state, &store).is_ok() {
+            lock(&self.hub.cookies).push((project.to_owned(), rows));
+        }
+    }
+
     fn record(&self, project: &str, entry: Value) {
         let (machine, store) = self.files(project);
         if let Ok(_writer) = machine_state_lock() {
             if let Ok(mut state) = dawsha_http::load_machine_state(&machine, &store) {
                 if let Some(history) = state["history"].as_array_mut() {
                     history.insert(0, entry.clone());
+                    // Only the newest calls keep their response.
+                    if let Some(old) = history.get_mut(100).and_then(Value::as_object_mut) {
+                        old.remove("response");
+                    }
                     history.truncate(self.settings().history_limit);
                     // A history that cannot be written must not fail a request already sent.
                     let _ = dawsha_http::save_machine_state(&machine, &state, &store);
@@ -258,14 +393,9 @@ impl AgentHost for WindowHost {
         };
         let mut found: Vec<Value> = lock(&self.hub.mocks)
             .iter()
-            .filter(|((folder, _), _)| folder == project)
-            .map(|((_, id), (manager, mock))| row(mock, manager.is_running(id)))
+            .filter(|((folder, _), _)| folder == project || same_folder(folder, project))
+            .map(|((_, id), running)| row(&running.mock, running.manager.is_running(id)))
             .collect();
-        if self.window_is_on(project) {
-            if let Some((manager, mock)) = &self.hub.facts().window_mock {
-                found.push(row(mock, manager.is_running(&mock.id)));
-            }
-        }
         let saved = self.machine_state(project).unwrap_or_default();
         for mock in saved["mocks"].as_array().into_iter().flatten() {
             let ours = mock["collectionId"]
@@ -281,15 +411,8 @@ impl AgentHost for WindowHost {
     }
 
     fn set_mock(&self, project: &str, id: &str, start: bool) -> Result<Value, String> {
-        let key = (project.to_owned(), id.to_owned());
         if !start {
-            if let Some((manager, _)) = lock(&self.hub.mocks).remove(&key) {
-                manager.stop(id)?;
-            } else if let Some((manager, mock)) = &self.hub.facts().window_mock {
-                if mock.id == id {
-                    manager.stop(id)?;
-                }
-            }
+            self.hub.stop_mock(project, id)?;
             return Ok(Value::Null);
         }
         let workspace = self.load_workspace(project)?;
@@ -307,21 +430,25 @@ impl AgentHost for WindowHost {
             .cloned()
             .ok_or("The mock's collection is unavailable.")?;
         let collection_id = mock["collectionId"].as_str().unwrap_or("").to_owned();
-        let manager = Arc::new(MockServers::new(move |_| Ok(collection.clone()), |_, _| {}));
-        let started = manager.start(MockServer {
-            id: id.to_owned(),
-            name: mock["name"].as_str().unwrap_or("Mock").to_owned(),
-            collection_id,
-            port: mock["port"]
-                .as_u64()
-                .and_then(|p| p.try_into().ok())
-                .unwrap_or(0),
-            delay_ms: mock["delayMs"].as_u64().unwrap_or(0),
-            running: false,
-        })?;
+        let started = self.hub.start_mock(
+            project,
+            MockServer {
+                id: id.to_owned(),
+                name: mock["name"].as_str().unwrap_or("Mock").to_owned(),
+                collection_id,
+                port: mock["port"]
+                    .as_u64()
+                    .and_then(|p| p.try_into().ok())
+                    .unwrap_or(0),
+                delay_ms: mock["delayMs"].as_u64().unwrap_or(0),
+                running: false,
+            },
+            dawsha_http::workspace_root(Some(project)),
+            collection,
+            true,
+        )?;
         let reply = json!({"id": started.id, "name": started.name, "collectionId": started.collection_id,
             "port": started.port, "delayMs": started.delay_ms, "running": true});
-        lock(&self.hub.mocks).insert(key, (manager, started));
         Ok(reply)
     }
 }

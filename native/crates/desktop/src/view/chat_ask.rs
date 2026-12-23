@@ -10,8 +10,8 @@ use iced::{Element, Length};
 
 /// The card grows with its questions as far as the window leaves room.
 const ASK_HEIGHT: (f32, f32) = (240.0, 560.0);
-/// What the bars, the message box and a few lines of the thread need.
-const AROUND_CARD: f32 = 300.0;
+/// The share of the window the questions may take, so the conversation they are about stays in view.
+const ASK_SHARE: f32 = 0.5;
 
 pub(super) fn card<'a>(
     app: &'a App,
@@ -44,7 +44,7 @@ pub(super) fn card<'a>(
             .size(ui::Size::Sm)
             .on_press(Msg::Dock(DockMsg::ShowTerminal)),
     );
-    let height = (app.window.height - AROUND_CARD).clamp(ASK_HEIGHT.0, ASK_HEIGHT.1);
+    let height = (app.window.height * ASK_SHARE).clamp(ASK_HEIGHT.0, ASK_HEIGHT.1);
     let blocks = container(blocks).padding(iced::Padding::ZERO.bottom(ui::tokens::SP2));
     let body = column![ui::scroll_fit(look, blocks, height), footer].spacing(ui::tokens::SP2);
     ui::card(look, body).width(Length::Fill).into()

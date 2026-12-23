@@ -18,6 +18,10 @@ const RESPONSE_HEIGHT: f32 = 160.0;
 /// More of a body than this is read on the HTTP screen.
 const BODY_SHOWN: usize = 4_000;
 
+#[path = "http_detail.rs"]
+mod editor;
+use editor::detail;
+
 fn send(message: QuickMsg) -> Msg {
     Msg::Http(HttpMsg::Quick(message))
 }
@@ -125,18 +129,18 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     if ready {
         field = field.on_submit(go.clone());
     }
-    let mut body = column![
+    let detail = detail(app, look);
+    let mut body = column![row![
+        method,
         field,
-        row![
-            method,
-            Space::new().width(Length::Fill),
-            ui::btn(look, Kind::Primary, "Send")
-                .size(Size::Sm)
-                .on_press_maybe(ready.then_some(go)),
-        ]
-        .align_y(Alignment::Center),
+        ui::btn(look, Kind::Primary, "Send")
+            .size(Size::Sm)
+            .on_press_maybe(ready.then_some(go)),
     ]
+    .spacing(ui::tokens::SP1)
+    .align_y(Alignment::Center),]
     .spacing(ui::tokens::SP2);
+    body = body.push(detail);
     let suggested = quick::suggestions(&app.http);
     if !suggested.is_empty() {
         body = body.push(
@@ -298,7 +302,7 @@ pub(super) fn calls<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, M
         } else {
             "Waits its turn".to_owned()
         };
-        let question = crate::view::http_approval::question(app, look, pending, more, first);
+        let question = crate::view::http_approval::question(app, look, pending, more, first, true);
         list = list.push(ui::card::seam(look)).push(question);
     }
     let calls: Vec<&Value> = app

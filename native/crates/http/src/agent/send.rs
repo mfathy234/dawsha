@@ -19,6 +19,9 @@ const SENT_PREVIEW_CAP: usize = 20_000;
 const CURL_TOKEN: &str = "__dawsha_curl_token";
 const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
 
+/// The most of a kept body, in characters, as the window keeps its own.
+const KEPT_BODY_CHARS: usize = 200_000;
+
 /// One request and what it is resolved against.
 pub(super) struct Exchange<'a> {
     pub workspace: &'a Value,
@@ -126,6 +129,10 @@ impl<H: AgentHost> HttpAgentBridge<H> {
             secrets.push(token.clone());
         }
         let mut url = text(&resolved.request, "url").to_string();
+        // The project's own jar, as for the person's sends; its values are secrets to the agent.
+        let before = self.host.cookies(&caller.project);
+        secrets.extend(before.iter().map(|cookie| cookie.value.clone()));
+        let mut kept = None;
         let result = self
             .prepare(caller, secret, x, resolved, &mut secrets)
             .and_then(|ready| {
@@ -134,22 +141,29 @@ impl<H: AgentHost> HttpAgentBridge<H> {
                 // Access may have been turned off, or the pane closed, while the person was deciding.
                 self.authorize(secret)?;
                 url = text(&ready.request, "url").to_string();
-                // The window's own transport, held to the project's files and without its cookie jar.
+                // The window's own transport, held to the project's files.
                 let options = crate::SendOptions {
                     body_cap_bytes: cap,
                     project_dir: Some(&caller.project),
                     cancelled: Some(&cancelled),
                     user_files: false,
                 };
-                let response = crate::send_with(&ready.request, &options, &mut Vec::new())
-                    .map_err(|message| {
-                        fail(failure_code(&message), Mask::new(&secrets).text(&message))
-                    })?;
-                Ok(finish(response, ready, &secrets))
+                let mut jar = before.clone();
+                let sent = crate::send_with(&ready.request, &options, &mut jar);
+                secrets.extend(jar.iter().map(|cookie| cookie.value.clone()));
+                if jar != before {
+                    self.host.keep_cookies(&caller.project, &before, &jar);
+                }
+                let response = sent.map_err(|message| {
+                    fail(failure_code(&message), Mask::new(&secrets).text(&message))
+                })?;
+                let (given, whole) = finish(response, ready, &secrets);
+                kept = Some(whole);
+                Ok(given)
             });
         let response = result.as_ref().ok();
         let mask = Mask::new(&secrets);
-        let entry = json!({
+        let mut entry = json!({
             "id": fresh_id("history"),
             "at": now_millis(),
             "method": x.request["method"],
@@ -163,6 +177,11 @@ impl<H: AgentHost> HttpAgentBridge<H> {
             "collectionId": x.collection_id,
             "runId": x.run_id,
         });
+        entry["response"] = match (kept, &result) {
+            (Some(response), _) => response,
+            (None, Err(error)) => json!({"error": mask.text(&error.message)}),
+            (None, Ok(_)) => Value::Null,
+        };
         self.host.record(&caller.project, entry);
         result.map_err(|error| fail(&error.code, mask.text(&error.message)))
     }
@@ -248,8 +267,9 @@ impl<H: AgentHost> HttpAgentBridge<H> {
     }
 }
 
-/// The response as the agent gets it: the body file removed, everything masked, then cut to size.
-fn finish(mut response: Value, ready: Ready, secrets: &[String]) -> Value {
+/// The response as the agent gets it (the body file removed, everything masked, then cut to size) and the same
+/// masked one as History keeps it.
+fn finish(mut response: Value, ready: Ready, secrets: &[String]) -> (Value, Value) {
     if let Some(file) = response["bodyFile"].as_str() {
         // The unmasked bytes are not left behind, and the agent is never given the path.
         let _ = std::fs::remove_file(file);
@@ -289,6 +309,16 @@ fn finish(mut response: Value, ready: Ready, secrets: &[String]) -> Value {
         response["sent"]["bodyPreview"] = Value::String(cut(&preview, keep).to_string());
     }
     let mut masked = mask.value(&response);
+    let mut whole = masked.clone();
+    let long = whole["bodyText"].as_str().and_then(|body| {
+        body.char_indices()
+            .nth(KEPT_BODY_CHARS)
+            .map(|(end, _)| body[..end].to_owned())
+    });
+    if let Some(body) = long {
+        whole["bodyText"] = Value::String(body);
+        whole["truncated"] = Value::Bool(true);
+    }
     for pointer in ["/bodyText", "/sent/bodyPreview"] {
         if let Some(value) = masked.pointer_mut(pointer) {
             if let Some(body) = value.as_str() {
@@ -298,8 +328,9 @@ fn finish(mut response: Value, ready: Ready, secrets: &[String]) -> Value {
     }
     if let Some(warning) = ready.warning {
         masked["logs"] = json!([{"level": "warn", "text": warning, "phase": "pre"}]);
+        whole["logs"] = masked["logs"].clone();
     }
-    masked
+    (masked, whole)
 }
 
 fn raw_request(

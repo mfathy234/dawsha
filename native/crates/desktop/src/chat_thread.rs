@@ -285,5 +285,9 @@ pub fn hidden_text(call: &ToolCall) -> String {
         Some(ToolCard::Plan(plan)) => plan.as_str(),
         _ => "",
     };
-    format!("{}\n{card}", call.output)
+    let Some(diff) = &call.diff else {
+        return format!("{}\n{card}", call.output);
+    };
+    let lines = diff.lines.iter().map(|line| line.text.as_str());
+    lines.collect::<Vec<_>>().join("\n")
 }

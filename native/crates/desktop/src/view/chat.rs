@@ -3,33 +3,40 @@
 use super::chat_thread;
 use crate::app::{App, Msg};
 use crate::theme::Palette;
-use crate::ui::{self, Kind, Look};
+use crate::ui::{self, chat_rows, Kind, Look};
 use iced::widget::{column, container, responsive, Row, Space};
 use iced::{Element, Length, Size};
 
-/// The widest the thread and composer grow.
-const THREAD_WIDTH: f32 = 720.0;
 const LARGE_WIDTH: f32 = 900.0;
 const LARGE_HEIGHT: f32 = 560.0;
 
 /// The whole Chat view, in place of the pane grid.
 pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body = column![super::chat_head::bar(app, &look)]
-        .spacing(ui::tokens::SP3)
-        .max_width(THREAD_WIDTH);
+    let head = super::chat_head::bar(app, &look);
+    let mut body = column![chat_rows::column_beside_bar(head)].spacing(ui::tokens::SP3);
     if let Some(error) = &app.chat.error {
-        body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+        let error = ui::callout(&look, ui::Severity::Error, error.clone(), None);
+        body = body.push(chat_rows::column_beside_bar(error));
     }
     if let Some(plan) = super::chat_dock::plan(app, &look) {
-        body = body.push(plan);
+        body = body.push(chat_rows::column_beside_bar(plan));
     }
     body = body
         .push(chat_thread::thread(app, &look))
-        .push(super::chat_dock::cards(app, &look))
-        .push(super::chat_strip::strip(app, &look))
-        .push(super::chat_box::area(app, &look));
-    ui::page_fixed(container(body).center_x(Length::Fill))
+        .push(chat_rows::column_beside_bar(super::chat_dock::cards(
+            app, &look,
+        )))
+        .push(chat_rows::column_beside_bar(super::chat_strip::strip(
+            app, &look,
+        )))
+        .push(chat_rows::column_beside_bar(super::chat_box::area(
+            app, &look,
+        )));
+    container(body)
+        .padding([ui::tokens::SP5, 0.0])
+        .height(Length::Fill)
+        .into()
 }
 
 /// The large picture over the whole window, while one is open.

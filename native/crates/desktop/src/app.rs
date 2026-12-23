@@ -4095,6 +4095,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            http::tree_ops::remember_return(app, layout);
             if app.show_settings {
                 background::close_settings(app);
             }

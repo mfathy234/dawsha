@@ -1,5 +1,6 @@
 //! Turns the tool calls of an agent's log into the chat's tool rows: what each call did and what it printed.
 
+use crate::diff::{self, LineKind, ToolDiff};
 use crate::{Change, TodoState, ToolCall, ToolCard, Turn};
 use dawsha_timeline::tool::{classify_tool, command_text, tool_changes, Tool};
 use serde_json::Value;
@@ -68,6 +69,7 @@ fn shape(name: &str, input: &Value) -> ToolCall {
                 .map(|edit| edit.path.clone())
                 .unwrap_or_default();
             call.path = Some(call.target.clone());
+            call.diff = diff::from_input(input);
             if edits.len() > 1 {
                 call.target = format!("{} and {} more", call.target, edits.len() - 1);
             }
@@ -175,6 +177,24 @@ pub(crate) fn answered(out: &mut [Turn], id: Option<&str>, result: Option<&Value
     }
 }
 
+/// Replaces what an edit asked for with the numbered hunks its result records.
+pub(crate) fn patched(out: &mut [Turn], id: Option<&str>, result: Option<&Value>) {
+    let Some(found) = result
+        .and_then(|result| result.get("structuredPatch"))
+        .and_then(diff::from_patch)
+    else {
+        return;
+    };
+    let waiting = out
+        .iter_mut()
+        .rev()
+        .filter_map(|turn| turn.tool.as_mut())
+        .find(|call| id.is_some_and(|id| call.id == id));
+    if let Some(call) = waiting.filter(|call| call.change.is_some()) {
+        call.diff = Some(found);
+    }
+}
+
 /// Gives a call its result. False when no row waits for it.
 pub(crate) fn result(out: &mut [Turn], id: Option<&str>, output: &str, failed: bool) -> bool {
     let Some(id) = id.filter(|id| !id.is_empty()) else {
@@ -222,44 +242,62 @@ pub(crate) fn codex_change(out: &mut Vec<Turn>, item: &Value) {
     };
     let failed = item.get("status").and_then(Value::as_str) == Some("failed");
     for (path, change) in changes {
-        let kind = match change.get("type").and_then(Value::as_str) {
-            Some("add") => Change::Create,
-            Some("delete") => Change::Delete,
-            _ => Change::Edit,
-        };
-        let text = |key: &str| change.get(key).and_then(Value::as_str).unwrap_or("");
-        let lines = |mark: char| {
-            let found = text("unified_diff")
-                .lines()
-                .filter(|line| line.starts_with(mark))
-                .filter(|line| !line.starts_with("+++") && !line.starts_with("---"))
-                .count();
-            u64::try_from(found).unwrap_or(u64::MAX)
-        };
-        let whole = dawsha_timeline::tool::line_count(text("content"));
-        let (added, removed) = match kind {
-            Change::Create => (whole.max(lines('+')), 0),
-            Change::Delete => (0, whole.max(lines('-'))),
-            Change::Edit => (lines('+'), lines('-')),
-        };
-        row(
-            out,
-            ToolCall {
-                verb: match kind {
-                    Change::Create => "Created",
-                    Change::Delete => "Deleted",
-                    Change::Edit => "Edited",
-                }
-                .into(),
-                target: path.clone(),
-                path: Some(path.clone()),
-                added,
-                removed,
-                change: Some(kind),
-                failed,
-                done: true,
-                ..ToolCall::default()
-            },
-        );
+        row(out, changed_file(path, change, failed));
+    }
+}
+
+fn changed_file(path: &str, change: &Value, failed: bool) -> ToolCall {
+    let kind = match change.get("type").and_then(Value::as_str) {
+        Some("add") => Change::Create,
+        Some("delete") => Change::Delete,
+        _ => Change::Edit,
+    };
+    let (added, removed) = changed_lines(kind, change);
+    ToolCall {
+        verb: match kind {
+            Change::Create => "Created",
+            Change::Delete => "Deleted",
+            Change::Edit => "Edited",
+        }
+        .into(),
+        target: path.to_string(),
+        path: Some(path.to_string()),
+        added,
+        removed,
+        change: Some(kind),
+        diff: change_diff(kind, change),
+        failed,
+        done: true,
+        ..ToolCall::default()
+    }
+}
+
+fn field<'a>(change: &'a Value, key: &str) -> &'a str {
+    change.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn changed_lines(kind: Change, change: &Value) -> (u64, u64) {
+    let lines = |mark: char| {
+        let found = field(change, "unified_diff")
+            .lines()
+            .filter(|line| line.starts_with(mark))
+            .filter(|line| !line.starts_with("+++") && !line.starts_with("---"))
+            .count();
+        u64::try_from(found).unwrap_or(u64::MAX)
+    };
+    let whole = dawsha_timeline::tool::line_count(field(change, "content"));
+    match kind {
+        Change::Create => (whole.max(lines('+')), 0),
+        Change::Delete => (0, whole.max(lines('-'))),
+        Change::Edit => (lines('+'), lines('-')),
+    }
+}
+
+fn change_diff(kind: Change, change: &Value) -> Option<ToolDiff> {
+    let content = field(change, "content");
+    match kind {
+        Change::Create if !content.is_empty() => diff::from_whole(LineKind::Add, content),
+        Change::Delete if !content.is_empty() => diff::from_whole(LineKind::Del, content),
+        _ => diff::from_unified(field(change, "unified_diff")),
     }
 }
