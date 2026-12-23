@@ -30,7 +30,7 @@ impl Pill {
             Pill::NeedsYou => "Needs you",
             Pill::Working => "Working",
             Pill::Idle => "Idle",
-            Pill::Ended => "Ended",
+            Pill::Ended => "Exited",
         }
     }
 
