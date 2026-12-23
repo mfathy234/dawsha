@@ -8,7 +8,7 @@ use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use iced::Task;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -33,7 +33,7 @@ fn file(app: &App) -> Option<PathBuf> {
         .map(|settings| settings.with_file_name("chats.json"))
 }
 
-fn ensure_read(app: &mut App) {
+pub(super) fn ensure_read(app: &mut App) {
     if app.chat.memory.read {
         return;
     }
@@ -234,6 +234,28 @@ fn gathered(app: &App, mut saved: Saved) -> Saved {
     let extra = saved.boxes.len().saturating_sub(BOXES_MAX);
     saved.boxes.drain(..extra);
     saved
+}
+
+/// The conversations that a kept relay went on from, when its newest one is among `listed`: resuming that one brings
+/// the whole chat back.
+pub(super) fn earlier_legs(app: &App, listed: &HashSet<&str>) -> HashSet<String> {
+    let Some(saved) = app.chat.memory.saved.as_ref() else {
+        return HashSet::new();
+    };
+    let whole = saved.relays.iter().filter_map(|relay| {
+        let (last, earlier) = relay.legs.split_last()?;
+        listed
+            .contains(last.conversation.as_str())
+            .then_some((last, earlier))
+    });
+    whole
+        .flat_map(|(last, earlier)| {
+            earlier
+                .iter()
+                .filter(|leg| leg.conversation != last.conversation)
+                .map(|leg| leg.conversation.clone())
+        })
+        .collect()
 }
 
 /// The agents that joined the relay chat `pane` is part of, in the order they did; empty for any other pane.

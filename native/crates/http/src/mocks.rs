@@ -268,7 +268,6 @@ fn serve(
     }
     response.push_str("\r\n");
     response.push_str(&response_body);
-    let _ = stream.write_all(response.as_bytes());
     let logged_path = path.split('?').next().unwrap_or("/").to_owned();
     let entry = MockHit {
         at: SystemTime::now()
@@ -284,6 +283,8 @@ fn serve(
         list.insert(0, entry.clone());
         list.truncate(LOG_LIMIT);
     }
+    // Logged first, so whoever has the answer finds its hit in the list.
+    let _ = stream.write_all(response.as_bytes());
     hit(id, entry);
 }
 

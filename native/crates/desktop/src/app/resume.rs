@@ -192,6 +192,7 @@ pub fn missing_project_notice(missing: &[String], selected: Option<&str>) -> Opt
 pub(super) fn refresh(app: &mut App) -> Task<Msg> {
     app.resume_request = app.resume_request.saturating_add(1);
     app.resume_loading = true;
+    super::chat_memory::ensure_read(app);
     load_resumable(folders(app), app.resume_request)
 }
 
