@@ -83,6 +83,7 @@ jobs:
         shell: pwsh
         run: pwsh packaging/build.ps1
       - name: Try the update from Dawsha 1 with the real programs
+        timeout-minutes: 8
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
