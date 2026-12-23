@@ -1,7 +1,6 @@
 //! A pane's tab row, shown once it has a second tab (Electron's `.tabs`).
 
 use crate::app::carry::{CarryMsg, Thing};
-use crate::app::pane_menu::Sub;
 use crate::app::sidebar::Menu;
 use crate::app::tabs::{group_of, members, TabsMsg, BAR};
 use crate::app::{App, Msg};
@@ -44,7 +43,7 @@ pub(super) fn bar<'a>(
     let right = app.sidebar_width() + GAP + rect.x + rect.width - SP3;
     let top = app.top_height() + GAP + rect.y + PANE_HEADER + BAR;
     let menu = Msg::Tabs(TabsMsg::Picker(session, right, top));
-    let open = app.pane_menu.sub == Some(Sub::Terminal)
+    let open = app.pane_menu.picker
         && matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session);
     line = line.push(ui::icon_btn(
         &look,

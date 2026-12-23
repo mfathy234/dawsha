@@ -658,6 +658,7 @@ pub(crate) fn preview_in_front(app: &App) -> bool {
             !files_view::overlaid(app) && files_nav::overlay(&app.files, p).is_none()
         }
         Layout::Http => !http::covered(&app.http),
+        Layout::Panel => true,
         _ => false,
     };
     screen_clear && window_clear(app)

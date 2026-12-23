@@ -150,3 +150,30 @@ fn a_second_start_hands_over_and_is_not_a_window() {
         [single::Ask::Show, single::Ask::MiniWindow]
     );
 }
+
+#[test]
+fn only_the_very_shell_a_drawer_had_goes_back_into_it() {
+    let drawer = restore::SavedDrawer {
+        owner: (1, 101),
+        shell: (2, 102),
+        folder: "C:\\work".into(),
+        open: true,
+    };
+    let saved = restore::Saved {
+        drawers: vec![drawer.clone()],
+        ..restore::Saved::default()
+    };
+    let file = folder("drawer").join("open-panes.json");
+    std::fs::write(&file, restore::encode(&saved)).expect("saved panes");
+    let Loaded::Saved(read) = restore::load(&file) else {
+        panic!("the list was not read");
+    };
+    assert_eq!(read.drawers, [drawer.clone()]);
+    let found = |running: &[(u64, u64)]| {
+        let running: Vec<_> = running.iter().copied().map(Some).collect();
+        restore::drawer_shell(&drawer, &running)
+    };
+    assert_eq!(found(&[(1, 101), (2, 102)]), Some(1));
+    assert_eq!(found(&[(1, 101), (2, 999)]), None);
+    assert_eq!(found(&[(2, 102)]), None);
+}

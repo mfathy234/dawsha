@@ -242,10 +242,14 @@ pub(super) fn save_example(app: &mut App) {
     else {
         return;
     };
-    let (Ok(mut request), Some(workspace)) = (
-        crate::app::http_editor::edited_request(&app.http),
-        app.http.workspace.as_ref(),
-    ) else {
+    let mut request = match crate::app::http_editor::edited_request(&app.http) {
+        Ok(request) => request,
+        Err(why) => {
+            app.http.error = Some(format!("Example not saved. {why}"));
+            return;
+        }
+    };
+    let Some(workspace) = app.http.workspace.as_ref() else {
         return;
     };
     let resolved = dawsha_http::resolve_request(

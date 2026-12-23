@@ -43,6 +43,9 @@ pub(super) fn resume(app: &mut App, entry: &ResumeEntry) -> Task<Msg> {
 
 /// Resolves a saved project folder and returns the plain path to launch, or a user-readable error.
 pub fn checked_folder(folder: &str) -> Result<String, String> {
+    if !dawsha_core::local_path::stays_local(std::path::Path::new(folder)) {
+        return Err(format!("Network folders are not opened: {folder}"));
+    }
     let path = std::fs::canonicalize(folder)
         .map_err(|_| format!("Project folder is missing: {folder}"))?;
     if !path.is_dir() {

@@ -72,6 +72,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         state => Some(state.label()),
     };
     let ink = if selected { Ink::Text } else { Ink::Text2 };
+    let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane, Ink::Accent);
     let mut face = row![
         ui::line(
             look,
@@ -79,7 +80,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
             Ink::Text3,
             crate::app::tabs::number(app, i).to_string()
         ),
-        crate::view::pane_head::mark_box(look, app, pane.kind),
+        mark,
     ]
     .spacing(ui::tokens::SP1)
     .align_y(Alignment::Center);
@@ -89,7 +90,8 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         .filter(|todo| todo.total > 0 && width >= 190.0)
         .map(|todo| format!("{}/{}", todo.done, todo.total));
     let closing = if close.is_some() { 28.0 } else { 0.0 };
-    let used = 58.0
+    let used = 38.0
+        + mark_width
         + closing
         + word.map_or(0.0, |w| {
             ui::text_width(w, Role::Caption, None) + ui::tokens::SP1

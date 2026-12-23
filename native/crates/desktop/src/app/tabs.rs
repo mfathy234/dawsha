@@ -28,8 +28,10 @@ pub struct Join {
     place: Option<usize>,
     /// The agent session being resumed.
     resumed: Option<String>,
-    /// The closed pane it was part of, and its place among that pane's tabs.
+    /// The closed or saved pane it was part of, and its place among that pane's tabs.
     batch: Option<(u64, usize)>,
+    /// It was the tab in front of a saved pane.
+    front: bool,
 }
 
 /// The sessions just closed that can be opened again, in tab order.
@@ -56,6 +58,8 @@ pub struct TabsState {
     arriving: Vec<(SessionId, Join)>,
     /// The reopened tabs already on screen, by batch and place.
     reopened: Vec<(u64, usize, SessionId)>,
+    /// The tab that stays in front of each saved pane, by batch.
+    fronted: Vec<(u64, SessionId)>,
 }
 
 #[derive(Debug, Clone)]
@@ -277,6 +281,29 @@ pub(super) fn add_tab(app: &mut App, i: usize, launcher: usize) -> bool {
     ask_session(app, launcher, Vec::new(), folder, join)
 }
 
+/// The first of the batch numbers for one saved layout's panes.
+pub(super) fn batch(app: &mut App) -> u64 {
+    app.tabs.requests += 1;
+    app.tabs.requests << 16
+}
+
+/// Starts a session as a tab of a saved pane: `tab` is that pane's batch, the tab's place and whether it is in front.
+pub(super) fn start_tab(
+    app: &mut App,
+    launcher: usize,
+    extra: Vec<String>,
+    folder: String,
+    tab: (u64, usize, bool),
+) {
+    let (batch, order, front) = tab;
+    let join = Join {
+        batch: Some((batch, order)),
+        front,
+        ..Join::default()
+    };
+    ask_session(app, launcher, extra, folder, join);
+}
+
 /// The supervisor said which session answered a request.
 pub(super) fn spawned(app: &mut App, request: u64, session: Option<SessionId>) {
     let Some(at) = app.tabs.asked.iter().position(|(r, _)| *r == request) else {
@@ -306,6 +333,14 @@ pub(super) fn appeared(app: &mut App, session: SessionId) {
     let group = join.group.filter(|&group| !members(app, group).is_empty());
     if let Some((batch, order)) = join.batch {
         rejoin(app, session, batch, order, join.place);
+        if join.front {
+            app.tabs.fronted.push((batch, session));
+        }
+        let kept = app.tabs.fronted.iter().find(|(b, _)| *b == batch);
+        if let Some(i) = kept.and_then(|&(_, s)| position(app, s)) {
+            front(app, i);
+            app.focused = i;
+        }
     } else if let Some(group) = group {
         let mut pane = app.panes.remove(i);
         pane.group = Some(group);
@@ -553,6 +588,7 @@ fn reopen(app: &mut App, offer: Offer) -> iced::Task<Msg> {
             place: offer.group.is_none().then_some(offer.place),
             resumed: Some(closed.session.clone()),
             batch: offer.group.is_none().then_some((batch, order)),
+            front: false,
         };
         open = resume(app, closed, folder, join).or(open);
     }
@@ -575,7 +611,7 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
         }
         TabsMsg::Picker(session, right, top) => {
             let menu = Menu::Pane(session, right, top);
-            let open = app.pane_menu.sub == Some(Sub::Terminal)
+            let open = app.pane_menu.picker
                 && app
                     .sidebar
                     .menu
@@ -584,6 +620,7 @@ pub(super) fn update(app: &mut App, message: TabsMsg) -> iced::Task<Msg> {
             app.sidebar.menu = (!open).then_some(menu);
             app.pane_menu = PaneMenu {
                 sub: Some(Sub::Terminal),
+                picker: true,
                 cursor: 0,
             };
         }

@@ -24,6 +24,8 @@ pub enum Sub {
 #[derive(Debug, Default)]
 pub struct PaneMenu {
     pub sub: Option<Sub>,
+    /// The list was opened by the tab row's "+", not by the pane's "…" button.
+    pub picker: bool,
     /// Where the arrow keys stand, counted over the rows that can be pressed.
     pub cursor: usize,
 }
@@ -356,10 +358,8 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
 
 pub(super) fn update(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
     if let PaneMenuMsg::Sub(sub) = message {
-        app.pane_menu = PaneMenu {
-            sub: Some(sub),
-            cursor: 0,
-        };
+        app.pane_menu.sub = Some(sub);
+        app.pane_menu.cursor = 0;
         return Task::none();
     }
     match message {

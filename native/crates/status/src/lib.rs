@@ -49,6 +49,8 @@ pub struct StatusInfo {
     pub context_percent: Option<f64>,
     /// The model's context window in tokens, when the agent says it.
     pub context_window: Option<u64>,
+    /// The tokens in the context, when the log says it.
+    pub context_tokens: Option<u64>,
     pub rate_limits: Vec<RateLimitWindow>,
     pub received_at: i64,
 }
@@ -193,6 +195,7 @@ pub fn parse_status_payload(text: &str, received_at: i64) -> Option<StatusInfo> 
         cost_usd: cost,
         context_percent: context,
         context_window,
+        context_tokens: None,
         rate_limits,
         received_at,
     })

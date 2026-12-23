@@ -236,6 +236,45 @@ fn gathered(app: &App, mut saved: Saved) -> Saved {
     saved
 }
 
+/// The agents that joined the relay chat `pane` is part of, in the order they did; empty for any other pane.
+pub(crate) fn relay_agents(app: &App, pane: &crate::pane::Pane) -> Vec<Kind> {
+    let session = pane.snapshot.session;
+    let live = app.chat.sessions().into_iter().find_map(|owner| {
+        let stretches = &app.chat.of(owner)?.stretches;
+        let ours = stretches.iter().any(|stretch| stretch.session == session);
+        (ours && stretches.len() > 1).then(|| {
+            stretches
+                .iter()
+                .map(|stretch| stretch.kind)
+                .collect::<Vec<_>>()
+        })
+    });
+    let kept = || {
+        let conversation = pane.agent_session.as_deref()?;
+        let relays = &app.chat.memory.saved.as_ref()?.relays;
+        let relay = relays.iter().find(|relay| {
+            relay
+                .legs
+                .iter()
+                .any(|leg| leg.conversation == conversation)
+        })?;
+        Some(
+            relay
+                .legs
+                .iter()
+                .filter_map(|leg| kind_of(&leg.agent))
+                .collect(),
+        )
+    };
+    let mut joined: Vec<Kind> = Vec::new();
+    for kind in live.or_else(kept).unwrap_or_default() {
+        if !joined.contains(&kind) {
+            joined.push(kind);
+        }
+    }
+    joined
+}
+
 /// Writes what changed, a few seconds apart.
 pub(super) fn tick(app: &mut App, now: Instant) {
     if app.chat.memory.save_at.is_some_and(|at| now < at) {

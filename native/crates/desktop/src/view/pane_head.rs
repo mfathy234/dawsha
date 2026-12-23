@@ -13,7 +13,7 @@ use crate::pane::{Kind as Agent, Pane};
 use crate::pr_watch_ui::PrWatchMsg;
 use crate::theme::{Palette, GAP};
 use crate::ui::drag::drag;
-use crate::ui::tokens::{ICON_XL, SP2};
+use crate::ui::tokens::{ICON_SM, ICON_XL, SP2};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, SegStyle, Tone};
 use iced::widget::container;
 use iced::{Element, Length, Rectangle};
@@ -91,11 +91,37 @@ fn send(message: SidebarMsg) -> Msg {
 }
 
 /// The agent's mark in a square of its own, so every title starts at the same place.
+const RELAY_ICON: f32 = 12.0;
+
 pub(super) fn mark_box<'a>(look: &Look, app: &App, kind: Agent) -> Element<'a, Msg> {
     container(home_marks::agent_mark(look, kind, app.settings.theme))
         .center_x(Length::Fixed(ICON_XL))
         .center_y(Length::Fixed(ICON_XL))
         .into()
+}
+
+/// What a tab or a row shows before a session's name, and its width: the agent's mark, or for a relay chat the
+/// relay icon and every agent that joined.
+pub(super) fn session_mark<'a>(
+    look: &Look,
+    app: &App,
+    pane: &Pane,
+    relay_ink: Ink,
+) -> (Element<'a, Msg>, f32) {
+    let joined = crate::app::chat_memory::relay_agents(app, pane);
+    if joined.is_empty() {
+        return (mark_box(look, app, pane.kind), ICON_XL);
+    }
+    let width = RELAY_ICON + joined.len() as f32 * (ICON_SM + 2.0);
+    let mut marks = iced::widget::row![ui::icon_ink(look, icons::RELAY, RELAY_ICON, relay_ink)]
+        .spacing(2)
+        .align_y(iced::Alignment::Center);
+    for kind in joined {
+        let (letter, bg, fg) = crate::theme::mark(kind, app.settings.theme);
+        marks = marks.push(ui::mark(look, letter, bg, fg, ICON_SM));
+    }
+    let marks = container(marks).center_y(Length::Fixed(ICON_XL));
+    (marks.into(), width)
 }
 
 /// The header of pane `i`, which stands at `rect` in the grid.
@@ -236,7 +262,8 @@ pub(super) fn pane_header<'a>(
     let header = crate::app::quiet::chrome(app, pane.snapshot.session).header;
     let top = app.top_height() + GAP + rect.y + header;
     let menu = send(SidebarMsg::Menu(Menu::Pane(session, right, top)));
-    let open = matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session);
+    let open = !app.pane_menu.picker
+        && matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session);
     add(
         icon_button(&look, icons::MORE, "Pane actions", open, menu),
         BUTTON,
