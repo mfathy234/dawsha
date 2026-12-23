@@ -333,6 +333,28 @@ pub fn code_editor<'a, M: Clone + 'a>(
     editor(look, content, None, on_action, height, Role::Mono)
 }
 
+/// [`code_editor`] with an id, so the keyboard can be put in it.
+pub fn code_editor_with_id<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    id: &'static str,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, line_px, font) = Role::Mono.metrics();
+    text_editor(content)
+        .id(iced::widget::Id::new(id))
+        .on_action(on_action)
+        .font(font)
+        .size(size)
+        .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
+        .height(Length::Fixed(height))
+        .padding(Padding::from([10.0, SP3]))
+        .style(move |_, status| area_style(&look, status))
+        .into()
+}
+
 /// The same well for words rather than code, in the interface font.
 pub fn text_box<'a, M: Clone + 'a>(
     look: &Look,

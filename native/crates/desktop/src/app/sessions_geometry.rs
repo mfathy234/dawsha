@@ -72,7 +72,7 @@ impl App {
     /// The peeked terminal, as a pane rectangle: its body is what the peek leaves between its
     /// header and reply box.
     pub fn peek_rect(&self) -> Rect {
-        let height = self.window.height - crate::ui::tokens::TOP_BAR;
+        let height = self.window.height - self.top_height();
         Rect {
             x: 0.0,
             y: 0.0,

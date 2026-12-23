@@ -1696,6 +1696,7 @@ dependencies = [
  "dawsha-profiler",
  "dawsha-recap",
  "dawsha-recordings",
+ "dawsha-remote",
  "dawsha-services",
  "dawsha-sessions",
  "dawsha-skills",
@@ -1716,8 +1717,10 @@ dependencies = [
  "iced_runtime",
  "image",
  "interprocess",
+ "mermaid-svg",
  "pdf-extract",
  "png 0.18.1",
+ "qrcode",
  "regex",
  "rfd",
  "serde_json",
@@ -1729,6 +1732,7 @@ dependencies = [
  "ttf-parser",
  "ureq",
  "url",
+ "win32job",
  "winresource",
 ]
 
@@ -1883,6 +1887,7 @@ dependencies = [
 name = "dawsha-recordings"
 version = "0.1.0"
 dependencies = [
+ "dawsha-core",
  "serde_json",
  "time",
 ]
@@ -1893,7 +1898,9 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "dawsha-devtools",
+ "dawsha-status",
  "getrandom 0.3.4",
+ "regex",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
@@ -6394,6 +6401,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"

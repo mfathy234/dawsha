@@ -7,12 +7,13 @@ use crate::ui::{self, IconSize, Look};
 use iced::Element;
 
 /// Draws the selected file with the existing syntax-coloured editor, or its empty state.
-pub(super) fn viewer(
-    state: &FilesState,
+pub(super) fn viewer<'a>(
+    state: &'a FilesState,
     p: Palette,
     dark: bool,
     font_size: f32,
-) -> Element<'_, Msg> {
+    jar: &str,
+) -> Element<'a, Msg> {
     let look = Look::new(p);
     let Some(tab) = state.active.and_then(|index| state.tabs.get(index)) else {
         return ui::empty_page(
@@ -49,6 +50,10 @@ pub(super) fn viewer(
             )
         ) {
             return match dawsha_files::preview_file(root, &tab.path) {
+                Ok(dawsha_files::PreviewState::DiagramSource {
+                    kind: dawsha_files::PreviewKind::PlantUml,
+                    text,
+                }) => plantuml_body(jar, root, &tab.path, text, &look),
                 Ok(preview) => preview_body(preview, state, &look),
                 Err(error) => ui::error_block(
                     &look,
@@ -146,6 +151,33 @@ fn preview_body(
         }
         PreviewState::TooLarge { message } => ui::empty_line(look, message),
     }
+}
+
+/// The drawing of a PlantUML file, or its source with why there is none yet.
+fn plantuml_body(
+    jar: &str,
+    root: &str,
+    path: &str,
+    text: String,
+    look: &Look,
+) -> Element<'static, Msg> {
+    let (note, severity) = match crate::plantuml::drawing(jar, root, path, &text) {
+        Some(Ok(svg)) => {
+            return ui::card_headed(look, "PlantUML", Vec::new(), ui::svg_preview(svg)).into()
+        }
+        Some(Err(why)) => (why, ui::Severity::Warning),
+        None => ("Drawing the diagram…".to_string(), ui::Severity::Info),
+    };
+    let content = iced::widget::column![
+        ui::callout(look, severity, note, None),
+        source_body(text, look),
+    ]
+    .spacing(ui::tokens::SP2);
+    ui::card(
+        look,
+        iced::widget::column![ui::group_header(look, "PlantUML", Vec::new()), content],
+    )
+    .into()
 }
 
 fn markdown_body(blocks: Vec<dawsha_files::MarkdownBlock>, look: &Look) -> Element<'static, Msg> {

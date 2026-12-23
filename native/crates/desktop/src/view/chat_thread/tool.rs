@@ -1,0 +1,173 @@
+//! A tool call in the thread: its row, the checklist or answers it carries, and what it shows when opened.
+
+use super::{message, Draw};
+use crate::app::turns::TurnMsg;
+use crate::app::Msg;
+use crate::chat::Row as ThreadRow;
+use crate::ui::chat_rows::{self, ToolLine};
+use crate::ui::chat_text::REPLY;
+use crate::ui::{self, icons, Ink, Role};
+use dawsha_chat::{TodoState, ToolCall, ToolCard};
+use iced::widget::{column, Column};
+use iced::Element;
+
+/// The most an opened call's output is tall before it scrolls.
+const OUTPUT_HEIGHT: f32 = 320.0;
+
+fn present(verb: &str) -> &str {
+    match verb {
+        "Ran" => "Running",
+        "Edited" => "Editing",
+        "Created" => "Creating",
+        "Read" => "Reading",
+        "Searched" => "Searching",
+        "Deleted" => "Deleting",
+        other => other,
+    }
+}
+
+fn icon(verb: &str) -> icons::Icon {
+    match verb {
+        "Ran" => icons::TOOL_SHELL,
+        "Edited" | "Deleted" => icons::TOOL_EDIT,
+        "Created" => icons::TOOL_CREATE,
+        "Read" => icons::TOOL_READ,
+        "Searched" => icons::TOOL_SEARCH,
+        "Task" | "Agent" => icons::TOOL_AGENT,
+        "WebFetch" | "WebSearch" => icons::TOOL_WEB,
+        "TodoWrite" => icons::TOOL_TODO,
+        "AskUserQuestion" => icons::TOOL_QUESTION,
+        other if other.starts_with("mcp__") => icons::TOOL_MCP,
+        _ => icons::TOOL_OTHER,
+    }
+}
+
+/// The verb and target a row reads for the tools whose log name is not words, and whether the target is mono.
+fn named(call: &ToolCall, verb: &str) -> (String, String, bool) {
+    let target = call.target.replace('\n', " ");
+    if let Some((server, tool)) = call
+        .verb
+        .strip_prefix("mcp__")
+        .and_then(|name| name.split_once("__"))
+    {
+        return (server.to_string(), tool.to_string(), true);
+    }
+    match (call.verb.as_str(), &call.card) {
+        ("TodoWrite", Some(ToolCard::Todos(todos))) => {
+            let done = todos.iter().filter(|todo| todo.1 == TodoState::Done);
+            let summary = format!("{} of {} done", done.count(), todos.len());
+            ("Todos".into(), summary, false)
+        }
+        ("ExitPlanMode", _) => ("Plan".into(), "for your approval".into(), false),
+        ("AskUserQuestion", Some(ToolCard::Answers(answers))) => {
+            let question = answers.first().map_or(target, |answer| answer.0.clone());
+            ("Asked".into(), question, false)
+        }
+        ("AskUserQuestion", _) => ("Asked".into(), target, false),
+        ("Task" | "Agent", _) => ("Agent".into(), target, false),
+        ("WebFetch", _) => ("Fetched".into(), target, true),
+        ("WebSearch", _) => ("Searched".into(), target, false),
+        _ => (verb.to_string(), target, true),
+    }
+}
+
+pub(super) fn row(
+    draw: &Draw<'_>,
+    place: usize,
+    row: &ThreadRow,
+    call: &ToolCall,
+) -> Element<'static, Msg> {
+    let look = &draw.look;
+    let working = draw
+        .app
+        .chat
+        .active_session()
+        .is_some_and(|session| crate::app::chat_view::working(draw.app, session));
+    let running = !call.done && working;
+    let ink = match (call.failed, running) {
+        (true, _) => Ink::Danger,
+        (false, true) => Ink::Accent,
+        _ => Ink::Text3,
+    };
+    let verb = if running {
+        present(&call.verb)
+    } else {
+        &call.verb
+    };
+    let (verb, target, mono) = named(call, verb);
+    let line = ToolLine {
+        icon: icon(&call.verb),
+        ink,
+        verb,
+        target,
+        mono,
+        added: call.added,
+        removed: call.removed,
+        found: draw
+            .app
+            .chat
+            .view
+            .find
+            .as_ref()
+            .and_then(|find| find.found.get(find.current))
+            .is_some_and(|(found, _)| *found == place),
+    };
+    let toggle = Msg::Turn(TurnMsg::Tool(call.id.clone()));
+    let mut body = column![chat_rows::tool_line(look, line, toggle)].spacing(ui::tokens::SP1);
+    match &call.card {
+        Some(ToolCard::Todos(todos)) => {
+            let items: Vec<(u8, String)> = todos
+                .iter()
+                .map(|(text, state)| {
+                    let mark = match state {
+                        TodoState::Pending => 0,
+                        TodoState::Active => 1,
+                        TodoState::Done => 2,
+                    };
+                    (mark, ui::isolate(text))
+                })
+                .collect();
+            body = body.push(chat_rows::checklist(look, &items));
+        }
+        Some(ToolCard::Answers(answers)) => body = body.push(answered(draw, answers)),
+        _ => {}
+    }
+    if draw.app.turns.open_tools.contains(&call.id) {
+        body = body.push(detail(draw, row, call));
+    }
+    body.into()
+}
+
+fn answered(draw: &Draw<'_>, answers: &[(String, String)]) -> Element<'static, Msg> {
+    let look = &draw.look;
+    let mut list = Column::new().spacing(ui::tokens::SP1);
+    for (question, answer) in answers {
+        list = list
+            .push(ui::tc(look, Role::Body, Ink::Text3, question.clone()))
+            .push(ui::t(look, Role::Label, answer.clone()));
+    }
+    chat_rows::thread_block(look, list)
+}
+
+/// A plan as formatted text; anything else as the command and what it printed.
+fn detail(draw: &Draw<'_>, row: &ThreadRow, call: &ToolCall) -> Element<'static, Msg> {
+    let look = &draw.look;
+    if let Some(ToolCard::Plan(plan)) = &call.card {
+        let doc = draw.app.chat.view.doc(plan);
+        let place = draw.skipped;
+        let body = message::formatted(draw, place, (REPLY, true), &row.text, &doc);
+        return chat_rows::thread_block(look, body);
+    }
+    let output = if call.output.is_empty() {
+        "No output."
+    } else {
+        &call.output
+    };
+    let text = if call.verb == "Ran" {
+        format!("$ {}\n\n{output}", call.target)
+    } else {
+        output.to_string()
+    };
+    let words = ui::tc(look, Role::MonoSm, Ink::Text2, text);
+    chat_rows::thread_block(look, ui::scroll_fit(look, words, OUTPUT_HEIGHT))
+}

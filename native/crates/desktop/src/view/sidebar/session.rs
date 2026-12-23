@@ -109,7 +109,7 @@ pub(super) fn session<'a>(
         .spacing(ui::tokens::SP3)
         .align_y(Alignment::Start)
         .padding(Padding::from([6.0, 0.0]));
-    let top = menu_top(&data.rows, at, app.sidebar.scroll);
+    let top = menu_top(app, &data.rows, at, app.sidebar.scroll);
     let menu = open(Menu::Session(session.id, top));
     let actions = hovered.then(|| {
         row![

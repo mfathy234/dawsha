@@ -62,7 +62,9 @@ pub(super) fn footers(app: &App, visible: &[(usize, Rect)]) -> HashSet<SessionId
             continue;
         };
         let session = pane.snapshot.session;
-        if !peek && pane_foot(app, pane).is_some_and(|foot| foot.shows(fit(app, rect.w))) {
+        let ruled = app.rule_line(*index).is_some();
+        if !peek && (ruled || pane_foot(app, pane).is_some_and(|foot| foot.shows(fit(app, rect.w))))
+        {
             footers.insert(session);
         } else {
             footers.remove(&session);

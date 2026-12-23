@@ -5,13 +5,14 @@ use crate::accounts_view::AccountsView;
 use crate::app::{App, Msg};
 use crate::ui::{self, Ink, Kind, Look, Role};
 use crate::view::account_card::{account_card, CardState};
+use crate::view::stops::Stops;
 use dawsha_accounts::{AccountSettings, NearLimit, OpenTabs, PickBy, WindowChoice};
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
 const FOOTNOTE: &str = "Logins are encrypted with your system keystore and kept in Dawsha\u{2019}s own folder. They never leave this computer, and Dawsha never signs an account out.";
 
-fn pending_notice<'a>(look: &Look, busy: bool) -> Element<'a, Msg> {
+fn pending_notice<'a>(look: &Look, busy: bool, stops: &Stops) -> Element<'a, Msg> {
     column![
         ui::callout(
             look,
@@ -19,34 +20,36 @@ fn pending_notice<'a>(look: &Look, busy: bool) -> Element<'a, Msg> {
             "Waiting for you to sign in. Finish the login in the Claude tab Dawsha opened; it is saved as soon as it completes. If Claude does not ask, type /login there.",
             None,
         ),
-        ui::btn(look, Kind::Default, "Cancel")
-            .on_press_maybe((!busy).then_some(Msg::CancelAddAccount)),
+        stops.stop(
+            look,
+            ui::btn(look, Kind::Default, "Cancel")
+                .on_press_maybe((!busy).then_some(Msg::CancelAddAccount)),
+            (!busy).then_some(Msg::CancelAddAccount),
+        ),
     ]
     .spacing(ui::tokens::SP2)
     .into()
 }
 
-fn empty<'a>(view: &AccountsView, look: &Look, busy: bool) -> Element<'a, Msg> {
+fn empty<'a>(view: &AccountsView, look: &Look, busy: bool, stops: &Stops) -> Element<'a, Msg> {
     let ready = !busy && !view.pending_add;
     let mut actions = Vec::new();
     if let Some(email) = &view.live_email {
-        actions.push(
-            ui::btn(look, Kind::Primary, format!("Save {email}"))
-                .on_press_maybe(ready.then_some(Msg::SaveAccount))
-                .into(),
-        );
+        let press = ready.then_some(Msg::SaveAccount);
+        let button =
+            ui::btn(look, Kind::Primary, format!("Save {email}")).on_press_maybe(press.clone());
+        actions.push(stops.stop(look, button, press));
     }
     let (kind, label) = if view.live_email.is_some() {
         (Kind::Default, "Add another account")
     } else {
         (Kind::Primary, "Add account")
     };
-    actions.push(
-        ui::btn(look, kind, label)
-            .icon(ui::icons::PLUS)
-            .on_press_maybe(ready.then_some(Msg::AskAddAccount(None)))
-            .into(),
-    );
+    let press = ready.then_some(Msg::AskAddAccount(None));
+    let button = ui::btn(look, kind, label)
+        .icon(ui::icons::PLUS)
+        .on_press_maybe(press.clone());
+    actions.push(stops.stop(look, button, press));
     ui::empty(
         look,
         "Switch between Claude accounts",
@@ -55,7 +58,7 @@ fn empty<'a>(view: &AccountsView, look: &Look, busy: bool) -> Element<'a, Msg> {
     )
 }
 
-fn saved<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
+fn saved<'a>(app: &App, look: &Look, stops: &Stops) -> Vec<Block<'a>> {
     let accounts = &app.panel.accounts;
     let mut blocks = Vec::new();
     for error in [&accounts.error, &accounts.watch_error]
@@ -93,7 +96,7 @@ fn saved<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     }
     let busy = accounts.busy;
     if view.pending_add {
-        blocks.push(Block::Free(pending_notice(look, busy)));
+        blocks.push(Block::Free(pending_notice(look, busy, stops)));
     } else if let (Some(email), false, false) =
         (&view.live_email, view.live_saved, view.rows.is_empty())
     {
@@ -104,22 +107,30 @@ fn saved<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
                 format!("Claude Code is signed in as {email}, which is not saved yet.")
             )
             .width(Length::Fill),
-            ui::btn(look, Kind::Default, "Save it")
-                .on_press_maybe((!busy).then_some(Msg::SaveAccount)),
+            stops.stop(
+                look,
+                ui::btn(look, Kind::Default, "Save it")
+                    .on_press_maybe((!busy).then_some(Msg::SaveAccount)),
+                (!busy).then_some(Msg::SaveAccount),
+            ),
         ]
         .spacing(ui::tokens::SP3)
         .align_y(iced::Alignment::Center);
         blocks.push(Block::Free(notice.into()));
     }
     if view.rows.is_empty() {
-        blocks.push(Block::Free(empty(view, look, busy)));
+        blocks.push(Block::Free(empty(view, look, busy, stops)));
         return blocks;
     }
     let ready = !busy && !view.pending_add;
     let toolbar = row![
-        ui::btn(look, Kind::Primary, "Add account")
-            .icon(ui::icons::PLUS)
-            .on_press_maybe(ready.then_some(Msg::AskAddAccount(None))),
+        stops.stop(
+            look,
+            ui::btn(look, Kind::Primary, "Add account")
+                .icon(ui::icons::PLUS)
+                .on_press_maybe(ready.then_some(Msg::AskAddAccount(None))),
+            ready.then_some(Msg::AskAddAccount(None)),
+        ),
         Space::new().width(Length::Fill),
         ui::tc(
             look,
@@ -140,7 +151,7 @@ fn saved<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     };
     let mut cards = column![].spacing(ui::tokens::SP3);
     for index in 0..view.rows.len() {
-        cards = cards.push(account_card(&view.rows, index, &state, *look));
+        cards = cards.push(account_card(&view.rows, index, &state, *look, stops));
     }
     blocks.push(Block::Free(cards.into()));
     blocks
@@ -269,7 +280,10 @@ fn preferences<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
 }
 
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
-    let mut blocks = saved(app, look);
+    let stops = Stops::new(app.settings_screen.focus);
+    let mut blocks = saved(app, look, &stops);
+    // The cards' stops stand before the rows below them.
+    blocks.push(Block::Stops(stops.into_presses()));
     blocks.push(Block::Panel(preferences(app, look)));
     blocks.push(Block::Free(
         ui::tc(look, Role::Secondary, Ink::Text3, FOOTNOTE).into(),

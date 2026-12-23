@@ -13,6 +13,9 @@ pub mod board_tabs;
 pub mod button;
 pub mod card;
 pub mod chart;
+pub mod chat_rows;
+mod chat_table;
+pub mod chat_text;
 pub mod chip;
 pub mod code_layout;
 pub mod code_view;
@@ -66,6 +69,7 @@ pub mod placed;
 pub mod popover;
 pub mod press;
 pub mod project_icon;
+pub mod qr_code;
 pub mod resize_grip;
 pub mod reveal;
 pub mod review;
@@ -89,6 +93,7 @@ pub mod switch;
 pub mod table;
 pub mod tabs;
 pub mod tags;
+pub mod term_parts;
 pub mod theme_card;
 pub mod tokens;
 pub mod tree;
@@ -127,11 +132,13 @@ pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone}
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use columns::{stacked, Stack};
 pub use context_area::context_area;
-pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
+pub use dialog::{
+    confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, shorten, Verb,
+};
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
-    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
-    field, message_box, text_box, toggle, toggle_maybe,
+    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_id,
+    code_editor_with_placeholder, field, message_box, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
@@ -187,6 +194,9 @@ pub use states::{
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
+pub use term_parts::{
+    term_card, term_cover, term_flash, term_images, term_mark, term_pop, term_strip, ImagePiece,
+};
 pub use typo::{
     clamp_lines, fill_line, fit_text, fit_width, isolate, joined, line, ltr, sample, t, tc,
     text_width, Role,

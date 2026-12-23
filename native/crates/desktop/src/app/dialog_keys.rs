@@ -37,11 +37,72 @@ impl App {
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.settings_screen.typed.ask.is_some() {
+        return Some(Msg::SettingsScreen(
+            super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::CancelLimit),
+        ));
+    }
+    if app.settings_screen.typed.guide.is_some() {
+        return Some(Msg::SettingsScreen(
+            super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::Guide(None)),
+        ));
+    }
+    if app.show_theme_picker {
+        return Some(Msg::SettingsScreen(
+            super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::ThemePicker(
+                false,
+            )),
+        ));
+    }
+    if app.show_settings {
+        if app.panel.mcp.confirm_remove.is_some() {
+            return Some(Msg::CancelRemoveMcp);
+        }
+        if app.panel.mcp.form.is_some() {
+            return Some(Msg::CloseMcpForm);
+        }
+        if app.connected_accounts.remove_account.is_some() {
+            return Some(Msg::ConnectedAccounts(
+                crate::connected_accounts_ui::ConnectedAccountsMsg::CancelRemove,
+            ));
+        }
+        if app.instructions.confirm_overwrite {
+            return Some(Msg::CancelOverwriteInstruction);
+        }
+        if app.instructions.confirm_discard {
+            return Some(Msg::CancelDiscardInstruction);
+        }
+    }
+    if app.when_done.dialog.is_some() {
+        return Some(Msg::WhenDone(super::when_done::RuleMsg::Cancel));
+    }
     if app.keyboard.settings.restore_ask {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }
+    if app.show_settings {
+        if app.remote_remove_device.is_some() {
+            return Some(Msg::CancelRemoveRemoteDevice);
+        }
+        if app.remote_confirm_permission.is_some()
+            || app.remote_confirm_config
+            || app.remote_install.asking
+        {
+            return Some(Msg::Remote(super::RemoteUiMsg::CancelAsk));
+        }
+    }
     if app.highlights.ask.is_some() {
         return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
+    }
+    if app.chat.view.delete_comment.is_some() {
+        use super::chat_view::{comments::CommentMsg, ChatViewMsg};
+        let keep = CommentMsg::DeleteAnswer(false);
+        return Some(Msg::ChatView(ChatViewMsg::Comment(keep)));
+    }
+    if app.chat.view.summary.is_some() {
+        return Some(Msg::ChatView(super::chat_view::ChatViewMsg::SummaryClose));
+    }
+    if app.chat.view.large_diagram.is_some() {
+        return Some(Msg::ChatView(super::chat_view::ChatViewMsg::DiagramClose));
     }
     if app.whats_new.is_some() {
         return Some(Msg::WhatsNew(None));

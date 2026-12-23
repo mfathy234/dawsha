@@ -46,6 +46,10 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
             "Project instruction files and their editor.",
         ),
         SettingsSection::Import => ("Import", "Bring settings from another Dawsha installation."),
+        SettingsSection::RemoteAccess => (
+            "Remote access",
+            "Reach this Dawsha installation from your own devices.",
+        ),
         SettingsSection::Updates => ("Updates", "Keep Dawsha current."),
         SettingsSection::About => ("About", "Version, links and where your data lives."),
     }
@@ -69,6 +73,7 @@ fn index(section: SettingsSection) -> &'static str {
         S::ProjectSetup => "worktree local files setup command",
         S::Instructions => "CLAUDE.md AGENTS.md instruction files",
         S::Import => "Import settings file Export settings preview projects preferences",
+        S::RemoteAccess => "phone tunnel Cloudflare install pairing code QR link devices permissions commands questions messages sessions terminal output notifications alerts",
         S::Updates => "Current version status check now download install",
         S::About => "Version GitHub repository releases license data folder settings file",
     }

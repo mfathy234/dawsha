@@ -9,14 +9,17 @@ use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::Term;
 
+use crate::images::{place, Cells, Scanner};
 use crate::osc::{OscEvent, OscParser};
 use alacritty_terminal::term::cell::Cell;
 use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor};
 use dawsha_core::ids::SessionId;
+use dawsha_core::message::{HistoryRow, Picture, HISTORY_ROW_LIMIT};
 use dawsha_core::snapshot::{Cursor, LinkRun, Snapshot};
 use dawsha_core::style::{
     runs_from_looks, Color, Look, Run, BOLD, DIM, INVERSE, ITALIC, STRIKE, UNDERLINE,
 };
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 /// Collects what the terminal wants to write back to the program, such as the answer to a cursor
@@ -40,7 +43,27 @@ pub struct Screen {
     parser: Processor,
     osc: OscParser,
     osc_events: Vec<OscEvent>,
+    scanner: Scanner,
+    /// The cell size in pixels while a window wants images; None drops them.
+    cell_pixels: Option<(u16, u16)>,
+    pictures: VecDeque<(u32, Picture)>,
+    new_pictures: Vec<u32>,
+    next_picture: u32,
+    /// When rows were written: (row counted from the oldest history row, Unix milliseconds), rows ascending.
+    stamps: Vec<(usize, u64)>,
 }
+
+/// The scheme of the link runs that mark an image's cells: `dawsha-image:<id>:<image row>:<first column>`.
+pub const IMAGE_SCHEME: &str = "dawsha-image:";
+/// What one pane keeps of the images it was sent.
+const PICTURE_BYTES: usize = 16 * 1024 * 1024;
+const PICTURE_COUNT: usize = 64;
+const IMAGE_CELLS_PER_READ: usize = 100_000;
+const STAMP_GAP_MS: u64 = 400;
+const MOST_STAMPS: usize = 3000;
+/// alacritty's default history; once it is full, rows move without the count saying so.
+const SCROLLBACK: usize = 10_000;
+const HISTORY_BYTES: usize = 3 * 1024 * 1024;
 
 impl Screen {
     /// Creates a new screen with the given columns and rows.
@@ -63,13 +86,176 @@ impl Screen {
             parser,
             osc: secret.map_or_else(OscParser::default, OscParser::with_secret),
             osc_events: Vec::new(),
+            scanner: Scanner::default(),
+            cell_pixels: None,
+            pictures: VecDeque::new(),
+            new_pictures: Vec::new(),
+            next_picture: 0,
+            stamps: Vec::new(),
         }
     }
 
     /// Feeds bytes into the terminal's processor.
     pub fn feed(&mut self, bytes: &[u8]) {
         self.osc_events.extend(self.osc.feed(bytes));
-        self.parser.advance(&mut self.term, bytes);
+        let mut from = 0;
+        // A few bytes can ask for thousands of cells, so one read writes only so many.
+        let mut room = IMAGE_CELLS_PER_READ;
+        if let Some((width, height)) = self.cell_pixels {
+            for (end, raw) in self.scanner.feed(bytes) {
+                self.parser
+                    .advance(&mut self.term, bytes.get(from..end).unwrap_or_default());
+                from = end;
+                let (cols, rows) = self.size();
+                let cells = Cells {
+                    width,
+                    height,
+                    cols,
+                    rows,
+                };
+                if let Some(picture) = place(raw, cells) {
+                    room = room.saturating_sub(self.show(picture, cells, room));
+                }
+            }
+        }
+        self.parser
+            .advance(&mut self.term, bytes.get(from..).unwrap_or_default());
+        self.stamp();
+    }
+
+    /// Turns images on, with the size of a cell, or off; turned off, the kept images go.
+    pub fn set_images(&mut self, cell_pixels: Option<(u16, u16)>) {
+        self.cell_pixels = cell_pixels.filter(|(w, h)| *w > 0 && *h > 0);
+        if self.cell_pixels.is_none() {
+            self.scanner = Scanner::default();
+            self.pictures.clear();
+            self.new_pictures.clear();
+        }
+    }
+
+    /// Writes the cells an image covers as linked blanks, so it scrolls, clears and rewraps with them, and leaves
+    /// the cursor under it.
+    fn show(&mut self, picture: Picture, cells: Cells, budget: usize) -> usize {
+        let col = self.term.grid().cursor.point.column.0;
+        let room = usize::from(cells.cols).saturating_sub(col);
+        let wide = usize::from(picture.width.div_ceil(cells.width)).min(room);
+        let tall = usize::from(picture.height.div_ceil(cells.height));
+        if wide == 0 || tall == 0 || wide * tall > budget {
+            return 0;
+        }
+        let id = self.next_picture;
+        self.next_picture = self.next_picture.wrapping_add(1);
+        let back = if col > 0 {
+            format!("\r\n\x1b[{col}C")
+        } else {
+            "\r\n".into()
+        };
+        let blank = " ".repeat(wide);
+        let mut out = String::new();
+        for row in 0..tall {
+            out.push_str(&format!(
+                "\x1b]8;;{IMAGE_SCHEME}{id}:{row}:{col}\x1b\\{blank}\x1b]8;;\x1b\\{back}"
+            ));
+        }
+        self.parser.advance(&mut self.term, out.as_bytes());
+        self.pictures.push_back((id, picture));
+        self.new_pictures.push(id);
+        let mut bytes: usize = self.pictures.iter().map(|(_, p)| p.data.len()).sum();
+        while self.pictures.len() > PICTURE_COUNT || bytes > PICTURE_BYTES {
+            let Some((_, old)) = self.pictures.pop_front() else {
+                break;
+            };
+            bytes -= old.data.len();
+        }
+        wide * tall
+    }
+
+    /// The images that arrived since the last call.
+    pub fn take_new_pictures(&mut self) -> Vec<(u32, Picture)> {
+        let new = std::mem::take(&mut self.new_pictures);
+        self.pictures
+            .iter()
+            .filter(|(id, _)| new.contains(id))
+            .cloned()
+            .collect()
+    }
+
+    /// Every image still kept, for a window that just connected.
+    pub fn pictures(&self) -> impl Iterator<Item = &(u32, Picture)> {
+        self.pictures.iter()
+    }
+
+    fn stamp(&mut self) {
+        let history = self.term.grid().history_size();
+        if history >= SCROLLBACK || self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        if self
+            .stamps
+            .last()
+            .is_some_and(|(_, at)| now.saturating_sub(*at) < STAMP_GAP_MS)
+        {
+            return;
+        }
+        let row = history
+            + usize::try_from(self.term.grid().cursor.point.line.0.max(0)).unwrap_or_default();
+        while self.stamps.last().is_some_and(|(at, _)| *at >= row) {
+            self.stamps.pop();
+        }
+        self.stamps.push((row, now));
+        if self.stamps.len() > MOST_STAMPS {
+            self.stamps.drain(..self.stamps.len() - MOST_STAMPS);
+        }
+    }
+
+    /// The newest rows of the history and the screen with their looks, the row that is the top of the live screen,
+    /// and how far the view is scrolled back.
+    pub fn history(&self) -> (Vec<HistoryRow>, u32, u32) {
+        // A full-screen program has no history to read.
+        if self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return (Vec::new(), 0, 0);
+        }
+        let (_, screen) = self.size();
+        let history = self.term.grid().history_size();
+        let newest = i32::from(screen);
+        let oldest = -i32::try_from(history).unwrap_or(i32::MAX);
+        let last_column = Column(self.term.columns().saturating_sub(1));
+        let mut rows = Vec::new();
+        let mut bytes = 0;
+        for line in (oldest..newest).rev() {
+            let (text, looks) = self.cells(Line(line));
+            let wrapped = line > oldest
+                && self.term.grid()[Line(line - 1)][last_column]
+                    .flags
+                    .contains(Flags::WRAPLINE);
+            let text = text.trim_end_matches(' ').to_string();
+            let runs = runs_from_looks(&looks);
+            bytes += text.len() + runs.len() * 11 + 16;
+            if rows.len() == HISTORY_ROW_LIMIT || bytes > HISTORY_BYTES {
+                break;
+            }
+            let absolute = usize::try_from(line - oldest).unwrap_or_default();
+            let stamp = self.stamps.partition_point(|(row, _)| *row < absolute);
+            rows.push(HistoryRow {
+                text,
+                runs,
+                wrapped,
+                at: self.stamps.get(stamp).map_or(0, |(_, at)| *at),
+            });
+        }
+        rows.reverse();
+        let top = rows.len().saturating_sub(usize::from(screen));
+        while rows.len() > top + 1 && rows.last().is_some_and(|row| row.text.is_empty()) {
+            rows.pop();
+        }
+        (
+            rows,
+            u32::try_from(top).unwrap_or(u32::MAX),
+            u32::try_from(self.display_offset()).unwrap_or(u32::MAX),
+        )
     }
 
     /// Takes terminal events collected from the same PTY bytes as the screen.
@@ -247,19 +433,30 @@ impl Screen {
                 {
                     continue;
                 }
+                // An image is placed by cell, not by character.
+                let image = cell
+                    .hyperlink()
+                    .is_some_and(|link| link.uri().starts_with(IMAGE_SCHEME));
+                let start = if image {
+                    u16::try_from(x).unwrap_or(u16::MAX)
+                } else {
+                    at
+                };
                 let marks = cell.zerowidth().map_or(0, <[char]>::len);
                 let width = u16::try_from(marks + 1).unwrap_or(1);
                 if let Some(link) = cell.hyperlink() {
                     let url = link.uri();
                     let room = runs.len() < LINK_RUNS;
                     match runs.last_mut() {
-                        Some(run) if run.row == y && run.col + run.len == at && run.url == url => {
+                        Some(run)
+                            if run.row == y && run.col + run.len == start && run.url == url =>
+                        {
                             run.len = run.len.saturating_add(width);
                         }
                         _ if room && url.len() <= LINK_BYTES => {
                             runs.push(LinkRun {
                                 row: y,
-                                col: at,
+                                col: start,
                                 len: width,
                                 url: url.to_string(),
                             });

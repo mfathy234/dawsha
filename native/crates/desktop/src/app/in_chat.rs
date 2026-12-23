@@ -17,10 +17,20 @@ pub struct Continue {
     pub error: Option<String>,
 }
 
+/// Hands the tab what Settings say about its looks.
+pub(super) fn sync_looks(app: &mut App) {
+    app.panel.session.ui.compact = app.settings.more.compact_inventory;
+    app.panel.session.ui.live = app.settings.more.live_activity_motion;
+}
+
 fn run(app: &mut App, action: RowAction) -> Task<Msg> {
     match action {
         RowAction::Move(card, step) => return update(app, InChatMsg::Move(card, step)),
         RowAction::ResetOrder => return update(app, InChatMsg::ResetOrder),
+        RowAction::Density(compact) => {
+            super::change_settings(app, |s| s.more.compact_inventory = compact);
+            sync_looks(app);
+        }
         RowAction::Copy(text) => return super::clips::copied(app, text),
         RowAction::Browser(url) => return super::update(app, Msg::OpenExternal(url)),
         RowAction::AddToPrompt(path) => {
@@ -121,6 +131,11 @@ pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
                 ("Move down", RowAction::Move(card, 1)),
                 ("Move to top", RowAction::Move(card, -far)),
                 ("Reset order", RowAction::ResetOrder),
+                if app.settings.more.compact_inventory {
+                    ("Comfortable rows", RowAction::Density(false))
+                } else {
+                    ("Compact rows", RowAction::Density(true))
+                },
             ];
             app.panel.session.ui.menu = Some((entries, app.cursor_position));
         }

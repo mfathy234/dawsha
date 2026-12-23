@@ -1,5 +1,6 @@
 //! The terminal text of a pane: rows split into styled spans, with the selection and the cursor.
 
+use super::terminal_arabic::ArabicRow;
 use crate::app::{App, Msg};
 use crate::highlights::first_match;
 use crate::paint::paint;
@@ -70,7 +71,8 @@ pub(super) fn terminal_snapshot<'a>(
     let size = app.settings.font_size;
     let dark = !app.settings.theme.is_light();
     let cursor = with_cursor.then_some(snapshot.cursor);
-    let shaping = if app.settings.terminal_text.ligatures {
+    let ligatures = app.settings.terminal_text.ligatures;
+    let shaping = if ligatures {
         Shaping::Advanced
     } else {
         Shaping::Auto
@@ -100,7 +102,7 @@ pub(super) fn terminal_snapshot<'a>(
             !s.is_empty() && (a.row..=b.row).contains(&r)
         });
         let cursor_col = cursor
-            .filter(|c| usize::from(c.row) == r && !dawsha_terminal::bidi::has_arabic(&line))
+            .filter(|c| usize::from(c.row) == r)
             .map(|c| usize::from(c.col));
         let web_range = web
             .as_ref()
@@ -114,6 +116,34 @@ pub(super) fn terminal_snapshot<'a>(
             let tint = color.map(|color| color.tint());
             crate::ui::highlighted(row, tint, !dark, Length::Fixed(cell_h))
         };
+        if dawsha_terminal::bidi::has_arabic(raw) {
+            let row = ArabicRow {
+                raw,
+                runs,
+                visual: kind.prints_visual_order(),
+                height: cell_h,
+                size,
+            };
+            let style = RowStyle {
+                palette: &p,
+                dark,
+                font: crate::ui::fonts::terminal(),
+                ligatures,
+            };
+            let drawn = row.draw(
+                |c| Cell {
+                    look: look_at(runs, c),
+                    selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
+                    cursor: Some(c) == cursor_col,
+                    web: web_range.as_ref().is_some_and(|range| range.contains(&c)),
+                    link: None,
+                    link_underlined: false,
+                },
+                cursor_col,
+                style,
+            );
+            return mark(drawn, matched);
+        }
         // Plain rows (most of them) skip the per-character work.
         // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
         if cursor_col.is_none()
@@ -122,6 +152,12 @@ pub(super) fn terminal_snapshot<'a>(
             && file_ranges.is_empty()
             && web_range.is_none()
         {
+            // Basic shaping joins nothing; a row that needs the full shaper is kept apart symbol by symbol.
+            let line = if ligatures || line.is_ascii() {
+                line
+            } else {
+                crate::arabic_rows::unjoined(' ', &line).into_owned()
+            };
             let plain = text(line)
                 .shaping(shaping)
                 .font(crate::ui::fonts::terminal())
@@ -129,21 +165,6 @@ pub(super) fn terminal_snapshot<'a>(
                 .line_height(iced::Pixels(cell_h));
             return mark(plain.into(), matched);
         }
-        // Visual-order rows were turned back into reading order, so their runs no longer line up
-        // character by character; they keep only the row's first look.
-        let runs: Vec<Run> = if kind.prints_visual_order() && dawsha_terminal::bidi::has_arabic(raw)
-        {
-            runs.first()
-                .map(|r| {
-                    vec![Run {
-                        len: u16::MAX,
-                        look: r.look,
-                    }]
-                })
-                .unwrap_or_default()
-        } else {
-            runs.to_vec()
-        };
         let chars: Vec<char> = line.chars().collect();
         let hovered = app
             .hovered_cell()
@@ -155,7 +176,7 @@ pub(super) fn terminal_snapshot<'a>(
             crate::file_links::link_should_underline(app.modifiers.control(), hovered, start..end)
         };
         let cell = |c: usize| Cell {
-            look: look_at(&runs, c),
+            look: look_at(runs, c),
             selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
             cursor: Some(c) == cursor_col,
             web: web_range.as_ref().is_some_and(|range| range.contains(&c)),
@@ -170,7 +191,7 @@ pub(super) fn terminal_snapshot<'a>(
         };
         let spans = row_spans(
             &chars,
-            &runs,
+            runs,
             cursor_col,
             &file_refs,
             cell,
@@ -178,6 +199,7 @@ pub(super) fn terminal_snapshot<'a>(
                 palette: &p,
                 dark,
                 font: crate::ui::fonts::terminal(),
+                ligatures,
             },
         );
         let folder = links.map(|(_, folder)| folder.to_string());
@@ -190,22 +212,92 @@ pub(super) fn terminal_snapshot<'a>(
     Column::with_children(rows).width(Length::Fill).into()
 }
 
-/// What decides how one character is drawn.
-#[derive(Clone, Copy, PartialEq)]
-struct Cell {
-    look: Look,
-    selected: bool,
-    cursor: bool,
-    link: Option<usize>,
-    link_underlined: bool,
-    /// Part of the web address under the pointer.
-    web: bool,
+/// One logical line of the history, made of the screen rows it wrapped over.
+pub(super) fn history_line<'a>(
+    app: &App,
+    rows: &[dawsha_core::message::HistoryRow],
+    kind: crate::pane::Kind,
+    p: Palette,
+) -> Element<'a, Msg> {
+    let size = app.settings.font_size;
+    let dark = !app.settings.theme.is_light();
+    let font = crate::ui::fonts::terminal();
+    let mut chars = Vec::new();
+    let mut looks = Vec::new();
+    for row in rows {
+        for (at, c) in row.text.chars().enumerate() {
+            chars.push(c);
+            looks.push(look_at(&row.runs, at));
+        }
+    }
+    let printed: String = chars.iter().collect();
+    if dawsha_terminal::bidi::has_arabic(&printed) {
+        let drawn = rows.iter().map(|row| {
+            let line = ArabicRow {
+                raw: &row.text,
+                runs: &row.runs,
+                visual: kind.prints_visual_order(),
+                height: app.cell().1,
+                size,
+            };
+            let style = RowStyle {
+                palette: &p,
+                dark,
+                font,
+                ligatures: app.settings.terminal_text.ligatures,
+            };
+            let cell = |c| Cell {
+                look: look_at(&row.runs, c),
+                ..Cell::default()
+            };
+            line.draw(cell, None, style)
+        });
+        return Column::with_children(drawn).width(Length::Fill).into();
+    }
+    if chars.is_empty() {
+        chars.push(' ');
+        looks.push(Look::default());
+    }
+    let mut spans: Vec<Span<'a, (), iced::Font>> = Vec::new();
+    let mut start = 0;
+    while start < chars.len() {
+        let mut end = start + 1;
+        while end < chars.len() && looks[end] == looks[start] {
+            end += 1;
+        }
+        let look = paint(looks[start], &p, dark);
+        let piece: String = chars[start..end].iter().collect();
+        let mut s = span(piece)
+            .font(crate::ui::fonts::with_family(look.font, font))
+            .color(look.fg)
+            .underline(look.underline)
+            .strikethrough(look.strike);
+        if let Some(bg) = look.bg {
+            s = s.background(bg);
+        }
+        spans.push(s);
+        start = end;
+    }
+    rich_text(spans).size(size).into()
 }
 
-struct RowStyle<'a> {
-    palette: &'a Palette,
-    dark: bool,
-    font: iced::Font,
+/// What decides how one character is drawn.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub(super) struct Cell {
+    pub(super) look: Look,
+    pub(super) selected: bool,
+    pub(super) cursor: bool,
+    pub(super) link: Option<usize>,
+    pub(super) link_underlined: bool,
+    /// Part of the web address under the pointer.
+    pub(super) web: bool,
+}
+
+pub(super) struct RowStyle<'a> {
+    pub(super) palette: &'a Palette,
+    pub(super) dark: bool,
+    pub(super) font: iced::Font,
+    pub(super) ligatures: bool,
 }
 
 /// Splits a row into spans of characters that are drawn the same way. The row runs as far as its
@@ -227,24 +319,25 @@ fn row_spans<'a>(
     let mut start = 0;
     while start < len {
         let kind = cell(start);
-        let arabic = chars.get(start).copied().is_some_and(is_arabic);
         let mut end = start + 1;
-        while end < len
-            && cell(end) == kind
-            && chars.get(end).copied().is_some_and(is_arabic) == arabic
-        {
+        while end < len && cell(end) == kind {
             end += 1;
         }
         let piece: String = (start..end)
             .map(|i| chars.get(i).copied().unwrap_or(' '))
             .collect();
+        let piece = if style.ligatures {
+            piece
+        } else {
+            let before = start.checked_sub(1).and_then(|i| chars.get(i)).copied();
+            crate::arabic_rows::unjoined(before.unwrap_or(' '), &piece).into_owned()
+        };
         spans.push(cell_span(
             piece,
             kind,
             kind.link.and_then(|index| links.get(index)).cloned(),
             style.palette,
             style.dark,
-            arabic,
             style.font,
         ));
         start = end;
@@ -252,22 +345,16 @@ fn row_spans<'a>(
     spans
 }
 
-fn cell_span<'a>(
+pub(super) fn cell_span<'a>(
     piece: String,
     cell: Cell,
     link: Option<crate::file_links::FileRef>,
     p: &Palette,
     dark: bool,
-    arabic: bool,
     terminal_font: iced::Font,
 ) -> Span<'a, crate::file_links::FileRef, iced::Font> {
     let look = paint(cell.look, p, dark);
-    let family = if arabic {
-        crate::ui::fonts::arabic()
-    } else {
-        terminal_font
-    };
-    let font = crate::ui::fonts::with_family(look.font, family);
+    let font = crate::ui::fonts::with_family(look.font, terminal_font);
     let mut s = span(piece)
         .font(font)
         .underline(look.underline || cell.web)
@@ -284,10 +371,4 @@ fn cell_span<'a>(
         (false, Some(bg)) => s.background(bg),
         (false, None) => s,
     }
-}
-
-fn is_arabic(character: char) -> bool {
-    ('\u{0600}'..='\u{06ff}').contains(&character)
-        || ('\u{0750}'..='\u{077f}').contains(&character)
-        || ('\u{08a0}'..='\u{08ff}').contains(&character)
 }

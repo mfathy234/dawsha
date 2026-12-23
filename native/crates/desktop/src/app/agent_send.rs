@@ -33,7 +33,7 @@ pub(super) struct SendSpec {
 }
 
 /// Why the pane refuses typed text now. An agent driving another never types into an approval, whatever the settings say.
-fn refusal(app: &App, session: SessionId) -> Option<String> {
+pub(super) fn refusal(app: &App, session: SessionId) -> Option<String> {
     let Some(pane) = pane(app, session) else {
         return Some(prompt_guard::GONE.into());
     };

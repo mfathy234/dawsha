@@ -3,6 +3,7 @@
 pub mod cast;
 pub mod clock;
 pub mod format;
+pub mod limits;
 pub mod paths;
 pub mod recorder;
 pub mod retention;
