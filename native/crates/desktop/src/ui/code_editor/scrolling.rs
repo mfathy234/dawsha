@@ -169,6 +169,13 @@ impl State {
         row.min(self.rows.total().saturating_sub(1))
     }
 
+    /// Whether `y` is on the empty ground under the last row.
+    pub fn below_text(&self, y: f32) -> bool {
+        let size = self.setup.map_or(13.0, |setup| setup.font_size);
+        let end = self.rows.total() as f32 * line_height(size);
+        y + self.scroll.1 - self.top() >= end
+    }
+
     /// Find's matches when they were searched for this text already.
     pub fn cached_matches(&self, buffer: &Buffer, query: &str, options: FindOptions) -> Matches {
         match &self.matches {

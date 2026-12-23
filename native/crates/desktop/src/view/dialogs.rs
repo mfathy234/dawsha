@@ -41,8 +41,8 @@ fn ask<'a>(
 pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
     ask(
         p,
-        format!("Close {name}?"),
-        format!("{name} is still running. Closing it ends the program and everything it started. This cannot be undone."),
+        format!("Close “{name}”?"),
+        format!("“{name}” is still running. Closing it ends the program and everything it started. This cannot be undone."),
         format!("Close {}", ui::fit_text(&name, 28)),
         Kind::Danger,
         Msg::ConfirmClose,
@@ -58,10 +58,13 @@ pub(super) fn close_tabs_dialog<'a>(app: &App, p: Palette) -> Option<Element<'a,
     let name = ui::fit_text(&app.panes[front].name, 24);
     let others = tabs.len() - 1;
     let noun = if others == 1 { "tab" } else { "tabs" };
-    let names: Vec<&str> = tabs.iter().map(|&i| app.panes[i].name.as_str()).collect();
+    let names: Vec<String> = tabs
+        .iter()
+        .map(|&i| format!("“{}”", app.panes[i].name))
+        .collect();
     Some(ask(
         p,
-        format!("Close {name} and {others} other {noun}?"),
+        format!("Close “{name}” and {others} other {noun}?"),
         format!(
             "This ends {} and everything they started. This cannot be undone.",
             names.join(", ")

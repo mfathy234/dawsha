@@ -1,6 +1,7 @@
 //! A chat message drawn as formatted text: paragraphs, headings, lists, quotes, rules, code with a copy button and
 //! tables. Everything is drawn as text; a link only sends the message the caller gave it.
 
+use super::glyph_fonts::settled;
 use super::look::{alpha, Ink, Look};
 use super::select_text::{Selecting, Words};
 use super::{fonts, tokens};
@@ -317,10 +318,10 @@ pub(super) fn gather<M: Clone + 'static>(
                 out.extend(spans(ctx, piece(text, font, false, link, plain)));
             }
             Inline::Bold(inner) => {
-                let bold = Font {
+                let bold = settled(Font {
                     weight: Weight::Bold,
                     ..font
-                };
+                });
                 gather(ctx, inner, scale, bold, out);
             }
             Inline::Italic(inner) => {

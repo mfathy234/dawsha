@@ -260,7 +260,12 @@ pub(super) fn item_sections(
         .map(|project| project.items.len())
         .sum();
     if model.items.is_empty() {
-        return nothing(app, total, "Nothing is open here.", look);
+        let empty = (
+            ui::icons::NAV_WORK,
+            "No open stories or tasks",
+            "Work assigned to you appears here.",
+        );
+        return nothing(app, total, empty, look);
     }
     let current = current_row(&app.team_board, &row_order(&app.team_board, model));
     let mut out = column![].spacing(ui::tokens::SP5);

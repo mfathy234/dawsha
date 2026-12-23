@@ -24,14 +24,14 @@ pub(super) fn gutter<M>(
     let height = line_height(size);
     let line = row.segment.line;
     let active = editor.focused && line == caret_line;
-    let font = iced::Font {
+    let font = crate::ui::glyph_fonts::settled(iced::Font {
         weight: if active {
             iced::font::Weight::Bold
         } else {
             iced::font::Weight::Normal
         },
         ..crate::ui::fonts::mono()
-    };
+    });
     let ink = if active {
         rgb(colors.gutter_active)
     } else {

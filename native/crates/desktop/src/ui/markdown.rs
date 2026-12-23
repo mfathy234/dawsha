@@ -1,5 +1,6 @@
 //! Shared Markdown text and media preview components.
 
+use super::glyph_fonts::settled;
 use super::{fonts, look::Look, tokens, typo::Role};
 use dawsha_files::{MarkdownSpan, MarkdownStyle};
 use iced::font::{Style, Weight};
@@ -32,6 +33,7 @@ pub fn markdown_text<M: 'static>(
             }
             MarkdownStyle::Strong => {
                 font.weight = Weight::Bold;
+                font = settled(font);
                 role.default_ink()
             }
             MarkdownStyle::Code => {

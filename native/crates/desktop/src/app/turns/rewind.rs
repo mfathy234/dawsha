@@ -403,12 +403,13 @@ fn redo(app: &mut App) {
         folder,
         agent,
         reference,
-        title: "Redo the rewind?".into(),
+        title: "Undo the rewind?".into(),
         body: format!(
-            "Put {} back to how they were before the rewind?",
-            file_list_text(&mark.paths)
+            "This puts {} back to what the replies had made of {}.",
+            file_list_text(&mark.paths),
+            if mark.paths.len() == 1 { "it" } else { "them" }
         ),
-        button: format!("Redo {}", files_word(mark.paths.len())),
+        button: format!("Put back {}", files_word(mark.paths.len())),
         paths: mark.paths,
         put: Vec::new(),
         kept: Vec::new(),

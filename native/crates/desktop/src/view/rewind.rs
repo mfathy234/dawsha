@@ -14,7 +14,7 @@ use iced::{Element, Length};
 const ASK_WIDTH: f32 = 480.0;
 const TRY_WIDTH: f32 = 500.0;
 const LIST_HEIGHT: f32 = 240.0;
-const NO_SNAPSHOT: &str = "No snapshot was taken before this message";
+const NO_SNAPSHOT: &str = "No snapshot to go back to. Messages sent from this chat get one.";
 
 fn act(message: RewindMsg) -> Msg {
     Msg::Turn(TurnMsg::Rewind(message))
@@ -119,7 +119,7 @@ pub(super) fn edit_box<'a>(look: &Look, edit: &'a Edit) -> Element<'a, Msg> {
     .into()
 }
 
-/// "Rewound to 10:42 · 2 files put back", with Redo.
+/// "Rewound to 10:42 · 2 files put back", with a way back.
 pub(super) fn mark_line(look: &Look, at: Option<i64>, count: usize) -> Element<'static, Msg> {
     let when = time_label(at).unwrap_or_else(|| "before that message".to_string());
     row![
@@ -129,7 +129,7 @@ pub(super) fn mark_line(look: &Look, at: Option<i64>, count: usize) -> Element<'
             Role::Caption,
             format!("Rewound to {when} · {} put back", files_word(count))
         ),
-        text_action(look, "Redo", Some(RewindMsg::Redo)),
+        text_action(look, "Undo rewind", Some(RewindMsg::Redo)),
         ui::seam(look),
     ]
     .spacing(ui::tokens::SP3)

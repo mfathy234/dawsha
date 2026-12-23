@@ -58,7 +58,7 @@ pub(super) fn feed(app: &mut App, session: SessionId, event: RuleEvent) -> Task<
         RuleAction::Stop { limit } => {
             if limit {
                 app.status = format!(
-                    "{} still fails its checks after {} tries. Stopped.",
+                    "“{}” still fails its checks after {} tries. Stopped.",
                     name_of(app, session),
                     rule.tries
                 );

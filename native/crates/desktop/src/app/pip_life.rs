@@ -227,9 +227,21 @@ fn button_room(app: &App) -> f32 {
         {
             64.0
         }
-        Layout::Grid | Layout::Focus => crate::view::chat_under_corner(app),
+        // The message box stands above the pane's own rows.
+        Layout::Grid | Layout::Focus => match crate::view::chat_under_corner(app) {
+            0.0 => 0.0,
+            message_box => message_box + crate::view::footer_room(app),
+        },
         _ => 0.0,
     }
+}
+
+/// The height at the window's foot a corner message leaves free: the page's own buttons stay in reach.
+pub(crate) fn foot_room(app: &App) -> f32 {
+    if app.show_settings {
+        return 0.0;
+    }
+    crate::view::footer_room(app).max(button_room(app))
 }
 
 /// The widest a notice in the corner is, with the space beside it.

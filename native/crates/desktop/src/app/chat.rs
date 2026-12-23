@@ -531,7 +531,10 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     super::chat_dock::look(app, chrono::Utc::now().timestamp_millis());
     let pane = &app.panes[index];
     if app.chat.compose.screen.blocked() || super::pr_watch::asks_approval(pane) {
-        app.status = format!("{} is waiting for an answer. Your text is kept.", pane.name);
+        app.status = format!(
+            "“{}” is waiting for an answer. Your text is kept.",
+            pane.name
+        );
         return Task::none();
     }
     let mut text = String::new();

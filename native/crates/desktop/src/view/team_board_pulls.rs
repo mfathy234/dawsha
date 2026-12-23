@@ -114,7 +114,12 @@ pub(super) fn pull_sections(
         .map(|project| project.prs.len())
         .sum();
     if model.prs.is_empty() {
-        return nothing(app, total, "You have no open pull requests.", look);
+        let empty = (
+            ui::icons::BRANCH,
+            "No open pull requests",
+            "The ones you wrote and the ones waiting for your review appear here.",
+        );
+        return nothing(app, total, empty, look);
     }
     let current = current_row(&app.team_board, &row_order(&app.team_board, model));
     let mut out = column![].spacing(ui::tokens::SP5);
