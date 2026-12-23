@@ -5,7 +5,13 @@ use crate::notify::append_history;
 use dawsha_system::NotificationText;
 use iced::Task;
 
-fn record(app: &App, message: String, kind: &'static str, toast: bool) -> Task<Msg> {
+fn record(
+    app: &App,
+    message: String,
+    kind: &'static str,
+    toast: bool,
+    pane: Option<String>,
+) -> Task<Msg> {
     let folder = app.notification_folder.clone();
     let toast = toast && !app.window_focused && app.settings.notify_needs;
     let sound = app.settings.notification_sound;
@@ -27,14 +33,18 @@ fn record(app: &App, message: String, kind: &'static str, toast: bool) -> Task<M
             }
             if let Some(folder) = folder {
                 if let Err(error) = append_history(&folder, |id| {
-                    serde_json::json!({
+                    let mut entry = serde_json::json!({
                         "id": id,
                         "message": message,
                         "kind": kind,
                         "source": "app",
                         "at": crate::services::now_millis(),
                         "read": false,
-                    })
+                    });
+                    if let Some(pane) = pane {
+                        entry["target"] = serde_json::json!({"type": "pane", "paneId": pane});
+                    }
+                    entry
                 }) {
                     failures.push(error);
                 }
@@ -51,10 +61,10 @@ fn record(app: &App, message: String, kind: &'static str, toast: bool) -> Task<M
 
 /// Notes what an agent did or was refused.
 pub(super) fn note(app: &App, message: String) -> Task<Msg> {
-    record(app, message, "info", false)
+    record(app, message, "info", false, None)
 }
 
 /// Notes a question that waits for the person.
-pub(super) fn request(app: &App, title: String) -> Task<Msg> {
-    record(app, title, "needs", true)
+pub(super) fn request(app: &App, title: String, caller: String) -> Task<Msg> {
+    record(app, title, "needs", true, Some(caller))
 }

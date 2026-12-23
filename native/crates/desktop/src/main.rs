@@ -4,10 +4,29 @@
 
 use dawsha_desktop::app::{autostart_indexes, load_settings, update, App, Msg};
 use dawsha_desktop::link::Link;
+use dawsha_desktop::single::{self, Ask, Claim};
 use dawsha_desktop::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_desktop::view::view;
 use iced::{keyboard, time, window, Size, Subscription, Task};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::Mutex;
 use std::time::Duration;
+
+/// What later starts hand to this window, taken once by `boot`.
+static HANDOVER: Mutex<Option<Receiver<Vec<Ask>>>> = Mutex::new(None);
+
+fn arguments() -> Vec<String> {
+    std::env::args_os()
+        .skip(1)
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn working_folder() -> String {
+    std::env::current_dir()
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
 
 fn boot() -> (App, Task<Msg>) {
     set_reduced(system_reduced_motion());
@@ -110,6 +129,7 @@ fn boot() -> (App, Task<Msg>) {
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
         visible: !start_hidden,
+        min_size: Some(Size::new(960.0, 600.0)),
         exit_on_close_request: false,
         icon: dawsha_desktop::app_icon::window_icon(),
         ..window::Settings::default()
@@ -156,8 +176,22 @@ fn boot() -> (App, Task<Msg>) {
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();
     tasks.push(dawsha_desktop::app::prepare_mcp(&app));
+    app.handover = HANDOVER.lock().ok().and_then(|mut held| held.take());
+    app.jump_folders = Some(vec![String::new()]);
+    dawsha_desktop::app::load_saved_panes(
+        &mut app,
+        dawsha_supervisor::paths::data_dir().join("open-panes.json"),
+    );
+    let asked: Vec<Ask> = single::asks(&arguments(), &working_folder())
+        .into_iter()
+        .filter(|ask| *ask != Ask::Show)
+        .collect();
+    if !asked.is_empty() {
+        tasks.push(Task::done(Msg::Handover(asked)));
+    }
     tasks.push(dawsha_desktop::app::http::agents::prepare());
     tasks.push(dawsha_desktop::app::background::restore(&mut app));
+    tasks.push(dawsha_desktop::app::missions_start(&mut app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
     // when Settings opens.
     // DAWSHA_NATIVE_SETTINGS=fonts also scrolls Settings to the font rows once it has drawn.
@@ -303,6 +337,36 @@ fn theme(app: &App, _window: window::Id) -> iced::Theme {
 }
 
 fn main() -> iced::Result {
+    let data_dir = dawsha_supervisor::paths::data_dir();
+    let (sender, receiver) = mpsc::channel();
+    let claim = single::claim(
+        &single::pipe_name(&data_dir, &dawsha_supervisor::paths::pipe_name()),
+        &data_dir.join("window.key"),
+        &arguments(),
+        &working_folder(),
+        move |asks| {
+            // A closing window has nobody left to act on it.
+            let _ = sender.send(asks);
+        },
+    );
+    match claim {
+        Claim::First => {}
+        Claim::Second => return Ok(()),
+        Claim::Unanswered => {
+            if !arguments().iter().any(|argument| argument == "--hidden") {
+                rfd::MessageDialog::new()
+                    .set_title("Dawsha")
+                    .set_description(
+                        "Dawsha is already open but is not answering. Close it in Task Manager, then start it again.",
+                    )
+                    .show();
+            }
+            return Ok(());
+        }
+    }
+    if let Ok(mut held) = HANDOVER.lock() {
+        *held = Some(receiver);
+    }
     let mut app = iced::daemon(boot, update, view);
     for font in dawsha_desktop::ui::fonts::FILES {
         app = app.font(*font);

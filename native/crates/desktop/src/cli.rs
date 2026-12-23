@@ -34,8 +34,8 @@ fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>)
             target,
             path,
             agent,
-            ..
-        } => start_command(app, cwd, target, path, agent, reply),
+            here,
+        } => start_command(app, cwd, target, path, agent, here, reply),
         CliCommand::Missions => {
             let task = app::update(app, Msg::SetLayout(Layout::Missions));
             let _ = reply.send(success("Opened Missions"));
@@ -158,6 +158,7 @@ fn start_command(
     target: Option<String>,
     path: Option<String>,
     agent: Option<String>,
+    here: bool,
     reply: Sender<Reply>,
 ) -> Task<Msg> {
     let folder = match &path {
@@ -169,9 +170,18 @@ fn start_command(
         Ok(folder) => folder,
         Err(why) => return send_reply(reply, failure(why)),
     };
-    let index = agent_index(agent.as_deref());
-    let first = app::update(app, Msg::UseFolder(folder));
-    let second = app::update(app, Msg::Start(index));
+    let index = match agent.as_deref() {
+        Some(agent) => agent_index(Some(agent)),
+        None => default_agent_of(app, &folder).1,
+    };
+    let (first, second) = if here && app::start_here(app, index, &folder) {
+        (Task::none(), Task::none())
+    } else {
+        (
+            app::update(app, Msg::UseFolder(folder)),
+            app::update(app, Msg::Start(index)),
+        )
+    };
     let name = match target {
         Some(value) => value,
         None => path_name(path.as_deref().unwrap_or_default()),
@@ -196,6 +206,17 @@ fn agent_index(agent: Option<&str>) -> usize {
         Some("shell") => 0,
         Some(_) => 1,
     }
+}
+
+/// The saved id and launcher of the folder's default agent; Claude when the project names none.
+fn default_agent_of(app: &App, folder: &str) -> (&'static str, usize) {
+    crate::app::sidebar::projects(app)
+        .iter()
+        .find(|project| crate::recent::same(&project.folder, folder))
+        .map_or(("claude", 1), |project| {
+            let (id, _, launcher) = crate::app::pages::default_agent(project);
+            (id, launcher)
+        })
 }
 
 fn send_reply(reply: Sender<Reply>, value: Reply) -> Task<Msg> {
@@ -400,7 +421,7 @@ fn list_projects(app: &App) -> Reply {
                 .count();
             vec![
                 project_name(app, folder),
-                "claude".into(),
+                default_agent_of(app, folder).0.into(),
                 folder.clone(),
                 open.to_string(),
             ]

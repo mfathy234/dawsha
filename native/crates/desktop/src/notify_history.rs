@@ -1,6 +1,7 @@
 //! The notification history list: the entries the Electron app and this preview keep in the data folder,
 //! grouped by project the way the Electron notification list groups them, with the unread count and the clear.
 
+use crate::notify::change_history;
 use dawsha_system::{load_notifications, save_notifications};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -40,6 +41,8 @@ pub struct HistoryRow {
     pub group: Option<String>,
     /// The session the notice is about, when its target is a pane.
     pub pane_id: Option<String>,
+    /// The part of the app the notice opens, when its target is a view.
+    pub view: Option<String>,
 }
 
 impl HistoryRow {
@@ -97,6 +100,12 @@ fn parse_row(value: &Value) -> Option<HistoryRow> {
             .and_then(|target| target.get("paneId"))
             .and_then(Value::as_str)
             .filter(|id| !id.is_empty())
+            .map(str::to_string),
+        view: value
+            .get("target")
+            .filter(|target| target.get("type").and_then(Value::as_str) == Some("view"))
+            .and_then(|target| target.get("view"))
+            .and_then(Value::as_str)
             .map(str::to_string),
     })
 }
@@ -173,11 +182,15 @@ pub fn clear_summary(rows: &[HistoryRow]) -> String {
 
 /// Marks every saved entry read, as the Electron list does when it opens. Writes only when something was unread.
 pub fn mark_read(folder: &Path) -> Result<(), String> {
-    let mut list = load_notifications(folder);
     let unread = |item: &Value| item.get("read").and_then(Value::as_bool) == Some(false);
-    if !list.iter().any(unread) {
+    if !load_notifications(folder).iter().any(unread) {
         return Ok(());
     }
+    change_history(|| mark_all(folder))
+}
+
+fn mark_all(folder: &Path) -> Result<(), String> {
+    let mut list = load_notifications(folder);
     for item in list.iter_mut() {
         item["read"] = json!(true);
     }
@@ -186,5 +199,5 @@ pub fn mark_read(folder: &Path) -> Result<(), String> {
 
 /// Empties the saved history in `folder`.
 pub fn clear(folder: &Path) -> Result<(), String> {
-    save_notifications(folder, &json!([]))
+    change_history(|| save_notifications(folder, &json!([])))
 }

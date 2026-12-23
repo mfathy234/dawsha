@@ -61,9 +61,14 @@ fn read_mine(pane: &Value) -> Mine {
     let tab = pane.get("tabs").and_then(|tabs| tabs.get(0));
     let care = pane.get("care");
     Mine {
+        zoom: pane
+            .get("fontSize")
+            .and_then(Value::as_u64)
+            .and_then(|size| u8::try_from(size).ok()),
         name: tab.and_then(|t| text(t, "name")).and_then(clean_name),
         tag: tab.and_then(|t| text(t, "tag")).and_then(Tag::from_id),
         starred: pane.get("starred") == Some(&Value::Bool(true)),
+        pinned: pane.get("pinned") == Some(&Value::Bool(true)),
         note: care.and_then(|c| c.get("note")).and_then(read_note),
         snooze: care.and_then(|c| c.get("snooze")).and_then(read_snooze),
         rule: care.and_then(|c| c.get("rule")).and_then(read_rule),
@@ -131,9 +136,21 @@ fn write_pane(pane: &mut Map<String, Value>, mine: &Mine) {
     }
     put(
         pane,
+        "fontSize",
+        mine.zoom.map(|size| json!(size)),
+        old.zoom.is_some(),
+    );
+    put(
+        pane,
         "starred",
         mine.starred.then_some(Value::Bool(true)),
         old.starred,
+    );
+    put(
+        pane,
+        "pinned",
+        mine.pinned.then_some(Value::Bool(true)),
+        old.pinned,
     );
     let note = mine
         .note

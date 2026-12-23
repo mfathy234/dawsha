@@ -23,6 +23,8 @@ pub struct LiveInfo {
     pub read_at: Option<Instant>,
     /// The panes whose footer is showing, which have one row less for their terminal.
     pub footers: HashSet<SessionId>,
+    /// The sessions already told their context is nearly full; one leaves when it drops again.
+    pub context_told: HashSet<SessionId>,
 }
 
 /// The branch chip of a footer.

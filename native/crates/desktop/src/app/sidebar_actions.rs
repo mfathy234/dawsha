@@ -206,6 +206,10 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
                 .as_ref()
                 .is_some_and(|open| open.same_target(&menu));
             app.sidebar.menu = (!same).then_some(menu);
+            app.pane_menu = Default::default();
+            if matches!(app.sidebar.menu, Some(super::sidebar::Menu::Pane(..))) {
+                app.send(dawsha_core::message::Message::ListRecordings);
+            }
         }
         SidebarMsg::Cancel => {
             app.sidebar.rename = None;

@@ -50,7 +50,7 @@ fn address<'a>(app: &App, i: usize, look: &Look) -> Option<Element<'a, Msg>> {
     if !found.hidden_address {
         return None;
     }
-    let (_, cell_h) = app.cell();
+    let (_, cell_h) = app.pane_cell(pane);
     let shown = ui::fit_text(&found.url, 72);
     let below = (row + 1) as f32 * cell_h + crate::theme::PANE_PAD;
     Some(
