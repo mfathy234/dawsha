@@ -12,8 +12,8 @@ use iced::Task;
 use super::{explorer, scm};
 use crate::app::{App, Msg};
 use crate::files_ui::{
-    CommitDraft, FilesInspectorTab, FilesMode, FilesMsg, ImagePair, ImageView, ScmQuickAction,
-    ScmUi,
+    CommitDraft, FilesInspectorTab, FilesMode, FilesMsg, ImagePair, ImageView, ScmAction,
+    ScmQuickAction, ScmUi,
 };
 
 /// Git hooks may run tests, so writing the commit gets a long limit.
@@ -69,8 +69,12 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
                 }
             }
         }
-        ScmUi::CommitRun => return commit_run(app),
+        ScmUi::CommitRun => return commit_run(app, false),
+        ScmUi::CommitPushRun => return commit_run(app, true),
         ScmUi::CommitDone(result) => return commit_done(app, result),
+        ScmUi::CommitPushDone(result) => return commit_pushed(app, result),
+        ScmUi::CommitText => app.files.scm.panel.commit_text = !app.files.scm.panel.commit_text,
+        ScmUi::Touched(touches) => app.files.scm.panel.touches = Some(touches),
         ScmUi::CommitClose => {
             if app.files.scm.panel.commit.as_ref().is_some_and(|c| !c.busy) {
                 app.files.scm.panel.commit = None;
@@ -94,6 +98,7 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
         ScmUi::DetailClose => {
             app.files.scm.commit_detail = None;
             app.files.scm.selected_commit = None;
+            app.files.scm.panel.commit_text = false;
         }
         ScmUi::Copy(text) => return iced::clipboard::write(text),
         ScmUi::SessionFold => {
@@ -129,6 +134,7 @@ pub(super) fn follows(message: &FilesMsg) -> bool {
     matches!(
         message,
         FilesMsg::SetMode(_)
+            | FilesMsg::ScmRefresh
             | FilesMsg::ActivateTab(_)
             | FilesMsg::CloseTab(_)
             | FilesMsg::InspectorSelect(_)
@@ -137,6 +143,11 @@ pub(super) fn follows(message: &FilesMsg) -> bool {
 
 /// Points the diff (Source control) or the commit list (Activity) at the active file.
 pub(super) fn follow(app: &mut App) -> Task<Msg> {
+    let touches = super::touches::load(app);
+    Task::batch([touches, follow_file(app)])
+}
+
+fn follow_file(app: &mut App) -> Task<Msg> {
     let Some(path) = app.files.active_path().map(str::to_string) else {
         return Task::none();
     };
@@ -292,7 +303,7 @@ fn draft_message(paths: &[String]) -> String {
     }
 }
 
-fn commit_run(app: &mut App) -> Task<Msg> {
+fn commit_run(app: &mut App, push: bool) -> Task<Msg> {
     let all = changed(app);
     let Some(folder) = app.files.folder.clone() else {
         return Task::none();
@@ -309,8 +320,17 @@ fn commit_run(app: &mut App) -> Task<Msg> {
     }
     commit.busy = true;
     commit.error = None;
+    commit.unpushed = false;
     let message = commit.message.clone();
     let result_folder = folder.clone();
+    if push {
+        return Task::perform(
+            async move { commit_and_push(&folder, &paths, &message) },
+            move |result| {
+                scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::CommitPushDone(result)))
+            },
+        );
+    }
     Task::perform(
         async move { commit_paths(&folder, &paths, &message) },
         move |result| scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::CommitDone(result))),
@@ -336,6 +356,41 @@ fn commit_done(app: &mut App, result: Result<String, String>) -> Task<Msg> {
             Task::none()
         }
     }
+}
+
+fn commit_pushed(app: &mut App, result: Result<(String, Option<String>), String>) -> Task<Msg> {
+    match result {
+        Ok((hash, None)) => {
+            let task = commit_done(app, Ok(hash.clone()));
+            app.files.scm.notice = Some(format!("Committed {hash} and pushed"));
+            task
+        }
+        Ok((hash, Some(error))) => {
+            if let Some(commit) = &mut app.files.scm.panel.commit {
+                commit.busy = false;
+                commit.message.clear();
+                commit.unpushed = true;
+                commit.error = Some(format!("Committed {hash}, but the push failed.\n{error}"));
+            }
+            let selected = app.files.scm.selected.clone();
+            Task::batch([
+                scm::refresh(app, selected),
+                scm::update(app, FilesMsg::ScmUntrackedFolders),
+            ])
+        }
+        Err(error) => commit_done(app, Err(error)),
+    }
+}
+
+/// Commits, then does a plain push. A failed push leaves the commit and comes back beside its hash.
+pub fn commit_and_push(
+    folder: &str,
+    paths: &[String],
+    message: &str,
+) -> Result<(String, Option<String>), String> {
+    let hash = commit_paths(folder, paths, message)?;
+    let pushed = scm::run_action(folder, ScmAction::Push, "");
+    Ok((hash, pushed.err()))
 }
 
 /// Stages the chosen files and commits them alone; anything else staged stays staged. Returns the

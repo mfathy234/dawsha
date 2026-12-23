@@ -26,6 +26,9 @@ const PLACEHOLDER_BASE: u64 = 1 << 62;
 const SAVE_EVERY: Duration = Duration::from_millis(500);
 /// A restore that the window outlives by this long has not failed.
 const SETTLED_AFTER: Duration = Duration::from_secs(15);
+/// Numbers for grid places that cannot collide with those of the panes on screen.
+const MOVED: usize = 500;
+const WAITING: usize = 1000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Phase {
@@ -51,6 +54,8 @@ pub struct State {
     arriving: HashMap<SessionId, (usize, SavedPane)>,
     /// The saved place of each restored pane.
     places: HashMap<SessionId, usize>,
+    /// The pane each saved grid place has become.
+    boxes: HashMap<usize, SessionId>,
     /// Panes that could not be started or were not restored; they stay in the file.
     held: Vec<SavedPane>,
     /// The notice that restoring was skipped is showing.
@@ -169,6 +174,18 @@ pub(super) fn answered(app: &mut App, full_answer: bool) -> Task<Msg> {
     {
         if let Some((id, _)) = pane.session {
             app.restore.places.insert(SessionId(id), place);
+        }
+        let open = app
+            .panes
+            .iter()
+            .find(|each| {
+                pane.session.is_some() && started_as(each) == pane.session
+                    || pane.conversation.is_some() && each.agent_session == pane.conversation
+            })
+            .map(|each| each.snapshot.session);
+        if let Some(open) = open {
+            app.restore.places.insert(open, place);
+            join(app, open, pane.tab);
         }
     }
     let wanted: Vec<(usize, SavedPane)> = panes
@@ -295,6 +312,7 @@ fn placeholder(app: &mut App, place: usize, saved: SavedPane) {
     let mut pane = Pane::new(snapshot, saved.kind);
     pane.exit = Some(None);
     pane.missing = Some(saved.folder.clone());
+    let tab = saved.tab;
     give(&mut pane, saved);
     // A network folder is named in the notice and nowhere else, so nothing else opens it.
     pane.folder = pane
@@ -302,6 +320,7 @@ fn placeholder(app: &mut App, place: usize, saved: SavedPane) {
         .filter(|folder| dawsha_core::local_path::is_local(std::path::Path::new(folder)));
     app.panes.push(pane);
     app.restore.places.insert(session, place);
+    join(app, session, tab);
     name_panes(&mut app.panes);
     resize_all(app);
 }
@@ -312,6 +331,34 @@ fn give(pane: &mut Pane, saved: SavedPane) {
     pane.mine.name = saved.name;
     pane.mine.tag = saved.tag.as_deref().and_then(crate::care::Tag::from_id);
     pane.mine.starred = saved.starred;
+}
+
+/// Makes a restored pane a tab beside the others of its saved place. Session ids are new after the
+/// background service restarts, so the saved place is what ties them.
+fn join(app: &mut App, session: SessionId, tab: Option<(usize, bool)>) {
+    let (Some((at, front)), Some(i)) = (tab, position(app, session)) else {
+        return;
+    };
+    let own = super::tabs::group_of(&app.panes[i]);
+    let group = *app.restore.boxes.entry(at).or_insert(own);
+    super::tabs::adopt(app, i, group, front);
+}
+
+/// Whether a restore is about to start this conversation.
+pub(super) fn coming(app: &App, conversation: &str) -> bool {
+    let restore = &app.restore;
+    restore
+        .asked
+        .values()
+        .chain(restore.arriving.values())
+        .map(|(_, pane)| pane)
+        .chain(
+            restore
+                .ready_to_start
+                .iter()
+                .flat_map(|(checked, _)| checked.iter().map(|(_, pane, _)| pane)),
+        )
+        .any(|pane| pane.conversation.as_deref() == Some(conversation))
 }
 
 /// The supervisor's answer to one restored start; false when the request was someone else's.
@@ -341,8 +388,10 @@ pub(super) fn appeared(app: &mut App, session: SessionId) {
         return;
     };
     if let Some(i) = position(app, session) {
+        let tab = saved.tab;
         give(&mut app.panes[i], saved);
         app.restore.places.insert(session, place);
+        join(app, session, tab);
         name_panes(&mut app.panes);
     }
     finish_when_arrived(app);
@@ -367,6 +416,7 @@ fn finish(app: &mut App) {
             .copied()
             .unwrap_or(usize::MAX)
     });
+    super::tabs::gather(app);
     if let Some(focus) = app
         .panes
         .iter()
@@ -393,19 +443,38 @@ fn view_task(app: &App) -> Task<Msg> {
 }
 
 fn current(app: &App) -> Saved {
+    let mut groups: Vec<SessionId> = Vec::new();
     let mut panes: Vec<SavedPane> = app
         .panes
         .iter()
-        .map(|pane| SavedPane {
-            kind: pane.kind,
-            folder: folder_of(pane),
-            session: started_as(pane),
-            conversation: pane.agent_session.clone(),
-            name: pane.mine.name.clone(),
-            tag: pane.mine.tag.map(|tag| tag.id().to_string()),
-            starred: pane.mine.starred,
+        .map(|pane| {
+            let group = super::tabs::group_of(pane);
+            let at = groups.iter().position(|g| *g == group).unwrap_or_else(|| {
+                groups.push(group);
+                groups.len() - 1
+            });
+            SavedPane {
+                kind: pane.kind,
+                folder: folder_of(pane),
+                session: started_as(pane),
+                conversation: pane.agent_session.clone(),
+                name: pane.mine.name.clone(),
+                tag: pane.mine.tag.map(|tag| tag.id().to_string()),
+                starred: pane.mine.starred,
+                tab: Some((at, !pane.behind)),
+            }
         })
         .collect();
+    // A pane not on screen yet keeps its place beside the tabs that already are.
+    let placed = |pane: &SavedPane| {
+        let mut pane = pane.clone();
+        pane.tab = pane.tab.map(|(at, front)| {
+            let shown = app.restore.boxes.get(&at);
+            let shown = shown.and_then(|group| groups.iter().position(|g| g == group));
+            (shown.unwrap_or(WAITING + at), front)
+        });
+        pane
+    };
     let mut coming: Vec<&(usize, SavedPane)> = app
         .restore
         .asked
@@ -413,8 +482,8 @@ fn current(app: &App) -> Saved {
         .chain(app.restore.arriving.values())
         .collect();
     coming.sort_by_key(|(place, _)| *place);
-    panes.extend(coming.into_iter().map(|(_, pane)| pane.clone()));
-    panes.extend(app.restore.held.iter().cloned());
+    panes.extend(coming.into_iter().map(|(_, pane)| placed(pane)));
+    panes.extend(app.restore.held.iter().map(placed));
     Saved {
         panes,
         focus: app.focused,
@@ -497,7 +566,7 @@ fn save_due(app: &mut App, now: Instant) {
 }
 
 fn relocate(app: &mut App, old: String, folder: String) {
-    let replaced: Vec<(SessionId, usize, SavedPane)> = app
+    let mut replaced: Vec<(SessionId, usize, SavedPane)> = app
         .panes
         .iter()
         .enumerate()
@@ -511,12 +580,23 @@ fn relocate(app: &mut App, old: String, folder: String) {
                 name: pane.mine.name.clone(),
                 tag: pane.mine.tag.map(|tag| tag.id().to_string()),
                 starred: pane.mine.starred,
+                tab: None,
             };
             (pane.snapshot.session, place, saved)
         })
         .collect();
     if replaced.is_empty() {
         return;
+    }
+    // Tabs whose pane stays on screen go back to it.
+    for (session, _, saved) in &mut replaced {
+        let Some(i) = position(app, *session) else {
+            continue;
+        };
+        let group = super::tabs::group_of(&app.panes[i]);
+        let at = MOVED + super::tabs::members(app, group)[0];
+        app.restore.boxes.insert(at, group);
+        saved.tab = Some((at, !app.panes[i].behind));
     }
     app.restore.places = app
         .panes

@@ -314,7 +314,7 @@ fn ask_delete(app: &mut App, id: String) {
 }
 
 /// The checkout's place inside its repository, with forward slashes.
-fn prefix(root: &str, folder: &str) -> String {
+pub(super) fn prefix(root: &str, folder: &str) -> String {
     let flat = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_string();
     let root = flat(root);
     let folder = flat(folder.trim_start_matches(r"\\?\"));

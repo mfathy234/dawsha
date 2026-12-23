@@ -29,6 +29,8 @@ pub struct SavedPane {
     pub name: Option<String>,
     pub tag: Option<String>,
     pub starred: bool,
+    /// The grid place the pane is a tab of, and whether it is the one in front.
+    pub tab: Option<(usize, bool)>,
 }
 
 /// The saved panes in their order.
@@ -83,7 +85,8 @@ pub fn load(file: &Path) -> Loaded {
 
 fn parse(bytes: &[u8]) -> Option<Saved> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
-    if value["version"].as_u64() != Some(1) {
+    // Version 1 had no tabs.
+    if !matches!(value["version"].as_u64(), Some(1 | 2)) {
         return None;
     }
     let panes = value["panes"].as_array()?;
@@ -108,6 +111,10 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                     name: small(&pane["name"]),
                     tag: small(&pane["tag"]),
                     starred: pane["starred"].as_bool() == Some(true),
+                    tab: pane["place"]
+                        .as_u64()
+                        .and_then(|at| usize::try_from(at).ok())
+                        .map(|at| (at, pane["front"].as_bool() == Some(true))),
                 })
             })
             .collect(),
@@ -138,11 +145,13 @@ pub fn encode(saved: &Saved) -> String {
                 "name": pane.name,
                 "tag": pane.tag,
                 "starred": pane.starred,
+                "place": pane.tab.map(|(at, _)| at),
+                "front": pane.tab.map(|(_, front)| front),
             })
         })
         .collect();
     json!({
-        "version": 1,
+        "version": 2,
         "focus": saved.focus,
         "view": saved.view,
         "failures": saved.failures,

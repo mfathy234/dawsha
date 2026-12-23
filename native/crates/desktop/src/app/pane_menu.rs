@@ -120,7 +120,10 @@ fn others(app: &App, i: usize) -> Vec<usize> {
 fn can_make_large(app: &App, i: usize) -> bool {
     app.layout == Layout::Grid
         && app.settings.sessions.grid_style == GridStyle::Focus
-        && (0..app.panes.len()).filter(|&at| app.awake(at)).count() > 1
+        && (0..app.panes.len())
+            .filter(|&at| app.awake(at) && !app.panes[at].behind)
+            .count()
+            > 1
         && app.large_pane() != i
 }
 
@@ -163,7 +166,7 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     }
     let details = Msg::Sidebar(SidebarMsg::PaneInfo(session));
     push(item("Details", icons::INFO, details));
-    let (starred, pinned) = (pane.mine.starred, pane.mine.pinned);
+    let (starred, pinned) = (pane.mine.starred, super::tabs::pinned(app, i));
     let star = if starred { "Unpin" } else { "Pin to top" };
     push(item(
         star,
@@ -291,7 +294,11 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     }
 
     rows.push(Row::Separator);
-    let mut close = item("Close pane", icons::CLOSE, run(Msg::AskClose(i)));
+    let mut close = item(
+        "Close pane",
+        icons::CLOSE,
+        Msg::Tabs(super::tabs::TabsMsg::AskClosePane(session)),
+    );
     close.danger = true;
     rows.push(Row::Item(Box::new(close)));
     rows

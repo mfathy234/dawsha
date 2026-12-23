@@ -62,6 +62,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
                     Named::ArrowRight => {
                         Task::done(Msg::ReplaySeek((position + 5_000.0).min(total)))
                     }
+                    Named::PageUp => Task::done(Msg::ReplaySeek((position - 30_000.0).max(0.0))),
+                    Named::PageDown => {
+                        Task::done(Msg::ReplaySeek((position + 30_000.0).min(total)))
+                    }
+                    Named::Home => Task::done(Msg::ReplaySeek(0.0)),
+                    Named::End => Task::done(Msg::ReplaySeek(total)),
                     _ => Task::none(),
                 };
             }
@@ -94,6 +100,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return task;
     }
     if let Some(task) = shortcut(app, event) {
+        return task;
+    }
+    if let Some(task) = crate::app::files::preview::key(app, event) {
         return task;
     }
     if let Some(task) = crate::app::files::editor::key(app, event) {
@@ -415,7 +424,7 @@ pub(super) fn cycle(app: &mut App, forward: bool) {
     let step = if forward { 1 } else { n - 1 };
     let next = (1..=n)
         .map(|turn| (app.focused + turn * step) % n)
-        .find(|&i| app.panes[i].mine.snooze.is_none());
+        .find(|&i| app.panes[i].mine.snooze.is_none() && !app.panes[i].behind);
     app.focused = next.unwrap_or(app.focused);
     if super::sessions::single(app.layout) {
         resize_all(app);

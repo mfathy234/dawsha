@@ -32,9 +32,16 @@ impl App {
         if self.settings.sessions.focus_moves_selected {
             return focused;
         }
+        // The remembered pane stays large whichever of its tabs is in front.
         self.sessions
             .large
-            .and_then(|id| self.panes.iter().position(|p| p.snapshot.session.0 == id))
+            .and_then(|id| self.panes.iter().find(|p| p.snapshot.session.0 == id))
+            .map(super::tabs::group_of)
+            .and_then(|group| {
+                self.panes
+                    .iter()
+                    .position(|p| !p.behind && super::tabs::group_of(p) == group)
+            })
             .unwrap_or(focused)
     }
 
@@ -48,9 +55,14 @@ impl App {
         let (min_w, min_h) = (self.min_pane_width(), self.min_pane_height());
         if self.settings.sessions.grid_style == GridStyle::Focus {
             // Its place among the panes on screen, not among all of them.
-            let before = (0..self.large_pane()).filter(|&i| self.awake(i)).count();
+            let before = (0..self.large_pane())
+                .filter(|&i| self.awake(i) && !self.panes[i].behind)
+                .count();
             let large = before.min(count.saturating_sub(1));
-            let calm = crate::calm_layout::calm(count, large, self.grid_area(), GAP, min_w, min_h);
+            let key = crate::splits::shape_key(2, count.saturating_sub(1), "b");
+            let saved = self.settings.care.split(&key);
+            let area = self.grid_area();
+            let calm = crate::calm_layout::calm(count, large, area, GAP, min_w, min_h, &saved);
             if let Some(rects) = calm {
                 return rects;
             }

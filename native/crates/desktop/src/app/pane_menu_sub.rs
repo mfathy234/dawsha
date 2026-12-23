@@ -6,6 +6,8 @@ use super::sidebar::SidebarMsg;
 use super::{App, Msg, LAUNCHERS};
 use crate::care::Tag;
 
+const MOVE_HINT: &str = "Ctrl+Shift+Alt+← → moves the focused pane";
+
 fn act(message: PaneMenuMsg) -> Msg {
     Msg::PaneMenu(message)
 }
@@ -26,17 +28,23 @@ pub(super) fn rows(app: &App, i: usize, sub: Sub) -> Vec<Row> {
         }))
     };
     match sub {
-        Sub::Move => app
-            .panes
-            .iter()
-            .enumerate()
-            .map(|(at, each)| {
-                let here = if at == i { "  (this pane)" } else { "" };
-                let label = format!("{} · {}{here}", at + 1, each.name.to_uppercase());
-                let press = (at != i).then(|| act(PaneMenuMsg::Move(session, at)));
-                plain(label, press, false)
-            })
-            .collect(),
+        Sub::Move => {
+            let here = super::tabs::number(app, i);
+            let mut rows: Vec<Row> = super::tabs::fronts(app)
+                .into_iter()
+                .enumerate()
+                .map(|(place, at)| {
+                    let this = place + 1 == here;
+                    let note = if this { "  (this pane)" } else { "" };
+                    let name = app.panes[at].name.to_uppercase();
+                    let label = format!("{} · {name}{note}", place + 1);
+                    let press = (!this).then(|| act(PaneMenuMsg::Move(session, place)));
+                    plain(label, press, false)
+                })
+                .collect();
+            rows.push(Row::Heading(MOVE_HINT));
+            rows
+        }
         Sub::Tag => {
             let set = |tag| Msg::Sidebar(SidebarMsg::Care(CareMsg::Tag(session, tag)));
             let mut rows: Vec<Row> = Tag::ALL

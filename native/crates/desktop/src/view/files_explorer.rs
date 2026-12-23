@@ -132,7 +132,9 @@ fn chevron<'a>(look: &Look, open: bool) -> Lead<'a, Msg> {
 }
 
 fn notice_line<'a>(look: &Look, notice: &str) -> Element<'a, Msg> {
-    let failed = notice.starts_with("Could not") || notice.starts_with("Choose");
+    let failed = notice.starts_with("Could not")
+        || notice.starts_with("Choose")
+        || notice.contains("cannot be written");
     let ink = if failed {
         ui::Ink::Danger
     } else {

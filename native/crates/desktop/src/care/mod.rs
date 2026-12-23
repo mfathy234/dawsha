@@ -7,7 +7,7 @@ pub mod store;
 
 use chrono::{Datelike, Local, TimeZone, Timelike};
 
-pub use store::Store;
+pub use store::{Kept, Store};
 
 /// The longest name a session may be given, in characters.
 pub const NAME_MAX: usize = 160;

@@ -48,9 +48,10 @@ fn offer_notes(app: &mut App) {
     {
         return;
     }
-    let older = app.settings.last_seen_version.as_deref();
-    if older.is_some_and(|seen| crate::update_check::is_newer(&current, seen)) {
+    let seen = app.settings.last_seen_version.clone();
+    if let Some(seen) = seen.filter(|seen| crate::update_check::is_newer(&current, seen)) {
         app.whats_new = Some(false);
+        app.whats_new_from = Some(seen);
     }
     super::change_settings(app, |s| s.last_seen_version = Some(current));
 }

@@ -82,6 +82,15 @@ fn activity(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let history = super::files_explorer::history(&app.files, p);
     let scm = &app.files.scm;
+    let history: Element<'_, Msg> = match app.files.active_path() {
+        Some(path) => iced::widget::column![
+            sessions(app, &look, path),
+            ui::seam(&look),
+            iced::widget::container(history).height(Length::Fill),
+        ]
+        .into(),
+        None => history,
+    };
     if app.files.active_path().is_none() || scm.selected.as_deref() != app.files.active_path() {
         return history;
     }
@@ -129,6 +138,59 @@ fn activity(app: &App, p: Palette) -> Element<'_, Msg> {
         commits
     ]
     .into()
+}
+
+/// The agent sessions that read or edited the file; a click shows that session.
+fn sessions<'a>(app: &App, look: &Look, path: &str) -> Element<'a, Msg> {
+    let mut list = iced::widget::column![ui::menu_group(look, "Agents and sessions")];
+    let Some(touches) = &app.files.scm.panel.touches else {
+        return list
+            .push(ui::loading(look, "Looking at your sessions\u{2026}"))
+            .into();
+    };
+    let touching = touches.of(path);
+    if touching.is_empty() {
+        list = list.push(
+            iced::widget::container(ui::tc(
+                look,
+                ui::Role::Secondary,
+                ui::Ink::Text3,
+                "No open session has read or edited this file.",
+            ))
+            .padding([ui::tokens::SP1, ui::tokens::SP2]),
+        );
+    }
+    let count = |count: usize, word: &str| {
+        (count > 0).then(|| format!("{count} {word}{}", if count == 1 { "" } else { "s" }))
+    };
+    for touch in touching {
+        let meta = [
+            Some(if touch.live { "Live" } else { "Closed" }.to_string()),
+            count(touch.edits, "edit"),
+            count(touch.reads, "read"),
+            (touch.last_edit > 0).then(|| crate::app::session_timeline::clock(touch.last_edit)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" \u{00b7} ");
+        list = list.push(
+            ui::list_row(look, touch.title.clone())
+                .light()
+                .secondary(meta)
+                .on_press(Msg::Files(FilesMsg::Scm(crate::files_ui::ScmUi::Jump(
+                    touch.session,
+                )))),
+        );
+    }
+    let list = iced::widget::container(list).padding(iced::Padding::from([0.0, ui::tokens::SP2]));
+    if touching.len() > 3 {
+        iced::widget::container(ui::scroll(look, list))
+            .height(Length::Fixed(170.0))
+            .into()
+    } else {
+        list.into()
+    }
 }
 
 /// How wide the inspector is in this window.

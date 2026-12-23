@@ -100,6 +100,26 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 },
             ));
         }
+        FilesMsg::SaveEncoding(encoding) => {
+            app.files.encoding_menu_open = false;
+            if let Some(document) = editor::active_document_for_editing(&mut app.files) {
+                let bom =
+                    encoding.starts_with("utf16") || (document.bom && encoding.starts_with("utf8"));
+                // Named now, so the person learns before saving what this encoding would lose.
+                match crate::file_encoding::encode_with_bom(&document.editor.text(), &encoding, bom)
+                {
+                    Ok(_) => {
+                        document.encoding = encoding;
+                        document.bom = bom;
+                        document.editor.mark_unsaved();
+                        app.files.notice = Some("Save to write the new encoding.".to_string());
+                    }
+                    Err(error) => {
+                        app.files.notice = Some(format!("The encoding is unchanged: {error}"));
+                    }
+                }
+            }
+        }
         FilesMsg::EditorEncodingOpened(request, result) => {
             let path = request.path.clone();
             let Some((stamp, number)) = app.files.encoding_requests.get(&path).copied() else {
