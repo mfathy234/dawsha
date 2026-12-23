@@ -98,7 +98,6 @@ fn chips<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                     face,
                     Msg::Compose(ComposeMsg::View(Some(attachment.path.clone()))),
                 )
-                .into()
             }
             None => row![ui::icon(icons::FILE, look.p.text3), name]
                 .spacing(ui::tokens::SP2)
