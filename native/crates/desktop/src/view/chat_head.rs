@@ -48,7 +48,7 @@ pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if app.chat.active_session().is_some() {
         tools = tools.push(handover(app, look));
     }
-    tools = tools.push(ui::segmented(
+    let switch = ui::segmented(
         look,
         ui::SegStyle::Quiet,
         true,
@@ -56,7 +56,8 @@ pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             ui::segment("Terminal", false, Msg::Dock(DockMsg::ShowTerminal)),
             ui::segment("Chat", true, Msg::SetLayout(crate::app::Layout::Chat)),
         ],
-    ));
+    );
+    tools = tools.push(ui::spotlight::mark("tour-chat-switch", switch));
     row![container(chips).width(Length::Fill).clip(true), tools]
         .spacing(ui::tokens::SP3)
         .align_y(Alignment::Center)

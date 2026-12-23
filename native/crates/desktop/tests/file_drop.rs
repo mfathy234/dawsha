@@ -63,7 +63,7 @@ fn a_native_drop_into_a_shell_pane_inserts_a_confined_quoted_path() {
     );
     assert!(matches!(
         app.unsent.as_slice(),
-        [Message::Input { session: SessionId(31), bytes }] if bytes == expected.as_bytes()
+        [Message::PasteText { session: SessionId(31), text }] if *text == expected
     ));
 }
 

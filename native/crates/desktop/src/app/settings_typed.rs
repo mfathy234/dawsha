@@ -62,6 +62,7 @@ pub enum MoreMsg {
     /// Starts the first session with this launcher from the setup guide.
     StartFirst(usize),
     ShowAllPorts(bool),
+    RelayInMenu(bool),
     Recap(bool),
     LiveMotion(bool),
     CompactRows(bool),
@@ -94,9 +95,18 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
             save(app, |more| more.compact_inventory = on);
             super::in_chat::sync_looks(app);
         }
-        MoreMsg::Guide(open) => app.settings_screen.typed.guide = open,
+        MoreMsg::Guide(open) => {
+            app.settings_screen.typed.guide = open;
+            if open.is_none() {
+                super::start_flow::guide_closed(app);
+            } else {
+                return super::start_flow::check_agents(app);
+            }
+        }
+        MoreMsg::RelayInMenu(on) => save(app, |more| more.relay_in_menu = on),
         MoreMsg::StartFirst(launcher) => {
             let starter = app.settings_screen.typed.guide.take().flatten();
+            super::start_flow::guide_closed(app);
             super::background::close_settings(app);
             let cwd = app.settings.folder.clone().unwrap_or_default();
             match starter.and_then(|at| STARTERS.get(at)) {

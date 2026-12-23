@@ -9,6 +9,9 @@ use crate::app::sessions::SessionsMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::MoreMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::start_flow::{PaneFolder, StartMsg};
+use crate::app::start_new::NewMsg;
+use crate::app::start_relay::RelayMsg;
 use crate::app::tabs::{Place, TabsMsg};
 use crate::app::term_find::FindMsg;
 use crate::app::term_tools::TermMsg;
@@ -16,7 +19,7 @@ use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus, SettingsSection};
 use crate::delivery_ui::DeliveryMsg;
-use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
+use crate::files_ui::{FilesMode, FilesMsg, ScmAction, ScmQuickAction};
 use crate::frame::model::State;
 use crate::panel::PanelTab;
 use crate::sessions_prefs::GridStyle;
@@ -72,10 +75,10 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
             crate::app::tabs::fronts(app).len() > 1
         }
         "pane.next-attention" => next_attention(app).is_some(),
-        "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
-            folder(app).is_some()
-        }
+        "pane.diff" | "pane.vscode" | "pane.explorer" | "pane.terminal" | "git.switch"
+        | "git.stash" | "git.stash-pop" | "git.fetch" | "git.pull" => folder(app).is_some(),
         "pane.changes" => in_repository(app),
+        "relay.open" => !sidebar::projects(app).is_empty(),
         "layout.save" => app.panes.iter().any(|pane| !pane.ended()),
         "layout.manage" => !app.sessions.layouts_open,
         "view.sidebar" => app.layout != Layout::Files,
@@ -144,6 +147,10 @@ fn in_git(app: &App, next: FilesMsg) -> Vec<Msg> {
     vec![Msg::OpenPaneGit(app.focused), Msg::Files(next)]
 }
 
+fn folder_action(action: PaneFolder) -> Vec<Msg> {
+    vec![Msg::StartUi(StartMsg::PaneFolder(action))]
+}
+
 fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
     let on = |message: fn(u64) -> SidebarMsg| {
         session(app)
@@ -183,6 +190,10 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "git.stash" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Stash)),
         "git.stash-pop" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::StashPop)),
         "git.fetch" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Fetch)),
+        "git.pull" => in_git(app, FilesMsg::ScmAction(ScmAction::Pull)),
+        "pane.vscode" => folder_action(PaneFolder::VsCode),
+        "pane.explorer" => folder_action(PaneFolder::Explorer),
+        "pane.terminal" => folder_action(PaneFolder::Terminal),
         "pane.inventory" | "pane.details" => on(SidebarMsg::PaneInfo),
         "pane.close" => match app.panes.get(app.focused) {
             Some(pane) => vec![Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))],
@@ -259,13 +270,25 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
 /// The messages that run the command, in order.
 pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
+        "relay.open" => vec![Msg::StartUi(StartMsg::Relay(RelayMsg::Open))],
+        "timeline.search-all" => vec![
+            Msg::Timeline(crate::app::session_timeline::TimelineMsg::Open),
+            Msg::Timeline(crate::app::session_timeline::TimelineMsg::Scope(true)),
+        ],
+        "view.toggleTagColors" => vec![Msg::SettingsScreen(SettingsMsg::TagColours(
+            !app.settings.color_sessions_by_tag,
+        ))],
+        "view.brief" => vec![Msg::SetLayout(Layout::TeamBoard)],
+        "app.whats-new" => vec![Msg::WhatsNew(Some(false))],
         "session.broadcast" => vec![Msg::Sidebar(SidebarMsg::Broadcast(
             crate::app::broadcast::BroadcastMsg::Open(None),
         ))],
         "session.timeline" => vec![Msg::Timeline(
             crate::app::session_timeline::TimelineMsg::Open,
         )],
-        "session.new" if !app.show_new => vec![Msg::ToggleNew],
+        "session.new" if app.start.new.is_none() => {
+            vec![Msg::StartUi(StartMsg::New(NewMsg::Open))]
+        }
         "session.new-other" => (!app.show_new)
             .then_some(Msg::ToggleNew)
             .into_iter()

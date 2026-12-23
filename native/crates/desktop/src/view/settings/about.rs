@@ -58,6 +58,13 @@ pub(super) fn blocks<'a>(look: &Look) -> Vec<Block<'a>> {
             iced::widget::Space::new(),
             Keys::default(),
         ),
+        line(
+            look,
+            "Usage history",
+            Some(folder.join("usage-history.json").display().to_string()),
+            iced::widget::Space::new(),
+            Keys::default(),
+        ),
     ];
     vec![Block::Panel(items)]
 }

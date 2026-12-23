@@ -58,6 +58,9 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     if let Some(menu) = files_scm_menus::view(app, p) {
         return Some(menu);
     }
+    if let Some(menu) = super::files_editor::popup(app, &Look::new(p)) {
+        return Some(menu);
+    }
     let mut items = Items {
         look: Look::new(p),
         items: Vec::new(),

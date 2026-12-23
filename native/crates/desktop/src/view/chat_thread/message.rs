@@ -118,7 +118,7 @@ fn links_in(run: &str, files: &[(String, FileRef)], folder: &str) -> Vec<(usize,
     found
 }
 
-fn pictures(draw: &Draw<'_>, row: &ThreadRow) -> Option<Element<'static, Msg>> {
+pub(super) fn pictures(draw: &Draw<'_>, row: &ThreadRow) -> Option<Element<'static, Msg>> {
     let look = &draw.look;
     let mut body = Column::new().spacing(ui::tokens::SP2);
     let mut any = false;
@@ -135,7 +135,7 @@ fn pictures(draw: &Draw<'_>, row: &ThreadRow) -> Option<Element<'static, Msg>> {
         let mut images = Row::new()
             .spacing(ui::tokens::SP2)
             .align_y(Alignment::Center);
-        let single = row.images.len() == 1;
+        let single = row.images.len() == 1 && row.kind != RowKind::Tool;
         for (image_index, handle) in row.image_indices.iter().zip(&row.images) {
             if let (Some(session), Some(turn_index)) = (row.session, row.turn_index) {
                 let picture = if single {
@@ -291,7 +291,11 @@ fn notice(
     turn: Option<&Turn>,
 ) -> Element<'static, Msg> {
     let look = &draw.look;
-    let line = ui::tc(look, Role::Body, Ink::Text2, row_.text.clone());
+    let ink = match turn.and_then(|turn| turn.notice) {
+        Some(dawsha_chat::NoticeKind::Error) => Ink::Danger,
+        _ => Ink::Text2,
+    };
+    let line = ui::tc(look, Role::Body, ink, row_.text.clone());
     let Some(detail) = turn
         .map(|turn| turn.detail.as_str())
         .filter(|d| !d.is_empty())

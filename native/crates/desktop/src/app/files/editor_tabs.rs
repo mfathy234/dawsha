@@ -42,15 +42,16 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                         .set_selections(dawsha_editor::Selections::at(offset));
                 }
                 let is_active = app.files.active_path() == Some(path.as_str());
-                app.files.editors.insert(path, document);
+                app.files.editors.insert(path.clone(), document);
                 app.files.editor_focus = true;
-                if let Some(index) = loaded_index {
+                if loaded_index.is_some() {
                     let outline = if is_active {
                         navigation::outline_refresh(app)
                     } else {
                         Task::none()
                     };
-                    return Some(Task::batch([scroll_to_line(&app.files, index), outline]));
+                    let marks = super::editor_actions::refresh(app, path);
+                    return Some(Task::batch([outline, marks]));
                 }
             }
             Err(error) => app.files.set_tab_body(&path, TabBody::Failed(error)),
@@ -100,6 +101,26 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 },
             ));
         }
+        FilesMsg::SaveEncoding(encoding) => {
+            app.files.encoding_menu_open = false;
+            if let Some(document) = editor::active_document_for_editing(&mut app.files) {
+                let bom =
+                    encoding.starts_with("utf16") || (document.bom && encoding.starts_with("utf8"));
+                // Named now, so the person learns before saving what this encoding would lose.
+                match crate::file_encoding::encode_with_bom(&document.editor.text(), &encoding, bom)
+                {
+                    Ok(_) => {
+                        document.encoding = encoding;
+                        document.bom = bom;
+                        document.editor.mark_unsaved();
+                        app.files.notice = Some("Save to write the new encoding.".to_string());
+                    }
+                    Err(error) => {
+                        app.files.notice = Some(format!("The encoding is unchanged: {error}"));
+                    }
+                }
+            }
+        }
         FilesMsg::EditorEncodingOpened(request, result) => {
             let path = request.path.clone();
             let Some((stamp, number)) = app.files.encoding_requests.get(&path).copied() else {
@@ -119,6 +140,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 Ok(document) => {
                     app.files.editors.insert(path.clone(), document);
                     app.files.notice = Some(format!("Reopened {path} using another encoding."));
+                    return Some(super::editor_actions::refresh(app, path));
                 }
                 Err(error) => app.files.notice = Some(error),
             }
@@ -139,9 +161,22 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 }
             }
         }
-        FilesMsg::FindQuery(text) => app.files.find_query = text,
-        FilesMsg::FindReplacement(text) => app.files.find_replacement = text,
-        FilesMsg::FindNext => editor_ops::find_next(&mut app.files),
+        FilesMsg::FindQuery(text) => {
+            app.files.editor_focus = false;
+            app.files.find_query = text;
+            editor_ops::find_typed(&mut app.files);
+        }
+        FilesMsg::FindReplacement(text) => {
+            app.files.editor_focus = false;
+            app.files.find_replacement = text;
+        }
+        FilesMsg::FindNext => {
+            if app.files.editor_modifiers.shift() {
+                editor_ops::find_previous(&mut app.files);
+            } else {
+                editor_ops::find_next(&mut app.files);
+            }
+        }
         FilesMsg::FindReplace => {
             editor_ops::replace_current(&mut app.files);
             app.files.last_editor_input = Some(std::time::Instant::now());
@@ -150,45 +185,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             editor_ops::replace_all(&mut app.files);
             app.files.last_editor_input = Some(std::time::Instant::now());
         }
-        FilesMsg::FindClose => app.files.find_open = false,
-        FilesMsg::EditorPointerMoved(point) => {
-            editor_ops::pointer_moved(app, point);
-            let Some(index) = app.files.active else {
-                return Some(Task::none());
-            };
-            let Some(tab) = app.files.tabs.get(index) else {
-                return Some(Task::none());
-            };
-            let Some(document) = app.files.editors.get(&tab.path) else {
-                return Some(Task::none());
-            };
-            let offset = editor::map_pointer_offset(
-                document.editor.buffer(),
-                editor_ops::scrolled(point, app.files.editor_scroll_x),
-                app.settings.font_size,
-                app.files.editor_scroll_offset,
-            );
-            app.files.nav_hover_due = Some((tab.path.clone(), offset, std::time::Instant::now()));
-            app.files.nav_hover = None;
+        FilesMsg::FindClose => {
+            app.files.find_open = false;
+            app.files.editor_focus = true;
         }
-        FilesMsg::EditorPointerPressed => {
-            if editor_ops::pointer_pressed(app) {
-                return Some(navigation::navigation_go(
-                    app,
-                    dawsha_lsp::nav_client::NavQuery::Definition,
-                ));
-            }
-        }
-        FilesMsg::EditorPointerReleased => app.files.editor_drag_anchor = None,
-        FilesMsg::EditorScrolled(offset, height) => {
-            app.files.editor_scroll_offset = offset.max(0.0);
-            app.files.editor_viewport_height = height.max(0.0);
-        }
-        FilesMsg::EditorScrolledTo(x, offset, height) => {
-            app.files.editor_scroll_x = x.max(0.0);
-            app.files.editor_scroll_offset = offset.max(0.0);
-            app.files.editor_viewport_height = height.max(0.0);
-        }
+        FilesMsg::Editor(message) => return Some(super::editor_actions::update(app, message)),
         FilesMsg::EditorSaved(folder, path, sent, result) => {
             if app.files.shows_folder(Some(&folder)) {
                 return Some(editor_ops::saved(app, &folder, &path, &sent, result));
@@ -215,25 +216,4 @@ pub(super) fn clear_history(state: &mut crate::files_ui::FilesState) {
         request_number,
         ..crate::files_ui::LocalHistoryState::default()
     };
-}
-
-/// Scrolls the viewer to a one-based line once its editor tab is loaded.
-pub(super) fn scroll_to_line(state: &crate::files_ui::FilesState, index: usize) -> Task<Msg> {
-    let Some(tab) = state.tabs.get(index) else {
-        return Task::none();
-    };
-    if !state.editors.contains_key(&tab.path) {
-        return Task::none();
-    }
-    let Some(line) = tab.line else {
-        return Task::none();
-    };
-    let y = line.saturating_sub(1) as f32 * crate::files_ui::LINE_HEIGHT;
-    iced::widget::operation::scroll_to(
-        crate::files_ui::viewer_id(),
-        iced::widget::scrollable::AbsoluteOffset {
-            x: Some(0.0),
-            y: Some(y),
-        },
-    )
 }

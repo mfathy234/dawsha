@@ -8,6 +8,11 @@ use iced::widget::{column, Column};
 
 use super::super::home_marks::agent_mark;
 
+/// Under this width a session row has no room for its state beside the name.
+const NARROW: f32 = 300.0;
+/// Where a row's title starts.
+const INSET: f32 = 40.0;
+
 pub(super) fn session_groups(app: &App) -> CardGroups {
     let cards = app
         .panes
@@ -97,19 +102,35 @@ fn session_button(
         || card.agent.to_string(),
         |line| format!("{} · {line}", card.agent),
     );
-    let mut row = ui::list_row(&look, card.title.clone())
-        .secondary(secondary)
-        .trailing(ui::chip(&look, tone, card.state.label()).size(ui::ChipSize::Sm))
-        .on_press(Msg::HomeOpen(card.pane));
-    if let Some(kind) = kind {
-        row = row.lead(ui::Lead::Element(agent_mark(&look, kind, theme)));
-    }
+    let (title, pane, label) = (card.title.clone(), card.pane, card.state.label());
+    // A narrow card gives the name the whole row and puts the state under it.
+    let row = iced::widget::responsive(move |size| {
+        let chip = ui::chip(&look, tone, label).size(ui::ChipSize::Sm);
+        let mut row = ui::list_row(&look, title.clone())
+            .secondary(secondary.clone())
+            .on_press(Msg::HomeOpen(pane));
+        if let Some(kind) = kind {
+            row = row.lead(ui::Lead::Element(agent_mark(&look, kind, theme)));
+        }
+        if size.width >= NARROW {
+            return row.trailing(chip).into();
+        }
+        column![
+            row,
+            iced::widget::container(chip).padding(iced::Padding {
+                left: INSET,
+                ..iced::Padding::ZERO
+            })
+        ]
+        .into()
+    })
+    .height(iced::Length::Shrink);
     let mut item = column![row].spacing(2);
     for line in peek {
         item = item.push(
             iced::widget::container(ui::line(&look, Role::MonoSm, Ink::Text3, line.clone()))
                 .padding(iced::Padding {
-                    left: 40.0,
+                    left: INSET,
                     ..iced::Padding::ZERO
                 }),
         );

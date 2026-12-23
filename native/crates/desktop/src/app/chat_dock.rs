@@ -37,6 +37,24 @@ pub enum DockMsg {
     ShowWork(String),
 }
 
+/// Brings the row that started a piece of background work into view, opened.
+fn jump_to_launch(app: &mut App, id: &str) -> Task<Msg> {
+    let work = &app.chat.compose.background;
+    let Some(launch) = work.iter().find(|w| w.id == id).map(|w| w.launch.clone()) else {
+        return Task::none();
+    };
+    let rows = app.chat.visible_rows();
+    let place = rows
+        .iter()
+        .position(|row| row.tool.as_ref().is_some_and(|call| call.id == launch));
+    let Some(place) = place else {
+        return Task::none();
+    };
+    let skipped = app.chat.row_count().saturating_sub(rows.len());
+    app.turns.open_tools.insert(launch);
+    super::chat_view::show_row(skipped + place)
+}
+
 pub(super) fn update(app: &mut App, message: DockMsg) -> Task<Msg> {
     match message {
         DockMsg::Answer(session, key, number) => {
@@ -74,7 +92,8 @@ pub(super) fn update(app: &mut App, message: DockMsg) -> Task<Msg> {
         }
         DockMsg::ShowWork(id) => {
             if !app.chat.compose.background_shown.remove(&id) {
-                app.chat.compose.background_shown.insert(id);
+                app.chat.compose.background_shown.insert(id.clone());
+                return jump_to_launch(app, &id);
             }
         }
     }

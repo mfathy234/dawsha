@@ -10,7 +10,7 @@ use crate::app::{App, Msg};
 use crate::files_load::DiskStamp;
 use crate::files_ui::{
     ConflictTarget, FilesMsg, ScmAction, ScmBranch, ScmConflict, ScmDiff, ScmMenu, ScmQuickAction,
-    ScmResult,
+    ScmResult, ScmUi,
 };
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -104,6 +104,18 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     match message {
         FilesMsg::ScmFolderDone(folder, message) => {
             if !app.files.shows_folder(Some(&folder)) {
+                // A commit's answer still settles its dialog: a failed push must not be lost.
+                if matches!(
+                    *message,
+                    FilesMsg::Scm(ScmUi::CommitDone(_) | ScmUi::CommitPushDone(_))
+                ) {
+                    let Some(shown) = app.files.borrow_folder(&folder) else {
+                        return Task::none();
+                    };
+                    let task = update(app, *message);
+                    app.files.return_folder(shown);
+                    return task;
+                }
                 if let Some(state) = app.files.hidden_state_mut(&folder) {
                     state.scm.busy = false;
                     state.scm.baseline_busy = false;
@@ -491,6 +503,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 }
                 Err(error) => app.files.scm.notice = Some(error),
             }
+            if let Some(path) = app.files.active_path().map(str::to_string) {
+                if app.files.editors.contains_key(&path) {
+                    return super::editor_actions::refresh(app, path);
+                }
+            }
         }
         _ => return Task::none(),
     }
@@ -862,7 +879,7 @@ fn pop_stash(root: &Path) -> Result<String, String> {
         .map_err(|error| format!("{error}\nThe stash was kept so nothing is lost."))
 }
 
-fn hunk_action(
+pub(super) fn hunk_action(
     app: &mut App,
     path: String,
     hunk: crate::files_ui::ScmHunk,

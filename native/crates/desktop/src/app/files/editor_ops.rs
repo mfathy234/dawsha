@@ -1,6 +1,6 @@
 //! Editing, selection, find, save, and close actions for Files tabs.
 
-use super::editor::{self, DiskNotice};
+use super::editor::{self, DiskNotice, EditorDocument};
 use crate::app::{App, Msg};
 use crate::files_load::{save_editor_with_encoding_and_bom, DiskStamp, SaveFailure, Saved};
 use crate::files_ui::{CloseChoice, DiskDialog, FilesMsg, FilesState};
@@ -10,21 +10,20 @@ fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
 
-pub(super) fn find_next(state: &mut FilesState) {
+/// The matches of the find bar's query in the active document.
+fn matches(
+    state: &mut FilesState,
+) -> Option<(&mut EditorDocument, crate::ui::code_editor::Matches)> {
     let query = state.find_query.clone();
-    let Some(document) = editor::active_document_for_reading(state) else {
-        return;
-    };
-    let options = dawsha_editor::FindOptions::default();
-    let Ok(matches) = dawsha_editor::find::find_all(document.editor.buffer(), &query, options)
-    else {
-        return;
-    };
-    let Some(found) =
-        dawsha_editor::find::next_match(&matches, document.editor.selections().primary().head)
-    else {
-        return;
-    };
+    let options = state.editor_ui.find;
+    let document = editor::active_document_for_reading(state)?;
+    let found = document
+        .view
+        .matches(document.editor.buffer(), &query, options);
+    Some((document, found))
+}
+
+fn choose(document: &mut EditorDocument, found: std::ops::Range<usize>) {
     document
         .editor
         .set_selections(dawsha_editor::Selections::single(
@@ -33,133 +32,98 @@ pub(super) fn find_next(state: &mut FilesState) {
                 head: found.end,
             },
         ));
+    document.view.reveal();
+}
+
+/// Selects the first match at or after `from` the caret, wrapping.
+fn find_from(state: &mut FilesState, from_start: bool) {
+    let Some((document, found)) = matches(state) else {
+        return;
+    };
+    let selection = document.editor.selections().primary();
+    let from = if from_start {
+        selection.start()
+    } else {
+        selection.end()
+    };
+    if let Some(next) = found
+        .as_ref()
+        .as_ref()
+        .ok()
+        .and_then(|found| dawsha_editor::next_match(found, from))
+    {
+        choose(document, next);
+    }
+}
+
+pub(super) fn find_next(state: &mut FilesState) {
+    find_from(state, false);
+}
+
+/// Follows the query as it is typed.
+pub(super) fn find_typed(state: &mut FilesState) {
+    find_from(state, true);
+}
+
+pub(super) fn find_previous(state: &mut FilesState) {
+    let Some((document, found)) = matches(state) else {
+        return;
+    };
+    let before = document.editor.selections().primary().start();
+    let previous = found.as_ref().as_ref().ok().and_then(|found| {
+        found
+            .iter()
+            .rev()
+            .find(|range| range.start < before)
+            .or(found.last())
+            .cloned()
+    });
+    if let Some(previous) = previous {
+        choose(document, previous);
+    }
 }
 
 pub(super) fn replace_current(state: &mut FilesState) {
     let query = state.find_query.clone();
     let replacement = state.find_replacement.clone();
+    let options = state.editor_ui.find;
     let Some(document) = editor::active_document_for_editing(state) else {
         return;
     };
     let selected = document.editor.selections().primary();
-    if selected.is_empty()
-        || document
-            .editor
-            .buffer()
-            .slice(selected.start(), selected.end())
-            != query
-    {
-        let _ = document;
-        find_next(state);
-        return;
+    let change =
+        dawsha_editor::replace_all(document.editor.buffer(), &query, &replacement, options)
+            .ok()
+            .and_then(|changes| {
+                changes
+                    .into_iter()
+                    .find(|change| change.start == selected.start() && change.end == selected.end())
+            });
+    if let Some(change) = change {
+        let caret = change.start + change.text.chars().count();
+        let edit = dawsha_editor::Edit::with_selections(
+            vec![change],
+            dawsha_editor::Selections::at(caret),
+        );
+        let _ = document.editor.apply(edit);
     }
-    let caret = selected.start() + replacement.chars().count();
-    let change = dawsha_editor::Change {
-        start: selected.start(),
-        end: selected.end(),
-        text: replacement,
-    };
-    let edit =
-        dawsha_editor::Edit::with_selections(vec![change], dawsha_editor::Selections::at(caret));
-    let _ = document.editor.apply(edit);
     find_next(state);
 }
 
 pub(super) fn replace_all(state: &mut FilesState) {
     let query = state.find_query.clone();
     let replacement = state.find_replacement.clone();
+    let options = state.editor_ui.find;
     let Some(document) = editor::active_document_for_editing(state) else {
         return;
     };
-    let Ok(changes) = dawsha_editor::find::replace_all(
-        document.editor.buffer(),
-        &query,
-        &replacement,
-        dawsha_editor::FindOptions::default(),
-    ) else {
+    let Ok(changes) =
+        dawsha_editor::replace_all(document.editor.buffer(), &query, &replacement, options)
+    else {
         return;
     };
     let edit = dawsha_editor::Edit::following(document.editor.selections(), changes);
     let _ = document.editor.apply(edit);
-}
-
-/// A pointer position in the editor's content, when it is scrolled sideways.
-pub(super) fn scrolled(point: iced::Point, x: f32) -> iced::Point {
-    iced::Point::new(point.x + x, point.y)
-}
-
-pub(super) fn pointer_pressed(app: &mut App) -> bool {
-    app.files.editor_focus = true;
-    let point = scrolled(app.files.editor_pointer, app.files.editor_scroll_x);
-    let font_size = app.settings.font_size;
-    let modifiers = app.files.editor_modifiers;
-    let scroll_offset = app.files.editor_scroll_offset;
-    let Some(offset) = app
-        .files
-        .active
-        .and_then(|index| app.files.tabs.get(index))
-        .and_then(|tab| app.files.editors.get(&tab.path))
-        .map(|document| {
-            editor::map_pointer_offset(document.editor.buffer(), point, font_size, scroll_offset)
-        })
-    else {
-        return false;
-    };
-    let now = std::time::Instant::now();
-    let count = app
-        .files
-        .editor_last_click
-        .filter(|(last_offset, at, _)| {
-            *last_offset == offset
-                && now.duration_since(*at) <= std::time::Duration::from_millis(500)
-        })
-        .map_or(1, |(_, _, count)| count.saturating_add(1).min(3));
-    app.files.editor_last_click = Some((offset, now, count));
-    let click = match count {
-        1 => editor::PointerClick::Single,
-        2 => editor::PointerClick::Double,
-        _ => editor::PointerClick::Triple,
-    };
-    let Some(document) = editor::active_document_for_reading(&mut app.files) else {
-        return false;
-    };
-    if modifiers.control() && !modifiers.alt() && !modifiers.shift() {
-        document
-            .editor
-            .set_selections(dawsha_editor::Selections::at(offset));
-        app.files.editor_drag_anchor = None;
-        return true;
-    }
-    let anchor = document.editor.selections().primary().anchor;
-    document.pointer_click(offset, click, modifiers.alt(), modifiers.shift());
-    app.files.editor_drag_anchor = if modifiers.alt() {
-        None
-    } else if modifiers.shift() {
-        Some(anchor)
-    } else {
-        Some(document.editor.selections().primary().anchor)
-    };
-    false
-}
-
-pub(super) fn pointer_moved(app: &mut App, point: iced::Point) {
-    app.files.editor_pointer = point;
-    let Some(anchor) = app.files.editor_drag_anchor else {
-        return;
-    };
-    let font_size = app.settings.font_size;
-    let scroll_offset = app.files.editor_scroll_offset;
-    let point = scrolled(point, app.files.editor_scroll_x);
-    let Some(document) = editor::active_document_for_reading(&mut app.files) else {
-        return;
-    };
-    let head =
-        editor::map_pointer_offset(document.editor.buffer(), point, font_size, scroll_offset);
-    document
-        .editor
-        .set_selections(dawsha_editor::Selections::single(
-            dawsha_editor::Selection { anchor, head },
-        ));
 }
 
 pub(super) fn close_tab(app: &mut App, index: usize) {
@@ -326,6 +290,7 @@ pub(super) fn saved(
     }
     history_record.map_or_else(Task::none, |(folder, path, text)| {
         Task::batch([
+            super::editor_actions::refresh(app, path.clone()),
             super::local_history::queue_saved_record(app, folder.clone(), path.clone(), text),
             Task::done(wrap(FilesMsg::DebugFileSaved(folder, path))),
         ])
