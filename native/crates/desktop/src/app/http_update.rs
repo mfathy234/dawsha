@@ -153,14 +153,31 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             if owner == app.http.owner {
                 return update(app, *answer);
             }
-            // A save that failed after the project was left is still said.
-            if let HttpMsg::Saved(Err(error)) = *answer {
-                app.status = format!("The project you left was not saved: {error}");
+            // A save or load that failed after the project was left is still said, and again when it is back.
+            let failed = match *answer {
+                HttpMsg::Saved(Err(error))
+                | HttpMsg::HistorySaved(Err(error))
+                | HttpMsg::LayoutSaved(Err(error))
+                | HttpMsg::TabsSaved(Err(error))
+                | HttpMsg::TrustSaved(Err(error))
+                | HttpMsg::FileSaved(Err(error)) => {
+                    app.status = format!("The project you left was not saved: {error}");
+                    Some(error)
+                }
+                HttpMsg::Loaded(Err(error)) => Some(error),
+                _ => None,
+            };
+            if let Some(error) = failed {
+                app.http.parked.keep_error(owner, error);
             }
             Task::none()
         }
         HttpMsg::CookiesUpdated(owner, result) => {
             if owner != app.http.owner {
+                if let Err(error) = result {
+                    app.status = format!("The project you left was not saved: {error}");
+                    app.http.parked.keep_error(owner, error);
+                }
                 return Task::none();
             }
             match result {
@@ -309,6 +326,80 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             app.http.response_tab = section;
             persist_tabs(app)
         }
+        HttpMsg::PinBaseline => {
+            let shown = app
+                .http
+                .response
+                .clone()
+                .filter(|r| r.get("error").is_none());
+            if let (Some(tab), Some(response)) = (app.http.request_tab_id.clone(), shown) {
+                app.http.diff.pin(tab, response);
+            }
+            Task::none()
+        }
+        HttpMsg::UnpinBaseline => {
+            if let Some(tab) = &app.http.request_tab_id {
+                app.http.diff.unpin(tab);
+            }
+            if app.http.response_tab == ResponseSection::Diff {
+                app.http.response_tab = ResponseSection::Body;
+            }
+            Task::none()
+        }
+        HttpMsg::SaveExample => {
+            super::response_tools::save_example(app);
+            Task::none()
+        }
+        HttpMsg::ResponseSearch(search) => {
+            app.http.tools.search = search;
+            Task::none()
+        }
+        HttpMsg::ToggleFold(line) => {
+            if !app.http.tools.folds.remove(&line) {
+                app.http.tools.folds.insert(line);
+            }
+            Task::none()
+        }
+        HttpMsg::FilterTests(filter) => {
+            app.http.tools.tests = filter;
+            Task::none()
+        }
+        HttpMsg::Tree(message) => super::tree_ops::update(app, message),
+        HttpMsg::Projects(message) => super::projects::update(app, message),
+        HttpMsg::VariableCard(name) => {
+            app.http.variable_card = name;
+            Task::none()
+        }
+        HttpMsg::EditVariable(environment) => {
+            app.http.variable_card = None;
+            app.http.matrix = None;
+            app.http.page = super::HttpPage::Environments;
+            super::update(
+                app,
+                HttpMsg::Env(super::env_page::EnvMsg::Select(environment)),
+            )
+        }
+        HttpMsg::Matrix(message) => {
+            use super::matrix::MatrixMsg;
+            match message {
+                MatrixMsg::Open(open) => app.http.matrix = open.then(Default::default),
+                MatrixMsg::Query(query) => {
+                    if let Some(matrix) = &mut app.http.matrix {
+                        matrix.query = query;
+                    }
+                }
+                MatrixMsg::Issues(issues) => {
+                    if let Some(matrix) = &mut app.http.matrix {
+                        matrix.issues = issues;
+                    }
+                }
+            }
+            Task::none()
+        }
+        HttpMsg::DiffAll(all) => {
+            app.http.diff.all = all;
+            Task::none()
+        }
         HttpMsg::ToggleResponseRaw => {
             app.http.response_raw = !app.http.response_raw;
             persist_tabs(app)
@@ -357,12 +448,14 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
                     app.http.workspace = Some(workspace);
                     app.http.cookies = cookies;
                     app.http.history = history;
-                    app.http.error = None;
+                    let owner = app.http.owner.clone();
+                    app.http.error = app.http.parked.take_error(&owner);
                     restore_tabs(&mut app.http, &tabs);
+                    super::mocks::load(app);
                 }
                 Err(error) => app.http.error = Some(error),
             }
-            Task::none()
+            super::projects::open_pending(app)
         }
         HttpMsg::SelectCollection(id) => {
             crate::app::http_editor::store_active_tab(&mut app.http);

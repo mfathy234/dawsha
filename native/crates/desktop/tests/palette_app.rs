@@ -202,9 +202,9 @@ fn the_list_holds_electron_ids_sessions_and_projects_and_every_row_does_somethin
 #[test]
 fn default_keys_of_the_commands_are_all_different() {
     let mut seen = std::collections::HashSet::new();
-    // One key goes to the board and back, and Ctrl+Shift+H replaces in Files and searches sessions elsewhere,
-    // as released.
-    let shared = ["view.board", "view.sessionSearch"];
+    // As released: one key goes to the board and back, one opens the outline in a terminal and the filter elsewhere,
+    // and one replaces in Files and searches sessions elsewhere.
+    let shared = ["view.board", "view.sessionSearch", "terminal.outline"];
     for def in DEFS.iter().filter(|def| !shared.contains(&def.id)) {
         for key in commands::default_keys(def) {
             assert!(seen.insert(key), "{} repeats a key", def.id);

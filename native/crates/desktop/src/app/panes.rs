@@ -101,6 +101,7 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
         name_panes(&mut app.panes);
         resize_all(app);
+        super::restore::write(app);
     }
 }
 

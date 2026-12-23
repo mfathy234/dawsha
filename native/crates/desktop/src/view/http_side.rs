@@ -1,5 +1,6 @@
 //! The section tabs and the collections column of the HTTP workspace.
 
+use crate::app::http::projects::ProjectsMsg;
 use crate::app::http::{HttpMenu, HttpMsg, HttpPage, HttpState};
 use crate::app::{App, Msg};
 use crate::ui::{self, http_buttons, http_kit, Ink, Kind, Look, Role, Size};
@@ -61,6 +62,7 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let search = ui::field(look, "Find requests", state.search.clone())
         .search()
         .compact()
+        .id(crate::app::http::tree_ops::search_id())
         .on_input(|value| Msg::Http(HttpMsg::Search(value)));
     let content = column![
         section_tabs(state, look),
@@ -78,7 +80,11 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         }),
         ui::scroll(
             look,
-            container(super::http_tree::tree(state, look)).padding(Padding {
+            container(match &state.all_projects {
+                Some(all) => super::http_projects::tree(all, look),
+                None => super::http_tree::tree(state, look),
+            })
+            .padding(Padding {
                 top: 0.0,
                 right: ui::tokens::SP2,
                 bottom: ui::tokens::SP2,
@@ -169,6 +175,7 @@ fn workspace_picker<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let current = app.settings.folder.as_deref();
     let name = current.map_or_else(|| "Personal".to_owned(), folder_name);
     let open = app.http.menu == Some(HttpMenu::Workspace);
+    let state_shows_all = app.http.all_projects.is_some();
     let popup = open.then(|| {
         let mut items = vec![ui::menu_item(
             look,
@@ -188,6 +195,15 @@ fn workspace_picker<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 Some(Msg::Http(HttpMsg::SwitchWorkspace(Some(folder.clone())))),
             ));
         }
+        items.push(ui::menu_separator(look));
+        items.push(ui::menu_item(
+            look,
+            ui::Lead::None,
+            "All projects",
+            None,
+            state_shows_all,
+            Some(Msg::Http(HttpMsg::Projects(ProjectsMsg::Show(true)))),
+        ));
         ui::menu(look, 240.0, items)
     });
     let anchor = http_buttons::quiet(

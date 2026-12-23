@@ -126,6 +126,7 @@ pub const DEFS: &[Def] = &[
     def("tools.converter", "Dev converter", "tools timestamp unix cron base64 url hex encode decode", &[]),
     def("http.open", "Open HTTP", "http requests postman api collections environments", &[]),
     def("http.new", "New HTTP request", "http request api send tab", &[]),
+    def("http.paste", "Paste curl into HTTP", "http curl clipboard import request", &[]),
     def("view.usage", "Open Usage", "tokens cost limits history", &[]),
     def("view.settings", "Open Settings", "preferences options shortcut notifications updates changelog about", &["Ctrl+,"]),
     def("view.board", "Switch to board view", "kanban columns layout", &["Ctrl+Shift+B"]),

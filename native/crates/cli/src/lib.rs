@@ -183,9 +183,31 @@ pub fn serve<F>(name: &str, run: F) -> io::Result<()>
 where
     F: Fn(Request) -> Reply + Send + Sync + 'static,
 {
-    let listener = ListenerOptions::new()
+    accept(listener(name)?, run);
+    Ok(())
+}
+
+/// As [`serve`] on a thread of its own, returning once the name is this process's alone, or with the
+/// reason it is not.
+pub fn listen<F>(name: &str, run: F) -> io::Result<()>
+where
+    F: Fn(Request) -> Reply + Send + Sync + 'static,
+{
+    let listener = listener(name)?;
+    std::thread::spawn(move || accept(listener, run));
+    Ok(())
+}
+
+fn listener(name: &str) -> io::Result<interprocess::local_socket::Listener> {
+    ListenerOptions::new()
         .name(name.to_ns_name::<GenericNamespaced>()?)
-        .create_sync()?;
+        .create_sync()
+}
+
+fn accept<F>(listener: interprocess::local_socket::Listener, run: F)
+where
+    F: Fn(Request) -> Reply + Send + Sync + 'static,
+{
     let run = Arc::new(run);
     let clients = Arc::new(AtomicUsize::new(0));
     accept_each(
@@ -207,7 +229,6 @@ where
             ControlFlow::Continue(())
         },
     );
-    Ok(())
 }
 
 /// One of the [`MOST_CLIENTS`] places, given back when the client's thread ends however it ends.

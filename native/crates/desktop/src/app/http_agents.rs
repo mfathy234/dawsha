@@ -39,6 +39,8 @@ pub struct HttpAgents {
 pub enum HttpAgentMsg {
     Allow(u64),
     Deny(u64),
+    /// Denies the request and opens it for the person to change and send themselves.
+    EditFirst(u64),
     /// Ticks "Always on <environment>" for this request.
     Remember(u64, bool),
     Ready(Result<McpEntry, String>),
@@ -85,11 +87,6 @@ pub(crate) fn sync(app: &App) {
             .as_ref()
             .and_then(|w| w["activeEnvironmentId"].as_str())
             .map(str::to_owned);
-        facts.window_mock = app
-            .http
-            .mock_manager
-            .clone()
-            .zip(app.http.mock_server.clone());
     }
     if off {
         hub.close_all();
@@ -159,10 +156,11 @@ pub(crate) fn tick(app: &mut App) -> Task<Msg> {
             app.http.history.insert(0, entry);
         }
     }
-    if let (Some(manager), Some(mock)) = (&app.http.mock_manager, &app.http.mock_server) {
-        if !manager.is_running(&mock.id) {
-            app.http.mock_server = None;
-        }
+    if let Some(jar) = app.http_agents.hub.take_cookies(owner.as_deref()) {
+        app.http.cookies = jar;
+    }
+    if app.http.page == crate::app::http::HttpPage::Mocks {
+        crate::app::http::mocks::refresh(app);
     }
     let front = app.http_agents.hub.front().map(|(pending, _)| pending.id);
     if front == app.http_agents.front.map(|(id, _)| id) {
@@ -185,11 +183,41 @@ pub(crate) fn update(app: &mut App, message: HttpAgentMsg) -> Task<Msg> {
         HttpAgentMsg::Deny(id) => {
             app.http_agents.hub.answer(id, false);
         }
+        HttpAgentMsg::EditFirst(id) => {
+            let edit = edit_first(app, id);
+            return Task::batch([edit, tick(app)]);
+        }
         HttpAgentMsg::Remember(id, on) => app.http_agents.remember = on.then_some(id),
-        HttpAgentMsg::Ready(Ok(entry)) => app.http_agents.entry = Some(entry),
-        HttpAgentMsg::Ready(Err(why)) => app.status = why,
+        HttpAgentMsg::Ready(result) => {
+            app.restore.http_settled = true;
+            match result {
+                Ok(entry) => app.http_agents.entry = Some(entry),
+                Err(why) => app.status = why,
+            }
+        }
     }
     tick(app)
+}
+
+/// The agent's own request never goes out once the person takes it over.
+fn edit_first(app: &mut App, id: u64) -> Task<Msg> {
+    let Some(pending) = app
+        .http_agents
+        .hub
+        .waiting()
+        .into_iter()
+        .find(|pending| pending.id == id)
+    else {
+        return Task::none();
+    };
+    if app.http.workspace.is_none() {
+        app.status = "The HTTP workspace is still loading.".to_owned();
+        return Task::none();
+    }
+    if !app.http_agents.hub.answer(id, false) {
+        return Task::none();
+    }
+    crate::app::http::edit_agent_request(app, &pending.approval)
 }
 
 /// Allows the request at the front, and remembers its environment when the box is ticked, as Electron's "always-env".

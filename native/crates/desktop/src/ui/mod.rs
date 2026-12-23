@@ -20,6 +20,7 @@ pub mod chip;
 pub mod code_layout;
 pub mod code_view;
 pub mod columns;
+mod composer;
 pub mod context_area;
 pub mod dash;
 mod dash_anchor;
@@ -131,6 +132,7 @@ pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use columns::{stacked, Stack};
+pub use composer::composer;
 pub use context_area::context_area;
 pub use dialog::{
     confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, shorten, Verb,
@@ -165,7 +167,7 @@ pub use markdown::{
 pub use marks::{agent_color, highlighted};
 pub use menu::{
     menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row, menu_separator,
-    popup_layer, press_row, toast, Anchor,
+    popup_centered, popup_layer, press_row, toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};

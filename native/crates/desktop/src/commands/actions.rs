@@ -78,7 +78,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         | "files.references"
         | "files.rename"
         | "files.calls" => files && app.files.active.is_some(),
-        "http.new" => app.http.workspace.is_some(),
+        "http.new" | "http.paste" => app.http.workspace.is_some(),
         "view.grid-layout" => app.layout != Layout::Grid,
         "view.board" => app.layout != Layout::Board,
         "view.panel" => app.layout != Layout::Panel,
@@ -91,6 +91,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
                 )
         }
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
+        "terminal.reading" if app.layout == Layout::Chat => has_pane,
         _ if id.starts_with("terminal.") => {
             matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
                 && app.panes.get(app.focused).is_some()
@@ -261,6 +262,9 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "tools.diff" => tool(ToolPage::Diff),
         "tools.converter" => tool(ToolPage::Converter),
         "http.open" => vec![Msg::SetLayout(Layout::Http)],
+        "http.paste" => vec![Msg::Http(crate::app::http::HttpMsg::Tree(
+            crate::app::http::tree_ops::TreeMsg::PasteCurl,
+        ))],
         "http.new" => vec![
             Msg::SetLayout(Layout::Http),
             Msg::Http(crate::app::http::HttpMsg::AddRequest),
@@ -277,7 +281,7 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "settings.import" => vec![Msg::ImportSettings],
         _ if ["pane.", "git.", "terminal."]
             .iter()
-            .any(|p| id.starts_with(p)) =>
+            .any(|group| id.starts_with(group)) =>
         {
             pane_messages(app, id)
         }
