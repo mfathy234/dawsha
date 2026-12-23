@@ -19,6 +19,8 @@ const ART: f32 = 128.0;
 const GROUND: (f32, f32) = (64.0, 122.0);
 /// The point the tail turns on.
 const TAIL_ROOT: (f32, f32) = (82.0, 104.0);
+/// How far the middle of a lowered eyelid hangs below its ends.
+const LID_SAG: f32 = 9.0;
 /// The eyelids past this are simply shut.
 const SHUT: f32 = 0.82;
 
@@ -247,17 +249,20 @@ pub(super) fn eyes_of(frame: &mut Frame, eyes: Eyes, wear: Colors, look: (f32, f
     }
 }
 
-/// The upper eyelid: the top of the eye covered with the coat, along a dark lash line.
+/// The upper eyelid: the top of the eye covered with the coat, along a dark lash line that sags a
+/// little, so half-shut eyes look drowsy and not cross.
 fn lid(frame: &mut Frame, (cx, cy): (f32, f32), ry: f32, down: f32, wear: Colors) {
     let (rx, ry) = (11.2, ry + 0.7);
     let edge = (2.0 * down - 1.0).clamp(-1.0, 1.0).asin();
     let at = |angle: f32| Point::new(cx + rx * angle.cos(), cy + ry * angle.sin());
     let (from, to) = (std::f32::consts::PI - edge, std::f32::consts::TAU + edge);
+    let sag = Point::new(cx, at(from).y + LID_SAG * down);
     let cover = Path::new(|path| {
         path.move_to(at(from));
         for step in 1..=16 {
             path.line_to(at(from + (to - from) * step as f32 / 16.0));
         }
+        path.quadratic_curve_to(sag, at(from));
         path.close();
     });
     frame.fill(&cover, wear.body);
@@ -265,7 +270,11 @@ fn lid(frame: &mut Frame, (cx, cy): (f32, f32), ry: f32, down: f32, wear: Colors
         .with_color(wear.ink)
         .with_width(2.0)
         .with_line_cap(LineCap::Round);
-    frame.stroke(&Path::line(at(from), at(to)), lash);
+    let line = Path::new(|path| {
+        path.move_to(at(from));
+        path.quadratic_curve_to(sag, at(to));
+    });
+    frame.stroke(&line, lash);
 }
 
 /// One eye: the dark lens, its glints and the light spot.
