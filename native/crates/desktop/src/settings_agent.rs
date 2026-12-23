@@ -12,6 +12,8 @@ pub struct AgentStatus {
     pub agy: bool,
     pub ask_open: bool,
     pub ask_prompt: bool,
+    /// Whether the open panes are saved every fifteen minutes (Electron's `layoutSnapshots`).
+    pub layout_snapshots: bool,
 }
 
 impl Default for AgentStatus {
@@ -23,6 +25,7 @@ impl Default for AgentStatus {
             agy: true,
             ask_open: true,
             ask_prompt: true,
+            layout_snapshots: true,
         }
     }
 }
@@ -44,6 +47,7 @@ pub(crate) fn parse_status(value: &Value) -> AgentStatus {
         agy: on("agentControlAgy"),
         ask_open: on("agentControlAskOpen"),
         ask_prompt: on("agentControlAskPrompt"),
+        layout_snapshots: on("layoutSnapshots"),
     }
 }
 
@@ -54,7 +58,8 @@ pub(crate) fn status_json(status: &AgentStatus) -> Value {
         "agentControlCodex": status.codex,
         "agentControlAgy": status.agy,
         "agentControlAskOpen": status.ask_open,
-        "agentControlAskPrompt": status.ask_prompt
+        "agentControlAskPrompt": status.ask_prompt,
+        "layoutSnapshots": status.layout_snapshots
     })
 }
 

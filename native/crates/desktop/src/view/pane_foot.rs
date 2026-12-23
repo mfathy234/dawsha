@@ -82,13 +82,19 @@ pub(super) fn pane_foot(
     if !app.live.footers.contains(&pane.snapshot.session) {
         return None;
     }
-    let foot = crate::app::live_info::pane_foot(app, pane)?;
+    let rule = app.rule_line(index);
+    let foot = crate::app::live_info::pane_foot(app, pane)
+        .or_else(|| rule.is_some().then(Default::default))?;
     let fit = crate::app::live_info::fit(app, width);
     let mut left = row![]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
     for item in items(look, index, &foot, fit) {
         left = left.push(item);
+    }
+    if let Some((line, failed)) = rule {
+        let ink = if failed { Ink::Danger } else { Ink::Text3 };
+        left = left.push(words(look, ink, line));
     }
     let mut bar = row![container(left).width(Length::Fill).clip(true)]
         .spacing(ui::tokens::SP3)

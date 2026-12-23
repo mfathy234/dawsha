@@ -178,7 +178,7 @@ fn closing_a_dirty_request_waits_for_named_discard_confirmation() {
 }
 
 #[test]
-fn switching_workspace_with_unsaved_edits_waits_for_confirmation() {
+fn switching_workspace_keeps_unsaved_edits_without_a_question() {
     let mut app = App::new(
         None,
         String::new(),
@@ -203,14 +203,9 @@ fn switching_workspace_with_unsaved_edits_waits_for_confirmation() {
         Msg::Http(HttpMsg::SwitchWorkspace(Some("C:\\work\\shop".to_owned()))),
     );
 
-    assert_eq!(
-        app.http.workspace.as_ref().map(|_| "loaded"),
-        Some("loaded")
-    );
-    assert!(matches!(
-        app.http.discard_confirmation,
-        Some(dawsha_desktop::app::http::HttpDiscardAction::SwitchWorkspace(Some(_)))
-    ));
+    assert!(app.http.discard_confirmation.is_none());
+    assert_eq!(app.http.owner.as_deref(), Some("C:\\work\\shop"));
+    assert!(app.http.workspace.is_none());
 }
 
 #[test]

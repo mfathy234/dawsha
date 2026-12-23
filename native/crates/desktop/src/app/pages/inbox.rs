@@ -212,9 +212,11 @@ fn answer(app: &mut App, session: u64, screen: String, reply: QuickReply) -> Tas
         refresh(app);
         return Task::none();
     };
+    let bytes = reply.bytes();
+    crate::app::when_done::typed(app, target, &bytes);
     app.send(Message::Input {
         session: target,
-        bytes: reply.bytes(),
+        bytes,
     });
     app.pages.inbox.answered = sent;
     move_on(app, session)

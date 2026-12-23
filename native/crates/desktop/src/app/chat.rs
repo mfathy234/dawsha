@@ -491,11 +491,17 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     app.chat.draft.clear();
     app.chat.attachments.clear();
     app.chat.error = None;
+    super::when_done::typed(app, session, &bytes);
     app.send(Message::Input { session, bytes });
     if kind == Kind::Codex {
         app.chat.view.confirm = Some(super::chat_view::confirm::Confirm::new(session, text));
     }
     super::turns::snapshot_then_submit(app, session, kind)
+}
+
+/// The pause between typing a message into this kind of agent and pressing Enter.
+pub(super) fn submit_delay_of(kind: Kind) -> std::time::Duration {
+    submit_delay(kind)
 }
 
 /// Presses Enter in the agent's terminal after its delay; the delay lets the agent take the text as one message.

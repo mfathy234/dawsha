@@ -122,37 +122,34 @@ pub(super) fn results<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         }
     };
     let average = total / times.len().max(1) as f64;
-    lines = lines.push(
-        row![
-            stat(look, progress.completed.to_string(), "requests", Ink::Text),
-            stat(look, progress.passed.to_string(), "tests passed", Ink::Done),
-            stat(
-                look,
-                progress.failed.to_string(),
-                "failed",
-                if progress.failed > 0 {
-                    Ink::Danger
-                } else {
-                    Ink::Text
-                }
-            ),
-            stat(look, time(total), "total", Ink::Text),
-            stat(look, time(average), "average", Ink::Text),
-        ]
-        .spacing(ui::tokens::SP4),
-    );
     let again = (progress.done && state.viewing.is_none() && !state.running).then(|| {
         ui::btn(look, Kind::Default, "Run again")
             .size(Size::Sm)
             .on_press(Msg::Http(HttpMsg::RunCollection))
     });
-    lines = lines.push(
-        row![ui::btn(look, Kind::Default, "Export results")
+    let summary = row![
+        stat(look, progress.completed.to_string(), "requests", Ink::Text),
+        stat(look, progress.passed.to_string(), "tests passed", Ink::Done),
+        stat(
+            look,
+            progress.failed.to_string(),
+            "failed",
+            if progress.failed > 0 {
+                Ink::Danger
+            } else {
+                Ink::Text
+            }
+        ),
+        stat(look, time(total), "total", Ink::Text),
+        stat(look, time(average), "average", Ink::Text),
+        ui::btn(look, Kind::Default, "Export results")
             .size(Size::Sm)
-            .on_press(Msg::Http(HttpMsg::ExportRun))]
-        .push(again)
-        .spacing(ui::tokens::SP2),
-    );
+            .on_press(Msg::Http(HttpMsg::ExportRun)),
+    ]
+    .push(again)
+    .spacing(ui::tokens::SP4)
+    .align_y(Vertical::Center);
+    lines = lines.push(summary.wrap());
     let share = if progress.total == 0 {
         0.0
     } else {

@@ -6,7 +6,7 @@ license.workspace = true
 version.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-wry = { version = "0.57", default-features = false }
+wry = { version = "0.57", default-features = false, features = ["devtools"] }
 dawsha-winsafe = { path = "../winsafe", features = ["webview"] }
 base64 = "0.22"
 

@@ -38,6 +38,7 @@ dawsha-recordings = { path = "../recordings" }
 dawsha-testing = { path = "../testing" }
 dawsha-profiler = { path = "../profiler" }
 dawsha-devtools = { path = "../devtools" }
+dawsha-remote = { path = "../remote" }
 dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
 dawsha-browser = { path = "../browser" }
@@ -57,6 +58,7 @@ sha2 = "0.10"
 trash = "5"
 ureq = "2"
 regex = "1"
+qrcode = { version = "0.14", default-features = false }
 url = "2"
 arboard = { version = "3.6", default-features = false, features = ["image-data"] }
 bytes = "1.12"
@@ -76,6 +78,7 @@ path = "src/main.rs"
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
 tray-icon = "0.28"
+win32job = "2.1"
 
 [dev-dependencies]
 iced_runtime = "0.14"

@@ -91,6 +91,8 @@ pub struct Pane {
     pub mine: crate::care::Mine,
     /// The hyperlinks the program printed on the screen now.
     pub links: Vec<dawsha_core::snapshot::LinkRun>,
+    /// The cells that inline images cover, as link runs of their own scheme.
+    pub images: Vec<dawsha_core::snapshot::LinkRun>,
 }
 
 impl Pane {
@@ -112,6 +114,7 @@ impl Pane {
             baseline: None,
             mine: Default::default(),
             links: Vec::new(),
+            images: Vec::new(),
         }
     }
 
@@ -129,6 +132,16 @@ impl Pane {
             .iter()
             .map(|l| self.display_line(l))
             .collect()
+    }
+
+    /// The selected cells' text as the user reads it.
+    pub fn selected_text(&self, selection: Selection) -> String {
+        let cells = selection.text(&self.snapshot.lines);
+        cells
+            .split('\n')
+            .map(|line| self.display_line(line))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// Whether the program has ended.

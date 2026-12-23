@@ -376,6 +376,8 @@ pub enum RowAction {
     OpenInFiles(String, String),
     Move(ChatCard, isize),
     ResetOrder,
+    /// Short rows on or off.
+    Density(bool),
 }
 
 /// Which files the Files card lists.
@@ -411,6 +413,66 @@ pub struct InChatUi {
     pub next: Option<crate::app::in_chat::Continue>,
     /// The card being dragged by its grip, and the card the pointer is over.
     pub drag: Option<(ChatCard, ChatCard)>,
+    /// Short rows, from Settings.
+    pub compact: bool,
+    /// Whether what the agent just touched is marked, from Settings.
+    pub live: bool,
+    /// What each row said at the last read, to tell what moved.
+    seen: Option<std::collections::HashMap<String, String>>,
+    /// The rows that moved, and when.
+    fresh: std::collections::HashMap<String, std::time::Instant>,
+}
+
+/// How long a row that moved stays marked.
+const LIVE: std::time::Duration = std::time::Duration::from_secs(6);
+
+impl InChatUi {
+    /// Compares a read with the one before it. The first read only learns what is there.
+    pub fn observe(&mut self, inventory: &dawsha_agents::inventory::ChatInventory) {
+        let now = std::time::Instant::now();
+        let connectors = inventory
+            .connectors
+            .iter()
+            .map(|c| (format!("connector:{}", c.name), c.calls.to_string()));
+        let files = inventory.files.iter().map(|f| {
+            (
+                format!("file:{}", f.path),
+                format!("{}/{}", f.reads, f.edits),
+            )
+        });
+        let artifacts = inventory
+            .artifacts
+            .iter()
+            .map(|a| (format!("artifact:{}", a.key), a.publishes.to_string()));
+        let pulls = inventory
+            .pulls
+            .iter()
+            .map(|p| (format!("pull:{}", p.url), p.state.clone()));
+        let next: std::collections::HashMap<String, String> = connectors
+            .chain(files)
+            .chain(artifacts)
+            .chain(pulls)
+            .collect();
+        self.fresh.retain(|_, at| now.duration_since(*at) < LIVE);
+        if let Some(seen) = &self.seen {
+            for (key, value) in &next {
+                if seen.get(key) != Some(value) {
+                    self.fresh.insert(key.clone(), now);
+                }
+            }
+        }
+        self.seen = Some(next);
+    }
+
+    /// Forgets what was read, for another session.
+    pub fn forget(&mut self) {
+        self.seen = None;
+        self.fresh.clear();
+    }
+
+    pub fn is_fresh(&self, key: &str) -> bool {
+        self.live && self.fresh.get(key).is_some_and(|at| at.elapsed() < LIVE)
+    }
 }
 
 /// A press in the In this chat tab.

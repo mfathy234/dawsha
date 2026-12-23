@@ -80,6 +80,8 @@ pub struct SidebarState {
     pub hover: Option<Hover>,
     /// Quiet projects opened by the user; not kept between starts.
     pub open_quiet: HashSet<String>,
+    /// The Sidebar frame shows its rail on Files until the person opens the sidebar there.
+    pub files_expanded: bool,
     /// Folders the last check did not find.
     pub missing: HashSet<String>,
     /// How far the list is scrolled.

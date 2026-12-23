@@ -184,11 +184,9 @@ pub fn callout<'a, M: 'a>(
     sentence: impl Into<String>,
     action: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let p = look.p;
     let (icon, ink) = match severity {
-        Severity::Info => (icons::INFO, p.text2),
-        Severity::Warning => (icons::CIRCLE_ALERT, look.needs_ink),
-        Severity::Error => (icons::CIRCLE_ALERT, p.err),
+        Severity::Info => (icons::INFO, severity_ink(look, severity)),
+        Severity::Warning | Severity::Error => (icons::CIRCLE_ALERT, severity_ink(look, severity)),
     };
     let mut content = row![
         super::icon_sized(icon, ICON_MD, ink),
@@ -205,6 +203,46 @@ pub fn callout<'a, M: 'a>(
         .width(Length::Fill)
         .style(move |_| callout_style(&look, severity))
         .into()
+}
+
+fn severity_ink(look: &Look, severity: Severity) -> iced::Color {
+    match severity {
+        Severity::Info => look.p.text2,
+        Severity::Warning => look.needs_ink,
+        Severity::Error => look.p.err,
+    }
+}
+
+/// [`callout`] for a narrow place: the actions sit under the sentence.
+pub fn callout_stacked<'a, M: 'a>(
+    look: &Look,
+    severity: Severity,
+    sentence: impl Into<String>,
+    action: Element<'a, M>,
+) -> Element<'a, M> {
+    let below = container(action);
+    let words = container(
+        row![
+            super::icon_sized(icons::CIRCLE_ALERT, ICON_MD, severity_ink(look, severity)),
+            container(t(look, Role::Body, sentence.into())).width(Length::Fill)
+        ]
+        .spacing(10)
+        .align_y(Vertical::Center),
+    )
+    .padding(Padding::from([SP3, SP4]));
+    let look = *look;
+    container(column![
+        words,
+        below.padding(Padding {
+            top: 0.0,
+            right: SP4,
+            bottom: SP3,
+            left: SP4 + ICON_MD + 10.0,
+        })
+    ])
+    .width(Length::Fill)
+    .style(move |_| callout_style(&look, severity))
+    .into()
 }
 
 /// The fill behind a callout.

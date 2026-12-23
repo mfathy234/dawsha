@@ -40,7 +40,7 @@ pub(super) fn artifacts_card(look: &Look, state: &SessionState) -> Element<'stat
         content = content.push(empty(look, "No artifacts published yet."));
     }
     for artifact in artifacts {
-        content = content.push(artifact_row(look, artifact));
+        content = content.push(artifact_row(look, state, artifact));
     }
     let count = if artifacts.is_empty() {
         String::new()
@@ -63,7 +63,11 @@ fn more(look: &Look, entries: Vec<(&'static str, RowAction)>) -> Element<'static
     )
 }
 
-fn artifact_row(look: &Look, artifact: &ArtifactEntry) -> Element<'static, Msg> {
+fn artifact_row(
+    look: &Look,
+    state: &SessionState,
+    artifact: &ArtifactEntry,
+) -> Element<'static, Msg> {
     let name = dawsha_timeline::timeline::basename(&artifact.file);
     let title = [artifact.title.as_str(), name, "Artifact"]
         .into_iter()
@@ -84,7 +88,11 @@ fn artifact_row(look: &Look, artifact: &ArtifactEntry) -> Element<'static, Msg> 
     };
     let mut row = ui::list_row(look, title.to_string())
         .lead(Lead::Icon(icons::LAYOUT))
+        .dense(state.ui.compact)
         .secondary(meta);
+    if state.ui.is_fresh(&format!("artifact:{}", artifact.key)) {
+        row = row.trailing(super::live_dot(look));
+    }
     if !artifact.deleted && is_artifact_url(&artifact.url) {
         let copy = RowAction::Copy(artifact.url.clone());
         row = row
@@ -109,7 +117,7 @@ pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, 
         content = content.push(empty(look, "Nothing open right now."));
     }
     for pull in &open {
-        content = content.push(pull_row(look, pull));
+        content = content.push(pull_row(look, state, pull));
     }
     if !earlier.is_empty() {
         let chevron = if state.ui.earlier_open {
@@ -120,12 +128,13 @@ pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, 
         content = content.push(
             ui::list_row(look, format!("Earlier ({})", earlier.len()))
                 .light()
+                .dense(state.ui.compact)
                 .lead(Lead::Icon(chevron))
                 .on_press(Msg::InChat(InChatMsg::Earlier)),
         );
         if state.ui.earlier_open {
             for pull in &earlier {
-                content = content.push(pull_row(look, pull));
+                content = content.push(pull_row(look, state, pull));
             }
         }
     }
@@ -166,13 +175,15 @@ fn ago(at_ms: i64) -> String {
     }
 }
 
-fn pull_row(look: &Look, pull: &PullRequest) -> Element<'static, Msg> {
+fn pull_row(look: &Look, state: &SessionState, pull: &PullRequest) -> Element<'static, Msg> {
     let (icon, ink) = match pull.state.as_str() {
         "merged" => (icons::PR_MERGED, Ink::Done),
         "closed" => (icons::PR_CLOSED, Ink::Danger),
         "opened" => (icons::PR_OPEN, Ink::Accent),
         _ => (icons::PR_OPEN, Ink::Text3),
     };
+    let compact = state.ui.compact;
+    let fresh = state.ui.is_fresh(&format!("pull:{}", pull.url));
     let parts = pull_parts(&pull.url);
     let named = parts.as_ref().map_or_else(
         || pull.url.clone(),
@@ -200,7 +211,11 @@ fn pull_row(look: &Look, pull: &PullRequest) -> Element<'static, Msg> {
             ui::tokens::ICON_MD,
             ink,
         )))
+        .dense(compact)
         .secondary(meta.trim_end().to_string());
+    if fresh {
+        row = row.trailing(super::live_dot(look));
+    }
     if crate::external::is_web_url(&pull.url) {
         row = row.on_press(Msg::OpenExternal(pull.url.clone()));
         let copy = RowAction::Copy(pull.url.clone());

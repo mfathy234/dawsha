@@ -148,6 +148,7 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
         app.panel.session.inventory_loading = false;
         app.panel.session.inventory_loaded_at = Some(Instant::now());
         app.panel.session.inventory = ChatInventory::default();
+        app.panel.session.ui.forget();
         return Task::none();
     };
     let agent = crate::chat_log::agent_name(request.agent).to_string();
@@ -211,6 +212,7 @@ pub(super) fn inventory_loaded(
     state.inventory_loaded_at = Some(Instant::now());
     match result {
         Ok(inventory) => {
+            state.ui.observe(&inventory);
             state.inventory = inventory;
             state.inventory_error = None;
         }

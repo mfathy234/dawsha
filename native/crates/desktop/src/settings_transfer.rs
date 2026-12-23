@@ -41,6 +41,9 @@ const KEYS: &[&str] = &[
     "agentStatus",
     "keybindings",
     "paletteShortcut",
+    "showRecap",
+    "liveActivityMotion",
+    "shellDrawerHeight",
 ];
 
 /// Keys an import may carry but an export never writes: the schedules of another PC.
@@ -384,6 +387,10 @@ fn setting_label(key: &str) -> &str {
         "pullRequests" => "Pull request settings",
         "keybindings" => "Keyboard shortcuts",
         "paletteShortcut" => "Command palette shortcut",
+        "appearance" => "Appearance",
+        "showRecap" => "Session recap",
+        "liveActivityMotion" => "Live activity motion",
+        "shellDrawerHeight" => "Shell drawer height",
         _ => "Setting",
     }
 }

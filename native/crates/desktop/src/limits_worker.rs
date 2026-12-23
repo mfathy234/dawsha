@@ -82,7 +82,12 @@ fn read_once(readers: &mut OtherLimits) -> KnownLimits {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let home_ref = (!home.as_os_str().is_empty()).then_some(home.as_path());
     let search = search_from_env(&path, &lookup, home_ref);
-    let agy = locate("agy", lookup(AGY_COMMAND_VAR).as_deref(), &search).ok();
+    let agy = locate(
+        "agy",
+        crate::settings_more::agy_override().as_deref(),
+        &search,
+    )
+    .ok();
     readers.read(
         codex_home().as_deref(),
         agy.as_deref(),
