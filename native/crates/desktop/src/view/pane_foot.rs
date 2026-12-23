@@ -58,7 +58,7 @@ fn items(look: &Look, index: usize, foot: &Foot, fit: Fit) -> Vec<(u8, Element<'
     }
     if let Some(memory) = foot.memory.clone().filter(|_| fit.memory) {
         let memory = words(look, Ink::Text3, memory);
-        items.push(ui::tip_on(look, memory, "Session process memory"));
+        items.push((8, ui::tip_on(look, memory, "Session process memory")));
     }
     if let Some(cost) = foot.cost.clone().filter(|_| fit.cost) {
         items.push((5, words(look, Ink::Text3, cost)));
