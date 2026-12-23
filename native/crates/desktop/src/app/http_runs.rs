@@ -5,7 +5,7 @@ use super::http_persistence::paths;
 use super::http_update_runtime::{kept_response, KEPT_RESPONSES};
 use super::run_records::{export, keep, list_runs, progress_json, progress_of};
 use super::{HttpMenu, HttpMsg, TrustAsk};
-use crate::app::http_run::{active_environment, jar};
+use crate::app::http_run::{active_environment, cookie_value, jar};
 use crate::app::{App, Msg};
 use dawsha_http::ScriptTrust;
 use iced::futures::channel::mpsc::unbounded;
@@ -22,32 +22,32 @@ fn by_id<'a>(list: &'a Value, id: Option<&str>) -> Option<&'a Value> {
         .find(|item| item["id"].as_str() == id)
 }
 
-/// Runs the selected collection on a worker thread.
+/// The collection and folder the runner is on: the chosen ones, else the selected collection.
+pub(crate) fn runner_scope(state: &super::HttpState) -> Option<(&Value, Option<&str>)> {
+    let collections = state.workspace.as_ref()?["collections"].as_array()?;
+    let find = |id: Option<&str>| collections.iter().find(|item| item["id"].as_str() == id);
+    let collection = find(state.runner_collection.as_deref())
+        .or_else(|| find(state.collection_id.as_deref()))
+        .or_else(|| collections.first())?;
+    let folder = state
+        .runner_folder
+        .as_deref()
+        .filter(|id| collection["folders"].get(id).is_some());
+    Some((collection, folder))
+}
+
+/// Runs the runner's collection on a worker thread.
 pub(super) fn run_collection(app: &mut App) -> Task<Msg> {
     run_trusting(app, false)
 }
 
 /// Runs, asking first when a request's scripts are not trusted; `skip` runs without them.
 pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
-    let (Some(workspace), Some(id)) = (
-        app.http.workspace.as_ref(),
-        app.http.collection_id.as_deref(),
-    ) else {
+    let Some((collection, folder_id)) = runner_scope(&app.http) else {
         return Task::none();
     };
-    let Some(collection) = workspace
-        .get("collections")
-        .and_then(Value::as_array)
-        .and_then(|items| {
-            items
-                .iter()
-                .find(|item| item.get("id").and_then(Value::as_str) == Some(id))
-        })
-        .cloned()
-    else {
-        return Task::none();
-    };
-    let available = match dawsha_http::ordered_requests(&collection, None) {
+    let (collection, folder_id) = (collection.clone(), folder_id.map(str::to_owned));
+    let available = match dawsha_http::ordered_requests(&collection, folder_id.as_deref()) {
         Ok(ids) => ids,
         Err(error) => {
             app.http.error = Some(error);
@@ -67,7 +67,7 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
         })
         .collect::<Vec<_>>();
     if request_ids.is_empty() {
-        app.http.error = Some("Select at least one request to run.".to_owned());
+        app.http.error = Some("Tick at least one request to run.".to_owned());
         return Task::none();
     }
     let project_dir = app.http.owner.clone();
@@ -106,7 +106,8 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
         .map_or(Value::Null, |environment| environment["name"].clone());
     let record = json!({"runId":run_id,"at":crate::services_ui::now_millis(),
         "collectionId":collection["id"],"collectionName":collection["name"],
-        "folderName":null,"environmentName":environment_name,"caller":{"kind":"user"},
+        "folderName":folder_id.as_deref()
+            .map_or(Value::Null, |id| collection["folders"][id]["name"].clone()),"environmentName":environment_name,"caller":{"kind":"user"},
         "iterations":options.iterations});
     app.http.running = true;
     app.http.run_cancel = Some(cancel);
@@ -120,6 +121,10 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
         failed: 0,
         done: false,
     });
+    let (save_responses, keep_variables) = (
+        !app.http.runner_skip_responses,
+        app.http.runner_keep_variables,
+    );
     let (_, machine, secrets_dir) = paths(app);
     let (events, received) = unbounded();
     let spawned = std::thread::Builder::new()
@@ -132,7 +137,7 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
             let result = dawsha_http::run_collection_with(
                 dawsha_http::RunContext {
                     collection: &collection,
-                    folder_id: None,
+                    folder_id: folder_id.as_deref(),
                     request_ids: Some(&request_ids),
                     options: &options,
                     body_cap_bytes: body_cap,
@@ -149,6 +154,7 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
                         collection_id.as_deref(),
                         environment_id.as_deref(),
                     );
+                    let before = keep_variables.then(|| workspace.clone());
                     let done = dawsha_http::run_exchange(
                         &dawsha_http::Exchange {
                             request,
@@ -163,14 +169,29 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
                         &mut workspace,
                         &mut cookies,
                     );
+                    if let Some(before) = before.filter(|before| *before != workspace) {
+                        let effects = super::Effects {
+                            owner: project_dir.clone(),
+                            before,
+                            after: workspace.clone(),
+                            collection_id: collection_id.clone(),
+                            environment_id: environment_id.clone(),
+                        };
+                        let _ = events.unbounded_send(HttpMsg::RunEffects(Box::new(effects)));
+                    }
                     found.extend(done.secrets);
-                    let entry = entry(
+                    let mut entry = entry(
                         &done.request,
                         &done.response,
                         &found,
                         collection_id.as_deref(),
                         &run_id,
                     );
+                    if !save_responses {
+                        if let Some(entry) = entry.as_object_mut() {
+                            entry.remove("response");
+                        }
+                    }
                     secrets.borrow_mut().extend(found);
                     let mut kept = entries.borrow_mut();
                     kept.push_front(entry.clone());
@@ -195,7 +216,9 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
                 let record = dawsha_http::mask_secrets(&record, &secrets);
                 // Shown and exported from the masked copy.
                 let shown = progress_of(&record).steps;
-                keep(&machine, secrets_dir, record, &entries, history_limit)?;
+                let jar: Vec<Value> = cookies.iter().map(cookie_value).collect();
+                keep(&machine, secrets_dir, record, &entries, &jar, history_limit)?;
+                let _ = events.unbounded_send(HttpMsg::RunKept(project_dir.clone(), entries, jar));
                 Ok(shown)
             });
             let _ = events.unbounded_send(HttpMsg::RunFinished(run_id.clone(), result));
@@ -310,21 +333,11 @@ pub(super) fn move_runner_request(
     id: &str,
     up: bool,
 ) -> Result<(), String> {
-    let Some(collection) = state
-        .workspace
-        .as_ref()
-        .and_then(|workspace| workspace.get("collections"))
-        .and_then(Value::as_array)
-        .and_then(|collections| {
-            collections.iter().find(|collection| {
-                collection.get("id").and_then(Value::as_str) == state.collection_id.as_deref()
-            })
-        })
-    else {
+    let Some((collection, folder)) = runner_scope(state) else {
         return Err("Select a collection before changing the run order.".to_owned());
     };
     if state.runner_order.is_empty() {
-        state.runner_order = dawsha_http::ordered_requests(collection, None)?;
+        state.runner_order = dawsha_http::ordered_requests(collection, folder)?;
     }
     let Some(index) = state.runner_order.iter().position(|item| item == id) else {
         return Err("The request is not in the runner order.".to_owned());

@@ -50,8 +50,8 @@ fn halves(stream: Stream) -> (Half, Half) {
     (Half(shared.clone()), Half(shared))
 }
 
-/// Largest frame either side accepts (a full screen snapshot fits easily).
-pub const MAX_FRAME: usize = 4 * 1024 * 1024;
+/// Largest frame either side accepts (a full screen snapshot fits easily, and so does the largest image).
+pub const MAX_FRAME: usize = 9 * 1024 * 1024;
 /// Protocol version spoken by this build.
 pub const PROTOCOL: u16 = 2;
 const TICK: Duration = Duration::from_millis(16);
@@ -138,6 +138,12 @@ struct Supervisor {
     client: Option<(u64, Conn<io::Empty, Half>)>,
     recorder: Recorder,
     recording_folder: PathBuf,
+    /// The connected window reads messages 33 and up.
+    rich: bool,
+    /// The cell size the last window that wanted images gave; programs' images are kept while it is set.
+    cell_pixels: Option<(u16, u16)>,
+    /// When the recording limits were last read, and the clean-up last run with which.
+    sweep: recording::Sweep,
 }
 
 struct IdGenHolder(IdGen);
@@ -177,6 +183,9 @@ impl Supervisor {
             client: None,
             recorder: recording::new_recorder(folder.clone()),
             recording_folder: folder,
+            rich: false,
+            cell_pixels: None,
+            sweep: recording::Sweep::default(),
         }
     }
 
@@ -226,6 +235,7 @@ impl Supervisor {
             let _ = old.send(&Message::Bye);
         }
         self.client = Some((generation, writer));
+        self.rich = false;
         let mut out = vec![Message::Welcome { generation }];
         for (id, session) in &mut self.sessions {
             let bytes = session.pump();
@@ -268,9 +278,10 @@ impl Supervisor {
                 });
             }
             if let Some(links) = session.take_links() {
+                // A window that has not said what it reads gets no image runs.
                 out.push(Message::Links {
                     session: *id,
-                    links,
+                    links: web_links(links),
                 });
             }
             out.push(Message::RecordingPaused {
@@ -297,6 +308,19 @@ impl Supervisor {
     fn on_message(&mut self, message: Message) {
         let generation = self.live().unwrap_or(0);
         match message {
+            Message::Welcome { generation: asked } => self.features(asked),
+            Message::ReadHistory { session, request } => {
+                let (rows, screen_top, offset) = self
+                    .sessions
+                    .get(&session)
+                    .map_or_else(Default::default, Session::history);
+                self.send_all(vec![Message::History {
+                    request,
+                    screen_top,
+                    offset,
+                    rows,
+                }]);
+            }
             Message::Input { session, bytes } => self.type_into(session, &bytes),
             Message::PasteText { session, text } => {
                 if let Some(bytes) = self.sessions.get(&session).map(|s| s.insertion(&text)) {
@@ -421,6 +445,36 @@ impl Supervisor {
         }
     }
 
+    /// The window said what it reads: answer, and send the images still on its sessions' screens.
+    fn features(&mut self, asked: u64) {
+        let Some((images, width, height)) = dawsha_core::message::read_features(asked) else {
+            return;
+        };
+        self.rich = true;
+        self.cell_pixels = images.then_some((width, height));
+        let mut out = vec![Message::Welcome {
+            generation: dawsha_core::message::FEATURES,
+        }];
+        for (id, session) in &mut self.sessions {
+            session.set_images(self.cell_pixels);
+            session.take_new_pictures();
+            out.extend(session.pictures().map(|(number, picture)| Message::Image {
+                session: *id,
+                id: *number,
+                picture: picture.clone(),
+            }));
+            // The links are sent again, with the image runs a window that wants them can now have.
+            session.forget_links();
+            if let Some(links) = session.take_links() {
+                out.push(Message::Links {
+                    session: *id,
+                    links,
+                });
+            }
+        }
+        self.send_all(out);
+    }
+
     fn set_recording(&mut self, enabled: bool, folder: &str) {
         let root = if folder.is_empty() {
             recording::default_folder()
@@ -494,6 +548,7 @@ impl Supervisor {
             .join(" ");
         match Session::spawn(id, &spec) {
             Ok(mut session) => {
+                session.set_images(self.cell_pixels);
                 let snapshot = session.snapshot(generation);
                 let cwd_text = cwd.to_string();
                 recording::start(&mut self.recorder, id, &spec, &command, &cwd_text);
@@ -549,11 +604,24 @@ impl Supervisor {
     }
 
     fn tick(&mut self) {
+        self.sweep.tick(&self.recording_folder, &self.recorder);
         let generation = self.live().unwrap_or(0);
         let mut out = Vec::new();
         let mut ended = Vec::new();
         for (id, session) in self.sessions.iter_mut() {
             let bytes = session.pump();
+            let new_pictures = session.take_new_pictures();
+            if self.rich {
+                out.extend(
+                    new_pictures
+                        .into_iter()
+                        .map(|(number, picture)| Message::Image {
+                            session: *id,
+                            id: number,
+                            picture,
+                        }),
+                );
+            }
             recording::note(self.recorder.output(&recording::key(*id), &bytes));
             for event in session.take_osc_events() {
                 let event = match event {
@@ -589,6 +657,7 @@ impl Supervisor {
             let redrawn = !bytes.is_empty() || delta.is_some();
             out.extend(delta.map(Message::Delta));
             if let Some(links) = redrawn.then(|| session.take_links()).flatten() {
+                let links = if self.rich { links } else { web_links(links) };
                 out.push(Message::Links {
                     session: *id,
                     links,
@@ -648,6 +717,13 @@ impl Supervisor {
             }
         }
     }
+}
+
+fn web_links(
+    mut links: Vec<dawsha_core::snapshot::LinkRun>,
+) -> Vec<dawsha_core::snapshot::LinkRun> {
+    links.retain(|link| !link.url.starts_with(dawsha_terminal::screen::IMAGE_SCHEME));
+    links
 }
 
 fn store_progress(

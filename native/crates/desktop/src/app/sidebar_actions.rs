@@ -229,7 +229,11 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             }
         }
         SidebarMsg::Collapse => {
-            super::change_settings(app, |s| s.sidebar.collapsed = !s.sidebar.collapsed);
+            if app.settings.appearance.framed() && app.layout == super::Layout::Files {
+                app.sidebar.files_expanded = !app.sidebar.files_expanded;
+            } else {
+                super::change_settings(app, |s| s.sidebar.collapsed = !s.sidebar.collapsed);
+            }
             app.sidebar.hover = None;
             super::panes::resize_all(app);
         }

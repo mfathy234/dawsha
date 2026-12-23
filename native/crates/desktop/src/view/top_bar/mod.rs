@@ -1,10 +1,12 @@
 //! The single top bar: the logo, the views, the Sessions layouts, utilities and New session.
 //! Built only from the design system (`crate::ui`).
 
+mod framed;
 mod limits;
 mod menus;
 mod plan;
 
+pub(super) use framed::{frame_bar, rings_room};
 pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
@@ -70,6 +72,11 @@ fn is_current(app: &App, layout: Layout) -> bool {
     }
 }
 
+/// The active account's name, when Settings show it on the main screen.
+pub(super) fn account_name(app: &App) -> Option<String> {
+    limits::account(app)
+}
+
 pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
     responsive(move |size| bar_at(app, p, size.width))
         // Without this the bar takes a share of the window's height instead of its own.
@@ -118,10 +125,9 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
     group.into()
 }
 
-fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
-    let look = Look::new(p);
-    let plan = plan(app, width);
-    let entries = VIEWS
+/// The views, as the top bar and the Sidebar frame list them.
+pub(in crate::view) fn entries(app: &App) -> Vec<NavEntry<Msg>> {
+    VIEWS
         .iter()
         .map(|&(label, layout, icon)| NavEntry {
             label,
@@ -135,7 +141,13 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
                 Msg::SetLayout(layout)
             },
         })
-        .collect();
+        .collect()
+}
+
+fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    let plan = plan(app, width);
+    let entries = entries(app);
     let views = ui::nav::nav(&look, entries, plan.icons);
     let mut middle = row![].spacing(SP2).align_y(Vertical::Center);
     let mut any = false;

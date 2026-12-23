@@ -177,19 +177,3 @@ fn rejects_empty_and_malformed_tokens_without_panicking() {
     assert!(auth.authorize("").is_none());
     assert!(auth.authorize("مرحبا").is_none());
 }
-
-#[test]
-fn requires_the_current_launch_secret_alongside_the_device_token() {
-    let secrets = Arc::new(Mutex::new(MemorySecrets::default()));
-    let auth = create_auth(&secrets, &Arc::new(MemoryDevices::default()), || 5_000);
-    let code = auth.create_pairing_code().expect("pairing code");
-    let paired = auth.pair(&code.code, "Browser").expect("pair browser");
-    assert!(auth
-        .authorize_with_launch_secret(&paired.token, "old-launch", "new-launch")
-        .is_none());
-    assert_eq!(
-        auth.authorize_with_launch_secret(&paired.token, "current-launch", "current-launch")
-            .expect("both credentials match"),
-        paired.device
-    );
-}

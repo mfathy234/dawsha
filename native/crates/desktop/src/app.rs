@@ -34,6 +34,9 @@ pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
 pub(crate) mod pip_life;
+pub mod term_decode;
+mod term_keys;
+pub mod term_tools;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
@@ -43,6 +46,7 @@ mod delivery;
 mod delivery_review;
 mod delivery_review_read;
 mod dialog_keys;
+pub mod drawer;
 pub mod files;
 mod folders;
 mod git_inventory;
@@ -59,6 +63,9 @@ pub mod inventory_service;
 mod item_start;
 mod keys;
 mod launch;
+mod layout_snapshots;
+pub use layout_snapshots::{snapshot_name, when};
+pub mod layouts;
 pub mod live_info;
 mod mcp;
 pub mod merge_back;
@@ -77,9 +84,13 @@ mod pr_tidy;
 mod pr_watch;
 mod prefs;
 pub mod project_care;
+pub mod quiet;
 mod recordings;
-mod resume;
+mod remote;
 pub mod resume_picker;
+pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
+pub use remote::{RemotePhase, RemoteUiMsg};
+pub(crate) mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
 pub mod highlights;
@@ -92,6 +103,7 @@ mod session;
 pub mod session_timeline;
 pub mod settings_screen;
 mod settings_transfer;
+pub mod settings_typed;
 mod shell_history;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
@@ -116,6 +128,7 @@ pub mod tools;
 mod tray;
 pub mod turns;
 mod update;
+pub mod when_done;
 mod windows;
 mod work;
 mod worktree_flow;
@@ -474,6 +487,64 @@ pub struct App {
             std::sync::mpsc::Sender<dawsha_cli::Reply>,
         )>,
     >,
+    /// Requests from the remote server, answered only on the window thread.
+    pub remote_receiver: Option<std::sync::mpsc::Receiver<crate::remote::RemoteEnvelope>>,
+    /// Server-side handle for the request bridge, with no shared access to `App`.
+    pub remote_bridge: Option<crate::remote::RemoteBridge>,
+    /// Commands for the off-thread remote server lifecycle worker.
+    pub remote_command_sender:
+        Option<std::sync::mpsc::Sender<crate::remote_service::RemoteCommand>>,
+    /// Bounded lifecycle updates from the remote service worker.
+    pub remote_status_receiver:
+        Option<std::sync::mpsc::Receiver<crate::remote_service::RemoteStatus>>,
+    /// Generation token that cancels DNS readiness checks when remote access is stopped.
+    pub remote_cancel_generation: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    /// Whether the person has enabled remote access in Settings.
+    pub remote_access_enabled: bool,
+    /// Last lifecycle message shown in Settings.
+    pub remote_status: String,
+    /// Public tunnel origin for the current remote server session.
+    pub remote_public_url: Option<String>,
+    /// One-time phone pairing code held only in window memory.
+    pub remote_pairing: Option<dawsha_remote::PairingCode>,
+    /// Paired devices with no token material.
+    pub remote_devices: Vec<dawsha_remote::Device>,
+    /// Current phone permissions.
+    pub remote_capabilities: dawsha_remote::Capabilities,
+    /// Device awaiting confirmation before revocation.
+    pub remote_remove_device: Option<dawsha_remote::Device>,
+    /// Remote starts waiting for a matching supervisor snapshot.
+    pub remote_pending_starts: Vec<crate::remote::PendingStart>,
+    /// Phone denials waiting for the prompt to clear before sending an optional reason.
+    pub remote_pending_approval_answers: Vec<crate::remote::PendingApprovalAnswer>,
+    /// Bounded history of approvals answered from a phone during this window session.
+    pub remote_approval_history: Vec<serde_json::Value>,
+    /// Sessions started through the remote server and therefore eligible for phone stop.
+    pub remote_managed_sessions: std::collections::HashSet<dawsha_core::ids::SessionId>,
+    /// Phone permissions, shared with the server so that a change takes effect at once.
+    pub remote_permissions: dawsha_remote::Permissions,
+    /// Which appearance of each permission prompt a phone may answer.
+    pub remote_approvals: dawsha_remote::approvals::Tracker,
+    /// Chat messages waiting for their Enter.
+    pub remote_pending_chat: Vec<crate::remote::PendingChatSend>,
+    /// What paired phones did, newest first.
+    pub remote_activity: Vec<crate::remote::ActivityEntry>,
+    /// A permission waiting for the person to confirm it.
+    pub remote_confirm_permission: Option<crate::remote_service::RemotePermission>,
+    /// The last public address, to notice a new one.
+    pub remote_last_url: Option<(String, i64)>,
+    /// When the address last changed, in Unix milliseconds.
+    pub remote_link_changed: Option<i64>,
+    /// Where remote access stands.
+    pub remote_phase: RemotePhase,
+    /// A fresh pairing code has been asked for and not yet arrived.
+    pub remote_code_asked: bool,
+    /// The number of the last approval answered from a phone.
+    pub remote_history_id: u64,
+    /// Waiting for a yes before phones may allow edits to CI and config files.
+    pub remote_confirm_config: bool,
+    /// Installing the tunnel program.
+    pub remote_install: crate::remote_install::InstallState,
     pub link: Option<Link>,
     /// The Scheduled view and the scheduled and queued starts.
     pub automation: automation::State,
@@ -494,6 +565,8 @@ pub struct App {
     pub files_choice: Option<(Option<SessionId>, String)>,
     /// Last cursor position, used for window-level drag gestures.
     pub cursor_position: iced::Point,
+    /// The terminal tools: history, what is open over a terminal and images.
+    pub term: crate::term_state::State,
     pub settings: Settings,
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
@@ -585,6 +658,12 @@ pub struct App {
     pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
     pub turns: crate::turns_state::Turns,
+    /// The shell drawers under the panes.
+    pub drawers: drawer::Drawers,
+    /// Whether the theme picker is over the page.
+    pub show_theme_picker: bool,
+    /// The recap, plan and last-reply lines of the panes.
+    pub quiet: quiet::QuietState,
     pub layout: Layout,
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     pub keyboard: palette::CommandsState,
@@ -592,6 +671,8 @@ pub struct App {
     pub sidebar: sidebar::SidebarState,
     /// The Sessions layouts: the board, the Side panel and the View menu's popups.
     pub sessions: sessions::SessionsState,
+    /// Layout snapshots and the dialogs of named layouts.
+    pub layouts: self::layouts::LayoutsState,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
     pub clips: clips::ClipsState,
@@ -749,7 +830,7 @@ pub struct App {
     pub pip_life: crate::pip_life::PipLife,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
-    dragging: bool,
+    pub(crate) dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
     /// The last focus state from the native window event, preserved across idle-away transitions.
@@ -840,6 +921,8 @@ pub struct App {
     pub needs: NeedsWatch,
     /// Active turns that may notify once they settle while unseen.
     pub done: crate::notify::DoneWatch,
+    /// "When done" rules while the window runs.
+    pub when_done: when_done::RuleState,
     /// Latest to-do progress read for each open agent session.
     pub todo_feed: HashMap<SessionId, dawsha_chat::todo::Progress>,
     todo_cache: HashMap<SessionId, todo_feed::CachedLog>,
@@ -897,6 +980,8 @@ pub enum SettingsSection {
     Instructions,
     /// Bringing settings in and taking them out.
     Import,
+    /// Phones that may reach this computer.
+    RemoteAccess,
     /// The version and updating it.
     Updates,
     /// Version, links and where the data lives.
@@ -905,7 +990,7 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
@@ -920,6 +1005,7 @@ impl SettingsSection {
         Self::ProjectSetup,
         Self::Instructions,
         Self::Import,
+        Self::RemoteAccess,
         Self::Updates,
         Self::About,
     ];
@@ -1104,6 +1190,22 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// Starts or stops the remote access server from Settings.
+    SetRemoteAccess(bool),
+    /// Changes the persisted automatic tunnel-reconnect preference.
+    SetRemoteAutoReconnect(bool),
+    /// Creates a one-time phone pairing code.
+    CreateRemotePairingCode,
+    /// Changes one phone permission.
+    SetRemotePermission(crate::remote_service::RemotePermission, bool),
+    /// Asks before removing one paired phone.
+    AskRemoveRemoteDevice(String),
+    /// Removes the named paired phone after confirmation.
+    ConfirmRemoveRemoteDevice,
+    /// Closes the paired-phone removal question.
+    CancelRemoveRemoteDevice,
+    /// The other actions of the Remote access page.
+    Remote(RemoteUiMsg),
     /// The Settings screen's own controls.
     SettingsScreen(settings_screen::SettingsMsg),
     /// Show the folder Dawsha keeps its data in.
@@ -1166,6 +1268,7 @@ pub enum Msg {
     SetLayout(Layout),
     /// A control or editor action in the Tools workspace.
     Tools(tools::ToolsMsg),
+    Term(term_tools::TermMsg),
     Clips(clips::ClipsMsg),
     Notes(clips::NotesMsg),
     SetClipboardHistory(bool),
@@ -1251,6 +1354,8 @@ pub enum Msg {
     OpenAccountSwitcher,
     /// A message of the project sidebar.
     Sidebar(sidebar::SidebarMsg),
+    /// A message of layouts and snapshots.
+    Layouts(self::layouts::LayoutMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
     /// A message of the Usage, Projects or Inbox page.
@@ -1636,8 +1741,12 @@ pub enum Msg {
     TodoFeedScanned(todo_feed::TodoFeedRead),
     /// The status line's files were read.
     LiveStatusRead(live_info::StatusRead),
+    Quiet(quiet::QuietMsg),
+    Drawer(drawer::DrawerMsg),
     /// A reply card, its checks or the Session tab's context actions.
     Turn(turns::TurnMsg),
+    /// "When done" rules.
+    WhenDone(when_done::RuleMsg),
     /// A Windows notification was opened or one of its approval buttons was pressed.
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
@@ -1819,6 +1928,7 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        crate::settings_more::share_agy_path(&settings.more.agy_path);
         let saved_layout = match settings.sessions.layout {
             saved if sessions::is_sessions(saved) => saved,
             _ => Layout::Grid,
@@ -1839,8 +1949,39 @@ impl App {
                 .map_or("", String::as_str),
         );
         let setup_patterns_editor = text_editor::Content::new();
+        let remote_capabilities = settings.remote.capabilities;
+        let remote_permissions = dawsha_remote::Permissions::default();
+        remote_permissions.set(remote_capabilities);
         let mut app = Self {
             cli_receiver: None,
+            remote_receiver: None,
+            remote_bridge: None,
+            remote_command_sender: None,
+            remote_status_receiver: None,
+            remote_cancel_generation: None,
+            remote_access_enabled: false,
+            remote_status: "Remote access is off.".to_owned(),
+            remote_public_url: None,
+            remote_pairing: None,
+            remote_devices: Vec::new(),
+            remote_capabilities,
+            remote_remove_device: None,
+            remote_pending_starts: Vec::new(),
+            remote_pending_approval_answers: Vec::new(),
+            remote_approval_history: Vec::new(),
+            remote_managed_sessions: std::collections::HashSet::new(),
+            remote_permissions,
+            remote_approvals: Default::default(),
+            remote_pending_chat: Vec::new(),
+            remote_activity: Vec::new(),
+            remote_confirm_permission: None,
+            remote_last_url: None,
+            remote_link_changed: None,
+            remote_phase: RemotePhase::default(),
+            remote_code_asked: false,
+            remote_history_id: 0,
+            remote_confirm_config: false,
+            remote_install: Default::default(),
             link,
             status,
             panes: Vec::new(),
@@ -1852,6 +1993,7 @@ impl App {
             window: Size::new(1280.0, 800.0),
             files_choice: None,
             cursor_position: iced::Point::ORIGIN,
+            term: Default::default(),
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
@@ -1904,9 +2046,13 @@ impl App {
             compare: compare::CompareState::default(),
             nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
+            drawers: Default::default(),
+            show_theme_picker: false,
+            quiet: Default::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             sessions: sessions::SessionsState::default(),
+            layouts: self::layouts::LayoutsState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
@@ -2058,6 +2204,7 @@ impl App {
             terminal_progress: HashMap::new(),
             needs: NeedsWatch::new(),
             done: crate::notify::DoneWatch::default(),
+            when_done: when_done::RuleState::default(),
             todo_feed: HashMap::new(),
             todo_cache: HashMap::new(),
             todo_plans: HashMap::new(),
@@ -2078,6 +2225,7 @@ impl App {
             arabic: app.settings.arabic_font.clone(),
         });
         restore_recording(&mut app);
+        in_chat::sync_looks(&mut app);
         app
     }
 
@@ -2119,7 +2267,20 @@ impl App {
             x: 0.0,
             y: strip,
             w: (room - self.beside_width(room)).max(1.0),
-            h: (self.window.height - TOP_BAR - 2.0 * GAP - strip).max(1.0),
+            h: (self.window.height - self.top_height() - 2.0 * GAP - strip).max(1.0),
+        }
+    }
+
+    /// The height above the work: the top bar, or in the Sidebar frame the slim row that carries the layouts.
+    pub fn top_height(&self) -> f32 {
+        if self.settings.appearance.framed() {
+            // Beside the session tabs the frame's parts join the tab row.
+            if sessions::single(self.layout) && !self.panes.is_empty() {
+                return 0.0;
+            }
+            crate::theme::FRAME_BAR
+        } else {
+            TOP_BAR
         }
     }
 
@@ -2399,11 +2560,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
     files::review::settle(app);
     // The HTTP page reads its workspace whichever way it was opened.
-    let load = if app.layout == Layout::Http
-        && app.http.workspace.is_none()
-        && !app.http.loading
-        && app.http.error.is_none()
-    {
+    let load = if http::follows_elsewhere(app) {
         http::update(app, http::HttpMsg::Load)
     } else {
         Task::none()
@@ -2539,10 +2696,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             match result {
                 Ok(text) if chat => append_draft(app, &text),
-                Ok(text) => app.send(dawsha_core::message::Message::Input {
-                    session,
-                    bytes: paste_bytes(&text),
-                }),
+                Ok(text) => {
+                    let bytes = paste_bytes(&text);
+                    when_done::typed(app, session, &bytes);
+                    app.send(dawsha_core::message::Message::Input { session, bytes });
+                }
                 Err(error) => app.status = format!("Files could not be dropped: {error}"),
             }
         }
@@ -2585,6 +2743,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 .into_iter()
                 .map(|(request, reply)| crate::cli::handle(app, request, reply))
                 .collect::<Vec<_>>();
+            self::remote::tick(app);
             let rules_startup =
                 if app.agent_settings.rules_info.is_none() && !app.agent_settings.loading {
                     update(app, Msg::ReadAgentSettings)
@@ -2594,8 +2753,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(http::agents::tick(app));
             cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
+            cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
+            cli_tasks.push(quiet::tick(app, std::time::Instant::now()));
+            cli_tasks.push(when_done::tick(app, std::time::Instant::now()));
             run_autostart(app);
             scan_status(app);
             windows::track_away_work(app, std::time::Instant::now());
@@ -2735,6 +2897,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
+        Msg::Layouts(message) => return layouts::update(app, message),
         Msg::Page(message) => return pages::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
@@ -3349,6 +3512,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::LiveStatusRead(read) => live_info::read(app, read),
         Msg::Turn(message) => return turns::update(app, message),
+        Msg::Quiet(message) => return quiet::update(app, message),
+        Msg::Drawer(message) => return drawer::update(app, message),
+        Msg::WhenDone(message) => return when_done::update(app, message),
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, request, result) => {
             return chat::finish_switch(app, to, request, result)
@@ -3419,6 +3585,16 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::NotifyActivated(activation) => return notify::activated(app, activation),
         Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),
+        Msg::SetRemoteAccess(enabled) => self::remote::set_access(app, enabled),
+        Msg::SetRemoteAutoReconnect(enabled) => self::remote::set_auto_reconnect(app, enabled),
+        Msg::CreateRemotePairingCode => self::remote::create_code(app),
+        Msg::SetRemotePermission(permission, enabled) => {
+            self::remote::set_permission(app, permission, enabled)
+        }
+        Msg::AskRemoveRemoteDevice(id) => self::remote::ask_remove(app, &id),
+        Msg::ConfirmRemoveRemoteDevice => self::remote::confirm_remove(app),
+        Msg::CancelRemoveRemoteDevice => app.remote_remove_device = None,
+        Msg::Remote(message) => return self::remote::update(app, message),
         Msg::SetWarnUsageLimits(on) => change_settings(app, |s| s.warn_usage_limits = on),
         Msg::SetNotificationSound(on) => change_settings(app, |s| s.notification_sound = on),
         Msg::SetLongCommandNotifications(on) => {
@@ -3804,6 +3980,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Hover(i, point) => hover(app, i, point),
         Msg::Press(i) => {
             care::finish_rename(app, true);
+            drawer::blur(app);
             press(app, i);
         }
         Msg::Release => app.dragging = false,
@@ -3978,6 +4155,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Tools(message) => return tools::update(app, message),
+        Msg::Term(message) => return term_tools::update(app, message),
         Msg::Clips(message) => return clips::update(app, message),
         Msg::Notes(message) => return clips::update_notes(app, message),
         Msg::SetClipboardHistory(on) => change_settings(app, |s| s.clipboard_history = on),
@@ -4119,11 +4297,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ShellHistorySaved(Err(error)) => app.status = error,
         Msg::TypeShellHistory(command) => {
             app.shell_history.open = false;
-            if let Some(pane) = app.panes.get(app.focused) {
-                app.send(dawsha_core::message::Message::Input {
-                    session: pane.snapshot.session,
-                    bytes: command.into_bytes(),
-                });
+            if let Some(session) = app.panes.get(app.focused).map(|p| p.snapshot.session) {
+                let bytes = command.into_bytes();
+                when_done::typed(app, session, &bytes);
+                app.send(dawsha_core::message::Message::Input { session, bytes });
             }
         }
         Msg::ShellHistorySearch(query) => app.shell_history_query = query,

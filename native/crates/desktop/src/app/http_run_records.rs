@@ -1,7 +1,7 @@
 //! The stored form of a run: kept on this machine, listed, opened and exported.
 
 use super::http_persistence::{machine_state_lock, paths};
-use super::HttpMsg;
+use super::{for_project, HttpMsg};
 use crate::app::{App, Msg};
 use iced::Task;
 use serde_json::{json, Value};
@@ -70,12 +70,14 @@ pub(super) fn keep(
     secrets_dir: std::path::PathBuf,
     record: Value,
     entries: &[Value],
+    cookies: &[Value],
     history_limit: usize,
 ) -> Result<(), String> {
     let store = crate::secrets::WindowsSecretStore::new(secrets_dir);
     let _machine_lock = machine_state_lock()?;
     let mut state = dawsha_http::load_machine_state(machine, &store)?;
     dawsha_http::keep_run(&mut state, record, entries, history_limit);
+    state["cookies"] = Value::Array(cookies.to_vec());
     dawsha_http::save_machine_state(machine, &state, &store)
 }
 
@@ -114,6 +116,7 @@ pub(super) fn export(app: &App) -> Task<Msg> {
     document["failed"] = json!(progress.failed);
     document["total"] = json!(progress.total);
     document["completed"] = json!(progress.completed);
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
@@ -133,6 +136,6 @@ pub(super) fn export(app: &App) -> Task<Msg> {
             .join()
             .unwrap_or_else(|_| Err("The results could not be saved.".to_owned()))
         },
-        |result| Msg::Http(HttpMsg::FileSaved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::FileSaved(result)),
     )
 }

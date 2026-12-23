@@ -216,6 +216,25 @@ pub fn tile<'a, M: 'a>(
         })
 }
 
+/// A filled row of a popup or dialog list: no edge, the fill is what sets it apart.
+pub fn slab<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let look = *look;
+    container(content)
+        .width(Length::Fill)
+        .padding(Padding::from([SP2, SP3]))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(look.p.well)),
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+}
+
 /// A whole card that is one target: theme cards, kanban cards, mission tasks.
 pub fn card_button<'a, M: Clone + 'a>(
     look: &Look,

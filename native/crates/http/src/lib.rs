@@ -8,6 +8,8 @@ mod exchange;
 mod export;
 mod files;
 mod import;
+mod import_formats;
+mod import_openapi;
 mod machine;
 mod mocks;
 mod mutations;
@@ -44,7 +46,7 @@ pub use files::{
     atomic_json, atomic_json_with_boundary, read_json, read_json_with_boundary, slug,
     validate_boundary, within,
 };
-pub use import::{fresh_import_id, import_postman, Imported};
+pub use import::{fresh_import_id, import_file, import_postman, Imported};
 pub use machine::{
     keep_run, load_machine_state, load_tabs, save_machine_state, save_tabs, MachineCipher,
     MACHINE_HISTORY_LIMIT, MACHINE_RUN_LIMIT,

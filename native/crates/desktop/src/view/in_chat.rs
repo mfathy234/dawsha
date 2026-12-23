@@ -188,6 +188,11 @@ fn card(
         .into()
 }
 
+/// The dot on a row the agent has just touched.
+fn live_dot(look: &Look) -> Element<'static, Msg> {
+    ui::icon_sized(icons::CIRCLE, ui::tokens::SP2, look.accent_ink)
+}
+
 /// A card's sentence when it has nothing to list.
 fn empty(look: &Look, sentence: &'static str) -> Element<'static, Msg> {
     container(ui::empty_line(look, sentence))
@@ -298,6 +303,7 @@ fn connector(
     let open = state.ui.open_connector.as_deref() == Some(entry.name.as_str());
     let mut row = ui::list_row(look, entry.name.clone())
         .meta(entry.calls.to_string())
+        .dense(state.ui.compact)
         .on_press(Msg::InChat(InChatMsg::Connector(entry.name.clone())));
     if let Some(last) = entry.recent.last() {
         row = row.secondary(format!("{} · {}", last.tool, clock(last.at_ms)));
@@ -306,6 +312,9 @@ fn connector(
         row = row.trailing(
             ui::chip(look, Tone::Error, format!("{} failed", entry.failed)).size(ui::ChipSize::Sm),
         );
+    }
+    if state.ui.is_fresh(&format!("connector:{}", entry.name)) {
+        row = row.trailing(live_dot(look));
     }
     row = row.trailing(ui::icon_ink(
         look,
@@ -324,6 +333,7 @@ fn connector(
     for call in entry.recent.iter().rev() {
         let mut row = ui::list_row(look, call.tool.clone())
             .light()
+            .dense(state.ui.compact)
             .meta(clock(call.at_ms));
         if !call.summary.is_empty() {
             row = row.secondary(call.summary.clone());

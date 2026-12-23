@@ -119,10 +119,12 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             });
             Task::none()
         }
-        HttpMsg::ImportCurlFile => {
+        HttpMsg::CurlPrompt(text) => {
             app.http.menu = None;
-            import_curl_file(app)
+            app.http.curl_prompt = text;
+            Task::none()
         }
+        HttpMsg::SubmitCurl => super::import::submit_curl(app),
         HttpMsg::ImportFile(format) => super::import::pick(app, format),
         HttpMsg::ImportedFile(result) => super::import::imported(app, result),
         HttpMsg::ExportCollection(id) => super::import::export(app, &id),
@@ -135,7 +137,6 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             }
             Task::none()
         }
-        HttpMsg::ImportedCurl(result) => super::import::imported_curl(app, result),
         HttpMsg::HistorySaved(result) => {
             if let Err(error) = result {
                 app.http.error = Some(error);
@@ -148,7 +149,20 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             }
             Task::none()
         }
-        HttpMsg::CookiesUpdated(result) => {
+        HttpMsg::ForProject(owner, answer) => {
+            if owner == app.http.owner {
+                return update(app, *answer);
+            }
+            // A save that failed after the project was left is still said.
+            if let HttpMsg::Saved(Err(error)) = *answer {
+                app.status = format!("The project you left was not saved: {error}");
+            }
+            Task::none()
+        }
+        HttpMsg::CookiesUpdated(owner, result) => {
+            if owner != app.http.owner {
+                return Task::none();
+            }
             match result {
                 Ok(cookies) => {
                     app.http.cookies = cookies;
@@ -232,6 +246,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             Task::none()
         }
         HttpMsg::SetRequestSection(section) => {
+            app.http.menu = None;
             if let Err(error) = crate::app::http_editor::edited_request(&app.http) {
                 app.http.error = Some(error);
                 return Task::none();
@@ -280,10 +295,6 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         other if super::http_update_body::handles(&other) => {
             super::http_update_body::update(app, other)
         }
-        HttpMsg::SectionScrolled(at) => {
-            app.http.section_scroll = at;
-            Task::none()
-        }
         HttpMsg::EditCell(id) => {
             app.http.editing_cell = Some(id.clone());
             iced::widget::operation::focus(iced::widget::Id::from(id))
@@ -294,6 +305,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         }
         HttpMsg::ToggleParamsBulkEdit => super::http_update_params::update(app),
         HttpMsg::SetResponseSection(section) => {
+            app.http.menu = None;
             app.http.response_tab = section;
             persist_tabs(app)
         }

@@ -1,6 +1,8 @@
 //! The MCP servers section of Settings: each agent's servers with their status, the switch, Edit, Reveal and Remove, and the
 //! Remove question.
 
+use super::stops::Stops;
+use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::mcp_service::{McpRow, McpSnapshot};
 use crate::panel::McpState;
@@ -14,7 +16,7 @@ use iced::{Element, Length};
 const AGENTS: [(&str, &str); 2] = [("claude", "Claude Code"), ("codex", "Codex")];
 
 /// The body of the MCP servers section.
-pub(super) fn mcp_body(app: &App, p: Palette) -> Element<'_, Msg> {
+pub(super) fn mcp_body<'a>(app: &'a App, p: Palette, stops: &Stops) -> Element<'a, Msg> {
     let look = Look::new(p);
     let state = &app.panel.mcp;
     let mut body = Column::new().spacing(ui::tokens::SP3);
@@ -22,14 +24,14 @@ pub(super) fn mcp_body(app: &App, p: Palette) -> Element<'_, Msg> {
         body = body.push(ui::callout(&look, Severity::Error, error.clone(), None));
     }
     body = body
-        .push(toolbar(state, &look))
-        .push(search_box(state, &look));
+        .push(toolbar(state, &look, stops))
+        .push(search_box(state, &look, stops));
     match &state.snapshot {
         None if state.busy => body.push(ui::loading(&look, "Reading the MCP files of your agents")),
         None => body,
         Some(snapshot) => {
             for (agent, name) in AGENTS {
-                body = body.push(agent_card(state, snapshot, agent, name, &look));
+                body = body.push(agent_card(state, snapshot, agent, name, &look, stops));
             }
             body
         }
@@ -37,23 +39,38 @@ pub(super) fn mcp_body(app: &App, p: Palette) -> Element<'_, Msg> {
     .into()
 }
 
-fn toolbar(state: &McpState, look: &Look) -> Element<'static, Msg> {
+const FILTER_FIELD: &str = "mcp-filter";
+
+fn toolbar(state: &McpState, look: &Look, stops: &Stops) -> Element<'static, Msg> {
+    let refresh = (!state.busy).then_some(Msg::ReadMcp);
+    let add = (!state.busy).then_some(Msg::OpenAddMcp);
     row![
-        ui::btn(look, Kind::Default, "Refresh")
-            .on_press_maybe((!state.busy).then_some(Msg::ReadMcp)),
+        stops.stop(
+            look,
+            ui::btn(look, Kind::Default, "Refresh").on_press_maybe(refresh.clone()),
+            refresh,
+        ),
         Space::new().width(Length::Fill),
-        ui::btn(look, Kind::Primary, "Add server")
-            .on_press_maybe((!state.busy).then_some(Msg::OpenAddMcp)),
+        stops.stop(
+            look,
+            ui::btn(look, Kind::Primary, "Add server").on_press_maybe(add.clone()),
+            add,
+        ),
     ]
     .spacing(ui::tokens::SP2)
     .into()
 }
 
-fn search_box(state: &McpState, look: &Look) -> Element<'static, Msg> {
-    ui::field(look, "Filter servers", state.query.clone())
+fn search_box(state: &McpState, look: &Look, stops: &Stops) -> Element<'static, Msg> {
+    let field = ui::field(look, "Filter servers", state.query.clone())
+        .id(iced::widget::Id::new(FILTER_FIELD))
         .search()
-        .on_input(Msg::SearchMcp)
-        .into()
+        .on_input(Msg::SearchMcp);
+    stops.stop(
+        look,
+        field,
+        Some(Msg::SettingsScreen(SettingsMsg::FocusId(FILTER_FIELD))),
+    )
 }
 
 fn agent_card(
@@ -62,6 +79,7 @@ fn agent_card(
     agent: &'static str,
     name: &'static str,
     look: &Look,
+    stops: &Stops,
 ) -> Element<'static, Msg> {
     let writable = if agent == "codex" {
         snapshot.codex_writable
@@ -95,13 +113,16 @@ fn agent_card(
         ));
     }
     for item in rows {
-        body = body.push(server_row(state, item, writable, look));
+        body = body.push(server_row(state, item, writable, look, stops));
     }
     let trailing = vec![
         ui::chip(look, Tone::Neutral, count_label(total)).into(),
-        ui::btn(look, Kind::Ghost, "Add")
-            .on_press_maybe((writable && !state.busy).then_some(Msg::OpenAddMcp))
-            .into(),
+        stops.stop(
+            look,
+            ui::btn(look, Kind::Ghost, "Add")
+                .on_press_maybe((writable && !state.busy).then_some(Msg::OpenAddMcp)),
+            (writable && !state.busy).then_some(Msg::OpenAddMcp),
+        ),
     ];
     ui::card_headed(look, name, trailing, body).into()
 }
@@ -126,6 +147,7 @@ fn server_row(
     item: &McpRow,
     writable: bool,
     look: &Look,
+    stops: &Stops,
 ) -> Element<'static, Msg> {
     let server = &item.server;
     let (tone, text) = status_view(server, state.status.as_ref(), state.status_loading);
@@ -135,29 +157,41 @@ fn server_row(
         .trailing(ui::chip(look, tone, text));
     if server.toggle && writable {
         let (id, next) = (server.id.clone(), !server.enabled);
-        row = row.trailing(ui::toggle(look, server.enabled, move |_| {
+        let switch = ui::toggle(look, server.enabled, move |_| {
             Msg::ToggleMcp(id.clone(), next)
-        }));
+        });
+        let press = Msg::ToggleMcp(server.id.clone(), next);
+        row = row.trailing(stops.stop(look, switch, Some(press)));
     } else if !server.toggle {
         row = row.trailing(ui::t(look, Role::Secondary, "Edit to switch"));
     }
-    row = row
-        .trailing(
-            ui::btn(look, Kind::Ghost, "Edit").on_press_maybe(
-                (writable && !state.busy).then_some(Msg::EditMcp(server.id.clone())),
-            ),
-        )
-        .trailing(
-            ui::btn(look, Kind::Ghost, "Reveal")
-                .on_press_maybe((!state.busy).then_some(Msg::RevealMcp(server.id.clone()))),
-        )
-        .trailing(
-            ui::btn(look, Kind::Ghost, "Open config")
-                .on_press_maybe((!state.busy).then_some(Msg::OpenMcpConfig(server.id.clone()))),
-        )
-        .trailing(ui::btn(look, Kind::DangerQuiet, "Remove").on_press_maybe(
-            (writable && !state.busy).then_some(Msg::AskRemoveMcp(server.id.clone())),
-        ));
+    let free = !state.busy;
+    let actions = [
+        (
+            Kind::Ghost,
+            "Edit",
+            (writable && free).then_some(Msg::EditMcp(server.id.clone())),
+        ),
+        (
+            Kind::Ghost,
+            "Reveal",
+            free.then_some(Msg::RevealMcp(server.id.clone())),
+        ),
+        (
+            Kind::Ghost,
+            "Open config",
+            free.then_some(Msg::OpenMcpConfig(server.id.clone())),
+        ),
+        (
+            Kind::DangerQuiet,
+            "Remove",
+            (writable && free).then_some(Msg::AskRemoveMcp(server.id.clone())),
+        ),
+    ];
+    for (kind, label, press) in actions {
+        let button = ui::btn(look, kind, label).on_press_maybe(press.clone());
+        row = row.trailing(stops.stop(look, button, press));
+    }
     row.into()
 }
 

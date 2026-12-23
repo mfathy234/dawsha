@@ -7,13 +7,15 @@ use crate::app::{App, Msg};
 use crate::frame::model::State;
 use crate::sessions_prefs::GridStyle;
 use crate::theme::Palette;
-use crate::ui::tokens::{SP2, SP3, SP4, TOP_BAR};
+use crate::ui::tokens::{SP2, SP3, SP4};
 use crate::ui::{self, icons, Anchor, IconSize, Ink, Lead, Look, Role};
 use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Padding};
 
 /// The View menu's width.
 pub(in crate::view) const WIDTH: f32 = 260.0;
+/// The Layouts popover's width.
+const LAYOUTS_WIDTH: f32 = 460.0;
 
 fn counts(app: &App) -> String {
     let sessions = sidebar::sessions(app);
@@ -137,7 +139,10 @@ fn layouts<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let hint = ui::tc(look, Role::Caption, Ink::Text3, hint).width(Length::Fill);
         items.push(container(hint).padding(Padding::from([SP2, SP3])).into());
     }
-    ui::menu(look, 340.0, items)
+    let close = send(SessionsMsg::Layouts);
+    items.insert(0, crate::view::layouts::popover_head(app, look, close));
+    items.extend(crate::view::layouts::saved_section(app, look));
+    ui::menu(look, LAYOUTS_WIDTH, items)
 }
 
 /// The popups and dialogs of the Sessions layouts that are open now.
@@ -156,7 +161,7 @@ pub(in crate::view) fn overlays<'a>(app: &'a App, p: Palette) -> Vec<Element<'a,
         let list = container(list).max_height(360.0);
         layers.push(ui::popup_layer(
             ui::menu(&look, 300.0, vec![list.into()]),
-            Anchor::At(app.sidebar_width() + SP4, TOP_BAR + 44.0),
+            Anchor::At(app.sidebar_width() + SP4, app.top_height() + 44.0),
             send(SessionsMsg::MoreTabs),
         ));
     }

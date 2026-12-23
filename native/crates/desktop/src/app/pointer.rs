@@ -23,6 +23,12 @@ fn cell_at(app: &App, point: iced::Point) -> Point {
 pub(super) fn hover(app: &mut App, i: usize, point: iced::Point) {
     let cell = cell_at(app, point);
     app.hover = Some((i, cell));
+    app.term.pointer = point;
+    if point.x < PANE_PAD + app.cell().0 {
+        if let Some(session) = app.panes.get(i).map(|p| p.snapshot.session) {
+            super::term_tools::hover_left_edge(app, session);
+        }
+    }
     if app.dragging && i == app.focused {
         if let Some(pane) = app.panes.get_mut(i) {
             pane.selection = pane.selection.map(|s| s.extended(cell));
@@ -44,6 +50,13 @@ pub(super) fn press(app: &mut App, i: usize) {
         }
     }
     app.focused = i;
+    // A press in the terminal puts away a menu that was open over it.
+    if matches!(
+        app.term.open,
+        Some((_, crate::term_state::Open::Menu { .. }))
+    ) {
+        app.term.open = None;
+    }
     if let (Some(cell), Some(pane)) = (cell, app.panes.get_mut(i)) {
         pane.selection = Some(Selection::new(cell));
         app.dragging = true;
@@ -57,7 +70,7 @@ pub(super) fn select_word(app: &mut App, i: usize) {
     let Some(pane) = app.panes.get_mut(i) else {
         return;
     };
-    let lines = pane.reading_lines();
+    let lines = &pane.snapshot.lines;
     let Some(line) = lines.get(cell.row) else {
         return;
     };
@@ -72,6 +85,8 @@ pub(super) fn select_word(app: &mut App, i: usize) {
         }));
     }
     app.dragging = false;
+    let session = pane.snapshot.session;
+    super::term_tools::ask(app, session, crate::term_state::Want::Select(cell.row));
 }
 
 pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
@@ -84,6 +99,9 @@ pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
     if lines != 0.0 {
         app.focused = i.min(app.panes.len().saturating_sub(1));
         // A wheel notch is a few lines; the cast cannot overflow.
+        app.term.wheeled_back = (lines > 0.0)
+            .then(|| app.panes.get(app.focused).map(|p| p.snapshot.session))
+            .flatten();
         scroll_focused(app, lines as i32);
     }
 }

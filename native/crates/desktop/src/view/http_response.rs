@@ -1,5 +1,6 @@
 //! The response pane: its empty, sending, failed and answered states.
 
+use super::http_more_tabs::{self, SectionTab};
 use crate::app::http::{HttpMsg, HttpState, ResponseSection};
 use crate::app::Msg;
 use crate::ui::http_kit::{self, Hue};
@@ -213,22 +214,19 @@ fn answered<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -> Eleme
         (
             ResponseSection::Tests,
             "Test results",
-            (!tests.is_empty()).then(|| format!("{passed}/{}", tests.len() - passed)),
+            (!tests.is_empty()).then(|| format!("{passed}/{}", tests.len())),
         ),
         (ResponseSection::Timing, "Timing", None),
     ];
-    let mut tabs = row![];
-    for (section, label, count) in sections {
-        let pill = count.map(|count| http_kit::count_pill(look, count, look.p.text2));
-        tabs = tabs.push(http_kit::pill_tab(
-            look,
-            None,
-            Some(label.to_owned()),
-            pill,
-            state.response_tab == section,
-            Msg::Http(HttpMsg::SetResponseSection(section)),
-        ));
-    }
+    let tabs = sections
+        .into_iter()
+        .map(|(section, label, count)| SectionTab {
+            label,
+            count,
+            selected: state.response_tab == section,
+            open: Msg::Http(HttpMsg::SetResponseSection(section)),
+        })
+        .collect();
     let content: Element<'a, Msg> = match state.response_tab {
         ResponseSection::Headers => pairs(
             look,
@@ -248,7 +246,14 @@ fn answered<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -> Eleme
     };
     column![
         meta(look, items),
-        container(http_kit::strip(tabs)).padding(Padding {
+        container(http_more_tabs::strip(
+            look,
+            tabs,
+            crate::app::http::HttpMenu::ResponseTabs,
+            state.menu == Some(crate::app::http::HttpMenu::ResponseTabs),
+        ))
+        .height(Length::Fixed(32.0))
+        .padding(Padding {
             top: ui::tokens::SP1,
             right: ui::tokens::SP2,
             bottom: 0.0,

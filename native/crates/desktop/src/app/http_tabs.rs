@@ -2,10 +2,6 @@
 
 use super::*;
 
-pub(super) fn has_unsaved_request(state: &HttpState) -> bool {
-    state.request_is_dirty || state.request_tabs.values().any(|tab| tab.dirty)
-}
-
 pub(super) fn tabs_value(state: &HttpState) -> Value {
     let mut rows = Vec::new();
     for id in &state.open_requests {
@@ -62,26 +58,29 @@ pub(super) fn restore_tabs(state: &mut HttpState, saved: &Value) {
         ) else {
             continue;
         };
-        if !state
+        // An unsaved draft of a collection that was never written moves to the first one.
+        let is_new = row.get("isNew").and_then(Value::as_bool).unwrap_or(false);
+        let collections = state
             .workspace
             .as_ref()
-            .and_then(|workspace| workspace.get("collections"))
-            .and_then(Value::as_array)
-            .is_some_and(|collections| {
-                collections.iter().any(|collection| {
-                    collection.get("id").and_then(Value::as_str) == Some(collection_id)
-                })
-            })
-        {
-            continue;
-        }
+            .and_then(|workspace| workspace["collections"].as_array());
+        let collection_id = match collections {
+            Some(all) if all.iter().any(|item| item["id"] == collection_id) => {
+                collection_id.to_owned()
+            }
+            Some(all) if is_new => match all.first().and_then(|item| item["id"].as_str()) {
+                Some(first) => first.to_owned(),
+                None => continue,
+            },
+            _ => continue,
+        };
+        let collection_id = collection_id.as_str();
         let editor_text = row
             .get("editorText")
             .and_then(Value::as_str)
             .map(str::to_owned)
             .or_else(|| row.get("draft").map(Value::to_string))
             .unwrap_or_else(|| "{}".to_owned());
-        let is_new = row.get("isNew").and_then(Value::as_bool).unwrap_or(false);
         let dirty = row.get("dirty").and_then(Value::as_bool).unwrap_or(is_new);
         let mut script_text = row
             .get("scriptText")

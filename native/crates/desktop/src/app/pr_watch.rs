@@ -115,6 +115,7 @@ pub(super) fn insert_into_pane(app: &mut App, index: usize, text: &str) -> Resul
     if text.trim().is_empty() {
         return Err("There is nothing to add.".to_owned());
     }
+    crate::app::when_done::typed(app, session, text.as_bytes());
     app.send(Message::PasteText {
         session,
         text: text.to_owned(),

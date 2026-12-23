@@ -1,6 +1,8 @@
 //! The Settings screen's own state: the search, the row the keyboard is on, and its messages.
 
 use super::{update, App, Layout, Msg, SettingsSection};
+use crate::app::settings_typed::{MoreMsg, TypedRows};
+use crate::appearance::{Appearance, FrameStyle, PaneStyle};
 use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
 use crate::view::settings::{first_match, row_keys, scroll_id};
@@ -27,6 +29,8 @@ pub struct SettingsScreen {
     pub refresh_menu: bool,
     /// What is open or half typed on the HTTP page.
     pub http: HttpPage,
+    /// The typed rows of General and Agents.
+    pub typed: TypedRows,
 }
 
 /// The open menu and the typed numbers of Settings > HTTP.
@@ -140,8 +144,22 @@ pub enum SettingsMsg {
     AutoUpdateCheck(bool),
     /// Warm greys or the theme's own.
     WarmTone(bool),
+    /// Put the typing cursor in a field.
+    FocusId(&'static str),
+    /// The rows kept in `settings_typed`.
+    More(MoreMsg),
+    /// Classic or Quiet panes.
+    Panes(PaneStyle),
+    /// Top bar or Sidebar frame.
+    Frame(FrameStyle),
+    /// Quiet panes, Sidebar frame and Warm tone together, or back to Classic.
+    DesktopStyle(bool),
     /// Whether a full-screen terminal stops at 120 columns.
     LimitLines(bool),
+    /// Whether inline images are shown in the terminal.
+    Images(bool),
+    /// Whether the Reading view opens on scrolling far back.
+    ReadingOnScroll(bool),
     /// Whether programming symbols join in the terminal.
     Ligatures(bool),
     /// Whether tag words take their tag's colour.
@@ -185,9 +203,39 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
             super::change_settings(app, |s| s.auto_update_check = on)
         }
         SettingsMsg::WarmTone(on) => super::change_settings(app, |s| s.warm_tone = on),
+        SettingsMsg::FocusId(id) => return iced::widget::operation::focus(id),
+        SettingsMsg::More(message) => return super::settings_typed::update(app, message),
+        SettingsMsg::Panes(panes) => {
+            super::change_settings(app, |s| s.appearance.panes = panes);
+            super::quiet::sync(app);
+            super::panes::resize_all(app);
+        }
+        SettingsMsg::Frame(frame) => {
+            super::change_settings(app, |s| s.appearance.frame = frame);
+            super::panes::resize_all(app);
+        }
+        SettingsMsg::DesktopStyle(on) => {
+            super::change_settings(app, |s| {
+                s.appearance = if on {
+                    Appearance::DESKTOP
+                } else {
+                    Appearance::default()
+                };
+                s.warm_tone = on;
+            });
+            super::quiet::sync(app);
+            super::panes::resize_all(app);
+        }
         SettingsMsg::LimitLines(on) => {
             super::change_settings(app, |s| s.terminal_text.limit_line_length = on);
             super::panes::resize_all(app);
+        }
+        SettingsMsg::Images(on) => {
+            super::change_settings(app, |s| s.terminal_text.images = on);
+            super::term_tools::sync(app);
+        }
+        SettingsMsg::ReadingOnScroll(on) => {
+            super::change_settings(app, |s| s.terminal_text.reading_on_scroll = on)
         }
         SettingsMsg::Ligatures(on) => {
             super::change_settings(app, |s| s.terminal_text.ligatures = on)
@@ -229,6 +277,7 @@ fn nudge(value: u8, up: bool) -> u8 {
 
 /// Reads what the open section shows.
 pub(super) fn entered(app: &mut App) -> Task<Msg> {
+    app.settings_screen.typed = TypedRows::default();
     match app.settings_section {
         SettingsSection::Accounts => {
             super::panel::accounts_read(app);
@@ -330,6 +379,10 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
 fn escape(app: &mut App) -> Task<Msg> {
     if app.settings_screen.http.menu.is_some() {
         app.settings_screen.http.menu = None;
+    } else if app.panel.accounts.account_menu.is_some() {
+        app.panel.accounts.account_menu = None;
+    } else if app.connected_accounts.menu_for.is_some() {
+        app.connected_accounts.menu_for = None;
     } else if app.settings_screen.refresh_menu {
         app.settings_screen.refresh_menu = false;
     } else if !app.settings_screen.query.is_empty() {
@@ -361,6 +414,27 @@ fn step(app: &mut App, forward: bool) -> Task<Msg> {
         (Some(at), true) => (at + 1 < count).then_some(at + 1),
         (Some(at), false) => at.checked_sub(1),
     };
+    // These sections are controls inside cards, not rows of one height, so they scroll by the share walked.
+    if matches!(
+        app.settings_section,
+        SettingsSection::Accounts
+            | SettingsSection::ConnectedAccounts
+            | SettingsSection::Mcp
+            | SettingsSection::ProjectSetup
+            | SettingsSection::Instructions
+    ) {
+        let share = app
+            .settings_screen
+            .focus
+            .map_or(0.0, |at| at as f32 / count.saturating_sub(1).max(1) as f32);
+        return iced::widget::operation::snap_to(
+            scroll_id(),
+            iced::widget::scrollable::RelativeOffset {
+                x: None,
+                y: Some(share),
+            },
+        );
+    }
     let y = app
         .settings_screen
         .focus

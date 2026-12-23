@@ -184,4 +184,6 @@ pub struct Mine {
     pub starred: bool,
     pub note: Option<Note>,
     pub snooze: Option<Snooze>,
+    /// What runs when a turn finishes.
+    pub rule: Option<crate::when_done::DoneRule>,
 }

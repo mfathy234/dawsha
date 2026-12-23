@@ -178,3 +178,25 @@ fn an_import_with_agent_switches_that_are_not_booleans_is_refused() {
     .expect("written");
     assert!(read_import(&path, &Settings::default()).is_err());
 }
+
+#[test]
+fn phone_permissions_never_leave_or_enter_with_a_settings_file() {
+    let folder = temp_folder();
+    let path = folder.join("remote-settings.json");
+    let mut settings = Settings::default();
+    settings.remote.capabilities.commands = true;
+    settings.remote.capabilities.sessions = true;
+    settings.remote.approvals_allow_config_edits = true;
+    export_to(&path, &settings).expect("export writes to the chosen temporary folder");
+    let text = fs::read_to_string(&path).expect("temporary export is readable");
+    assert!(!text.contains("remoteAccess"));
+
+    let mut envelope: serde_json::Value =
+        serde_json::from_str(&text).expect("temporary export is JSON");
+    envelope["data"]["remoteAccess"] = serde_json::json!({
+        "capabilities": {"commands": true, "sessions": true},
+        "approvalsAllowConfigEdits": true
+    });
+    fs::write(&path, envelope.to_string()).expect("temporary file is rewritten");
+    assert!(read_import(&path, &Settings::default()).is_err());
+}

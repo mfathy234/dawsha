@@ -7,7 +7,7 @@ use crate::app::Msg;
 use crate::ui::{self, http_kit, http_kit::Hue, Ink, Look, Role};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::{Rich, Span, Wrapping};
-use iced::widget::{column, container, row};
+use iced::widget::{column, container, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
@@ -148,6 +148,19 @@ fn coloured(look: &Look, pieces: &[Piece]) -> Vec<Span<'static, ()>> {
         .collect()
 }
 
+/// The content type where there is room to read it, and nothing where only "…" would show.
+fn content_type<'a>(look: &Look, kind: String) -> Element<'a, Msg> {
+    let look = *look;
+    iced::widget::responsive(move |size| {
+        if size.width < ui::text_width("text/", Role::MonoSm, Some(ui::fonts::mono())) * 2.0 {
+            return Space::new().into();
+        }
+        http_kit::elided(&look, Role::MonoSm, Ink::Text3, None, kind.clone())
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
 pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -> Element<'a, Msg> {
     let kind = response["contentType"]
         .as_str()
@@ -174,7 +187,7 @@ pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -
     let bar = container(
         row![
             modes,
-            http_kit::elided(look, Role::MonoSm, Ink::Text3, None, kind),
+            content_type(look, kind),
             ui::icon_btn(
                 look,
                 ui::icons::COPY,
