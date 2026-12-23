@@ -45,6 +45,15 @@ impl DocumentView {
         self.lock().scroll
     }
 
+    /// The width the up-and-down scroll bar takes; 0 when everything fits.
+    pub fn bar_width(&self) -> f32 {
+        if self.lock().limits().1 > 0.0 {
+            super::widget::BAR
+        } else {
+            0.0
+        }
+    }
+
     /// The rows that fit on screen.
     pub fn page_rows(&self) -> Option<usize> {
         let setup = self.lock().setup?;

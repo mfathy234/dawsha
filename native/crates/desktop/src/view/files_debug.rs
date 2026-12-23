@@ -14,13 +14,18 @@ use iced::Element;
 /// Draws Run and Debug controls using the shared design system.
 pub(super) fn panel<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
     let look = Look::new(p);
-    let mut body =
-        column![ui::tc(&look, Role::PageTitle, Ink::Text, "Run & Debug")].spacing(ui::tokens::SP4);
+    let mut body = column![].spacing(ui::tokens::SP4);
     if state.loading {
         body = body.push(ui::loading(&look, "Detecting run configurations…"));
     }
     if let Some(error) = &state.error {
         body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+    }
+    if state.trust_prompt.is_some()
+        || state.missing_toolchain.is_some()
+        || state.port_failure.is_some()
+    {
+        body = body.push(run::prompts(state, p));
     }
     for warning in &state.warnings {
         body = body.push(ui::callout(
@@ -33,7 +38,6 @@ pub(super) fn panel<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, M
     body = body.push(config_picker(state, &look));
     body = body.push(config_actions(state, &look));
     body = body.push(run::controls(state, p));
-    body = body.push(run::prompts(state, p));
     if let Some(notices) = run::restarts(state, &look) {
         body = body.push(notices);
     }

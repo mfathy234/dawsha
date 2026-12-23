@@ -13,6 +13,8 @@ use iced::{Alignment, Element, Length};
 
 /// Rows shown before the list asks to be narrowed.
 const PACKAGE_ROWS: usize = 200;
+/// The room a package row needs beside its versions to stay on one line.
+const PACKAGE_REST: f32 = 380.0;
 /// The widest the merge button's words may be, so that it stays inside its dialog.
 const MERGE_LABEL: f32 = 270.0;
 /// The width of the filter and the check button.
@@ -205,46 +207,28 @@ pub(super) fn dependencies(app: &App, p: Palette) -> Element<'_, Msg> {
             .fold(0.0_f32, f32::max)
             .ceil()
             + ui::tokens::SP2;
-        let mut list = column![].spacing(2);
-        for package in shown.iter().take(PACKAGE_ROWS) {
-            let name = package.name.clone();
-            let change = match package.change {
-                BumpKind::Major => "Major, may break",
-                BumpKind::Minor => "Minor",
-                BumpKind::Patch => "Patch",
-                BumpKind::Other => "Other",
-            };
-            let ink = if package.change == BumpKind::Major {
-                Ink::Needs
-            } else {
-                Ink::Text3
-            };
-            let ticked = name.clone();
-            list = list.push(
-                row![
-                    ui::check(&look, "", deps.picked.contains(&name), move |_| act(
-                        T::Pick(ticked.clone())
-                    )),
-                    container(ui::fit_line(&look, Role::Body, Ink::Text, name.clone()))
-                        .width(Length::Fill),
-                    container(
-                        ui::tc(&look, Role::MonoSm, Ink::Text2, versions(package))
-                            .wrapping(iced::widget::text::Wrapping::None)
-                    )
-                    .width(Length::Fixed(version_width)),
-                    container(ui::tc(&look, Role::Caption, ink, change))
-                        .width(Length::Fixed(110.0)),
-                    ui::btn(&look, Kind::Ghost, "Update")
-                        .size(ui::Size::Sm)
-                        .on_press_maybe(
-                            (!deps.updating && !deps.checking).then(|| act(T::Ask(vec![name])))
-                        ),
-                ]
-                .spacing(ui::tokens::SP2)
-                .align_y(Alignment::Center),
-            );
-        }
-        body = body.push(list);
+        let rows: Vec<PackageRow> = shown
+            .iter()
+            .take(PACKAGE_ROWS)
+            .map(|package| PackageRow {
+                name: package.name.clone(),
+                versions: versions(package),
+                change: match package.change {
+                    BumpKind::Major => "Major, may break",
+                    BumpKind::Minor => "Minor",
+                    BumpKind::Patch => "Patch",
+                    BumpKind::Other => "Other",
+                },
+                ink: if package.change == BumpKind::Major {
+                    Ink::Needs
+                } else {
+                    Ink::Text3
+                },
+                picked: deps.picked.contains(&package.name),
+            })
+            .collect();
+        let idle = !deps.updating && !deps.checking;
+        body = body.push(package_list(look, rows, version_width, idle));
         if shown.len() > PACKAGE_ROWS {
             body = body.push(muted(
                 &look,
@@ -285,6 +269,63 @@ pub(super) fn dependencies(app: &App, p: Palette) -> Element<'_, Msg> {
             .push(ui::t(&look, Role::MonoSm, output.clone()));
     }
     scrolled(&look, body)
+}
+
+struct PackageRow {
+    name: String,
+    versions: String,
+    change: &'static str,
+    ink: Ink,
+    picked: bool,
+}
+
+/// One line for each package; in a narrow panel its versions and kind go under the name.
+fn package_list<'a>(
+    look: Look,
+    rows: Vec<PackageRow>,
+    version_width: f32,
+    idle: bool,
+) -> Element<'a, Msg> {
+    iced::widget::responsive(move |size| {
+        let narrow = size.width < version_width + PACKAGE_REST;
+        let mut list = column![].spacing(2);
+        for package in &rows {
+            let name = package.name.clone();
+            let ticked = name.clone();
+            let check = ui::check(&look, "", package.picked, move |_| {
+                act(T::Pick(ticked.clone()))
+            });
+            let words = ui::fit_line(&look, Role::Body, Ink::Text, name.clone());
+            let versions = ui::tc(&look, Role::MonoSm, Ink::Text2, package.versions.clone())
+                .wrapping(iced::widget::text::Wrapping::None);
+            let change = ui::tc(&look, Role::Caption, package.ink, package.change);
+            let update = ui::btn(&look, Kind::Ghost, "Update")
+                .size(ui::Size::Sm)
+                .on_press_maybe(idle.then(|| act(T::Ask(vec![name]))));
+            let line = if narrow {
+                let under = row![versions, change]
+                    .spacing(ui::tokens::SP2)
+                    .align_y(Alignment::Center);
+                row![
+                    check,
+                    column![words, under].width(Length::Fill),
+                    Element::from(update)
+                ]
+            } else {
+                row![
+                    check,
+                    container(words).width(Length::Fill),
+                    container(versions).width(Length::Fixed(version_width)),
+                    container(change).width(Length::Fixed(110.0)),
+                    Element::from(update),
+                ]
+            };
+            list = list.push(line.spacing(ui::tokens::SP2).align_y(Alignment::Center));
+        }
+        list.into()
+    })
+    .height(Length::Shrink)
+    .into()
 }
 
 /// The update or merge confirmation, or the list of sessions the feedback can go to.

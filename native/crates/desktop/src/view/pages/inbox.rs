@@ -9,12 +9,18 @@ use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP6, SP7};
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
+use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, Column, Space};
 use iced::{Element, Length, Padding};
 
 const LIST: f32 = 420.0;
 const CONTENT: f32 = 760.0;
 const INDENT: f32 = 26.0;
+const LIST_NARROWEST: f32 = 270.0;
+/// The least a project name is worth showing in.
+const PROJECT_NARROWEST: f32 = 56.0;
+/// Under this width the reply button takes a line under the field.
+const REPLY_NARROWEST: f32 = 360.0;
 
 fn send(message: InboxMsg) -> Msg {
     Msg::Page(PageMsg::Inbox(message))
@@ -41,6 +47,11 @@ fn named(app: &App, pane: &Pane) -> Named {
     }
 }
 
+/// The list's share of a page `width` wide, never so narrow that a name and its wait cannot sit side by side.
+fn list_width(width: f32) -> f32 {
+    LIST.min((width * 0.45).max(LIST_NARROWEST))
+}
+
 fn pane_of(app: &App, session: u64) -> Option<&Pane> {
     app.panes.iter().find(|p| p.snapshot.session.0 == session)
 }
@@ -54,7 +65,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             .into();
     }
     let width = app.grid_area().w;
-    let list_width = LIST.min(width * 0.45);
+    let list_width = list_width(width);
     let selected = state
         .entries
         .iter()
@@ -124,27 +135,39 @@ fn list<'a>(app: &'a App, look: &Look, width: f32) -> Element<'a, Msg> {
             || inbox_page::wait(entry.needs, 0),
             |question| question.text.clone(),
         );
+        let wait = inbox_page::wait(entry.needs, entry.secs);
+        // The wait is never cut: the name gives way to it and to the mark before it.
+        let room = width
+            - 2.0 * SP4
+            - 2.0 * SP3
+            - INDENT
+            - SP2
+            - ui::text_width(&wait, Role::Secondary, None);
+        let name = ui::fit_width(
+            &ui::fit_text(&words.name, 30),
+            room.max(60.0),
+            Role::Label,
+            None,
+        );
+        // The project is shown only where the whole name leaves it room.
+        let project: Element<'_, Msg> =
+            if room - ui::text_width(&name, Role::Label, None) >= PROJECT_NARROWEST {
+                container(ui::fill_line(
+                    look,
+                    Role::Secondary,
+                    Ink::Text2,
+                    ui::ltr(&words.project),
+                ))
+                .width(Length::Fill)
+                .into()
+            } else {
+                Space::new().width(Length::Fill).into()
+            };
         let top = row![
             super::super::home_marks::agent_mark(look, pane.kind, app.settings.theme),
-            ui::line(
-                look,
-                Role::Label,
-                Ink::Text,
-                ui::ltr(&ui::fit_text(&words.name, 30))
-            ),
-            container(ui::fill_line(
-                look,
-                Role::Secondary,
-                Ink::Text2,
-                ui::ltr(&words.project)
-            ))
-            .width(Length::Fill),
-            ui::line(
-                look,
-                Role::Secondary,
-                state_ink(entry.needs),
-                inbox_page::wait(entry.needs, entry.secs)
-            ),
+            ui::line(look, Role::Label, Ink::Text, ui::ltr(&name)),
+            project,
+            ui::line(look, Role::Secondary, state_ink(entry.needs), wait),
         ]
         .spacing(SP2)
         .align_y(Vertical::Center);
@@ -259,7 +282,9 @@ fn detail<'a>(app: &'a App, look: &Look, entry: &Entry, pane: &'a Pane) -> Eleme
             };
             let face = row![
                 ui::line(look, Role::Mono, Ink::Text3, number.to_string()),
-                ui::fill_line(look, Role::Body, Ink::Text, ui::ltr(&label)),
+                ui::tc(look, Role::Body, Ink::Text, ui::ltr(&label))
+                    .wrapping(Wrapping::WordOrGlyph)
+                    .width(Length::Fill),
             ]
             .spacing(SP3)
             .align_y(Vertical::Center);
@@ -299,17 +324,24 @@ fn detail<'a>(app: &'a App, look: &Look, entry: &Entry, pane: &'a Pane) -> Eleme
     body = body.push(actions);
     let draft = state.drafts.get(&session).cloned().unwrap_or_default();
     let empty = draft.trim().is_empty();
-    let reply = row![
-        ui::field(look, "Or write a reply…", draft)
-            .id(iced::widget::Id::new(REPLY_ID))
-            .on_input(move |text| send(InboxMsg::Draft(session, text)))
-            .on_submit(send(InboxMsg::Send(session))),
-        ui::btn(look, Kind::Primary, "Send and next")
-            .size(Size::Lg)
-            .on_press_maybe((!empty).then(|| send(InboxMsg::Send(session)))),
-    ]
-    .spacing(SP2)
-    .align_y(Vertical::Center);
+    let list_width = list_width(app.grid_area().w);
+    let narrow = app.grid_area().w - list_width - SP4 - 2.0 * SP7 < REPLY_NARROWEST;
+    let field: Element<'_, Msg> = ui::field(look, "Or write a reply…", draft)
+        .id(iced::widget::Id::new(REPLY_ID))
+        .on_input(move |text| send(InboxMsg::Draft(session, text)))
+        .on_submit(send(InboxMsg::Send(session)))
+        .into();
+    let button = ui::btn(look, Kind::Primary, "Send and next")
+        .size(Size::Lg)
+        .on_press_maybe((!empty).then(|| send(InboxMsg::Send(session))));
+    let reply: Element<'_, Msg> = if narrow {
+        column![field, button].spacing(SP2).into()
+    } else {
+        row![field, button]
+            .spacing(SP2)
+            .align_y(Vertical::Center)
+            .into()
+    };
     let reply = container(reply).max_width(CONTENT);
     ui::flat_card(
         look,

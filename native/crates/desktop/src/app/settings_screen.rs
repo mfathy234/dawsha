@@ -142,6 +142,10 @@ pub enum SettingsMsg {
     WatchPulls(bool),
     /// Whether installed builds look for new versions by themselves.
     AutoUpdateCheck(bool),
+    /// Stable releases only, or pre-releases too.
+    UpdateChannel(crate::update_check::Channel),
+    /// Put `dawsha-native` on PATH, or take it off.
+    CliOnPath(bool),
     /// Warm greys or the theme's own.
     WarmTone(bool),
     /// Put the typing cursor in a field.
@@ -202,6 +206,14 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::AutoUpdateCheck(on) => {
             super::change_settings(app, |s| s.auto_update_check = on)
         }
+        SettingsMsg::UpdateChannel(channel) => return super::update::set_channel(app, channel),
+        SettingsMsg::CliOnPath(on) => match crate::cli_path::set(on) {
+            Ok(state) => {
+                app.cli_on_path = Some(state);
+                app.settings_screen.error = None;
+            }
+            Err(error) => app.settings_screen.error = Some(error),
+        },
         SettingsMsg::WarmTone(on) => super::change_settings(app, |s| s.warm_tone = on),
         SettingsMsg::FocusId(id) => return iced::widget::operation::focus(id),
         SettingsMsg::More(message) => return super::settings_typed::update(app, message),

@@ -83,10 +83,7 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
             .on_press_maybe(ready.then_some(db(DbMsg::Explain))),
         menu("Saved", icons::FILE, DbMenu::Saved),
         menu("History", icons::HISTORY, DbMenu::History),
-        container(ui::t(look, Role::Caption, note))
-            .width(Length::Fill)
-            .height(Length::Fixed(14.0))
-            .clip(true),
+        note_line(look, note),
         Space::new().width(Length::Fixed(0.0)),
     ]
     .spacing(ui::tokens::SP2)
@@ -105,6 +102,21 @@ fn bar<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'a, Msg> {
         .padding([0.0, ui::tokens::SP3])
         .align_y(iced::Alignment::Center)
         .into()
+}
+
+/// The note about writes, left out whole when the bar has no room for it.
+fn note_line<'a>(look: &Look, note: &'static str) -> Element<'a, Msg> {
+    let look = *look;
+    iced::widget::responsive(move |size| {
+        if ui::text_width(note, Role::Caption, None) <= size.width {
+            ui::t(&look, Role::Caption, note).into()
+        } else {
+            Space::new().into()
+        }
+    })
+    .width(Length::Fill)
+    .height(Length::Fixed(14.0))
+    .into()
 }
 
 fn result<'a>(look: &Look, doc: &'a Doc) -> Element<'a, Msg> {

@@ -1,10 +1,10 @@
 //! Draws the HTTP workspace, request editor, response and collection runner.
 
-use super::http_drawers::{code_drawer, console, status_bar};
+use super::http_drawers::{code_drawer, console, drawer_width, status_bar};
 use super::http_environments::{environment_page, environment_side};
 use super::http_mocks::mocks_page;
 use super::http_runner_page::runner_panel;
-use super::http_side::{section_tabs, side_column};
+use super::http_side::{drawer_over, section_tabs, side_column};
 use crate::app::http::env_page::EnvMsg;
 use crate::app::http::folders::FolderMsg;
 #[path = "http_dialogs.rs"]
@@ -14,7 +14,7 @@ use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, Look};
 use dialogs::save_dialog;
-use iced::widget::{column, row};
+use iced::widget::{column, container, opaque, row, stack};
 use iced::{Element, Length};
 
 /// Builds the HTTP workspace screen.
@@ -50,18 +50,30 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             .push(ui::card::seam_v(&look))
             .push(work.width(Length::Fill).height(Length::Fill));
     } else {
-        let tabs =
-            ui::http_kit::fill(look.p.chrome, 0.0, section_tabs(state, &look)).width(Length::Fill);
+        let tabs = ui::http_kit::fill(look.p.chrome, 0.0, section_tabs(state, &look, f32::MAX))
+            .width(Length::Fill);
         content = content.push(
             column![tabs, ui::card::seam(&look), work]
                 .width(Length::Fill)
                 .height(Length::Fill),
         );
     }
-    if state.code_open && collections {
-        content = content.push(code_drawer(state, &look));
+    let code = state.code_open && collections;
+    let over = code && drawer_over(app);
+    if code && !over {
+        content = content.push(code_drawer(state, &look, drawer_width(app)));
     }
-    let content: Element<'_, Msg> = content.height(Length::Fill).into();
+    let mut content: Element<'_, Msg> = content.height(Length::Fill).into();
+    if over {
+        let drawer = code_drawer(state, &look, drawer_width(app));
+        content = stack![
+            content,
+            container(opaque(drawer))
+                .align_right(Length::Fill)
+                .height(Length::Fill)
+        ]
+        .into();
+    }
     if let Some(action) = &state.discard_confirmation {
         let HttpDiscardAction::Close(id) = action;
         let target = Some(id.as_str());
@@ -112,10 +124,13 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 ui::Verb::Delete,
                 "request",
                 name,
-                &format!(
-                    "This will delete {name} and {} stored item(s).",
-                    preview.len()
-                ),
+                &match preview.len() {
+                    0 | 1 => "will be deleted. It cannot be undone.".to_owned(),
+                    held => format!(
+                        "will be deleted with the {} items it holds. It cannot be undone.",
+                        held - 1
+                    ),
+                },
                 Msg::Http(HttpMsg::ConfirmDelete),
                 Msg::Http(HttpMsg::CancelDelete),
             ),

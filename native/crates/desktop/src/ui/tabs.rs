@@ -65,7 +65,16 @@ pub fn tabs<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
-    tabs_with_width(look, filled, false, items)
+    tabs_with_width(look, filled.then_some(look.p.surface), false, true, items)
+}
+
+/// Tabs over open files: the open one takes `fill`, the colour of the page it belongs to, with no line under it.
+pub fn file_tabs<'a, M: Clone + 'a>(
+    look: &Look,
+    fill: Color,
+    items: Vec<Tab<'a, M>>,
+) -> Element<'a, M> {
+    tabs_with_width(look, Some(fill), false, false, items)
 }
 
 /// A row of underline tabs that share the available width equally.
@@ -74,13 +83,14 @@ pub fn tabs_fill<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
-    tabs_with_width(look, filled, true, items)
+    tabs_with_width(look, filled.then_some(look.p.surface), true, true, items)
 }
 
 fn tabs_with_width<'a, M: Clone + 'a>(
     look: &Look,
-    filled: bool,
+    fill: Option<Color>,
     equal_width: bool,
+    underlined: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
@@ -131,7 +141,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
             .on_press_maybe(item.on_press)
             .style(move |_, status| {
                 let bg = match (selected, status) {
-                    (true, _) if filled => look.p.surface,
+                    (true, _) => fill.unwrap_or(Color::TRANSPARENT),
                     (false, iced::widget::button::Status::Hovered) => look.hover,
                     (false, iced::widget::button::Status::Pressed) => look.press,
                     _ => Color::TRANSPARENT,
@@ -180,6 +190,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     } else {
         Length::Shrink
     };
+    let chosen = chosen.filter(|_| underlined);
     super::slide::slide(strip.width(strip_width), chosen, underline).into()
 }
 
@@ -289,7 +300,7 @@ fn panel_strip<'a, M: Clone + 'a>(
         .into()
 }
 
-/// Rounded tabs side by side; the open one carries a 2 px accent line that follows its corners.
+/// Rounded tabs side by side; the open one carries the HTTP side tabs' straight accent line.
 pub fn pill_tabs<'a, M: Clone + 'a>(
     look: &Look,
     items: Vec<Tab<'a, M>>,
@@ -309,27 +320,8 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
             .height(Length::Fill)
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, side]));
-        let fill = move |color: Color| container::Style {
-            background: Some(Background::Color(color)),
-            border: Border {
-                radius: R_TILE.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        };
         let face: Element<'a, M> = if selected {
-            container(
-                container(face)
-                    .height(Length::Fill)
-                    .style(move |_| fill(look.p.surface)),
-            )
-            .height(Length::Fill)
-            .padding(Padding {
-                bottom: 2.0,
-                ..Padding::ZERO
-            })
-            .style(move |_| fill(look.p.accent))
-            .into()
+            super::http_kit::underlined(&look, R_TILE.into(), face)
         } else {
             face.into()
         };

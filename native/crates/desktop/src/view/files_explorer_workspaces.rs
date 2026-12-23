@@ -7,6 +7,8 @@ use crate::ui::{self, Look};
 use iced::widget::column;
 use iced::Element;
 
+const FOLDER: usize = 28;
+
 fn act(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
@@ -59,14 +61,15 @@ pub(super) fn view(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-        let meta = if status.is_empty() {
-            label
+        let folder = ui::dialog::shorten(&entry.folder, FOLDER);
+        let where_it_is = if status.is_empty() {
+            folder
         } else {
-            format!("{label} · {status}")
+            format!("{status} · {folder}")
         };
-        let item = ui::list_row(&look, entry.folder.clone())
+        let item = ui::list_row(&look, label)
             .selected(state.folder.as_deref() == Some(entry.folder.as_str()))
-            .meta(meta);
+            .secondary(where_it_is);
         body = body.push(if entry.unavailable {
             item
         } else {

@@ -63,6 +63,8 @@ pub fn area<'a, M: Clone + 'a>(
     ground: Ground,
 ) -> Element<'a, M> {
     let look = *look;
+    // Whole lines only: a part line would be drawn over the box's lower edge.
+    let height = ((height - 2.0 * SP2) / AREA_LINE).floor() * AREA_LINE + 2.0 * SP2;
     text_editor(content)
         .placeholder(placeholder)
         .on_action(on_action)
@@ -169,15 +171,11 @@ pub fn json_area<'a, M: Clone + 'a>(
     height: f32,
 ) -> Element<'a, M> {
     let look = *look;
-    let (paper, ink, gutter) = if look.light {
-        (
-            Color::WHITE,
-            Color::BLACK,
-            Color::from_rgb8(0x23, 0x78, 0x93),
-        )
+    let paper = look.p.well;
+    let (ink, gutter) = if look.light {
+        (Color::BLACK, Color::from_rgb8(0x23, 0x78, 0x93))
     } else {
         (
-            Color::from_rgb8(0x1e, 0x1e, 0x1e),
             Color::from_rgb8(0xd4, 0xd4, 0xd4),
             Color::from_rgb8(0x85, 0x85, 0x85),
         )

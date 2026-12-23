@@ -12,6 +12,7 @@ mod notification_request;
 mod notify_text;
 mod startup_registry;
 pub mod time_format;
+mod user_path;
 
 pub use app_info::{
     app_info, claude_command, codex_command, home_dir, process_env, shell_command, AppInfo,
@@ -50,3 +51,6 @@ pub use notify_text::{
 #[cfg(windows)]
 pub use startup_registry::WindowsRegistry;
 pub use startup_registry::{StartupRegistry, APPROVAL_KEY, RUN_KEY};
+#[cfg(windows)]
+pub use user_path::WindowsUserPath;
+pub use user_path::{path_has, path_with, path_without, set_on_path, UserPath};

@@ -109,6 +109,7 @@ mod pane_menu_transcript;
 mod pane_sessions;
 mod panel;
 mod panes;
+pub(crate) use panes::rows_window;
 mod paste;
 mod pointer;
 mod pr_actions;
@@ -264,8 +265,8 @@ use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
 #[cfg(windows)]
 use self::tray::tray_actions;
 use self::update::{
-    ask_restart, cancel_restart, check, checked, confirm_restart, downloaded, first_check_at,
-    pill_pressed,
+    ask_go_back, ask_restart, cancel_go_back, cancel_restart, check, checked, confirm_go_back,
+    confirm_restart, downloaded, first_check_at, pill_pressed,
 };
 use self::windows::{toggle_mini, window_event};
 use self::worktree_flow::{
@@ -829,6 +830,14 @@ pub struct App {
     pub update_offer: Option<Offer>,
     /// Whether the update offer's Download, release-page and Dismiss actions are open.
     pub update_offer_open: bool,
+    /// The older stable version the person may go back to.
+    pub update_back: Option<Offer>,
+    /// The "go back" question is open.
+    pub update_back_confirm: bool,
+    /// The offered version is older because the person asked for it.
+    pub update_going_back: bool,
+    /// Whether `dawsha-native` is on PATH; `None` where it cannot be offered.
+    pub cli_on_path: Option<bool>,
     /// A validated settings file waiting for Apply or Cancel.
     pub settings_import: Option<crate::settings_transfer::ImportPreview>,
     /// The import from the released app, while its dialog is open.
@@ -1570,7 +1579,7 @@ pub enum Msg {
     /// The check finished: a release to download, or nothing newer, or why it failed. `manual` is a check the user asked for.
     UpdateChecked {
         manual: bool,
-        result: Result<Option<Offer>, String>,
+        result: Result<crate::update_check::Found, String>,
     },
     /// The installer was downloaded and checked, or why it was not.
     UpdateDownloaded(Result<PathBuf, String>),
@@ -1606,6 +1615,10 @@ pub enum Msg {
     ExternalOpened(Result<(), String>),
     /// Ask the user to confirm restarting into the ready update.
     AskRestartUpdate,
+    /// Ask before going back to the older stable version.
+    AskGoBack,
+    ConfirmGoBack,
+    CancelGoBack,
     CancelRestartUpdate,
     ConfirmRestartUpdate,
     /// Show the installed skills or agents.
@@ -2013,6 +2026,8 @@ pub enum Msg {
     MissionLog(String),
     /// Show this tab under the mission's header.
     SetMissionTab(MissionTab),
+    /// Show every mission in the row above the board, or only its first two lines.
+    ListAllMissions(bool),
     /// Open the New mission form.
     NewMission,
     /// Close the New mission form without saving.
@@ -2274,6 +2289,10 @@ impl App {
             update: update::initial_state(),
             update_file: None,
             update_offer: None,
+            update_back: None,
+            update_back_confirm: false,
+            update_going_back: false,
+            cli_on_path: None,
             update_offer_open: false,
             settings_import: None,
             data_import: None,
@@ -2473,11 +2492,35 @@ impl App {
 
     /// The width of the project sidebar: the list, or the rail when folded.
     pub fn sidebar_width(&self) -> f32 {
-        if self.settings.sidebar.collapsed {
+        if self.sidebar_folded() {
             RAIL
         } else {
             SIDEBAR
         }
+    }
+
+    /// Whether the projects list stands as its rail: the person folded it, or the terminal beside the
+    /// open Side panel would be narrower than it can be read.
+    pub fn sidebar_folded(&self) -> bool {
+        self.settings.sidebar.collapsed || (!self.sidebar.keep_open && self.sidebar_crowds())
+    }
+
+    fn sidebar_crowds(&self) -> bool {
+        const TERMINAL_MIN: f32 = 420.0;
+        if !sessions::is_sessions(self.layout) || !(self.panel.open || self.layout == Layout::Panel)
+        {
+            return false;
+        }
+        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
+        let room = self.window.width - SIDEBAR - panel - 2.0 * GAP;
+        room - self.beside_width(room) < TERMINAL_MIN
+    }
+
+    /// Folds or unfolds the projects list, as the person asks; their choice wins over the narrow fold.
+    pub(crate) fn toggle_sidebar(&mut self) {
+        let unfold = self.sidebar_folded();
+        self.sidebar.keep_open = unfold;
+        change_settings(self, |s| s.sidebar.collapsed = !unfold);
     }
 
     /// The pane working on pull request `number` of the project in `folder`: a session in one of its worktrees, on the
@@ -3417,6 +3460,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ExternalOpened(Err(error)) => app.status = error,
         Msg::ExternalOpened(Ok(())) => {}
         Msg::AskRestartUpdate => ask_restart(app),
+        Msg::AskGoBack => ask_go_back(app),
+        Msg::ConfirmGoBack => return confirm_go_back(app),
+        Msg::CancelGoBack => cancel_go_back(app),
         Msg::CancelRestartUpdate => cancel_restart(app),
         Msg::ConfirmRestartUpdate => return confirm_restart(app),
         Msg::SetSkillKind(kind) => app.panel.skills.kind = kind,
@@ -4067,6 +4113,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MissionNextWorker(index) => app.missions.next_worker = index,
         Msg::MissionLog(key) => missions::toggle_log(app, key),
         Msg::SetMissionTab(tab) => set_tab(app, tab),
+        Msg::ListAllMissions(all) => app.missions.all_listed = all,
         Msg::NewMission => missions_wizard::open(app),
         Msg::CancelNewMission => missions_wizard::cancel(app),
         Msg::MissionGoal(action) => missions_wizard::edit_source(app, action),
@@ -4315,6 +4362,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
+                    app.cli_on_path = crate::cli_path::read();
                     return Task::batch([
                         startup_read(),
                         fonts,
@@ -4326,6 +4374,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         connected,
                     ]);
                 }
+                app.cli_on_path = crate::cli_path::read();
                 return Task::batch([
                     startup_read(),
                     mcp,

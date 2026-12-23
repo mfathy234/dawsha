@@ -12,8 +12,14 @@ use iced::widget::{container, row};
 use iced::{Alignment, Element, Length, Padding};
 
 const WIDEST: f32 = 220.0;
-const NARROWEST: f32 = 96.0;
+/// Room for the number, the mark, a state dot and about eight letters of the name.
+const NARROWEST: f32 = 132.0;
+/// The selected tab's least width: it has the close button too.
+const SELECTED: f32 = 160.0;
 const GAP: f32 = 2.0;
+/// The state dot's width, and the plan count's.
+const DOT: f32 = 8.0;
+const PLAN: f32 = 30.0;
 /// The room the "+N" button takes.
 const MORE: f32 = 48.0;
 
@@ -22,6 +28,7 @@ fn shown(count: usize, selected: usize, room: f32) -> Vec<usize> {
     if count == 0 {
         return Vec::new();
     }
+    let room = room - (SELECTED - NARROWEST);
     if count as f32 * (NARROWEST + GAP) <= room {
         return (0..count).collect();
     }
@@ -56,7 +63,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     let pane = app.panes.get(i)?;
     let selected = i == app.focused;
     let state = sidebar::sessions(app).get(i).map(|s| s.state)?;
-    let close = (selected && width > NARROWEST + 24.0).then(|| {
+    let close = (selected && width >= SELECTED).then(|| {
         ui::icon_btn(
             look,
             icons::CLOSE_SMALL,
@@ -66,11 +73,6 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
             Some(Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))),
         )
     });
-    let word = match state {
-        State::Idle => None,
-        _ if width < 160.0 => None,
-        state => Some(state.label()),
-    };
     let ink = if selected { Ink::Text } else { Ink::Text2 };
     let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane, Ink::Accent);
     let mut face = row![
@@ -84,24 +86,37 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     ]
     .spacing(ui::tokens::SP1)
     .align_y(Alignment::Center);
+    let closing = if close.is_some() { 28.0 } else { 0.0 };
+    let start: String = pane.name.chars().take(8).collect();
+    let start = if start == pane.name {
+        start
+    } else {
+        format!("{start}…")
+    };
+    let least = ui::text_width(&start, Role::Label, None);
+    let mut room = width - 38.0 - mark_width - closing;
+    let word = (state != State::Idle).then(|| state.label());
+    let word_width = word.map(|w| ui::text_width(w, Role::Caption, None) + ui::tokens::SP1);
+    let worded = word_width.is_some_and(|w| room - w >= least);
+    room -= match word_width {
+        Some(w) if worded => w,
+        Some(_) => DOT + ui::tokens::SP1,
+        None => 0.0,
+    };
     let plan = app
         .todo_feed
         .get(&pane.snapshot.session)
-        .filter(|todo| todo.total > 0 && width >= 190.0)
+        .filter(|todo| todo.total > 0 && room - PLAN >= least)
         .map(|todo| format!("{}/{}", todo.done, todo.total));
-    let closing = if close.is_some() { 28.0 } else { 0.0 };
-    let used = 38.0
-        + mark_width
-        + closing
-        + word.map_or(0.0, |w| {
-            ui::text_width(w, Role::Caption, None) + ui::tokens::SP1
-        })
-        + plan.as_ref().map_or(0.0, |_| 30.0);
-    let room = (width - used).max(16.0);
-    let name = ui::fit_width(&pane.name, room, Role::Label, None);
+    room -= plan.as_ref().map_or(0.0, |_| PLAN);
+    let name = ui::fit_width(&pane.name, room.max(16.0), Role::Label, None);
     face = face.push(ui::line(look, Role::Label, ink, name));
     if let Some(word) = word {
-        face = face.push(ui::line(look, Role::Caption, state_ink(state), word));
+        face = face.push(if worded {
+            ui::line(look, Role::Caption, state_ink(state), word).into()
+        } else {
+            ui::pane::state_dot(look, state)
+        });
     }
     if let Some(plan) = plan {
         face = face.push(ui::line(look, Role::Caption, Ink::Text3, plan));
@@ -128,9 +143,18 @@ pub(in crate::view) fn strip<'a>(app: &'a App, p: Palette, room: f32) -> Element
         .collect();
     let hidden = order.len() - tabs.len();
     let space = room - if hidden > 0 { MORE } else { 0.0 };
-    let width = (space / tabs.len().max(1) as f32 - GAP).clamp(NARROWEST.min(space), WIDEST);
+    let count = tabs.len().max(1);
+    let even = (space / count as f32 - GAP).clamp(NARROWEST.min(space), WIDEST);
+    let (front, rest) = if even < SELECTED && count > 1 {
+        let front = SELECTED.min(space);
+        let rest = (space - front) / (count - 1) as f32 - GAP;
+        (front, rest.clamp(0.0, WIDEST))
+    } else {
+        (even, even)
+    };
     let mut strip = row![].spacing(GAP).align_y(Alignment::Center);
     for i in &tabs {
+        let width = if *i == app.focused { front } else { rest };
         if let Some(tab) = tab(app, &look, *i, width) {
             strip = strip.push(tab);
         }
@@ -174,7 +198,7 @@ pub(super) fn more_list<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> 
                 ui::Lead::None,
                 ui::fit_text(
                     &format!(
-                        "{} · {}",
+                        "\u{200E}{} · {}",
                         crate::app::tabs::number(app, session.pane),
                         session.title
                     ),

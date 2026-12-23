@@ -13,7 +13,7 @@ use dawsha_recap::work_recap::{RecapRow, TodayRecap};
 use dawsha_recap::work_search::filter_work_report;
 use dawsha_recap::work_summary::{type_label, work_duration};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, row};
+use iced::widget::{column, container, responsive, row};
 use iced::{Element, Length};
 
 const TYPES: [WorkType; 4] = [
@@ -34,34 +34,46 @@ fn changes(files: usize, added: u64, removed: u64) -> String {
     format!("{files} file{s} committed +{added} −{removed}")
 }
 
-fn recap_row<'a>(app: &App, look: &Look, item: &RecapRow) -> Element<'a, Msg> {
+/// Under this width what was committed goes under the title.
+const RECAP_NARROWEST: f32 = 600.0;
+
+fn recap_row<'a>(app: &App, look: &Look, item: &RecapRow, narrow: bool) -> Element<'a, Msg> {
     let cost = item.cost_usd.map(format_usd).unwrap_or_default();
-    let line = row![
+    let title = title_line(
+        look,
+        item.title.clone(),
+        vec![(item.project.clone(), Role::Secondary, Ink::Text3)],
+    );
+    let changed = changes(item.files, item.added, item.removed);
+    let (words, beside): (Element<'a, Msg>, _) = if narrow {
+        let under = ui::line(look, Role::Secondary, Ink::Text3, changed);
+        (column![title, under].into(), None)
+    } else {
+        (
+            title,
+            Some(ui::line(look, Role::Secondary, Ink::Text3, changed)),
+        )
+    };
+    let mut line = row![
         agent_mark(look, kind_of(item.agent), app.settings.theme),
-        container(title_line(
-            look,
-            item.title.clone(),
-            vec![(item.project.clone(), Role::Secondary, Ink::Text3)],
-        ))
-        .width(Length::Fill),
+        container(words).width(Length::Fill),
         ui::line(
             look,
             Role::Secondary,
             Ink::Text,
             format_duration(item.active_ms)
         ),
-        ui::line(
-            look,
-            Role::Secondary,
-            Ink::Text3,
-            changes(item.files, item.added, item.removed)
-        ),
-        container(ui::line(look, Role::Secondary, Ink::Text3, cost))
-            .width(Length::Fixed(52.0))
-            .align_x(Horizontal::Right),
     ]
     .spacing(ui::tokens::SP3)
     .align_y(Vertical::Center);
+    if let Some(beside) = beside {
+        line = line.push(beside);
+    }
+    line = line.push(
+        container(ui::line(look, Role::Secondary, Ink::Text3, cost))
+            .width(Length::Fixed(52.0))
+            .align_x(Horizontal::Right),
+    );
     container(line)
         .height(Length::Fixed(RECAP_ROW))
         .align_y(Vertical::Center)
@@ -99,10 +111,16 @@ pub(super) fn today<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             },
         ),
         Some(recap) => {
-            let mut rows = column![];
-            for item in &recap.rows {
-                rows = rows.push(recap_row(app, look, item));
-            }
+            let look_of = *look;
+            let rows = responsive(move |size| {
+                let narrow = size.width < RECAP_NARROWEST;
+                let mut rows = column![];
+                for item in &recap.rows {
+                    rows = rows.push(recap_row(app, &look_of, item, narrow));
+                }
+                rows.into()
+            })
+            .height(Length::Shrink);
             column![
                 rows,
                 ui::seam(look),

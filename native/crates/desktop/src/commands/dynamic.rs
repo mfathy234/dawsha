@@ -48,11 +48,7 @@ fn sessions(app: &App) -> Vec<Command> {
                 .iter()
                 .find(|p| p.id == session.project)
                 .map(|p| p.name.clone());
-            command.mark = app
-                .panes
-                .get(session.pane)
-                .map(|p| p.kind)
-                .filter(|kind| *kind != Kind::Shell);
+            command.mark = app.panes.get(session.pane).map(|p| p.kind);
             command
         })
         .collect()

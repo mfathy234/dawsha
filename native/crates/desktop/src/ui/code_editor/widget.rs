@@ -137,6 +137,7 @@ impl<'a, M> CodeEditor<'a, M> {
                 size,
                 room: self.room,
                 plain: self.embedded || self.buffer.len_chars() > PLAIN_CHARS,
+                lane: if self.embedded { 0.0 } else { BAR },
             },
         );
         state

@@ -237,7 +237,7 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
     let collapsed = if files_rail {
         !app.sidebar.files_expanded
     } else {
-        app.settings.sidebar.collapsed
+        app.sidebar_folded()
     };
     if collapsed {
         return rail::rail(app, &look);

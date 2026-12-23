@@ -22,6 +22,8 @@ const TABLE_ROW: f32 = 36.0;
 /// The share of the project column and of each number column.
 const NAME_PART: u16 = 14;
 const NUMBER_PART: u16 = 9;
+/// The least the project names keep before a head takes two lines.
+const NAME_NARROWEST: f32 = 140.0;
 
 /// A card: its heading, what sits at the heading's end, then the body.
 pub(super) fn card<'a>(
@@ -79,9 +81,9 @@ pub(super) struct ProjectRow {
     pub cells: Vec<String>,
 }
 
-fn cell<'a>(look: &Look, words: String, ink: Ink) -> Element<'a, Msg> {
+fn cell<'a>(look: &Look, words: String, ink: Ink, width: Length) -> Element<'a, Msg> {
     container(ui::line(look, Role::Body, ink, words))
-        .width(Length::FillPortion(NUMBER_PART))
+        .width(width)
         .align_x(Horizontal::Right)
         .clip(true)
         .into()
@@ -101,56 +103,95 @@ fn name_cell<'a>(look: &Look, name: String, ink: Ink) -> Element<'a, Msg> {
         })
         .height(Length::Fixed(20.0)),
     )
-    .width(Length::FillPortion(NAME_PART))
+    .width(Length::Fill)
     .into()
+}
+
+/// The number columns: an even share of `width`, or just what their heads need when a share would cut them.
+fn number_widths(heads: &[&str], rows: &[ProjectRow], width: f32) -> Vec<f32> {
+    let numbers = heads.len().saturating_sub(1) as f32;
+    let share =
+        width * f32::from(NUMBER_PART) / (f32::from(NAME_PART) + numbers * f32::from(NUMBER_PART));
+    let cell_width = |index: usize| {
+        rows.iter()
+            .filter_map(|row| row.cells.get(index))
+            .map(|cell| ui::text_width(cell, Role::Body, None))
+            .fold(0.0, f32::max)
+    };
+    let titles = || heads.iter().skip(1).enumerate();
+    let whole: Vec<f32> = titles()
+        .map(|(index, title)| {
+            ui::text_width(title, Role::Secondary, None).max(cell_width(index)) + ui::tokens::SP3
+        })
+        .collect();
+    if whole.iter().all(|need| *need <= share) {
+        return vec![share; whole.len()];
+    }
+    if whole.iter().sum::<f32>() + NAME_NARROWEST <= width {
+        return whole;
+    }
+    // A head may take two lines, so it needs only its longest word; a number is never cut.
+    titles()
+        .map(|(index, title)| {
+            title
+                .split(' ')
+                .map(|word| ui::text_width(word, Role::Secondary, None))
+                .fold(cell_width(index), f32::max)
+                + ui::tokens::SP3
+        })
+        .collect()
 }
 
 /// The "Per project" table. A row filters by its project, and the chosen one is marked.
 pub(super) fn projects_table<'a>(
     look: &Look,
-    heads: &[&str],
+    heads: &[&'static str],
     rows: Vec<ProjectRow>,
     chosen: Option<&str>,
 ) -> Element<'a, Msg> {
-    let mut head = row![].align_y(Vertical::Center);
-    for (index, title) in heads.iter().enumerate() {
-        let words = ui::line(look, Role::Secondary, Ink::Text3, (*title).to_string());
-        let part = if index == 0 {
-            container(words).width(Length::FillPortion(NAME_PART))
-        } else {
-            container(words)
-                .width(Length::FillPortion(NUMBER_PART))
-                .align_x(Horizontal::Right)
-        };
-        head = head.push(part.clip(true));
-    }
-    let mut table = column![
-        container(head)
-            .height(Length::Fixed(ui::tokens::H_MD))
-            .padding(Padding::from([0.0, ui::tokens::SP2]))
-            .align_y(Vertical::Center),
-        ui::seam(look)
-    ];
-    for item in rows {
-        let selected = chosen == Some(item.id.as_str());
-        let ink = if selected { Ink::Accent } else { Ink::Text };
-        let mut line = row![name_cell(look, item.name, ink)].align_y(Vertical::Center);
-        for words in item.cells {
-            line = line.push(cell(look, words, Ink::Text));
+    let look = *look;
+    let heads = heads.to_vec();
+    let chosen = chosen.map(str::to_string);
+    responsive(move |size| {
+        let widths = number_widths(&heads, &rows, size.width - 2.0 * ui::tokens::SP2);
+        let mut head = row![].align_y(Vertical::Bottom);
+        for (index, title) in heads.iter().enumerate() {
+            let words = ui::tc(&look, Role::Secondary, Ink::Text3, *title);
+            head = head.push(if index == 0 {
+                words.width(Length::Fill)
+            } else {
+                words
+                    .width(Length::Fixed(widths[index - 1]))
+                    .align_x(Horizontal::Right)
+            });
         }
-        let filter = act(Wm::Project((!selected).then_some(item.id)));
-        table = table
-            .push(ui::table_row(
-                look,
-                line,
-                TABLE_ROW,
-                ui::tokens::SP2,
-                selected,
-                Some(filter),
-            ))
-            .push(ui::seam(look));
-    }
-    table.into()
+        let mut table = column![
+            container(head).padding(Padding::from([6.0, ui::tokens::SP2])),
+            ui::seam(&look)
+        ];
+        for item in &rows {
+            let selected = chosen.as_deref() == Some(item.id.as_str());
+            let ink = if selected { Ink::Accent } else { Ink::Text };
+            let mut line = row![name_cell(&look, item.name.clone(), ink)].align_y(Vertical::Center);
+            for (words, width) in item.cells.iter().zip(&widths) {
+                line = line.push(cell(&look, words.clone(), Ink::Text, Length::Fixed(*width)));
+            }
+            let filter = act(Wm::Project((!selected).then(|| item.id.clone())));
+            table = table
+                .push(ui::table_row(
+                    &look,
+                    line,
+                    TABLE_ROW,
+                    ui::tokens::SP2,
+                    selected,
+                    Some(filter),
+                ))
+                .push(ui::seam(&look));
+        }
+        table.into()
+    })
+    .height(Length::Shrink)
+    .into()
 }
 
 /// The title with what follows it on one line: the title gives way first and keeps a tooltip when cut.

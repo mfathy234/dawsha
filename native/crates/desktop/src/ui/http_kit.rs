@@ -126,7 +126,7 @@ pub(super) fn face<'a, M: Clone + 'a>(
 
 /// A tab on the surface colour with a two pixel accent line along its bottom edge. The line is
 /// its own layer on top: a fill behind the tab would show as a ring around it.
-fn underlined<'a, M: 'a>(
+pub(super) fn underlined<'a, M: 'a>(
     look: &Look,
     radius: Radius,
     content: impl Into<Element<'a, M>>,

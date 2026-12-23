@@ -46,7 +46,7 @@ impl State {
         let top = PAD_TOP + row as f32 * height;
         self.scroll.1 = follow(
             self.scroll.1,
-            setup.size.height - setup.room,
+            setup.size.height - setup.room - self.lane(),
             top,
             height,
             height * 3.0 * room,
@@ -81,10 +81,19 @@ impl State {
         };
         let height = line_height(setup.font_size);
         let width = self.longest as f32 * self.advance + 32.0;
-        (
-            (width - (setup.size.width - TEXT_LEFT)).max(0.0),
-            (self.top() + PAD_TOP + self.rows.total() as f32 * height - setup.size.height).max(0.0),
-        )
+        let x = (width - (setup.size.width - TEXT_LEFT)).max(0.0);
+        let lane = if x > 0.0 { setup.lane } else { 0.0 };
+        let content = self.top() + PAD_TOP + self.rows.total() as f32 * height + lane;
+        (x, (content - setup.size.height).max(0.0))
+    }
+
+    /// The height at the bottom that belongs to the sideways scroll bar.
+    pub fn lane(&self) -> f32 {
+        if self.limits().0 > 0.0 {
+            self.setup.map_or(0.0, |setup| setup.lane)
+        } else {
+            0.0
+        }
     }
 
     pub fn clamp(&mut self) {

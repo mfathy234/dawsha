@@ -177,6 +177,20 @@ fn button_room(app: &App) -> f32 {
     match app.layout {
         Layout::Chat => 96.0,
         Layout::Missions if app.missions.wizard.is_some() => 64.0,
+        // Above the bottom panel's tab row, whose chevron is at its right end.
+        Layout::Files => 52.0,
+        // Above the bottom bar with Console, Runner and Shortcuts.
+        Layout::Http => 36.0,
+        Layout::Inbox => 128.0,
+        Layout::Delivery
+            if app
+                .delivery
+                .detail
+                .as_ref()
+                .is_some_and(|pane| !pane.drafts.is_empty()) =>
+        {
+            64.0
+        }
         Layout::Grid | Layout::Focus => crate::view::chat_under_corner(app),
         _ => 0.0,
     }

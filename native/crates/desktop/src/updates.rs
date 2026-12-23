@@ -116,7 +116,14 @@ pub fn status_line(s: &UpdateState, now: u64) -> String {
     let p = format!("Dawsha {}", s.current_version);
     let rest = match s.mode {
         UpdateMode::Dev => "development build: updates are off".to_string(),
-        UpdateMode::Portable => "portable build: updates from GitHub".to_string(),
+        UpdateMode::Portable => match s.status {
+            UpdateStatus::Checking => "checking for updates…".to_string(),
+            UpdateStatus::Available => format!(
+                "{} is available: download the new zip",
+                s.version.as_deref().unwrap_or("")
+            ),
+            _ => "portable build: updates from GitHub".to_string(),
+        },
         _ => match s.status {
             UpdateStatus::Checking => "checking for updates…".to_string(),
             UpdateStatus::Available => "update available".to_string(),

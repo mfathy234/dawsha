@@ -269,10 +269,17 @@ fn call<'a>(app: &'a App, look: &Look, entry: &Value) -> Element<'a, Msg> {
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center),
         row![
-            ui::line(look, Role::Caption, Ink::Text3, format!("{who} · {at}")),
-            Space::new().width(Length::Fill),
+            container(ui::fit_line(
+                look,
+                Role::Caption,
+                Ink::Text3,
+                format!("{who} · {at}")
+            ))
+            .width(Length::Fill)
+            .clip(true),
             ui::line(look, Role::Caption, Ink::Text3, took),
-        ],
+        ]
+        .spacing(ui::tokens::SP2),
     ]
     .spacing(2);
     let summary = ui::press_row(look, top, open, send(QuickMsg::Call(id.clone())));

@@ -9,12 +9,13 @@ use crate::theme::Palette;
 use crate::ui::code_editor::{code_editor, Event};
 use crate::ui::{self, IconSize, Ink, Kind, Look, Role};
 use dawsha_files::{name_of, EntryKind, ReplacePreview};
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length};
 
 const LISTED: usize = 8;
 const PREVIEW_LINES: usize = 200;
 const HEAD: f32 = 32.0;
+const DIRTY: f32 = 16.0;
 
 fn shell(message: ShellMsg) -> Msg {
     Msg::Files(FilesMsg::Shell(message))
@@ -70,6 +71,22 @@ pub(super) fn split<'a>(
         .into()
 }
 
+/// A group's file name, cut to the room so the group's own buttons stay in view.
+fn group_name<'a>(look: Look, name: String, dirty: bool) -> Element<'a, Msg> {
+    responsive(move |size| {
+        let room = size.width - if dirty { DIRTY } else { 0.0 };
+        let shown = ui::fit_width(&name, room, Role::Label, None);
+        let mut words =
+            row![ui::t(&look, Role::Label, shown).wrapping(iced::widget::text::Wrapping::None)]
+                .spacing(ui::tokens::SP2);
+        if dirty {
+            words = words.push(ui::tc(&look, Role::Label, Ink::Needs, "\u{2022}"));
+        }
+        container(words).center_y(Length::Fill).into()
+    })
+    .into()
+}
+
 fn group<'a>(
     look: &Look,
     state: &FilesState,
@@ -83,15 +100,10 @@ fn group<'a>(
         .is_some_and(crate::app::files::editor::EditorDocument::is_dirty);
     let mut head = row![
         ui::file_mark(look, path),
-        ui::t(look, Role::Label, format!("\u{200E}{}", name_of(path)))
-            .wrapping(iced::widget::text::Wrapping::None),
+        group_name(*look, format!("\u{200E}{}", name_of(path)), dirty),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
-    if dirty {
-        head = head.push(ui::tc(look, Role::Label, Ink::Needs, "•"));
-    }
-    head = head.push(Space::new().width(Length::Fill));
     if right {
         head = head
             .push(ui::icon_btn(
@@ -260,7 +272,7 @@ fn listing(look: &Look, names: Vec<String>) -> Element<'static, Msg> {
                 look,
                 Role::Mono,
                 Ink::Text,
-                format!("\u{200E}{}", ui::dialog::shorten(&name, 64)),
+                format!("\u{200E}{}", ui::dialog::shorten(&name, 56)),
             )
             .wrapping(iced::widget::text::Wrapping::None),
         );

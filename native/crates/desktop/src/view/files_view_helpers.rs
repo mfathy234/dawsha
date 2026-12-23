@@ -4,7 +4,7 @@ use crate::app::files::editor::DiskNotice;
 use crate::app::Msg;
 use crate::files_ui::{DiagnosticSeverity, FilesMsg, FilesState};
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
-use iced::widget::{column, row};
+use iced::widget::column;
 use iced::{Element, Length};
 
 /// Draws a changed or deleted file notice.
@@ -16,16 +16,22 @@ pub(super) fn disk_notice<'a>(state: &FilesState, look: &Look) -> Option<Element
         DiskNotice::Deleted if document.is_dirty() => "This file was deleted on disk.",
         DiskNotice::Deleted => return None,
     };
-    Some(
-        row![
-            ui::tc(look, Role::Secondary, Ink::Danger, text),
+    Some(ui::callout(
+        look,
+        ui::Severity::Warning,
+        text,
+        Some(
             ui::btn(look, Kind::Default, "Choose…")
-                .on_press(Msg::Files(FilesMsg::DiskReview(path.to_string()))),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::alignment::Vertical::Center)
-        .into(),
-    )
+                .size(ui::Size::Sm)
+                .on_press(Msg::Files(FilesMsg::DiskReview(path.to_string())))
+                .into(),
+        ),
+    ))
+}
+
+fn counted(count: usize, noun: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{plural}")
 }
 
 /// Draws grouped language server diagnostics.
@@ -34,41 +40,27 @@ pub(super) fn problems(
     look: &Look,
     counts: (usize, usize),
 ) -> Element<'static, Msg> {
-    let summary = if state.diagnostics.is_empty() {
-        "No problems. Errors and warnings from the language servers show here for the files you open.".to_string()
-    } else {
-        format!("{} problems", state.diagnostics.len())
-    };
-    let mut entries = column![
-        ui::group_header(
+    if state.diagnostics.is_empty() {
+        return iced::widget::container(ui::tc(
             look,
-            "Problems",
-            vec![
-                ui::chip(
-                    look,
-                    if counts.0 > 0 {
-                        Tone::Error
-                    } else {
-                        Tone::Muted
-                    },
-                    format!("{} errors", counts.0)
-                )
-                .into(),
-                ui::chip(
-                    look,
-                    if counts.1 > 0 {
-                        Tone::Needs
-                    } else {
-                        Tone::Muted
-                    },
-                    format!("{} warnings", counts.1)
-                )
-                .into(),
-            ],
-        ),
-        ui::t(look, Role::Secondary, summary),
+            Role::Secondary,
+            Ink::Text2,
+            "No problems. Errors and warnings from the language servers show here for the files you open.",
+        ))
+        .width(Length::Fill)
+        .padding([ui::tokens::SP3, ui::tokens::SP5])
+        .into();
+    }
+    let chips = [
+        (counts.0, Tone::Error, "error"),
+        (counts.1, Tone::Needs, "warning"),
     ]
-    .spacing(ui::tokens::SP1);
+    .into_iter()
+    .filter(|(count, _, _)| *count > 0)
+    .map(|(count, tone, noun)| ui::chip(look, tone, counted(count, noun)).into())
+    .collect();
+    let total = counted(state.diagnostics.len(), "problem");
+    let mut entries = column![ui::group_header(look, total, chips)].spacing(ui::tokens::SP1);
     let mut groups: std::collections::BTreeMap<&str, Vec<&crate::files_ui::Diagnostic>> =
         std::collections::BTreeMap::new();
     for diagnostic in &state.diagnostics {

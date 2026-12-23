@@ -16,6 +16,7 @@ pub(super) fn update_offer_dialog(
     version: &str,
     current: &str,
     offer: Option<&Offer>,
+    portable: bool,
     p: Palette,
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
@@ -48,11 +49,17 @@ pub(super) fn update_offer_dialog(
                 .on_press(Msg::DismissUpdate)
                 .into(),
             ui::btn(&look, Kind::Default, "Open release page")
-                .on_press(Msg::OpenExternal(release))
+                .on_press(Msg::OpenExternal(release.clone()))
                 .into(),
-            ui::btn(&look, Kind::Primary, "Download")
-                .on_press(Msg::DownloadUpdate)
-                .into(),
+            if portable {
+                ui::btn(&look, Kind::Primary, "Download the new zip")
+                    .on_press(Msg::OpenExternal(release))
+                    .into()
+            } else {
+                ui::btn(&look, Kind::Primary, "Download")
+                    .on_press(Msg::DownloadUpdate)
+                    .into()
+            },
         ],
     );
     ui::dialog_layer(&look, card)
@@ -107,7 +114,13 @@ pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Ele
                     .to_string_lossy()
             ),
         ))
-        .push(container(scrollable(lines.width(Length::Fill))).max_height(IMPORT_LINES_HEIGHT));
+        .push(
+            container(crate::ui::layout::themed(
+                &look,
+                scrollable(lines.width(Length::Fill)),
+            ))
+            .max_height(IMPORT_LINES_HEIGHT),
+        );
     if let Some(replacing) = replacing {
         body = body.push(ui::segmented(
             &look,

@@ -594,7 +594,8 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
                 .panes
                 .get(i)
                 .map_or_else(|| app.cell(), |p| app.pane_cell(p));
-            let row = ((at.y - PANE_PAD) / cell.1).max(0.0) as usize;
+            let skip = super::rows_window(app, i).0;
+            let row = ((at.y - PANE_PAD) / cell.1).max(0.0) as usize + skip;
             ask(app, session, Want::Menu(row));
             Task::none()
         }
@@ -787,7 +788,12 @@ fn selection_rect(app: &App) -> Option<iced::Rectangle> {
     let (w, h) = app.pane_cell(pane);
     Some(iced::Rectangle {
         x: app.term.origin.x + PANE_PAD,
-        y: app.term.origin.y + PANE_PAD + start.row as f32 * h,
+        y: app.term.origin.y
+            + PANE_PAD
+            + start
+                .row
+                .saturating_sub(super::rows_window(app, app.focused).0) as f32
+                * h,
         width: f32::from(pane.snapshot.cols) * w,
         height: (end.row - start.row + 1) as f32 * h,
     })

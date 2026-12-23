@@ -89,8 +89,10 @@ pub fn matched<'a, M: Clone + 'a>(look: &Look, title: &str, indexes: &[usize]) -
             _ => parts.push((character.to_string(), hit)),
         }
     }
-    let spans: Vec<iced::widget::text::Span<'a, ()>> = parts
-        .into_iter()
+    // A title stays left to right when an Arabic name follows its number.
+    let mark = std::iter::once(("\u{200E}".to_string(), false));
+    let spans: Vec<iced::widget::text::Span<'a, ()>> = mark
+        .chain(parts)
         .map(|(part, hit)| {
             let color = if hit { look.accent_ink } else { look.p.text };
             span(part)
@@ -184,9 +186,12 @@ pub fn result_face<'a, M: 'a>(
     container(face).padding(Padding::from([0.0, SP2])).into()
 }
 
-/// The button that shows a command's keys and records new ones.
+const KEY_BUTTON: f32 = 160.0;
+
+/// The button that shows a command's `keys` and records new ones. It grows for a long combination.
 pub fn key_button<'a, M: Clone + 'a>(
     look: &Look,
+    keys: &str,
     content: impl Into<Element<'a, M>>,
     recording: bool,
     on_press: M,
@@ -197,7 +202,9 @@ pub fn key_button<'a, M: Clone + 'a>(
         .center_x(Length::Fill)
         .align_y(Vertical::Center);
     super::press::press(face)
-        .width(Length::Fixed(160.0))
+        .width(Length::Fixed(
+            KEY_BUTTON.max(keycaps_width(keys) + 2.0 * SP2),
+        ))
         .height(Length::Fixed(H_MD))
         .padding(Padding::from([0.0, SP2]))
         .on_press(on_press)

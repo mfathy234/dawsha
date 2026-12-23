@@ -54,7 +54,8 @@ fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
         // The branch is in the header only when the pane is maximised, as in the released app.
         branch: maximized && width >= 460.0,
         pull_request: width >= 640.0,
-        long_note: width >= 560.0,
+        // Beside the Terminal and Chat switch the long note would push the name and Close away.
+        long_note: width >= if agent { 760.0 } else { 560.0 },
         fresh: width > 720.0,
         origin: width > 560.0,
         project: width > 520.0,
@@ -311,7 +312,8 @@ pub(super) fn pane_header<'a>(
     // The agent's name takes only what the session's name leaves, so it gives way first.
     let left = room - ui::text_width(&shown, Role::CardTitle, None) - SP2;
     let agent = short_name(pane.kind);
-    let named = pane.kind.agent().is_some() && pane.name != agent;
+    // A name that already says the agent is not followed by it again; the mark stays.
+    let named = pane.kind.agent().is_some() && !pane.name.contains(agent);
     let words = ui::pane_title(&look, focused, shown.clone());
     let words = if shown == title {
         words.into()
@@ -324,15 +326,23 @@ pub(super) fn pane_header<'a>(
         .then(|| project_name(app, pane))
         .flatten();
     let mut under: Vec<&str> = project.iter().map(String::as_str).collect();
-    if pane.kind.agent().is_some() && pane.name != agent {
+    if named {
         under.push(agent);
     }
     let ink = if focused { Ink::Anchor } else { Ink::Text3 };
     let mut spare = left;
     if spare >= AGENT_ROOM && (named || !under.is_empty()) {
-        let words = ui::fit_width(&under.join(" · "), spare, Role::Secondary, None);
-        spare -= ui::text_width(&words, Role::Secondary, None) + SP2;
-        lead.push(ui::line(&look, Role::Secondary, ink, words).into());
+        let all = under.join(" · ");
+        let fits = |words: &str| ui::text_width(words, Role::Secondary, None) <= spare;
+        // Whole words or none: a cut stub says nothing, so the agent goes before the project is cut.
+        let words = [Some(all.as_str()), under.first().copied()]
+            .into_iter()
+            .flatten()
+            .find(|words| fits(words));
+        if let Some(words) = words.map(str::to_string) {
+            spare -= ui::text_width(&words, Role::Secondary, None) + SP2;
+            lead.push(ui::line(&look, Role::Secondary, ink, words).into());
+        }
     }
     if let Some(tag) = tag_of(app, pane) {
         let word = tag.label().to_lowercase();
