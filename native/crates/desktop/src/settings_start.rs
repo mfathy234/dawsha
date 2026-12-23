@@ -1,4 +1,4 @@
-//! How sessions start: each agent's full access and the session presets, under the names Electron saves them with.
+//! How sessions start: each agent's full access and the session presets, under the names Dawsha 1 saves them with.
 
 use crate::pane::Kind;
 use serde_json::{json, Map, Value};
@@ -45,7 +45,7 @@ pub fn full_access_flag(kind: Kind) -> Option<&'static str> {
     }
 }
 
-/// Adds the flag where Electron puts it: after Codex's resume words, before the others'.
+/// Adds the flag where Dawsha 1 puts it: after Codex's resume words, before the others'.
 pub fn add_full_access(args: &mut Vec<String>, kind: Kind, access: FullAccess) {
     let Some(flag) = full_access_flag(kind).filter(|_| access.on(kind)) else {
         return;

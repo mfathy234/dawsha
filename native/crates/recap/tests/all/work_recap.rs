@@ -1,4 +1,4 @@
-//! Ported from tests/unit/workRecap.test.ts: numstat totals, commit-level sums, today's recap rows and the standup line.
+//! Numstat totals, commit-level sums, today's recap rows and the standup line.
 
 use chrono::{Local, TimeZone};
 use dawsha_agents::scan::Agent;

@@ -211,7 +211,7 @@ fn arrange_items<'a>(
     items
 }
 
-/// Electron's session menu in its order.
+/// Dawsha 1's session menu in its order.
 fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Element<'a, Msg>> {
     let Some(session) = data.sessions.iter().find(|s| s.id == id) else {
         return Vec::new();

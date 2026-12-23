@@ -1,5 +1,5 @@
 //! The footer of an agent pane: model, context, session facts, changes and branch. Narrow panes drop parts at the same
-//! widths as the released app.
+//! widths as Dawsha 1.
 
 use crate::app::{App, Msg};
 use crate::live_info::{Fit, Foot};

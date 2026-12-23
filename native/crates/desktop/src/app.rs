@@ -851,13 +851,13 @@ pub struct App {
     pub cli_on_path: Option<bool>,
     /// A validated settings file waiting for Apply or Cancel.
     pub settings_import: Option<crate::settings_transfer::ImportPreview>,
-    /// The import from the released app, while its dialog is open.
+    /// The import from Dawsha 1, while its dialog is open.
     pub data_import: Option<crate::data_import::Dialog>,
     /// Dawsha 1's name with its version while it is installed.
     pub old_app: Option<String>,
     /// The import list opened by itself, so leaving it goes on to the start guide.
     pub import_greets: bool,
-    /// The released app's data folder; None finds it. Tests pass a temporary one.
+    /// Dawsha 1's data folder; None finds it. Tests pass a temporary one.
     pub released_folder: Option<PathBuf>,
     /// When the next automatic update check is due; None while one is running or none is scheduled.
     pub update_check_at: Option<std::time::Instant>,
@@ -1126,7 +1126,7 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
+    /// Sections in the order used by the Settings navigator: Dawsha 1's, with the native ones before Import.
     pub const ALL: [Self; 17] = [
         Self::General,
         Self::Shortcuts,
@@ -1631,7 +1631,7 @@ pub enum Msg {
     SettingsImportReplace(bool),
     /// Cancel the settings import preview.
     CancelSettingsImport,
-    /// The import of everything from the released app.
+    /// The import of everything from Dawsha 1.
     DataImport(Box<crate::data_import::ImportMsg>),
     /// Open a validated HTTP or HTTPS link in the system browser.
     OpenExternal(String),
@@ -2892,7 +2892,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Task::none()
     };
     let preview = html_view::sync(app);
-    // A session opened from the keyboard takes it, as its terminal does in the released app.
+    // A session opened from the keyboard takes it, as its terminal does in Dawsha 1.
     let moved_on = opened != app.panes.get(app.focused).map(|pane| pane.snapshot.session);
     let keys = if moved_on && crate::ui::focus::navigating() {
         crate::ui::focus_nav::leave()

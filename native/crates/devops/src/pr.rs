@@ -2,7 +2,7 @@
 
 const MERGE_TOKEN_CHARS: &str = "._:=@/-";
 
-/// Validates a PR title according to the Electron UI limits.
+/// Validates a PR title according to the Dawsha 1 UI limits.
 pub fn title_problem(title: &str) -> Option<&'static str> {
     if title.trim().is_empty() {
         return Some("Give the pull request a title.");

@@ -1,5 +1,5 @@
-//! Reads the log file a service writes, from its tail and then only what was appended (main/serviceLogFiles.ts).
-//! The file identity and hard-link checks of the Electron code need unsafe Win32 calls, so this port checks that the path is a plain
+//! Reads the log file a service writes, from its tail and then only what was appended.
+//! The file identity and hard-link checks of the Dawsha 1 code need unsafe Win32 calls, so this port checks that the path is a plain
 //! file that is not a symlink and that its canonical location has not moved between checks.
 
 use std::fs::{self, File};

@@ -165,7 +165,7 @@ pub fn confirm_name(app: &App) -> Option<String> {
     position(app, session).map(|i| app.panes[i].name.clone())
 }
 
-/// The share of a maximised view a pinned pane takes, as in the released app.
+/// The share of a maximised view a pinned pane takes, as in Dawsha 1.
 const SIDE_SHARE: f32 = 0.32;
 
 impl App {

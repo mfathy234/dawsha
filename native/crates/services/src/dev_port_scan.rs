@@ -1,4 +1,4 @@
-//! The dev-port scanner: reads the listeners and the process table, caches the answer, and stops a port's owner only when that owner is still the process the user confirmed (main/devPorts.ts createDevPorts).
+//! The dev-port scanner: reads the listeners and the process table, caches the answer, and stops a port's owner only when that owner is still the process the user confirmed.
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};

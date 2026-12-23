@@ -102,7 +102,7 @@ pub(super) fn status_bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let summary = super::http_side::workspace_summary(app);
     let console_open = state.console_open;
     let pip_room = pip_room(app);
-    // Narrow work areas drop the summary first, then the key list, as the released app does.
+    // Narrow work areas drop the summary first, then the key list, as Dawsha 1 does.
     let bar = responsive(move |size| {
         let look = &look_copy;
         let mut bar = row![

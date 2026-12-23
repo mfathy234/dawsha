@@ -1,4 +1,4 @@
-//! Finds an executable on PATH (and in extra folders) the way Windows and the Electron code do, and the user's home folder.
+//! Finds an executable on PATH (and in extra folders) the way Windows and the Dawsha 1 code do, and the user's home folder.
 
 use std::env;
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-//! macOS marks downloads as quarantined and refuses to run them unsigned; after the checksum passes the mark is removed (toolchain/quarantine.ts).
+//! macOS marks downloads as quarantined and refuses to run them unsigned; after the checksum passes the mark is removed.
 
 use std::path::Path;
 use std::process::Command;

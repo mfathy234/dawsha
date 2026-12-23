@@ -17,7 +17,7 @@ mod rules;
 use dialogs::{commands_read, open, pick, save_rule};
 use rules::{feed, finished_runs, planned, submit, turns_ended};
 
-/// Electron's beat: a turn is finished after two idle looks this far apart.
+/// Dawsha 1's beat: a turn is finished after two idle looks this far apart.
 const TICK: Duration = Duration::from_millis(700);
 
 const NETWORK: &str = "Checks cannot run in a network folder.";

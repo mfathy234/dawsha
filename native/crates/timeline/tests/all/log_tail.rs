@@ -1,4 +1,4 @@
-//! Ports tests/unit/sessionLogTail.test.ts: reading session logs incrementally, chunked feeding, size limits, and misses.
+//! Reading session logs incrementally, chunked feeding, size limits, and misses.
 
 use dawsha_timeline::log_tail::{
     LogAgent, LogParser, LogRequest, LogResult, LogTail, LOG_MAX_BYTES,

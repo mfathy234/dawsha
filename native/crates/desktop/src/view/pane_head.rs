@@ -51,7 +51,7 @@ fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
         state_word: width >= 520.0,
         inventory: agent && width >= 416.0,
         switch: agent && width >= 380.0,
-        // The branch is in the header only when the pane is maximised, as in the released app.
+        // The branch is in the header only when the pane is maximised, as in Dawsha 1.
         branch: maximized && width >= 460.0,
         pull_request: width >= 640.0,
         // Beside the Terminal and Chat switch the long note would push the name and Close away.

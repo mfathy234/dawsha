@@ -47,7 +47,7 @@ fn run_command(
     }
 }
 
-/// Stops a run now: a stop is not asked for, as in the Electron window.
+/// Stops a run now: a stop is not asked for, as in the Dawsha 1 window.
 pub(super) fn stop_run(app: &mut App, id: String) -> Task<Msg> {
     let name = app
         .services

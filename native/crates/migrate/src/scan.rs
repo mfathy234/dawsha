@@ -21,7 +21,7 @@ pub struct Item {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scan {
     pub source: PathBuf,
-    /// The released app seems to be open, so copied files may be a moment old.
+    /// Dawsha 1 seems to be open, so copied files may be a moment old.
     pub running: bool,
     pub items: Vec<Item>,
     /// What does not come over, each with its reason.

@@ -1,4 +1,4 @@
-//! Electron-compatible pairing, token lifetime and permission tests.
+//! Dawsha 1 compatible pairing, token lifetime and permission tests.
 
 use dawsha_remote::{Capabilities, Device, DeviceRepository, RemoteAuth};
 use std::collections::BTreeMap;

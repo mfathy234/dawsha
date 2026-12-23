@@ -1,4 +1,4 @@
-//! The shape on disk: Electron's names, one entry at a time.
+//! The shape on disk: Dawsha 1's names, one entry at a time.
 
 use super::{Agent, Automation, Entry, RunRecord, Schedule, Task, TaskState};
 use super::{CONCURRENCY_DEFAULT, CONCURRENCY_MAX, UNREAD_WARNING};

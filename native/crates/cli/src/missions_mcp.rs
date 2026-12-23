@@ -4,7 +4,7 @@ use std::io::{self, BufRead, Read, Write};
 
 use serde_json::{json, Value};
 
-/// Maximum inline mission document length, measured as UTF-16 code units like Electron.
+/// Maximum inline mission document length, measured as UTF-16 code units like Dawsha 1.
 pub const DOCUMENT_MAX_CHARS: usize = 64_000;
 /// Maximum UTF-8 bytes in an inline mission document.
 pub const DOCUMENT_MAX_BYTES: usize = 128_000;
@@ -29,7 +29,7 @@ fn tools() -> Value {
     ])
 }
 
-/// Maps a validated MCP tool name and object arguments to Electron-compatible CLI words.
+/// Maps a validated MCP tool name and object arguments to Dawsha 1 compatible CLI words.
 pub fn request_args(name: &str, input: &Value) -> Result<Vec<String>, String> {
     let object = input
         .as_object()

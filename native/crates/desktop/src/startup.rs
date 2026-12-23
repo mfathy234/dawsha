@@ -1,5 +1,5 @@
-//! Start with Windows for the native preview: its own Run entry and Task Manager approval, so the Electron app's
-//! startup entry is never changed. The logic follows `dawsha_system`'s login item, which is fixed to the Electron name.
+//! Start with Windows for the native preview: its own Run entry and Task Manager approval, so Dawsha 1's
+//! startup entry is never changed. The logic follows `dawsha_system`'s login item, which is fixed to the Dawsha 1 name.
 
 use dawsha_system::{startup_command, StartupRegistry};
 use std::path::Path;

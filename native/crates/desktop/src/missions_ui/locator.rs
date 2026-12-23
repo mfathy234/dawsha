@@ -1,4 +1,4 @@
-//! Finds the worker CLIs a mission runs: the native program of Claude, Codex or Antigravity. Like the Electron app it never runs an
+//! Finds the worker CLIs a mission runs: the native program of Claude, Codex or Antigravity. Like Dawsha 1 it never runs an
 //! npm `.cmd` shim; it looks for the program the shim points at, and refuses when only the shim is installed.
 
 use std::ffi::OsStr;

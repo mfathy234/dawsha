@@ -1,5 +1,5 @@
 //! The first message of a "Continue in a new session" run, built from what the In this chat tab
-//! knows. The words are Electron's.
+//! knows. The words are Dawsha 1's.
 
 use dawsha_agents::inventory::ChatInventory;
 

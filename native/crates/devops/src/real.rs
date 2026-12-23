@@ -126,7 +126,7 @@ fn hide_window(command: &mut Command) {
 #[cfg(not(windows))]
 fn hide_window(_command: &mut Command) {}
 
-/// Builds the command. `az` on Windows follows the Electron route: it is looked up on PATH and in
+/// Builds the command. `az` on Windows follows the Dawsha 1 route: it is looked up on PATH and in
 /// the Azure CLI folder, and when it is a batch file it runs through `cmd` only for the fixed
 /// token arguments and only from a path without quotes, percent signs or line breaks.
 fn build_command(call: &CliCall<'_>) -> Result<Command, CliReply> {

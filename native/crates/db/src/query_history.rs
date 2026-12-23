@@ -80,7 +80,7 @@ impl QueryHistory {
             .cloned()
             .collect())
     }
-    /// Adds or moves a statement to the front, truncating it at the Electron cap.
+    /// Adds or moves a statement to the front, truncating it at the Dawsha 1 cap.
     pub fn add(&self, mut entry: HistoryEntry) -> Result<(), String> {
         entry.sql = entry.sql.chars().take(HISTORY_SQL_CHARS).collect();
         let mut entries = self

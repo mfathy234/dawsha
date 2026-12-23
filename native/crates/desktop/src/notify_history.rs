@@ -1,5 +1,5 @@
-//! The notification history list: the entries the Electron app and this preview keep in the data folder,
-//! grouped by project the way the Electron notification list groups them, with the unread count and the clear.
+//! The notification history list: the entries Dawsha 1 and this preview keep in the data folder,
+//! grouped by project the way the Dawsha 1 notification list groups them, with the unread count and the clear.
 
 use crate::notify::change_history;
 use dawsha_system::{load_notifications, save_notifications};
@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::Path;
 
-/// The group of an entry that has no project name (Electron's `GENERAL_GROUP`).
+/// The group of an entry that has no project name (Dawsha 1's `GENERAL_GROUP`).
 pub const GENERAL_GROUP: &str = "General";
 
-/// The sources the filter offers, in Electron's order, with their labels. Unknown sources count as `app`.
+/// The sources the filter offers, in Dawsha 1's order, with their labels. Unknown sources count as `app`.
 pub const SOURCES: [(&str, &str); 7] = [
     ("needs", "Needs you"),
     ("done", "Done"),
@@ -180,7 +180,7 @@ pub fn clear_summary(rows: &[HistoryRow]) -> String {
     format!("{noun} ({})", parts.join(", "))
 }
 
-/// Marks every saved entry read, as the Electron list does when it opens. Writes only when something was unread.
+/// Marks every saved entry read, as the Dawsha 1 list does when it opens. Writes only when something was unread.
 pub fn mark_read(folder: &Path) -> Result<(), String> {
     let unread = |item: &Value| item.get("read").and_then(Value::as_bool) == Some(false);
     if !load_notifications(folder).iter().any(unread) {

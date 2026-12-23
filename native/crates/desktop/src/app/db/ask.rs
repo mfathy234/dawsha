@@ -15,7 +15,7 @@ pub(crate) fn picked(app: &App) -> Option<(&str, &str)> {
     }
 }
 
-/// The released app's question about a table's structure.
+/// Dawsha 1's question about a table's structure.
 fn prompt(app: &App) -> Option<String> {
     let (schema, table) = picked(app)?;
     let info = app.db.active_doc()?.info.as_ref()?;

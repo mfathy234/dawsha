@@ -1,4 +1,4 @@
-//! A Codex session's model and context use, read from the end of its rollout the way the released app reads them.
+//! A Codex session's model and context use, read from the end of its rollout the way Dawsha 1 reads them.
 
 use dawsha_agents::codex;
 use dawsha_agents::scan::{list_files, read_range};

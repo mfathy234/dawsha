@@ -23,7 +23,7 @@ use sha2::Sha256;
 /// Request values for the Encrypt & decrypt tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CryptoRequest {
-    /// Electron algorithm identifier.
+    /// Dawsha 1 algorithm identifier.
     pub algorithm: String,
     /// Whether the input is ciphertext.
     pub decrypt: bool,
@@ -41,7 +41,7 @@ pub struct CryptoRequest {
     pub salt: String,
     /// PBKDF2 iteration count.
     pub iterations: u32,
-    /// Scrypt cost exponent base N; Electron uses 16,384 by default.
+    /// Scrypt cost exponent base N; Dawsha 1 uses 16,384 by default.
     pub cost: u32,
     /// Whether the IV is supplied explicitly rather than generated.
     pub iv_mode: bool,
@@ -58,7 +58,7 @@ pub struct CryptoRequest {
 }
 
 impl CryptoRequest {
-    /// Creates a request with the Electron PBKDF2 defaults and hex key format.
+    /// Creates a request with the Dawsha 1 PBKDF2 defaults and hex key format.
     pub fn new(algorithm: &str, input: &str) -> Self {
         Self {
             algorithm: algorithm.into(),
@@ -107,7 +107,7 @@ pub trait SecretStore {
     fn delete(&mut self, name: &str) -> Result<(), String>;
 }
 
-/// Encrypts or decrypts with the supported Electron-compatible algorithms.
+/// Encrypts or decrypts with the supported Dawsha 1 compatible algorithms.
 pub fn encrypt(request: &CryptoRequest) -> Result<CryptoResult, String> {
     if request.input.is_empty() {
         return Ok(CryptoResult {

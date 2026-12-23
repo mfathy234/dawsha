@@ -1,4 +1,4 @@
-//! The pinned debugger downloads: versions, URLs and SHA-256 sums checked before anything is extracted (toolchain/manifest.ts).
+//! The pinned debugger downloads: versions, URLs and SHA-256 sums checked before anything is extracted.
 
 use crate::model::ToolchainId;
 

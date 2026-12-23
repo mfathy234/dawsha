@@ -1,1 +1,0 @@
-[{"pid":18420,"name":"Shop.Api","command":"dotnet Shop.Api.dll","run":"Shop.Api","port":5000},{"pid":20311,"name":"dotnet","command":"dotnet watch run"}]

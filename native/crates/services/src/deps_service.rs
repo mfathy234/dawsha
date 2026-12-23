@@ -1,4 +1,4 @@
-//! Runs a project's outdated check and its updates one command at a time, keeps the last good check of each project, and refuses a second run on the same project (main/depsService.ts DepsService).
+//! Runs a project's outdated check and its updates one command at a time, keeps the last good check of each project, and refuses a second run on the same project.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -37,7 +37,7 @@ pub const DOTNET_CHECK_TIMEOUT: Duration = Duration::from_secs(300);
 /// The longest a package update command may run.
 pub const UPDATE_TIMEOUT: Duration = Duration::from_secs(900);
 
-/// How long a command may run: checks get two minutes (five for .NET), updates fifteen, as Electron's runner sets them.
+/// How long a command may run: checks get two minutes (five for .NET), updates fifteen, as Dawsha 1's runner sets them.
 pub fn timeout_for(command: &DepsCommand) -> Duration {
     let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
     let checking = args.first() == Some(&"outdated")

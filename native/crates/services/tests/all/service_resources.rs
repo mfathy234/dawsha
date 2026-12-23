@@ -1,4 +1,4 @@
-//! Service resources: dotenv key names, Docker pinning and failure isolation (serviceResources.test.ts).
+//! Service resources: dotenv key names, Docker pinning and failure isolation.
 
 use std::cell::RefCell;
 use std::fs;

@@ -31,7 +31,7 @@ pub struct AppInfoInput<'a> {
     pub build_version: &'a str,
 }
 
-/// Builds app info the way the Electron app does.
+/// Builds app info the way Dawsha 1 does.
 pub fn app_info(input: &AppInfoInput<'_>) -> AppInfo {
     AppInfo {
         claude_command: claude_command(input.platform, input.env),

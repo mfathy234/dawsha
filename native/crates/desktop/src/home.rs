@@ -17,7 +17,7 @@ pub enum CardState {
 }
 
 impl CardState {
-    /// The group's heading, worded as the Electron Home words it.
+    /// The group's heading, worded as the Dawsha 1 Home words it.
     pub fn label(self) -> &'static str {
         match self {
             Self::Needs => "Needs you",
@@ -96,7 +96,7 @@ pub fn group_cards(cards: Vec<SessionCard>) -> CardGroups {
     groups
 }
 
-/// A span of active time as "42m" or "2h 05m", the way the Electron Home words it.
+/// A span of active time as "42m" or "2h 05m", the way the Dawsha 1 Home words it.
 pub fn span_text(ms: i64) -> String {
     let minutes = (ms.max(0) + 30_000) / 60_000;
     if minutes < 60 {

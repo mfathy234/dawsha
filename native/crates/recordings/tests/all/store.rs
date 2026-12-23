@@ -57,8 +57,8 @@ fn store_in(name: &str) -> (PathBuf, RecordingStore, Arc<FakeClock>) {
 }
 
 #[test]
-fn a_recording_written_in_the_electron_format_lists_and_reads() {
-    let (root, store, _clock) = store_in("electron");
+fn a_recording_written_in_the_dawsha_1_format_lists_and_reads() {
+    let (root, store, _clock) = store_in("dawsha-1");
     let day = root.join("2026-10-15");
     fs::create_dir_all(&day).expect("day");
     let header = r#"{"version":2,"width":100,"height":30,"timestamp":1760000000,"title":"Add retry","env":{"TERM":"xterm-256color"}}"#;

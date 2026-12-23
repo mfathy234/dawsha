@@ -1,4 +1,4 @@
-//! The rules between the New mission form's steps, as the Electron wizard has them: reading the repositories, drafting the
+//! The rules between the New mission form's steps, as the Dawsha 1 wizard has them: reading the repositories, drafting the
 //! tasks, and what each step must hold before the next one opens.
 
 use std::collections::BTreeMap;

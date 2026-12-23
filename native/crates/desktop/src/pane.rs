@@ -234,7 +234,7 @@ pub fn name_panes(panes: &mut [Pane]) {
     }
 }
 
-/// Rows from the bottom of the screen the status rules look at (the same as the Electron app).
+/// Rows from the bottom of the screen the status rules look at (the same as Dawsha 1).
 pub const STATUS_TAIL_ROWS: usize = 24;
 
 /// The last rows with text. The empty rows under them don't count: a fresh agent draws at the top of a tall pane, and

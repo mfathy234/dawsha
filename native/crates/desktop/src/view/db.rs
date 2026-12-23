@@ -75,7 +75,7 @@ fn centered<'a>(content: Element<'a, Msg>) -> Element<'a, Msg> {
     container(content).center(Length::Fill).into()
 }
 
-/// The first-run words sit at the top of the page, as in the released app.
+/// The first-run words sit at the top of the page, as in Dawsha 1.
 fn at_top<'a>(content: Element<'a, Msg>) -> Element<'a, Msg> {
     container(content)
         .padding([ui::tokens::SP5, 0.0])

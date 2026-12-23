@@ -23,7 +23,7 @@ pub enum Encoding {
     Url,
 }
 
-/// Digest choices exposed by the Electron crypto page.
+/// Digest choices exposed by the Dawsha 1 crypto page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HashKind {
     /// SHA-1 digest.
@@ -42,7 +42,7 @@ pub enum HashKind {
     Md5,
 }
 
-/// PEM encoded RSA keys generated with the Electron tool's 2048-bit settings.
+/// PEM encoded RSA keys generated with the Dawsha 1 tool's 2048-bit settings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RsaKeyPair {
     /// SPKI public key in PEM format.

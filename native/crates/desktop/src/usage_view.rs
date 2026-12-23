@@ -1,5 +1,5 @@
 //! What the Usage tab shows, built from the usage reports for today and for the last 7 days: the totals, the agents and
-//! projects behind them, and the notes, worded as the Electron Usage panel words them.
+//! projects behind them, and the notes, worded as the Dawsha 1 Usage panel words them.
 
 use crate::format::{cost_text, format_tokens, NOT_REPORTED};
 use chrono::Datelike;

@@ -1,4 +1,4 @@
-//! Run discovery: framework detection, package manager inheritance, conflicts, bounds and symlink safety (runDiscovery.test.ts).
+//! Run discovery: framework detection, package manager inheritance, conflicts, bounds and symlink safety.
 
 use crate::common::TempTree;
 use dawsha_services::run_commands::{sanitize_run_overrides, RunManager};

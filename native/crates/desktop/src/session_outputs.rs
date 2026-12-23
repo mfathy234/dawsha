@@ -1,4 +1,4 @@
-//! The files a session wrote, worked out from its timeline events: the Session tab's Outputs list, as in the Electron app.
+//! The files a session wrote, worked out from its timeline events: the Session tab's Outputs list, as in Dawsha 1.
 
 use dawsha_timeline::timeline::{basename, relative_path, EditStatus, TimelineEvent, TimelineKind};
 use std::collections::{HashMap, HashSet};

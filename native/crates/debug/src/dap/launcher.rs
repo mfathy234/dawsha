@@ -1,4 +1,4 @@
-//! Starts debug adapters without a shell and connects to them, over their stdio pipes or a TCP port (dap/transport.ts).
+//! Starts debug adapters without a shell and connects to them, over their stdio pipes or a TCP port.
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};

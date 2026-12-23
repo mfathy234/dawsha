@@ -1,4 +1,4 @@
-//! The saved notification center history, stored as `notification-history.json` in Electron's format.
+//! The saved notification center history, stored as `notification-history.json` in Dawsha 1's format.
 
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -13,12 +13,12 @@ const FILE_NAME: &str = "notification-history.json";
 const SOURCES: [&str; 7] = ["needs", "done", "limit", "pr", "http", "service", "app"];
 const VIEWS: [&str; 6] = ["http", "services", "files", "work", "home", "brief"];
 
-/// Keeps the first `max` characters without an ellipsis, as Electron's `slice` does.
+/// Keeps the first `max` characters without an ellipsis, as Dawsha 1's `slice` does.
 fn cut(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-/// Sanitizes persisted notification entries to the Electron history format: newest first, capped, no duplicates.
+/// Sanitizes persisted notification entries to the Dawsha 1 history format: newest first, capped, no duplicates.
 pub fn sanitize_notifications(value: &Value) -> Vec<Value> {
     let Some(items) = value.as_array() else {
         return Vec::new();

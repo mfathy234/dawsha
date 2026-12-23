@@ -1,4 +1,4 @@
-//! The palette's matching, groups, recents and group jumps, with the Electron tests' inputs.
+//! The palette's matching, groups, recents and group jumps, with the Dawsha 1 tests' inputs.
 use dawsha_desktop::palette::{build_groups, Group, Item};
 
 fn item(id: &str, title: &str, group: &str) -> Item {

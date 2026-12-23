@@ -9,7 +9,7 @@ fn temp() -> PathBuf {
 }
 
 #[test]
-fn builtins_precede_project_user_and_skills_in_electron_order() {
+fn builtins_precede_project_user_and_skills_in_dawsha_1_order() {
     let root = temp();
     fs::create_dir_all(root.join("project/.claude/commands")).unwrap();
     fs::create_dir_all(root.join("user/commands")).unwrap();

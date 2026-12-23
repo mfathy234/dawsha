@@ -170,7 +170,7 @@ fn adding_a_server_from_the_form_writes_it_to_the_claude_file() {
 }
 
 #[test]
-fn an_empty_form_is_refused_with_electron_sentences_and_writes_nothing() {
+fn an_empty_form_is_refused_with_dawsha_1_sentences_and_writes_nothing() {
     let root = scratch("validate");
     write_claude(&root, "{}\n");
     let (locations, projects) = setup(&root);

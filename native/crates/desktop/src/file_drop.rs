@@ -69,7 +69,7 @@ pub fn drop_paste_text(
     Ok(drop_paste_text_for_paths(&resolved, shell_pane, syntax))
 }
 
-/// Quotes path text using the paste rules used for one Electron drop gesture.
+/// Quotes path text using the paste rules used for one Dawsha 1 drop gesture.
 pub fn drop_paste_text_for_paths(
     paths: &[String],
     shell_pane: bool,
@@ -90,7 +90,7 @@ pub fn drop_paste_text_for_paths(
     text
 }
 
-/// Quotes a path with the shell rules used by the Electron renderer.
+/// Quotes a path with the shell rules used by the Dawsha 1 renderer.
 pub fn quote_shell(path: &str, syntax: ShellSyntax) -> String {
     let plain = path
         .chars()

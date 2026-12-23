@@ -1,5 +1,5 @@
 //! "Send to several…": one message to many sessions. A session at its prompt gets it now, a working
-//! one after its turn, and one that waits on an answer is skipped. Electron's rules.
+//! one after its turn, and one that waits on an answer is skipped. Dawsha 1's rules.
 
 use super::sidebar::SidebarMsg;
 use super::{App, Msg};

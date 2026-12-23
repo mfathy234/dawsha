@@ -84,7 +84,7 @@ pub fn refs_to_prune(refs: &[String], keep: usize) -> &[String] {
     &refs[..refs.len().saturating_sub(keep)]
 }
 
-/// The 16-hex-digit key of the user message `message_id`, the same key Dawsha's Electron build derives.
+/// The 16-hex-digit key of the user message `message_id`, the same key Dawsha's Dawsha 1 build derives.
 pub fn checkpoint_key(message_id: &str) -> String {
     use sha1::{Digest, Sha1};
     Sha1::digest(message_id.as_bytes())

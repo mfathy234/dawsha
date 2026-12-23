@@ -1,4 +1,4 @@
-//! The short names sessions get from their first request: the same answers as the released app, and nothing private in them.
+//! The short names sessions get from their first request: the same answers as Dawsha 1, and nothing private in them.
 
 use dawsha_core::ids::SessionId;
 use dawsha_core::snapshot::{Cursor, Snapshot};

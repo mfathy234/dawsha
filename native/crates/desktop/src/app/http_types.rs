@@ -29,7 +29,7 @@ pub struct HttpState {
     pub graphql_variables_shown: bool,
     /// Request row whose action menu is open.
     pub request_menu: Option<String>,
-    /// Electron-compatible workspace data.
+    /// Dawsha 1 compatible workspace data.
     pub workspace: Option<Value>,
     /// Machine-local cookie jar rows loaded for the active project.
     pub cookies: Vec<Value>,

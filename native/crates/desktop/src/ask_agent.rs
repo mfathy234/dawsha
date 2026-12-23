@@ -97,7 +97,7 @@ pub fn ask_code_message(
     lines.join("\n")
 }
 
-/// Formats the profiler's CPU trace summary using Electron's row cap and wording.
+/// Formats the profiler's CPU trace summary using Dawsha 1's row cap and wording.
 pub fn format_cpu_profile(target: &str, hotspots: &[CpuHotspot<'_>]) -> String {
     let mut out = vec![
         format!(
@@ -123,7 +123,7 @@ pub fn format_cpu_profile(target: &str, hotspots: &[CpuHotspot<'_>]) -> String {
     format!("{}\n", out.join("\n"))
 }
 
-/// Formats a heap comparison using Electron's row cap and wording.
+/// Formats a heap comparison using Dawsha 1's row cap and wording.
 pub fn format_heap_profile(
     target: &str,
     total_delta: Option<i64>,

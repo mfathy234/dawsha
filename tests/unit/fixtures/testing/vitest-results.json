@@ -1,4 +1,0 @@
-{"testResults":[{"name":"/repo/pricing.test.ts","assertionResults":[
- {"ancestorTitles":[],"title":"formats currency with two decimals","status":"passed","duration":2.4,"failureMessages":[]},
- {"ancestorTitles":["order lines"],"title":"sums order lines","status":"failed","duration":5,"failureMessages":["AssertionError: expected 81.5 to be 124 // Object.is equality\n    at /repo/pricing.test.ts:12:20"]},
- {"ancestorTitles":["order lines"],"title":"handles an empty order","status":"pending","duration":null,"failureMessages":[]}]}]}

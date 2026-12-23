@@ -132,7 +132,7 @@ pub fn mono() -> Font {
     named(choice().code.unwrap_or("JetBrains Mono"))
 }
 
-/// Terminal grid font: the selected family, else the released app's own.
+/// Terminal grid font: the selected family, else Dawsha 1's own.
 pub fn terminal() -> Font {
     named(
         choice()

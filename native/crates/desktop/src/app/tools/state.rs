@@ -152,7 +152,7 @@ fn random_hex(bits: usize) -> String {
     dawsha_devtools::generate_key(bits).unwrap_or_default()
 }
 
-/// The sample the released app starts with.
+/// The sample Dawsha 1 starts with.
 const SAMPLE: &str = "Order 10482 paid by Maya Chen · 84.00";
 
 impl Default for ToolsState {

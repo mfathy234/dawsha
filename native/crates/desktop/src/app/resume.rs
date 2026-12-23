@@ -241,7 +241,7 @@ pub(super) fn probed(
     load_resumable(changed, request)
 }
 
-/// Refreshes an open Resume picker every three seconds, like Electron's session subscriptions.
+/// Refreshes an open Resume picker every three seconds, like Dawsha 1's session subscriptions.
 pub(super) fn refresh_due(app: &mut App, now: Instant) -> Task<Msg> {
     if app.show_resume
         && !app.resume_loading

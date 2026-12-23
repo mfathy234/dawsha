@@ -1,4 +1,4 @@
-//! User-selected service logs: window-scoped tokens, tails, appended reads, encodings and suggestions (serviceLogFiles.test.ts, serviceLogTail.test.ts).
+//! User-selected service logs: window-scoped tokens, tails, appended reads, encodings and suggestions.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;

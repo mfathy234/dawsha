@@ -240,7 +240,7 @@ fn on_in(
     marks.into()
 }
 
-/// The status chip's tone and words, as Electron shows them for each server.
+/// The status chip's tone and words, as Dawsha 1 shows them for each server.
 pub(super) fn status_view(
     server: &Server,
     status: Option<&McpStatusReport>,

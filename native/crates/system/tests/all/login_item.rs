@@ -1,4 +1,4 @@
-//! Start with Windows, ported from the Electron login item tests. Writes go to a fake registry; one test only reads the real Run key.
+//! Start with Windows, ported from the Dawsha 1 login item tests. Writes go to a fake registry; one test only reads the real Run key.
 use crate::common::FakeRegistry;
 use dawsha_system::{
     reconcile_login_item, set_login_item, startup_command, CloseBehavior, DesktopSettings,

@@ -93,7 +93,7 @@ fn checkout_messages_show_entries_and_switch_only_after_revalidation() {
 }
 
 #[test]
-fn config_environment_resolves_sources_in_electron_precedence_order() {
+fn config_environment_resolves_sources_in_dawsha_1_precedence_order() {
     let root = temp_root("config-precedence");
     std::fs::create_dir_all(root.join("Properties")).expect("launch config folder should exist");
     std::fs::write(root.join("appsettings.json"), "{\"Feature\": \"base\"}")

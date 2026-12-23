@@ -16,10 +16,10 @@ use std::time::{Duration, Instant};
 /// The response used for actions unavailable in the native preview.
 pub const PREVIEW_MESSAGE: &str = "This command is not in this preview yet.";
 
-/// The command-line help shown by Electron.
+/// The command-line help shown by Dawsha 1.
 pub const HELP_TEXT: &str = "Usage: dawsha-native [command]\n\n  open                                   Open Dawsha (default)\n  open <layout> [--replace|--alongside]  Open a saved layout\n  layouts                                List saved layouts\n  . | start <project|path>               Start a session in a project\n      [--agent claude|codex] [--here]\n  resume [project] [--last] [--agent]    Resume an earlier session\n  ls                                     List projects\n  sessions [project]                     List earlier sessions\n  add <path> [--name]                    Add a project\n  update-agents                          Update installed agents\n  agent list|start|prompt|wait|read|close|skill   Let an agent in a Dawsha pane drive other panes (needs Settings > Agent status)\n  http list|envs|run|send|last|runner|mock  Use the HTTP workspace from a verified agent pane\n  --version                              Print the version";
 
-/// A parsed command from the Electron CLI grammar.
+/// A parsed command from the Dawsha 1 CLI grammar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliCommand {
     Open,
@@ -101,7 +101,7 @@ impl std::fmt::Debug for PaneCredential {
     }
 }
 
-/// Maximum serialized request size, matching Electron's mission request limit.
+/// Maximum serialized request size, matching Dawsha 1's mission request limit.
 pub const MAX_REQUEST_BYTES: usize = 512 * 1024;
 /// Maximum character count for each pane credential field.
 pub const CREDENTIAL_MAX: usize = 200;
@@ -332,7 +332,7 @@ impl Reply {
     }
 }
 
-/// Parses Electron command words using the request's working folder for relative paths.
+/// Parses Dawsha 1 command words using the request's working folder for relative paths.
 pub fn parse(args: &[String], cwd: &str) -> Result<CliCommand, String> {
     if args.is_empty() {
         return Ok(CliCommand::Open);

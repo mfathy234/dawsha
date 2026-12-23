@@ -1,5 +1,5 @@
 //! The run store behind the Services layout: the checkouts the window may run commands in, and the local commands saved for
-//! them. The window writes the saved commands into the settings file, as Electron keeps them under `runCommands`.
+//! them. The window writes the saved commands into the settings file, as Dawsha 1 keeps them under `runCommands`.
 
 use std::sync::{Arc, Mutex, MutexGuard};
 

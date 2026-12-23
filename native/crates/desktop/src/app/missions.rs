@@ -108,7 +108,7 @@ fn refresh_readings(app: &mut App) {
     }
 }
 
-/// The read finished: the list is kept and the selection follows it. An empty list that has just changed opens the New mission form, as the Electron window does.
+/// The read finished: the list is kept and the selection follows it. An empty list that has just changed opens the New mission form, as the Dawsha 1 window does.
 pub(super) fn missions_loaded(app: &mut App, result: Result<Loaded, String>) {
     app.missions.busy = false;
     match result {

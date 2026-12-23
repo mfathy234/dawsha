@@ -1,4 +1,4 @@
-//! What the Sessions page remembers, saved under Electron's keys: the layout, how the grid is
+//! What the Sessions page remembers, saved under Dawsha 1's keys: the layout, how the grid is
 //! arranged, dimming and the Side panel.
 
 use crate::app::Layout;
@@ -53,7 +53,7 @@ pub enum SideTab {
 }
 
 impl SideTab {
-    /// Every tab, in Electron's order.
+    /// Every tab, in Dawsha 1's order.
     pub const ALL: [Self; 6] = [
         Self::Session,
         Self::Changes,

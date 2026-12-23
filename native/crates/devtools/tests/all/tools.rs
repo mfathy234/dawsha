@@ -1,4 +1,4 @@
-//! Integration tests for portable developer tools and Electron-compatible crypto.
+//! Integration tests for portable developer tools and Dawsha 1 compatible crypto.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -11,12 +11,12 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
 #[test]
-fn regex_presets_match_electron_and_replacement_supports_unicode() {
+fn regex_presets_match_dawsha_1_and_replacement_supports_unicode() {
     let presets = regex_presets();
     assert_eq!(presets.len(), 6);
     assert_eq!(presets[0].id, "email");
     let result = evaluate_regex(r"(مرحبا)", "gigu", "مرحبا", Some("$1!"))
-        .expect("duplicate flags should be normalized like Electron");
+        .expect("duplicate flags should be normalized like Dawsha 1");
     assert_eq!(result.replaced.as_deref(), Some("مرحبا!"));
 }
 
@@ -32,7 +32,7 @@ fn authenticated_crypto_round_trips_arabic_and_rejects_tampering() {
 }
 
 #[test]
-fn electron_known_answers_cover_nist_gcm_and_the_fernet_spec_token() {
+fn dawsha_1_known_answers_cover_nist_gcm_and_the_fernet_spec_token() {
     let mut gcm = CryptoRequest::new("aes-128-gcm", &"\0".repeat(16));
     gcm.key = "00".repeat(16);
     gcm.iv_mode = true;
@@ -88,7 +88,7 @@ fn hash_and_hmac_match_known_values() {
 }
 
 #[test]
-fn rsa_pair_uses_electron_pem_types() {
+fn rsa_pair_uses_dawsha_1_pem_types() {
     let pair = generate_rsa_pair().expect("RSA pair");
     assert!(pair.public_key.starts_with("-----BEGIN PUBLIC KEY-----"));
     assert!(pair.private_key.starts_with("-----BEGIN PRIVATE KEY-----"));

@@ -4,7 +4,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-/// Maximum accepted image size, matching Electron.
+/// Maximum accepted image size, matching Dawsha 1.
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 
 /// Detects supported image formats from their file header, without decoding pixels.
@@ -41,7 +41,7 @@ pub fn validate(path: &Path) -> io::Result<&'static str> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Image type is not supported."))
 }
 
-/// Copies an image into the chat folder using Electron's content-hash filename pattern.
+/// Copies an image into the chat folder using Dawsha 1's content-hash filename pattern.
 /// The caller supplies the 12-character SHA-1 prefix to keep hashing policy outside this crate.
 pub fn copy_named(folder: &Path, source: &Path, hash_prefix: &str) -> io::Result<PathBuf> {
     let kind = validate(source)?;

@@ -1,4 +1,4 @@
-//! Process table parsing, CPU percentages, live readings and Docker stats (processSample.test.ts).
+//! Process table parsing, CPU percentages, live readings and Docker stats.
 
 use dawsha_services::process_sample::{parse_docker_stats, parse_windows_table, TableRow};
 

@@ -5,7 +5,7 @@ pub mod queue;
 pub mod saved;
 pub mod schedules;
 
-/// The longest prompt a form accepts, as Electron's prompt box does.
+/// The longest prompt a form accepts, as Dawsha 1's prompt box does.
 pub const PROMPT_MAX: usize = 8000;
 
 /// A prompt as it is typed into an agent: line breaks and tabs stay, every other control character goes.

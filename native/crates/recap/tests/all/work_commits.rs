@@ -1,4 +1,4 @@
-//! Ported from tests/unit/workCollector.test.ts (the commit reads): the user's own commits on the recorded branch in the window, read safely.
+//! The user's own commits on the recorded branch in the window, read safely.
 
 use chrono::DateTime;
 use dawsha_recap::work_commits::work_commits;

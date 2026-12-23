@@ -1,4 +1,4 @@
-//! One DAP connection: numbers requests, matches responses, and hands events and reverse requests to listeners (dap/client.ts).
+//! One DAP connection: numbers requests, matches responses, and hands events and reverse requests to listeners.
 //! A reader thread parses frames and resolves responses; a dispatcher thread runs event and reverse-request handlers in order,
 //! so a handler may send a request and wait for its answer without blocking the reader.
 

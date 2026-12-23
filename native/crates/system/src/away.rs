@@ -159,7 +159,7 @@ fn wait(ms: u64) -> String {
     }
 }
 
-/// Builds rows for waiting sessions, unread completions and failing checks in Electron's order.
+/// Builds rows for waiting sessions, unread completions and failing checks in Dawsha 1's order.
 pub fn catch_up_rows(sessions: &[CatchUpSession], now: u64) -> Vec<CatchUpRow> {
     let mut sessions = sessions.to_vec();
     sessions.sort_by_key(|session| session.since);

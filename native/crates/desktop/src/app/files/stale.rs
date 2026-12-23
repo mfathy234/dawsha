@@ -227,7 +227,7 @@ fn name_lookup(folder: &str, symbol: &SymbolRef) -> Result<Found, String> {
     })
 }
 
-/// Runs Electron's bounded changed-symbol scan with native language-server and name-search adapters.
+/// Runs Dawsha 1's bounded changed-symbol scan with native language-server and name-search adapters.
 pub(super) fn scan(folder: &str) -> Result<StaleReport, String> {
     stale_callers::stale_callers(
         folder,

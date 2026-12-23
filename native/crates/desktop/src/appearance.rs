@@ -1,4 +1,4 @@
-//! Settings > Appearance's two style choices, saved under `appearance` as Electron saves them.
+//! Settings > Appearance's two style choices, saved under `appearance` as Dawsha 1 saves them.
 
 use serde_json::{json, Map, Value};
 

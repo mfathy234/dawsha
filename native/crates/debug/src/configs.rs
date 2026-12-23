@@ -1,4 +1,4 @@
-//! Run configurations of a checkout: detected from its project files and merged with the saved `.dawsha/run.json` (configs.ts).
+//! Run configurations of a checkout: detected from its project files and merged with the saved `.dawsha/run.json`.
 
 use std::fs::{self, File};
 use std::io::Read;

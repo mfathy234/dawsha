@@ -1,4 +1,4 @@
-//! Number and time text for the side panel, worded and rounded as the Electron app shows them.
+//! Number and time text for the side panel, worded and rounded as Dawsha 1 shows them.
 
 /// Token counts: "999", "1.5K", "12K", "1.25M", as the Usage panel writes them.
 pub fn format_tokens(value: f64) -> String {

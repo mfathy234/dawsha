@@ -1,4 +1,4 @@
-//! Renders a resolved request as code in the languages the released app offers.
+//! Renders a resolved request as code in the languages Dawsha 1 offers.
 
 use crate::resolve::{basic_value, encode_component};
 use serde_json::Value;

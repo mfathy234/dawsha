@@ -112,7 +112,7 @@ where
     })
 }
 
-/// Electron's name of an agent.
+/// Dawsha 1's name of an agent.
 pub fn agent_label(agent: Agent) -> &'static str {
     match agent {
         Agent::Claude => "Claude Code",

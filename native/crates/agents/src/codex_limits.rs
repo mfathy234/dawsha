@@ -1,4 +1,4 @@
-//! Codex's account limits: the newest rate-limit reading in its rollout files, read the way the Electron app reads them.
+//! Codex's account limits: the newest rate-limit reading in its rollout files, read the way Dawsha 1 reads them.
 
 use crate::codex::rollout_id;
 use crate::scan::{list_files, read_range};

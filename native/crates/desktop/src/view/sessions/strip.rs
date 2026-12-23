@@ -1,4 +1,4 @@
-//! The session tabs over one maximised session or the Side panel layout (Electron's session tabs).
+//! The session tabs over one maximised session or the Side panel layout (Dawsha 1's session tabs).
 
 use super::send;
 use crate::app::sessions::SessionsMsg;

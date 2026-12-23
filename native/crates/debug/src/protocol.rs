@@ -1,4 +1,4 @@
-//! Messages between the UI side and the debug host (protocol.ts), kept so the host can be driven the same way.
+//! Messages between the UI side and the debug host, kept so the host can be driven the same way.
 
 use crate::model::{DebugControl, ExceptionFilter, SourceBreakpoint};
 use crate::session::DebugLaunchRequest;

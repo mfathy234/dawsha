@@ -14,7 +14,7 @@ pub struct Command {
     pub scope: String,
 }
 
-/// Lists built-in commands first, followed by custom commands in Electron order.
+/// Lists built-in commands first, followed by custom commands in Dawsha 1 order.
 pub fn list_with_skills(
     agent: &str,
     folder: &Path,
@@ -77,7 +77,7 @@ pub fn list_with_skills(
     rows
 }
 
-/// Lists commands with the same Claude project/user and Codex user roots as Electron.
+/// Lists commands with the same Claude project/user and Codex user roots as Dawsha 1.
 pub fn list(agent: &str, folder: &Path, user_root: &Path) -> Vec<Command> {
     let mut rows = Vec::new();
     if agent == "claude" {

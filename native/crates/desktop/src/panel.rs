@@ -16,11 +16,11 @@ use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
 use std::time::{Duration, Instant};
 
-/// How long the Session tab waits before it reads the session log again while it is open (the Electron Session tab refreshes every 3 s).
+/// How long the Session tab waits before it reads the session log again while it is open (the Dawsha 1 Session tab refreshes every 3 s).
 pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
-/// How often the In this chat tab refreshes cross-agent workers (Electron scans every 10 seconds).
+/// How often the In this chat tab refreshes cross-agent workers (Dawsha 1 scans every 10 seconds).
 pub const WORKERS_REFRESH: Duration = Duration::from_secs(10);
-/// How long Settings > Accounts waits before it asks for the limits again while it is open (Electron's limits tick is a minute).
+/// How long Settings > Accounts waits before it asks for the limits again while it is open (Dawsha 1's limits tick is a minute).
 pub const LIMITS_REFRESH: Duration = Duration::from_secs(60);
 
 /// What the panel holds, and the places its older tabs lead to.
@@ -336,7 +336,7 @@ pub enum ChatCard {
 }
 
 impl ChatCard {
-    /// Every card, in Electron's order.
+    /// Every card, in Dawsha 1's order.
     pub const ALL: [Self; 9] = [
         Self::Todo,
         Self::Connectors,

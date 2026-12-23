@@ -80,7 +80,7 @@ pub enum Message {
         text: String,
     },
     /// Window to supervisor: turn session recording on or off. Sessions started while it is on are recorded
-    /// to `folder`; an empty folder means the Electron recordings folder. Turning it off ends open recordings.
+    /// to `folder`; an empty folder means the Dawsha 1 recordings folder. Turning it off ends open recordings.
     SetRecording {
         enabled: bool,
         folder: String,

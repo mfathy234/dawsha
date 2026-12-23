@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Returns the Electron collection folder for a project, or app-data personal folder.
+/// Returns the Dawsha 1 collection folder for a project, or app-data personal folder.
 pub fn workspace_root(project_dir: Option<&str>) -> PathBuf {
     match project_dir {
         Some(project) => Path::new(project).join(".dawsha").join("http"),
@@ -122,7 +122,7 @@ fn walk_requests(dir: &Path, requests: &mut Value, boundary: &Path) -> Result<()
     Ok(())
 }
 
-/// Saves the Electron-compatible per-collection and per-request JSON layout.
+/// Saves the Dawsha 1 compatible per-collection and per-request JSON layout.
 pub fn save_workspace(root: &Path, workspace: &Value) -> Result<(), String> {
     let _writer = WORKSPACE_WRITER
         .lock()

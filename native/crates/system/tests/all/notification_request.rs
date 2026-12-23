@@ -1,4 +1,4 @@
-//! Permission-request notifications, ported from the Electron notification action and request tests.
+//! Permission-request notifications, ported from the Dawsha 1 notification action and request tests.
 use dawsha_system::{
     can_answer_notification, clean_notify_request, notification_actions,
     parse_notification_activation, NotificationAnswer, NotificationPermission,

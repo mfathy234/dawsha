@@ -159,7 +159,7 @@ fn changed_files(folder: &str) -> Vec<String> {
     files
 }
 
-/// The first message of the agent that takes the session over, as the released app writes it.
+/// The first message of the agent that takes the session over, as Dawsha 1 writes it.
 fn handoff_text(source: &Source, transcript: Option<&Path>) -> String {
     let from = match source.kind {
         Kind::Codex => Agent::Codex,

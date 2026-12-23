@@ -14,7 +14,7 @@ use std::path::Path;
 const PREVIEW_WIDTH: f32 = 240.0;
 const PREVIEW_HEIGHT: f32 = 135.0;
 
-/// The background picture's Settings rows, in Electron's order.
+/// The background picture's Settings rows, in Dawsha 1's order.
 pub(super) fn background_rows<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     card_rows(app)
         .into_iter()

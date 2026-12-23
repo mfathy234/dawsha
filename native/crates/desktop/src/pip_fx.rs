@@ -1,4 +1,4 @@
-//! The hearts and confetti that float above Pip for a moment, with the released app's counts, reach and times.
+//! The hearts and confetti that float above Pip for a moment, with Dawsha 1's counts, reach and times.
 
 use std::time::{Duration, Instant};
 

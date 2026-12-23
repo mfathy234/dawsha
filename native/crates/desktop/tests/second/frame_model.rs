@@ -1,9 +1,9 @@
-//! The sidebar's words, order, groups and rows, as the Electron app has them.
+//! The sidebar's words, order, groups and rows, as Dawsha 1 has them.
 use dawsha_desktop::frame::project::Sort;
 use dawsha_desktop::settings::{self, Settings};
 
 #[test]
-fn the_sidebar_is_kept_between_starts_with_electrons_keys() {
+fn the_sidebar_is_kept_between_starts_with_dawsha_1s_keys() {
     let mut settings = Settings::default();
     settings.sidebar.add_folder("C:\\w\\مشروع");
     settings.sidebar.add_folder("c:/w/مشروع/");

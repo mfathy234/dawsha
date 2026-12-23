@@ -1,5 +1,5 @@
 //! Messages Dawsha keeps until their agent can take them. Each waits for its own session, whatever is on screen. They
-//! live as long as the window, as in the released app.
+//! live as long as the window, as in Dawsha 1.
 
 use super::chat_view::confirm::Confirm;
 use super::{position, App, Msg};

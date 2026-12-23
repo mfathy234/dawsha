@@ -1,4 +1,4 @@
-//! Ports tests/unit/timelineSearch.test.ts: searching one session's events, snippets, and the search across sessions.
+//! Searching one session's events, snippets, and the search across sessions.
 
 use dawsha_timeline::search::{run_timeline_search, search_session_events, SEARCH_MAX_GROUPS};
 use dawsha_timeline::timeline::{TimelineEvent, TimelineFilter, TimelineKind};

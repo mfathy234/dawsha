@@ -1,4 +1,4 @@
-//! Runs trace parsing off the caller's thread with a time limit. The Electron app ran this in a utility process; here it is a thread that is abandoned past the limit.
+//! Runs trace parsing off the caller's thread with a time limit. Dawsha 1 ran this in a utility process; here it is a thread that is abandoned past the limit.
 
 use crate::speedscope::FlameData;
 use crate::trace_file::parse_trace_file;

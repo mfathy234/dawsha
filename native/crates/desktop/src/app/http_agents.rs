@@ -257,7 +257,7 @@ fn edit_first(app: &mut App, id: u64) -> Task<Msg> {
     crate::app::http::edit_agent_request(app, &pending.approval)
 }
 
-/// Allows the request at the front, and remembers its environment when the box is ticked, as Electron's "always-env".
+/// Allows the request at the front, and remembers its environment when the box is ticked, as Dawsha 1's "always-env".
 fn allow(app: &mut App, id: u64) {
     let armed = app
         .http_agents

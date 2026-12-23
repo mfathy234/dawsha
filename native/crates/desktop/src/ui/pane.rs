@@ -339,7 +339,7 @@ pub fn state_mark<'a, M: 'a>(look: &Look, state: State, worded: bool) -> Element
 /// The pane frame: header over body, on the terminal background, radius 18. A focused pane gets
 /// a stronger ring; one that waits for the person a needs-you ring. `picture` is the dim in percent when a
 /// background picture shows behind the panes: the pane then takes 55% of the surface and the
-/// terminal ground takes the dim, as Electron lays them over the picture.
+/// terminal ground takes the dim, as Dawsha 1 lays them over the picture.
 pub fn pane_frame<'a, M: 'a>(
     look: &Look,
     focused: bool,

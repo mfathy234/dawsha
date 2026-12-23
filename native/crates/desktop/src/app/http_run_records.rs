@@ -6,7 +6,7 @@ use crate::app::{App, Msg};
 use iced::Task;
 use serde_json::{json, Value};
 
-/// The stored shape of a run's results, shared with Electron.
+/// The stored shape of a run's results, shared with Dawsha 1.
 pub(super) fn progress_json(
     run_id: &str,
     steps: &[dawsha_http::RunStep],

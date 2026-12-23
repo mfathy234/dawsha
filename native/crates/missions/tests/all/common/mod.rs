@@ -47,7 +47,7 @@ pub fn worker(id: &str, provider: &str) -> Worker {
     }
 }
 
-/// The sample plan of the Electron suite: tasks a, b (in src/lib) and c (depends on a).
+/// The sample plan of the Dawsha 1 suite: tasks a, b (in src/lib) and c (depends on a).
 pub fn plan() -> Plan {
     Plan {
         bases: None,

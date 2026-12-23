@@ -39,7 +39,7 @@ fn app_with_agents(commands: &[&str]) -> App {
 }
 
 #[test]
-fn code_message_keeps_electron_text_limits_and_arabic() {
+fn code_message_keeps_dawsha_1_text_limits_and_arabic() {
     let arabic_path = "src/\u{0645}\u{0644}\u{0641}.rs";
     let arabic_preview = "load(\u{0645}\u{0631}\u{062d}\u{0628}\u{0627})";
     let message = ask_code_message(

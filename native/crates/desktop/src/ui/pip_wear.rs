@@ -1,4 +1,4 @@
-//! What Pip wears: the coat's colours and the accessories, from the same shapes as `companionArt.ts`.
+//! What Pip wears: the coat's colours and the accessories, from the same shapes as Dawsha 1's.
 
 use super::svg_path::svg_path;
 use crate::companion_prefs::{Accessory, Coat};

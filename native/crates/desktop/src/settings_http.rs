@@ -1,4 +1,4 @@
-//! Electron's `http` settings that agent requests are judged by. Imports never touch them.
+//! Dawsha 1's `http` settings that agent requests are judged by. Imports never touch them.
 
 use dawsha_http::agent::{AgentAccess, AgentSettings};
 use serde_json::{json, Value};

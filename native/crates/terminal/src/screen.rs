@@ -570,7 +570,7 @@ fn named_index(named: NamedColor) -> Option<u8> {
     Some(index)
 }
 
-/// Clipboard text as the released app's terminal pastes it: line breaks are Enter, bracketed when the program asked.
+/// Clipboard text as Dawsha 1's terminal pastes it: line breaks are Enter, bracketed when the program asked.
 /// Escape and the other control characters go, so nothing inside the text can end the paste.
 pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     let clean: String = text
@@ -585,7 +585,7 @@ pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     clean.into_bytes()
 }
 
-/// Text to type into a program as one insertion, as Electron's `insertionData` builds it. Control characters go, so
+/// Text to type into a program as one insertion, as Dawsha 1's `insertionData` builds it. Control characters go, so
 /// nothing inside the text can end a paste; several lines are bracketed, or joined when the program did not ask for that.
 pub fn insertion_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     let clean: String = text

@@ -1,9 +1,9 @@
-//! Finds this app's own utility processes and stops them on quit, never touching the main, renderer or GPU processes (main/childProcesses.ts).
+//! Finds this app's own utility processes and stops them on quit, never touching the main, renderer or GPU processes.
 
 use crate::error::ServiceResult;
 use crate::run_launch::kill_run_tree;
 
-/// A process Electron reports for this app, with its kind.
+/// A process Dawsha 1 reports for this app, with its kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppProcessMetric {
     pub pid: u32,

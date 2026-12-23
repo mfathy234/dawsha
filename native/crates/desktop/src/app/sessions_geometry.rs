@@ -59,7 +59,7 @@ impl App {
         self.settings.sessions.panel_width.min(most) + GAP
     }
 
-    /// The pane in Calm focus's large spot (Electron's `resolveLargePane`).
+    /// The pane in Calm focus's large spot (Dawsha 1's `resolveLargePane`).
     pub fn large_pane(&self) -> usize {
         let focused = self.focused.min(self.panes.len().saturating_sub(1));
         if self.settings.sessions.focus_moves_selected {

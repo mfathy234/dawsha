@@ -1,4 +1,4 @@
-//! Terminal process activity: parsing, root selection, descendants and denied enumeration (processActivity.test.ts).
+//! Terminal process activity: parsing, root selection, descendants and denied enumeration.
 
 use dawsha_services::process_activity::{select_process_activity, ProcessRecord, ProcessRoot};
 

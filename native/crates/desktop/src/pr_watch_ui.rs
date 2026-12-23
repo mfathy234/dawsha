@@ -12,7 +12,7 @@ use dawsha_system::NotificationText;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
-/// The merge command a session's merge runs, as Electron's default: squash, with the number and commit filled in.
+/// The merge command a session's merge runs, as Dawsha 1's default: squash, with the number and commit filled in.
 pub const MERGE_COMMAND: &str = "gh pr merge <n> --squash";
 /// The title of the merge-when-green confirm, as the Delivery page words it.
 pub const MERGE_TITLE: &str = "Merge when the checks pass?";
@@ -214,7 +214,7 @@ fn entry(label: &str, detail: Option<String>, checked: bool, press: Option<PrWat
     }
 }
 
-/// The menu of a session's pull request button: the entries, order, details and states of the Electron menu.
+/// The menu of a session's pull request button: the entries, order, details and states of the Dawsha 1 menu.
 pub fn menu_rows(key: &str, state: &WatchState, menu: &MenuState) -> Vec<MenuRow> {
     let owned = || key.to_string();
     let open = entry(
@@ -472,7 +472,7 @@ pub fn merge_command(
     })
 }
 
-/// The toast for a pull request whose phase changed since the last read (Electron's notice rule). Nothing is shown when the
+/// The toast for a pull request whose phase changed since the last read (Dawsha 1's notice rule). Nothing is shown when the
 /// pull request was not seen before, so the first read never announces.
 pub fn notice_text(
     before: Option<&str>,

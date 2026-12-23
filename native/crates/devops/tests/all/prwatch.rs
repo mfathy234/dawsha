@@ -1,4 +1,4 @@
-//! Port of the Electron prWatch tests: gh watch parsing, phases, lines, logs, merge and tidy rules, notices.
+//! Port of the Dawsha 1 prWatch tests: gh watch parsing, phases, lines, logs, merge and tidy rules, notices.
 
 use crate::support::SHA;
 use dawsha_devops::pr::parse_merge_command;

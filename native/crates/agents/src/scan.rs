@@ -41,7 +41,7 @@ pub fn resume_args(agent: Agent, id: &str) -> Vec<String> {
 }
 
 /// Claude Code's projects folder: `DAWSHA_CLAUDE_HOME\projects`, else `%USERPROFILE%\.claude\projects`
-/// (the same rule as the Electron app).
+/// (the same rule as Dawsha 1).
 pub fn claude_projects_dir() -> Option<PathBuf> {
     std::env::var_os("DAWSHA_CLAUDE_HOME")
         .map(PathBuf::from)
@@ -49,7 +49,7 @@ pub fn claude_projects_dir() -> Option<PathBuf> {
         .map(|dir| dir.join("projects"))
 }
 
-/// Codex's home folder: `DAWSHA_CODEX_HOME`, else `%USERPROFILE%\.codex` (the same rule as the Electron app).
+/// Codex's home folder: `DAWSHA_CODEX_HOME`, else `%USERPROFILE%\.codex` (the same rule as Dawsha 1).
 pub fn codex_home() -> Option<PathBuf> {
     std::env::var_os("DAWSHA_CODEX_HOME")
         .map(PathBuf::from)

@@ -1,10 +1,10 @@
-//! Calm focus (Electron's `gridStyle: focus`): one large session on the left, the others stacked
+//! Calm focus (Dawsha 1's `gridStyle: focus`): one large session on the left, the others stacked
 //! in a column beside it.
 
 use crate::layout::Rect;
 use crate::splits::{equal, keep_usable, resolve, Split};
 
-/// The large session's share of the width, Electron's default split.
+/// The large session's share of the width, Dawsha 1's default split.
 pub const LARGE: f32 = 0.57;
 
 /// The places of `n` sessions with number `large` in the large spot, or None when a session
@@ -53,7 +53,7 @@ pub fn calm(
     )
 }
 
-/// The large and side shares and the side column's rows, as saved or as Electron opens them.
+/// The large and side shares and the side column's rows, as saved or as Dawsha 1 opens them.
 pub fn shares(
     siblings: usize,
     saved: &Split,

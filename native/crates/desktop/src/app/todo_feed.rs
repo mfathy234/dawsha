@@ -63,7 +63,7 @@ pub const HIDDEN_POLL_EVERY: Duration = Duration::from_secs(30);
 pub fn should_announce_done(turn_working: bool, window_focused: bool, pane_focused: bool) -> bool {
     turn_working && (!window_focused || !pane_focused)
 }
-/// To-do lists watched at once, matching Electron's feed limit.
+/// To-do lists watched at once, matching Dawsha 1's feed limit.
 pub const WATCH_MAX: usize = 32;
 
 /// Starts one bounded read when the next poll is due.

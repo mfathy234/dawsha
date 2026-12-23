@@ -1,4 +1,4 @@
-//! Reads the permission prompt on an agent's screen the way Dawsha's `approvals.ts` does.
+//! Reads the permission prompt on an agent's screen the way Dawsha 1 does.
 
 use dawsha_status::rules::detect_permission_prompt;
 use regex::Regex;

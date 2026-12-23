@@ -1,4 +1,4 @@
-//! Home's arranged cards: which show, in what order and at what size, saved under `homeLayout` as the Electron
+//! Home's arranged cards: which show, in what order and at what size, saved under `homeLayout` as the Dawsha 1
 //! app saves it, and where each card stands on a grid of twelve, six or one column. Pure.
 
 use crate::companion_prefs::Who;
@@ -92,7 +92,7 @@ pub struct HomeWidget {
     pub h: u16,
 }
 
-/// The saved arrangement. Cards only the Electron app draws are kept as they were.
+/// The saved arrangement. Cards only Dawsha 1 draws are kept as they were.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeLayout {
     pub widgets: Vec<HomeWidget>,
@@ -129,7 +129,7 @@ const fn made(
     Preset { id, title, cards }
 }
 
-/// The released app's five layouts, each made of the cards this window draws and filling its rows without holes.
+/// Dawsha 1's five layouts, each made of the cards this window draws and filling its rows without holes.
 pub const PRESETS: [Preset; 5] = [
     made(
         "board",

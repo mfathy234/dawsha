@@ -1,4 +1,4 @@
-//! Reads .NET project files and their launch profiles into run commands, skipping anything too complex to run safely (discovery.ts).
+//! Reads .NET project files and their launch profiles into run commands, skipping anything too complex to run safely.
 
 use std::path::Path;
 

@@ -1,11 +1,11 @@
-//! How the terminal shows text, under the names Electron saves it with.
+//! How the terminal shows text, under the names Dawsha 1 saves it with.
 
 use serde_json::{Map, Value};
 
 /// The most columns a full-screen terminal gets while line length is limited.
 pub const COLUMN_CAP: u16 = 120;
 
-/// Images are shown unless turned off; the rest is off unless turned on, as in Electron.
+/// Images are shown unless turned off; the rest is off unless turned on, as in Dawsha 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalText {
     pub limit_line_length: bool,

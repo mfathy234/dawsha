@@ -1,4 +1,4 @@
-//! The Projects page's tasks, saved under the settings key `tasks` in the shape Electron writes.
+//! The Projects page's tasks, saved under the settings key `tasks` in the shape Dawsha 1 writes.
 
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;

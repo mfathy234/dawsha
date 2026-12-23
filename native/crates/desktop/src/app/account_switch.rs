@@ -10,7 +10,7 @@ use dawsha_accounts::{AccountsReport, NearLimit, OpenTabs, RotationDecision};
 use iced::Task;
 use std::time::{Duration, Instant};
 
-/// How often the near-limit check reads the accounts, as Electron does.
+/// How often the near-limit check reads the accounts, as Dawsha 1 does.
 const ROTATION_EVERY: Duration = Duration::from_secs(10);
 /// How often the limits are fetched when nothing watches them for a switch.
 const LIMITS_EVERY: Duration = Duration::from_secs(60);

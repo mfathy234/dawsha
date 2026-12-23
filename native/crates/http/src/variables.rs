@@ -141,7 +141,7 @@ pub fn describe_variables(
         .collect()
 }
 
-/// Resolves the effective value for one variable using Electron scope precedence.
+/// Resolves the effective value for one variable using Dawsha 1 scope precedence.
 pub fn resolve_variable(
     workspace: &Value,
     collection_id: Option<&str>,

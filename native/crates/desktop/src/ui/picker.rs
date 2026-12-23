@@ -118,7 +118,7 @@ fn sized<'a, M: Clone + 'a>(
         selected_background: Background::Color(look.accent_soft),
         shadow: iced::Shadow::default(),
     });
-    // The released app's chevron, drawn over the list: the press goes through it.
+    // Dawsha 1's chevron, drawn over the list: the press goes through it.
     let chevron = container(super::icon_sized(super::icons::CHEVRON_DOWN, ICON_SM, ink))
         .width(Length::Fill)
         .height(Length::Fill)

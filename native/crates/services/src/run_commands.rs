@@ -1,4 +1,4 @@
-//! Run command types, the relative-path guard and the local override sanitiser (shared/runCommands.ts).
+//! Run command types, the relative-path guard and the local override sanitiser.
 
 use serde_json::Value;
 

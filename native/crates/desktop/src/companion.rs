@@ -4,9 +4,9 @@
 
 use std::time::{Duration, Instant};
 
-/// The fastest the companion animates: the frame rate of Electron's frame loop.
+/// The fastest the companion animates: the frame rate of Dawsha 1's frame loop.
 pub const FRAME_INTERVAL: Duration = Duration::from_micros(16_667);
-/// The longest step one frame may take, so a stall never jumps the animation (as Electron clamps it).
+/// The longest step one frame may take, so a stall never jumps the animation (as Dawsha 1 clamps it).
 pub const MAX_STEP_SECS: f32 = 0.033;
 /// Nothing has run for this long: Pip curls up.
 pub const SLEEP_AFTER: Duration = Duration::from_secs(4 * 60);
@@ -18,7 +18,7 @@ const BREATH_HEIGHT: f32 = 1.5;
 const HOP_SPEED: f32 = 200.0;
 const GRAVITY: f32 = 900.0;
 
-/// The mood Pip wears, as Electron's companion shows it.
+/// The mood Pip wears, as Dawsha 1's companion shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mood {
     Idle,
@@ -72,7 +72,7 @@ impl Companion {
         rose
     }
 
-    /// The mood at `now`, as Electron's companion derives it from the sessions.
+    /// The mood at `now`, as Dawsha 1's companion derives it from the sessions.
     pub fn mood(&self, now: Instant) -> Mood {
         if self.needs > 0 {
             Mood::Waiting

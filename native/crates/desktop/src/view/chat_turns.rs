@@ -55,7 +55,7 @@ fn counts(look: &Look, added: u64, removed: u64) -> Element<'static, Msg> {
     .into()
 }
 
-/// A quiet link under a card or a diff: 28 px high, its label 8 px in, as the released app's.
+/// A quiet link under a card or a diff: 28 px high, its label 8 px in, as Dawsha 1's.
 fn link(look: &Look, label: impl Into<String>, message: TurnMsg) -> Element<'static, Msg> {
     let line = ui::line(look, Role::Secondary, Ink::Text2, label.into());
     let words = container(line)

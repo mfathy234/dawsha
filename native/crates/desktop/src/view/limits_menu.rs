@@ -1,5 +1,5 @@
 //! "Limits by agent", under the top bar's rings: each agent's windows, and under Claude Code its saved accounts
-//! with one press to switch, as the released app's popover has them.
+//! with one press to switch, as Dawsha 1's popover has them.
 
 use crate::accounts_view::{AccountRow, AccountsView};
 use crate::agent_accounts::{AccountKind, AgentAccount};

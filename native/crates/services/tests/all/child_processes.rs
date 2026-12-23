@@ -1,4 +1,4 @@
-//! Utility child selection: only this app's utility processes, never the renderer, GPU, browser or the app itself (childProcesses.test.ts).
+//! Utility child selection: only this app's utility processes, never the renderer, GPU, browser or the app itself.
 
 use dawsha_services::child_processes::{utility_child_pids, AppProcessMetric};
 

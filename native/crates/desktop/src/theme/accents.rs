@@ -135,7 +135,7 @@ fn alpha(color: Color, a: f32) -> Color {
     Color { a, ..color }
 }
 
-/// The values the Electron app applies at run time over its stylesheet: the default dark and
+/// The values Dawsha 1 applies at run time over its stylesheet: the default dark and
 /// Daylight foundations, the border-derived lines, and secondary text used for tertiary text.
 fn foundation(p: &mut Palette, theme: Theme) {
     let light = theme.is_light();

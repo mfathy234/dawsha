@@ -1,5 +1,5 @@
 //! The sizes of the grid's columns and rows as shares of the whole, kept per layout shape
-//! (Electron's `shared/splits.ts`).
+//!.
 
 /// How far one arrow press moves a gutter.
 pub const STEP: f32 = 24.0;

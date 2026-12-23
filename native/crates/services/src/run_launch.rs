@@ -1,4 +1,4 @@
-//! Turns a run command into a launch: finds the executable, avoids cmd for .cmd shims, and kills a whole process tree (main/runCommands/processes.ts).
+//! Turns a run command into a launch: finds the executable, avoids cmd for .cmd shims, and kills a whole process tree.
 
 use std::env;
 use std::path::{Path, PathBuf};

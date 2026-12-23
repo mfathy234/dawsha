@@ -11,7 +11,7 @@ pub struct StatusPill {
     pub key: &'static str,
 }
 
-/// The pill for a mission: a mission with a failed task reads as paused, as the Electron window does.
+/// The pill for a mission: a mission with a failed task reads as paused, as the Dawsha 1 window does.
 pub fn status_pill(m: &MissionView) -> StatusPill {
     let word = if m.status != "aborted" && m.tasks.iter().any(|t| t.state == "failed") {
         "paused"

@@ -11,7 +11,7 @@ pub struct OAuthTokenInfo {
     pub expires_in_sec: Option<u64>,
 }
 
-/// Builds form fields for the grant types supported by the Electron HTTP client.
+/// Builds form fields for the grant types supported by the Dawsha 1 HTTP client.
 pub fn oauth_fields(auth: &Value, saved: &[Value]) -> Result<Vec<(String, String)>, String> {
     let token_name = auth
         .get("tokenVariable")

@@ -1,4 +1,4 @@
-//! Five-field cron expressions: the released app's checks, its sentence and the next runs.
+//! Five-field cron expressions: Dawsha 1's checks, its sentence and the next runs.
 
 use crate::time::CronDescription;
 use chrono::{DateTime, Datelike, Timelike, Utc};

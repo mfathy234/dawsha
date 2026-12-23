@@ -155,7 +155,7 @@ pub fn mcp_paths(home: &Path, claude_home: Option<&Path>, codex_home: Option<&Pa
     }
 }
 
-/// Reads a file up to Electron's 20 MiB config limit.
+/// Reads a file up to Dawsha 1's 20 MiB config limit.
 pub fn read_snapshot(path: &Path) -> Result<Snapshot, String> {
     let metadata = fs::metadata(path).map_err(|_| "The file could not be read.".to_string())?;
     if !metadata.is_file() || metadata.len() > 20 * 1024 * 1024 {

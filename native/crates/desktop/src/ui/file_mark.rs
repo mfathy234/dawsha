@@ -1,4 +1,4 @@
-//! The small coloured mark before a file name, and the folder shapes, as the released app draws them.
+//! The small coloured mark before a file name, and the folder shapes, as Dawsha 1 draws them.
 
 use super::look::Look;
 use iced::widget::{container, svg, text};

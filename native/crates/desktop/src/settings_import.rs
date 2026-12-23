@@ -145,7 +145,7 @@ pub(crate) fn plan(
             }
         }
     }
-    // The released app keeps Ember with the appearance; it paints over the theme's swatch.
+    // Dawsha 1 keeps Ember with the appearance; it paints over the theme's swatch.
     if let Some(accent) = data
         .get("appearance")
         .map(|appearance| text(appearance, "accent"))

@@ -205,7 +205,7 @@ pub fn answer(app: &mut crate::app::App, envelope: RemoteEnvelope) {
             }
             Ok(RemoteReply::Bool(stopped))
         }
-        // Electron accepts the phone's size and keeps the desktop's terminal as it is.
+        // Dawsha 1 accepts the phone's size and keeps the desktop's terminal as it is.
         RemoteRequest::ResizeTerminal { .. } => Ok(RemoteReply::Unit),
         RemoteRequest::ListApprovals => Ok(RemoteReply::Json(approvals_payload(app))),
         RemoteRequest::ApprovalPermission { id } => {

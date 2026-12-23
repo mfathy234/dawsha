@@ -1,6 +1,6 @@
 //! The quota readings the Missions engine checks before it starts a worker. Claude's reading comes from the window's accounts;
 //! Codex's and Antigravity's come from the background limits reader. A provider with no reading has no entry, so its workers
-//! wait, as in Electron.
+//! wait, as in Dawsha 1.
 
 use std::sync::{Arc, Mutex};
 

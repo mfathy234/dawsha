@@ -19,7 +19,7 @@ pub struct ActivityEntry {
     pub detail: Option<String>,
 }
 
-/// The entry as one sentence, in Electron's words.
+/// The entry as one sentence, in Dawsha 1's words.
 pub fn describe(entry: &ActivityEntry) -> String {
     let device = &entry.device;
     let detail = entry.detail.as_deref();

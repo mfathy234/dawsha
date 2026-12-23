@@ -1,9 +1,9 @@
 //! The saved projects and how the sidebar is left: order, sort, folded projects and the rail. The
-//! settings keys are the ones the Electron app uses.
+//! settings keys are the ones Dawsha 1 uses.
 
 use serde_json::{json, Map, Value};
 
-/// Electron's key for "show initials even when there is a picture".
+/// Dawsha 1's key for "show initials even when there is a picture".
 pub const INITIALS_KEY: &str = "noIcon";
 
 /// A folder sessions start in.

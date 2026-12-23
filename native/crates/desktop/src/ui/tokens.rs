@@ -1,4 +1,4 @@
-//! Design tokens from the Electron app's `styles.css` and `board.css`: spacing, radii, sizes and type.
+//! Design tokens from Dawsha 1's `styles.css` and `board.css`: spacing, radii, sizes and type.
 //! Colours live in the theme palette; these are the theme-independent measures.
 
 /// Spacing scale (`--sp-1` to `--sp-8`).

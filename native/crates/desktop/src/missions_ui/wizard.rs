@@ -18,7 +18,7 @@ pub const STEPS: [&str; 6] = [
     "Review",
 ];
 
-/// The constraints a new plan starts with, as the Electron wizard writes them.
+/// The constraints a new plan starts with, as the Dawsha 1 wizard writes them.
 pub const DEFAULT_CONSTRAINTS: &str =
     "Change only the listed files. Preserve existing behavior outside the goal.";
 

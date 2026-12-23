@@ -1,4 +1,4 @@
-//! Port of the Electron prWatcher tests, plus the Fix CI and merge tasks, with a fake clock and fake gh.
+//! Port of the Dawsha 1 prWatcher tests, plus the Fix CI and merge tasks, with a fake clock and fake gh.
 
 use crate::support::{bad, ok, strings, FakeCli, SHA};
 use dawsha_devops::cli::Tools;

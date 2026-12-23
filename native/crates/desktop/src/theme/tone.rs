@@ -1,4 +1,4 @@
-//! Electron's warm tone: a theme's surfaces, borders and greys move toward a warm grey of the same lightness.
+//! Dawsha 1's warm tone: a theme's surfaces, borders and greys move toward a warm grey of the same lightness.
 
 use super::Palette;
 use crate::settings::{Accent, Settings, Theme};
@@ -14,7 +14,7 @@ const MUTED: f32 = 0.05;
 /// The palette the window draws with: the theme and accent, in the chosen tone.
 pub fn palette_of(settings: &Settings) -> Palette {
     let mut p = super::palette(settings.theme, settings.accent);
-    // Ember paints over any swatch, as in the released app.
+    // Ember paints over any swatch, as in Dawsha 1.
     if settings.accent == Accent::Emerald {
         p = super::swatched(p, settings.theme, &settings.theme_accent);
     }

@@ -1,0 +1,10 @@
+import type { AgentKind } from '../shared/types'
+import claudeLogo from '../brand/claude.svg?raw'
+import openaiLogo from '../brand/openai.svg?raw'
+
+const BRAND_LOGOS: Partial<Record<AgentKind, string>> = {
+  claude: claudeLogo.replace(/<title>[^<]*<\/title>/, ''),
+  codex: openaiLogo.replace(/<title>[^<]*<\/title>/, ''),
+}
+
+export const brandLogo = (agent: AgentKind): string | undefined => BRAND_LOGOS[agent]

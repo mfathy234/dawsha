@@ -116,7 +116,7 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// Resolves fields, applies Electron-compatible validation, and confines SQLite paths to supplied roots.
+/// Resolves fields, applies Dawsha 1 compatible validation, and confines SQLite paths to supplied roots.
 pub fn resolve_connection(
     input: &ConnectionInput,
     allowed_roots: &[PathBuf],

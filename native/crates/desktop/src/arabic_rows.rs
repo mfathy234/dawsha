@@ -1,4 +1,4 @@
-//! Rows with Arabic, by the released app's rules: one glyph per cell, the program's layout kept for text it
+//! Rows with Arabic, by Dawsha 1's rules: one glyph per cell, the program's layout kept for text it
 //! already wrote in visual order, and each Arabic stretch of such a row put back into reading order so the shaper
 //! can join its letters.
 

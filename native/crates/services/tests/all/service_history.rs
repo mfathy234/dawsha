@@ -1,4 +1,4 @@
-//! Resource history windows, series keys, averaging and graph maths (serviceHistory.test.ts).
+//! Resource history windows, series keys, averaging and graph maths.
 
 use dawsha_services::service_history::{Reading, ServiceHistory};
 

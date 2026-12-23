@@ -1,4 +1,4 @@
-//! SQL colouring for the query editor, with the released app's token colours.
+//! SQL colouring for the query editor, with Dawsha 1's token colours.
 //!
 //! Every line is scanned for what stays open across lines; colours are made only for the
 //! lines on screen, so a long statement does not slow typing.

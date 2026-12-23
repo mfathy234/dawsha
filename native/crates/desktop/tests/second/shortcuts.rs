@@ -1,4 +1,4 @@
-//! Shortcut parsing, recording, saving, conflicts and the shortcut sheet, as the Electron tests have them.
+//! Shortcut parsing, recording, saving, conflicts and the shortcut sheet, as the Dawsha 1 tests have them.
 use dawsha_desktop::shortcuts::{
     bind, format_shortcut, matches_binding, record_combo, sanitize_keybindings, KeyBinding,
     KeyPress, Recorded,

@@ -179,7 +179,7 @@ pub fn milestone_bar<'a, M: 'a>(
     .into()
 }
 
-/// A mission or task state as a word in a soft pill. `state` is the key the released app colours by.
+/// A mission or task state as a word in a soft pill. `state` is the key Dawsha 1 colours by.
 pub fn state<'a, M: 'a>(
     look: &Look,
     label: impl Into<String>,

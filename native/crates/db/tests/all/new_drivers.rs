@@ -10,7 +10,7 @@ use dawsha_db::{
 use serde_json::Value;
 
 #[test]
-fn sql_server_windows_account_matches_electron_ntlm_parsing() {
+fn sql_server_windows_account_matches_dawsha_1_ntlm_parsing() {
     assert_eq!(
         windows_account(r"ACME\sara"),
         ("ACME".into(), "sara".into())

@@ -1,4 +1,4 @@
-//! A session's short name, as the released app gives it: the person's own, else the agent's when it is short, else the
+//! A session's short name, as Dawsha 1 gives it: the person's own, else the agent's when it is short, else the
 //! main clause of the first request.
 
 use dawsha_agents::claude::title_info;

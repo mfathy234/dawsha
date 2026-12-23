@@ -1,6 +1,6 @@
 # Dawsha 2
 
-The Rust workspace of the app. `docs/native/` holds the design system, how data moves over from Dawsha 1, accessibility and progress.
+The Rust workspace of the app. `docs/native/` holds the design system, how data moves over from Dawsha 1, and accessibility. After changing dependencies, run `packaging/notices.py` to renew the licence notices.
 
 ## Programs
 

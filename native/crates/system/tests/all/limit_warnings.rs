@@ -1,4 +1,4 @@
-//! Limit warnings, ported from the Electron limit warning tests, plus the planning step of the monitor.
+//! Limit warnings, ported from the Dawsha 1 limit warning tests, plus the planning step of the monitor.
 use dawsha_system::{
     detect_limit_warnings, sanitize_warned_windows, LimitReading, RateLimitWindow, WarnedWindows,
 };

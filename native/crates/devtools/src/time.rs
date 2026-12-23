@@ -79,7 +79,7 @@ pub fn parse_timestamp(input: &str, now_ms: i64) -> Result<Timestamp, String> {
     })
 }
 
-/// A local date and time the way the released app shows it: `12/22/2026, 3:04:05 PM`.
+/// A local date and time the way Dawsha 1 shows it: `12/22/2026, 3:04:05 PM`.
 pub fn local_text<Tz: chrono::TimeZone>(date: &DateTime<Tz>) -> String
 where
     Tz::Offset: std::fmt::Display,

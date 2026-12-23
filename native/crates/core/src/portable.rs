@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 /// The file whose presence beside the program makes a copy portable.
 pub const MARKER: &str = "portable.txt";
-/// The folder inside the data folder that stands in for the one shared with Electron Dawsha.
+/// The folder inside the data folder that stands in for the one shared with Dawsha 1.
 const SHARED: &str = "shared";
 
 /// The program's folder when the marker is beside `executable`.
@@ -40,7 +40,7 @@ pub fn data_dir(
         .unwrap_or_else(|| std::env::temp_dir().join("DawshaNative"))
 }
 
-/// A portable copy's own stand-in for Electron Dawsha's data folder; `None` for an installed copy.
+/// A portable copy's own stand-in for Dawsha 1's data folder; `None` for an installed copy.
 pub fn shared_data_dir() -> Option<PathBuf> {
     root().map(|root| root.join("data").join(SHARED))
 }

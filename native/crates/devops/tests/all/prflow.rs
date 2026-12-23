@@ -1,4 +1,4 @@
-//! Port of the Electron prFlow tests: gh parsing, failure classes, request checks and prompt text.
+//! Port of the Dawsha 1 prFlow tests: gh parsing, failure classes, request checks and prompt text.
 
 use crate::support::SHA;
 use dawsha_devops::pr::{base_problem, title_problem};

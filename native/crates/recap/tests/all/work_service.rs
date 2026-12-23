@@ -1,4 +1,4 @@
-//! Ported from tests/unit/workCollector.test.ts (WorkService): snapshot reuse, exact spans per period, missing transcripts and the recap changes.
+//! Snapshot reuse, exact spans per period, missing transcripts and the recap changes.
 
 use chrono::{Local, TimeZone};
 use dawsha_recap::work_dashboard::WorkPeriod;

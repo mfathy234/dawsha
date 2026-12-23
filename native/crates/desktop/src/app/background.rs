@@ -87,7 +87,7 @@ pub struct BackgroundLoad {
     pub blur: u8,
 }
 
-/// The rows of the Settings card, in the order Electron's theme picker shows them, with the
+/// The rows of the Settings card, in the order Dawsha 1's theme picker shows them, with the
 /// preview last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CardRow {
@@ -105,7 +105,7 @@ pub enum CardRow {
     Preview,
 }
 
-/// Opens the system picker with the image types Electron offers.
+/// Opens the system picker with the image types Dawsha 1 offers.
 pub(super) fn pick() -> Task<Msg> {
     crate::work::perform(
         async {
@@ -279,7 +279,7 @@ pub fn can_remove(app: &App) -> bool {
     app.settings.background_image.path.is_some()
 }
 
-/// The Settings card rows that show now, in Electron's order with the error (when there is one)
+/// The Settings card rows that show now, in Dawsha 1's order with the error (when there is one)
 /// after the file and the preview last.
 pub fn card_rows(app: &App) -> Vec<CardRow> {
     let mut rows = vec![CardRow::Show, CardRow::File];

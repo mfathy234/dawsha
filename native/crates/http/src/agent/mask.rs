@@ -1,4 +1,4 @@
-//! Hides known secret values in text and JSON, as Electron's `maskSecrets` does: whole tokens of six characters or more,
+//! Hides known secret values in text and JSON, as Dawsha 1's `maskSecrets` does: whole tokens of six characters or more,
 //! in the spellings a server or an error can echo them in.
 
 use serde_json::Value;

@@ -1,6 +1,6 @@
 //! The Codex and Antigravity limit readings, read on one background thread. The window asks once a minute; the readers keep their
 //! own holds, so a request inside a hold reads nothing. The program that runs `agy usage` is found the way Missions finds the
-//! worker CLIs, and `DAWSHA_AGY_COMMAND` names it as in Electron.
+//! worker CLIs, and `DAWSHA_AGY_COMMAND` names it as in Dawsha 1.
 
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use crate::services::now_millis;
 
 /// How often the readings are asked for.
 pub const LIMITS_REFRESH: Duration = Duration::from_secs(60);
-/// The environment variable that names Antigravity's program, as the Electron app reads it.
+/// The environment variable that names Antigravity's program, as Dawsha 1 reads it.
 pub const AGY_COMMAND_VAR: &str = "DAWSHA_AGY_COMMAND";
 
 /// The window's handle to the reader thread: one ask sends a request, and each answer is one reading.

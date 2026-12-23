@@ -1,5 +1,5 @@
 //! Tests for the quota adapter: the window's account readings become the engine's limit store. Only Claude has a reading here, and a
-//! provider without one has no entry, so its workers wait as in Electron.
+//! provider without one has no entry, so its workers wait as in Dawsha 1.
 
 use dawsha_accounts::{LimitEntry, LimitWindow};
 use dawsha_desktop::missions_ui::quota::{store_from_accounts, CLAUDE};

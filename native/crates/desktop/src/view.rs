@@ -8,7 +8,7 @@ use iced::{window, Element, Length, Padding};
 
 pub(crate) use chat::under_corner as chat_under_corner;
 
-/// The height of a compared pair's header and footer, as the released app's.
+/// The height of a compared pair's header and footer, as Dawsha 1's.
 pub(crate) const COMPARE_HEAD: f32 = 40.0;
 pub(crate) const COMPARE_FOOT: f32 = 48.0;
 

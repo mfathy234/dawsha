@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Maximum agent rules file size, matching Electron.
+/// Maximum agent rules file size, matching Dawsha 1.
 pub const RULES_MAX_BYTES: usize = 128 * 1024;
 const BUILT_IN_RULES: usize = 23;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -70,7 +70,7 @@ pub struct FeatureState {
 pub struct RulesInfo {
     /// The file's path.
     pub path: PathBuf,
-    /// Number of shipped activity rules, matching Electron's rules engine.
+    /// Number of shipped activity rules, matching Dawsha 1's rules engine.
     pub built_in: usize,
     /// Whether the file exists.
     pub exists: bool,
@@ -276,7 +276,7 @@ pub fn set_feature(config: &Path, id: FeatureId, on: bool) -> Result<Vec<Feature
     Ok(feature_states(&env))
 }
 
-/// Returns the Claude settings folder, honoring Electron's environment overrides.
+/// Returns the Claude settings folder, honoring Dawsha 1's environment overrides.
 pub fn claude_config_from(
     user_profile: Option<&Path>,
     home: Option<&Path>,

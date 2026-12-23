@@ -88,7 +88,7 @@ fn spawn(
     if opening.full_access {
         access.set(kind, true);
     }
-    // A command put in place of the agent gets no flags of ours, as in Electron.
+    // A command put in place of the agent gets no flags of ours, as in Dawsha 1.
     if super::starts_with_full_access(access, index) {
         crate::settings_start::add_full_access(&mut extra, kind, access);
     }

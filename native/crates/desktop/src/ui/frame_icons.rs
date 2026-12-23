@@ -1,4 +1,4 @@
-//! Icons only the app frame uses, taken from the Electron app.
+//! Icons only the app frame uses, taken from Dawsha 1.
 
 use super::icons::Icon;
 
@@ -20,13 +20,13 @@ pub const DATABASE: Icon = Icon {
     body: r#"<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>"#,
     stroke: 1.75,
 };
-/// `layoutGrid` in the Electron icon set: the Grid layout.
+/// `layoutGrid` in the Dawsha 1 icon set: the Grid layout.
 pub const LAYOUT_GRID: Icon = Icon {
     size: 16,
     body: r#"<rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/>"#,
     stroke: 1.75,
 };
-/// `layoutBoard` in the Electron icon set: the Board layout.
+/// `layoutBoard` in the Dawsha 1 icon set: the Board layout.
 pub const LAYOUT_BOARD: Icon = Icon {
     size: 16,
     body: r#"<rect x="3.5" y="3.5" width="4.5" height="17" rx="1.5"/><rect x="9.75" y="3.5" width="4.5" height="11" rx="1.5"/><rect x="16" y="3.5" width="4.5" height="14" rx="1.5"/>"#,

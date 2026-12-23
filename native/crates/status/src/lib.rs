@@ -65,7 +65,7 @@ fn number(value: Option<&Value>) -> Option<f64> {
     value.and_then(Value::as_f64).filter(|n| n.is_finite())
 }
 
-/// Infers a model family using the Electron status-line matching rules.
+/// Infers a model family using the Dawsha 1 status-line matching rules.
 pub fn model_family(text: Option<&str>) -> ModelFamily {
     let value = text.unwrap_or_default().to_lowercase();
     if value.contains("opus") {
@@ -307,7 +307,7 @@ pub fn initial_attention() -> AttentionMemory {
     }
 }
 
-/// Applies the Electron grace, focus, completion, and notification cooldown rules.
+/// Applies the Dawsha 1 grace, focus, completion, and notification cooldown rules.
 pub fn step_attention(memory: AttentionMemory, obs: AttentionObservation) -> AttentionStep {
     let watching = obs.focused && obs.window_focused;
     let needs = obs.waiting && obs.status != ObservedStatus::Exited;
@@ -667,5 +667,5 @@ pub fn uninstall_bridge(where_: &BridgeLocations) -> BridgeResult {
     }
 }
 
-/// The hook script, byte for byte the one the Electron app installs.
+/// The hook script, byte for byte the one Dawsha 1 installs.
 pub const BRIDGE_SCRIPT: &str = include_str!("statusline-bridge.js");

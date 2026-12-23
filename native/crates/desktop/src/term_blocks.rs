@@ -1,5 +1,5 @@
 //! A terminal's history split into blocks: prompts, tool calls and replies, shell commands and permission
-//! questions, by the rules of the released app. Terminal output is untrusted: it is only ever shown or copied.
+//! questions, by the rules of Dawsha 1. Terminal output is untrusted: it is only ever shown or copied.
 
 use crate::pane::Kind;
 use dawsha_core::message::HistoryRow;

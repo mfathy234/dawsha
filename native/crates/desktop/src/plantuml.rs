@@ -1,4 +1,4 @@
-//! PlantUML diagrams drawn by Java on this computer, as Electron draws them. The callers run these away from the
+//! PlantUML diagrams drawn by Java on this computer, as Dawsha 1 draws them. The callers run these away from the
 //! window thread.
 
 use sha2::{Digest, Sha256};

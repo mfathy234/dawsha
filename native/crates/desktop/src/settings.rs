@@ -143,7 +143,7 @@ impl Theme {
         }
     }
 
-    /// The display name used by Electron's appearance picker.
+    /// The display name used by Dawsha 1's appearance picker.
     pub const fn name(self) -> &'static str {
         match self {
             Self::GridDark => "Dawsha",
@@ -256,7 +256,7 @@ pub struct Settings {
     pub theme: Theme,
     /// Optional accent override applied to the selected theme.
     pub accent: Accent,
-    /// The accent swatch picked in the released app; empty keeps the theme's own.
+    /// The accent swatch picked in Dawsha 1; empty keeps the theme's own.
     pub theme_accent: String,
     pub confirm_close: bool,
     /// The folder new sessions start in; None is the supervisor's own folder.
@@ -271,11 +271,11 @@ pub struct Settings {
     pub notify_needs: bool,
     /// Whether Claude and Codex limit warnings are shown.
     pub warn_usage_limits: bool,
-    /// Electron-compatible saved-account rotation and switch behavior.
+    /// Dawsha 1 compatible saved-account rotation and switch behavior.
     pub account_settings: dawsha_accounts::AccountSettings,
     /// Limit windows already warned about, kept across launches.
     pub warned_usage_windows: Map<String, Value>,
-    /// Whether Windows notifications play the system sound (Electron's `sessionInfo.sound`).
+    /// Whether Windows notifications play the system sound (Dawsha 1's `sessionInfo.sound`).
     pub notification_sound: bool,
     /// Whether long completed shell commands show a Windows notification.
     pub notify_long_commands: bool,
@@ -283,7 +283,7 @@ pub struct Settings {
     pub catch_up: bool,
     /// Whether Windows startup launches the main window hidden with the tray icon available.
     pub start_hidden: bool,
-    /// What the main window's close button does (Electron's `desktop.closeBehavior`).
+    /// What the main window's close button does (Dawsha 1's `desktop.closeBehavior`).
     pub close_behavior: CloseBehavior,
     /// Words and patterns that colour terminal lines.
     pub highlights: Highlights,
@@ -297,7 +297,7 @@ pub struct Settings {
     pub saved_prompts: Vec<SavedPrompt>,
     /// Whether a session's tag word takes the tag's colour.
     pub color_sessions_by_tag: bool,
-    /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
+    /// Whether text copied inside Dawsha is kept in the clipboard history (Dawsha 1's `clipboardHistory`).
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
@@ -325,7 +325,7 @@ pub struct Settings {
     pub pip_stats: crate::pip_stats::PipStats,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
-    /// Whether minimising Dawsha opens the Mini window (Electron's `miniWindow.showOnMinimize`).
+    /// Whether minimising Dawsha opens the Mini window (Dawsha 1's `miniWindow.showOnMinimize`).
     pub mini_on_minimize: bool,
     /// Whether the person has been told that closing left Dawsha in the tray.
     pub tray_notice_shown: bool,
@@ -335,7 +335,7 @@ pub struct Settings {
     pub mini_compact: bool,
     /// Whether idle and ended sessions are shown in Mini.
     pub mini_idle_open: bool,
-    /// The setup command run in a new worktree of each folder, keyed by folder (Electron's per-project `worktreeSetup`).
+    /// The setup command run in a new worktree of each folder, keyed by folder (Dawsha 1's per-project `worktreeSetup`).
     pub worktree_setup: BTreeMap<String, String>,
     /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
     pub merge_confirmed: BTreeSet<String>,
@@ -345,7 +345,7 @@ pub struct Settings {
     pub merge_commands: BTreeMap<String, String>,
     /// Why a saved session was closed by a tidy-up, by agent session id.
     pub tidy_notes: BTreeMap<String, String>,
-    /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
+    /// The local run commands the user saved for each checkout, kept under `runCommands` as Dawsha 1 keeps them.
     pub run_commands: Vec<RunOverride>,
     /// Provider projects hidden on the Team Board.
     pub devops_hidden_project_ids: Vec<String>,
@@ -375,7 +375,7 @@ pub struct Settings {
     pub files_tests_rerun: bool,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
-    /// The checks that run after a reply, by project id (Electron's `turnChecks`).
+    /// The checks that run after a reply, by project id (Dawsha 1's `turnChecks`).
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
     /// Which agents start without their permission questions.
     pub full_access: FullAccess,
@@ -383,9 +383,9 @@ pub struct Settings {
     pub presets: Vec<SessionPreset>,
     /// Line length and ligatures.
     pub terminal_text: crate::settings_terminal::TerminalText,
-    /// Electron's warm tone: neutral greys in place of blue greys.
+    /// Dawsha 1's warm tone: neutral greys in place of blue greys.
     pub warm_tone: bool,
-    /// Electron's pane style and frame.
+    /// Dawsha 1's pane style and frame.
     pub appearance: crate::appearance::Appearance,
     /// The smaller Settings rows.
     pub more: crate::settings_more::More,
@@ -401,9 +401,9 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Whether agents may use the plan and checks tools of their own session.
     pub session_tools: SessionToolAccess,
-    /// Electron's `http`: what agents may do with the HTTP workspace.
+    /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
-    /// Review comments on changed lines (Electron's `reviewDrafts`).
+    /// Review comments on changed lines (Dawsha 1's `reviewDrafts`).
     pub review_drafts: Vec<crate::review_drafts::ReviewDraft>,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
@@ -414,21 +414,21 @@ pub struct Settings {
     pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
-    /// The Projects page's tasks (Electron's `tasks`).
+    /// The Projects page's tasks (Dawsha 1's `tasks`).
     pub tasks: Vec<crate::project_tasks::Task>,
-    /// The user's own shortcuts by command id (Electron's `keybindings`).
+    /// The user's own shortcuts by command id (Dawsha 1's `keybindings`).
     pub keybindings: crate::shortcuts::Overrides,
-    /// The key that opens the command palette (Electron's `paletteShortcut`).
+    /// The key that opens the command palette (Dawsha 1's `paletteShortcut`).
     pub palette_shortcut: String,
     /// The commands lately run from the palette, newest first.
     pub palette_recent: Vec<String>,
-    /// The picture behind the session panes (Electron's `theme.image`).
+    /// The picture behind the session panes (Dawsha 1's `theme.image`).
     pub background_image: BackgroundImage,
     /// Session names, tags, pins, notes, snoozes and spending limits.
     pub care: crate::care::Store,
     /// The Sessions page: its layout, grid style, dimming and Side panel.
     pub sessions: crate::sessions_prefs::SessionsPrefs,
-    /// The saved named layouts (Electron's `layouts`), kept as they were written.
+    /// The saved named layouts (Dawsha 1's `layouts`), kept as they were written.
     pub layouts: Vec<Value>,
     /// Scheduled runs and the prompt queue.
     pub automation: crate::automation::saved::Automation,
@@ -439,11 +439,11 @@ pub struct Settings {
 pub struct BackgroundImage {
     /// Whether the picture shows; never true without a path.
     pub enabled: bool,
-    /// The picture file the user chose, kept where it is as Electron keeps it.
+    /// The picture file the user chose, kept where it is as Dawsha 1 keeps it.
     pub path: Option<String>,
     /// The dim over the picture, in percent from 0 to [`DIM_MAX`].
     pub dim: u8,
-    /// The blur over the picture, in pixels from 0 to [`BLUR_MAX`] (Electron's `blur`).
+    /// The blur over the picture, in pixels from 0 to [`BLUR_MAX`] (Dawsha 1's `blur`).
     pub blur: u8,
 }
 
@@ -573,7 +573,7 @@ impl Default for Settings {
     }
 }
 
-/// How long a worktree setup command may be, in characters (the same limit as Electron's editor).
+/// How long a worktree setup command may be, in characters (the same limit as Dawsha 1's editor).
 pub const SETUP_COMMAND_MAX: usize = 8000;
 
 /// Saves the current folder's setup command, trimming it and removing the entry when it is blank.

@@ -1,4 +1,4 @@
-//! The address rules, with the released app's own cases. Nothing here starts a web view.
+//! The address rules, with Dawsha 1's own cases. Nothing here starts a web view.
 
 use dawsha_browser::{is_web_url, navigation_allowed, parse_browser_address};
 

@@ -40,7 +40,7 @@ fn icon_item<'a>(
     ui::menu_item(look, Lead::Icon(icon), label, None, false, message)
 }
 
-/// How long ago a branch last got a commit, as the released app words it.
+/// How long ago a branch last got a commit, as Dawsha 1 words it.
 fn ago(stamp: u64, now: u64) -> Option<String> {
     if stamp == 0 {
         return None;

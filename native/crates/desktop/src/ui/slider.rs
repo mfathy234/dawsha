@@ -1,5 +1,5 @@
 //! The slider: a track for a whole number, with its value and unit at the right, as
-//! Electron's range inputs in the theme picker. Dragging reports each step; letting go reports once.
+//! Dawsha 1's range inputs in the theme picker. Dragging reports each step; letting go reports once.
 
 use super::look::{Ink, Look};
 use super::tokens::{R_PILL, SP2, SP_H};

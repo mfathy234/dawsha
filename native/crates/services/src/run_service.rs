@@ -1,4 +1,4 @@
-//! The run command service: validates a checkout, detects and saves commands, and starts only what the user selected (main/runCommands/service.ts).
+//! The run command service: validates a checkout, detects and saves commands, and starts only what the user selected.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

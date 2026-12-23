@@ -1,4 +1,4 @@
-//! The debug service the app uses: validates requests, saves breakpoints, and drives the sessions (sessions.ts and the host's op table).
+//! The debug service the app uses: validates requests, saves breakpoints, and drives the sessions.
 //! The adapters run in this process. Each output chunk is sent at once, split at 80,000 characters, with a rising seq per app.
 
 use std::collections::{BTreeSet, HashMap};

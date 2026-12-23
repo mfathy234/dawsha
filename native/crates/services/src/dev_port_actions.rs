@@ -1,4 +1,4 @@
-//! What the port list shows and what Dawsha may stop: the uptime text, the browser address, the visible rows, and the stop rules and dialog wording (shared/devPorts.ts).
+//! What the port list shows and what Dawsha may stop: the uptime text, the browser address, the visible rows, and the stop rules and dialog wording.
 
 use crate::dev_ports::{DevPort, ListenHost, PortNoise, StopConfirmation, LAST_REGISTERED_PORT};
 

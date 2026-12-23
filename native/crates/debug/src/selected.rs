@@ -1,4 +1,4 @@
-//! The last run configuration chosen per checkout, in a small file of its own (selectedStore.ts).
+//! The last run configuration chosen per checkout, in a small file of its own.
 
 use std::path::PathBuf;
 use std::sync::Mutex;

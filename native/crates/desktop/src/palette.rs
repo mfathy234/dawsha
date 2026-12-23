@@ -1,4 +1,4 @@
-//! The command palette's matching, ranking, groups and group jumps, as the Electron app does them.
+//! The command palette's matching, ranking, groups and group jumps, as Dawsha 1 does them.
 
 /// The order the groups are listed in; other groups come after these.
 pub const GROUP_ORDER: [&str; 5] = [
@@ -243,7 +243,7 @@ pub fn build_groups<T: PaletteItem>(items: &[T], query: &str, recents: &[String]
         .iter()
         .map(|(row, _)| items[row.index].group().to_string())
         .collect();
-    // Labels keep the order the items have, as ties between unknown groups do in Electron.
+    // Labels keep the order the items have, as ties between unknown groups do in Dawsha 1.
     scored.sort_by(|a, b| b.1.total_cmp(&a.1));
     let mut groups = collect(items, scored.into_iter().map(|(row, _)| row).collect());
     groups.sort_by_key(|group| {

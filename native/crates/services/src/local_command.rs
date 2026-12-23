@@ -1,4 +1,4 @@
-//! Runs local tools (Docker, PowerShell, ps) with a timeout, a pinned environment and no inherited DOCKER_ settings (dockerCli.ts, serviceResources.ts).
+//! Runs local tools (Docker, PowerShell, ps) with a timeout, a pinned environment and no inherited DOCKER_ settings.
 
 use std::io::Read;
 use std::io::{BufRead, BufReader};

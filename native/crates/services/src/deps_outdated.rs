@@ -1,4 +1,4 @@
-//! Outdated-package checks for npm, pnpm, Yarn, NuGet and pip: the parsers of each manager's report, the commands that check and update, and the names shown to people (shared/depsOutdated.ts).
+//! Outdated-package checks for npm, pnpm, Yarn, NuGet and pip: the parsers of each manager's report, the commands that check and update, and the names shown to people.
 
 use std::collections::HashSet;
 

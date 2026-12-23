@@ -30,7 +30,7 @@ pub struct HttpRegionPlan {
     pub code_drawer: Option<HttpRegion>,
 }
 
-/// Calculates non-overlapping bounds using the Electron HTTP pane widths.
+/// Calculates non-overlapping bounds using the Dawsha 1 HTTP pane widths.
 pub fn http_region_plan(width: f32, height: f32, layout: HttpLayout) -> HttpRegionPlan {
     let sidebar_width = width.min(272.0);
     let content_width = (width - sidebar_width).max(0.0);

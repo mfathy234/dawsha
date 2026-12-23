@@ -16,20 +16,20 @@ pub const MAX_PIXELS: u64 = 36_000_000;
 /// The longest side a kept picture is scaled to. A 4K screen is 3840 wide; the grid stretches
 /// this copy to the window, so a larger copy would only use memory.
 pub const MAX_SIDE: u32 = 2560;
-/// The dim a new picture starts with, in percent. Electron starts at 60; Dawsha starts at 70
+/// The dim a new picture starts with, in percent. Dawsha 1 starts at 60; Dawsha starts at 70
 /// because with 60 the Daylight Dark theme (dark terminal on a light surface) reads at 3.57:1 over
 /// a white picture, and 68 is the lowest dim that reaches 4.5:1 there. A dim the person chose is
 /// kept as it is, even below this.
 pub const DIM_DEFAULT: u8 = 70;
-/// The most a picture is dimmed, in percent: Electron's slider stops here.
+/// The most a picture is dimmed, in percent: Dawsha 1's slider stops here.
 pub const DIM_MAX: u8 = 90;
-/// The blur Electron starts with, in pixels.
+/// The blur Dawsha 1 starts with, in pixels.
 pub const BLUR_DEFAULT: u8 = 0;
-/// The most a picture is blurred, in pixels: Electron's slider stops here.
+/// The most a picture is blurred, in pixels: Dawsha 1's slider stops here.
 pub const BLUR_MAX: u8 = 20;
 /// The window width the blur radius is measured on, in pixels.
 pub const BLUR_REFERENCE_WIDTH: u32 = 1280;
-/// The extensions the picker offers, as Electron's picker does.
+/// The extensions the picker offers, as Dawsha 1's picker does.
 pub const PICKABLE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 
 const MAX_DECODE_SIDE: u32 = 16_384;

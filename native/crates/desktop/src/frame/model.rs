@@ -1,4 +1,4 @@
-//! The words and order of the sidebar, as the Electron app has them: state words, project marks,
+//! The words and order of the sidebar, as Dawsha 1 has them: state words, project marks,
 //! times, sorting, filtering and the groups.
 
 use super::project::{Project, Sort};

@@ -1,4 +1,4 @@
-//! Antigravity's account limits: the quota rows `agy usage` prints, read the way the Electron app reads them. The program runs
+//! Antigravity's account limits: the quota rows `agy usage` prints, read the way Dawsha 1 reads them. The program runs
 //! with fixed arguments, without a shell, and never as a script shim.
 
 use dawsha_accounts::{LimitEntry, LimitWindow};

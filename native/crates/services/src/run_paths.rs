@@ -1,4 +1,4 @@
-//! Resolves a checkout-relative path to a real file or folder, refusing anything that escapes the checkout (main/runCommands/paths.ts).
+//! Resolves a checkout-relative path to a real file or folder, refusing anything that escapes the checkout.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};

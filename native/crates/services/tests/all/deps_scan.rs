@@ -1,4 +1,4 @@
-//! Finds package projects in a checkout folder: manifests, lock files, skipped folders and links (main/depsRunner.ts detectProjectsIn).
+//! Finds package projects in a checkout folder: manifests, lock files, skipped folders and links.
 
 use crate::common::TempTree;
 use dawsha_services::deps_outdated::DepsManager;

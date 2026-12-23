@@ -1,9 +1,9 @@
-//! Start with Windows: reads and writes the app's Run entry and its approval, as Electron's login item APIs do.
+//! Start with Windows: reads and writes the app's Run entry and its approval, as Dawsha 1's login item APIs do.
 
 use crate::desktop_settings::{login_item_args, DesktopSettings};
 use crate::startup_registry::StartupRegistry;
 
-/// Value name of the Run entry. Electron defaults it to the AppUserModelId the app sets at start.
+/// Value name of the Run entry. Dawsha 1 defaults it to the AppUserModelId the app sets at start.
 pub const LOGIN_ITEM_NAME: &str = "io.github.mfathy234.dawsha";
 
 /// Login item state reported to the window.

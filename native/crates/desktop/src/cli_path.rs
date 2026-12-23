@@ -1,5 +1,5 @@
 //! The optional `dawsha-native` command: the installer puts it in `bin` beside the app, and Settings
-//! puts that folder on the user's PATH. The released app keeps the name `dawsha`.
+//! puts that folder on the user's PATH. Dawsha 1 keeps the name `dawsha`.
 
 use std::path::PathBuf;
 

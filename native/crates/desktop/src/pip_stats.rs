@@ -1,5 +1,5 @@
 //! Pip's counters for today (cheers, pets, naps) and its streak of days with a cheer, kept under `pipStats`
-//! with the rules of the Electron app. Pure.
+//! with the rules of Dawsha 1. Pure.
 
 use chrono::{Days, NaiveDate};
 use serde_json::{json, Value};

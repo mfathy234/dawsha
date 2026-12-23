@@ -14,7 +14,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-/// Electron's `APPROVAL_TIMEOUT_MS`.
+/// Dawsha 1's `APPROVAL_TIMEOUT_MS`.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 /// Waiting requests of one pane; further ones are refused.
 const WAITING_PER_PANE: usize = 5;

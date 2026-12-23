@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 /// Result of importing a cURL command, including credentials moved to secret storage.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurlImport {
-    /// Electron-compatible HTTP request data.
+    /// Dawsha 1 compatible HTTP request data.
     pub request: Value,
     /// Whether a literal bearer token was moved out of the request.
     pub moved_token: bool,

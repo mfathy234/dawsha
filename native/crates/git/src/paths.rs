@@ -1,4 +1,4 @@
-//! Path text helpers that mirror the Electron code: slash-normalised, case-folded on Windows, lexically resolved.
+//! Path text helpers that mirror the Dawsha 1 code: slash-normalised, case-folded on Windows, lexically resolved.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -73,7 +73,7 @@ pub fn real_path(path: &Path) -> Option<PathBuf> {
     })
 }
 
-/// The path with its letters lower-cased on Windows, the way the Electron comparisons fold case.
+/// The path with its letters lower-cased on Windows, the way the Dawsha 1 comparisons fold case.
 pub fn fold_case(path: &Path) -> PathBuf {
     if cfg!(windows) {
         PathBuf::from(path.to_string_lossy().to_lowercase())
@@ -88,7 +88,7 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 /// Whether `path` lies strictly inside `root`. Both are resolved first; a name that starts with `..` counts as outside,
-/// as the Electron check does.
+/// as the Dawsha 1 check does.
 pub fn inside_root(root: &Path, path: &Path) -> bool {
     let root = normalize_lexically(root);
     let path = normalize_lexically(path);

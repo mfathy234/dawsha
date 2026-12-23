@@ -1,4 +1,4 @@
-//! The icons only the Files screen draws, from the released app's explorer and debug icon sets.
+//! The icons only the Files screen draws, from Dawsha 1's explorer and debug icon sets.
 
 use super::icons::Icon;
 

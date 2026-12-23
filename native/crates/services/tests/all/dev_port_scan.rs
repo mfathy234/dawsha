@@ -1,4 +1,4 @@
-//! The dev-port scanner with fake listeners, process table and clock: caching, table rereads, conflicts, and the stop rules (main/devPorts.ts and tests/unit/devPorts.test.ts).
+//! The dev-port scanner with fake listeners, process table and clock: caching, table rereads, conflicts, and the stop rules.
 
 use std::sync::{Arc, Mutex};
 

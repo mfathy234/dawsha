@@ -7,9 +7,9 @@ use dawsha_accounts::LimitEntry;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// How long Codex's reading is held, as the Electron app holds it.
+/// How long Codex's reading is held, as Dawsha 1 holds it.
 pub const CODEX_HOLD: Duration = Duration::from_secs(5);
-/// How long Antigravity's reading is held, as the Electron app holds it.
+/// How long Antigravity's reading is held, as Dawsha 1 holds it.
 pub const AGY_HOLD: Duration = Duration::from_secs(60);
 
 /// One reading and when it was taken; a reading that found nothing is held too.
@@ -59,7 +59,7 @@ impl Default for OtherLimits {
 }
 
 impl OtherLimits {
-    /// Readers with the Electron app's hold times.
+    /// Readers with Dawsha 1's hold times.
     pub fn new() -> Self {
         Self {
             codex: CachedReading::new(CODEX_HOLD),

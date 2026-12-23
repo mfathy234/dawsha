@@ -1,4 +1,4 @@
-//! Ported from tests/unit/transcript.test.ts: tool arguments, session parsing, turns and cutting a transcript.
+//! Tool arguments, session parsing, turns and cutting a transcript.
 
 use crate::common::{stamp, tool};
 use dawsha_recap::transcript::{cut_transcript, Entry};

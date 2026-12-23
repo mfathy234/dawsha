@@ -1,4 +1,4 @@
-//! The person's own to-dos on Home and the notes they keep for each day, saved with Electron's names. Pure.
+//! The person's own to-dos on Home and the notes they keep for each day, saved with Dawsha 1's names. Pure.
 
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

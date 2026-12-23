@@ -23,7 +23,7 @@ pub struct MongoClient {
 }
 
 impl MongoClient {
-    /// Opens MongoDB with Electron-compatible URI handling and connection timeouts.
+    /// Opens MongoDB with Dawsha 1 compatible URI handling and connection timeouts.
     pub fn connect(
         connection_string: &str,
         database: &str,
@@ -199,7 +199,7 @@ impl Driver for MongoClient {
     }
 }
 
-/// Converts bounded BSON documents into the same top-level field grid Electron displays.
+/// Converts bounded BSON documents into the same top-level field grid Dawsha 1 displays.
 pub fn documents_to_result(docs: Vec<Document>, limit: usize, ms: u64) -> QueryResult {
     let cap = limit.clamp(1, MAX_RESULT_ROWS);
     let truncated = docs.len() > cap;

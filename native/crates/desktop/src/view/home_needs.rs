@@ -14,7 +14,7 @@ use iced::{Element, Length};
 
 use super::home_marks::agent_mark;
 
-/// The most waiting sessions the card lists, as the Electron Home does.
+/// The most waiting sessions the card lists, as the Dawsha 1 Home does.
 const LIST_MAX: usize = 6;
 
 pub(super) fn needs_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
@@ -98,7 +98,7 @@ fn needs_item(
     session: u64,
     screen: &str,
 ) -> Element<'static, Msg> {
-    // Deny stands before Allow, as on the Electron card.
+    // Deny stands before Allow, as on the Dawsha 1 card.
     let mut ordered = item.replies.clone();
     if ordered.first() == Some(&QuickReply::Allow) {
         ordered.reverse();

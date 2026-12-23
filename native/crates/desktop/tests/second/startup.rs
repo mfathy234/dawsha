@@ -46,7 +46,7 @@ impl StartupRegistry for FakeRegistry {
 }
 
 #[test]
-fn enabling_uses_the_native_value_name_and_never_the_electron_one() {
+fn enabling_uses_the_native_value_name_and_never_the_dawsha_1_one() {
     let registry = FakeRegistry::default();
     let state = run(&registry, EXE, true, Some(true)).expect("start with Windows is set");
     assert!(state.supported && state.enabled);

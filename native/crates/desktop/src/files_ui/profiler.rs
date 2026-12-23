@@ -212,7 +212,7 @@ impl ProfilerState {
             }),
             std::process::id(),
         );
-        // The native app keeps its own data folder, apart from the Electron app's.
+        // The native app keeps its own data folder, apart from Dawsha 1's.
         let data_dir = dawsha_supervisor::paths::data_dir().join("profiler");
         let service = Arc::new(ProfilerService::new(
             Arc::new(backend),

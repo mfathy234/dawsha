@@ -1,5 +1,5 @@
 //! Keyboard shortcuts as text and as key presses: reading, printing, recording, saving overrides and
-//! finding conflicts, as the Electron app does them on Windows.
+//! finding conflicts, as Dawsha 1 does them on Windows.
 
 use iced::keyboard::{key, Key, Modifiers};
 use serde_json::Value;

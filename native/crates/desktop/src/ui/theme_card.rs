@@ -1,5 +1,5 @@
 //! A theme card for Settings: a small picture of the theme drawn in its own colours (a side
-//! column and a pane with a few lines and an accent mark) above its name, as the Electron
+//! column and a pane with a few lines and an accent mark) above its name, as the Dawsha 1
 //! theme grid shows it. The chosen card has an accent ring.
 
 use super::blocks::swatch;

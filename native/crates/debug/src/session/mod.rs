@@ -1,4 +1,4 @@
-//! One debug session: the adapter connection (plus js-debug style child connections) and the state the UI sees (session.ts).
+//! One debug session: the adapter connection (plus js-debug style child connections) and the state the UI sees.
 //! Its parts live in sibling modules: wire-level breakpoints, adapter events and child sessions, and inspection (stack, variables, evaluate).
 
 pub mod breakpoints_wire;

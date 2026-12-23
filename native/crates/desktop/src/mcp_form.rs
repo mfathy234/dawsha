@@ -1,4 +1,4 @@
-//! The Add and Edit form's state, its validation (Electron's sentences, word for word) and the draft it saves.
+//! The Add and Edit form's state, its validation (Dawsha 1's sentences, word for word) and the draft it saves.
 
 use crate::mcp_service::{is_secret_name, EditTarget, NewServer, Projects};
 use dawsha_mcp::ServerDraft;
@@ -283,7 +283,7 @@ impl McpForm {
         self.agents.contains(&"codex") || self.projects.is_empty()
     }
 
-    /// Checks every field the way Electron does and stores the problems. Returns true when the form can be saved.
+    /// Checks every field the way Dawsha 1 does and stores the problems. Returns true when the form can be saved.
     pub fn validate(&mut self) -> bool {
         self.errors = self.problems();
         self.errors.is_empty()

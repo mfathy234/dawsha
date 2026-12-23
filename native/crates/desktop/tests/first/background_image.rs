@@ -1,5 +1,5 @@
 //! The background picture: the real type from the first bytes, size and pixel limits, scaling to
-//! what a screen shows, and the dim steps Electron uses.
+//! what a screen shows, and the dim steps Dawsha 1 uses.
 
 use dawsha_desktop::background_image::{check_pixels, check_size, load, MAX_FILE_BYTES};
 use std::path::PathBuf;

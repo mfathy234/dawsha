@@ -11,7 +11,7 @@ const MAX_FOLDERS: usize = 40;
 const MAX_IGNORE_BYTES: u64 = 1024 * 1024;
 const BUDGET: Duration = Duration::from_secs(6);
 
-/// Summary of tracked and untracked changes with the Electron scan limits.
+/// Summary of tracked and untracked changes with the Dawsha 1 scan limits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DirtyReport {
     /// Changed tracked files, including staged changes.

@@ -28,7 +28,7 @@ pub struct PostgresClient {
 }
 
 impl PostgresClient {
-    /// Opens PostgreSQL with Electron-compatible loopback certificate handling.
+    /// Opens PostgreSQL with Dawsha 1 compatible loopback certificate handling.
     pub fn connect(connection: &ResolvedConnection, timeout_ms: u64) -> Result<Self, String> {
         if connection.engine != Engine::Postgres {
             return Err("This connection is not PostgreSQL.".into());

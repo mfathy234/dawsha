@@ -52,7 +52,7 @@ pub fn pipe_name() -> String {
     format!("dawsha-native-{user}{copy}")
 }
 
-/// Data folder of the native preview; separate from Electron Dawsha's profile. A portable copy keeps
+/// Data folder of the native preview; separate from Dawsha 1's profile. A portable copy keeps
 /// it beside the program.
 pub fn data_dir() -> PathBuf {
     portable::data_dir(

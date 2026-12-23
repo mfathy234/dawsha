@@ -1,4 +1,4 @@
-//! Ports tests/unit/timeline.test.ts (the parts ported so far): merging, filtering, search helpers, and labels.
+//! Merging, filtering, search helpers, and labels.
 
 use dawsha_timeline::timeline::{highlight_parts, merge_timeline, TimelineEvent, TimelineKind};
 

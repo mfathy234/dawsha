@@ -1,4 +1,4 @@
-//! The review comments Dawsha has already shown for each pull request, kept in the native data folder. As in Electron, a pull
+//! The review comments Dawsha has already shown for each pull request, kept in the native data folder. As in Dawsha 1, a pull
 //! request's unread comments are its comment total minus the total seen when it was last marked reviewed.
 
 use crate::delivery_ui::PrRow;

@@ -2,7 +2,7 @@
 
 #![cfg(windows)]
 
-use dawsha_accounts::{Account, AccountVault, Cipher, ElectronCipher, SavedLogin};
+use dawsha_accounts::{Account, AccountVault, Cipher, LocalStateCipher, SavedLogin};
 use dawsha_desktop::services::Keystore;
 use serde_json::Map;
 use std::fs;
@@ -48,7 +48,7 @@ fn missing_local_state_uses_dpapi_and_reads_its_tagged_record() {
     let mut vault = AccountVault::new(&root.join("vault"), Keystore::open(&root));
     vault
         .save(account(), &login())
-        .expect("save a fake login without Electron Local State");
+        .expect("save a fake login without Dawsha 1 Local State");
     assert_eq!(
         vault
             .read_login("0123456789abcdef")
@@ -87,10 +87,10 @@ fn damaged_local_state_refuses_to_save_and_keeps_the_existing_vault_bytes() {
 }
 
 #[test]
-fn existing_electron_format_record_still_opens_with_the_local_state_key() {
-    let root = scratch("electron");
+fn existing_dawsha_1_format_record_still_opens_with_the_local_state_key() {
+    let root = scratch("dawsha-1");
     let key = [37_u8; 32];
-    let protected = dawsha_winsafe::protect(&key).expect("protect fake Electron key");
+    let protected = dawsha_winsafe::protect(&key).expect("protect fake Dawsha 1 key");
     let mut wrapped = b"DPAPI".to_vec();
     wrapped.extend_from_slice(&protected);
     fs::write(
@@ -100,20 +100,20 @@ fn existing_electron_format_record_still_opens_with_the_local_state_key() {
             base64(&wrapped)
         ),
     )
-    .expect("write fake Electron Local State");
-    let electron = ElectronCipher::from_user_data(&root).expect("read fake Electron key");
-    let old_record = electron
-        .encrypt(b"made-up-electron-login")
-        .expect("encrypt legacy Electron record");
+    .expect("write fake Dawsha 1 Local State");
+    let dawsha_1 = LocalStateCipher::from_user_data(&root).expect("read fake Dawsha 1 key");
+    let old_record = dawsha_1
+        .encrypt(b"made-up-old-login")
+        .expect("encrypt legacy Dawsha 1 record");
     assert!(old_record.starts_with(b"v10"));
     let native = Keystore::open(&root);
     let new_record = native
-        .encrypt(b"made-up-new-electron-login")
-        .expect("write Electron-compatible record");
+        .encrypt(b"made-up-new-login")
+        .expect("write Dawsha 1 compatible record");
     assert!(new_record.starts_with(b"v10"));
     assert_eq!(
         native.decrypt(&old_record).expect("decrypt legacy record"),
-        b"made-up-electron-login"
+        b"made-up-old-login"
     );
     let _ = fs::remove_dir_all(root);
 }

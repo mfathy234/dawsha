@@ -1,4 +1,4 @@
-//! Ports tests/unit/timelineParse.test.ts: tool classification, patch counts, and the Claude and Codex parsers.
+//! Tool classification, patch counts, and the Claude and Codex parsers.
 
 use chrono::{TimeZone, Utc};
 use dawsha_timeline::parse::{create_line_parser, parse_timeline, LineAgent};

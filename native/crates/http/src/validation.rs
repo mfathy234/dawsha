@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-/// Validates required request fields and the Electron request model's bounds.
+/// Validates required request fields and the Dawsha 1 request model's bounds.
 pub fn validate_http_request(request: &Value) -> Result<(), String> {
     for (field, max) in [
         ("id", 599usize),

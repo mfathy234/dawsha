@@ -1,4 +1,4 @@
-//! What the person chose for Remote access, under the names Electron saves. Phone permissions are
+//! What the person chose for Remote access, under the names Dawsha 1 saves. Phone permissions are
 //! off until turned on.
 
 use dawsha_remote::Capabilities;
