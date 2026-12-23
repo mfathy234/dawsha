@@ -4,8 +4,9 @@
 use dawsha_core::ids::SessionId;
 use dawsha_desktop::pane::Kind;
 use dawsha_desktop::pane_session::{
-    match_claude, match_rollouts, resolve, ClaudeFile, Homes, Rollout, Term,
+    match_claude, match_rollouts, resolve, with_owners, ClaudeFile, Homes, Rollout, Term,
 };
+use dawsha_winsafe::process_tree::ProcessEntry;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -91,6 +92,40 @@ fn sessions_that_are_not_interactive_are_never_matched_by_folder() {
         &[file],
     );
     assert!(found.is_empty());
+}
+
+/// Two panes started together through a starter program, and a Claude outside Dawsha in the same folder.
+#[test]
+fn panes_started_together_keep_their_own_chats() {
+    let folder = "C:\\Work\\app";
+    let process = |pid, parent_pid, created| ProcessEntry {
+        pid,
+        parent_pid,
+        created: Some(created),
+        image: "x.exe".into(),
+    };
+    let processes = [
+        process(5, 1, 1),
+        process(10, 5, 10),
+        process(20, 5, 10),
+        process(11, 10, 12),
+        process(21, 20, 11),
+        process(31, 5, 11),
+    ];
+    let files = vec![
+        claude_file(21, "second", folder, LAUNCH + 100),
+        claude_file(31, "outside", folder, LAUNCH + 101),
+        claude_file(11, "first", folder, LAUNCH + 900),
+    ];
+    let terms = [
+        term(1, Kind::Claude, folder, 10, LAUNCH),
+        term(2, Kind::Claude, folder, 20, LAUNCH),
+        term(3, Kind::Claude, folder, 30, LAUNCH),
+    ];
+    let found = match_claude(&terms, &with_owners(&terms, files, &processes));
+    assert_eq!(found.get(&SessionId(1)).map(String::as_str), Some("first"));
+    assert_eq!(found.get(&SessionId(2)).map(String::as_str), Some("second"));
+    assert_eq!(found.get(&SessionId(3)), None, "nothing is guessed");
 }
 
 fn codex_meta(id: &str, cwd: &str, started: &str, extra: &str) -> String {
