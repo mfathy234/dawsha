@@ -182,6 +182,8 @@ pub struct Mine {
     pub tag: Option<Tag>,
     /// Pinned to the top of the sidebar.
     pub starred: bool,
+    /// Kept on screen beside a maximised pane.
+    pub pinned: bool,
     pub note: Option<Note>,
     pub snooze: Option<Snooze>,
     /// What runs when a turn finishes.

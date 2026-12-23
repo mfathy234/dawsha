@@ -314,7 +314,7 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
 /// The widget id of the right side panel's scroll area.
 pub const SIDE_SCROLL: &str = "side-panel-body";
 
-fn named_scroll<'a, M: 'a>(
+pub(super) fn named_scroll<'a, M: 'a>(
     look: &Look,
     id: &'static str,
     content: impl Into<Element<'a, M>>,

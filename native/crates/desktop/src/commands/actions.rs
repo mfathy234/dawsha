@@ -3,6 +3,7 @@
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::layouts::LayoutMsg;
+use crate::app::pane_menu::PaneMenuMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::term_tools::TermMsg;
@@ -69,7 +70,11 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "layout.save" => app.panes.iter().any(|pane| !pane.ended()),
         "layout.manage" => !app.sessions.layouts_open,
         "view.sidebar" => app.layout != Layout::Files,
-        "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
+        "pane.find" => {
+            files
+                || (has_pane && matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel))
+        }
+        "files.back" | "files.forward" | "files.replace" => files,
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
         "files.definition"
         | "files.implementation"
@@ -135,9 +140,12 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "pane.next-attention" => next_attention(app)
             .map(|s| vec![Msg::Sidebar(SidebarMsg::Open(s))])
             .unwrap_or_default(),
-        "pane.find" => {
+        "pane.find" if app.layout == Layout::Files => {
             vec![Msg::Files(FilesMsg::SetMode(FilesMode::Search))]
         }
+        "pane.find" => session(app)
+            .map(|s| vec![Msg::PaneMenu(PaneMenuMsg::Find(s))])
+            .unwrap_or_default(),
         "pane.diff" | "pane.changes" => vec![Msg::OpenPaneGit(app.focused)],
         "git.switch" => in_git(app, FilesMsg::ScmBranches),
         "git.stash" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Stash)),

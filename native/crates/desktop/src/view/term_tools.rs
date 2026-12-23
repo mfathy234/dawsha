@@ -33,6 +33,37 @@ fn at<'a>(x: f32, y: f32, content: impl Into<Element<'a, Msg>>) -> Element<'a, M
         .into()
 }
 
+fn find_bar<'a>(query: &str, stands: usize, count: usize, look: &Look) -> Element<'a, Msg> {
+    let found = match (query.is_empty(), count) {
+        (true, _) => String::new(),
+        (false, 0) => "No matches".to_string(),
+        (false, n) => format!("{} of {n}", stands.min(n - 1) + 1),
+    };
+    let tool = |icon, tip, message| {
+        ui::icon_btn(look, icon, tip, ui::IconSize::Sm, false, Some(msg(message)))
+    };
+    let field = ui::field(look, "Find", query)
+        .on_input(|text| msg(TermMsg::FindText(text)))
+        .on_submit(msg(TermMsg::FindStep(-1)))
+        .label("Find in the terminal")
+        .id(tools::find_id());
+    let bar = row![
+        container(field).width(Length::Fixed(200.0)),
+        container(text(look, Role::Caption, Ink::Text3, found)).width(Length::Fixed(72.0)),
+        tool(ui::icons::PREV, "Previous match", TermMsg::FindStep(-1)),
+        tool(ui::icons::NEXT, "Next match", TermMsg::FindStep(1)),
+        tool(ui::icons::CLOSE, "Close search", TermMsg::Close),
+    ]
+    .spacing(ui::tokens::SP1)
+    .align_y(iced::Alignment::Center);
+    let card = ui::menu::float(look, bar.into());
+    container(iced::widget::opaque(card))
+        .width(Length::Fill)
+        .padding(PANE_PAD)
+        .align_x(iced::Alignment::End)
+        .into()
+}
+
 pub(super) fn small<'a>(look: &Look, label: &'a str, message: TermMsg) -> Element<'a, Msg> {
     ui::btn(look, ui::Kind::Ghost, label)
         .size(ui::Size::Sm)
@@ -84,6 +115,10 @@ pub(super) fn over<'a>(
             if let Some(bar) = selection_bar(app, pane, i, &look) {
                 layers = layers.push(bar);
             }
+        }
+        Some(Open::Find { query, at: stands }) => {
+            let count = tools::find_rows(cache, query).len();
+            layers = layers.push(find_bar(query, *stands, count, &look));
         }
         Some(Open::Menu { at: point, block }) => {
             layers = layers.push(menu(app, pane, *point, *block, &look));

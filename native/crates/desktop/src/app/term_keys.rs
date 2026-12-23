@@ -99,6 +99,8 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             app.term.open = None;
             None
         }
-        Open::Pick { .. } | Open::Summary { .. } => (!shortcut).then(Task::none),
+        Open::Pick { .. } | Open::Summary { .. } | Open::Find { .. } => {
+            (!shortcut).then(Task::none)
+        }
     }
 }

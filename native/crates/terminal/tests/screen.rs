@@ -182,3 +182,18 @@ fn the_screen_says_whether_the_program_asked_for_bracketed_paste() {
     s.feed(b"\x1b[?2004l");
     assert!(!s.bracketed_paste());
 }
+
+#[test]
+fn clearing_the_history_keeps_the_screen() {
+    let mut s = Screen::new(10, 3);
+    s.feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+    let (before, top, _) = s.history();
+    assert_eq!(top, 2);
+    s.clear_history();
+    let (rows, top, offset) = s.history();
+    assert_eq!((top, offset), (0, 0));
+    let text = |rows: &[dawsha_core::message::HistoryRow]| {
+        rows.iter().map(|row| row.text.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(text(&rows), text(&before[2..]));
+}

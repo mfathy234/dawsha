@@ -320,6 +320,17 @@ impl Screen {
     }
 
     /// Scrolls the view into the history: positive `lines` go back (up), negative come forward.
+    /// Drops the lines that scrolled off; the screen itself stays.
+    pub fn clear_history(&mut self) {
+        self.term.scroll_display(Scroll::Bottom);
+        let gone = self.term.grid().history_size();
+        self.stamps.retain(|(row, _)| *row >= gone);
+        for (row, _) in &mut self.stamps {
+            *row -= gone;
+        }
+        self.term.grid_mut().clear_history();
+    }
+
     pub fn scroll(&mut self, lines: i32) {
         self.term.scroll_display(Scroll::Delta(lines));
     }

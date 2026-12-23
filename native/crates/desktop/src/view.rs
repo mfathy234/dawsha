@@ -107,6 +107,7 @@ pub(crate) mod palette;
 mod pane_drawer;
 mod pane_foot;
 mod pane_head;
+mod pane_menu;
 mod pane_quiet;
 mod pane_words;
 mod panel;
@@ -965,4 +966,8 @@ fn pane_view<'a>(
         body = column![body, drawer].into();
     }
     pane_quiet::frame(app, pane, i, focused, rect, &look, header, body)
+}
+
+pub(crate) fn pane_menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {
+    pane_head::menu_extras(app, i)
 }

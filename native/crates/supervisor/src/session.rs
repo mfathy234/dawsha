@@ -324,6 +324,10 @@ impl Session {
         self.screen.pictures()
     }
 
+    pub fn clear_history(&mut self) {
+        self.screen.clear_history();
+    }
+
     pub fn history(&self) -> (Vec<dawsha_core::message::HistoryRow>, u32, u32) {
         self.screen.history()
     }

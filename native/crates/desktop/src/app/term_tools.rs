@@ -9,7 +9,7 @@ use crate::term_blocks::{self, BlockKind};
 use crate::term_state::{Cache, Open, Summary, Want};
 use crate::theme::PANE_PAD;
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::{window_features, HistoryRow, Message, FEATURES};
+use dawsha_core::message::{window_features, HistoryRow, Message, FEATURES, FEATURE_CLEAR_HISTORY};
 use iced::widget::operation;
 use iced::Task;
 use std::time::{Duration, Instant};
@@ -47,6 +47,8 @@ pub enum TermMsg {
     SearchFiles,
     ShowRow(usize, usize),
     ToggleSummary,
+    FindText(String),
+    FindStep(i8),
     SummaryEarlier,
     SummaryRead(SessionId, Result<Vec<dawsha_chat::Turn>, String>),
     Decoded(SessionId, u32, Option<Decoded>),
@@ -55,6 +57,10 @@ pub enum TermMsg {
 
 pub fn reading_id() -> iced::widget::Id {
     iced::widget::Id::new("term-reading")
+}
+
+pub fn find_id() -> iced::widget::Id {
+    iced::widget::Id::new("term-find")
 }
 
 pub fn outline_id() -> iced::widget::Id {
@@ -114,7 +120,7 @@ pub(super) fn ask(app: &mut App, session: SessionId, want: Want) {
     // A refresh never replaces what is being read, nor a question still waiting for its answer.
     let reading = matches!(
         &app.term.open,
-        Some((s, Open::Reading { .. } | Open::Outline { .. })) if *s == session
+        Some((s, Open::Reading { .. } | Open::Outline { .. } | Open::Find { .. })) if *s == session
     );
     let waiting = app.term.pending.values().any(|(s, _)| *s == session);
     if want == Want::Bars && (reading || waiting) {
@@ -140,7 +146,10 @@ pub(super) fn ask(app: &mut App, session: SessionId, want: Want) {
 /// Takes the supervisor's messages meant for the terminal tools; returns the others.
 pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) -> Option<Message> {
     match message {
-        Message::Welcome { generation } if generation & FEATURES != 0 => app.term.rich = true,
+        Message::Welcome { generation } if generation & FEATURES != 0 => {
+            app.term.rich = true;
+            app.term.can_clear = generation & FEATURE_CLEAR_HISTORY != 0;
+        }
         Message::Image {
             session,
             id,
@@ -220,6 +229,10 @@ fn arrived(
     };
     let running = pane.activity == Some(dawsha_status::rules::RuleState::Working);
     let blocks = term_blocks::parse(&rows, pane.kind, running);
+    let copy = match want {
+        Want::CopyReply | Want::Export | Want::Handoff(_) => rows.clone(),
+        _ => Vec::new(),
+    };
     let cache = Cache {
         rows,
         blocks,
@@ -235,6 +248,12 @@ fn arrived(
     };
     match want {
         Want::Bars => Task::none(),
+        Want::Find => super::pane_menu_jobs::find(app, session),
+        Want::CopyReply => super::pane_menu_jobs::copy_reply(app, session, &copy),
+        Want::Export => super::pane_menu_transcript::export(app, session, &copy),
+        Want::Handoff(launcher) => {
+            super::pane_menu_transcript::handoff(app, session, launcher, &copy)
+        }
         Want::Reading => {
             let unfolded = app
                 .term
@@ -347,6 +366,31 @@ fn show_row(app: &mut App, session: SessionId, row: usize, from: usize, to: usiz
             Msg::Term(TermMsg::FlashDone)
         }),
     ])
+}
+
+/// The history rows that hold `query`, whatever its case.
+pub fn find_rows(cache: Option<&Cache>, query: &str) -> Vec<usize> {
+    let needle = query.to_lowercase();
+    let Some(cache) = cache.filter(|_| !needle.is_empty()) else {
+        return Vec::new();
+    };
+    cache
+        .rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.text.to_lowercase().contains(&needle))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn find_show(app: &mut App, session: SessionId) -> Task<Msg> {
+    let Some((_, Open::Find { query, at })) = app.term.open.as_ref() else {
+        return Task::none();
+    };
+    let row = find_rows(app.term.cache.get(&session), query)
+        .get(*at)
+        .copied();
+    row.map_or_else(Task::none, |row| show_row(app, session, row, row, row))
 }
 
 /// The view moved: the Reading view opens a long way back, when the wheel took it there.
@@ -644,6 +688,27 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             ])
         }
         TermMsg::ToggleSummary => summary(app),
+        TermMsg::FindText(text) => {
+            let Some((session, Open::Find { query, at })) = app.term.open.as_mut() else {
+                return Task::none();
+            };
+            let session = *session;
+            *query = text;
+            let count = find_rows(app.term.cache.get(&session), query).len();
+            *at = count.saturating_sub(1);
+            find_show(app, session)
+        }
+        TermMsg::FindStep(step) => {
+            let Some((session, Open::Find { query, at })) = app.term.open.as_mut() else {
+                return Task::none();
+            };
+            let session = *session;
+            let count = find_rows(app.term.cache.get(&session), query).len();
+            if count > 0 {
+                *at = (*at as i64 + i64::from(step)).rem_euclid(count as i64) as usize;
+            }
+            find_show(app, session)
+        }
         TermMsg::SummaryEarlier => {
             if let Some((_, Open::Summary { shown, .. })) = app.term.open.as_mut() {
                 *shown += SUMMARY_PAGE;

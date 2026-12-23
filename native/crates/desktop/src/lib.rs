@@ -95,6 +95,7 @@ pub mod palette;
 pub mod pane;
 pub mod pane_secrets;
 pub mod pane_session;
+mod pane_text;
 pub mod panel;
 pub mod path_utils;
 pub mod pip_fx;
