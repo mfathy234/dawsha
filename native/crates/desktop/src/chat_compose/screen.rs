@@ -93,11 +93,16 @@ pub fn permission_of(tail: &str) -> Permission {
 
 /// The last `rows` non-empty lines.
 pub fn screen_tail(lines: &[String], rows: usize) -> String {
+    last_rows(lines, rows).join("\n")
+}
+
+/// The last `rows` rows down to the last one with text.
+pub fn last_rows(lines: &[String], rows: usize) -> &[String] {
     let end = lines
         .iter()
         .rposition(|line| !line.trim().is_empty())
         .map_or(0, |at| at + 1);
-    lines[end.saturating_sub(rows)..end].join("\n")
+    &lines[end.saturating_sub(rows)..end]
 }
 
 /// True when the screen shows a picker (a model list, a settings screen) the chat has no way to draw.

@@ -17,8 +17,8 @@ pub use complete::{
     TokenKind,
 };
 pub use screen::{
-    detect_terminal_menu, limit_of, permission_of, screen_tail, Limit, Permission, Screen,
-    SCREEN_ROWS,
+    detect_terminal_menu, last_rows, limit_of, permission_of, screen_tail, Limit, Permission,
+    Screen, SCREEN_ROWS,
 };
 
 use crate::chat_log::PlanLine;

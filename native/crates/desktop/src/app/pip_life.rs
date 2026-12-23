@@ -5,7 +5,7 @@ use super::{update, App, Layout, Msg};
 use crate::companion_prefs::minute_of_day;
 use crate::home_needs::{quick_replies, QuickReply};
 use crate::mini::Pill;
-use crate::pane::{Kind, STATUS_TAIL_ROWS};
+use crate::pane::{status_tail, Kind};
 use crate::pip_life::{
     walk_spot, wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LOOK_EVERY,
     NUDGE_FOR, RECAP_AWAY,
@@ -293,8 +293,7 @@ fn ask(app: &mut App, now: Instant) {
     let Some(pane) = app.panes.iter().find(|p| p.snapshot.session.0 == session) else {
         return;
     };
-    let lines = pane.reading_lines();
-    let tail = lines[lines.len().saturating_sub(STATUS_TAIL_ROWS)..].join("\n");
+    let tail = status_tail(&pane.reading_lines());
     let prompt = crate::home_needs::prompt_line(&tail);
     let mut actions = Vec::new();
     if quick_replies(&tail).contains(&QuickReply::Allow) {

@@ -360,9 +360,7 @@ fn ready_for_text(pane: &Pane) -> bool {
         return true;
     }
     let lines = &pane.snapshot.lines;
-    let used = lines.iter().rposition(|line| !line.trim().is_empty());
-    let end = used.map_or(0, |last| last + 1);
-    let tail = lines[end.saturating_sub(crate::pane::STATUS_TAIL_ROWS)..end].join("\n");
+    let tail = crate::pane::status_tail(lines);
     let screen = tail.to_lowercase();
     let asking = [
         "do you trust",

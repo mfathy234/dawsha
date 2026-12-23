@@ -32,8 +32,13 @@ fn a_claude_permission_prompt_counts_as_waiting() {
         generation: 1,
         seq: 0,
         cols: 44,
-        rows: screen.len() as u16,
-        lines: screen.iter().map(|s| s.to_string()).collect(),
+        rows: screen.len() as u16 + 30,
+        // A fresh agent draws at the top of a tall pane, far above its last row.
+        lines: screen
+            .iter()
+            .map(|s| s.to_string())
+            .chain(std::iter::repeat_n(String::new(), 30))
+            .collect(),
         styles: vec![],
         cursor: dawsha_core::snapshot::Cursor { row: 0, col: 0 },
     };

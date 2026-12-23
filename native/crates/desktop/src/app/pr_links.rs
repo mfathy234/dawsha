@@ -17,8 +17,7 @@ const TAIL_ROWS: usize = 60;
 pub(super) fn scan(app: &mut App) -> Task<Msg> {
     let found: Vec<(String, u64, String)> = watched_panes(app)
         .filter_map(|(pane, _)| {
-            let lines = &pane.snapshot.lines;
-            let tail = lines[lines.len().saturating_sub(TAIL_ROWS)..].join("\n");
+            let tail = crate::chat_compose::screen_tail(&pane.snapshot.lines, TAIL_ROWS);
             let (number, url) = find_pr_url(&tail)?;
             Some((pane.snapshot.session.0.to_string(), number, url))
         })
