@@ -1,7 +1,7 @@
 //! Pip's state, kept up to date from the panes on every tick, and its counters for today.
 
 use super::prefs::change_settings;
-use super::{pip_life, App};
+use super::{pip_life, pip_play, App};
 use crate::companion::{animates, Mood};
 use crate::mini::{pill_for, Pill};
 use crate::pip_stats::Stat;
@@ -26,6 +26,7 @@ pub(super) fn companion_tick(app: &mut App) {
     app.companion.advance(now, animate);
     app.companion.asleep = shown == Mood::Sleeping;
     pip_life::tick(app, &pills, now);
+    pip_play::tick(app, shown, now);
     if !app.settings.companion {
         return;
     }

@@ -5,7 +5,7 @@ use super::prefs::{change_settings, save_now};
 use super::{update, HomeBoardMsg, Msg};
 use crate::app::App;
 use crate::home_data::{HomeAsk, HomeUndo};
-use crate::home_layout::{preset, widget_info, HomeLayout};
+use crate::home_layout::{preset, widget_info, widget_title, HomeLayout};
 use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 use std::time::{Duration, Instant};
@@ -13,8 +13,10 @@ use std::time::{Duration, Instant};
 /// How long Undo stays on screen.
 const UNDO_FOR: Duration = Duration::from_secs(8);
 
-fn title(id: &str) -> &'static str {
-    widget_info(id).map_or("Card", |info| info.title)
+fn title(app: &App, id: &str) -> String {
+    widget_info(id)
+        .map_or("Card", |_| widget_title(id, app.settings.pip.who))
+        .to_string()
 }
 
 /// Offers to take back a change from `before`; repeated changes of the same kind go back to the first.
@@ -51,9 +53,8 @@ fn confirmed(app: &mut App) {
             if app.home.board.selected == Some(id) {
                 app.home.board.selected = None;
             }
-            replace(app, format!("{} removed", title(id)), |layout| {
-                layout.without(id)
-            });
+            let name = title(app, id);
+            replace(app, format!("{name} removed"), |layout| layout.without(id));
         }
         Some(HomeAsk::Preset(id)) => {
             let name = preset(id).map_or("New", |preset| preset.title);
@@ -70,7 +71,8 @@ fn confirmed(app: &mut App) {
 fn let_go(app: &mut App, id: &str, what: &str) {
     save_now(app);
     if let Some(before) = app.home.board.before.take() {
-        remember(app, format!("{} {what}", title(id)), before);
+        let name = title(app, id);
+        remember(app, format!("{name} {what}"), before);
     }
 }
 
@@ -173,22 +175,24 @@ pub(super) fn arrange(app: &mut App, message: HomeBoardMsg) {
         HomeBoardMsg::Deselect => app.home.board.selected = None,
         HomeBoardMsg::Step(by) => {
             if let Some(id) = app.home.board.selected {
-                replace(app, format!("{} moved", title(id)), |layout| {
+                let name = title(app, id);
+                replace(app, format!("{name} moved"), |layout| {
                     layout.stepped(id, by)
                 });
             }
         }
         HomeBoardMsg::Grow(columns, rows) => {
             if let Some(id) = app.home.board.selected {
-                replace(app, format!("{} resized", title(id)), |layout| match layout
-                    .widgets
-                    .iter()
-                    .find(|item| item.id == id)
-                {
-                    Some(item) => {
-                        layout.resized(id, i32::from(item.w) + columns, i32::from(item.h) + rows)
+                let name = title(app, id);
+                replace(app, format!("{name} resized"), |layout| {
+                    match layout.widgets.iter().find(|item| item.id == id) {
+                        Some(item) => layout.resized(
+                            id,
+                            i32::from(item.w) + columns,
+                            i32::from(item.h) + rows,
+                        ),
+                        None => layout.clone(),
                     }
-                    None => layout.clone(),
                 });
             }
         }

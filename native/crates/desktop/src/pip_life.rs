@@ -1,6 +1,8 @@
 //! What Pip does beyond its moods: walking to a waiting pane, the recap after an absence, the cheer for a merge,
 //! mission or handover, the nudge near a limit and its two sounds. Pure, so it is tested without a window.
 
+use crate::companion_prefs::Who;
+use crate::gesture::Play;
 use crate::ui::joined;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -18,6 +20,10 @@ pub const LOOK_EVERY: Duration = Duration::from_millis(250);
 pub const WALK: Duration = Duration::from_millis(600);
 /// A wait shorter than this is not worth telling.
 const MIN_WAIT: Duration = Duration::from_secs(60);
+/// A session that worked this long is cheered when it finishes.
+pub const LONG_RUN: Duration = Duration::from_secs(20 * 60);
+/// Passing test runs are cheered no closer together than this.
+pub const TESTS_EVERY: Duration = Duration::from_secs(10 * 60);
 const EVENTS_MAX: usize = 100;
 const NUDGE_PERCENT: f64 = 80.0;
 const NUDGE_RESET_PERCENT: f64 = 65.0;
@@ -28,6 +34,11 @@ pub enum PipEvent {
     Finished {
         name: String,
     },
+    /// A session finished after working for [`LONG_RUN`] or more.
+    LongRun {
+        name: String,
+    },
+    TestsPassed,
     Merged {
         number: Option<u64>,
     },
@@ -46,15 +57,29 @@ pub enum PipEvent {
 }
 
 impl PipEvent {
-    /// What Pip says at once, for the events it cheers.
-    pub fn cheer(&self) -> Option<String> {
+    /// What `who` says at once, for the events it cheers.
+    pub fn cheer(&self, who: Who) -> Option<String> {
+        let eager = who == Who::Pip;
+        let pick = |pip: &str, cat: &str| Some(if eager { pip } else { cat }.to_string());
         match self {
             Self::Merged {
                 number: Some(number),
-            } => Some(format!("PR #{number} merged!")),
-            Self::Merged { number: None } => Some("Pull request merged!".to_string()),
-            Self::Mission { .. } => Some("Mission finished!".to_string()),
-            Self::Handover { .. } => Some("Handed over cleanly".to_string()),
+            } => Some(if eager {
+                format!("PR #{number} merged!")
+            } else {
+                format!("PR #{number} merged. Very tidy.")
+            }),
+            Self::Merged { number: None } => {
+                pick("Pull request merged!", "Pull request merged. Very tidy.")
+            }
+            Self::Mission { .. } => pick("Mission finished!", "Mission finished. I supervised."),
+            Self::Handover { .. } => pick("Handed over cleanly", "Handed over. Neatly done."),
+            Self::TestsPassed => pick("Tests passed!", "Tests passed. As they should."),
+            Self::LongRun { name } => Some(if eager {
+                format!("{} is done. That was a long one!", joined(name))
+            } else {
+                format!("{} is done. Patience pays.", joined(name))
+            }),
             Self::Finished { .. } | Self::Waited { .. } => None,
         }
     }
@@ -143,6 +168,9 @@ pub struct PipLife {
     pub note: Option<Note>,
     events: Vec<(Instant, PipEvent)>,
     pub working: HashSet<u64>,
+    /// When each session that is working, or waiting in the middle of it, began.
+    pub working_since: HashMap<u64, Instant>,
+    pub play: Play,
     pub need_since: HashMap<u64, (Instant, String)>,
     /// The waiting session whose question was answered or opened from the note.
     pub answered: Option<u64>,
@@ -235,7 +263,13 @@ impl PipLife {
                 PipEvent::Handover { name, to } => {
                     lines.push(format!("{} handed over to {to}", joined(name)))
                 }
-                PipEvent::Finished { .. } | PipEvent::Waited { .. } => {}
+                PipEvent::TestsPassed => {
+                    let line = "Tests passed".to_string();
+                    if !lines.contains(&line) {
+                        lines.push(line);
+                    }
+                }
+                PipEvent::Finished { .. } | PipEvent::LongRun { .. } | PipEvent::Waited { .. } => {}
             }
         }
         let waited = events.filter_map(|event| match event {

@@ -3,7 +3,7 @@
 
 use crate::app::{App, HomeBoardMsg, Msg};
 use crate::home::CardGroups;
-use crate::home_layout::{columns_for, filled, place, widget_info, Cell, GRID_COLUMNS};
+use crate::home_layout::{columns_for, filled, place, widget_title, Cell, GRID_COLUMNS};
 use crate::theme::Palette;
 use crate::ui::resize_grip::resize_grip;
 use crate::ui::{self, dash, placed, Look};
@@ -127,14 +127,15 @@ fn widget<'a>(
 ) -> Element<'a, Msg> {
     let look = Look::new(p);
     let editing = app.home.board.editing;
-    let title = widget_info(id).map_or(id, |info| info.title);
+    let who = app.settings.pip.who;
+    let title = widget_title(id, who);
     let bare = |content: Element<'a, Msg>| {
         if editing {
             dash::panel_card(
                 &look,
                 Some(handle(id, p)),
                 title,
-                vec![remove_tool(id, p)],
+                vec![remove_tool(id, who, p)],
                 content,
                 true,
             )
@@ -145,7 +146,7 @@ fn widget<'a>(
     let card = |mut tools: Vec<Element<'a, Msg>>, body: Element<'a, Msg>| {
         let lead = editing.then(|| handle(id, p));
         if editing {
-            tools = vec![remove_tool(id, p)];
+            tools = vec![remove_tool(id, who, p)];
         }
         dash::panel_card(&look, lead, title, tools, body, editing)
     };

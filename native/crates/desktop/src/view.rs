@@ -250,15 +250,27 @@ fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, M
 
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
 fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
-    let mut layers = Vec::new();
+    let mut cards = Vec::new();
     if pip_talks(app) {
-        layers.extend(pip_over::intro_card(app, p));
-        layers.extend(
+        cards.extend(pip_over::intro_card(app, p));
+        cards.extend(
             pip_note::layer(app, p).map(|note| crate::ui::seat_give_way(&app.pip_seated, note)),
         );
     }
+    let mut layers = vec![one_layer(cards)];
     layers.extend(covering(app, p));
     layers
+}
+
+/// Several layers as one that is always there. A layer that comes and goes under an open dialog would otherwise move
+/// the dialog in the list, and it would open a second time and lose what was typed.
+fn one_layer(layers: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
+    layers
+        .into_iter()
+        .fold(iced::widget::Stack::new(), iced::widget::Stack::push)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 /// Whether Pip may put a card over the page.
@@ -706,20 +718,21 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     // The connection form and a low chat's cards reach into Pip's corner.
     let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app);
+    let mut companion = Vec::new();
     if app.settings.companion && !replaying && !app.show_settings && !in_the_way {
-        layers = layers.push(crate::ui::seat_give_way(
+        companion.push(crate::ui::seat_give_way(
             &app.pip_seated,
             companion_layer(app),
         ));
         if !app.pip_life.fx.particles.is_empty() {
-            layers = layers.push(crate::ui::seat_give_way(
+            companion.push(crate::ui::seat_give_way(
                 &app.pip_seated,
                 companion_effects(app),
             ));
         }
     }
-    layers = overlays(app, p)
-        .into_iter()
+    layers = std::iter::once(one_layer(companion))
+        .chain(overlays(app, p))
         .fold(layers, iced::widget::Stack::push);
     let dragging = app.panel.accounts.drag_source.is_some();
     crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
@@ -916,7 +929,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 /// The focus countdown's width and the height it takes over Pip.
-pub(super) const FOCUS_CHIP: (f32, f32) = (124.0, 48.0);
+pub(crate) const FOCUS_CHIP: (f32, f32) = (124.0, 48.0);
 
 /// What flies above Pip, from where Pip stands now.
 fn companion_effects(app: &App) -> Element<'_, Msg> {

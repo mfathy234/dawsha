@@ -44,6 +44,8 @@ mod context_watch;
 pub(crate) mod db;
 pub mod gutters;
 pub(crate) mod pip_life;
+mod pip_play;
+mod pip_room;
 mod pip_ui;
 pub mod tabs;
 mod term_copy;
@@ -186,8 +188,10 @@ pub use self::mini_state::{
     agents as mini_agents, send_blocked as mini_send_blocked, Exchange, MiniMsg, MiniUi, StartForm,
     SENT_FOR,
 };
+pub(crate) use self::pip_play::may_move as pip_may_move;
+pub(crate) use self::pip_room::card_spot as pip_card_spot;
 pub(crate) use self::pip_ui::place as pip_place;
-pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS, INTRO};
+pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS};
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -1003,6 +1007,8 @@ pub struct App {
     pub suggestion_gate: dawsha_accounts::SuggestionGate,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
+    /// When something other than the clock last reached the window; it ticks slower after a while.
+    pub stirred: std::time::Instant,
     /// Whether the tray icon exists; without it the window is never hidden.
     pub tray_ready: bool,
     /// The highlight rule being typed and the lines its triggers have seen.
@@ -2385,6 +2391,7 @@ impl App {
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
+            stirred: std::time::Instant::now(),
             tray_ready: false,
             saved_dialog: None,
             preset_dialog: None,
@@ -2810,8 +2817,30 @@ fn append_draft(app: &mut App, text: &str) {
     app.chat.set_draft(&draft);
 }
 
+/// Whether `msg` comes from the clock or from a check that runs by itself, and not from anything that happened.
+fn routine(msg: &Msg) -> bool {
+    matches!(
+        msg,
+        Msg::Tick
+            | Msg::TaskbarPoll
+            | Msg::AwayPoll(..)
+            | Msg::AccountsUpdated(..)
+            | Msg::LiveStatusRead(..)
+            | Msg::MemoryRead(..)
+            | Msg::OpsRead { .. }
+            | Msg::PaneGitStatusBatchDone(..)
+            | Msg::PaneSessions(..)
+            | Msg::PrWatch(crate::pr_watch_ui::PrWatchMsg::Due)
+            | Msg::Sidebar(sidebar::SidebarMsg::Checked(..))
+            | Msg::TodoFeedScanned(..)
+    )
+}
+
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    if !routine(&msg) {
+        app.stirred = std::time::Instant::now();
+    }
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
     let opened = app.panes.get(app.focused).map(|pane| pane.snapshot.session);

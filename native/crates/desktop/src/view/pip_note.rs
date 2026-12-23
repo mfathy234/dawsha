@@ -5,7 +5,7 @@ use crate::pip_life::Note;
 use crate::theme::Palette;
 use crate::ui::{self, tokens::*, Ink, Kind, Look, Role};
 use iced::widget::{column, container, Row};
-use iced::{Element, Padding};
+use iced::{Element, Length, Padding};
 
 pub(super) const WIDTH: f32 = 270.0;
 
@@ -13,7 +13,28 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let note = app.pip_life.note.as_ref()?;
     let look = Look::new(p);
     let card = card(&look, note, WIDTH);
-    Some(super::pip_over::over_pip(app, card, WIDTH))
+    let Some(spot) = crate::app::pip_card_spot(app, WIDTH) else {
+        return Some(super::pip_over::over_pip(app, card, WIDTH));
+    };
+    // A card over the companion keeps its bottom edge there, whatever height it really takes.
+    let pet = crate::app::pip_place(app, std::time::Instant::now());
+    let placed = container(card).width(Length::Fill).height(Length::Fill);
+    let placed = if spot.y > pet.1 {
+        placed.padding(Padding {
+            left: spot.x,
+            top: spot.y,
+            ..Padding::ZERO
+        })
+    } else {
+        placed
+            .padding(Padding {
+                left: spot.x,
+                bottom: app.window.height - spot.y - spot.height,
+                ..Padding::ZERO
+            })
+            .align_bottom(Length::Fill)
+    };
+    Some(placed.into())
 }
 
 /// The note's card: its title, its lines and its answers. Home's Pip card shows the same one.
@@ -52,6 +73,9 @@ pub(super) fn card(look: &Look, note: &Note, width: f32) -> Element<'static, Msg
 
 /// The room the note takes, counting two lines of text for each of its lines.
 pub(super) fn room(app: &App) -> Option<iced::Rectangle> {
+    if let Some(spot) = crate::app::pip_card_spot(app, WIDTH) {
+        return Some(spot);
+    }
     let note = app.pip_life.note.as_ref()?;
     let rows = note.lines.len() as f32 * 2.0 + if note.title.is_some() { 1.0 } else { 0.0 };
     let buttons = if note.actions.is_empty() { 0.0 } else { 40.0 };

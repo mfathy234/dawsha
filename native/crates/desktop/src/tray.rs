@@ -1,6 +1,7 @@
 //! The notification-area (tray) icon: Show Dawsha, Mini window (a check item), Quit, and a tooltip
 //! that says how many sessions are waiting for the user. A left click toggles the Mini window.
 
+use crate::companion_prefs::Who;
 use crate::pane::Pane;
 use crate::settings::Accent;
 use dawsha_status::rules::RuleState;
@@ -76,7 +77,7 @@ pub fn icon_pixels(size: u32) -> Vec<u8> {
 thread_local! {
     static TRAY: RefCell<Option<tray_icon::TrayIcon>> = const { RefCell::new(None) };
     static MINI_ITEM: RefCell<Option<tray_icon::menu::CheckMenuItem>> = const { RefCell::new(None) };
-    static PIP_KEY: RefCell<Option<(Option<PipState>, Accent)>> = const { RefCell::new(None) };
+    static PIP_KEY: RefCell<Option<(Option<PipState>, Accent, Who)>> = const { RefCell::new(None) };
 }
 
 /// The Pip state implied by the window's live panes, or `None` when the companion is off.
@@ -108,11 +109,6 @@ pub fn pip_icon_pixels(state: PipState, accent: Accent) -> Vec<u8> {
         Accent::Ember => [255, 159, 114],
     };
     let ink = [16, 20, 26];
-    let badge = match state {
-        PipState::Needs => Some([245, 165, 36]),
-        PipState::Working => Some([52, 211, 153]),
-        PipState::Quiet => None,
-    };
     let mut pixels = Vec::with_capacity(ICON_SIZE as usize * ICON_SIZE as usize * 4);
     for y in 0..ICON_SIZE {
         for x in 0..ICON_SIZE {
@@ -135,14 +131,7 @@ pub fn pip_icon_pixels(state: PipState, accent: Accent) -> Vec<u8> {
             if ellipse_contains(px, py, 16.0, 23.4, 2.2, 1.5) {
                 colour = Some(ink);
             }
-            if let Some(badge) = badge {
-                if ellipse_contains(px, py, 25.0, 7.0, 7.0, 7.0) {
-                    colour = Some(ink);
-                }
-                if ellipse_contains(px, py, 25.0, 7.0, 5.2, 5.2) {
-                    colour = Some(badge);
-                }
-            }
+            badge_over(&mut colour, state, px, py, ink);
             let rgba = colour.map_or([0, 0, 0, 0], |rgb| [rgb[0], rgb[1], rgb[2], 255]);
             pixels.extend_from_slice(&rgba);
         }
@@ -217,10 +206,74 @@ pub fn set_waiting(waiting: usize) {
     });
 }
 
-/// Sets Pip's tray face while the app runs, or restores the Dawsha app icon when Pip is off.
-pub fn set_pip(state: Option<PipState>, accent: Accent) {
+/// The same icon as [`pip_icon_pixels`] with Mishmish's face: pointed ears, apricot fur and whiskers.
+pub fn cat_icon_pixels(state: PipState, accent: Accent) -> Vec<u8> {
+    let body = [251, 178, 107];
+    let ear = match accent {
+        Accent::Emerald => [217, 117, 43],
+        Accent::Ember => [255, 138, 76],
+    };
+    let muzzle = [255, 228, 204];
+    let ink = [58, 28, 11];
+    let mut pixels = Vec::with_capacity(ICON_SIZE as usize * ICON_SIZE as usize * 4);
+    for y in 0..ICON_SIZE {
+        for x in 0..ICON_SIZE {
+            let px = f64::from(x) + 0.5;
+            let py = f64::from(y) + 0.5;
+            // The left and the right half mirror each other.
+            let across = 16.0 - (px - 16.0).abs();
+            let mut colour = None;
+            // A pointed ear: from its tip the two sides widen down into the head.
+            if (3.0..16.0).contains(&py) {
+                let down = (py - 3.0) / 13.0;
+                if across >= 4.5 - 2.0 * down && across <= 5.5 + 9.0 * down {
+                    colour = Some(ear);
+                }
+            }
+            if ellipse_contains(px, py, 16.0, 19.5, 12.5, 11.0)
+                || ((1.0..=6.0).contains(&across) && (py - 23.0).abs() <= (across - 1.0) * 0.5)
+            {
+                colour = Some(body);
+            }
+            if ellipse_contains(across, py, 13.4, 23.8, 3.4, 2.6) {
+                colour = Some(muzzle);
+            }
+            if ellipse_contains(across, py, 10.8, 18.0, 2.2, 3.2) {
+                colour = Some(ink);
+            }
+            if ellipse_contains(px, py, 16.0, 22.4, 1.8, 1.3) {
+                colour = Some(ink);
+            }
+            if across < 6.5 && ((py - 22.5).abs() < 0.6 || (py - 25.5).abs() < 0.6) {
+                colour = Some(ear);
+            }
+            badge_over(&mut colour, state, px, py, ink);
+            let rgba = colour.map_or([0, 0, 0, 0], |rgb| [rgb[0], rgb[1], rgb[2], 255]);
+            pixels.extend_from_slice(&rgba);
+        }
+    }
+    pixels
+}
+
+/// The dot at the top right that says a session needs the person, or works.
+fn badge_over(colour: &mut Option<[u8; 3]>, state: PipState, px: f64, py: f64, ink: [u8; 3]) {
+    let badge = match state {
+        PipState::Needs => [245, 165, 36],
+        PipState::Working => [52, 211, 153],
+        PipState::Quiet => return,
+    };
+    if ellipse_contains(px, py, 25.0, 7.0, 7.0, 7.0) {
+        *colour = Some(ink);
+    }
+    if ellipse_contains(px, py, 25.0, 7.0, 5.2, 5.2) {
+        *colour = Some(badge);
+    }
+}
+
+/// Sets the companion's tray face while the app runs, or restores the Dawsha app icon when it is off.
+pub fn set_pip(state: Option<PipState>, accent: Accent, who: Who) {
     let changed = PIP_KEY.with(|key| {
-        let next = (state, accent);
+        let next = (state, accent, who);
         let changed = *key.borrow() != Some(next);
         if changed {
             *key.borrow_mut() = Some(next);
@@ -231,7 +284,11 @@ pub fn set_pip(state: Option<PipState>, accent: Accent) {
         return;
     }
     let pixels = state.map_or_else(crate::app_icon::rgba, |state| {
-        Some((pip_icon_pixels(state, accent), ICON_SIZE, ICON_SIZE))
+        let pixels = match who {
+            Who::Pip => pip_icon_pixels(state, accent),
+            Who::Mishmish => cat_icon_pixels(state, accent),
+        };
+        Some((pixels, ICON_SIZE, ICON_SIZE))
     });
     let Some((pixels, width, height)) = pixels else {
         return;

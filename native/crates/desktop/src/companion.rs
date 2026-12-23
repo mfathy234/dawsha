@@ -131,6 +131,11 @@ impl Companion {
         phase.sin() * BREATH_HEIGHT
     }
 
+    /// A slow swing from -1 to 1 that moves only while the companion does.
+    pub fn sway(&self) -> f32 {
+        (self.clock * std::f32::consts::TAU / (BREATH_SECS * 0.8)).sin()
+    }
+
     /// How far the body is hopped up, in art units; zero on the ground.
     pub fn lift(&self) -> f32 {
         self.lift

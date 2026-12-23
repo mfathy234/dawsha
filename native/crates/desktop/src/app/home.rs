@@ -116,9 +116,15 @@ pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Ms
             app.home.board.pip_dialog = Some((pip.quiet_from.clone(), pip.quiet_to.clone()));
         }
         HomeBoardMsg::ClosePip => app.home.board.pip_dialog = None,
-        HomeBoardMsg::Pip(change) => change_settings(app, |settings| {
-            settings.pip = settings.pip.changed(change);
-        }),
+        HomeBoardMsg::Pip(change) => {
+            let before = app.settings.pip.who;
+            change_settings(app, |settings| {
+                settings.pip = settings.pip.changed(change);
+            });
+            if app.settings.pip.who != before {
+                super::pip_play::arrived(app);
+            }
+        }
         HomeBoardMsg::QuietTime(from, typed) => {
             let typed: String = typed.chars().take(5).collect();
             let valid = clock_minutes(&typed).is_some();

@@ -7,8 +7,8 @@ use crate::home_needs::{quick_replies, QuickReply};
 use crate::mini::Pill;
 use crate::pane::{status_tail, Kind};
 use crate::pip_life::{
-    walk_spot, wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LOOK_EVERY,
-    NUDGE_FOR, RECAP_AWAY,
+    wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LONG_RUN, LOOK_EVERY, NUDGE_FOR,
+    RECAP_AWAY, TESTS_EVERY,
 };
 use crate::pip_stats::Stat;
 use iced::Task;
@@ -36,10 +36,26 @@ pub(super) fn burst(app: &mut App, hearts: u32, confetti: bool) {
     app.pip_life.fx.hearts(hearts, now);
 }
 
+enum Cheered {
+    Big,
+    Small,
+}
+
 /// Logs what happened and, for a merge, a mission or a handover, cheers it.
 pub(super) fn happened(app: &mut App, event: PipEvent) {
     let now = Instant::now();
-    let cheer = event.cheer();
+    if event == PipEvent::TestsPassed {
+        let last = app.pip_life.play.tests_cheered;
+        if last.is_some_and(|at| now.saturating_duration_since(at) < TESTS_EVERY) {
+            return;
+        }
+        app.pip_life.play.tests_cheered = Some(now);
+    }
+    let cheer = event.cheer(app.settings.pip.who);
+    let event_kind = match event {
+        PipEvent::TestsPassed | PipEvent::LongRun { .. } => Cheered::Small,
+        _ => Cheered::Big,
+    };
     app.pip_life.log(now, event);
     let Some(words) = cheer else {
         return;
@@ -47,8 +63,11 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
     if !app.settings.companion || !app.settings.pip.celebrates || quiet(app) {
         return;
     }
+    // These two come often, so they are quieter and are not sessions cheered.
+    let small = matches!(event_kind, Cheered::Small);
     app.companion.hop();
-    burst(app, 4, true);
+    burst(app, if small { 3 } else { 4 }, !small);
+    super::pip_play::pleased(app);
     app.pip_life.say(Note {
         kind: NoteKind::Cheer,
         title: None,
@@ -56,8 +75,10 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
         actions: Vec::new(),
         until: Some(now + CHEER_FOR),
     });
-    count(app, Stat::Cheer);
-    play(app, Sound::Done);
+    if !small {
+        count(app, Stat::Cheer);
+        play(app, Sound::Done);
+    }
 }
 
 pub(super) fn tick(app: &mut App, pills: &[Pill], now: Instant) {
@@ -86,11 +107,13 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
     let mut working = std::collections::HashSet::new();
     let mut waiting = std::collections::HashSet::new();
     let mut finished = Vec::new();
+    let mut long = Vec::new();
     let mut began = false;
     for (pane, pill) in app.panes.iter().zip(pills) {
         let session = pane.snapshot.session.0;
         match pill {
             Pill::Working => {
+                app.pip_life.working_since.entry(session).or_insert(now);
                 working.insert(session);
             }
             Pill::NeedsYou => {
@@ -103,6 +126,11 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
             Pill::Idle | Pill::Ended => {
                 if app.pip_life.working.contains(&session) {
                     finished.push(pane.name.clone());
+                }
+                if let Some(since) = app.pip_life.working_since.remove(&session) {
+                    if now.saturating_duration_since(since) >= LONG_RUN {
+                        long.push(pane.name.clone());
+                    }
                 }
             }
         }
@@ -126,6 +154,10 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
             );
         }
     }
+    let panes = &app.panes;
+    app.pip_life
+        .working_since
+        .retain(|session, _| panes.iter().any(|pane| pane.snapshot.session.0 == *session));
     app.pip_life.working = working;
     let done = !finished.is_empty();
     if began || done {
@@ -133,6 +165,9 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
     }
     for name in finished {
         happened(app, PipEvent::Finished { name });
+    }
+    for name in long {
+        happened(app, PipEvent::LongRun { name });
     }
     if app.settings.pip.reacts {
         if began {
@@ -218,27 +253,6 @@ pub(crate) fn corner(app: &App) -> (f32, f32) {
     super::pip_ui::inside(app, (left, top))
 }
 
-/// Where Pip should stand to ask for `session`: at the bottom of its pane, when that pane is on screen.
-fn spot(app: &App, session: u64) -> Option<(f32, f32)> {
-    // A chat's pane ends in its box and cards, so Pip does not walk onto it.
-    let chat = app.chat.shown(dawsha_core::ids::SessionId(session));
-    if !crate::view::pip_walks(app.layout) || chat {
-        return None;
-    }
-    let (_, rect) = app.visible().into_iter().find(|(index, _)| {
-        app.panes
-            .get(*index)
-            .is_some_and(|pane| pane.snapshot.session.0 == session)
-    })?;
-    let left = app.sidebar_width() + crate::theme::GAP;
-    let top = crate::theme::TOP_BAR + crate::theme::GAP;
-    walk_spot(
-        (left + rect.x, top + rect.y, rect.w, rect.h),
-        (app.window.width, app.window.height),
-        app.settings.pip.size.pixels(),
-    )
-}
-
 /// Sends Pip to `to`, or home for None, from wherever it is now.
 fn walk_to(app: &mut App, to: Option<(f32, f32)>, now: Instant) {
     let still = app.reduced_motion || !app.window_visible;
@@ -310,7 +324,7 @@ fn ask(app: &mut App, now: Instant) {
         actions,
         until: None,
     });
-    walk_to(app, spot(app, session), now);
+    walk_to(app, super::pip_room::stand(app, session), now);
 }
 
 /// Near Claude's 5-hour limit, in a chat that other agents already share, Pip suggests Codex.

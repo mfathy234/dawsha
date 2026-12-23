@@ -19,14 +19,6 @@ const TWICE: Duration = Duration::from_millis(400);
 const EDGE: f32 = 8.0;
 pub const FOCUS_MS: i64 = 25 * 60 * 1000;
 
-/// What Pip says when it introduces itself.
-pub const INTRO: [&str; 4] = [
-    "Hi, I am Pip! I live down here and keep you company.",
-    "I watch your sessions. I hop when one finishes and bark when one needs you.",
-    "I notice when you type, too. Pet me, or drag me anywhere you like.",
-    "Right-click me for options. To send me home, turn me off in Settings, then Companion.",
-];
-
 #[derive(Debug, Clone, Copy)]
 pub struct Drag {
     origin: Point,
@@ -62,6 +54,8 @@ pub enum PipMsg {
     Recap,
     Focus,
     Pet,
+    Play,
+    Switch,
     Nap,
     Customize,
     Hide,
@@ -184,6 +178,17 @@ pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
             app.pip_ui.napping = false;
             app.companion.hop();
             pet_counted(app);
+            super::pip_play::pleased(app);
+        }
+        PipMsg::Play => {
+            app.pip_ui.menu = None;
+            super::pip_play::toy(app);
+        }
+        PipMsg::Switch => {
+            app.pip_ui.menu = None;
+            let who = app.settings.pip.who.other();
+            let change = crate::companion_prefs::PipChange::Who(who);
+            return update(app, Msg::HomeBoard(super::HomeBoardMsg::Pip(change)));
         }
         PipMsg::Nap => {
             app.pip_ui.menu = None;
@@ -201,7 +206,9 @@ pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
             return update(app, Msg::SetCompanion(false));
         }
         PipMsg::IntroNext => match app.pip_ui.intro {
-            Some(step) if step + 1 < INTRO.len() => app.pip_ui.intro = Some(step + 1),
+            Some(step) if step + 1 < app.settings.pip.who.intro().len() => {
+                app.pip_ui.intro = Some(step + 1);
+            }
             Some(_) => end_intro(app, now),
             None => {}
         },
@@ -283,7 +290,7 @@ fn recap(app: &mut App, now: Instant) {
             now,
         )
         .map_or_else(
-            || vec!["Quiet so far. Ready when you are.".to_string()],
+            || vec![app.settings.pip.who.quiet_day().to_string()],
             |note| note.lines,
         );
     let today = chrono::Local::now().date_naive();
@@ -319,7 +326,7 @@ fn end_intro(app: &mut App, now: Instant) {
     app.pip_life.say(Note {
         kind: NoteKind::Cheer,
         title: None,
-        lines: vec!["See you around".to_string()],
+        lines: vec![app.settings.pip.who.goodbye().to_string()],
         actions: Vec::new(),
         until: Some(now + CHEER_FOR),
     });
@@ -343,7 +350,7 @@ pub(super) fn tick(app: &mut App, now: Instant) {
             app.pip_life.say(Note {
                 kind: NoteKind::Cheer,
                 title: None,
-                lines: vec!["Focus done. Nice one".to_string()],
+                lines: vec![app.settings.pip.who.focus_done().to_string()],
                 actions: Vec::new(),
                 until: Some(now + CHEER_FOR),
             });

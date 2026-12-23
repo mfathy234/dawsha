@@ -187,6 +187,7 @@ pub(super) fn answered(app: &mut App, full_answer: bool) -> Task<Msg> {
         if let Some(open) = open {
             app.restore.places.insert(open, place);
             join(app, open, pane.tab);
+            reopen_chat(app, open, pane.chat.then_some(pane.kind));
         }
     }
     let wanted: Vec<(usize, SavedPane)> = panes

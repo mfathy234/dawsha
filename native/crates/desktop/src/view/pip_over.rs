@@ -1,6 +1,6 @@
 //! What opens from Pip itself: the right-click menu, the layer that holds a drag and the introduction.
 
-use crate::app::{App, Msg, PipMsg, INTRO};
+use crate::app::{App, Msg, PipMsg};
 use crate::mini::Pill;
 use crate::theme::Palette;
 use crate::ui::{self, tokens::*, Ink, Kind, Look, Role};
@@ -8,7 +8,7 @@ use iced::widget::{column, container, mouse_area, row, Space};
 use iced::{Element, Length, Padding};
 
 const MENU_WIDTH: f32 = 230.0;
-const MENU_HEIGHT: f32 = 300.0;
+const MENU_HEIGHT: f32 = 370.0;
 const INTRO_WIDTH: f32 = 270.0;
 /// Two lines and the buttons.
 const INTRO_HEIGHT: f32 = 104.0;
@@ -66,7 +66,8 @@ fn menu(app: &App, look: &Look, at: iced::Point) -> Element<'static, Msg> {
             message.map(send),
         )
     };
-    let items = vec![
+    let who = app.settings.pip.who;
+    let mut items = vec![
         item(
             "Go to what needs me",
             (needs > 0).then(|| needs.to_string()),
@@ -88,19 +89,27 @@ fn menu(app: &App, look: &Look, at: iced::Point) -> Element<'static, Msg> {
             Some(PipMsg::Focus),
         ),
         ui::menu_separator(look),
-        item("Pet Pip", None, Some(PipMsg::Pet)),
+        item(who.pet_label(), None, Some(PipMsg::Pet)),
+    ];
+    // With nothing allowed to move there is no toy to offer.
+    if crate::app::pip_may_move(app) {
+        items.push(item(who.play_label(), None, Some(PipMsg::Play)));
+    }
+    items.extend([
         item(
             if app.pip_ui.napping {
-                "Wake Pip up"
+                who.wake_label()
             } else {
                 "Nap until something happens"
             },
             None,
             Some(PipMsg::Nap),
         ),
-        item("Customize Pip…", None, Some(PipMsg::Customize)),
-        item("Hide Pip", None, Some(PipMsg::Hide)),
-    ];
+        ui::menu_separator(look),
+        item(who.customize_entry(), None, Some(PipMsg::Customize)),
+        item(who.switch_label(), None, Some(PipMsg::Switch)),
+        item(who.hide_label(), None, Some(PipMsg::Hide)),
+    ]);
     let x = at.x.min(app.window.width - MENU_WIDTH - SP2).max(SP2);
     let y = at.y.min(app.window.height - MENU_HEIGHT).max(SP2);
     ui::popup_layer(
@@ -174,13 +183,14 @@ pub(super) fn over_pip<'a>(app: &App, card: Element<'a, Msg>, width: f32) -> Ele
 }
 
 fn intro(app: &App, look: &Look, step: usize) -> Element<'static, Msg> {
-    let last = step + 1 >= INTRO.len();
+    let words = app.settings.pip.who.intro();
+    let last = step + 1 >= words.len();
     let mut buttons = row![
         ui::line(
             look,
             Role::Caption,
             Ink::Text3,
-            format!("{} of {}", step + 1, INTRO.len())
+            format!("{} of {}", step + 1, words.len())
         ),
         Space::new().width(Length::Fill),
     ]
@@ -203,7 +213,7 @@ fn intro(app: &App, look: &Look, step: usize) -> Element<'static, Msg> {
             look,
             Role::Body,
             Ink::Text,
-            INTRO.get(step).copied().unwrap_or_default()
+            words.get(step).copied().unwrap_or_default()
         ),
         buttons
     ]
