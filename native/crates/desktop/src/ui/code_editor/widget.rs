@@ -18,6 +18,8 @@ use std::sync::Arc;
 const PLAIN_CHARS: usize = 2 * 1024 * 1024;
 /// The width of a scroll bar.
 pub(super) const BAR: f32 = 8.0;
+/// How much of the breakpoint column an embedded editor leaves out; it has no signs.
+pub const EMBED_INSET: f32 = 24.0;
 
 /// What the editor shows. Build with [`code_editor`].
 pub struct CodeEditor<'a, M> {
@@ -33,6 +35,9 @@ pub struct CodeEditor<'a, M> {
     pub(super) focused: bool,
     pub(super) marks: Arc<Marks>,
     room: f32,
+    pub(super) variables: Option<&'a [String]>,
+    /// Sits in a surface of its own: nothing is painted behind the text and no header is pinned.
+    pub(super) embedded: bool,
     pub(super) find: Option<(&'a str, FindOptions)>,
     report: Box<dyn Fn(Sent) -> M + 'a>,
 }
@@ -62,6 +67,8 @@ pub fn code_editor<'a, M>(
         focused: false,
         marks: Arc::default(),
         room: 0.0,
+        variables: None,
+        embedded: false,
         find: None,
         report: Box::new(report),
     }
@@ -98,6 +105,18 @@ impl<'a, M> CodeEditor<'a, M> {
         self
     }
 
+    /// Colours each `{{name}}`, by whether `known` holds its name.
+    pub fn variables(mut self, known: &'a [String]) -> Self {
+        self.variables = Some(known);
+        self
+    }
+
+    /// Draws on the surface under it, for an editor inside another screen.
+    pub fn embedded(mut self) -> Self {
+        self.embedded = true;
+        self
+    }
+
     /// Lights every match of the find bar's query.
     pub fn find(mut self, find: Option<(&'a str, FindOptions)>) -> Self {
         self.find = find;
@@ -117,10 +136,20 @@ impl<'a, M> CodeEditor<'a, M> {
                 tab: self.tab,
                 size,
                 room: self.room,
-                plain: self.buffer.len_chars() > PLAIN_CHARS,
+                plain: self.embedded || self.buffer.len_chars() > PLAIN_CHARS,
             },
         );
         state
+    }
+
+    /// The room the text is laid out in, which starts left of an embedded editor's own corner.
+    fn frame(&self, bounds: Rectangle) -> Rectangle {
+        let inset = if self.embedded { EMBED_INSET } else { 0.0 };
+        Rectangle {
+            x: bounds.x - inset,
+            width: bounds.width + inset,
+            ..bounds
+        }
     }
 
     fn offset_at(&self, state: &State, point: Point) -> usize {
@@ -182,7 +211,8 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
         limits: &layout::Limits,
     ) -> layout::Node {
         let size = limits.max();
-        self.prepare(size).colour(self.buffer);
+        let frame = self.frame(Rectangle::with_size(size));
+        self.prepare(frame.size()).colour(self.buffer);
         layout::Node::new(size)
     }
 
@@ -198,8 +228,10 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
         _viewport: &Rectangle,
     ) {
         let local = tree.state.downcast_mut::<Local>();
-        let bounds = layout.bounds();
-        let inside = cursor.position_in(bounds);
+        let bounds = self.frame(layout.bounds());
+        let inside = cursor
+            .position_in(layout.bounds())
+            .map(|point| Point::new(point.x + layout.bounds().x - bounds.x, point.y));
         let anywhere = cursor
             .position()
             .map(|point| Point::new(point.x - bounds.x, point.y - bounds.y));
@@ -384,8 +416,12 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
         _viewport: &Rectangle,
         _renderer: &Renderer,
     ) -> mouse::Interaction {
-        match cursor.position_in(layout.bounds()) {
-            Some(point) if point.x >= TEXT_LEFT && point.x < layout.bounds().width - BAR => {
+        let bounds = self.frame(layout.bounds());
+        let inside = cursor
+            .position_in(layout.bounds())
+            .map(|point| Point::new(point.x + layout.bounds().x - bounds.x, point.y));
+        match inside {
+            Some(point) if point.x >= TEXT_LEFT && point.x < bounds.width - BAR => {
                 mouse::Interaction::Text
             }
             Some(point) if point.x < draw::GLYPH_RIGHT || point.x >= NUMBER_WIDTH => {
@@ -407,7 +443,7 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
     ) {
         let local = tree.state.downcast_ref::<Local>();
         let state = self.view.lock();
-        draw::draw(self, &state, local, renderer, layout.bounds());
+        draw::draw(self, &state, local, renderer, self.frame(layout.bounds()));
     }
 }
 

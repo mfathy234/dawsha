@@ -82,6 +82,7 @@ mod home_tokens;
 mod home_upnext;
 mod http;
 mod http_approval;
+mod http_code;
 mod http_drawers;
 mod http_environments;
 pub mod http_geometry;

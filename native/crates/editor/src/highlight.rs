@@ -125,6 +125,9 @@ impl SyntaxHighlighter {
         mut checkpoint: Checkpoint,
         highlighter: &Highlighter,
     ) -> (Vec<Span>, Checkpoint) {
+        if self.language == Language::GraphQl {
+            return (graphql_spans(line, self.dark), checkpoint);
+        }
         if self.language == Language::PowerShell {
             return (powershell_spans(line), checkpoint);
         }
@@ -157,6 +160,81 @@ impl SyntaxHighlighter {
         }
         (spans, checkpoint)
     }
+}
+
+/// GraphQL has no grammar in syntect's set: names, keywords, strings, numbers, `$variables` and comments.
+fn graphql_spans(line: &str, dark: bool) -> Vec<Span> {
+    const KEYWORDS: [&str; 15] = [
+        "query",
+        "mutation",
+        "subscription",
+        "fragment",
+        "on",
+        "type",
+        "input",
+        "enum",
+        "interface",
+        "union",
+        "scalar",
+        "schema",
+        "true",
+        "false",
+        "null",
+    ];
+    let shade = |night: [u8; 3], day: [u8; 3]| if dark { night } else { day };
+    let chars: Vec<char> = line.chars().collect();
+    let word = |ch: &char| ch.is_alphanumeric() || *ch == '_';
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let start = at;
+        let first = chars[at];
+        at += 1;
+        let color = if first == '#' {
+            at = chars.len();
+            Some(shade([106, 153, 85], [0, 128, 0]))
+        } else if first == '"' {
+            while at < chars.len() {
+                at += 1;
+                if chars[at - 1] == '\\' {
+                    at = (at + 1).min(chars.len());
+                } else if chars[at - 1] == '"' {
+                    break;
+                }
+            }
+            Some(shade([206, 145, 120], [163, 21, 21]))
+        } else if first.is_ascii_digit() {
+            while chars.get(at).is_some_and(|ch| word(ch) || *ch == '.') {
+                at += 1;
+            }
+            Some(shade([181, 206, 168], [9, 134, 88]))
+        } else if first == '$' || first == '@' || word(&first) {
+            while chars.get(at).is_some_and(word) {
+                at += 1;
+            }
+            let name: String = chars[start..at].iter().collect();
+            Some(if KEYWORDS.contains(&name.as_str()) {
+                shade([86, 156, 214], [0, 0, 255])
+            } else if first == '$' || first == '@' {
+                shade([78, 201, 176], [38, 127, 153])
+            } else {
+                shade([156, 220, 254], [0, 16, 128])
+            })
+        } else {
+            None
+        };
+        if let Some(color) = color {
+            spans.push(Span {
+                start,
+                end: at,
+                color,
+                bold: false,
+                italic: false,
+                underline: false,
+            });
+        }
+    }
+    spans
 }
 
 fn powershell_spans(line: &str) -> Vec<Span> {

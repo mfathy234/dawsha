@@ -1,5 +1,4 @@
 //! HTTP workspace state and background actions for the native HTTP screen.
-use iced::widget::text_editor;
 use iced::Task;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -12,6 +11,8 @@ pub use http_types::*;
 #[path = "http_update.rs"]
 mod http_update;
 pub(in crate::app) use http_update::update;
+#[path = "http_code.rs"]
+pub mod code;
 #[path = "http_update_runtime.rs"]
 mod http_update_runtime;
 #[path = "http_update_tabs.rs"]
@@ -19,6 +20,9 @@ mod http_update_tabs;
 
 /// Handles HTTP workspace keyboard shortcuts before terminal input receives them.
 pub(super) fn key(app: &mut super::App, event: &iced::keyboard::Event) -> Option<Task<super::Msg>> {
+    if let Some(task) = code::key(app, event) {
+        return Some(task);
+    }
     let iced::keyboard::Event::KeyPressed {
         key,
         modifiers,
@@ -147,7 +151,7 @@ fn update_request_field(app: &mut super::App, key: &str, value: String) -> Task<
             app.http.request_kind = "http".to_owned();
         }
     }
-    app.http.editor = text_editor::Content::with_text(&request.to_string());
+    app.http.editor = crate::app::http::Held::with_text(&request.to_string());
     app.http.request_is_dirty = true;
     if app.http.request_kind == "graphql" && app.http.request_tab == RequestSection::Body {
         super::http_editor::select_section(&mut app.http);
@@ -248,7 +252,7 @@ fn close_request(app: &mut super::App, id: &str) -> Task<super::Msg> {
         app.http.request_url.clear();
         app.http.request_method.clear();
         app.http.response = None;
-        app.http.editor = text_editor::Content::new();
+        app.http.editor = crate::app::http::Held::new();
     }
     socket
 }

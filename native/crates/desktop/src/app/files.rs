@@ -8,7 +8,7 @@ pub(crate) mod debug_runtime;
 mod disk;
 pub mod editor;
 pub mod editor_actions;
-mod editor_keys;
+pub(super) mod editor_keys;
 pub mod editor_marks;
 mod editor_ops;
 mod editor_tabs;

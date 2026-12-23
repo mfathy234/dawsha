@@ -2,7 +2,7 @@
 
 use super::view_state::{Matches, State, MATCH_LIMIT};
 use super::Marks;
-use crate::ui::code_layout::{boundaries, line_height};
+use crate::ui::code_layout::{boundaries, line_height, TEXT_LEFT};
 use dawsha_editor::{Buffer, FindOptions};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -77,6 +77,20 @@ impl DocumentView {
             return None;
         }
         Some(buffer.offset_of(state.position_on(buffer, target, x)))
+    }
+
+    /// Where the character at `offset` starts, from the editor's corner, and the height of its row.
+    pub fn point_of(&self, buffer: &Buffer, offset: usize) -> Option<(iced::Point, f32)> {
+        let state = self.lock();
+        let setup = state.setup?;
+        let position = buffer.position_of(offset);
+        let segment = state.segment_of(buffer, position);
+        let edges = boundaries(&segment.shown, setup.font_size);
+        let row = state.rows.row_of(position.line) + segment.sub;
+        let height = line_height(setup.font_size);
+        let x = TEXT_LEFT + segment.x(&edges, position.column) - state.scroll.0;
+        let y = state.top() + row as f32 * height - state.scroll.1;
+        Some((iced::Point::new(x, y), height))
     }
 
     /// Find's matches in the buffer, searched once for each text, query and switches.

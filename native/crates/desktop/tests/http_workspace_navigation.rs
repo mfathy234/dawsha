@@ -35,9 +35,8 @@ fn workspace_navigation_and_search_update_without_loading_files() {
     assert_eq!(app.http.request_menu.as_deref(), Some("request-1"));
 
     app.http.request_id = Some("request-1".to_owned());
-    app.http.editor = iced::widget::text_editor::Content::with_text(
-        r#"{"method":"GET","url":"http://localhost/"}"#,
-    );
+    app.http.editor =
+        dawsha_desktop::app::http::Held::with_text(r#"{"method":"GET","url":"http://localhost/"}"#);
     let _task = update(
         &mut app,
         Msg::Http(HttpMsg::Sent(Ok(

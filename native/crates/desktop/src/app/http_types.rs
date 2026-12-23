@@ -130,13 +130,15 @@ pub struct HttpState {
     /// The long table cell that is showing its input.
     pub editing_cell: Option<String>,
     /// JSON editor for the active request section.
-    pub section_editor: text_editor::Content,
+    pub section_editor: crate::app::http::Held,
+    /// The bulk rows of the Params section, typed as lines.
+    pub bulk_editor: text_editor::Content,
     /// Multiline raw request body editor.
-    pub body_editor: text_editor::Content,
+    pub body_editor: crate::app::http::code::CodeField,
     /// Multiline GraphQL query editor.
-    pub graphql_editor: text_editor::Content,
+    pub graphql_editor: crate::app::http::code::CodeField,
     /// Multiline GraphQL variables editor.
-    pub graphql_variables_editor: text_editor::Content,
+    pub graphql_variables_editor: crate::app::http::code::CodeField,
     /// Enabled request headers shown on the Headers tab.
     pub header_count: usize,
     /// Active response detail section.
@@ -151,6 +153,8 @@ pub struct HttpState {
     pub request_variables: Vec<String>,
     /// The variable whose card is open.
     pub variable_card: Option<String>,
+    /// Focus, find and hover of the body and script editors.
+    pub code: crate::app::http::code::CodeState,
     /// The value being typed in that card.
     pub variable_text: Option<String>,
     /// The row being dragged in the tree: collection and item.
@@ -166,9 +170,9 @@ pub struct HttpState {
     /// Whether response JSON is shown raw.
     pub response_raw: bool,
     /// JSON editor for the selected request, including all supported auth and body kinds.
-    pub editor: text_editor::Content,
+    pub editor: crate::app::http::Held,
     /// JavaScript editor for the selected request's active script phase.
-    pub script_editor: text_editor::Content,
+    pub script_editor: crate::app::http::code::CodeField,
     /// Whether the active script editor shows the pre-request or post-response phase.
     pub script_phase: bool,
     /// Last request result.
@@ -514,3 +518,21 @@ pub enum HttpPage {
 #[path = "http_messages.rs"]
 mod http_messages;
 pub use http_messages::*;
+
+/// A request document held as its text. A text widget would shape a large body on one line.
+#[derive(Debug, Clone, Default)]
+pub struct Held(String);
+
+impl Held {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_text(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+
+    pub fn text(&self) -> String {
+        self.0.clone()
+    }
+}

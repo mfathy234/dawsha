@@ -242,7 +242,7 @@ fn confirm_save(app: &mut App) -> Task<Msg> {
     app.http.request_name = name.clone();
     if let Ok(mut request) = serde_json::from_str::<Value>(&app.http.editor.text()) {
         request["name"] = json!(name);
-        app.http.editor = iced::widget::text_editor::Content::with_text(&request.to_string());
+        app.http.editor = crate::app::http::Held::with_text(&request.to_string());
     }
     app.http.collection_id = Some(collection);
     super::save_into(app, folder)
@@ -295,7 +295,7 @@ pub(super) fn apply_request_name(
     if app.http.request_tab_id.as_deref() == Some(id) {
         app.http.request_name = name.to_owned();
         if let Some(text) = renamed(&app.http.editor.text()) {
-            app.http.editor = iced::widget::text_editor::Content::with_text(&text);
+            app.http.editor = crate::app::http::Held::with_text(&text);
         }
     }
     Task::batch([save_workspace(app), persist_tabs(app)])

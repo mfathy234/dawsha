@@ -3,7 +3,6 @@
 use super::{HttpMsg, HttpPage, RequestSection};
 use crate::app::{App, Layout, Msg};
 use dawsha_http::agent::Approval;
-use iced::widget::text_editor;
 use iced::Task;
 use serde_json::{json, Value};
 
@@ -36,7 +35,7 @@ pub(super) fn open_draft(app: &mut App, request: &Value) -> Task<Msg> {
     app.http.request_name = text("name");
     app.http.request_method = text("method");
     app.http.request_url = text("url");
-    app.http.editor = text_editor::Content::with_text(&request.to_string());
+    app.http.editor = crate::app::http::Held::with_text(&request.to_string());
     app.http.request_is_dirty = true;
     crate::app::http_editor::split_url_query(&mut app.http);
     crate::app::http_editor::sync_path_variables(&mut app.http);

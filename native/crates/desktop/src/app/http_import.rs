@@ -3,7 +3,6 @@
 use super::http_persistence::save_workspace;
 use super::{for_project, HttpMenu, HttpMsg};
 use crate::app::{App, Msg};
-use iced::widget::text_editor;
 use iced::Task;
 use serde_json::{json, Map, Value};
 
@@ -254,7 +253,7 @@ pub(super) fn paste(app: &mut App, text: &str) -> Option<Task<Msg>> {
     app.http.request_kind = request["kind"].as_str().unwrap_or("http").to_owned();
     app.http.request_url = request["url"].as_str().unwrap_or("").to_owned();
     app.http.header_count = request["headers"].as_array().map_or(0, Vec::len);
-    app.http.editor = text_editor::Content::with_text(&request.to_string());
+    app.http.editor = crate::app::http::Held::with_text(&request.to_string());
     app.http.request_is_dirty = true;
     app.http.error = None;
     crate::app::http_editor::select_section(&mut app.http);

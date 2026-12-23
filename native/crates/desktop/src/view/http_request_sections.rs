@@ -1,11 +1,13 @@
 //! The request's section tabs and the editor of the open section.
 
 use super::http_more_tabs::{self, SectionTab};
+use crate::app::http::code::CodeSlot;
 use crate::app::http::{HttpMenu, HttpMsg, HttpState, RequestSection};
 use crate::app::Msg;
-use crate::ui::{self, http_buttons, http_field, http_kit, Ink, Look, Role};
+use crate::ui::{self, http_buttons, http_kit, Ink, Look, Role};
+use crate::view::http_code;
 use iced::alignment::Vertical;
-use iced::widget::{column, container, responsive, row, Space};
+use iced::widget::{column, container, responsive, row};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
@@ -77,8 +79,8 @@ pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<
             RequestSection::Authorization => {
                 scrolled(&look, request_auth::authorization(state, &look, size.width))
             }
-            RequestSection::Body => request_body::body(state, &look, size.height),
-            RequestSection::Scripts => scripts_section(state, &look, size.height),
+            RequestSection::Body => request_body::body(state, &look),
+            RequestSection::Scripts => scripts_section(state, &look, size.width),
             RequestSection::Settings => scrolled(&look, request_forms::settings(state, &look)),
             RequestSection::History => super::http_history::request_history(state, &look),
         }
@@ -136,7 +138,7 @@ const SNIPPETS: [(&str, &str); 6] = [
     ),
 ];
 
-fn scripts_section<'a>(state: &'a HttpState, look: &Look, height: f32) -> Element<'a, Msg> {
+fn scripts_section<'a>(state: &'a HttpState, look: &Look, width: f32) -> Element<'a, Msg> {
     let phases = http_kit::chips(
         look,
         vec![
@@ -180,29 +182,45 @@ fn scripts_section<'a>(state: &'a HttpState, look: &Look, height: f32) -> Elemen
         popup,
         Msg::Http(HttpMsg::ToggleMenu(None)),
     );
-    let bar = container(
-        row![phases, Space::new().width(Length::Fill), snippets]
+    // The bar wraps when it is narrow, as released, and the note goes first.
+    let bar: Element<'a, Msg> = if width < 290.0 {
+        column![
+            phases,
+            container(snippets)
+                .width(Length::Fill)
+                .align_right(Length::Fill)
+        ]
+        .spacing(ui::tokens::SP1)
+        .into()
+    } else {
+        let note: Element<'a, Msg> = if width < 460.0 {
+            iced::widget::Space::new().width(Length::Fill).into()
+        } else {
+            container(ui::line(
+                look,
+                Role::Caption,
+                Ink::Text3,
+                "Postman's pm.* API runs as-is, in a sandbox",
+            ))
+            .width(Length::Fill)
+            .align_right(Length::Fill)
+            .into()
+        };
+        row![phases, note, snippets]
             .spacing(ui::tokens::SP2)
-            .align_y(Vertical::Center),
-    )
-    .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP2]));
-    let editor = http_field::area(
+            .align_y(Vertical::Center)
+            .into()
+    };
+    let bar = container(bar).padding(Padding::from([ui::tokens::SP1, ui::tokens::SP2]));
+    let editor = http_code::editor(
+        state,
         look,
+        CodeSlot::Script,
         if state.script_phase {
             "// Runs before the request is sent"
         } else {
             "// Runs after the response arrives"
         },
-        &state.script_editor,
-        |action| Msg::Http(HttpMsg::ScriptEdit(action)),
-        Length::Fixed((height - 72.0).max(120.0)),
     );
-    let note = container(ui::line(
-        look,
-        Role::Caption,
-        Ink::Text3,
-        "Postman's pm.* API runs as-is, in a sandbox",
-    ))
-    .padding(Padding::from([ui::tokens::SP_H, ui::tokens::SP3]));
-    column![http_kit::ruled(look, bar), scrolled(look, editor), note].into()
+    column![http_kit::ruled(look, bar), editor].into()
 }

@@ -16,6 +16,7 @@ pub enum Language {
     Yaml,
     Sql,
     CSharp,
+    GraphQl,
     Shell,
     PowerShell,
     Rust,
@@ -72,9 +73,11 @@ impl Language {
             | Language::CSharp
             | Language::Rust
             | Language::Json => Some(CommentToken::Line("//")),
-            Language::Python | Language::Yaml | Language::Shell | Language::PowerShell => {
-                Some(CommentToken::Line("#"))
-            }
+            Language::Python
+            | Language::Yaml
+            | Language::Shell
+            | Language::PowerShell
+            | Language::GraphQl => Some(CommentToken::Line("#")),
             Language::Sql => Some(CommentToken::Line("--")),
             Language::Css => Some(CommentToken::Block("/*", "*/")),
             Language::Html | Language::Xml | Language::Markdown => {
@@ -101,7 +104,7 @@ impl Language {
             Language::CSharp => "C#",
             Language::Shell => "Bourne Again Shell (bash)",
             Language::Rust => "Rust",
-            Language::PowerShell | Language::Plain => "Plain Text",
+            Language::PowerShell | Language::GraphQl | Language::Plain => "Plain Text",
         }
     }
 }
