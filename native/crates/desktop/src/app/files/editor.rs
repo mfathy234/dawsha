@@ -1,11 +1,8 @@
 //! The editable text, saved text, and syntax language held by each open Files tab.
 
-use crate::app::{App, Msg};
 use crate::files_load::DiskStamp;
-use crate::files_ui::{FilesMsg, FilesState};
+use crate::files_ui::FilesState;
 use dawsha_editor::{Editor, Language, LoadError};
-use iced::keyboard::{self, key::Named, Key};
-use iced::Task;
 
 /// The click count inferred from consecutive presses at the same editor position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +49,8 @@ pub struct EditorDocument {
     pub notice: Option<DiskNotice>,
     /// True while a save of this document runs.
     pub saving: bool,
+    /// Scroll, folds and colours, kept between redraws.
+    pub view: crate::ui::code_editor::DocumentView,
 }
 
 impl EditorDocument {
@@ -95,6 +94,7 @@ impl EditorDocument {
             disk: DiskStamp::of(bytes),
             notice: None,
             saving: false,
+            view: Default::default(),
         })
     }
 
@@ -117,6 +117,7 @@ impl EditorDocument {
             disk: DiskStamp::of(bytes),
             notice: None,
             saving: false,
+            view: Default::default(),
         })
     }
 
@@ -194,18 +195,6 @@ pub fn map_pointer_offset(
     buffer.offset_of(dawsha_editor::Position { line, column })
 }
 
-/// Returns the visible whole-line count, bounded by the document's line count.
-pub fn visible_line_count(viewport_height: f32, line_height: f32, document_lines: usize) -> usize {
-    let line_height = line_height.max(1.0);
-    let mut visible = 0;
-    let mut covered = 0.0;
-    while covered < viewport_height.max(line_height) && visible < document_lines.max(1) {
-        covered += line_height;
-        visible += 1;
-    }
-    visible
-}
-
 pub(crate) fn active_document_for_reading(state: &mut FilesState) -> Option<&mut EditorDocument> {
     let index = state.active?;
     let path = state.tabs.get(index)?.path.clone();
@@ -227,257 +216,5 @@ pub(crate) fn active_document_for_editing(state: &mut FilesState) -> Option<&mut
     state.editors.get_mut(&path)
 }
 
-/// Routes a keyboard event to the active editor only when a Files editor tab has focus.
-pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
-    if app.layout != crate::app::Layout::Files {
-        return None;
-    }
-    if let keyboard::Event::ModifiersChanged(modifiers) = event {
-        app.files.editor_modifiers = *modifiers;
-        return app.files.editor_focus.then_some(Task::none());
-    }
-    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
-        if modifiers.control()
-            && !modifiers.alt()
-            && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("p"))
-        {
-            return Some(Task::done(Msg::Files(FilesMsg::FocusFileFilter)));
-        }
-    }
-    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
-        if let Some(task) = super::row_menu::key(app, key, *modifiers) {
-            return Some(task);
-        }
-    }
-    if !app.files.editor_focus {
-        return None;
-    }
-    let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
-        return Some(Task::none());
-    };
-    if modifiers.control()
-        && !modifiers.alt()
-        && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("k"))
-    {
-        app.files.nav_ctrl_k = true;
-        return Some(Task::none());
-    }
-    if app.files.nav_ctrl_k {
-        app.files.nav_ctrl_k = false;
-        if modifiers.control()
-            && !modifiers.alt()
-            && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("i"))
-        {
-            return Some(Task::done(Msg::Files(FilesMsg::NavigationHover)));
-        }
-    }
-    if modifiers.control()
-        && !modifiers.alt()
-        && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("f"))
-    {
-        app.files.find_open = true;
-        return Some(Task::none());
-    }
-    if app.files.find_open {
-        if matches!(key, Key::Named(Named::Escape)) {
-            app.files.find_open = false;
-        } else if matches!(key, Key::Named(Named::Enter)) {
-            return Some(Task::done(Msg::Files(FilesMsg::FindNext)));
-        }
-        return Some(Task::none());
-    }
-    if matches!(key, Key::Character(value) if !modifiers.control() && !modifiers.alt() && !value.chars().all(char::is_control))
-    {
-        app.files.last_editor_input = Some(std::time::Instant::now());
-    }
-    let line_height = crate::ui::code_layout::line_height(app.settings.font_size);
-    let estimate = (app.window.height - 180.0).max(line_height);
-    let viewport_height = app.files.editor_viewport_height.max(estimate);
-    let document_lines = app
-        .files
-        .active
-        .and_then(|index| app.files.tabs.get(index))
-        .and_then(|tab| app.files.editors.get(&tab.path))
-        .map_or(1, |document| document.editor.buffer().line_count());
-    let page_lines = visible_line_count(viewport_height, line_height, document_lines);
-    let document = active_document_for_reading(&mut app.files)?;
-    if document.read_only && read_only_edit_key(key, *modifiers) {
-        app.files.notice = Some("This file is read-only.".to_string());
-        return Some(Task::none());
-    }
-    let indent = document.indent_rules.clone();
-    let control = modifiers.control();
-    let shift = modifiers.shift();
-    let alt = modifiers.alt();
-    if control && !alt {
-        if let Key::Character(character) = key {
-            match character.to_lowercase().as_str() {
-                "s" if !shift => return Some(Task::done(Msg::Files(FilesMsg::SaveActive))),
-                "a" if !shift => document.editor.select_all(),
-                "z" if shift => {
-                    let _ = document.editor.redo();
-                }
-                "z" => {
-                    let _ = document.editor.undo();
-                }
-                "y" => {
-                    let _ = document.editor.redo();
-                }
-                "d" if !shift => document.editor.add_selection_to_next_find_match(),
-                "l" if shift => document.editor.select_all_occurrences(),
-                "/" => {
-                    let edit = dawsha_editor::lines::toggle_comment(
-                        document.editor.buffer(),
-                        document.editor.selections(),
-                        document.language,
-                    );
-                    let _ = document.editor.apply(edit);
-                }
-                "c" | "x" if !shift => {
-                    let content = selected_text(document);
-                    if character.eq_ignore_ascii_case("x") {
-                        let _ = document.editor.delete_backward();
-                    }
-                    return Some(if content.is_empty() {
-                        Task::none()
-                    } else {
-                        crate::app::clips::copied(app, content)
-                    });
-                }
-                "v" if !shift => {
-                    return Some(iced::clipboard::read().map(|text| {
-                        text.map_or_else(
-                            || Msg::Files(FilesMsg::EditorPaste(String::new())),
-                            |value| Msg::Files(FilesMsg::EditorPaste(value)),
-                        )
-                    }))
-                }
-                _ => return None,
-            }
-            return Some(Task::none());
-        }
-    }
-    match key {
-        Key::Named(Named::Backspace) => {
-            let _ = document.editor.delete_backward();
-        }
-        Key::Named(Named::Delete) => {
-            let _ = document.editor.delete_forward();
-        }
-        Key::Named(Named::Enter) => {
-            let _ = document.editor.insert_text("\n");
-        }
-        Key::Named(Named::Tab) if shift => {
-            let edit = dawsha_editor::outdent(
-                document.editor.buffer(),
-                document.editor.selections(),
-                &indent,
-            );
-            let _ = document.editor.apply(edit);
-        }
-        Key::Named(Named::Tab) => {
-            let edit = dawsha_editor::indent(
-                document.editor.buffer(),
-                document.editor.selections(),
-                &indent,
-            );
-            let _ = document.editor.apply(edit);
-        }
-        Key::Named(Named::ArrowLeft) => document.editor.move_cursors(
-            if control {
-                dawsha_editor::Motion::WordLeft
-            } else {
-                dawsha_editor::Motion::Left
-            },
-            shift,
-        ),
-        Key::Named(Named::ArrowRight) => document.editor.move_cursors(
-            if control {
-                dawsha_editor::Motion::WordRight
-            } else {
-                dawsha_editor::Motion::Right
-            },
-            shift,
-        ),
-        Key::Named(Named::ArrowUp) if alt && shift => apply_line_command(document, true, true),
-        Key::Named(Named::ArrowDown) if alt && shift => apply_line_command(document, true, false),
-        Key::Named(Named::ArrowUp) if alt => apply_line_command(document, false, true),
-        Key::Named(Named::ArrowDown) if alt => apply_line_command(document, false, false),
-        Key::Named(Named::ArrowUp) => document
-            .editor
-            .move_cursors(dawsha_editor::Motion::Up, shift),
-        Key::Named(Named::ArrowDown) => document
-            .editor
-            .move_cursors(dawsha_editor::Motion::Down, shift),
-        Key::Named(Named::Home) => document.editor.move_cursors(
-            if control {
-                dawsha_editor::Motion::DocumentStart
-            } else {
-                dawsha_editor::Motion::Home
-            },
-            shift,
-        ),
-        Key::Named(Named::End) => document.editor.move_cursors(
-            if control {
-                dawsha_editor::Motion::DocumentEnd
-            } else {
-                dawsha_editor::Motion::End
-            },
-            shift,
-        ),
-        Key::Named(Named::PageUp) => document.move_page(-1, page_lines, shift),
-        Key::Named(Named::PageDown) => document.move_page(1, page_lines, shift),
-        Key::Character(value) if !control && !alt && !value.chars().all(char::is_control) => {
-            let _ = document.editor.insert_text(value);
-        }
-        _ => return None,
-    }
-    Some(Task::none())
-}
-
-fn read_only_edit_key(key: &Key, modifiers: keyboard::Modifiers) -> bool {
-    if modifiers.control() && !modifiers.alt() {
-        return matches!(key, Key::Character(value) if matches!(value.to_lowercase().as_str(), "s" | "z" | "y" | "x" | "v" | "/"));
-    }
-    match key {
-        Key::Named(Named::Backspace | Named::Delete | Named::Enter | Named::Tab) => true,
-        Key::Named(Named::ArrowUp | Named::ArrowDown) if modifiers.alt() && modifiers.shift() => {
-            true
-        }
-        Key::Character(value) => !modifiers.alt() && !value.chars().all(char::is_control),
-        _ => false,
-    }
-}
-
-fn apply_line_command(document: &mut EditorDocument, duplicate: bool, down: bool) {
-    let edit = if duplicate {
-        dawsha_editor::lines::duplicate_lines(
-            document.editor.buffer(),
-            document.editor.selections(),
-            down,
-        )
-    } else {
-        dawsha_editor::lines::move_lines(
-            document.editor.buffer(),
-            document.editor.selections(),
-            down,
-        )
-    };
-    let _ = document.editor.apply(edit);
-}
-
-fn selected_text(document: &EditorDocument) -> String {
-    document
-        .editor
-        .selections()
-        .items()
-        .iter()
-        .map(|selection| {
-            document
-                .editor
-                .buffer()
-                .slice(selection.start(), selection.end())
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
+pub(crate) use super::editor_keys::key;
+pub use super::editor_keys::typed_text;

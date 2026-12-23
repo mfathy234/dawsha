@@ -10,8 +10,7 @@ use iced::Element;
 pub(super) fn viewer<'a>(
     state: &'a FilesState,
     p: Palette,
-    dark: bool,
-    font_size: f32,
+    options: super::files_editor::Options,
     jar: &str,
 ) -> Element<'a, Msg> {
     let look = Look::new(p);
@@ -36,7 +35,7 @@ pub(super) fn viewer<'a>(
         );
     };
     if let Some(document) = state.editors.get(&tab.path) {
-        return ui::code_editor_view(document, state.editor_focus, dark, font_size);
+        return super::files_editor::surface(state, &tab.path, document, p, options);
     }
     if let Some(root) = state.folder.as_deref() {
         if matches!(

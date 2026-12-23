@@ -493,20 +493,7 @@ pub(super) fn record_navigation_origin(state: &mut FilesState) {
 }
 
 pub(super) fn open_navigation(app: &mut App, path: &str, line: usize) -> Task<Msg> {
-    let task = open(app, path, Some(line));
-    if let Some(index) = app.files.tabs.iter().position(|tab| tab.path == path) {
-        if let Some(document) = app.files.editors.get_mut(path) {
-            let offset = document.editor.buffer().offset_of(dawsha_editor::Position {
-                line: line.saturating_sub(1),
-                column: 0,
-            });
-            document
-                .editor
-                .set_selections(dawsha_editor::Selections::at(offset));
-            return super::editor_tabs::scroll_to_line(&app.files, index);
-        }
-    }
-    task
+    open(app, path, Some(line))
 }
 
 pub(super) fn navigation_history_step(app: &mut App, forward: bool) -> Task<Msg> {
@@ -550,7 +537,7 @@ pub(super) fn navigation_history_step(app: &mut App, forward: bool) -> Task<Msg>
         app.files.tabs[target_index].line = Some(position.line.saturating_add(1));
     }
     app.files.editor_focus = true;
-    super::editor_tabs::scroll_to_line(&app.files, target_index)
+    Task::none()
 }
 
 pub(super) fn navigation_calls(

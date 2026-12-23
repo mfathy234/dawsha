@@ -231,6 +231,7 @@ fn shortcut(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         key,
         physical_key,
         modifiers,
+        text,
         ..
     } = event
     else {
@@ -238,6 +239,13 @@ fn shortcut(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     };
     let press = key_press(key, *physical_key, *modifiers)?;
     let editing = app.layout == Layout::Files && app.files.editor_focus;
+    let alt_gr = modifiers.control()
+        && modifiers.alt()
+        && crate::app::files::editor::typed_text(text.as_deref(), *modifiers)
+            .is_some_and(|typed| !typed.chars().all(|c| c.is_ascii_alphabetic()));
+    if editing && alt_gr {
+        return None;
+    }
     let chord = press.ctrl && !press.alt && !press.shift;
     if editing && (app.files.nav_ctrl_k || chord && matches!(press.key.as_str(), "k" | "/")) {
         return None;

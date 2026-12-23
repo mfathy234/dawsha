@@ -1,7 +1,7 @@
 //! Find and replace in a buffer: plain text, case, whole words, or a regular expression with lookaround (fancy-regex). Matches are character offsets.
 
 use crate::buffer::{Buffer, Change};
-use fancy_regex::Regex;
+use fancy_regex::{Regex, RegexBuilder};
 use std::fmt;
 use std::ops::Range;
 
@@ -31,6 +31,9 @@ impl fmt::Display for FindError {
 
 impl std::error::Error for FindError {}
 
+/// The most backtracking steps one search step may take, so a bad pattern ends with an error.
+const BACKTRACK_LIMIT: usize = 100_000;
+
 const WORD_CHAR: &str = r"[\p{L}\p{N}_]";
 
 fn pattern_for(query: &str, options: FindOptions) -> String {
@@ -52,7 +55,9 @@ fn pattern_for(query: &str, options: FindOptions) -> String {
 }
 
 fn compile(query: &str, options: FindOptions) -> Result<Regex, FindError> {
-    Regex::new(&pattern_for(query, options))
+    RegexBuilder::new(&pattern_for(query, options))
+        .backtrack_limit(BACKTRACK_LIMIT)
+        .build()
         .map_err(|error| FindError::InvalidPattern(error.to_string()))
 }
 
@@ -61,6 +66,16 @@ pub fn find_all(
     buffer: &Buffer,
     query: &str,
     options: FindOptions,
+) -> Result<Vec<Range<usize>>, FindError> {
+    find_bounded(buffer, query, options, usize::MAX)
+}
+
+/// [`find_all`] that stops after `limit` matches.
+pub fn find_bounded(
+    buffer: &Buffer,
+    query: &str,
+    options: FindOptions,
+    limit: usize,
 ) -> Result<Vec<Range<usize>>, FindError> {
     if query.is_empty() {
         return Ok(Vec::new());
@@ -74,6 +89,9 @@ pub fn find_all(
             continue;
         }
         matches.push(buffer.byte_to_char(found.start())..buffer.byte_to_char(found.end()));
+        if matches.len() >= limit {
+            break;
+        }
     }
     Ok(matches)
 }

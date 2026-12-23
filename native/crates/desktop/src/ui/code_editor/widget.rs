@@ -1,0 +1,389 @@
+//! The widget: what the pointer and the wheel do, and when the kept view state catches up.
+
+use super::view_state::{Setup, State};
+use super::{draw, DocumentView, Event as Sent, Marks, Part};
+use crate::theme::Palette;
+use crate::ui::code_layout::{NUMBER_WIDTH, TEXT_LEFT};
+use dawsha_editor::{Buffer, FindOptions, Language, Selections};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::tree::{self, Tree};
+use iced::advanced::widget::Widget;
+use iced::advanced::{mouse, renderer, Clipboard, Shell};
+use iced::mouse::{Button, ScrollDelta};
+use iced::{keyboard, window, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme};
+
+/// The width of a scroll bar.
+pub(super) const BAR: f32 = 8.0;
+
+/// What the editor shows. Build with [`code_editor`].
+pub struct CodeEditor<'a, M> {
+    pub(super) buffer: &'a Buffer,
+    pub(super) selections: &'a Selections,
+    pub(super) view: &'a DocumentView,
+    pub(super) language: Language,
+    pub(super) palette: Palette,
+    pub(super) dark: bool,
+    pub(super) font_size: f32,
+    pub(super) wrap: bool,
+    pub(super) tab: usize,
+    pub(super) focused: bool,
+    pub(super) marks: Marks,
+    pub(super) find: Option<(&'a str, FindOptions)>,
+    report: Box<dyn Fn(Sent) -> M + 'a>,
+}
+
+/// An editor over a document's text and view state; `report` turns what the pointer does into messages.
+#[allow(clippy::too_many_arguments)]
+pub fn code_editor<'a, M>(
+    buffer: &'a Buffer,
+    selections: &'a Selections,
+    view: &'a DocumentView,
+    language: Language,
+    palette: Palette,
+    dark: bool,
+    font_size: f32,
+    report: impl Fn(Sent) -> M + 'a,
+) -> CodeEditor<'a, M> {
+    CodeEditor {
+        buffer,
+        selections,
+        view,
+        language,
+        palette,
+        dark,
+        font_size,
+        wrap: false,
+        tab: 4,
+        focused: false,
+        marks: Marks::default(),
+        find: None,
+        report: Box::new(report),
+    }
+}
+
+impl<'a, M> CodeEditor<'a, M> {
+    /// Breaks long lines at the right edge.
+    pub fn wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+
+    /// The width of a tab stop, in characters.
+    pub fn tab(mut self, tab: usize) -> Self {
+        self.tab = tab.max(1);
+        self
+    }
+
+    /// Whether keys go here, which draws the caret.
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
+        self
+    }
+
+    /// The signs and decorations of other parts of the app.
+    pub fn marks(mut self, marks: Marks) -> Self {
+        self.marks = marks;
+        self
+    }
+
+    /// Lights every match of the find bar's query.
+    pub fn find(mut self, find: Option<(&'a str, FindOptions)>) -> Self {
+        self.find = find;
+        self
+    }
+
+    fn prepare(&self, size: Size) -> std::sync::MutexGuard<'a, State> {
+        let mut state = self.view.lock();
+        state.prepare(
+            self.buffer,
+            self.selections.primary().head,
+            Setup {
+                language: self.language,
+                dark: self.dark,
+                font_size: self.font_size,
+                wrap: self.wrap,
+                tab: self.tab,
+                size,
+            },
+        );
+        state
+    }
+
+    fn offset_at(&self, state: &State, point: Point) -> usize {
+        let row = state.row_at(point.y);
+        let x = point.x - TEXT_LEFT + state.scroll.0;
+        self.buffer
+            .offset_of(state.position_on(self.buffer, row, x))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Local {
+    pub(super) paint: draw::Cache,
+    pub(super) pointer: Option<Point>,
+    dragging: bool,
+    /// The bar being dragged (true for the sideways one) and where it was grabbed.
+    thumb: Option<(bool, f32)>,
+    hovered: Option<usize>,
+    last: Option<mouse::Click>,
+    clicks: u8,
+    modifiers: keyboard::Modifiers,
+}
+
+/// The sideways and downward scroll thumbs, in the widget's own coordinates.
+pub(super) fn thumbs(state: &State, size: Size) -> [Option<Rectangle>; 2] {
+    let (max_x, max_y) = state.limits();
+    let down = (max_y > 0.0).then(|| {
+        let length = (size.height * size.height / (size.height + max_y)).max(24.0);
+        let at = (size.height - length) * state.scroll.1 / max_y;
+        Rectangle::new(Point::new(size.width - BAR, at), Size::new(BAR, length))
+    });
+    let side = (max_x > 0.0).then(|| {
+        let room = size.width - TEXT_LEFT;
+        let length = (room * room / (room + max_x)).max(24.0);
+        let at = TEXT_LEFT + (room - length) * state.scroll.0 / max_x;
+        Rectangle::new(Point::new(at, size.height - BAR), Size::new(length, BAR))
+    });
+    [side, down]
+}
+
+impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Local>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Local::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let size = limits.max();
+        self.prepare(size).colour(self.buffer);
+        layout::Node::new(size)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _viewport: &Rectangle,
+    ) {
+        let local = tree.state.downcast_mut::<Local>();
+        let bounds = layout.bounds();
+        let inside = cursor.position_in(bounds);
+        let anywhere = cursor
+            .position()
+            .map(|point| Point::new(point.x - bounds.x, point.y - bounds.y));
+        let mut state = self.prepare(bounds.size());
+        match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                local.modifiers = *modifiers;
+            }
+            Event::Window(window::Event::RedrawRequested(_)) => {
+                if !state.colour(self.buffer) {
+                    shell.request_redraw();
+                }
+                if let Some(point) = anywhere.filter(|_| local.dragging) {
+                    let beyond =
+                        |at: f32, low: f32, high: f32| (at - low).min(0.0) + (at - high).max(0.0);
+                    let dx = beyond(point.x, TEXT_LEFT, bounds.width - 16.0);
+                    let dy = beyond(point.y, 12.0, bounds.height - 12.0);
+                    let before = state.scroll;
+                    state.scroll.0 += dx.clamp(-40.0, 40.0) / 2.0;
+                    state.scroll.1 += dy.clamp(-60.0, 60.0) / 2.0;
+                    state.clamp();
+                    if state.scroll != before {
+                        let offset = self.offset_at(&state, point);
+                        state.by_pointer = true;
+                        shell.publish((self.report)(Sent::Drag { offset }));
+                        shell.request_redraw();
+                    }
+                }
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if inside.is_some() => {
+                let line = crate::ui::code_layout::line_height(self.font_size);
+                let (mut x, mut y) = match *delta {
+                    ScrollDelta::Lines { x, y } => (x * line * 3.0, y * line * 3.0),
+                    ScrollDelta::Pixels { x, y } => (x, y),
+                };
+                if local.modifiers.shift() && x == 0.0 {
+                    (x, y) = (y, 0.0);
+                }
+                state.scroll = (state.scroll.0 - x, state.scroll.1 - y);
+                state.clamp();
+                shell.capture_event();
+                shell.request_redraw();
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                if inside.is_some() || local.pointer.is_some() {
+                    shell.request_redraw();
+                }
+                local.pointer = inside;
+                if let (Some((side, grab)), Some(point)) = (local.thumb, anywhere) {
+                    let (max_x, max_y) = state.limits();
+                    {
+                        let [across, down] = thumbs(&state, bounds.size());
+                        if let Some(thumb) = across.filter(|_| side) {
+                            let room = bounds.width - TEXT_LEFT - thumb.width;
+                            state.scroll.0 = (point.x - grab - TEXT_LEFT) / room.max(1.0) * max_x;
+                        } else if let Some(thumb) = down.filter(|_| !side) {
+                            let room = bounds.height - thumb.height;
+                            state.scroll.1 = (point.y - grab) / room.max(1.0) * max_y;
+                        }
+                    }
+                    state.clamp();
+                    shell.request_redraw();
+                } else if local.dragging {
+                    if let Some(point) = anywhere {
+                        let offset = self.offset_at(&state, point);
+                        state.by_pointer = true;
+                        shell.publish((self.report)(Sent::Drag { offset }));
+                    }
+                } else if let Some(point) = inside.filter(|point| point.x >= TEXT_LEFT) {
+                    let offset = self.offset_at(&state, point);
+                    if local.hovered != Some(offset) {
+                        local.hovered = Some(offset);
+                        shell.publish((self.report)(Sent::Hover { offset }));
+                    }
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Left)) => {
+                let Some(point) = inside else {
+                    if self.focused {
+                        shell.publish((self.report)(Sent::Blur));
+                    }
+                    return;
+                };
+                shell.capture_event();
+                shell.request_redraw();
+                {
+                    let [across, down] = thumbs(&state, bounds.size());
+                    if let Some(thumb) = down.filter(|thumb| thumb.contains(point)) {
+                        local.thumb = Some((false, point.y - thumb.y));
+                        return;
+                    }
+                    if let Some(thumb) = across.filter(|thumb| thumb.contains(point)) {
+                        local.thumb = Some((true, point.x - thumb.x));
+                        return;
+                    }
+                }
+                let row = state.row_at(point.y);
+                let (line, sub) = state.rows.line_at(row);
+                if point.x < TEXT_LEFT - 2.0 {
+                    let foldable = point.x >= draw::FOLD_LEFT
+                        && sub == 0
+                        && dawsha_editor::structure::foldable(self.buffer, line, self.tab);
+                    if foldable {
+                        let folded = state.folds.contains(&line);
+                        drop(state);
+                        self.view.set_fold(self.buffer, line, !folded);
+                        if !folded {
+                            shell.publish((self.report)(Sent::Folded { line }));
+                        }
+                        return;
+                    }
+                    let signs = self.marks.lines.get(&line);
+                    let part = if point.x >= NUMBER_WIDTH
+                        && signs.is_some_and(|signs| signs.change.is_some())
+                    {
+                        Part::Change
+                    } else if point.x < draw::GLYPH_RIGHT {
+                        if signs.is_some_and(|signs| signs.test.is_some()) {
+                            Part::Test
+                        } else {
+                            Part::Breakpoint
+                        }
+                    } else {
+                        Part::Number
+                    };
+                    let at = cursor.position().unwrap_or(Point::ORIGIN);
+                    shell.publish((self.report)(Sent::Gutter { line, part, at }));
+                    return;
+                }
+                let click = mouse::Click::new(point, Button::Left, local.last);
+                local.clicks = match click.kind() {
+                    mouse::click::Kind::Single => 1,
+                    mouse::click::Kind::Double => 2,
+                    mouse::click::Kind::Triple => 3,
+                };
+                local.last = Some(click);
+                local.dragging = !local.modifiers.alt();
+                let offset = self.offset_at(&state, point);
+                state.by_pointer = true;
+                shell.publish((self.report)(Sent::Press {
+                    offset,
+                    clicks: local.clicks,
+                }));
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
+                if let Some((point, at)) = inside.zip(cursor.position()) {
+                    let offset = self.offset_at(&state, point);
+                    shell.publish((self.report)(Sent::Context { offset, at }));
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(Button::Left)) => {
+                if local.dragging {
+                    shell.publish((self.report)(Sent::Release));
+                }
+                local.dragging = false;
+                local.thumb = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        match cursor.position_in(layout.bounds()) {
+            Some(point) if point.x >= TEXT_LEFT && point.x < layout.bounds().width - BAR => {
+                mouse::Interaction::Text
+            }
+            Some(point) if point.x < draw::GLYPH_RIGHT || point.x >= NUMBER_WIDTH => {
+                mouse::Interaction::Pointer
+            }
+            _ => mouse::Interaction::default(),
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let local = tree.state.downcast_ref::<Local>();
+        let state = self.view.lock();
+        draw::draw(self, &state, local, renderer, layout.bounds());
+    }
+}
+
+impl<'a, M: 'a> From<CodeEditor<'a, M>> for Element<'a, M> {
+    fn from(editor: CodeEditor<'a, M>) -> Self {
+        Element::new(editor)
+    }
+}
