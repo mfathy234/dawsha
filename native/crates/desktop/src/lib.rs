@@ -24,6 +24,8 @@ pub mod chat;
 pub mod chat_handover;
 pub mod chat_image_action;
 pub mod chat_log;
+pub mod chat_thread;
+pub mod chat_view_state;
 pub mod cli;
 mod cli_sessions;
 pub mod clipboard_history;

@@ -1,0 +1,261 @@
+//! The thread's quiet rows: tool calls, folded runs, day breaks, cards under a tool, find's bar and the way back to
+//! the latest row.
+
+use super::icons::Icon;
+use super::look::{Ink, Look};
+use super::{icon_ink, tokens, typo::Role};
+use iced::alignment::Alignment;
+use iced::widget::{button, container, row, Column, Row, Space};
+use iced::{Element, Length};
+
+const TOOL_HEIGHT: f32 = 26.0;
+const BUBBLE_WIDTH: f32 = 547.0;
+
+/// What a tool row reads.
+pub struct ToolLine {
+    pub icon: Icon,
+    pub ink: Ink,
+    pub verb: String,
+    pub target: String,
+    /// Commands and paths are in the mono face; a description is not.
+    pub mono: bool,
+    pub added: u64,
+    pub removed: u64,
+    /// Find's current match is in this call.
+    pub found: bool,
+}
+
+/// A 26 px row that lights up under the pointer, its words starting where the reply's do.
+pub fn tool_line<'a, M: Clone + 'a>(look: &Look, line: ToolLine, on_press: M) -> Element<'a, M> {
+    let role = if line.mono { Role::MonoSm } else { Role::Body };
+    let ink = if line.mono { Ink::Text2 } else { Ink::Text };
+    let mut body = row![
+        icon_ink(look, line.icon, tokens::ICON_MD, line.ink),
+        super::line(look, Role::Body, Ink::Text2, line.verb),
+        container(super::fill_line(look, role, ink, super::ltr(&line.target))).width(Length::Fill),
+    ]
+    .spacing(tokens::SP2)
+    .align_y(Alignment::Center);
+    if line.added > 0 {
+        let added = format!("+{}", line.added);
+        body = body.push(super::line(look, Role::MonoSm, Ink::Done, added));
+    }
+    if line.removed > 0 {
+        let removed = format!("-{}", line.removed);
+        body = body.push(super::line(look, Role::MonoSm, Ink::Danger, removed));
+    }
+    quiet_row(look, body, line.found, on_press)
+}
+
+/// The one line of a folded run of reads and searches.
+pub fn group_line<'a, M: Clone + 'a>(
+    look: &Look,
+    label: String,
+    open: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let chevron = if open {
+        super::icons::CHEVRON_DOWN
+    } else {
+        super::icons::CHEVRON_RIGHT
+    };
+    let body = row![
+        icon_ink(look, chevron, tokens::ICON_MD, Ink::Text3),
+        super::line(look, Role::Body, Ink::Text2, label),
+    ]
+    .spacing(tokens::SP2)
+    .align_y(Alignment::Center);
+    quiet_row(look, body, false, on_press)
+}
+
+fn quiet_row<'a, M: Clone + 'a>(
+    look: &Look,
+    body: Row<'a, M>,
+    found: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let hover = look.hover;
+    let mark = iced::Color {
+        a: 0.3,
+        ..look.p.needs
+    };
+    let face = container(body)
+        .width(Length::Fill)
+        .center_y(Length::Fixed(TOOL_HEIGHT))
+        .padding([0.0, tokens::SP2]);
+    button(face)
+        .padding(0)
+        .width(Length::Fill)
+        .on_press(on_press)
+        .style(move |_, status| button::Style {
+            background: match status {
+                button::Status::Hovered | button::Status::Pressed => Some(hover.into()),
+                _ => found.then(|| mark.into()),
+            },
+            border: iced::border::rounded(tokens::R_CONTROL),
+            ..button::Style::default()
+        })
+        .into()
+}
+
+/// A quiet link inside the thread, such as "Show 12 more lines".
+pub fn text_link<'a, M: Clone + 'a>(look: &Look, label: String, on_press: M) -> Element<'a, M> {
+    let (plain, strong) = (look.p.text2, look.p.text);
+    button(
+        iced::widget::text(label)
+            .size(tokens::FS1)
+            .font(super::fonts::ui()),
+    )
+    .padding(0)
+    .on_press(on_press)
+    .style(move |_, status| button::Style {
+        text_color: match status {
+            button::Status::Hovered => strong,
+            _ => plain,
+        },
+        ..button::Style::default()
+    })
+    .into()
+}
+
+/// A day's name between two hairlines.
+pub fn day_line<'a, M: 'static>(look: &Look, label: String) -> Element<'a, M> {
+    row![
+        super::chat_text::rule(look),
+        super::line(look, Role::Caption, Ink::Text3, label),
+        super::chat_text::rule(look),
+    ]
+    .spacing(tokens::SP3)
+    .padding([tokens::SP2, 0.0])
+    .align_y(Alignment::Center)
+    .into()
+}
+
+/// A filled block on the thread's surface: a checklist, chosen answers or a plan.
+pub fn thread_block<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let surface = look.p.surface;
+    container(content)
+        .width(Length::Fill)
+        .padding([tokens::SP2, tokens::SP3])
+        .style(move |_| container::Style {
+            background: Some(surface.into()),
+            border: iced::border::rounded(tokens::R_CONTROL),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A checklist, one task to a line; each state is shown by its mark and its ink.
+pub fn checklist<'a, M: 'a>(look: &Look, items: &[(u8, String)]) -> Element<'a, M> {
+    let mut list = Column::new().spacing(2);
+    for (state, text) in items {
+        let (mark, ink, mark_ink) = match state {
+            2 => (super::icons::CHECK, Ink::Text3, Ink::Done),
+            1 => (super::icons::CHEVRON_RIGHT, Ink::Text, Ink::Accent),
+            _ => (super::icons::CIRCLE, Ink::Text2, Ink::Text3),
+        };
+        let words = super::tc(look, Role::Body, ink, text.clone()).width(Length::Fill);
+        list = list.push(
+            row![icon_ink(look, mark, tokens::ICON_SM, mark_ink), words]
+                .spacing(tokens::SP2)
+                .align_y(Alignment::Center),
+        );
+    }
+    thread_block(look, list)
+}
+
+/// The pill over the foot of the thread that goes back to the newest row.
+pub fn latest_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
+    let look = *look;
+    let pill = button(
+        iced::widget::text("Jump to latest")
+            .size(tokens::FS2)
+            .font(super::fonts::ui()),
+    )
+    .padding([4.0, tokens::SP4])
+    .on_press(on_press)
+    .style(move |_, _| button::Style {
+        background: Some(look.p.pop.into()),
+        text_color: look.p.text,
+        border: iced::Border {
+            color: look.line,
+            width: 1.0,
+            radius: tokens::R_PILL.into(),
+        },
+        shadow: iced::Shadow {
+            color: iced::Color::from_rgba(0.0, 0.0, 0.0, 0.25),
+            offset: iced::Vector::new(0.0, 4.0),
+            blur_radius: 12.0,
+        },
+        ..button::Style::default()
+    });
+    container(pill)
+        .center_x(Length::Fill)
+        .align_bottom(Length::Fill)
+        .padding(tokens::SP3)
+        .into()
+}
+
+/// Ctrl+F's bar in the top right corner of the thread.
+pub fn find_bar<'a, M: Clone + 'a>(
+    look: &Look,
+    input: impl Into<Element<'a, M>>,
+    count: String,
+    (previous, next, close): (M, M, M),
+) -> Element<'a, M> {
+    let look = *look;
+    let step = |icon, tip, message| {
+        super::icon_btn(&look, icon, tip, super::IconSize::Sm, false, Some(message))
+    };
+    let bar = row![
+        container(input).width(Length::Fixed(180.0)),
+        container(super::line(&look, Role::Caption, Ink::Text3, count))
+            .width(Length::Fixed(56.0))
+            .center_x(Length::Fixed(56.0)),
+        step(
+            super::icons::CHEVRON_UP,
+            "Previous match (Shift+Enter)",
+            previous
+        ),
+        step(super::icons::CHEVRON_DOWN, "Next match (Enter)", next),
+        step(super::icons::CLOSE, "Close find (Esc)", close),
+    ]
+    .spacing(tokens::SP1)
+    .align_y(Alignment::Center);
+    let card = container(bar)
+        .padding(tokens::SP1)
+        .style(move |_| container::Style {
+            background: Some(look.p.pop.into()),
+            border: iced::Border {
+                color: look.line,
+                width: 1.0,
+                radius: tokens::R_CONTROL.into(),
+            },
+            ..container::Style::default()
+        });
+    row![Space::new().width(Length::Fill), card]
+        .padding([tokens::SP2, tokens::SP4])
+        .into()
+}
+
+/// What the person wrote: a raised bubble with no edge, at most three quarters of the thread.
+pub fn bubble<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let raised = look.p.raised;
+    container(content)
+        .max_width(BUBBLE_WIDTH)
+        .padding([tokens::SP2, tokens::SP3])
+        .style(move |_| container::Style {
+            background: Some(raised.into()),
+            border: iced::border::rounded(tokens::R_CARD),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A drawn diagram at this width, keeping its shape.
+pub fn picture<'a, M: 'a>(handle: iced::widget::svg::Handle, width: f32) -> Element<'a, M> {
+    iced::widget::svg(handle)
+        .width(Length::Fixed(width))
+        .height(Length::Shrink)
+        .into()
+}

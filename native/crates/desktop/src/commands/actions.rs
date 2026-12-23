@@ -1,5 +1,6 @@
 //! When each command of the table can run, and the messages that run it.
 
+use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
@@ -55,7 +56,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
     }
     match id {
         "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
-        | "pane.close" => has_pane,
+        | "terminal.reading" | "pane.close" => has_pane,
         "pane.next-attention" => next_attention(app).is_some(),
         "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
             folder(app).is_some()
@@ -124,6 +125,7 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "git.fetch" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Fetch)),
         "pane.inventory" | "pane.details" => on(SidebarMsg::PaneInfo),
         "pane.close" => vec![Msg::AskClose(app.focused)],
+        "terminal.reading" => vec![Msg::ChatView(ChatViewMsg::SummaryOpen)],
         _ => pane_number(id)
             .map(|index| vec![Msg::Focus(index)])
             .unwrap_or_default(),

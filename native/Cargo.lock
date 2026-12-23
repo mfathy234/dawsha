@@ -1716,6 +1716,7 @@ dependencies = [
  "iced_runtime",
  "image",
  "interprocess",
+ "mermaid-svg",
  "pdf-extract",
  "png 0.18.1",
  "regex",

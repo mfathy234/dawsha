@@ -18,7 +18,7 @@ mod background;
 mod branch_picker;
 mod chat;
 mod chat_commit;
-mod chat_links;
+mod chat_thread;
 mod chat_turns;
 mod clips;
 mod companion;
@@ -198,6 +198,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(top_bar::view_menu(app, p));
     }
     layers.extend(pages::dialogs(app, p));
+    layers.extend(chat_thread::overlays(app, p));
     layers.extend(sessions::overlays(app, p));
     if app.show_folders {
         layers.push(folder_menu(app, p));

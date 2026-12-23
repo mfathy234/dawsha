@@ -85,6 +85,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return task;
     }
     if app.layout == Layout::Chat {
+        if let Some(task) = chat_key(app, event) {
+            return task;
+        }
         if is_paste(event) {
             return super::chat::paste_image();
         }
@@ -110,6 +113,31 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return send_input(app, bytes);
     }
     Task::none()
+}
+
+/// Ctrl+F finds in the chat; Esc closes find, and otherwise stops a working agent.
+fn chat_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    use super::chat_view::{self, ChatViewMsg};
+    let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    let message = match key {
+        Key::Character(c)
+            if c.eq_ignore_ascii_case("f") && modifiers.control() && !modifiers.shift() =>
+        {
+            ChatViewMsg::FindOpen
+        }
+        Key::Named(Named::F3) if app.chat.view.find.is_some() => {
+            ChatViewMsg::FindStep(if modifiers.shift() { -1 } else { 1 })
+        }
+        Key::Named(Named::Enter) if app.chat.view.find.is_some() && modifiers.shift() => {
+            ChatViewMsg::FindStep(-1)
+        }
+        Key::Named(Named::Escape) if app.chat.view.find.is_some() => ChatViewMsg::FindClose,
+        Key::Named(Named::Escape) => return Some(chat_view::interrupt(app)),
+        _ => return None,
+    };
+    Some(chat_view::update(app, message))
 }
 
 /// Whether a terminal is on the screen; only then may a key no field used go to it. Anywhere else

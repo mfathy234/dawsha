@@ -36,6 +36,17 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.highlights.ask.is_some() {
         return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
     }
+    if app.chat.view.delete_comment.is_some() {
+        use super::chat_view::{comments::CommentMsg, ChatViewMsg};
+        let keep = CommentMsg::DeleteAnswer(false);
+        return Some(Msg::ChatView(ChatViewMsg::Comment(keep)));
+    }
+    if app.chat.view.summary.is_some() {
+        return Some(Msg::ChatView(super::chat_view::ChatViewMsg::SummaryClose));
+    }
+    if app.chat.view.large_diagram.is_some() {
+        return Some(Msg::ChatView(super::chat_view::ChatViewMsg::DiagramClose));
+    }
     if app.whats_new.is_some() {
         return Some(Msg::WhatsNew(None));
     }

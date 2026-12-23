@@ -25,6 +25,7 @@ pub mod browser;
 pub mod care;
 pub mod chat;
 pub(crate) mod chat_reader;
+pub mod chat_view;
 pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
@@ -1526,6 +1527,8 @@ pub enum Msg {
     ChatPaste(String),
     /// The Chat thread scrolled to a different image window.
     ChatScrolled(f32),
+    /// What the person does in the chat thread.
+    ChatView(chat_view::ChatViewMsg),
     /// Open the file picker for a Chat image attachment.
     ChatPickImage,
     /// A file dropped onto the Chat window.
@@ -3297,6 +3300,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPaste(text) => app.chat.draft = text,
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
+        Msg::ChatView(message) => return chat_view::update(app, message),
         Msg::ChatPickImage => return chat::pick_image(app),
         Msg::ChatDropImage(path) => return chat::attach_path(app, path),
         Msg::ChatClipboardImage(result) => return chat::clipboard_image(app, result),

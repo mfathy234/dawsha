@@ -1,11 +1,13 @@
-//! The chat's tool rows and the card under a reply: the files it changed with their diffs, the commit box and the checks.
+//! The card under a chat reply: the files it changed with their diffs, the commit box and the checks.
+
+mod comments;
+mod diff;
 
 use crate::app::turns::{finished, TurnMsg};
 use crate::app::{App, Msg};
-use crate::turn_cards::{DiffRow, FileChange, RowKind, TurnSummary, DIFF_FOLD};
-use crate::turns_state::{Card, CardKey, Checks, Commit, Diff};
+use crate::turn_cards::{FileChange, TurnSummary};
+use crate::turns_state::{Card, CardKey, Checks, Commit};
 use crate::ui::{self, icons, Ink, Kind, Look, Role};
-use dawsha_chat::ToolCall;
 use dawsha_turns::checks::{status_text, CheckResult, CheckStatus};
 use iced::alignment::Alignment;
 use iced::widget::{column, container, row, Column};
@@ -22,39 +24,6 @@ const LTR: &str = "\u{200E}";
 
 fn turn(message: TurnMsg) -> Msg {
     Msg::Turn(message)
-}
-
-/// One tool call: what was done to what, and its output when opened.
-pub(super) fn tool_row(app: &App, look: &Look, call: &ToolCall) -> Element<'static, Msg> {
-    let icon = match call.verb.as_str() {
-        "Ran" => icons::TERMINAL,
-        "Searched" => icons::SEARCH,
-        _ => icons::FILE,
-    };
-    let ink = match (call.failed, call.done) {
-        (true, _) => Ink::Danger,
-        (false, false) => Ink::Accent,
-        _ => Ink::Text3,
-    };
-    let target = ui::fit_text(&call.target.replace('\n', " "), TARGET_CHARS);
-    let target = format!("{LTR}{target}");
-    let mut line = row![
-        ui::icon_ink(look, icon, ui::tokens::ICON_MD, ink),
-        ui::line(look, Role::Secondary, ink, call.verb.clone()),
-        ui::line(look, Role::MonoSm, Ink::Text2, target),
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(Alignment::Center);
-    if call.added > 0 || call.removed > 0 {
-        line = line.push(counts(look, call.added, call.removed));
-    }
-    let message = turn(TurnMsg::Tool(call.id.clone()));
-    let mut body = column![ui::content_button(look, Kind::Ghost, line, message)];
-    if app.turns.open_tools.contains(&call.id) && !call.output.is_empty() {
-        let well = output_well(look, &call.output, ui::InsetFill::Surface);
-        body = body.push(container(well).max_width(CARD_WIDTH));
-    }
-    body.spacing(ui::tokens::SP1).into()
 }
 
 fn output_well(look: &Look, output: &str, fill: ui::InsetFill) -> Element<'static, Msg> {
@@ -102,6 +71,7 @@ pub(super) fn card(
     key: CardKey,
     summary: &TurnSummary,
     folder: &str,
+    took: Option<&String>,
 ) -> Element<'static, Msg> {
     let state = app.turns.cards.get(&key);
     let commit = state.map(|card| &card.commit);
@@ -115,7 +85,7 @@ pub(super) fn card(
     let mut body = column![inset_text(head(look, summary, state))].spacing(ui::tokens::SP1);
     if !committed {
         for file in &summary.files {
-            body = body.push(inset_text(file_row(look, &key, file, state, folder)));
+            body = body.push(inset_text(file_row(app, look, &key, file, state, folder)));
         }
     }
     match commit {
@@ -141,6 +111,13 @@ pub(super) fn card(
             Role::Caption,
             "To take this back, use Revert in Files.",
         )));
+    }
+    if let Some(took) = took {
+        let took = ui::line(look, Role::Secondary, ui::Ink::Text3, took.clone());
+        body = body.push(inset_text(took));
+    }
+    if let Some(send) = comments::send_button(app, look, folder) {
+        body = body.push(inset_text(send));
     }
     let card = ui::reply_card(look, body).padding([ui::tokens::SP2, ui::tokens::SP1]);
     if wide {
@@ -204,6 +181,7 @@ fn shown_path(path: &str, folder: &str) -> (String, String) {
 }
 
 fn file_row(
+    app: &App,
     look: &Look,
     key: &CardKey,
     file: &FileChange,
@@ -242,7 +220,14 @@ fn file_row(
     let mut body = column![ui::content_button(look, Kind::Ghost, line, message)];
     if open {
         let diff = state.and_then(|card| card.diffs.get(&file.path));
-        body = body.push(diff_view(look, key, &file.path, diff, folder));
+        let (parent, name) = shown_path(&file.path, folder);
+        let path = format!("{parent}{name}");
+        let at = diff::At {
+            path: &file.path,
+            relative: path,
+            folder,
+        };
+        body = body.push(diff::view(app, look, key, &at, diff));
     }
     body.spacing(ui::tokens::SP1).into()
 }
@@ -253,129 +238,6 @@ fn diff_note<'a>(look: &Look, content: impl Into<Element<'a, Msg>>) -> Element<'
         .padding([ui::tokens::SP2, ui::tokens::SP3])
         .width(Length::Fill)
         .into()
-}
-
-fn diff_view(
-    look: &Look,
-    key: &CardKey,
-    path: &str,
-    diff: Option<&Diff>,
-    folder: &str,
-) -> Element<'static, Msg> {
-    let (rows, changed_since, all) = match diff {
-        Some(Diff::Ready {
-            rows,
-            changed_since,
-            open,
-        }) => (rows, *changed_since, *open),
-        Some(Diff::Failed(error)) => {
-            let words = ui::tc(look, Role::Secondary, Ink::Text2, error.clone());
-            return diff_note(look, words);
-        }
-        _ => return diff_note(look, ui::empty_line(look, "Reading the change…")),
-    };
-    let shown = if all {
-        rows.len()
-    } else {
-        rows.len().min(DIFF_FOLD)
-    };
-    let digits = rows
-        .iter()
-        .flat_map(|row| [row.old, row.new])
-        .flatten()
-        .max()
-        .map_or(2, |number| number.to_string().len().max(2));
-    let mut lines = Column::new();
-    for item in rows.iter().take(shown) {
-        lines = lines.push(diff_line(look, item, digits));
-    }
-    let lines: Element<'static, Msg> = if rows.is_empty() {
-        container(ui::empty_line(look, "No text changes to show."))
-            .padding([ui::tokens::SP1, ui::tokens::SP3])
-            .into()
-    } else {
-        lines.into()
-    };
-    let body = column![
-        container(lines).padding([ui::tokens::SP1, 0.0]),
-        diff_foot(look, key, path, (rows, shown, changed_since), folder),
-    ];
-    ui::inset(look, ui::InsetFill::Well, body)
-        .width(Length::Fill)
-        .into()
-}
-
-fn diff_foot(
-    look: &Look,
-    key: &CardKey,
-    path: &str,
-    (rows, shown, changed_since): (&[DiffRow], usize, bool),
-    folder: &str,
-) -> Element<'static, Msg> {
-    let count = |rows: &[DiffRow]| {
-        rows.iter()
-            .filter(|row| matches!(row.kind, RowKind::Add | RowKind::Del))
-            .count()
-    };
-    let changes = count(rows);
-    let visible = count(rows.get(..shown).unwrap_or(rows));
-    let mut words = format!(
-        "{visible} of {changes} change{}",
-        if changes == 1 { "" } else { "s" }
-    );
-    if changed_since {
-        words.push_str(" · changed since this reply");
-    }
-    let folded = shown < rows.len();
-    let mut foot = row![container(ui::t(look, Role::Caption, words)).width(Length::Fill)]
-        .spacing(ui::tokens::SP1)
-        .align_y(Alignment::Center);
-    if folded {
-        foot = foot
-            .push(link(
-                look,
-                "Show all",
-                TurnMsg::DiffAll(key.clone(), path.to_string()),
-            ))
-            .push(link(look, "Open in Review", TurnMsg::Review(folder.into())));
-    }
-    foot = foot.push(link(
-        look,
-        "Open in Files",
-        TurnMsg::OpenFile(folder.into(), path.into()),
-    ));
-    container(foot)
-        .padding(iced::Padding {
-            top: 2.0,
-            right: ui::tokens::SP2,
-            bottom: 2.0,
-            left: ui::tokens::SP3,
-        })
-        .into()
-}
-
-fn diff_line(look: &Look, item: &DiffRow, digits: usize) -> Element<'static, Msg> {
-    let words = |ink, text: String| ui::line(look, Role::MonoSm, ink, text);
-    if item.kind == RowKind::Hunk {
-        return ui::tint_row(None, words(Ink::Text3, item.text.clone()));
-    }
-    let number = |value: Option<u64>| {
-        let value = value.map_or_else(String::new, |n| n.to_string());
-        format!("{value:>digits$}")
-    };
-    let (mark, sign, text, color) = match item.kind {
-        RowKind::Add => ("+", Ink::Done, Ink::Text, Some(look.p.done)),
-        RowKind::Del => ("−", Ink::Danger, Ink::Text, Some(look.p.err)),
-        _ => (" ", Ink::Text3, Ink::Text2, None),
-    };
-    let line = row![
-        words(Ink::Text3, number(item.old)),
-        words(Ink::Text3, number(item.new)),
-        words(sign, mark.to_string()),
-        words(text, item.text.clone()),
-    ]
-    .spacing(ui::tokens::SP2);
-    ui::tint_row(color, line)
 }
 
 pub(super) fn check_row(look: &Look, result: &CheckResult) -> Element<'static, Msg> {

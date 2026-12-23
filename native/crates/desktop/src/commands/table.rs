@@ -146,6 +146,12 @@ pub const DEFS: &[Def] = &[
         "history events prompts edits commands replay",
         &["Ctrl+Shift+T"],
     ),
+    grid(def(
+        "terminal.reading",
+        "Session summary: prompts, files changed, commands run",
+        "summary session recap turns prompts files changed commands reading view",
+        &["Ctrl+Alt+R"],
+    )),
     def("view.session-panel", "Show or hide the session panel", "context outputs files session panel side right dock", &["Ctrl+Alt+B"]),
     def("view.grid", "Open Sessions", "back to the grid terminals", &["Ctrl+Shift+S"]),
     def("view.work", "Open Work", "tickets today summary tasks", &["Ctrl+Shift+W"]),

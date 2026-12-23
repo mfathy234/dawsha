@@ -1,11 +1,14 @@
 //! Turns the tool calls of an agent's log into the chat's tool rows: what each call did and what it printed.
 
-use crate::{Change, ToolCall, Turn};
+use crate::{Change, TodoState, ToolCall, ToolCard, Turn};
 use dawsha_timeline::tool::{classify_tool, command_text, tool_changes, Tool};
 use serde_json::Value;
 
 const TARGET_MAX: usize = 200;
 const OUTPUT_MAX: usize = 4_000;
+const TODOS_MAX: usize = 60;
+const CARD_TEXT_MAX: usize = 240;
+const PLAN_MAX: usize = 24_000;
 
 fn flat(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -99,7 +102,77 @@ pub(crate) fn claude_call(out: &mut Vec<Turn>, part: &Value) {
     let name = part.get("name").and_then(Value::as_str).unwrap_or("tool");
     let mut call = shape(name, part.get("input").unwrap_or(&Value::Null));
     call.id = part.get("id").and_then(Value::as_str).unwrap_or("").into();
+    call.card = card(name, part.get("input").unwrap_or(&Value::Null));
     row(out, call);
+}
+
+fn clip(value: &str, max: usize) -> String {
+    value.trim().chars().take(max).collect()
+}
+
+fn card(name: &str, input: &Value) -> Option<ToolCard> {
+    match name {
+        "TodoWrite" => {
+            let todos: Vec<_> = input
+                .get("todos")?
+                .as_array()?
+                .iter()
+                .take(TODOS_MAX)
+                .filter_map(todo)
+                .collect();
+            (!todos.is_empty()).then_some(ToolCard::Todos(todos))
+        }
+        "ExitPlanMode" => {
+            let plan = clip(input.get("plan")?.as_str()?, PLAN_MAX);
+            (!plan.is_empty()).then_some(ToolCard::Plan(plan))
+        }
+        _ => None,
+    }
+}
+
+fn todo(raw: &Value) -> Option<(String, TodoState)> {
+    let text = ["content", "activeForm", "text"]
+        .iter()
+        .filter_map(|key| raw.get(key).and_then(Value::as_str))
+        .map(|text| clip(text, CARD_TEXT_MAX))
+        .find(|text| !text.is_empty())?;
+    let state = match raw.get("status").and_then(Value::as_str) {
+        Some("completed") => TodoState::Done,
+        Some("in_progress") => TodoState::Active,
+        _ => TodoState::Pending,
+    };
+    Some((text, state))
+}
+
+/// Keeps what the person chose for an AskUserQuestion, once the log records it.
+pub(crate) fn answered(out: &mut [Turn], id: Option<&str>, result: Option<&Value>) {
+    let Some(answers) = result.and_then(|result| result.get("answers")?.as_object()) else {
+        return;
+    };
+    let entries: Vec<(String, String)> = answers
+        .iter()
+        .filter_map(|(question, answer)| {
+            let answer = match answer.as_array() {
+                Some(parts) => parts
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                None => answer.as_str()?.to_string(),
+            };
+            let question = clip(question, CARD_TEXT_MAX);
+            let answer = clip(&answer, CARD_TEXT_MAX);
+            (!question.is_empty() && !answer.is_empty()).then_some((question, answer))
+        })
+        .collect();
+    let waiting = out
+        .iter_mut()
+        .rev()
+        .filter_map(|turn| turn.tool.as_mut())
+        .find(|call| id.is_some_and(|id| call.id == id));
+    if let Some(call) = waiting.filter(|_| !entries.is_empty()) {
+        call.card = Some(ToolCard::Answers(entries));
+    }
 }
 
 /// Gives a call its result. False when no row waits for it.
