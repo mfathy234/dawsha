@@ -50,6 +50,8 @@ pub fn menu_danger<'a, M: Clone + 'a>(
         .height(Length::Fill)
         .align_y(Vertical::Center),
     )
+    .menu_row()
+    .danger(true)
     .width(Length::Fill)
     .height(Length::Fixed(H_LG))
     .padding(Padding::from([0.0, 10.0]))
@@ -97,6 +99,7 @@ fn option<'a, M: Clone + 'a>(
             .height(Length::Fill)
             .align_y(Vertical::Center),
     )
+    .menu_row()
     .width(Length::Fill)
     .height(Length::Fixed(H_LG))
     .padding(Padding::from([0.0, 10.0]))
@@ -160,6 +163,7 @@ pub fn menu_entry<'a, M: Clone + 'a>(
             .height(Length::Fill)
             .align_y(Vertical::Center),
     )
+    .menu_row()
     .width(Length::Fill)
     .height(Length::Fixed(height))
     .padding(Padding::from([0.0, 10.0]))
@@ -180,6 +184,7 @@ pub fn menu_press<'a, M: Clone + 'a>(
             .height(Length::Fill)
             .align_y(iced::Alignment::Center),
     )
+    .menu_row()
     .width(Length::Fill)
     .height(Length::Fixed(super::tokens::ROW_TALL))
     .padding(iced::Padding::from([0.0, 10.0]))
@@ -197,6 +202,7 @@ pub fn press_row<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     super::press::press(face)
+        .menu_row()
         .width(Length::Fill)
         .padding(super::tokens::SP1)
         .on_press(on_press)
@@ -328,6 +334,7 @@ pub fn menu_action<'a, M: Clone + 'a>(
     .width(Length::Fill)
     .height(Length::Fixed(H_LG))
     .padding(Padding::from([0.0, SP2]))
+    .menu_row()
     .on_press_maybe(action.press)
     .style(move |_, status| {
         use iced::widget::button::Status;
@@ -379,7 +386,7 @@ pub fn popup_layer<'a, M: Clone + 'a>(
             .width(Length::Fill)
             .height(Length::Fill),
     )
-    .on_press(on_close);
+    .on_press(on_close.clone());
     let (padding, align, vertical) = match anchor {
         Anchor::TopStart(inset) => (
             Padding {
@@ -433,7 +440,7 @@ pub fn popup_layer<'a, M: Clone + 'a>(
         ),
     };
     let placed = container(super::enter::enter(
-        iced::widget::opaque(popup),
+        super::focus::layer_closing(iced::widget::opaque(popup), on_close),
         -6.0,
         super::motion::POP,
     ))
@@ -543,7 +550,7 @@ pub fn popup_centered<'a, M: Clone + 'a>(
             .height(Length::Fill),
     )
     .on_press(on_close);
-    let placed = container(iced::widget::opaque(popup))
+    let placed = container(super::focus::layer(iced::widget::opaque(popup)))
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(Padding {

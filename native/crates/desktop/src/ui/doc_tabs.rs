@@ -80,10 +80,13 @@ fn tab<'a, M: Clone + 'a>(look: &Look, item: DocTab<M>) -> Element<'a, M> {
         background: Some(Background::Color(surface)),
         ..container::Style::default()
     });
-    mouse_area(body)
+    let pressed = item.on_press.clone();
+    let area = mouse_area(body)
         .on_press(item.on_press)
         .on_double_click(item.on_keep)
-        .interaction(mouse::Interaction::Pointer)
+        .interaction(mouse::Interaction::Pointer);
+    super::focus::stop(area)
+        .press(move || vec![pressed.clone()])
         .into()
 }
 

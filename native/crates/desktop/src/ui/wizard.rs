@@ -285,6 +285,9 @@ pub fn dropdown<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let current = choices.iter().find(|item| item.value == selected).cloned();
+    let values = choices.iter().map(|item| item.value.clone()).collect();
+    let on_pick: std::rc::Rc<dyn Fn(String) -> M + 'a> = std::rc::Rc::new(on_pick);
+    let by_key = on_pick.clone();
     let list = pick_list(choices, current, move |choice: super::Choice| {
         on_pick(choice.value)
     })
@@ -338,7 +341,11 @@ pub fn dropdown<'a, M: Clone + 'a>(
         right: SP4,
         ..Padding::ZERO
     });
-    stack![list, chevron].into()
+    stack![
+        super::picker::keyed(list, values, selected, by_key),
+        chevron
+    ]
+    .into()
 }
 
 /// A ticked choice with an optional second line; pressing anywhere on it toggles. `listed` pads it as a list's row.

@@ -31,6 +31,29 @@ impl std::fmt::Display for Choice {
     }
 }
 
+/// Makes a drop-down a Tab stop on which Left and Right step through the choices, since iced
+/// can open its list only with the pointer.
+pub(super) fn keyed<'a, M: 'a>(
+    list: impl Into<Element<'a, M>>,
+    values: Vec<String>,
+    selected: &str,
+    on_pick: std::rc::Rc<dyn Fn(String) -> M + 'a>,
+) -> Element<'a, M> {
+    let at = values.iter().position(|value| value == selected);
+    super::focus::stop(list)
+        .step(move |by| {
+            let next = match at {
+                Some(at) => at.checked_add_signed(isize::from(by)),
+                None => Some(0),
+            };
+            next.and_then(|next| values.get(next))
+                .map(|value| on_pick(value.clone()))
+                .into_iter()
+                .collect()
+        })
+        .into()
+}
+
 /// A picker 28 px high, as wide as its words, showing the choice whose value is `selected`.
 pub fn picker<'a, M: Clone + 'a>(
     look: &Look,
@@ -53,6 +76,9 @@ fn sized<'a, M: Clone + 'a>(
     let (size, line, font) = Role::Body.metrics();
     let current = choices.iter().find(|item| item.value == selected).cloned();
     let ink = look.p.text2;
+    let values = choices.iter().map(|item| item.value.clone()).collect();
+    let on_pick: std::rc::Rc<dyn Fn(String) -> M + 'a> = std::rc::Rc::new(on_pick);
+    let by_key = on_pick.clone();
     let list = pick_list(choices, current, move |choice: Choice| {
         on_pick(choice.value)
     })
@@ -102,6 +128,7 @@ fn sized<'a, M: Clone + 'a>(
             right: SP3,
             ..Padding::ZERO
         });
+    let list = keyed(list, values, selected, by_key);
     stack![list, chevron].width(width).into()
 }
 
@@ -139,6 +166,9 @@ pub fn select_field<'a, M: Clone + 'a>(
     let look = *look;
     let (size, line, font) = Role::Body.metrics();
     let current = choices.iter().find(|item| item.value == selected).cloned();
+    let values = choices.iter().map(|item| item.value.clone()).collect();
+    let on_pick: std::rc::Rc<dyn Fn(String) -> M + 'a> = std::rc::Rc::new(on_pick);
+    let by_key = on_pick.clone();
     let list = pick_list(choices, current, move |choice: Choice| {
         on_pick(choice.value)
     })
@@ -192,6 +222,7 @@ pub fn select_field<'a, M: Clone + 'a>(
         right: SP3,
         ..Padding::ZERO
     });
+    let list = keyed(list, values, selected, by_key);
     container(stack![list, chevron])
         .width(Length::Fixed(width))
         .into()

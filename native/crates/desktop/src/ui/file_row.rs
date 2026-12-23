@@ -62,6 +62,7 @@ pub fn file_row<'a, M: Clone + 'a>(look: &Look, item: FileRow<'a, M>) -> Element
             .height(Length::Fill)
             .align_y(Vertical::Center),
     )
+    .row()
     .width(Length::Fill)
     .height(Length::Fixed(28.0))
     .padding(Padding::from([0.0, SP2]))

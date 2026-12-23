@@ -25,6 +25,7 @@ pub fn table_row<'a, M: Clone + 'a>(
             .width(Length::Fill)
             .align_y(Vertical::Center),
     )
+    .row()
     .width(Length::Fill)
     .height(Length::Fixed(height))
     .padding(Padding::from([0.0, pad]))

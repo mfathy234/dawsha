@@ -226,6 +226,7 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
                 .height(Length::Fill)
                 .align_y(Vertical::Center),
         )
+        .row()
         .width(Length::Fill)
         .height(Length::Fixed(height))
         .padding(Padding::from([0.0, if r.compact { SP2 } else { SP3 }]))
@@ -270,6 +271,7 @@ pub fn tall_row<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     super::press::press(content)
+        .row()
         .width(Length::Fill)
         .padding(SP3)
         .on_press(on_press)
@@ -642,6 +644,7 @@ pub fn data_cell_aligned<'a, M: Clone + 'a>(
             })
             .clip(true),
     )
+    .row()
     .width(width)
     .height(Length::Fixed(36.0))
     .padding(Padding::from([0.0, 10.0]))

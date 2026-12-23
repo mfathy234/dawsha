@@ -207,7 +207,18 @@ pub(super) fn run_trusting(app: &mut App, skip: bool) -> Task<Msg> {
                     let _ = events.unbounded_send(HttpMsg::RunStepDone(run_id.clone(), entry));
                     done.response
                 },
-                |progress| {
+                |mut progress| {
+                    // A run is shown and can be exported while it goes, so its secrets are hidden here too.
+                    let known: Vec<String> = secrets.borrow().iter().cloned().collect();
+                    for step in &mut progress.steps {
+                        step.name = dawsha_http::mask_text(&step.name, &known);
+                        if let Some(error) = &mut step.error {
+                            *error = dawsha_http::mask_text(error, &known);
+                        }
+                        for test in &mut step.tests {
+                            *test = dawsha_http::mask_secrets(test, &known);
+                        }
+                    }
                     let _ = events.unbounded_send(HttpMsg::RunProgress(run_id.clone(), progress));
                 },
             );

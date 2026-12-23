@@ -84,6 +84,7 @@ pub fn board_card<'a, M: Clone + 'a>(
             };
             style
         });
+    let (pressed, released) = (on_press.clone(), on_release.clone());
     let face: Element<'a, M> = if mood == CardMood::Plain {
         let tint = alpha(look.p.text, 4.0);
         let lit = container(Space::new())
@@ -94,10 +95,13 @@ pub fn board_card<'a, M: Clone + 'a>(
     } else {
         face.into()
     };
-    mouse_area(face)
+    let area = mouse_area(face)
         .on_press(on_press)
         .on_release(on_release)
-        .interaction(iced::mouse::Interaction::Pointer)
+        .interaction(iced::mouse::Interaction::Pointer);
+    super::focus::stop(area)
+        .radius(R_TILE)
+        .press(move || vec![pressed.clone(), released.clone()])
         .into()
 }
 
@@ -144,6 +148,7 @@ pub fn strip_tab<'a, M: Clone + 'a>(
             .align_y(iced::alignment::Vertical::Center)
             .clip(true),
     )
+    .row()
     .width(Length::Fill)
     .height(Length::Fill)
     .padding(Padding {

@@ -313,6 +313,9 @@ fn name_cell(lead: &DaySession, count: usize, theme: Theme, p: Palette) -> Eleme
         area = area
             .on_press(Msg::HomeOpen(pane))
             .interaction(iced::mouse::Interaction::Pointer);
+        return ui::focus::stop(area)
+            .press(move || vec![Msg::HomeOpen(pane)])
+            .into();
     }
     area.into()
 }

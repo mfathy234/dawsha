@@ -103,6 +103,7 @@ fn answer_buttons(
     };
     row![
         ui::btn(look, Kind::Primary, "Allow")
+            .consent((session.0, prompt.as_str()))
             .size(ui::Size::Sm)
             .on_press(answer(true, prompt.clone())),
         ui::btn(look, Kind::Default, "Deny")
@@ -313,7 +314,7 @@ pub(super) fn detail(app: &App, look: &Look, session: SessionId) -> Element<'sta
     )
     .on_press(Msg::Mini(MiniMsg::ToggleTerminal))
     .interaction(iced::mouse::Interaction::Pointer);
-    body = body.push(head);
+    body = body.push(ui::focus::stop(head).press(|| vec![Msg::Mini(MiniMsg::ToggleTerminal)]));
     if app.mini.terminal_open {
         let output = if tail.is_empty() {
             "No output yet".to_string()

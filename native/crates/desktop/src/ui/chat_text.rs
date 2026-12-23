@@ -219,7 +219,7 @@ fn code<M: Clone + 'static>(ctx: &Ctx<'_, M>, text: &str) -> Element<'static, M>
         .width(Length::Fill)
         .padding([tokens::SP2, tokens::SP3])
         .style(move |_| container::Style {
-            background: Some(look.p.surface.into()),
+            background: Some(look.p.well.into()),
             border: iced::border::rounded(tokens::R_CONTROL),
             ..container::Style::default()
         });

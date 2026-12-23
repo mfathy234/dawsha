@@ -70,3 +70,14 @@ fn an_edit_made_after_undoing_past_the_save_stays_dirty() {
     editor.undo().expect("undo");
     assert!(editor.is_dirty());
 }
+
+#[test]
+fn composed_text_replaces_the_selection_once_and_one_undo_restores_it() {
+    let mut editor = Editor::from_text("old name");
+    editor.insert_text("x").expect("type");
+    editor.select_all();
+    editor.insert_composed("日本").expect("compose");
+    assert_eq!(editor.text(), "日本");
+    assert!(editor.undo().expect("undo"));
+    assert_eq!(editor.text(), "xold name");
+}

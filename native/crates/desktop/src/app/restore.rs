@@ -164,6 +164,7 @@ pub(super) fn answered(app: &mut App, full_answer: bool) -> Task<Msg> {
         app.restore.phase = Phase::Done;
         return Task::none();
     }
+    super::drawer::adopt(app, &app.restore.saved.drawers.clone());
     let panes = app.restore.saved.panes.clone();
     let held = restore::running(&panes, &live(app));
     for (place, (pane, _)) in panes
@@ -508,6 +509,7 @@ fn current(app: &App) -> Saved {
             _ => None,
         },
         failures: app.restore.failures,
+        drawers: super::drawer::remembered(app),
     }
 }
 

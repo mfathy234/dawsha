@@ -74,6 +74,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         )
     });
     let ink = if selected { Ink::Text } else { Ink::Text2 };
+    let (mark, mark_width) = crate::view::pane_head::session_mark(look, app, pane, Ink::Accent);
     let mut face = row![
         ui::line(
             look,
@@ -81,7 +82,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
             Ink::Text3,
             crate::app::tabs::number(app, i).to_string()
         ),
-        crate::view::pane_head::mark_box(look, app, pane.kind),
+        mark,
     ]
     .spacing(ui::tokens::SP1)
     .align_y(Alignment::Center);
@@ -93,7 +94,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         format!("{start}…")
     };
     let least = ui::text_width(&start, Role::Label, None);
-    let mut room = width - 58.0 - closing;
+    let mut room = width - 38.0 - mark_width - closing;
     let word = (state != State::Idle).then(|| state.label());
     let word_width = word.map(|w| ui::text_width(w, Role::Caption, None) + ui::tokens::SP1);
     let worded = word_width.is_some_and(|w| room - w >= least);

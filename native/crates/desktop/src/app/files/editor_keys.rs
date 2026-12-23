@@ -176,6 +176,24 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     }
 }
 
+/// Puts in what an input method composed, as one undo step.
+pub(super) fn composed(app: &mut App) -> Task<Msg> {
+    let before = super::assist::before(&app.files);
+    let Some(document) = active_document_for_reading(&mut app.files) else {
+        return Task::none();
+    };
+    let Some(text) = document.view.take_composed() else {
+        return Task::none();
+    };
+    if document.read_only {
+        app.files.notice = Some("This file is read-only.".to_string());
+        return Task::none();
+    }
+    let _ = document.editor.insert_composed(&text);
+    app.files.last_editor_input = Some(std::time::Instant::now());
+    super::assist::after(app, before, Some(&text))
+}
+
 /// The parts of one open text that the editing keys work on.
 pub(in crate::app) struct Surface<'a> {
     pub editor: &'a mut Editor,

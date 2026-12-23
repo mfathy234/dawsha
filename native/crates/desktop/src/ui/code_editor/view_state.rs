@@ -29,6 +29,8 @@ pub(super) struct Setup {
     pub room: f32,
     /// A file too large for the extras that read around the caret.
     pub plain: bool,
+    /// Height the sideways scroll bar takes from the text when there is one; none where the bar floats.
+    pub lane: f32,
 }
 
 /// One row of the screen: the characters `start..end` of a line, as shown.
@@ -79,6 +81,7 @@ pub(super) struct State {
     pub(super) stale_rows: bool,
     pub(super) followed: Option<(u64, u64, usize, u64)>,
     pub(super) reveal: u64,
+    pub(super) composed: Option<String>,
     /// The pointer placed the caret, so the view moves only as far as it must.
     pub by_pointer: bool,
     pub(super) marks: Option<(u64, Arc<Marks>)>,

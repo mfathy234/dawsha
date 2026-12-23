@@ -224,6 +224,7 @@ pub fn board_pill<'a, M: Clone + 'a>(look: &Look, pill: Pill<M>) -> (Element<'a,
         .width(Length::Fixed(face_width))
         .height(Length::Fill)
         .padding(0)
+        .ring(R_PILL)
         .on_press(pill.open)
         .style(move |_, _| iced::widget::button::Style {
             text_color: label_ink,

@@ -118,6 +118,7 @@ fn needs_item(
             .fold(row![].spacing(6), |list, button| list.push(button))
             .into()
     };
+    let pane = item.pane;
     let title = iced::widget::mouse_area(
         row![
             agent_mark(look, item.kind, theme),
@@ -132,5 +133,6 @@ fn needs_item(
     )
     .on_press(Msg::HomeOpen(item.pane))
     .interaction(iced::mouse::Interaction::Pointer);
+    let title = ui::focus::stop(title).press(move || vec![Msg::HomeOpen(pane)]);
     column![title, replies].spacing(ui::tokens::SP2).into()
 }

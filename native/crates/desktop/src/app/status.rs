@@ -14,6 +14,8 @@ pub fn scan_status(app: &mut App) {
     app.last_status_scan = Some(std::time::Instant::now());
     // Windows' animation setting can change while the app runs.
     app.reduced_motion = dawsha_winsafe::reduced_motion();
+    crate::ui::motion::set_reduced(app.reduced_motion);
+    crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
     let rules = app.agent_settings.rules.clone();
     for pane in &mut app.panes {
         pane.activity = crate::pane::read_activity(pane, &rules);

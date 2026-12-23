@@ -37,6 +37,20 @@ pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     body.push(input).into()
 }
 
+/// "116k of 258k tokens" when the log gave both, else the share, as the released popover words it.
+fn context_heading(app: &App, percent: u8) -> String {
+    let counts =
+        active_status(app).and_then(|status| status.context_tokens.zip(status.context_window));
+    match counts {
+        Some((tokens, window)) => format!(
+            "Context · {} of {} tokens",
+            crate::format::format_tokens(tokens as f64),
+            crate::format::format_tokens(window as f64)
+        ),
+        None => format!("Context · {percent}% full"),
+    }
+}
+
 /// The status line's context share for the active agent.
 fn context_of(app: &App) -> Option<u8> {
     let status = active_status(app)?;
@@ -216,7 +230,7 @@ fn message_box<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 Named::Enter if !press.modifiers.shift() => BoxKey::Enter,
                 Named::ArrowUp if listing || first => BoxKey::Up,
                 Named::ArrowDown if listing || last => BoxKey::Down,
-                Named::Tab => BoxKey::Tab,
+                Named::Tab if listing || !press.modifiers.shift() => BoxKey::Tab,
                 Named::Escape => BoxKey::Escape,
                 _ => return None,
             };
@@ -378,7 +392,7 @@ fn context_meter<'a>(
     let open = app.chat.compose.menu == Some(ChatMenu::Context);
     let menu = open.then(|| {
         let items = vec![
-            ui::menu_group(look, format!("Context · {percent}% full")),
+            ui::menu_group(look, context_heading(app, percent)),
             ui::menu_item(
                 look,
                 Lead::None,

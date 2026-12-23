@@ -130,6 +130,14 @@ pub(super) fn pointer(app: &mut App, slot: CodeSlot, event: Event) -> Task<Msg> 
                 held.editor.set_selections(Selections::at(end));
             }
         }
+        Event::Composed => {
+            let Some(text) = field(&app.http, slot).view.take_composed() else {
+                return Task::none();
+            };
+            return super::changing(app, slot, |held| {
+                let _ = held.editor.insert_composed(&text);
+            });
+        }
         Event::Gutter { .. } | Event::Context { .. } => {}
     }
     Task::none()

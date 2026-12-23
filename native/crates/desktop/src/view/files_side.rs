@@ -145,7 +145,10 @@ fn sessions<'a>(app: &App, look: &Look, path: &str) -> Element<'a, Msg> {
     let mut list = iced::widget::column![ui::menu_group(look, "Agents and sessions")];
     let Some(touches) = &app.files.scm.panel.touches else {
         return list
-            .push(ui::loading(look, "Looking at your sessions\u{2026}"))
+            .push(
+                iced::widget::container(ui::loading(look, "Looking at your sessions\u{2026}"))
+                    .padding([ui::tokens::SP1, ui::tokens::SP2]),
+            )
             .into();
     };
     let touching = touches.of(path);
@@ -208,7 +211,9 @@ pub(super) fn width(app: &App) -> f32 {
 
 fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
     if app.files.outline_loading {
-        return ui::loading(look, "Reading the file outline…");
+        return iced::widget::container(ui::loading(look, "Reading the file outline…"))
+            .padding([ui::tokens::SP1, ui::tokens::SP2])
+            .into();
     }
     let Some(path) = app.files.active_path().map(str::to_string) else {
         return said(look, "Open a file to see its outline.");

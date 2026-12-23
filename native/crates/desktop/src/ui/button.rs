@@ -217,6 +217,7 @@ pub struct Btn<'a, M> {
     fill: bool,
     pressed: bool,
     fill_start: bool,
+    consent: Option<u64>,
     font: Option<iced::Font>,
     _life: std::marker::PhantomData<&'a ()>,
 }
@@ -235,6 +236,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         fill: false,
         pressed: false,
         fill_start: false,
+        consent: None,
         font: None,
         _life: std::marker::PhantomData,
     }
@@ -248,7 +250,8 @@ pub fn content_button<'a, M: Clone + 'a>(
     on_press: M,
 ) -> iced::Element<'a, M> {
     let look = *look;
-    iced::widget::button(content)
+    super::press::press(content)
+        .hug()
         .on_press(on_press)
         .padding(0)
         .style(move |_, status| style(paint(&look, kind, status), 6.0.into()))
@@ -302,6 +305,14 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.fill_start = true;
         self
     }
+    /// Answers the question named by `request`: the keyboard never carries over to another one.
+    pub fn consent(mut self, request: impl std::hash::Hash) -> Self {
+        use std::hash::Hasher;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        request.hash(&mut hasher);
+        self.consent = Some(hasher.finish());
+        self
+    }
     /// Uses a chosen typeface for the button label.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
@@ -329,6 +340,7 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         } else {
             ICON_MD
         };
+        let label = b.label.clone();
         let mut content = row![].spacing(SP2).align_y(Vertical::Center);
         if let Some(icon) = b.icon {
             content = content.push(super::icon_sized(icon, icon_size, ink_at_rest));
@@ -355,7 +367,15 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         } else {
             face
         };
-        super::press::press(face)
+        // Neither a destructive button nor one that grants something is where the keyboard starts.
+        let guarded = matches!(kind, Kind::Danger | Kind::DangerQuiet)
+            || label.starts_with("Allow")
+            || label.starts_with("Always");
+        let mut press = super::press::press(face).key(label).danger(guarded);
+        if let Some(request) = b.consent {
+            press = press.consent().key(request);
+        }
+        press
             .height(Length::Fixed(height))
             .width(width)
             .padding(Padding::from([0.0, pad]))
@@ -426,6 +446,7 @@ pub fn icon_btn<'a, M: Clone + 'a>(
         .center_x(Length::Fill)
         .center_y(Length::Fill);
     let button = super::press::press(face)
+        .key(tip)
         .width(Length::Fixed(side))
         .height(Length::Fixed(side))
         .padding(0)
@@ -540,6 +561,7 @@ pub fn block_row<'a, M: Clone + 'a>(
     ]
     .spacing(1);
     super::press::press(container(words).width(Length::Fill))
+        .row()
         .width(Length::Fill)
         .padding(Padding::from([SP1, SP2]))
         .on_press(on_press)

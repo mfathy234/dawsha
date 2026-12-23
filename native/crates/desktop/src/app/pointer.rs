@@ -9,7 +9,7 @@ use iced::mouse::ScrollDelta;
 /// Lines moved per mouse-wheel notch.
 const WHEEL_LINES: f32 = 3.0;
 
-fn cell_of(app: &App, i: usize) -> (f32, f32) {
+pub(super) fn cell_of(app: &App, i: usize) -> (f32, f32) {
     app.panes
         .get(i)
         .map_or_else(|| app.cell(), |p| app.pane_cell(p))

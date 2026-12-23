@@ -13,9 +13,10 @@ pub fn choice_card<'a, M: Clone + 'a>(
     chosen: bool,
     flat: bool,
     on_press: Option<M>,
-) -> button::Button<'a, M> {
+) -> super::press::Press<'a, M> {
     let look = *look;
-    button(content.into())
+    super::press::press(content.into())
+        .hug()
         .width(Length::Fill)
         .padding([SP2, SP3])
         .on_press_maybe(on_press)

@@ -255,7 +255,7 @@ pub(super) fn palette_layer<'a>(app: &'a App, p: Palette) -> Option<Element<'a, 
         ui::seam(&look),
         foot(&look, state.recordings),
     ];
-    let panel = opaque(ui::palette::panel(&look, width, body));
+    let panel = ui::focus::layer(opaque(ui::palette::panel(&look, width, body)));
     let placed = container(panel)
         .center_x(Length::Fill)
         .height(Length::Fill)

@@ -65,7 +65,16 @@ pub fn tabs<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
-    tabs_with_width(look, filled, false, items)
+    tabs_with_width(look, filled.then_some(look.p.surface), false, true, items)
+}
+
+/// Tabs over open files: the open one takes `fill`, the colour of the page it belongs to, with no line under it.
+pub fn file_tabs<'a, M: Clone + 'a>(
+    look: &Look,
+    fill: Color,
+    items: Vec<Tab<'a, M>>,
+) -> Element<'a, M> {
+    tabs_with_width(look, Some(fill), false, false, items)
 }
 
 /// A row of underline tabs that share the available width equally.
@@ -74,13 +83,14 @@ pub fn tabs_fill<'a, M: Clone + 'a>(
     filled: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
-    tabs_with_width(look, filled, true, items)
+    tabs_with_width(look, filled.then_some(look.p.surface), true, true, items)
 }
 
 fn tabs_with_width<'a, M: Clone + 'a>(
     look: &Look,
-    filled: bool,
+    fill: Option<Color>,
     equal_width: bool,
+    underlined: bool,
     items: Vec<Tab<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
@@ -121,6 +131,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, SP3]));
         let button: Element<'a, M> = super::press::press(face)
+            .inset()
             .height(Length::Fixed(H_XL))
             .width(if equal_width {
                 Length::FillPortion(1)
@@ -131,7 +142,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
             .on_press_maybe(item.on_press)
             .style(move |_, status| {
                 let bg = match (selected, status) {
-                    (true, _) if filled => look.p.surface,
+                    (true, _) => fill.unwrap_or(Color::TRANSPARENT),
                     (false, iced::widget::button::Status::Hovered) => look.hover,
                     (false, iced::widget::button::Status::Pressed) => look.press,
                     _ => Color::TRANSPARENT,
@@ -180,6 +191,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     } else {
         Length::Shrink
     };
+    let chosen = chosen.filter(|_| underlined);
     super::slide::slide(strip.width(strip_width), chosen, underline).into()
 }
 
@@ -246,6 +258,7 @@ fn panel_strip<'a, M: Clone + 'a>(
         };
         let face = container(face).center(Length::Fill);
         let tab: Element<'a, M> = super::press::press(face)
+            .inset()
             .width(Length::FillPortion(1))
             .height(Length::Fixed(PANEL_TAB))
             .padding(0)
@@ -316,6 +329,7 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
         };
         strip = strip.push(
             super::press::press(face)
+                .inset()
                 .height(Length::Fixed(H_LG))
                 .padding(0)
                 .on_press_maybe(item.on_press)

@@ -11,6 +11,7 @@ use iced::{
     touch, window, Background, Border, Color, Element, Event, Length, Rectangle, Renderer, Shadow,
     Size, Theme, Vector,
 };
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const WIDTH: f32 = 38.0;
@@ -208,7 +209,16 @@ impl<'a, M> Widget<M, Theme, Renderer> for Switch<'a, M> {
 }
 
 impl<'a, M: 'a> From<Switch<'a, M>> for Element<'a, M> {
-    fn from(switch: Switch<'a, M>) -> Self {
-        Element::new(switch)
+    fn from(mut switch: Switch<'a, M>) -> Self {
+        let on = switch.on;
+        let toggle: Option<Rc<dyn Fn(bool) -> M + 'a>> = switch.on_toggle.take().map(Rc::from);
+        let by_key = toggle.clone();
+        switch.on_toggle =
+            toggle.map(|toggle| Box::new(move |on| toggle(on)) as Box<dyn Fn(bool) -> M + 'a>);
+        let stop = super::focus::stop(Element::new(switch)).radius(HEIGHT / 2.0);
+        match by_key {
+            Some(toggle) => stop.press(move || vec![toggle(!on)]).into(),
+            None => stop.into(),
+        }
     }
 }

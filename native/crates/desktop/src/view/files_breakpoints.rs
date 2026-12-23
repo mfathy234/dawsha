@@ -241,16 +241,30 @@ pub(super) fn with_dialogs<'a>(
         screen = ui::modal(
             look,
             screen,
-            ui::confirm_many(
-                look,
-                ui::Verb::Stop,
-                "running apps",
-                &names,
-                stop(true),
-                stop(false),
-            ),
+            stop_apps(look, &names, stop(true), stop(false)),
             stop(false),
         );
     }
     screen
+}
+
+/// "Stop all": one app is named in the question itself, several are counted and listed.
+fn stop_apps<'a>(look: &Look, names: &[String], stop: Msg, cancel: Msg) -> Element<'a, Msg> {
+    let [name] = names else {
+        return ui::confirm_many(look, ui::Verb::Stop, "running apps", names, stop, cancel);
+    };
+    let words = ui::t(look, Role::Body, "It is still running.");
+    let confirm = ui::btn(
+        look,
+        Kind::Danger,
+        format!("Stop {}", ui::shorten(name, 28)),
+    )
+    .on_press(stop);
+    let back = ui::btn(look, Kind::Default, "Cancel").on_press(cancel);
+    ui::dialog_frame(
+        look,
+        format!("Stop {}?", ui::shorten(name, 40)),
+        words.into(),
+        vec![back.into(), confirm.into()],
+    )
 }

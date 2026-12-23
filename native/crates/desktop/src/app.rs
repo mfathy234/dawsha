@@ -63,6 +63,7 @@ mod delivery_review_read;
 mod dialog_keys;
 pub mod drawer;
 pub mod files;
+mod focus_keys;
 mod folders;
 mod git_inventory;
 pub mod git_status;
@@ -1180,6 +1181,8 @@ pub enum Msg {
     PaneMenu(pane_menu::PaneMenuMsg),
     Focus(usize),
     Key(keyboard::Event),
+    /// Text composed with an input method, for the terminal.
+    ImeCommit(String),
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     Commands(palette::CommandMsg),
     Paste(Option<String>),
@@ -2810,6 +2813,7 @@ fn append_draft(app: &mut App, text: &str) {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
+    let opened = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
     let task = handle_message(app, msg);
     files::review::settle(app);
     tabs::settle(app);
@@ -2830,7 +2834,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Task::none()
     };
     let preview = html_view::sync(app);
-    let task = Task::batch([task, load, taskbar::sync(app), page, preview]);
+    // A session opened from the keyboard takes it, as its terminal does in the released app.
+    let moved_on = opened != app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    let keys = if moved_on && crate::ui::focus::navigating() {
+        crate::ui::focus_nav::leave()
+    } else {
+        Task::none()
+    };
+    let task = Task::batch([task, load, taskbar::sync(app), page, preview, keys]);
     Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
 
@@ -4203,6 +4214,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             if let Some(task) = palette::key_first(app, &event) {
                 return task;
             }
+            if let Some(task) = focus_keys::first(app, &event) {
+                return task;
+            }
             if let Some(task) = dialog_key(app, &event) {
                 return task;
             }
@@ -4240,6 +4254,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             return key(app, &event);
         }
+        Msg::ImeCommit(text) => return keys::send_input(app, text.into_bytes()),
         Msg::Paste(Some(text)) if app.chat_shown() => {
             append_draft(app, &text);
         }

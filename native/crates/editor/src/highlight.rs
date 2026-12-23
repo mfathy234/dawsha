@@ -131,7 +131,12 @@ impl SyntaxHighlighter {
         if self.language == Language::PowerShell {
             return (powershell_spans(line), checkpoint);
         }
-        let input = format!("{line}\n");
+        let input = match self.language {
+            Language::JavaScript | Language::Jsx | Language::Tsx => {
+                format!("{}\n", without_tag_slashes(line))
+            }
+            _ => format!("{line}\n"),
+        };
         let line_chars = line.chars().count();
         let Ok(ops) = checkpoint.parse.parse_line(&input, syntaxes()) else {
             return (Vec::new(), checkpoint);
@@ -160,6 +165,28 @@ impl SyntaxHighlighter {
         }
         (spans, checkpoint)
     }
+}
+
+/// The JavaScript grammar has no JSX and reads the slash of `</name>` or `<name />` as the start of a pattern,
+/// which colours everything after it. The parser gets a space there; positions stay the same.
+fn without_tag_slashes(line: &str) -> String {
+    let mut before = '\0';
+    let mut chars = line.chars().peekable();
+    let mut out = String::with_capacity(line.len());
+    while let Some(ch) = chars.next() {
+        let closes = before == '<';
+        let ends_itself = chars.peek() == Some(&'>')
+            && (before.is_alphanumeric()
+                || before.is_whitespace()
+                || matches!(before, '"' | '\'' | '}'));
+        out.push(if ch == '/' && (closes || ends_itself) {
+            ' '
+        } else {
+            ch
+        });
+        before = ch;
+    }
+    out
 }
 
 /// GraphQL has no grammar in syntect's set: names, keywords, strings, numbers, `$variables` and comments.

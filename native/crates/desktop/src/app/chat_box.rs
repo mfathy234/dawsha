@@ -169,7 +169,7 @@ fn pressed(app: &mut App, key: BoxKey) -> Task<Msg> {
         BoxKey::Up => recall(app, -1),
         BoxKey::Down => recall(app, 1),
         BoxKey::Escape => return escape(app),
-        BoxKey::Tab => {}
+        BoxKey::Tab => return crate::ui::focus_nav::go(crate::ui::focus_nav::Move::Next),
     }
     Task::none()
 }

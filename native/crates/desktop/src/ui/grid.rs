@@ -77,8 +77,11 @@ pub fn head_cell<'a, M: Clone + 'a>(
             .align_y(Vertical::Center)
             .clip(true),
     )
-    .on_press(on_sort)
+    .on_press(on_sort.clone())
     .interaction(mouse::Interaction::Pointer);
+    let label = super::focus::stop(label)
+        .kind(super::focus::Kind::Row)
+        .press(move || vec![on_sort.clone()]);
     let grip = mouse_area(
         container(
             container(Space::new())

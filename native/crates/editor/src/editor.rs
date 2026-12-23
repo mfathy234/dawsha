@@ -127,6 +127,12 @@ impl Editor {
         self.commit(edit, kind)
     }
 
+    /// Text from an input method: one undo step of its own, however long it is.
+    pub fn insert_composed(&mut self, text: &str) -> Result<(), EditError> {
+        let edit = self.collapsing(self.replacements(text));
+        self.commit(edit, EditKind::Other)
+    }
+
     /// Backspace: deletes each selection, or the grapheme before each caret.
     pub fn delete_backward(&mut self) -> Result<(), EditError> {
         let changes = self.deletions(motion::grapheme_left);

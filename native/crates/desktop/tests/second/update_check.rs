@@ -225,10 +225,10 @@ fn restarting_into_an_update_asks_about_unsaved_files_and_cancel_keeps_update_re
 fn the_update_offer_opens_download_actions_and_starts_only_after_selection() {
     let mut app = installed_window();
     app.update.status = UpdateStatus::Available;
-    app.update.version = Some("0.3.0".into());
+    app.update.version = Some("99.0.0".into());
     app.update_offer = Some(Offer {
-        version: "0.3.0".into(),
-        asset: "Dawsha-Native-Preview-Setup-0.3.0.exe".into(),
+        version: "99.0.0".into(),
+        asset: "Dawsha-Native-Preview-Setup-99.0.0.exe".into(),
         installer_url: format!("{DOWNLOAD_HOST}installer"),
         checksum_url: format!("{DOWNLOAD_HOST}checksum"),
         notes: String::new(),

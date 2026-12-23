@@ -103,7 +103,7 @@ pub fn calls<'a>(state: &'a HttpState, pane_id: &str) -> Vec<&'a Value> {
 }
 
 /// The session whose HTTP tab the Side panel shows.
-fn shown(app: &App) -> Option<SessionId> {
+pub(crate) fn shown(app: &App) -> Option<SessionId> {
     let panel = app.layout == Layout::Panel
         && app.settings.sessions.panel_open
         && app.settings.sessions.panel_tab == crate::sessions_prefs::SideTab::Http;

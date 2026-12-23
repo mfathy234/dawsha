@@ -6,6 +6,7 @@ use crate::theme::Palette;
 use crate::ui::code_layout::line_height;
 use crate::ui::code_layout::{NUMBER_WIDTH, TEXT_LEFT};
 use dawsha_editor::{Buffer, FindOptions, Language, Selections};
+use iced::advanced::input_method::{self, InputMethod, Preedit, Purpose};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::tree::{self, Tree};
 use iced::advanced::widget::Widget;
@@ -137,6 +138,7 @@ impl<'a, M> CodeEditor<'a, M> {
                 size,
                 room: self.room,
                 plain: self.embedded || self.buffer.len_chars() > PLAIN_CHARS,
+                lane: if self.embedded { 0.0 } else { BAR },
             },
         );
         state
@@ -149,6 +151,65 @@ impl<'a, M> CodeEditor<'a, M> {
             x: bounds.x - inset,
             width: bounds.width + inset,
             ..bounds
+        }
+    }
+
+    /// Composed typing: asks for it at the caret while focused, holds what is being composed
+    /// and hands the finished text to the app. True when the event needs nothing more.
+    fn composing(
+        &self,
+        local: &mut Local,
+        event: &Event,
+        bounds: Rectangle,
+        shell: &mut Shell<'_, M>,
+    ) -> bool {
+        if !self.focused {
+            local.preedit = None;
+            return false;
+        }
+        match event {
+            Event::Window(window::Event::RedrawRequested(_)) => {
+                let head = self.selections.primary().head;
+                if let Some(caret) = self.view.caret_at(self.buffer, head) {
+                    shell.request_input_method(&InputMethod::Enabled {
+                        cursor: Rectangle::new(
+                            Point::new(bounds.x + caret.x, bounds.y + caret.top),
+                            Size::new(1.0, caret.line),
+                        ),
+                        purpose: Purpose::Normal,
+                        preedit: local.preedit.as_ref().map(Preedit::as_ref),
+                    });
+                }
+                false
+            }
+            Event::InputMethod(event) if !shell.is_event_captured() => {
+                match event {
+                    input_method::Event::Preedit(content, selection) => {
+                        local.preedit = (!content.is_empty()).then(|| Preedit {
+                            content: content.clone(),
+                            selection: selection.clone(),
+                            text_size: Some(self.font_size.into()),
+                        });
+                    }
+                    input_method::Event::Commit(text) => {
+                        local.preedit = None;
+                        self.view.put_composed(text);
+                        shell.publish((self.report)(Sent::Composed));
+                    }
+                    input_method::Event::Opened | input_method::Event::Closed => {
+                        local.preedit = None;
+                    }
+                }
+                shell.capture_event();
+                shell.request_redraw();
+                true
+            }
+            // A key that is still composing is never a shortcut or an edit.
+            Event::Keyboard(keyboard::Event::KeyPressed { .. }) if local.preedit.is_some() => {
+                shell.capture_event();
+                true
+            }
+            _ => false,
         }
     }
 
@@ -172,6 +233,8 @@ pub(super) struct Local {
     last: Option<mouse::Click>,
     clicks: u8,
     modifiers: keyboard::Modifiers,
+    /// The text being composed, not yet part of the document.
+    preedit: Option<Preedit>,
 }
 
 /// The sideways and downward scroll thumbs, in the widget's own coordinates.
@@ -235,6 +298,9 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
         let anywhere = cursor
             .position()
             .map(|point| Point::new(point.x - bounds.x, point.y - bounds.y));
+        if self.composing(local, event, bounds, shell) {
+            return;
+        }
         let mut state = self.prepare(bounds.size());
         match event {
             Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {

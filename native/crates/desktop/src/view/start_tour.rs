@@ -106,5 +106,5 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
             .into()
     });
     let hole = spotlight(target.expand(AROUND), R_CARD, dim);
-    Some(opaque(stack![hole, placed]))
+    Some(crate::ui::focus::layer(opaque(stack![hole, placed])))
 }

@@ -30,6 +30,7 @@ fn working_folder() -> String {
 
 fn boot() -> (App, Task<Msg>) {
     set_reduced(system_reduced_motion());
+    dawsha_desktop::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
     let cli_name = dawsha_cli::pipe_name();
     let (cli_sender, cli_receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -345,8 +346,13 @@ fn keys(app: &App) -> Subscription<Msg> {
         || app.start.relay.is_some()
         || app.start.tour.is_some();
     if app.keyboard.wants_all_keys() || field {
-        iced::event::listen_with(|event, _, _| match event {
-            iced::Event::Keyboard(event) => Some(Msg::Key(event)),
+        iced::event::listen_with(|event, status, _| match event {
+            iced::Event::Keyboard(event) => {
+                // Enter or Space that pressed a focused button is not also the dialog's.
+                let used = status == iced::event::Status::Captured
+                    && dawsha_desktop::ui::focus::took_key();
+                (!used).then_some(Msg::Key(event))
+            }
             _ => None,
         })
     } else {

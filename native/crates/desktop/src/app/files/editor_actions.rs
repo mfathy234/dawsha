@@ -187,6 +187,7 @@ fn pointer(app: &mut App, event: Event) -> Task<Msg> {
         }
         Event::Release => app.files.editor_drag_anchor = None,
         Event::Blur => app.files.editor_focus = false,
+        Event::Composed => return super::editor_keys::composed(app),
         Event::Hover { offset } => {
             if let Some(path) = app.files.active_path().map(str::to_string) {
                 app.files.nav_hover_due = Some((path, offset, std::time::Instant::now()));

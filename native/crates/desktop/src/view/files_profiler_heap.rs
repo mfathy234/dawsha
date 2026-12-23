@@ -78,9 +78,7 @@ fn pickers<'a>(state: &ProfilerState, look: &Look, width: f32) -> Element<'a, Ms
     let newest = state.heaps.len() - 1;
     let (before, after) = state.heap_diff_ids.clone().unwrap_or_else(|| {
         (
-            newest
-                .checked_sub(1)
-                .map_or_else(String::new, |i| state.heaps[i].id.clone()),
+            state.heaps[newest.saturating_sub(1)].id.clone(),
             state.heaps[newest].id.clone(),
         )
     });

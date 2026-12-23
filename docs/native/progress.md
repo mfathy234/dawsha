@@ -2,7 +2,7 @@
 
 Where Dawsha Native stands against the released app, version 1.16.6. Row by row: [feature-ledger.md](feature-ledger.md), made from `ledger-status.json` by `node scripts/native-ledger.cjs`.
 
-Of 468 calls, commands, tools and routes: 428 done, 24 partly, 3 missing, 13 not needed (plumbing of the released app). These come from reading the code and finding how a person reaches each one, not from using the app.
+Of 468 calls, commands, tools and routes: 452 done, 3 partly, 0 missing, 13 not needed (plumbing of the released app). These come from reading the code and finding how a person reaches each one, not from using the app.
 
 ## Milestones
 
@@ -10,10 +10,10 @@ Of 468 calls, commands, tools and routes: 428 done, 24 partly, 3 missing, 13 not
 |---|---|---|
 | 0. Reference | the released build, the feature ledger | ledger checked against 1.16.6 |
 | 1. Risk prototypes | terminal and reconnect, editor and text input, packaging, companion | built |
-| 2. Daily driver | terminals and sessions, resume, recordings, accounts, usage, status, notifications, layouts, chat and relay, Mini window, tray, Pip, settings | features in; ledger gaps below |
-| 3. Workspace | Git, worktrees, checkpoints, pull requests and work items, Missions, services, schedules, Docker, logs, Home | features in; ledger gaps below |
-| 4. Files and IDE | explorer, editor, search, local history, navigation, language servers, debugger, tests, profiler | features in; ledger gaps below |
-| 5. Connected tools | HTTP, databases, MCP servers, crypto and developer tools, browser, previews, diagrams, remote access, CLI | features in; ledger gaps below |
+| 2. Daily driver | terminals and sessions, resume, recordings, accounts, usage, status, notifications, layouts, chat and relay, Mini window, tray, Pip, settings | features in |
+| 3. Workspace | Git, worktrees, checkpoints, pull requests and work items, Missions, services, schedules, Docker, logs, Home | features in |
+| 4. Files and IDE | explorer, editor, search, local history, navigation, language servers, debugger, tests, profiler | features in |
+| 5. Connected tools | HTTP, databases, MCP servers, crypto and developer tools, browser, previews, diagrams, remote access, CLI | features in |
 | 6. Release parity | packaging, portable mode, update channels, accessibility, data import and going back, measurements, staged use | not finished |
 | 7. Other platforms | macOS and Linux | optional, not started |
 
@@ -21,31 +21,16 @@ Of 468 calls, commands, tools and routes: 428 done, 24 partly, 3 missing, 13 not
 
 ## What is left
 
-Missing:
-- A pane does not show how much memory its session's processes use.
-- "Continue in another agent" does not show where the earlier conversation was saved (no Copy path, no Show in folder).
-- A debugger download cannot be cancelled.
-
-Partly, in the order a person would meet them:
-- `dawsha` is not put on PATH by the installer, so the 11 typed commands work only through the full path of `dawsha.exe`.
-- A chat message queued while the agent works gets no checkpoint, so it has no Undo or Rewind.
-- A terminal file path opens only in Files: no open in the default app or VS Code, no copy path.
-- "Continue in another agent" does not list the changed files.
-- The editor has no changes view against main, and a deleted file cannot be opened from it.
-- Discard works on one file at a time.
-- A commit's details show neither author email nor committer, and only the file you came from can be opened.
-- Files move through a dialog, not by dragging.
-- Merging an editor conflict does not keep both sides in Local History.
-- Worktree clean-up can miss branches that were merged on GitHub.
-- Remote access has no field for the email that receives the one-time PIN.
-- Turning on live session info does not name the status line command it replaces, or say first that the settings file cannot be read.
-- Unsure: CLI and remote notices may not appear as messages in the window.
+Partly:
+- A terminal path outside the project folder is not a link.
+- Process memory shows in the pane footer only: no details on hover, and reading does not pause while the window is minimised.
+- The notice "the agent did not start" has no switch in Settings.
 
 Also left for milestone 6, outside the ledger:
-- Bringing data over from the released app (today: settings only) and going back.
-- Installer safety, portable mode, Stable and Preview channels, a release workflow.
-- The screen by screen design review, and accessibility.
-- Measured size, memory and speed; the hardware matrix; staged use before it becomes the default.
+- The design review of the Files screen; the other screens are reviewed.
+- Keyboard use, focus and accessibility.
+- Measured size, memory and speed of the finished build; the hardware matrix; staged use before it becomes the default.
+- A code-signing certificate: the installer is not signed.
 
 ## Checked only in pictures, or only by tests
 

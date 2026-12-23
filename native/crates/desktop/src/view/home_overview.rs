@@ -71,10 +71,13 @@ fn stat(
     let tile = ui::well_card(&look, face, ui::tokens::R_CONTROL)
         .height(Length::Fill)
         .padding([0.0, ui::tokens::SP2]);
+    let area = mouse_area(tile)
+        .on_press(Msg::SetLayout(open))
+        .interaction(iced::mouse::Interaction::Pointer);
     container(
-        mouse_area(tile)
-            .on_press(Msg::SetLayout(open))
-            .interaction(iced::mouse::Interaction::Pointer),
+        ui::focus::stop(area)
+            .radius(ui::tokens::R_CONTROL)
+            .press(move || vec![Msg::SetLayout(open)]),
     )
     .width(Length::FillPortion(weight))
     .height(Length::Fill)
