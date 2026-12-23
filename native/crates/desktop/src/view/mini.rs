@@ -214,7 +214,7 @@ fn list_name(
                 line = line.push(ui::chip(&look, Tone::Needs, words).size(ui::ChipSize::Sm));
             }
         }
-        if let Some(face) = face.clone().filter(|_| room >= PIP_SIZE) {
+        if let Some(face) = face.filter(|_| room >= PIP_SIZE) {
             line = line.push(pip(face, PIP_SIZE));
         }
         line.into()

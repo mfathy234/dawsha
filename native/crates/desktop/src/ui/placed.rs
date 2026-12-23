@@ -154,7 +154,7 @@ impl<M> Widget<M, Theme, Renderer> for Placed<'_, M> {
                     };
                     nodes.push((spot.row, at.x, at.y, tall, node));
                 }
-                return grid_node(width, nodes, &freed);
+                grid_node(width, nodes, &freed)
             }
             Rule::Track {
                 height: tall,

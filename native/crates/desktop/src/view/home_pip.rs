@@ -124,7 +124,7 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
             container(ui::speech(&look, words.clone(), target.map(Msg::HomeOpen))).max_width(200.0);
         // Never two Pips: the card's own is drawn only once the floating one has given way.
         let art = |size: f32| -> Element<'static, Msg> {
-            let art = mouse_area(pip(picture.clone(), size)).on_right_press(Msg::Pip(PipMsg::Menu));
+            let art = mouse_area(pip(picture, size)).on_right_press(Msg::Pip(PipMsg::Menu));
             if seated {
                 ui::seat_take(&seat, art)
             } else {
