@@ -282,7 +282,8 @@ fn keys(app: &App) -> Subscription<Msg> {
     // A focused field keeps Escape to itself; the rename row and the care dialogs must still see it.
     let field = app.sidebar.care.renaming.is_some()
         || app.sidebar.care.dialog.is_some()
-        || app.sidebar.project_care.dialog.is_some();
+        || app.sidebar.project_care.dialog.is_some()
+        || app.when_done.dialog.is_some();
     if app.keyboard.wants_all_keys() || field {
         iced::event::listen_with(|event, _, _| match event {
             iced::Event::Keyboard(event) => Some(Msg::Key(event)),

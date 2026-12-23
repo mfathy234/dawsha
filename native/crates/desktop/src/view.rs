@@ -73,10 +73,12 @@ mod http_drawers;
 mod http_environments;
 pub mod http_geometry;
 mod http_history;
+mod http_more_tabs;
 mod http_request;
 mod http_request_sections;
 mod http_response;
 mod http_run_results;
+mod http_runner_page;
 mod http_runner_view;
 mod http_side;
 mod http_support;
@@ -151,6 +153,7 @@ mod top_bar;
 mod turn_dialogs;
 mod usage;
 mod whats_new;
+mod when_done;
 mod work;
 mod work_rows;
 mod work_sessions;
@@ -229,6 +232,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(notes_menu(app, p));
     }
     layers.extend(sidebar::layers(app, p));
+    if let Some(dialog) = when_done::layer(app, &crate::ui::Look::new(p)) {
+        layers.push(dialog);
+    }
     if let Some(dialog) = clip_dialog(app, p) {
         layers.push(dialog);
     }

@@ -54,6 +54,7 @@ pub(super) fn mini_send(app: &mut App) -> Task<Msg> {
     app.mini_draft.clear();
     app.mini_composer = None;
     app.status.clear();
+    super::when_done::typed(app, session, &bytes);
     app.send(Message::Input { session, bytes });
     super::chat::submit_later(session, kind)
 }

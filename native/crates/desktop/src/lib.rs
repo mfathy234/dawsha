@@ -157,6 +157,7 @@ pub mod usage_view;
 pub mod view;
 pub mod web_links;
 pub mod whats_new;
+pub mod when_done;
 pub mod work_load;
 pub mod work_notes;
 pub mod work_ui;

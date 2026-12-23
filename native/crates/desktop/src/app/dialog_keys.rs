@@ -30,6 +30,9 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.when_done.dialog.is_some() {
+        return Some(Msg::WhenDone(super::when_done::RuleMsg::Cancel));
+    }
     if app.keyboard.settings.restore_ask {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }

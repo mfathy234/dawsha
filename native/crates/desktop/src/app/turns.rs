@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-mod checks;
+pub(super) mod checks;
 mod commit;
 mod diff;
 mod rewind;

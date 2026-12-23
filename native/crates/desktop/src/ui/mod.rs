@@ -184,8 +184,8 @@ pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};
 pub use states::{
-    callout, empty, empty_line, empty_page, error_block, error_block_flush, loading, skeleton,
-    Severity,
+    callout, callout_stacked, empty, empty_line, empty_page, error_block, error_block_flush,
+    loading, skeleton, Severity,
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};

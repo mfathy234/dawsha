@@ -119,6 +119,7 @@ pub mod tools;
 mod tray;
 pub mod turns;
 mod update;
+pub mod when_done;
 mod windows;
 mod work;
 mod worktree_flow;
@@ -899,6 +900,8 @@ pub struct App {
     pub needs: NeedsWatch,
     /// Active turns that may notify once they settle while unseen.
     pub done: crate::notify::DoneWatch,
+    /// "When done" rules while the window runs.
+    pub when_done: when_done::RuleState,
     /// Latest to-do progress read for each open agent session.
     pub todo_feed: HashMap<SessionId, dawsha_chat::todo::Progress>,
     todo_cache: HashMap<SessionId, todo_feed::CachedLog>,
@@ -1712,6 +1715,8 @@ pub enum Msg {
     LiveStatusRead(live_info::StatusRead),
     /// A reply card, its checks or the Session tab's context actions.
     Turn(turns::TurnMsg),
+    /// "When done" rules.
+    WhenDone(when_done::RuleMsg),
     /// A Windows notification was opened or one of its approval buttons was pressed.
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
@@ -2163,6 +2168,7 @@ impl App {
             terminal_progress: HashMap::new(),
             needs: NeedsWatch::new(),
             done: crate::notify::DoneWatch::default(),
+            when_done: when_done::RuleState::default(),
             todo_feed: HashMap::new(),
             todo_cache: HashMap::new(),
             todo_plans: HashMap::new(),
@@ -2498,11 +2504,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
     files::review::settle(app);
     // The HTTP page reads its workspace whichever way it was opened.
-    let load = if app.layout == Layout::Http
-        && app.http.workspace.is_none()
-        && !app.http.loading
-        && app.http.error.is_none()
-    {
+    let load = if http::follows_elsewhere(app) {
         http::update(app, http::HttpMsg::Load)
     } else {
         Task::none()
@@ -2638,10 +2640,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             match result {
                 Ok(text) if chat => app.chat.draft.push_str(&text),
-                Ok(text) => app.send(dawsha_core::message::Message::Input {
-                    session,
-                    bytes: paste_bytes(&text),
-                }),
+                Ok(text) => {
+                    let bytes = paste_bytes(&text);
+                    when_done::typed(app, session, &bytes);
+                    app.send(dawsha_core::message::Message::Input { session, bytes });
+                }
                 Err(error) => app.status = format!("Files could not be dropped: {error}"),
             }
         }
@@ -2697,6 +2700,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
+            cli_tasks.push(when_done::tick(app, std::time::Instant::now()));
             run_autostart(app);
             scan_status(app);
             windows::track_away_work(app, std::time::Instant::now());
@@ -3449,6 +3453,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::LiveStatusRead(read) => live_info::read(app, read),
         Msg::Turn(message) => return turns::update(app, message),
+        Msg::WhenDone(message) => return when_done::update(app, message),
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, request, result) => {
             return chat::finish_switch(app, to, request, result)
@@ -4225,11 +4230,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ShellHistorySaved(Err(error)) => app.status = error,
         Msg::TypeShellHistory(command) => {
             app.shell_history.open = false;
-            if let Some(pane) = app.panes.get(app.focused) {
-                app.send(dawsha_core::message::Message::Input {
-                    session: pane.snapshot.session,
-                    bytes: command.into_bytes(),
-                });
+            if let Some(session) = app.panes.get(app.focused).map(|p| p.snapshot.session) {
+                let bytes = command.into_bytes();
+                when_done::typed(app, session, &bytes);
+                app.send(dawsha_core::message::Message::Input { session, bytes });
             }
         }
         Msg::ShellHistorySearch(query) => app.shell_history_query = query,

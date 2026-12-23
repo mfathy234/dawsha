@@ -5,6 +5,7 @@ use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::tools::{ToolPage, ToolsMsg};
+use crate::app::when_done::RuleMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::delivery_ui::DeliveryMsg;
 use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
@@ -12,6 +13,7 @@ use crate::frame::model::State;
 use crate::panel::PanelTab;
 use crate::sessions_prefs::GridStyle;
 use crate::updates::{UpdateMode, UpdateStatus};
+use dawsha_core::ids::SessionId;
 use dawsha_lsp::nav_client::NavQuery;
 use dawsha_lsp::nav_extras::CallDirection;
 
@@ -56,7 +58,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
     }
     match id {
         "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
-        | "pane.close" => has_pane,
+        | "pane.close" | "session.when-done" => has_pane,
         "pane.next-attention" => next_attention(app).is_some(),
         "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
             folder(app).is_some()
@@ -194,6 +196,9 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
             crate::app::session_timeline::TimelineMsg::Open,
         )],
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
+        "session.when-done" => session(app)
+            .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
+            .unwrap_or_default(),
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
         "layout.restore-earlier" => vec![Msg::Layouts(LayoutMsg::RestoreEarlier)],
         "layout.save" => vec![Msg::Layouts(LayoutMsg::Save)],

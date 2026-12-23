@@ -10,7 +10,7 @@ use iced::widget::{column, container, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
-use super::http_side::section_tabs;
+use super::http_side::{import_menu, section_tabs};
 use super::http_support::cookie_panel;
 
 const CHECK: f32 = 28.0;
@@ -87,6 +87,7 @@ pub(super) fn environment_side<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
             false,
             state.workspace.is_some().then(|| msg(EnvMsg::New)),
         ),
+        import_menu(state, look),
     ]
     .align_y(Vertical::Center);
     let content = column![
@@ -101,6 +102,13 @@ pub(super) fn environment_side<'a>(app: &'a App, look: &Look) -> Element<'a, Msg
             look,
             container(list).padding(Padding::from([0.0, ui::tokens::SP2]))
         ),
+        container(ui::line(
+            look,
+            Role::Caption,
+            Ink::Text3,
+            "Ctrl+E switches the active one"
+        ))
+        .padding(ui::tokens::SP3),
     ];
     http_kit::fill(look.p.chrome, 0.0, content)
         .width(Length::Fixed(ui::tokens::SIDEBAR))
