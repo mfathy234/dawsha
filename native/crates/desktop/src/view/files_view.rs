@@ -177,6 +177,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         screen
     };
     screen = files_view_ide::with_dialogs(&app.files, &look, screen);
+    screen = super::files_side_tools::with_dialogs(app, &look, screen);
     screen = super::files_profiler_stage::with_confirm(&app.files.profiler, &look, screen);
     if app.files.go_to_open {
         screen = ui::modal(
@@ -213,6 +214,22 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     } else {
         screen
     }
+}
+
+/// Whether the Files screen draws a picker, a menu or a dialog of its own over itself.
+pub(super) fn overlaid(app: &App) -> bool {
+    let files = &app.files;
+    files.debug.picker_open
+        || files.encoding_menu_open
+        || (files.path_menu_open && files.active_path().is_some())
+        || files_view_ide::has_dialog(files)
+        || files.go_to_open
+        || files.history.confirm_restore.is_some()
+        || files.tabs_menu.is_some()
+        || files.pr_send_menu.is_some()
+        || files.pr.confirm_merge
+        || files.deps.ask.is_some()
+        || files.profiler.confirm.is_some()
 }
 
 fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
@@ -256,7 +273,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
             ui::icons::LAYOUT,
             "Side by side",
             IconSize::Sm,
-            !state.scm.inline,
+            state.scm.side_by_side,
             Some(Msg::Files(FilesMsg::ScmLayout)),
         )
     } else {

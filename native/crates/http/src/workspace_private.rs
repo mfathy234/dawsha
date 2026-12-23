@@ -120,7 +120,19 @@ pub fn load_workspace_with_secrets(
     let mut stored = Map::new();
     stored_references(&workspace["collections"], provider, &mut stored)?;
     workspace["storedSecrets"] = Value::Object(stored);
+    workspace["trustedScripts"] = state["trusted"].clone();
     Ok(workspace)
+}
+
+/// Records on this computer that the person trusts the scripts behind `entry`.
+pub fn save_script_trust(
+    machine_file: &Path,
+    cipher: &dyn MachineCipher,
+    entry: &str,
+) -> Result<(), String> {
+    let mut state = load_machine_state(machine_file, cipher)?;
+    crate::add_trust(&mut state["trusted"], entry);
+    save_machine_state(machine_file, &state, cipher)
 }
 
 /// The `{{globals:name}}` references that saving left in place of literal credentials.

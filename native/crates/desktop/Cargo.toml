@@ -39,6 +39,7 @@ dawsha-profiler = { path = "../profiler" }
 dawsha-devtools = { path = "../devtools" }
 dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
+dawsha-browser = { path = "../browser" }
 dawsha-mcp = { path = "../mcp" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced"] }

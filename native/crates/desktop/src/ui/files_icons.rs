@@ -33,3 +33,12 @@ pub const BUG: Icon = explorer(
 );
 /// Run with Hot Reload.
 pub const LIGHTNING: Icon = explorer(r#"<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>"#);
+/// The browser bar's screenshot button.
+pub const CAMERA: Icon =
+    explorer(r#"<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>"#);
+/// The browser bar's element picker, where the bar is too narrow for its words.
+pub const PICK: Icon =
+    explorer(r#"<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>"#);
+/// The browser bar's "Send errors", where the bar is too narrow for its words.
+pub const ERRORS: Icon =
+    explorer(r#"<path d="M12 4l9 16H3z"/><path d="M12 10v4"/><path d="M12 17h.01"/>"#);

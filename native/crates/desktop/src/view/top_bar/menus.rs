@@ -131,6 +131,8 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         ));
     }
     items.push(ui::menu_separator(&look));
+    items.extend(crate::view::presets::menu_items(app, &look));
+    items.push(ui::menu_separator(&look));
     items.push(ui::menu_item(
         &look,
         Lead::Icon(icons::BRANCH),

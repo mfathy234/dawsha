@@ -174,7 +174,30 @@ fn subscription(app: &App) -> Subscription<Msg> {
             },
         ));
     }
+    if app.browser.open || app.browser.opening {
+        parts.push(Subscription::run(browser_events));
+    }
     Subscription::batch(parts)
+}
+
+fn browser_events() -> impl iced::futures::Stream<Item = Msg> {
+    iced::stream::channel(64, async |mut output| {
+        use iced::futures::SinkExt;
+        let mut events = dawsha_browser::event_sender().subscribe();
+        loop {
+            match events.recv().await {
+                Ok((id, event)) => {
+                    let message =
+                        Msg::Browser(dawsha_desktop::browser_ui::BrowserMsg::Event(id, event));
+                    if output.send(message).await.is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    })
 }
 
 fn away_subscription() -> Subscription<Msg> {

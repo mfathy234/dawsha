@@ -10,7 +10,7 @@ use super::secrets::literal_secrets;
 use super::{fail, AgentHost, Approval, Caller, Fail, HttpAgentBridge, Mask, Secret};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How much of a response body an agent is given.
@@ -44,16 +44,6 @@ pub(super) fn fresh_id(prefix: &str) -> String {
         now_millis(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
-}
-
-/// SEND PATH (join point): every request a tool sends leaves through here.
-fn deliver(
-    request: &Value,
-    body_cap: usize,
-    project: &str,
-    cancelled: &AtomicBool,
-) -> Result<Value, String> {
-    crate::send_http_cancellable(request, body_cap, Some(project), Some(cancelled))
 }
 
 struct Ready {
@@ -144,9 +134,17 @@ impl<H: AgentHost> HttpAgentBridge<H> {
                 // Access may have been turned off, or the pane closed, while the person was deciding.
                 self.authorize(secret)?;
                 url = text(&ready.request, "url").to_string();
-                let response = deliver(&ready.request, cap, &caller.project, &cancelled).map_err(
-                    |message| fail(failure_code(&message), Mask::new(&secrets).text(&message)),
-                )?;
+                // The window's own transport, held to the project's files and without its cookie jar.
+                let options = crate::SendOptions {
+                    body_cap_bytes: cap,
+                    project_dir: Some(&caller.project),
+                    cancelled: Some(&cancelled),
+                    user_files: false,
+                };
+                let response = crate::send_with(&ready.request, &options, &mut Vec::new())
+                    .map_err(|message| {
+                        fail(failure_code(&message), Mask::new(&secrets).text(&message))
+                    })?;
                 Ok(finish(response, ready, &secrets))
             });
         let response = result.as_ref().ok();
@@ -178,16 +176,12 @@ impl<H: AgentHost> HttpAgentBridge<H> {
         secrets: &mut Vec<String>,
     ) -> Result<Ready, Fail> {
         let bad = |message: String| fail("bad_request", message);
-        let has_scripts = [
-            Some(&x.request),
-            by_id(x.workspace, "collections", x.collection_id.as_deref()),
-        ]
-        .into_iter()
-        .flatten()
-        .any(|item| {
-            !text(&item["scripts"], "preRequest").is_empty()
-                || !text(&item["scripts"], "postResponse").is_empty()
-        });
+        let collection = by_id(x.workspace, "collections", x.collection_id.as_deref());
+        let has_scripts = crate::script_chain(collection, &x.request)
+            .iter()
+            .any(|item| {
+                !text(item, "preRequest").is_empty() || !text(item, "postResponse").is_empty()
+            });
         let risk = risk(x, &resolved);
         let mut request = resolved.request;
         if text(&request, "kind") == "graphql" || text(&request["body"], "type") == "graphql" {

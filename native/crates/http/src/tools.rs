@@ -29,7 +29,7 @@ pub fn parse_curl(input: &str, allow_files: bool) -> Result<CurlImport, String> 
     let mut explicit_method = false;
     let mut query_data = false;
     let mut digest = false;
-    let mut auth = json!({"type":"none"});
+    let mut auth = json!({"type":"inherit"});
     let mut verify_ssl = "auto";
     let mut redirects = true;
     let mut timeout = Value::Null;
@@ -75,8 +75,10 @@ pub fn parse_curl(input: &str, allow_files: bool) -> Result<CurlImport, String> 
                     body =
                         json!({"type":"binary","file":content.chars().skip(1).collect::<String>()});
                 } else if option == "--data-urlencode" {
-                    let (key, val) = content.split_once('=').unwrap_or(("", content.as_str()));
-                    data.push(format!("{}={}", key, encode_component(val)));
+                    data.push(match content.split_once('=') {
+                        Some((key, val)) => format!("{key}={}", encode_component(val)),
+                        None => encode_component(&content),
+                    });
                 } else {
                     data.push(content);
                 }
@@ -167,14 +169,15 @@ pub fn parse_curl(input: &str, allow_files: bool) -> Result<CurlImport, String> 
             let fields = data
                 .join("&")
                 .split('&')
-                .map(|item| {
-                    let (key, value) = item.split_once('=').unwrap_or((item, ""));
-                    json!({"key":key,"value":value,"enabled":true})
-                })
+                .filter(|item| !item.is_empty())
+                .flat_map(|item| url::form_urlencoded::parse(item.as_bytes()).into_owned())
+                .map(|(key, value)| json!({"key":key,"value":value,"enabled":true}))
                 .collect::<Vec<_>>();
             body = json!({"type":"urlencoded","fields":fields});
         } else {
-            body = json!({"type":"raw","text":data.join("&"),"language":if content_type.to_ascii_lowercase().contains("json") {"json"} else {"text"}});
+            let json_like = content_type.to_ascii_lowercase().contains("json")
+                || data[0].trim_start().starts_with(['[', '{']);
+            body = json!({"type":"raw","text":data.join("&"),"language":if json_like {"json"} else {"text"}});
         }
     }
     if digest && auth["type"] == "basic" {
@@ -191,19 +194,25 @@ pub fn parse_curl(input: &str, allow_files: bool) -> Result<CurlImport, String> 
         row["key"]
             .as_str()
             .is_some_and(|key| key.eq_ignore_ascii_case("authorization"))
-            && row["value"]
-                .as_str()
-                .is_some_and(|v| v.to_ascii_lowercase().starts_with("bearer "))
+            && row["value"].as_str().is_some_and(|v| {
+                v.get(..6)
+                    .is_some_and(|word| word.eq_ignore_ascii_case("bearer"))
+                    && v.get(6..)
+                        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
+            })
     });
     let moved_token = if let Some(index) = authorization {
         let value = headers[index]["value"].as_str().unwrap_or("");
-        let token = value.get(7..).unwrap_or("").trim();
-        if !token.starts_with("{{") {
-            secrets.insert("token".into(), token.into());
+        let token = value.get(7..).unwrap_or("").trim().to_owned();
+        let literal = !token.starts_with("{{");
+        if literal {
+            secrets.insert("token".into(), token);
             auth = json!({"type":"bearer","token":"{{token}}"});
+        } else {
+            auth = json!({"type":"bearer","token":token});
         }
         headers.remove(index);
-        true
+        literal
     } else {
         false
     };
@@ -215,7 +224,7 @@ pub fn parse_curl(input: &str, allow_files: bool) -> Result<CurlImport, String> 
         settings["maxRedirects"] = max_redirects;
     }
     Ok(CurlImport {
-        request: json!({"id":"curl-import","name":"Imported curl","kind":"http","method":method,"url":url,"params":[],"pathVariables":[],"headers":headers,"body":body,"auth":auth,"scripts":{"preRequest":"","postResponse":""},"settings":settings}),
+        request: json!({"id":"curl-import","name":"Imported curl","kind":"http","method":method,"url":url,"params":[],"pathVariables":[],"headers":headers,"body":body,"auth":auth,"scripts":{"preRequest":"","postResponse":""},"settings":settings,"examples":[]}),
         moved_token,
         secrets,
     })
@@ -276,7 +285,7 @@ fn encode_component(input: &str) -> String {
     input
         .bytes()
         .map(|byte| {
-            if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
                 char::from(byte).to_string()
             } else {
                 format!("%{byte:02X}")

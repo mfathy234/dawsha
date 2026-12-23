@@ -72,6 +72,12 @@ pub struct ProfilerState {
     pub opened_trace: Option<String>,
     /// Call tree for the currently opened trace.
     pub flame: Option<dawsha_profiler::speedscope::FlameData>,
+    /// The frame the flame graph is zoomed to.
+    pub flame_root: usize,
+    /// The frame picked in the flame graph.
+    pub flame_selected: Option<usize>,
+    /// Frames whose name holds these words stay bright.
+    pub flame_search: String,
     /// Frame label and inclusive time under the pointer in the flame chart.
     pub hovered_frame: Option<(String, f64)>,
     /// The latest heap comparison.
@@ -136,6 +142,9 @@ impl ProfilerState {
     pub fn apply_trace(&mut self, opened: dawsha_profiler::model::OpenTrace) {
         self.opened_trace = Some(opened.trace.id.clone());
         self.flame = Some(opened.flame.clone());
+        self.flame_root = 0;
+        self.flame_selected = None;
+        self.flame_search.clear();
         self.hot_paths = opened
             .flame
             .hot

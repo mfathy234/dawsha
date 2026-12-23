@@ -36,6 +36,8 @@ pub struct PendingPrompt {
     pub submit: bool,
     /// Sessions that were already running, which the prompt is not meant for.
     pub skip: Vec<SessionId>,
+    /// Whether the prompt is a command line for a shell, not words for an agent.
+    pub shell: bool,
 }
 
 /// The "In a new worktree" button: lists the folder's branches, and the picker opens with them.
@@ -195,7 +197,9 @@ fn spawn_setup(app: &mut App, command: &SetupCommand, cwd: &str) {
 }
 
 pub(super) fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>) {
+    let skip = app.panes.iter().map(|p| p.snapshot.session).collect();
     spawn_launcher(app, index, Vec::new(), cwd.clone());
+    let shell = index == 0;
     if let Some(text) = prompt {
         app.pending_prompts.push(PendingPrompt {
             cwd,
@@ -203,7 +207,8 @@ pub(super) fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Opti
             queued: Instant::now(),
             seen: None,
             submit: true,
-            skip: Vec::new(),
+            skip,
+            shell,
         });
     }
 }
@@ -225,6 +230,7 @@ pub(super) fn start_unsent_in(app: &mut App, index: usize, text: String, cwd: St
         seen: None,
         submit: false,
         skip,
+        shell: false,
     });
 }
 
@@ -329,7 +335,7 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
     let mut sent = Vec::new();
     for mut item in queued {
         let index = app.panes.iter().position(|pane| {
-            pane.kind.agent().is_some()
+            pane.kind.agent().is_none() == item.shell
                 && !pane.ended()
                 && !taken.contains(&pane.snapshot.session)
                 && !item.skip.contains(&pane.snapshot.session)

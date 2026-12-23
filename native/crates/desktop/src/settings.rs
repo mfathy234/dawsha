@@ -5,6 +5,7 @@ use crate::highlights::Highlights;
 use crate::saved_prompts::SavedPrompt;
 use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
 pub use crate::settings_agent::{AgentOpened, AgentStatus};
+use crate::settings_start::{FullAccess, SessionPreset};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use dawsha_system::CloseBehavior;
 use serde_json::{json, Map, Value};
@@ -279,12 +280,26 @@ pub struct Settings {
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The checks that run after a reply, by project id (Electron's `turnChecks`).
     pub turn_checks: BTreeMap<String, dawsha_turns::checks::TurnChecksConfig>,
+    /// Which agents start without their permission questions.
+    pub full_access: FullAccess,
+    /// Sessions kept under a name to start again.
+    pub presets: Vec<SessionPreset>,
+    /// Line length and ligatures.
+    pub terminal_text: crate::settings_terminal::TerminalText,
+    /// Electron's warm tone: neutral greys in place of blue greys.
+    pub warm_tone: bool,
+    /// Whether installed builds look for new versions by themselves.
+    pub auto_update_check: bool,
+    /// The newest version whose release notes were offered.
+    pub last_seen_version: Option<String>,
     /// The "Agents controlling Dawsha" switches.
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
     pub mission_agent_access: bool,
     /// Electron's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
+    /// Review comments on changed lines (Electron's `reviewDrafts`).
+    pub review_drafts: Vec<crate::review_drafts::ReviewDraft>,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
@@ -403,7 +418,14 @@ impl Default for Settings {
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            review_drafts: Vec::new(),
             turn_checks: BTreeMap::new(),
+            full_access: Default::default(),
+            presets: Vec::new(),
+            terminal_text: Default::default(),
+            warm_tone: false,
+            auto_update_check: true,
+            last_seen_version: None,
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             http: Default::default(),
@@ -877,6 +899,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
     settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
+    settings.review_drafts = crate::review_drafts::parse(obj.get("reviewDrafts"));
     settings.care = crate::care::Store::parse(obj, &mut warnings);
     settings.tasks = crate::project_tasks::parse(obj);
 
@@ -886,6 +909,10 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         settings.folder.as_deref(),
         &mut warnings,
     );
+    (settings.full_access, settings.presets) = crate::settings_start::parse(obj);
+    settings.terminal_text = crate::settings_terminal::parse(obj);
+    settings.warm_tone = crate::theme::tone::parse(obj);
+    (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
     if let Some(v) = obj.get("agentStatus") {
         match v.as_object() {
             Some(entries) => {
@@ -1142,6 +1169,7 @@ pub fn to_json(settings: &Settings) -> String {
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
+        "reviewDrafts": crate::review_drafts::to_json(&settings.review_drafts),
         "keybindings": settings.keybindings,
         "paletteShortcut": settings.palette_shortcut,
         "paletteRecent": settings.palette_recent,
@@ -1171,6 +1199,14 @@ pub fn to_json(settings: &Settings) -> String {
     val["turnChecks"] = turn_checks_json(&settings.turn_checks);
     if let Some(object) = val.as_object_mut() {
         settings.sidebar.write(object);
+        crate::whats_new::write(
+            settings.auto_update_check,
+            settings.last_seen_version.as_deref(),
+            object,
+        );
+        crate::theme::tone::write(settings.warm_tone, object);
+        crate::settings_terminal::write(settings.terminal_text, object);
+        crate::settings_start::write(settings.full_access, &settings.presets, object);
         settings.care.write(object);
         crate::project_tasks::write(&settings.tasks, object);
         settings.automation.write(object);

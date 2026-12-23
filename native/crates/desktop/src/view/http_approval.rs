@@ -110,10 +110,7 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center),
     );
-    let card = container(body)
-        .padding(ui::tokens::SP4)
-        .width(Length::Fixed(WIDTH))
-        .style(move |_| ui::card::overlay_style(&look, ui::tokens::R_CARD));
+    let card = ui::floating_card(&look, body, WIDTH);
     Some(
         container(opaque(card))
             .padding(ui::tokens::SP4)

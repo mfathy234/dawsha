@@ -7,6 +7,7 @@ use crate::pane::Pane;
 use crate::selection::Point;
 use crate::theme::Palette;
 use dawsha_core::style::{is_plain, look_at, Look, Run};
+use iced::widget::text::Shaping;
 use iced::widget::text::Span;
 use iced::widget::{rich_text, span, text, Column};
 use iced::{Element, Length};
@@ -69,6 +70,11 @@ pub(super) fn terminal_snapshot<'a>(
     let size = app.settings.font_size;
     let dark = !app.settings.theme.is_light();
     let cursor = with_cursor.then_some(snapshot.cursor);
+    let shaping = if app.settings.terminal_text.ligatures {
+        Shaping::Advanced
+    } else {
+        Shaping::Auto
+    };
     let rows = snapshot.lines.iter().enumerate().map(|(r, raw)| {
         let line = crate::pane::display_line(raw, kind.prints_visual_order());
         let file_segments = links.and_then(|(_, folder)| {
@@ -104,7 +110,10 @@ pub(super) fn terminal_snapshot<'a>(
             && app.settings.highlights.enabled)
             .then(|| first_match(&app.settings.highlights.rules, &line).map(|rule| rule.color))
             .flatten();
-        let light = !dark;
+        let mark = |row, color: Option<crate::highlights::Color>| {
+            let tint = color.map(|color| color.tint());
+            crate::ui::highlighted(row, tint, !dark, Length::Fixed(cell_h))
+        };
         // Plain rows (most of them) skip the per-character work.
         // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
         if cursor_col.is_none()
@@ -114,10 +123,11 @@ pub(super) fn terminal_snapshot<'a>(
             && web_range.is_none()
         {
             let plain = text(line)
+                .shaping(shaping)
                 .font(crate::ui::fonts::terminal())
                 .size(size)
                 .line_height(iced::Pixels(cell_h));
-            return marked(plain.into(), matched, light, cell_h);
+            return mark(plain.into(), matched);
         }
         // Visual-order rows were turned back into reading order, so their runs no longer line up
         // character by character; they keep only the row's first look.
@@ -175,34 +185,9 @@ pub(super) fn terminal_snapshot<'a>(
             .on_link_click(move |file| Msg::FileLinkClick(folder.clone().unwrap_or_default(), file))
             .size(size)
             .line_height(iced::Pixels(cell_h));
-        marked(rich.into(), matched, light, cell_h)
+        mark(rich.into(), matched)
     });
     Column::with_children(rows).width(Length::Fill).into()
-}
-
-/// A row with its highlight: a wash behind it and a bar at its start, moving no character.
-fn marked<'a>(
-    row: Element<'a, Msg>,
-    color: Option<crate::highlights::Color>,
-    light: bool,
-    height: f32,
-) -> Element<'a, Msg> {
-    let Some(tint) = color.map(crate::highlights::Color::tint) else {
-        return row;
-    };
-    let fill = |color: iced::Color| {
-        move |_: &iced::Theme| iced::widget::container::Style {
-            background: Some(color.into()),
-            ..Default::default()
-        }
-    };
-    let wash = tint.scale_alpha(if light { 0.2 } else { 0.14 });
-    let washed = iced::widget::container(row)
-        .width(Length::Fill)
-        .style(fill(wash));
-    let bar = iced::widget::container(iced::widget::Space::new().width(3.0).height(height))
-        .style(fill(tint));
-    iced::widget::stack![washed, bar].into()
 }
 
 /// What decides how one character is drawn.

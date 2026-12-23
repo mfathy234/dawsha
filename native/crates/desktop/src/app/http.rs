@@ -283,6 +283,18 @@ fn close_request(app: &mut super::App, id: &str) -> Task<super::Msg> {
     socket
 }
 
+#[path = "http_runs.rs"]
+pub(crate) mod runs;
+
+#[path = "http_run_records.rs"]
+mod run_records;
+
+#[path = "http_import.rs"]
+mod import;
+
+#[path = "http_disk.rs"]
+pub mod disk;
+
 #[path = "http_persistence.rs"]
 mod http_persistence;
 use http_persistence::*;

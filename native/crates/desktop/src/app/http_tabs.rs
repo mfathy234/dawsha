@@ -82,6 +82,29 @@ pub(super) fn restore_tabs(state: &mut HttpState, saved: &Value) {
             .or_else(|| row.get("draft").map(Value::to_string))
             .unwrap_or_else(|| "{}".to_owned());
         let is_new = row.get("isNew").and_then(Value::as_bool).unwrap_or(false);
+        let dirty = row.get("dirty").and_then(Value::as_bool).unwrap_or(is_new);
+        let mut script_text = row
+            .get("scriptText")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let script_phase = row
+            .get("scriptPhase")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        // A tab without edits shows the file as it is now, not as it was when the tab was saved.
+        let mut editor_text = editor_text;
+        if !dirty && !is_new {
+            let Some(request) = state
+                .workspace
+                .as_ref()
+                .and_then(|workspace| saved_request(workspace, collection_id, id))
+            else {
+                continue;
+            };
+            editor_text = request.to_string();
+            script_text = script_of(request, script_phase);
+        }
         state.request_tabs.insert(
             id.to_owned(),
             RequestTabState {
@@ -94,15 +117,8 @@ pub(super) fn restore_tabs(state: &mut HttpState, saved: &Value) {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned(),
-                script_text: row
-                    .get("scriptText")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-                script_phase: row
-                    .get("scriptPhase")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                script_text,
+                script_phase,
                 response: row.get("response").cloned(),
                 response_tab: parse_response_section(
                     row.get("responseSection").and_then(Value::as_str),
@@ -111,7 +127,7 @@ pub(super) fn restore_tabs(state: &mut HttpState, saved: &Value) {
                     .get("responseRaw")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-                dirty: row.get("dirty").and_then(Value::as_bool).unwrap_or(is_new),
+                dirty,
             },
         );
         state.open_requests.push(id.to_owned());
@@ -173,4 +189,21 @@ pub(super) fn parse_response_section(section: Option<&str>) -> ResponseSection {
         Some("request") => ResponseSection::Request,
         _ => ResponseSection::Body,
     }
+}
+
+pub(super) fn saved_request<'a>(
+    workspace: &'a Value,
+    collection_id: &str,
+    id: &str,
+) -> Option<&'a Value> {
+    workspace["collections"]
+        .as_array()?
+        .iter()
+        .find(|collection| collection["id"] == collection_id)?["requests"]
+        .get(id)
+}
+
+pub(super) fn script_of(request: &Value, pre: bool) -> String {
+    let key = if pre { "preRequest" } else { "postResponse" };
+    request["scripts"][key].as_str().unwrap_or("").to_owned()
 }

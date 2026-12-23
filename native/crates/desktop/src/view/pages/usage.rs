@@ -3,8 +3,7 @@
 use super::usage_tables;
 use crate::app::pages::{PageMsg, UsageMsg, UsageState};
 use crate::app::{App, Msg};
-use crate::pane::Kind as Agent;
-use crate::theme::{mark, Palette};
+use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5, SP7, SP8};
 use crate::ui::{self, Ink, Kind, Look, Role, SegStyle, Tone};
 use crate::usage_page::{self, Metric, Reports, Tile};
@@ -13,7 +12,7 @@ use dawsha_usage::csv::{ExportGrouping, ExportRange};
 use dawsha_usage::window::UsageRange;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, row, Space};
-use iced::{Color, Element, Length, Padding};
+use iced::{Element, Length, Padding};
 
 /// Under this content width the tiles go two to a row and the tables stack.
 pub(super) const NARROW: f32 = 900.0;
@@ -23,15 +22,6 @@ const TILE: f32 = 98.0;
 
 fn send(message: UsageMsg) -> Msg {
     Msg::Page(PageMsg::Usage(message))
-}
-
-/// The colour an agent has in the chart.
-pub(super) fn agent_color(app: &App, look: &Look, agent: UsageAgent) -> Color {
-    match agent {
-        UsageAgent::Claude => mark(Agent::Claude, app.settings.theme).1,
-        UsageAgent::Codex => look.p.text2,
-        UsageAgent::Agy => mark(Agent::Antigravity, app.settings.theme).1,
-    }
 }
 
 pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -182,7 +172,11 @@ fn chart(app: &App, look: &Look, reports: &Reports, shown: &[UsageAgent]) -> Ele
     };
     for agent in shown.iter().filter(used) {
         head = head.push(
-            ui::chip(look, Tone::Neutral, agent.label()).dot_of(agent_color(app, look, *agent)),
+            ui::chip(look, Tone::Neutral, agent.label()).dot_of(ui::agent_color(
+                look,
+                app.settings.theme,
+                *agent,
+            )),
         );
     }
     let empty = match metric {
@@ -221,7 +215,7 @@ fn plot(
             parts: bar
                 .parts
                 .into_iter()
-                .map(|(agent, value)| (value, agent_color(app, look, agent)))
+                .map(|(agent, value)| (value, ui::agent_color(look, app.settings.theme, agent)))
                 .collect(),
         })
         .collect();
