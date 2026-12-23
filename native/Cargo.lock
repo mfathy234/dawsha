@@ -1627,6 +1627,7 @@ name = "dawsha-cli"
 version = "2.0.0"
 dependencies = [
  "dawsha-core",
+ "dawsha-winsafe",
  "interprocess",
  "serde",
  "serde_json",

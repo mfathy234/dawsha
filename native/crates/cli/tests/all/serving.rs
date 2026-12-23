@@ -130,6 +130,14 @@ fn past_the_client_limit_the_answer_is_too_busy_at_once() {
         .expect("a reply");
     assert!(!reply.ok);
     assert!(reply.out.contains("too busy"), "{}", reply.out);
+
+    // The silent clients are given up, so their places come back while they are still connected.
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while !send_request(&name, &request(&["ls"])).is_ok_and(|reply| reply.ok) {
+        assert!(std::time::Instant::now() < until, "no place came back");
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    drop(silent);
 }
 
 #[test]

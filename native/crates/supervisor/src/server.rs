@@ -116,7 +116,18 @@ fn accept_loop(listener: interprocess::local_socket::Listener, gate: Gate, tx: S
     }
 }
 
+/// How long a client has to begin its hello.
+#[cfg(windows)]
+const HELLO_TIME: Duration = Duration::from_secs(10);
+
 fn handshake(stream: Stream, gate: &std::sync::Mutex<Gate>, tx: Sender<Event>) {
+    #[cfg(windows)]
+    {
+        let Stream::NamedPipe(pipe) = &stream;
+        if !dawsha_winsafe::pipe::has_data_before(pipe, Instant::now() + HELLO_TIME) {
+            return;
+        }
+    }
     let (recv, send) = halves(stream);
     let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
     let writer = Conn::new(io::empty(), send, MAX_FRAME);
