@@ -89,6 +89,7 @@ fn add(app: &mut App, place: Place) {
         hash: review_drafts::line_hash(&place.text),
         snippet: place.snippet,
         text: String::new(),
+        typed: None,
         status: DraftStatus::Open,
         created_at,
         sent_at: None,
