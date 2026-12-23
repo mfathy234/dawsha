@@ -5,6 +5,7 @@ use super::resume::{age_group, kind_of, message_word, start_of_today};
 use crate::app::resume_picker::{open_pane, title_of, PickerMsg};
 use crate::app::{App, Msg, ResumeEntry};
 use crate::ui::{self, Ink, Look, Role};
+use dawsha_core::ids::SessionId;
 use dawsha_sessions::ResumeSession;
 use iced::widget::{column, container, row, Space};
 use iced::{Element, Length};
@@ -140,4 +141,40 @@ pub(super) fn preview<'a>(
     .spacing(ui::tokens::SP3)
     .padding(ui::tokens::SP4)
     .into()
+}
+
+/// Asked before a running terminal is stopped for a resumed session.
+pub(super) fn question<'a>(
+    app: &App,
+    look: &Look,
+    old: SessionId,
+    entry: &ResumeEntry,
+) -> Element<'a, Msg> {
+    let pane = app.panes.iter().find(|pane| pane.snapshot.session == old);
+    let name = pane.map_or_else(|| "this pane".to_string(), |pane| pane.name.clone());
+    let terminal = pane.map_or_else(String::new, |pane| {
+        let folder = pane
+            .launch
+            .as_ref()
+            .map(|launch| launch.cwd.as_str())
+            .or(pane.folder.as_deref());
+        let project = folder.map_or_else(String::new, |folder| {
+            format!(" in {}", ui::isolate(&crate::recent::label(folder)))
+        });
+        format!("({} terminal{project}) ", pane.kind.label())
+    });
+    let consequence = format!(
+        "{terminal}will be stopped, and ‘{}’ resumed in its place. Its files stay on disk.",
+        ui::isolate(&title_of(app, entry))
+    );
+    let question = ui::confirm(
+        look,
+        ui::Verb::Replace,
+        "session",
+        &name,
+        &consequence,
+        Msg::Picker(PickerMsg::ConfirmReplace),
+        Msg::Picker(PickerMsg::CancelReplace),
+    );
+    ui::dialog_layer(look, question)
 }

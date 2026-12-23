@@ -1,8 +1,10 @@
 //! Messages Dawsha keeps until their agent can take them. Each waits for its own session, whatever is on screen. They
 //! live as long as the window, as in the released app.
 
+use super::chat_view::confirm::Confirm;
 use super::{position, App, Msg};
 use crate::chat_compose::{detect_terminal_menu, limit_of, screen_tail, SCREEN_ROWS};
+use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
 use dawsha_status::rules::RuleState;
 use iced::Task;
@@ -48,6 +50,13 @@ pub(super) fn release(app: &mut App, now: Instant, now_ms: i64) -> Task<Msg> {
     sessions.sort_unstable_by_key(|session| session.0);
     sessions.dedup();
     let mut tasks = Vec::new();
+    // A box that is no longer there can't be watched.
+    let gone = app.chat.view.confirm.as_ref().is_some_and(|confirm| {
+        position(app, confirm.session).is_none_or(|at| app.panes[at].ended())
+    });
+    if gone {
+        app.chat.view.confirm = None;
+    }
     for session in sessions {
         let Some(at) = position(app, session).filter(|at| !app.panes[*at].ended()) else {
             drop_ended(app, session);
@@ -59,7 +68,15 @@ pub(super) fn release(app: &mut App, now: Instant, now_ms: i64) -> Task<Msg> {
             .released_at
             .get(&session)
             .is_some_and(|at| now.duration_since(*at) < RELEASE_GAP);
-        if cooling || !can_take(app, at, now_ms) {
+        let codex = app.panes[at].kind == Kind::Codex;
+        // One message is watched at a time: Codex waits for any, others for their own.
+        let unfinished = app
+            .chat
+            .view
+            .confirm
+            .as_ref()
+            .is_some_and(|confirm| codex || confirm.session == session);
+        if cooling || unfinished || !can_take(app, at, now_ms) {
             continue;
         }
         let Some(id) = app.chat.compose.due(session, now_ms) else {
@@ -72,6 +89,9 @@ pub(super) fn release(app: &mut App, now: Instant, now_ms: i64) -> Task<Msg> {
         app.chat.compose.released_at.insert(session, now);
         if let Some(task) = super::pr_watch::type_into_pane(app, at, &text) {
             app.chat.compose.pending.remove(index);
+            if codex {
+                app.chat.view.confirm = Some(Confirm::new(session, text));
+            }
             tasks.push(task);
         }
     }

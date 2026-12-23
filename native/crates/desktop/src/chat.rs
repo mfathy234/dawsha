@@ -49,6 +49,8 @@ pub enum RowKind {
     Tool,
     /// The line where the chat moved from one agent to another.
     Divider,
+    /// A quiet row of the log itself: the agent was stopped, or summed the conversation up.
+    Notice,
 }
 
 /// An action available on an image in the Chat transcript.
@@ -160,6 +162,8 @@ pub struct ChatState {
     pub image_window_start: usize,
     /// Monotonic id for image picker and preview work.
     pub attachment_request: u64,
+    /// What the thread keeps between frames.
+    pub view: crate::chat_view_state::ViewState,
 }
 
 impl ChatState {
@@ -240,6 +244,7 @@ impl ChatState {
             turns: Vec::new(),
             divider: None,
         }];
+        self.view = crate::chat_view_state::ViewState::default();
         self.relay_id = Some(format!("session-{}", session.0));
         self.seen.clear();
         self.todo = None;
@@ -342,6 +347,7 @@ impl ChatState {
             }
             stretch.turns = turns;
         }
+        self.view.parse(&self.stretches);
         self.todo = todo;
         self.loaded_at = Some(Instant::now());
         self.error = None;
@@ -436,7 +442,7 @@ impl ChatState {
         let mut turn = 0usize;
         let mut missed = Vec::new();
         for row in self.rows() {
-            if row.kind == RowKind::Divider {
+            if matches!(row.kind, RowKind::Divider | RowKind::Notice) {
                 continue;
             }
             if row.kind == RowKind::User {
@@ -550,6 +556,17 @@ fn row_of(
             images,
             image_indices,
             image_errors: turn.image_errors.clone(),
+        },
+        "notice" => Row {
+            kind: RowKind::Notice,
+            who: String::new(),
+            text: turn.text.clone(),
+            tool: None,
+            session: Some(session),
+            turn_index: Some(turn_index),
+            images,
+            image_indices,
+            image_errors: Vec::new(),
         },
         "tool" => Row {
             kind: RowKind::Tool,

@@ -214,7 +214,8 @@ pub(super) fn comments<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
 
 fn comment_row<'a>(look: &Look, draft: &ReviewDraft, outdated: bool) -> Element<'a, Msg> {
     let sent = draft.status == DraftStatus::Sent;
-    let words = draft.text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let shown = draft.typed.as_ref().unwrap_or(&draft.text);
+    let words = shown.split_whitespace().collect::<Vec<_>>().join(" ");
     let jump = ui::list_row(look, words)
         .plain(if sent { Ink::Text2 } else { Ink::Text })
         .compact()

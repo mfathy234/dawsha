@@ -9,7 +9,6 @@ use crate::pane::Kind;
 use crate::theme::Palette;
 use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role};
 use dawsha_agents::scan::Agent;
-use dawsha_core::ids::SessionId;
 use iced::alignment::Alignment;
 use iced::widget::{column, container, responsive, row, Column, Space};
 use iced::{Element, Length};
@@ -54,35 +53,15 @@ pub(super) fn picker<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
         );
         let popup = ui::popup_centered(popup, TOP, Msg::ToggleResume);
         match &app.resume_ui.confirm {
-            Some((old, entry)) => {
-                iced::widget::stack![popup, question(app, &look, *old, entry)].into()
-            }
+            Some((old, entry)) => iced::widget::stack![
+                popup,
+                super::resume_preview::question(app, &look, *old, entry)
+            ]
+            .into(),
             None => popup,
         }
     })
     .into()
-}
-
-fn question<'a>(app: &App, look: &Look, old: SessionId, entry: &ResumeEntry) -> Element<'a, Msg> {
-    let name = app
-        .panes
-        .iter()
-        .find(|pane| pane.snapshot.session == old)
-        .map_or_else(|| "this pane".to_string(), |pane| pane.name.clone());
-    let consequence = format!(
-        "will be stopped, and ‘{}’ resumed in its place. Its files stay on disk.",
-        ui::isolate(&title_of(app, entry))
-    );
-    let question = ui::confirm(
-        look,
-        ui::Verb::Replace,
-        "session",
-        &name,
-        &consequence,
-        Msg::Picker(PickerMsg::ConfirmReplace),
-        Msg::Picker(PickerMsg::CancelReplace),
-    );
-    ui::dialog_layer(look, question)
 }
 
 fn folders(app: &App) -> Vec<String> {

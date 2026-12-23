@@ -1,5 +1,6 @@
 //! When each command of the table can run, and the messages that run it.
 
+use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
@@ -116,6 +117,10 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
             .unwrap_or_default()
     };
     match id {
+        // Over the terminal while one is shown, else over the chat.
+        "terminal.reading" if app.layout == Layout::Chat => {
+            vec![Msg::ChatView(ChatViewMsg::SummaryOpen)]
+        }
         "terminal.reading" => vec![Msg::Term(TermMsg::ToggleSummary)],
         "terminal.reading-fold" => vec![Msg::Term(TermMsg::ToggleReading)],
         "terminal.outline" => vec![Msg::Term(TermMsg::ToggleOutline)],

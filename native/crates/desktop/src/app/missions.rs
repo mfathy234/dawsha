@@ -26,6 +26,13 @@ pub(super) fn missions_show(app: &mut App) -> Task<Msg> {
 
 /// Reads the list again when the layout is open and the throttle has passed.
 pub(super) fn missions_tick(app: &mut App, now: Instant) -> Task<Msg> {
+    // A worker that ended is the only way a mission finishes unseen, so only that asks for a read.
+    if let Some(finished) = app.missions.engine.as_ref().map(|e| e.0.finished_workers()) {
+        if finished != app.missions.finished_seen && !app.missions.busy {
+            app.missions.finished_seen = finished;
+            return missions_read(app);
+        }
+    }
     if app.layout != Layout::Missions || !app.missions.refresh_due(now) {
         return Task::none();
     }

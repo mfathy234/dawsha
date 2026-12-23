@@ -33,7 +33,6 @@ pub enum DockMsg {
     ShowTerminal,
     SendAtReset(i64),
     NotifyAtReset(i64),
-    Bell(SessionId),
     ToggleWork,
     ShowWork(String),
 }
@@ -69,11 +68,6 @@ pub(super) fn update(app: &mut App, message: DockMsg) -> Task<Msg> {
         DockMsg::SendAtReset(at) => send_at(app, at),
         DockMsg::NotifyAtReset(at) => {
             app.chat.compose.screen.reminder = Some(at);
-        }
-        DockMsg::Bell(session) => {
-            if !app.chat.compose.watched.remove(&session) {
-                app.chat.compose.watched.insert(session);
-            }
         }
         DockMsg::ToggleWork => {
             app.chat.compose.background_open = !app.chat.compose.background_open;
@@ -247,7 +241,6 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     app.chat.compose.checked_at = Some(now);
     let now_ms = chrono::Utc::now().timestamp_millis();
     remind(app, now_ms);
-    tell_watched(app);
     look(app, now_ms);
     super::chat_queue::release(app, now, now_ms)
 }
@@ -338,28 +331,6 @@ fn remind(app: &mut App, now_ms: i64) {
         format!("{} is ready again", kind.label()),
         "The usage limit has reset. You can carry on.",
     );
-}
-
-/// The turns someone asked about have finished.
-fn tell_watched(app: &mut App) {
-    let done: Vec<SessionId> = app
-        .chat
-        .compose
-        .watched
-        .iter()
-        .copied()
-        .filter(|session| {
-            position(app, *session)
-                .is_none_or(|at| app.panes[at].activity != Some(RuleState::Working))
-        })
-        .collect();
-    for session in done {
-        app.chat.compose.watched.remove(&session);
-        if let Some(at) = position(app, session) {
-            let title = format!("{} is done", app.panes[at].name);
-            toast(app, title, "The reply you asked about has finished.");
-        }
-    }
 }
 
 fn toast(app: &mut App, title: String, body: &str) {

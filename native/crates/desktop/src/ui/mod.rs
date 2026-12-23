@@ -13,6 +13,9 @@ pub mod board_tabs;
 pub mod button;
 pub mod card;
 pub mod chart;
+pub mod chat_rows;
+mod chat_table;
+pub mod chat_text;
 pub mod chip;
 pub mod code_layout;
 pub mod code_view;
@@ -61,6 +64,7 @@ pub mod pane_split;
 pub mod picker;
 pub mod pieces;
 pub mod pip;
+pub mod pip_fx;
 pub mod pip_wear;
 pub mod placed;
 pub mod popover;
@@ -168,7 +172,7 @@ pub use menu::{
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;
-pub use picker::{picker, select_field, Choice};
+pub use picker::{compact_picker, picker, select_field, Choice};
 pub use pieces::{
     band, choice, flag, flat_card, framed, list_button, marked, mono_block, pill, surface_card,
     well_card, ChoiceStyle, Tint,

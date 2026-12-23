@@ -151,6 +151,7 @@ pub struct PipLife {
     pub walk: Option<Walk>,
     /// When the waiting pane was last read.
     pub looked: Option<Instant>,
+    pub fx: crate::pip_fx::Effects,
 }
 
 impl PipLife {
@@ -177,6 +178,7 @@ impl PipLife {
     }
 
     pub fn expire(&mut self, now: Instant) {
+        self.fx.expire(now);
         if self
             .note
             .as_ref()

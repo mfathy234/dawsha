@@ -201,6 +201,20 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
     match event {
         WatchEvent::Update(update) => {
             let toast = notice_task(app, &update.key, update.state.as_ref());
+            let merged = update.state.as_ref().filter(|state| {
+                state.phase == "merged"
+                    && app
+                        .pr_watch
+                        .states
+                        .get(&update.key)
+                        .is_some_and(|before| before.phase != "merged")
+            });
+            if let Some(number) = merged.map(|state| state.number) {
+                let event = crate::pip_life::PipEvent::Merged {
+                    number: Some(number),
+                };
+                super::pip_life::happened(app, event);
+            }
             apply_state(app, *update);
             toast
         }
@@ -215,9 +229,6 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
             }
         }
         WatchEvent::Merged { key: _, result } => {
-            if result.is_ok() {
-                super::pip_life::happened(app, crate::pip_life::PipEvent::Merged { number: None });
-            }
             app.status = match result {
                 Ok(message) | Err(message) => message,
             };

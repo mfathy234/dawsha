@@ -143,6 +143,38 @@ pub fn pane_count(workspace: &Value) -> usize {
     list(workspace, "panes").len()
 }
 
+/// A layout's name as `dawsha open` takes it without quotes.
+pub fn slug(name: &str) -> String {
+    name.to_lowercase()
+        .split(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// The saved layout `query` names: by id, by name in any case, or by its slug.
+pub fn find<'a>(saved: &'a [Value], query: &str) -> Option<&'a Value> {
+    let wanted = query.trim();
+    if wanted.is_empty() {
+        return None;
+    }
+    let lower = wanted.to_lowercase();
+    let short = slug(wanted);
+    saved
+        .iter()
+        .find(|layout| id(layout) == wanted)
+        .or_else(|| {
+            saved
+                .iter()
+                .find(|layout| name(layout).to_lowercase() == lower)
+        })
+        .or_else(|| {
+            saved
+                .iter()
+                .find(|layout| !short.is_empty() && slug(name(layout)) == short)
+        })
+}
+
 /// Reads the settings' `layouts`: entries without a name or panes are dropped, ids stay unique.
 pub fn read_saved(value: Option<&Value>) -> Vec<Value> {
     let mut seen = HashSet::new();

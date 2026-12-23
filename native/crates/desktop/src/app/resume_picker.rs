@@ -201,18 +201,55 @@ fn replace(app: &mut App, old: SessionId, entry: ResumeEntry) -> Task<Msg> {
     task
 }
 
+/// Where a session that replaces a pane goes once it has started.
+#[derive(Debug, Clone)]
+pub struct Place {
+    command: String,
+    at: usize,
+    rank: SessionId,
+}
+
 /// Stops and removes the pane a resumed session takes the place of, once that session is sure to start.
-pub(super) fn close_replaced(app: &mut App) {
-    let Some(old) = app.resume_ui.replacing.take() else {
-        return;
-    };
-    let Some(at) = position(app, old) else {
-        return;
-    };
+pub(super) fn close_replaced(app: &mut App) -> Option<(usize, SessionId)> {
+    let old = app.resume_ui.replacing.take()?;
+    let at = position(app, old)?;
+    let rank = app.panes[at].rank;
     if !app.panes[at].ended() {
         app.send(Message::Kill { session: old });
     }
     super::panes::remove_pane(app, at);
+    Some((at, rank))
+}
+
+/// Remembers the place for the pane that `command` will open.
+pub(super) fn keep_place(
+    app: &mut App,
+    place: Option<(usize, SessionId)>,
+    command: Option<String>,
+) {
+    app.resume_place = place
+        .zip(command)
+        .map(|((at, rank), command)| Place { command, at, rank });
+}
+
+/// Moves the pane just added to the place kept for it.
+pub(super) fn take_place(app: &mut App, session: SessionId) {
+    let opened = app.commands.get(&session);
+    if app.resume_place.as_ref().map(|place| &place.command) != opened {
+        return;
+    }
+    let Some(place) = app.resume_place.take() else {
+        return;
+    };
+    let Some(mut pane) = app.panes.pop() else {
+        return;
+    };
+    pane.rank = place.rank;
+    let at = place.at.min(app.panes.len());
+    app.panes.insert(at, pane);
+    app.focused = at;
+    crate::pane::name_panes(&mut app.panes);
+    super::panes::resize_all(app);
 }
 
 /// Reads the previews, and searches the logs' text for the typed words, after a short pause.

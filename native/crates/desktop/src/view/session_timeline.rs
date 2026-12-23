@@ -8,6 +8,7 @@ mod summary;
 
 use crate::app::session_timeline::{clock, match_id, Filter, TimelineMsg, SHOWN};
 use crate::app::{App, Msg};
+use crate::frame::model::State;
 use crate::theme::Palette;
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Size};
 use dawsha_timeline::timeline::{relative_path, search_events, TimelineEvent, TimelineKind};
@@ -31,6 +32,19 @@ fn folder(app: &App) -> String {
     }
 }
 
+/// The state a state row stands for, by its word.
+fn state_of(event: &TimelineEvent) -> Option<State> {
+    let all = [
+        State::Needs,
+        State::Done,
+        State::Working,
+        State::Idle,
+        State::Exited,
+    ];
+    all.into_iter()
+        .find(|state| event.kind == TimelineKind::State && state.label() == event.text)
+}
+
 fn event_row<'a>(
     look: &Look,
     event: &TimelineEvent,
@@ -48,6 +62,11 @@ fn event_row<'a>(
         TimelineKind::Test => (icons::CIRCLE_CHECK, Ink::Done),
         TimelineKind::Error => (icons::CIRCLE_ALERT, Ink::Danger),
         TimelineKind::Approval => (icons::CIRCLE_CHECK, Ink::Needs),
+        TimelineKind::State => (icons::INFO, Ink::Text3),
+    };
+    let mark: Element<'a, Msg> = match state_of(event) {
+        Some(state) => ui::state_mark(look, state, false),
+        None => ui::icon_ink(look, icon, ui::tokens::ICON_MD, ink),
     };
     let edited = event
         .path
@@ -72,7 +91,7 @@ fn event_row<'a>(
             ));
     }
     let content = row![
-        ui::icon_ink(look, icon, ui::tokens::ICON_MD, ink),
+        mark,
         column![
             ui::found_text(look, Role::Body, Ink::Text, &words, query),
             under,
@@ -129,7 +148,7 @@ fn search_row<'a>(app: &'a App, look: &Look, hits: usize) -> Element<'a, Msg> {
     };
     let field = ui::field(look, hint, state.search.clone())
         .on_input(|text| send(TimelineMsg::Search(text)))
-        .on_submit(send(TimelineMsg::Step(true)));
+        .on_submit(send(TimelineMsg::Submit));
     let mut line = row![field]
         .spacing(ui::tokens::SP1)
         .align_y(Alignment::Center);
@@ -141,7 +160,7 @@ fn search_row<'a>(app: &'a App, look: &Look, hits: usize) -> Element<'a, Msg> {
         };
         line = line.push(ui::line(look, Role::Caption, Ink::Text3, count));
         for (icon, label, forward) in [
-            (icons::CHEVRON_UP, "Previous match", false),
+            (icons::CHEVRON_UP, "Previous match (Shift+Enter)", false),
             (icons::CHEVRON_DOWN, "Next match (Enter)", true),
         ] {
             line = line.push(ui::icon_btn(
@@ -172,20 +191,24 @@ fn events<'a>(app: &'a App, look: &Look, shown: &[TimelineEvent]) -> Column<'a, 
     }
     let current = state.current(shown);
     // The match being stood on stays listed even when it is older than the newest events.
+    let limit = SHOWN.saturating_mul(state.earlier + 1);
     let start = shown
         .len()
-        .saturating_sub(SHOWN)
+        .saturating_sub(limit)
         .min(current.unwrap_or(usize::MAX));
     if start > 0 {
-        list = list.push(ui::tc(
-            look,
-            Role::Caption,
-            Ink::Text3,
-            format!("{start} earlier events are not listed."),
-        ));
+        list = list.push(
+            ui::btn(
+                look,
+                Kind::Default,
+                format!("Show earlier events ({start})"),
+            )
+            .size(Size::Sm)
+            .on_press(send(TimelineMsg::Earlier)),
+        );
     }
     let folder = folder(app);
-    for (index, event) in shown.iter().enumerate().skip(start).take(SHOWN) {
+    for (index, event) in shown.iter().enumerate().skip(start) {
         list = list.push(event_row(
             look,
             event,

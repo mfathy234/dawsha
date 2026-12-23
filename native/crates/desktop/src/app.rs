@@ -28,6 +28,7 @@ mod chat_box;
 mod chat_dock;
 mod chat_queue;
 pub(crate) mod chat_reader;
+pub mod chat_view;
 pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
@@ -610,6 +611,8 @@ pub struct App {
     pub resume_project_menu: bool,
     /// The Resume list's selection and previews.
     pub resume_ui: resume_picker::ResumeUi,
+    /// Where the session replacing a pane goes once it starts.
+    resume_place: Option<resume_picker::Place>,
     /// Agent selected in the Resume picker; None shows every agent.
     pub resume_agent: Option<Agent>,
     /// Text matched against resume titles and folder paths.
@@ -1645,6 +1648,8 @@ pub enum Msg {
     ChatPaste(String),
     /// The Chat thread scrolled to a different image window.
     ChatScrolled(f32),
+    /// What the person does in the chat thread.
+    ChatView(chat_view::ChatViewMsg),
     /// Open the file picker for a Chat image attachment.
     ChatPickImage,
     /// A file dropped onto the Chat window.
@@ -2018,6 +2023,7 @@ impl App {
             resume_project: None,
             resume_project_menu: false,
             resume_ui: Default::default(),
+            resume_place: None,
             resume_agent: None,
             resume_query: String::new(),
             resume_request: 0,
@@ -2803,6 +2809,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             setup_tick(app);
             compare::tick(app);
             turns::name_tried(app);
+            turns::restore_mark(app);
             cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
             let clock = chrono::Utc::now().timestamp_millis();
@@ -3483,6 +3490,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Dock(message) => return chat_dock::update(app, message),
         Msg::ChatPaste(text) => app.chat.set_draft(&text),
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
+        Msg::ChatView(message) => return chat_view::update(app, message),
         Msg::ChatPickImage => return chat::pick_image(app),
         Msg::ChatDropImage(path) => return chat::attach_path(app, path),
         Msg::ChatClipboardImage(result) => return chat::clipboard_image(app, result),

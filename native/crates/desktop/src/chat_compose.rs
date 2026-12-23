@@ -80,8 +80,6 @@ pub struct Compose {
     pub preview: Option<(SessionId, String)>,
     pub plan: Vec<PlanLine>,
     pub plan_open: bool,
-    /// Sessions to tell the person about when their turn ends.
-    pub watched: HashSet<SessionId>,
     pub screen: Screen,
     pub checked_at: Option<Instant>,
     /// When a kept message was last typed into each session.

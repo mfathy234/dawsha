@@ -155,7 +155,9 @@ pub(super) fn read_done(
                 read.image_start,
             );
             if app.chat.active_session() == Some(session) {
-                return super::turns::read(app);
+                let turns = super::turns::read(app);
+                let diagrams = super::chat_view::draw_diagrams(app);
+                return Task::batch([turns, diagrams, super::chat_view::follow(app)]);
             }
         }
         Err(error) => {
@@ -542,6 +544,9 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     app.send(Message::Input { session, bytes });
+    if kind == Kind::Codex {
+        app.chat.view.confirm = Some(super::chat_view::confirm::Confirm::new(session, text));
+    }
     super::turns::snapshot_then_submit(app, session, kind)
 }
 
@@ -577,12 +582,17 @@ pub(super) fn submit(app: &mut App, session: SessionId) {
             "{} is waiting for your approval. Your text is in its prompt, not sent.",
             pane.name
         );
+        let watched = app.chat.view.confirm.as_ref();
+        if watched.is_some_and(|confirm| confirm.session == session) {
+            app.chat.view.confirm = None;
+        }
         return;
     }
     app.send(Message::Input {
         session,
         bytes: SUBMIT.to_vec(),
     });
+    super::chat_view::confirm::entered(app, session);
 }
 
 /// Starts handing the chat over to another agent pane: its log is read first, to know which part of it is the new stretch.
@@ -778,9 +788,10 @@ pub(super) fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
 
 /// Reads the active agent's log again while the chat is open and its last read is a second old.
 pub(super) fn refresh(app: &mut App, now: Instant) -> Task<Msg> {
+    let watches = super::chat_view::check_watches(app, now_millis());
     let dock = super::chat_dock::tick(app, now);
     if app.layout != Layout::Chat || !app.chat.refresh_due(now) {
-        return dock;
+        return Task::batch([watches, dock]);
     }
-    Task::batch([dock, read_active(app)])
+    Task::batch([watches, dock, read_active(app)])
 }

@@ -45,23 +45,7 @@ pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 .on_press(Msg::RevealHandover),
         );
     }
-    if let Some(session) = app.chat.active_session() {
-        let watched = app.chat.compose.watched.contains(&session);
-        if watched || app.chat.compose.screen.working {
-            let label = if watched {
-                "You'll be told when this is done. Click to cancel."
-            } else {
-                "Tell me when this is done"
-            };
-            tools = tools.push(ui::icon_btn(
-                look,
-                icons::BELL,
-                label,
-                IconSize::Md,
-                watched,
-                Some(Msg::Dock(DockMsg::Bell(session))),
-            ));
-        }
+    if app.chat.active_session().is_some() {
         tools = tools.push(handover(app, look));
     }
     tools = tools.push(ui::segmented(

@@ -56,7 +56,7 @@ pub(super) fn update(app: &mut App, message: ComposeMsg) -> Task<Msg> {
     match message {
         ComposeMsg::Edit(action) => return edited(app, action),
         ComposeMsg::Key(key) => return pressed(app, key),
-        ComposeMsg::Stop => interrupt(app),
+        ComposeMsg::Stop => return super::chat_view::interrupt(app),
         ComposeMsg::Pick(index) => return pick(app, index),
         ComposeMsg::Files(folder, files) => {
             app.chat.compose.files_loading = false;
@@ -149,23 +149,21 @@ fn pressed(app: &mut App, key: BoxKey) -> Task<Msg> {
         BoxKey::Enter => return super::chat::send(app),
         BoxKey::Up => recall(app, -1),
         BoxKey::Down => recall(app, 1),
-        BoxKey::Escape => escape(app),
+        BoxKey::Escape => return escape(app),
         BoxKey::Tab => {}
     }
     Task::none()
 }
 
-fn escape(app: &mut App) {
+fn escape(app: &mut App) -> Task<Msg> {
     if app.chat.compose.menu.take().is_some() {
-        return;
+        return Task::none();
     }
     if let Some((_, draft)) = app.chat.compose.history_at.take() {
         app.chat.set_draft(&draft);
-        return;
+        return Task::none();
     }
-    if app.chat.compose.screen.working {
-        interrupt(app);
-    }
+    super::chat_view::interrupt(app)
 }
 
 fn recall(app: &mut App, direction: i8) {
@@ -175,19 +173,6 @@ fn recall(app: &mut App, direction: i8) {
     let draft = app.chat.draft.clone();
     if let Some(text) = app.chat.compose.recall(session, &draft, direction) {
         app.chat.set_draft(&text);
-    }
-}
-
-/// Esc to the agent: it stops the reply it is writing.
-fn interrupt(app: &mut App) {
-    let Some(session) = app.chat.active_session() else {
-        return;
-    };
-    if position(app, session).is_some_and(|at| !app.panes[at].ended()) {
-        app.send(Message::Input {
-            session,
-            bytes: b"\x1b".to_vec(),
-        });
     }
 }
 

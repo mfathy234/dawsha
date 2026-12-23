@@ -74,18 +74,19 @@ pub(super) fn resume_checked(
         return;
     };
     app.show_resume = false;
-    super::resume_picker::close_replaced(app);
+    let place = super::resume_picker::close_replaced(app);
     let index = match entry.session.agent {
         Agent::Claude => 1,
         Agent::Codex => 2,
         Agent::Agy => 3,
     };
-    spawn_launcher(
+    let command = spawn_launcher(
         app,
         index,
         resume_args(entry.session.agent, &entry.session.id),
         folder,
     );
+    super::resume_picker::keep_place(app, place, command);
 }
 
 /// Lists the sessions saved for the current folder, off the window's thread.

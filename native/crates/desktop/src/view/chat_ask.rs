@@ -8,7 +8,10 @@ use iced::alignment::Alignment;
 use iced::widget::{column, container, row, Column, Row, Space};
 use iced::{Element, Length};
 
-const ASK_HEIGHT: f32 = 300.0;
+/// The card grows with its questions as far as the window leaves room.
+const ASK_HEIGHT: (f32, f32) = (240.0, 560.0);
+/// What the bars, the message box and a few lines of the thread need.
+const AROUND_CARD: f32 = 300.0;
 
 pub(super) fn card<'a>(
     app: &'a App,
@@ -41,7 +44,9 @@ pub(super) fn card<'a>(
             .size(ui::Size::Sm)
             .on_press(Msg::Dock(DockMsg::ShowTerminal)),
     );
-    let body = column![ui::scroll_fit(look, blocks, ASK_HEIGHT), footer].spacing(ui::tokens::SP2);
+    let height = (app.window.height - AROUND_CARD).clamp(ASK_HEIGHT.0, ASK_HEIGHT.1);
+    let blocks = container(blocks).padding(iced::Padding::ZERO.bottom(ui::tokens::SP2));
+    let body = column![ui::scroll_fit(look, blocks, height), footer].spacing(ui::tokens::SP2);
     ui::card(look, body).width(Length::Fill).into()
 }
 

@@ -272,7 +272,7 @@ fn clip(text: &str, limit: usize) -> String {
 
 fn piece_of(row: &Row) -> Option<Piece> {
     let text = match row.kind {
-        RowKind::Divider => return None,
+        RowKind::Divider | RowKind::Notice => return None,
         RowKind::User => format!("User: {}", row.text.trim()),
         RowKind::Reply => format!("{}: {}", row.who, row.text.trim()),
         RowKind::Tool => format!("  - {}", row.text.trim()),
