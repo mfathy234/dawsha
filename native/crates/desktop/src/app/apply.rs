@@ -166,6 +166,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 if printed {
                     super::ask::output(app, session);
                 }
+                super::tabs::appeared(app, session);
                 if !super::account_resume::adopt(app, focused) {
                     super::agent_open::pane_appeared(app, session, focused);
                 }
@@ -242,6 +243,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         }
         Message::SpawnAskResult { request, session } => {
             super::ask::spawned(app, request, session);
+            super::tabs::spawned(app, request, session);
             super::automation::spawned(app, request, session);
         }
         Message::Scrolled { session, offset } => {

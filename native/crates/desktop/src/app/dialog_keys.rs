@@ -219,6 +219,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     {
         return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
     }
+    if app.tabs.closing.is_some() {
+        return Some(Msg::Tabs(super::tabs::TabsMsg::KeepPane));
+    }
     if app.confirm_close.is_some() {
         return Some(Msg::CancelClose);
     }

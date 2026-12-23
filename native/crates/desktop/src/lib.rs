@@ -146,6 +146,7 @@ pub mod shortcut_sheet;
 pub mod shortcuts;
 pub mod skills_service;
 pub mod skills_view;
+pub mod splits;
 pub mod startup;
 pub mod team_board_rows;
 pub mod team_board_saved;

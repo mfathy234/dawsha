@@ -6,6 +6,7 @@ use crate::app::care::CareMsg;
 
 use crate::app::project_care::ProjectMsg;
 use crate::app::sidebar::{Menu, SidebarMsg};
+use crate::app::tabs::TabsMsg;
 use crate::app::{App, Msg, PaneGitStatus, LAUNCHERS};
 use crate::care::Tag;
 use crate::frame::model::{status_line, State};
@@ -67,12 +68,22 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
             if let Some(i) = app.panes.iter().position(|p| p.snapshot.session.0 == *id) {
                 items = super::super::pane_head::menu_extras(app, look, i);
             }
+            let movable =
+                app.layout == crate::app::Layout::Grid && crate::app::tabs::fronts(app).len() > 1;
+            if movable {
+                let next = Menu::MovePane(*id, *right, *top);
+                items.push(item(look, "Move pane…", send(SidebarMsg::Menu(next))));
+            }
+            let next = Menu::NewTab(*id, *right, *top);
+            items.push(item(look, "New terminal", send(SidebarMsg::Menu(next))));
             if !items.is_empty() {
                 items.push(ui::menu_separator(look));
             }
             items.extend(session_items(app, look, &data, *id));
             (right - 240.0, *top, 240.0, items)
         }
+        Menu::MovePane(id, right, top) => (right - 240.0, *top, 240.0, move_items(app, look, *id)),
+        Menu::NewTab(id, right, top) => (right - 240.0, *top, 240.0, tab_items(look, *id)),
         Menu::Flyout(id, top) => (
             app.sidebar_width() + ui::tokens::SP1,
             *top,
@@ -85,6 +96,41 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
     let top = top.min(app.window.height - tall - ui::tokens::SP2).max(0.0);
     let close = Msg::Sidebar(SidebarMsg::Menu(menu.clone()));
     ui::popup_layer(ui::menu(look, width, items), Anchor::At(x, top), close)
+}
+
+/// "1 · NAME" for every place in the grid; the pane's own is not offered.
+fn move_items<'a>(app: &App, look: &Look, session: u64) -> Vec<Element<'a, Msg>> {
+    let here = app
+        .panes
+        .iter()
+        .position(|p| p.snapshot.session.0 == session)
+        .map(|i| crate::app::tabs::number(app, i));
+    crate::app::tabs::fronts(app)
+        .into_iter()
+        .enumerate()
+        .map(|(at, i)| {
+            let own = here == Some(at + 1);
+            let tail = if own { "  (this pane)" } else { "" };
+            let name = ui::fit_text(&app.panes[i].name, 22);
+            let press = Msg::Tabs(TabsMsg::MoveTo(session, at));
+            item(
+                look,
+                format!("{} · {name}{tail}", at + 1),
+                (!own).then_some(press),
+            )
+        })
+        .collect()
+}
+
+fn tab_items<'a>(look: &Look, session: u64) -> Vec<Element<'a, Msg>> {
+    LAUNCHERS
+        .iter()
+        .enumerate()
+        .map(|(index, (kind, _, _))| {
+            let press = Msg::Tabs(TabsMsg::New(session, index));
+            item(look, kind.label(), Some(press))
+        })
+        .collect()
 }
 
 fn item<'a>(look: &Look, label: impl Into<String>, press: Option<Msg>) -> Element<'a, Msg> {

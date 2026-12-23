@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) use super::sidebar_actions::update;
-pub use super::sidebar_data::{projects, sessions};
+pub use super::sidebar_data::{displayed, projects, sessions};
 
 /// The id of the rename field, for focusing it.
 pub const RENAME_ID: &str = "sidebar-rename";
@@ -33,6 +33,10 @@ pub enum Menu {
     Flyout(String, f32),
     /// A pane header's actions: the session, and where the menu's right edge and top are.
     Pane(u64, f32, f32),
+    /// The places a pane can move to, hung where its actions were.
+    MovePane(u64, f32, f32),
+    /// What a new tab of a pane can run, hung the same way.
+    NewTab(u64, f32, f32),
 }
 
 impl Menu {
@@ -43,7 +47,9 @@ impl Menu {
             (Menu::Project(a, _), Menu::Project(b, _))
             | (Menu::Flyout(a, _), Menu::Flyout(b, _)) => a == b,
             (Menu::Session(a, _), Menu::Session(b, _)) => a == b,
-            (Menu::Pane(a, ..), Menu::Pane(b, ..)) => a == b,
+            (Menu::Pane(a, ..), Menu::Pane(b, ..))
+            | (Menu::MovePane(a, ..), Menu::MovePane(b, ..))
+            | (Menu::NewTab(a, ..), Menu::NewTab(b, ..)) => a == b,
             _ => false,
         }
     }

@@ -4,6 +4,7 @@
 use super::Command;
 use crate::app::layouts::LayoutMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::tabs::TabsMsg;
 use crate::app::turns::TurnMsg;
 use crate::app::{App, Layout, Msg};
 use crate::pane::Kind;
@@ -199,8 +200,56 @@ fn saved_layouts(app: &App) -> Vec<Command> {
         .collect()
 }
 
+/// Browsing shows this many closed sessions; the rest are found by typing.
+const CLOSED_BROWSE: usize = 8;
+
+fn closed(app: &App) -> Vec<Command> {
+    let projects = sidebar::projects(app);
+    let now = crate::app::care::now_millis();
+    crate::app::tabs::closed_sessions(app)
+        .into_iter()
+        .enumerate()
+        .map(|(at, kept)| {
+            let press = TabsMsg::Resume(kept.agent.clone(), kept.session.clone());
+            let mut command = entry(
+                format!("closed:{}:{}", kept.agent, kept.session),
+                kept.title.clone(),
+                "Closed sessions",
+                Msg::Tabs(press),
+            );
+            command.hint = projects
+                .iter()
+                .find(|p| p.id == kept.project)
+                .map(|p| format!("{} · {}", p.name, ago(now - kept.closed_at)));
+            command.mark = match kept.agent.as_str() {
+                "claude" => Some(Kind::Claude),
+                "codex" => Some(Kind::Codex),
+                "agy" => Some(Kind::Antigravity),
+                _ => None,
+            };
+            command.search_only = at >= CLOSED_BROWSE;
+            command
+        })
+        .collect()
+}
+
+/// Electron's `closedAgoShort`.
+fn ago(millis: i64) -> String {
+    match millis.max(0) / 60_000 {
+        0 => "now".into(),
+        m @ 1..=59 => format!("{m}m"),
+        m @ 60..=1439 => format!("{}h", m / 60),
+        m => match m / 1440 {
+            d @ 0..=6 => format!("{d}d"),
+            d @ 7..=364 => format!("{}w", d / 7),
+            d => format!("{}y", d / 365),
+        },
+    }
+}
+
 pub(super) fn commands(app: &App) -> Vec<Command> {
     let mut commands = sessions(app);
+    commands.extend(closed(app));
     commands.extend(projects(app));
     commands.extend(presets(app));
     commands.extend(accounts(app));

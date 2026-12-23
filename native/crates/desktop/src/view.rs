@@ -108,6 +108,7 @@ mod pane_drawer;
 mod pane_foot;
 mod pane_head;
 mod pane_quiet;
+mod pane_tabs;
 mod pane_words;
 mod panel;
 mod pip_dialog;
@@ -355,6 +356,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(name) = confirm_name(app) {
         layers.push(confirm_dialog(name, p));
     }
+    layers.extend(dialogs::close_tabs_dialog(app, p));
     if let Some(action) = app.confirm_bridge {
         layers.push(bridge_dialog(action, p));
     }
@@ -428,6 +430,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(toast) = nudge_toast(app, p) {
         layers.push(toast);
     }
+    layers.extend(reopen_toast(app, p));
     for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
         layers.push(layer);
     }
@@ -809,7 +812,7 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let Some(pane) = app.panes.get(i) else {
             continue;
         };
-        let placed = container(pane_view(
+        let shown = pane_view(
             app,
             pane,
             i,
@@ -818,8 +821,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
                 iced::Size::new(rect.w, rect.h),
             ),
             p,
-        ))
-        .padding(Padding {
+        );
+        let placed = container(landing_place(app, pane, p, shown)).padding(Padding {
             top: rect.y,
             left: rect.x,
             right: 0.0,
@@ -852,6 +855,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let side = sessions::panel::panel(app, p, beside - GAP);
         layer = layer.push(container(side).padding(Padding::ZERO.left(start)));
     }
+    for strip in gutter_layers(app, p) {
+        layer = layer.push(strip);
+    }
     if let Some(menu) = pr_watch::menu(app, p) {
         layer = layer.push(menu);
     }
@@ -867,6 +873,71 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .into(),
         None => panes,
     }
+}
+
+/// "Closed NAME" with a way back, for a few seconds after closing an agent session.
+fn reopen_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    use crate::app::tabs::TabsMsg;
+    let offer = app.tabs.offer.as_ref()?;
+    let look = crate::ui::Look::new(p);
+    let reopen = crate::ui::btn(&look, crate::ui::Kind::Ghost, "Reopen")
+        .size(crate::ui::Size::Sm)
+        .on_press(Msg::Tabs(TabsMsg::Reopen));
+    Some(crate::ui::toast(
+        &look,
+        crate::ui::Severity::Info,
+        format!("Closed {}", crate::ui::fit_text(&offer.closed.title, 40)),
+        vec![reopen.into()],
+        Msg::Tabs(TabsMsg::DismissOffer),
+    ))
+}
+
+/// A grid pane as a place to drop a carried pane on, marked while the pointer holds one over it.
+fn landing_place<'a>(
+    app: &'a App,
+    pane: &Pane,
+    p: Palette,
+    shown: Element<'a, Msg>,
+) -> Element<'a, Msg> {
+    use crate::app::carry::{CarryMsg, Thing};
+    let look = crate::ui::Look::new(p);
+    let thing = Thing::Pane(pane.snapshot.session.0);
+    let landing = app.carry.landing() == Some(&thing);
+    let held = app.carry.held.as_ref() == Some(&thing);
+    crate::ui::drag::drag(shown)
+        .target(move |over| Msg::Carry(CarryMsg::Over(thing.clone(), over)))
+        .mark(landing.then_some((crate::ui::drag::Mark::Ring, look.p.accent)))
+        .veil(held.then(|| crate::ui::look::alpha(look.p.well, 45.0)))
+        .into()
+}
+
+fn gutter_layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
+    use crate::app::gutters::{gutters, GutterMsg};
+    let look = crate::ui::Look::new(p);
+    gutters(app)
+        .into_iter()
+        .map(|g| {
+            let (axis, boundary) = (g.axis, g.boundary);
+            let strip = crate::ui::gutter::gutter(
+                &look,
+                iced::Vector::new(g.area.w, g.area.h),
+                axis == crate::splits::Axis::Cols,
+                app.gutters.focused == Some((axis, boundary)),
+                Msg::Gutter(GutterMsg::Start(axis, boundary)),
+                |delta| Msg::Gutter(GutterMsg::Drag(delta)),
+                Msg::Gutter(GutterMsg::End),
+                Msg::Gutter(GutterMsg::Reset(axis, boundary)),
+            );
+            container(strip)
+                .padding(Padding {
+                    top: g.area.y,
+                    left: g.area.x,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .into()
+        })
+        .collect()
 }
 
 /// The one notice about worktrees left from closed sessions.
@@ -961,6 +1032,9 @@ fn pane_view<'a>(
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
     let mut body = pane_body(app, pane, i, p);
+    if let Some(bar) = pane_tabs::bar(app, i, rect, &look) {
+        body = column![bar, body].into();
+    }
     if let Some(drawer) = pane_drawer::view(app, pane, i, rect.height, &look, p) {
         body = column![body, drawer].into();
     }

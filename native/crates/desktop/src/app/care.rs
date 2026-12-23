@@ -117,6 +117,11 @@ pub(super) fn restore(app: &mut App, i: usize) {
     let Some(key) = saved_key(app, i) else {
         return;
     };
+    let session = app.panes[i].snapshot.session;
+    super::tabs::restore(app, i);
+    let Some(i) = super::position(app, session) else {
+        return;
+    };
     match app.settings.care.mine(&key) {
         Some(mine) => {
             app.panes[i].mine = mine;

@@ -91,6 +91,10 @@ pub struct Pane {
     pub mine: crate::care::Mine,
     /// The hyperlinks the program printed on the screen now.
     pub links: Vec<dawsha_core::snapshot::LinkRun>,
+    /// The pane this session is a tab of, when it shares one.
+    pub group: Option<dawsha_core::ids::SessionId>,
+    /// Whether another tab of its pane is in front.
+    pub behind: bool,
     /// The cells that inline images cover, as link runs of their own scheme.
     pub images: Vec<dawsha_core::snapshot::LinkRun>,
 }
@@ -114,6 +118,8 @@ impl Pane {
             baseline: None,
             mine: Default::default(),
             links: Vec::new(),
+            group: None,
+            behind: false,
             images: Vec::new(),
         }
     }

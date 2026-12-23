@@ -12,12 +12,14 @@ mod session;
 
 pub(super) use menus::layers;
 
+use crate::app::carry::{CarryMsg, Thing};
 use crate::app::sidebar::{projects, sessions, Menu, SidebarMsg};
 use crate::app::{App, Msg};
-use crate::frame::model::{sort_projects, zones, Session, Zones};
+use crate::frame::model::{sort_projects, zones, Entry, Session, Zones};
 use crate::frame::project::Project;
 use crate::frame::rows::{self as list, Input, Row};
 use crate::theme::Palette;
+use crate::ui::drag::{drag, Mark};
 use crate::ui::{self, icons, IconSize, Look};
 use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length};
@@ -67,6 +69,11 @@ pub(super) fn data(app: &App) -> Data {
     let sorted = sort_projects(&projects, prefs.sort, &sessions);
     let filter = &app.sidebar.filter;
     let mut zones = zones(&sorted, &sessions, filter, prefs.hide_empty);
+    let closed = crate::app::tabs::closed_sessions(app);
+    let has_closed = |id: &str| closed.iter().any(|k| k.project == id);
+    if filter.trim().is_empty() {
+        keep_open(&mut zones, &sorted, prefs.hide_empty, has_closed);
+    }
     // A pinned session is listed once, above the projects.
     let starred = |at: usize| {
         app.panes
@@ -92,6 +99,7 @@ pub(super) fn data(app: &App) -> Data {
         filtering: !filter.trim().is_empty(),
         any_project: !projects.is_empty(),
     });
+    add_closed(&mut rows, has_closed);
     if !pinned.is_empty() {
         let at = rows.iter().position(|row| *row == Row::Head).unwrap_or(0);
         let above = std::iter::once(Row::PinnedHead(pinned.len()))
@@ -112,6 +120,113 @@ pub(super) fn data(app: &App) -> Data {
         rows,
         snoozed,
     }
+}
+
+/// A project with a closed session to resume is not an empty one.
+fn keep_open(zones: &mut Zones, sorted: &[Project], hide_empty: bool, has: impl Fn(&str) -> bool) {
+    for (at, project) in sorted.iter().enumerate() {
+        let listed = |e: &Entry| e.project.id == project.id;
+        if !has(&project.id) || zones.active.iter().any(listed) {
+            continue;
+        }
+        zones.quiet.retain(|e| !listed(e));
+        zones.pinned.retain(|e| !listed(e));
+        if hide_empty {
+            zones.hidden = zones.hidden.saturating_sub(1);
+        }
+        let before = zones
+            .active
+            .iter()
+            .filter(|e| sorted[..at].iter().any(|p| p.id == e.project.id))
+            .count();
+        zones.active.insert(
+            before,
+            Entry {
+                project: project.clone(),
+                sessions: Vec::new(),
+            },
+        );
+    }
+}
+
+/// Puts "N closed" after the last row of each open project that has closed sessions.
+fn add_closed(rows: &mut Vec<Row>, has: impl Fn(&str) -> bool) {
+    let mut out = Vec::with_capacity(rows.len());
+    let mut project: Option<String> = None;
+    let mut open = false;
+    for row in rows.drain(..) {
+        let inside = matches!(
+            row,
+            Row::Session { .. } | Row::NoSessions(_) | Row::Missing(_)
+        );
+        if !inside {
+            if let Some(id) = project.take().filter(|id| open && has(id)) {
+                closing(&mut out, id);
+            }
+            open = false;
+        }
+        match &row {
+            Row::Project { id, .. } => project = Some(id.clone()),
+            Row::Session { .. } | Row::NoSessions(_) => open = true,
+            _ => {}
+        }
+        out.push(row);
+    }
+    if let Some(id) = project.filter(|id| open && has(id)) {
+        closing(&mut out, id);
+    }
+    *rows = out;
+}
+
+/// The closed line says more than "No sessions", so it takes that row's place.
+fn closing(rows: &mut Vec<Row>, id: String) {
+    if matches!(rows.last(), Some(Row::NoSessions(_))) {
+        rows.pop();
+    }
+    rows.push(Row::Closed(id));
+}
+
+/// A project's row or rail tile as something to drag, and a place to drop another project on.
+fn carried_project<'a>(
+    app: &App,
+    look: &Look,
+    id: &str,
+    content: impl Into<Element<'a, Msg>>,
+    keep_right: f32,
+    tile: bool,
+) -> Element<'a, Msg> {
+    let thing = Thing::Project(id.to_string());
+    let held = app.carry.held.as_ref() == Some(&thing);
+    let mark = match (&app.carry.held, app.carry.landing()) {
+        (Some(Thing::Project(from)), Some(onto))
+            if *onto == thing && crate::app::carry::may_drop(app, from, id) =>
+        {
+            // The dragged project takes this one's place, from above or from below.
+            let order = crate::app::sidebar::displayed(app);
+            let at = |id: &str| order.iter().position(|shown| shown == id);
+            let side = if at(from) < at(id) {
+                Mark::Below
+            } else {
+                Mark::Above
+            };
+            Some((side, look.p.accent))
+        }
+        _ => None,
+    };
+    let veil = held.then(|| {
+        let ground = if tile { look.p.well } else { look.p.surface };
+        crate::ui::look::alpha(ground, 45.0)
+    });
+    drag(content)
+        .through(keep_right)
+        .source(
+            Msg::Carry(CarryMsg::Start(thing.clone())),
+            Msg::Carry(CarryMsg::Drop),
+        )
+        .target(move |over| Msg::Carry(CarryMsg::Over(thing.clone(), over)))
+        .mark(mark)
+        .veil(veil)
+        .into()
 }
 
 pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {

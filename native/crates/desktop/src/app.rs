@@ -23,6 +23,7 @@ mod bridge;
 pub mod broadcast;
 pub mod browser;
 pub mod care;
+pub mod carry;
 pub mod chat;
 pub(crate) mod chat_reader;
 pub mod chat_view;
@@ -32,7 +33,9 @@ mod companion;
 pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
+pub mod gutters;
 pub(crate) mod pip_life;
+pub mod tabs;
 pub mod term_decode;
 mod term_keys;
 pub mod term_tools;
@@ -621,6 +624,12 @@ pub struct App {
     pub shell_history_query: String,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
+    /// Pane tabs: what is being opened, closed or offered again.
+    pub tabs: tabs::TabsState,
+    /// What the pointer is carrying.
+    pub carry: carry::CarryState,
+    /// The grid's gutters.
+    pub gutters: gutters::GutterState,
     /// The bridge change waiting for the user's confirmation.
     pub confirm_bridge: Option<crate::bridge::BridgeAction>,
     /// When the panes' activity was last read from their screens.
@@ -1350,6 +1359,12 @@ pub enum Msg {
     Layouts(self::layouts::LayoutMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
+    /// Pane tabs and the pane order.
+    Tabs(tabs::TabsMsg),
+    /// Dragging a pane, a tab or a project.
+    Carry(carry::CarryMsg),
+    /// The grid's gutters.
+    Gutter(gutters::GutterMsg),
     /// A message of the Usage, Projects or Inbox page.
     Page(pages::PageMsg),
     /// Show this tab of the side panel.
@@ -2015,6 +2030,9 @@ impl App {
             shell_history: shell_history::ShellHistoryState::default(),
             shell_history_query: String::new(),
             confirm_close: None,
+            tabs: Default::default(),
+            carry: Default::default(),
+            gutters: Default::default(),
             confirm_bridge: None,
             last_status_scan: None,
             pending_autostart: Vec::new(),
@@ -2311,7 +2329,9 @@ impl App {
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
             Layout::Grid => {
-                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
+                let awake: Vec<usize> = (0..self.panes.len())
+                    .filter(|&i| self.awake(i) && !self.panes[i].behind)
+                    .collect();
                 let rects = self.grid_rects(awake.len());
                 let mut shown: Vec<(usize, Rect)> = awake.into_iter().zip(rects).collect();
                 compare::arrange(self, &mut shown);
@@ -2542,6 +2562,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
     files::review::settle(app);
+    tabs::settle(app);
     // The HTTP page reads its workspace whichever way it was opened.
     let load = if http::follows_elsewhere(app) {
         http::update(app, http::HttpMsg::Load)
@@ -2560,6 +2581,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Browser(message) => return browser::update(app, message),
+        Msg::Tabs(message) => return tabs::update(app, message),
+        Msg::Carry(message) => return carry::update(app, message),
+        Msg::Gutter(message) => return gutters::update(app, message),
         Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
         Msg::AskAgentTo(session) => return ask::to(app, session),
         Msg::StartAskAgent(launcher) => ask::start(app, launcher),
@@ -2781,6 +2805,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
             cli_tasks.push(sidebar::tick(app, now));
+            gutters::tick(app, now);
+            tabs::tick(app, now);
             cli_tasks.push(background::tick(app, now));
             setup_tick(app);
             compare::tick(app);
@@ -3825,6 +3851,13 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 | keyboard::Event::KeyReleased { modifiers, .. }
                 | keyboard::Event::ModifiersChanged(modifiers) => *modifiers,
             };
+            if app.carry.held.is_some() && is_escape(&event) {
+                app.carry.held = None;
+                return Task::none();
+            }
+            if app.layout == Layout::Grid && gutters::key(app, &event) {
+                return Task::none();
+            }
             if let Some(task) = palette::key_first(app, &event) {
                 return task;
             }
@@ -3962,6 +3995,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
         Msg::Press(i) => {
+            app.gutters.focused = None;
             care::finish_rename(app, true);
             drawer::blur(app);
             press(app, i);

@@ -5,6 +5,7 @@ use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::tabs::{Place, TabsMsg};
 use crate::app::term_tools::TermMsg;
 use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
@@ -56,11 +57,15 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
     let has_pane = app.panes.get(app.focused).is_some();
     let files = app.layout == Layout::Files;
     if let Some(index) = pane_number(id) {
-        return index < app.panes.len();
+        return index < crate::app::tabs::fronts(app).len();
     }
     match id {
         "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
         | "pane.close" | "session.when-done" => has_pane,
+        "tab.next" | "tab.previous" => crate::app::tabs::bar_height(app, app.focused) > 0.0,
+        "pane.move-left" | "pane.move-right" | "pane.move-first" | "pane.move-last" => {
+            crate::app::tabs::fronts(app).len() > 1
+        }
         "pane.next-attention" => next_attention(app).is_some(),
         "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
             folder(app).is_some()
@@ -144,8 +149,16 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "git.stash-pop" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::StashPop)),
         "git.fetch" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Fetch)),
         "pane.inventory" | "pane.details" => on(SidebarMsg::PaneInfo),
-        "pane.close" => vec![Msg::AskClose(app.focused)],
+        "pane.close" => match app.panes.get(app.focused) {
+            Some(pane) => vec![Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))],
+            None => Vec::new(),
+        },
+        "pane.move-left" => vec![Msg::Tabs(TabsMsg::Move(Place::Back))],
+        "pane.move-right" => vec![Msg::Tabs(TabsMsg::Move(Place::Forward))],
+        "pane.move-first" => vec![Msg::Tabs(TabsMsg::Move(Place::First))],
+        "pane.move-last" => vec![Msg::Tabs(TabsMsg::Move(Place::Last))],
         _ => pane_number(id)
+            .and_then(|at| crate::app::tabs::fronts(app).get(at).copied())
             .map(|index| vec![Msg::Focus(index)])
             .unwrap_or_default(),
     }
@@ -245,6 +258,8 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "clipboard.open" if !app.clips.open => vec![Msg::Clips(ClipsMsg::Toggle)],
         "settings.export" => vec![Msg::ExportSettings],
         "settings.import" => vec![Msg::ImportSettings],
+        "tab.next" => vec![Msg::Tabs(TabsMsg::Cycle(true))],
+        "tab.previous" => vec![Msg::Tabs(TabsMsg::Cycle(false))],
         _ if id.starts_with("pane.") || id.starts_with("git.") => pane_messages(app, id),
         "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
         _ if id.starts_with("files.") => files_messages(id),
