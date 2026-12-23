@@ -2511,6 +2511,11 @@ impl App {
             if sessions::single(self.layout) && !self.panes.is_empty() {
                 return 0.0;
             }
+            // Other pages have the row only while it has something to show.
+            let page = self.show_settings || !sessions::is_sessions(self.layout);
+            if page && !crate::view::frame_row_filled(self) {
+                return 0.0;
+            }
             crate::theme::FRAME_BAR
         } else {
             TOP_BAR

@@ -10,9 +10,10 @@ use iced::alignment::Vertical;
 use iced::widget::{container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 
-/// Whether the Side panel's toggle stands in the row.
+/// Whether the Side panel's toggle stands in the row. The Side panel layout closes from the panel itself.
 fn has_panel_toggle(app: &App) -> bool {
-    is_sessions(app.layout) && !app.show_settings
+    let beside = app.layout == Layout::Panel && app.side_shown(app.sessions_room());
+    is_sessions(app.layout) && !app.show_settings && !beside
 }
 
 /// The room the rings and the panel toggle take beside the session tabs.
@@ -39,6 +40,12 @@ pub(in crate::view) fn frame_bar(app: &App, p: Palette) -> Element<'_, Msg> {
 fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let look = Look::new(p);
     let tabs = app.top_height() == 0.0;
+    // Over the tab row the parts end where the terminals do, not on the panel beside them.
+    let beside = if tabs && is_sessions(app.layout) && !app.show_settings {
+        app.beside_width(app.sessions_room())
+    } else {
+        0.0
+    };
     let mut shown = plan(app, width);
     shown.words = width >= 760.0;
     shown.view_word = width >= 640.0;
@@ -90,7 +97,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         .height(Length::Fixed(FRAME_BAR))
         .padding(Padding {
             top: SP1,
-            right: SP3,
+            right: SP3 + beside,
             bottom: 0.0,
             left: SP3,
         })

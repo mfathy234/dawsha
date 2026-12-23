@@ -14,6 +14,7 @@ use iced::widget::{column, container, row, Column};
 use iced::{Element, Length, Padding};
 
 const LIST: f32 = 1050.0;
+const ICON: f32 = 16.0;
 
 /// One of Dawsha's own servers.
 struct Own {
@@ -175,7 +176,7 @@ fn card(look: &Look, own: &Own, access: Element<'static, Msg>) -> Element<'stati
     .width(Length::Fill);
     ui::flat_card(
         look,
-        row![ui::icon(own.icon, look.p.text2), words, access]
+        row![ui::icon_sized(own.icon, ICON, look.p.text2), words, access]
             .spacing(SP4)
             .align_y(Vertical::Center),
     )
