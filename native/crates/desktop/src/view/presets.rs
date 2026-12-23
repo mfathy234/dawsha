@@ -102,7 +102,7 @@ fn save_body<'a>(app: &App, look: &Look, draft: &SessionPreset) -> Vec<Element<'
         column![ui::t(look, Role::Secondary, "Agent"), agent]
             .spacing(ui::tokens::SP1)
             .into(),
-        worktree.into(),
+        worktree,
         prompt.into(),
     ]
 }

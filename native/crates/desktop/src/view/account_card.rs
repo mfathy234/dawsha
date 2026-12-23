@@ -202,7 +202,7 @@ fn more(
         Some(Msg::AccountMenu((!open).then(|| account.id.clone()))),
     );
     let menu = open.then(|| card_menu(rows, index, state.busy, look));
-    ui::anchored(more, menu, Msg::AccountMenu(None)).into()
+    ui::anchored(more, menu, Msg::AccountMenu(None))
 }
 
 fn card_menu(rows: &[AccountRow], index: usize, busy: bool, look: Look) -> Element<'static, Msg> {
