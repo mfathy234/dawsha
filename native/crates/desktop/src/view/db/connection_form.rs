@@ -58,6 +58,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             ui::btn(look, Kind::Default, "Browse").on_press(db(DbMsg::BrowseFile)),
         ]
         .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::End)
         .into()
     } else if details_mode {
         row![
