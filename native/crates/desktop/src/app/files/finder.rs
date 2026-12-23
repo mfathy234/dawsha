@@ -440,13 +440,7 @@ fn pick(app: &mut App, index: usize, how: OpenHow) -> Task<Msg> {
         OpenHow::VsCode => {
             return super::files_update(
                 app,
-                FilesMsg::FileAction(
-                    FileAction::OpenVsCode {
-                        line: line.and_then(|l| l.try_into().ok()),
-                        column: column.and_then(|c| c.try_into().ok()),
-                    },
-                    Some(path),
-                ),
+                FilesMsg::FileAction(FileAction::OpenVsCode { line, column }, Some(path)),
             )
         }
         _ => {}

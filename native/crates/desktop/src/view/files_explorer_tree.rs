@@ -240,7 +240,7 @@ fn tree_row(
     let shell = &state.shell;
     let dragging = shell.drag.is_some();
     let selected = state.selected.as_deref() == Some(path.as_str())
-        || shell.marked.iter().any(|held| *held == path)
+        || shell.marked.contains(&path)
         || (dragging && row_data.folder && shell.drop_into.as_deref() == Some(path.as_str()));
     let row = ui::file_row(
         look,

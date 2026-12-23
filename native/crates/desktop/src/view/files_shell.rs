@@ -281,8 +281,7 @@ fn question(
     title: String,
     said: String,
     names: Vec<String>,
-    kind: Kind,
-    label: String,
+    (kind, label): (Kind, String),
     on_confirm: Msg,
     on_cancel: Msg,
 ) -> Element<'static, Msg> {
@@ -327,8 +326,7 @@ fn replace_confirm(
             .iter()
             .map(|file| format!("{}  {}", file.path, plural(file.matches, "place")))
             .collect(),
-        Kind::Danger,
-        format!("Replace {} in {files}", plural(count, "match")),
+        (Kind::Danger, format!("Replace {} in {files}", plural(count, "match"))),
         shell(ShellMsg::ReplaceContinue),
         shell(ShellMsg::ReplaceCancel),
     )
@@ -349,8 +347,7 @@ fn tree_question(look: &Look, asked: &TreeQuestion) -> Element<'static, Msg> {
                         EntryKind::File => path.clone(),
                     })
                     .collect(),
-                Kind::Danger,
-                format!("Delete {count}"),
+                (Kind::Danger, format!("Delete {count}")),
                 shell(ShellMsg::Answer(true)),
                 shell(ShellMsg::Answer(false)),
             )
@@ -370,8 +367,7 @@ fn tree_question(look: &Look, asked: &TreeQuestion) -> Element<'static, Msg> {
                 format!("Move {what}?"),
                 format!("Into {place}. Nothing is overwritten."),
                 from.clone(),
-                Kind::Primary,
-                format!("Move {what}"),
+                (Kind::Primary, format!("Move {what}")),
                 shell(ShellMsg::Answer(true)),
                 shell(ShellMsg::Answer(false)),
             )

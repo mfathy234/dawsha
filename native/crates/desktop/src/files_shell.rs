@@ -129,6 +129,9 @@ pub struct ShellState {
     pub linked: Vec<Linked>,
 }
 
+/// Each path that was moved or deleted, with where it went when it moved.
+pub type Moved = Vec<(String, Option<String>)>;
+
 /// Messages of the frame.
 #[derive(Debug, Clone)]
 pub enum ShellMsg {
@@ -153,7 +156,7 @@ pub enum ShellMsg {
     TreeHover(Option<String>),
     AskDeleteMarked,
     Answer(bool),
-    TreeDone(Result<Vec<(String, Option<String>)>, (Vec<(String, Option<String>)>, String)>),
+    TreeDone(Result<Moved, (Moved, String)>),
     ExplorerToggle,
     Worktrees,
     BackToSession(usize),
