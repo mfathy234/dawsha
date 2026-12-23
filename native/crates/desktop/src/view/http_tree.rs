@@ -1,7 +1,7 @@
 //! Renders the collections, folders and requests of the HTTP side column.
 
 use crate::app::http::folders::FolderMsg;
-use crate::app::http::{HttpMsg, HttpState};
+use crate::app::http::{HttpMenu, HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, Ink, Kind, Look, Role, Size};
 use iced::alignment::{Horizontal, Vertical};
@@ -77,7 +77,7 @@ fn empty<'a>(look: &Look) -> Element<'a, Msg> {
                     .on_press(Msg::Http(HttpMsg::AddCollection)),
                 ui::btn(look, Kind::Ghost, "Import…")
                     .size(Size::Sm)
-                    .on_press(Msg::Http(HttpMsg::ImportCurlFile)),
+                    .on_press(Msg::Http(HttpMsg::ToggleMenu(Some(HttpMenu::Import)))),
             ]
             .spacing(ui::tokens::SP2),
         ]

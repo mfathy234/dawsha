@@ -65,6 +65,35 @@ pub fn swatch<'a, M: 'a>(color: Color, width: f32, height: f32, radius: f32) -> 
         .into()
 }
 
+/// A round colour to pick, `side` wide; the chosen one has an accent ring.
+pub fn color_dot<'a, M: Clone + 'a>(
+    look: &Look,
+    color: Color,
+    side: f32,
+    chosen: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let ring = if chosen {
+        look.p.accent
+    } else {
+        Color::TRANSPARENT
+    };
+    iced::widget::button(Space::new())
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .on_press(on_press)
+        .style(move |_, _| iced::widget::button::Style {
+            background: Some(Background::Color(color)),
+            border: Border {
+                color: ring,
+                width: 2.0,
+                radius: (side / 2.0).into(),
+            },
+            ..iced::widget::button::Style::default()
+        })
+        .into()
+}
+
 /// A span on a timeline: a soft fill of `tone` with a matching edge and a caption, taking
 /// `portion` of its row. With a message it is pressable.
 pub fn span<'a, M: Clone + 'a>(

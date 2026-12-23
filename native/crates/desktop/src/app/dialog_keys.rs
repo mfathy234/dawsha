@@ -36,6 +36,12 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.highlights.ask.is_some() {
         return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
     }
+    if app.whats_new.is_some() {
+        return Some(Msg::WhatsNew(None));
+    }
+    if app.preset_dialog.is_some() {
+        return Some(Msg::Preset(super::presets::PresetMsg::Cancel));
+    }
     if app.saved_dialog.is_some() {
         return Some(Msg::Saved(super::saved_prompts::SavedMsg::Cancel));
     }
@@ -135,6 +141,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         || app.sidebar.care.renaming.is_some()
         || app.sidebar.care.dialog.is_some()
         || app.sidebar.project_care.dialog.is_some()
+        || app.sidebar.broadcast.dialog.is_some()
+        || app.panel.session.ui.menu.is_some()
+        || app.panel.session.ui.next.is_some()
+        || app.panel.usage.replace.is_some()
     {
         return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
     }

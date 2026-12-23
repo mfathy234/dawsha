@@ -126,9 +126,26 @@ pub struct PipPrefs {
     pub quiet_hours: bool,
     pub quiet_from: String,
     pub quiet_to: String,
-    /// The object as it was read, so keys this version does not know are kept.
+    /// The saved keys this version does not know, kept as they were read.
     extra: Map<String, Value>,
 }
+
+/// The saved keys this version reads; any other one is kept as it was.
+const KNOWN_KEYS: [&str; 13] = [
+    "walks",
+    "recap",
+    "celebrates",
+    "nudges",
+    "sound",
+    "palette",
+    "accessory",
+    "size",
+    "reacts",
+    "matchAccent",
+    "quietHours",
+    "quietFrom",
+    "quietTo",
+];
 
 impl Default for PipPrefs {
     fn default() -> Self {
@@ -197,7 +214,13 @@ impl PipPrefs {
             quiet_hours: flag("quietHours", base.quiet_hours),
             quiet_from: clock("quietFrom", base.quiet_from),
             quiet_to: clock("quietTo", base.quiet_to),
-            extra: value.as_object().cloned().unwrap_or_default(),
+            extra: value.as_object().map_or_else(Map::new, |saved| {
+                saved
+                    .iter()
+                    .filter(|(key, _)| !KNOWN_KEYS.contains(&key.as_str()))
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect()
+            }),
         }
     }
 

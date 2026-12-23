@@ -20,6 +20,8 @@ mod ask;
 pub mod automation;
 pub mod background;
 mod bridge;
+pub mod broadcast;
+pub mod browser;
 pub mod care;
 pub mod chat;
 pub(crate) mod chat_reader;
@@ -50,6 +52,7 @@ mod http_editor;
 pub mod http_json;
 mod http_run;
 pub mod http_view_data;
+pub mod in_chat;
 pub mod inventory_service;
 mod item_start;
 mod keys;
@@ -77,11 +80,13 @@ mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
 pub mod highlights;
+pub mod presets;
 pub mod saved_prompts;
 mod services_pages_ui;
 mod services_ui;
 pub(crate) mod services_view_ui;
 mod session;
+pub mod session_timeline;
 pub mod settings_screen;
 mod settings_transfer;
 mod shell_history;
@@ -685,6 +690,8 @@ pub struct App {
     pub connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
+    /// The built-in browser. One page for the window, whatever project Files shows.
+    pub browser: crate::browser_ui::BrowserUiState,
     /// Starts external file actions; tests can replace this with a recording launcher.
     pub file_launcher: Arc<dyn crate::file_actions::ProgramLauncher>,
     /// Per-user local history store; tests replace it with a temp-folder store.
@@ -798,6 +805,10 @@ pub struct App {
     todo_stalled: HashMap<SessionId, String>,
     /// The open dialog about a saved prompt.
     pub saved_dialog: Option<crate::saved_prompts::Dialog>,
+    /// The open release notes; true also shows the older versions.
+    pub whats_new: Option<bool>,
+    /// The open full-access or preset dialog.
+    pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
     /// Sessions observed working during this absence.
@@ -863,6 +874,8 @@ pub enum SettingsSection {
     Agents,
     /// Detection rules and what agents in panes may do with Dawsha.
     AgentStatus,
+    /// Agent access, history and cookies of the HTTP workspace.
+    Http,
     /// Saved Claude accounts and switching preferences.
     Accounts,
     /// GitHub and Azure DevOps sign-ins and the projects on the Board.
@@ -885,13 +898,14 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
         Self::Notifications,
         Self::Agents,
         Self::AgentStatus,
+        Self::Http,
         Self::Accounts,
         Self::ConnectedAccounts,
         Self::Mcp,
@@ -1012,6 +1026,8 @@ pub enum Msg {
     TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
+    /// A control or an event of the built-in browser.
+    Browser(crate::browser_ui::BrowserMsg),
     /// Opens a verified terminal or chat file reference in the Files layout.
     FileLinkClick(String, crate::file_links::FileRef),
     /// A background file-link probe completed for one project row.
@@ -1242,6 +1258,8 @@ pub enum Msg {
     ExportUsage,
     /// The CSV export finished.
     UsageExported(Result<Option<PathBuf>, String>),
+    UsageExportPicked(Option<PathBuf>),
+    UsageExportReplace(bool),
     /// Reveal the CSV file exported most recently by this window.
     RevealUsageExport,
     /// The CSV export folder was opened or could not be opened.
@@ -1501,6 +1519,7 @@ pub enum Msg {
     ToggleWorker(String),
     /// A press in the In this chat tab.
     InChat(crate::panel::InChatMsg),
+    Timeline(session_timeline::TimelineMsg),
     /// The composer's text changed.
     ChatDraft(String),
     /// Text pasted by the focused Chat composer.
@@ -1539,6 +1558,10 @@ pub enum Msg {
     ChatPick(String),
     /// Saved prompts.
     Saved(saved_prompts::SavedMsg),
+    /// Opens the release notes (with the older ones when true), or closes them.
+    WhatsNew(Option<bool>),
+    /// Full access and session presets.
+    Preset(presets::PresetMsg),
     /// Highlight rules.
     Highlight(highlights::HighlightMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
@@ -1947,6 +1970,7 @@ impl App {
             team_board: Default::default(),
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
+            browser: Default::default(),
             file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
             local_history: Arc::new(dawsha_files::HistoryStore::new(
                 dawsha_supervisor::paths::data_dir().join("local-history"),
@@ -2004,6 +2028,8 @@ impl App {
             window_visible: true,
             tray_ready: false,
             saved_dialog: None,
+            preset_dialog: None,
+            whats_new: None,
             highlights: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
@@ -2178,7 +2204,12 @@ impl App {
             h: (rect.h - PANE_HEADER).max(1.0),
             ..rect
         };
-        term_size(body, w, h, PANE_PAD)
+        let (cols, rows) = term_size(body, w, h, PANE_PAD);
+        if self.settings.terminal_text.limit_line_length && sessions::single(self.layout) {
+            (cols.min(crate::settings_terminal::COLUMN_CAP), rows)
+        } else {
+            (cols, rows)
+        }
     }
 
     fn send(&mut self, message: Message) {
@@ -2346,6 +2377,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
+    files::review::settle(app);
     // The HTTP page reads its workspace whichever way it was opened.
     let load = if app.layout == Layout::Http
         && app.http.workspace.is_none()
@@ -2356,11 +2388,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
-    Task::batch([task, load, taskbar::sync(app)])
+    // The native page is placed from the state every message leaves behind.
+    let page = if app.browser.open {
+        browser::sync(app)
+    } else {
+        Task::none()
+    };
+    Task::batch([task, load, taskbar::sync(app), page])
 }
 
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
+        Msg::Browser(message) => return browser::update(app, message),
         Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
         Msg::AskAgentTo(session) => return ask::to(app, session),
         Msg::StartAskAgent(launcher) => ask::start(app, launcher),
@@ -2533,6 +2572,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             cli_tasks.push(http::agents::tick(app));
+            cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
@@ -2587,6 +2627,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
+            cli_tasks.push(session_timeline::tick(app, now));
             cli_tasks.push(pages::tick(app));
             let mut refreshes = Vec::new();
             if app.panel.usage_due(now) {
@@ -2693,6 +2734,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::UsageExportGrouping(grouping) => app.panel.usage.export_grouping = grouping,
         Msg::ExportUsage => return self::panel::usage_export(app),
         Msg::UsageExported(result) => self::panel::usage_exported(app, result),
+        Msg::UsageExportPicked(folder) => return self::panel::usage_export_picked(app, folder),
+        Msg::UsageExportReplace(replace) => return self::panel::usage_export_replace(app, replace),
         Msg::RevealUsageExport => return self::panel::reveal_usage_export(app),
         Msg::UsageExportRevealed(result) => {
             if let Err(error) = result {
@@ -2730,6 +2773,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.settings_screen.focus = None;
             app.settings_screen.error = None;
             app.settings_screen.refresh_menu = false;
+            app.settings_screen.http = Default::default();
             app.font_menu = None;
             return settings_screen::entered(app);
         }
@@ -3248,7 +3292,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 Some(id)
             };
         }
-        Msg::InChat(message) => app.panel.session.ui.update(message),
+        Msg::InChat(message) => return in_chat::update(app, message),
+        Msg::Timeline(message) => return session_timeline::update(app, message),
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPaste(text) => app.chat.draft = text,
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
@@ -3273,6 +3318,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatRemoveImage(path) => chat::remove_image(app, &path),
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::Saved(message) => return saved_prompts::apply(app, message),
+        Msg::Preset(message) => return presets::apply(app, message),
+        Msg::WhatsNew(open) => app.whats_new = open,
         Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
@@ -4081,7 +4128,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             return pick_folder(app.settings.folder.clone());
         }
-        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => {
+        Msg::Picked(Some(folder)) => return folders::picked(app, folder),
+        Msg::UseFolder(folder) => {
             if crate::instruction_files::is_dirty(&app.instructions) {
                 app.instructions.pending_folder = Some(folder);
                 app.instructions.pending_open = None;

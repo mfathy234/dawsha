@@ -15,6 +15,32 @@ pub(super) fn pick_folder(start: Option<String>) -> Task<Msg> {
     })
 }
 
+/// Uses the folder the picker gave; a project seen for the first time opens its rename question.
+pub(super) fn picked(app: &mut App, folder: String) -> Task<Msg> {
+    let known = |app: &App, clean: &str| {
+        super::sidebar::projects(app)
+            .into_iter()
+            .find(|p| crate::recent::same(&p.folder, clean))
+    };
+    let new = crate::recent::clean(&folder).filter(|clean| known(app, clean).is_none());
+    let opened = super::update(app, Msg::UseFolder(folder));
+    let added = new.and_then(|clean| {
+        let saved = app.settings.sidebar.projects.iter();
+        let mut saved = saved.filter(|p| crate::recent::same(&p.folder, &clean));
+        saved.next().map(|p| (p.id.clone(), p.name.clone()))
+    });
+    let Some(project) = added.filter(|_| !app.show_settings) else {
+        return opened;
+    };
+    app.sidebar.rename = Some(project);
+    let id = super::sidebar::RENAME_ID;
+    Task::batch([
+        opened,
+        iced::widget::operation::focus(id),
+        iced::widget::operation::select_all(id),
+    ])
+}
+
 pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
     app.show_folders = false;
     let Some(clean) = crate::recent::clean(folder) else {

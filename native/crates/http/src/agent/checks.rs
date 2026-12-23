@@ -78,6 +78,7 @@ pub(super) fn fingerprint(x: &Exchange<'_>, workspace: &Value) -> String {
         by_id(workspace, "collections", x.collection_id.as_deref()),
         by_id(workspace, "environments", x.environment_id.as_deref()),
         workspace["globals"],
+        workspace["storedSecrets"],
     ])
     .to_string()
 }

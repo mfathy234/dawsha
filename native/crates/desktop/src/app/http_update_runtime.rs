@@ -15,6 +15,41 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::Send => crate::app::http_run::send(app),
+        HttpMsg::DiskChanged(changed) => super::disk::changed(app, changed),
+        HttpMsg::Reloaded(result) => super::disk::reloaded(app, result),
+        HttpMsg::DiskAsk(ask) => {
+            app.http.disk_state.ask = ask;
+            Task::none()
+        }
+        HttpMsg::DiskKeep => {
+            app.http.disk_state.conflicts.clear();
+            Task::none()
+        }
+        HttpMsg::DiskConfirm => super::disk::confirm(app),
+        HttpMsg::TrustScripts(trust) => {
+            let Some(ask) = app.http.trust_ask.take() else {
+                return Task::none();
+            };
+            let mut saved = Task::none();
+            if trust {
+                if let Some(workspace) = app.http.workspace.as_mut() {
+                    dawsha_http::add_trust(&mut workspace["trustedScripts"], &ask.entry);
+                    saved = persist_trust(app, ask.entry);
+                }
+            }
+            let next = if ask.run {
+                super::runs::run_trusting(app, !trust)
+            } else {
+                crate::app::http_run::send_trusting(app, !trust)
+            };
+            Task::batch([saved, next])
+        }
+        HttpMsg::TrustSaved(result) => {
+            if let Err(error) = result {
+                app.http.error = Some(error);
+            }
+            Task::none()
+        }
         HttpMsg::Exchanged(done) => {
             if done.seq != app.http.send_seq || !app.http.sending {
                 return Task::none();
@@ -40,6 +75,9 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::batch([saved, jar, shown])
         }
         HttpMsg::OAuthDone(effects, result) => {
+            if effects.owner != app.http.owner {
+                return Task::none();
+            }
             let saved = apply_effects(app, &effects);
             match result {
                 Ok(seconds) => {
@@ -114,7 +152,8 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                         .or_else(|| request.get("id").and_then(Value::as_str).map(str::to_owned)),
                     "collectionId": collection_id
                 });
-                entry["response"] = kept_response(&response);
+                // Masked before it is cut short, so no half of a secret is kept.
+                entry["response"] = kept_response(&dawsha_http::mask_secrets(&response, &secrets));
                 app.http.history.insert(0, entry);
                 // Only the newest calls keep their response, so the machine file stays small.
                 if let Some(old) = app.http.history.get_mut(KEPT_RESPONSES) {
@@ -122,9 +161,7 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                         old.remove("response");
                     }
                 }
-                app.http
-                    .history
-                    .truncate(dawsha_http::MACHINE_HISTORY_LIMIT);
+                app.http.history.truncate(app.settings.http.history_limit);
                 return Task::batch([persist_history(app), persist_tabs(app)]);
             }
             persist_tabs(app)
@@ -173,7 +210,7 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::RunnerMoveRequest(id, up) => {
-            if let Err(error) = crate::app::http_run::move_runner_request(&mut app.http, &id, up) {
+            if let Err(error) = super::runs::move_runner_request(&mut app.http, &id, up) {
                 app.http.error = Some(error);
             }
             Task::none()
@@ -186,25 +223,15 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             }
             Task::none()
         }
-        HttpMsg::RunCollection => crate::app::http_run::run_collection(app),
-        HttpMsg::RunProgress(progress) => {
-            app.http.progress = Some(progress);
-            Task::none()
-        }
-        HttpMsg::RunFinished(result) => {
-            app.http.running = false;
-            app.http.run_cancel = None;
-            match result {
-                Ok(steps) => {
-                    if let Some(progress) = app.http.progress.as_mut() {
-                        progress.steps = steps;
-                        progress.done = true;
-                    }
-                }
-                Err(error) => app.http.error = Some(error),
-            }
-            Task::none()
-        }
+        HttpMsg::RunCollection => super::runs::run_collection(app),
+        message @ (HttpMsg::RunProgress(..)
+        | HttpMsg::RunStepDone(..)
+        | HttpMsg::RunFinished(..)
+        | HttpMsg::ListRuns
+        | HttpMsg::RunsListed(..)
+        | HttpMsg::OpenRun(_)
+        | HttpMsg::CloseRun
+        | HttpMsg::ExportRun) => super::runs::update(app, message),
         HttpMsg::CancelRun => {
             if let Some(cancel) = &app.http.run_cancel {
                 cancel.store(true, Ordering::Relaxed);
@@ -413,11 +440,11 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
     }
 }
 
-const KEPT_RESPONSES: usize = 100;
+pub(super) const KEPT_RESPONSES: usize = 100;
 const KEPT_BODY_CHARS: usize = 200_000;
 
 /// The response as the history keeps it; it arrives masked, and a long body is cut.
-fn kept_response(response: &Value) -> Value {
+pub(super) fn kept_response(response: &Value) -> Value {
     let mut kept = response.clone();
     let long = kept["bodyText"].as_str().and_then(|body| {
         body.char_indices()

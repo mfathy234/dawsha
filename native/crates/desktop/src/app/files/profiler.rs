@@ -142,6 +142,29 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             }
             show(&mut app.files)
         }
+        FilesMsg::ProfilerSearch(words) => {
+            app.files.profiler.flame_search = words;
+            Task::none()
+        }
+        FilesMsg::ProfilerPickNode(node) => {
+            app.files.profiler.flame_selected = Some(node);
+            Task::none()
+        }
+        FilesMsg::ProfilerZoom(node) => {
+            app.files.profiler.flame_root = node;
+            app.files.profiler.flame_selected = Some(node).filter(|node| *node != 0);
+            Task::none()
+        }
+        FilesMsg::ProfilerEscape => {
+            if app.files.profiler.stage == Some(ProfilerTab::Flame)
+                && app.files.profiler.flame_root != 0
+            {
+                app.files.profiler.flame_root = 0;
+                Task::none()
+            } else {
+                return update(app, FilesMsg::ProfilerStage(None));
+            }
+        }
         FilesMsg::ProfilerSort(sort) => {
             app.files.profiler.sort = sort;
             Task::none()

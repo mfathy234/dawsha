@@ -361,6 +361,10 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
         let press = send(SidebarMsg::PaneInfo(session));
         items.push(item("In this chat".into(), Some(press)));
     }
+    if agent {
+        let open = Msg::Timeline(crate::app::session_timeline::TimelineMsg::Open);
+        items.push(item("Timeline".into(), Some(open)));
+    }
     // Listed here too while the header may have had no room to show it.
     if !fit.branch || rect.1.w < 640.0 {
         if let Some((words, ready)) = git_line(app, pane) {

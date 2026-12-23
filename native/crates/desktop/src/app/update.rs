@@ -35,12 +35,29 @@ pub fn installer_dir() -> PathBuf {
 /// Whether the window should start an automatic check now: not for development runs, not while one is running.
 pub fn check_due(app: &App, now: Instant) -> bool {
     app.update.mode != UpdateMode::Dev
+        && app.settings.auto_update_check
         && !is_busy(&app.update)
         && app.update_check_at.is_some_and(|at| now >= at)
 }
 
+/// Opens the release notes once after an installed build moved to a newer version; a first run only notes it.
+fn offer_notes(app: &mut App) {
+    let current = app.update.current_version.clone();
+    if app.update.mode == UpdateMode::Dev
+        || app.settings.last_seen_version.as_deref() == Some(current.as_str())
+    {
+        return;
+    }
+    let older = app.settings.last_seen_version.as_deref();
+    if older.is_some_and(|seen| crate::update_check::is_newer(&current, seen)) {
+        app.whats_new = Some(false);
+    }
+    super::change_settings(app, |s| s.last_seen_version = Some(current));
+}
+
 /// Starts the automatic check when one is due. Called on every tick.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    offer_notes(app);
     if check_due(app, now) {
         return check(app, false);
     }

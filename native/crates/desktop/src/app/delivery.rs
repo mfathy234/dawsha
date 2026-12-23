@@ -368,6 +368,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         Dm::OpenPrTool => return open_pr_tool(app),
         Dm::ClosePrTool => {
             app.delivery.pr_tool.open = false;
+            app.delivery.pr_tool.card_folder = None;
             app.delivery.pr_tool.created = None;
             app.delivery.pr_tool.request = app.delivery.pr_tool.request.saturating_add(1);
         }
@@ -377,11 +378,11 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         | Dm::PrBodyEdit(_)
         | Dm::PrBase(_)
         | Dm::PrDraft(_)) => {
-            let folder = app.settings.folder.clone().unwrap_or_default();
+            let folder = pr_folder(app).unwrap_or_default();
             if !crate::delivery_ui::apply_pr_tool_message(
                 &mut app.delivery.pr_tool,
                 &folder,
-                app.settings.folder.as_deref(),
+                Some(folder.as_str()).filter(|f| !f.is_empty()),
                 message,
             ) {
                 return Task::none();
@@ -417,8 +418,19 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
     Task::none()
 }
 
+/// The folder the form is for: a reply's own folder when it was opened from one, else the window's.
+fn pr_folder(app: &App) -> Option<String> {
+    let chosen = app.delivery.pr_tool.card_folder.clone();
+    chosen.or_else(|| app.settings.folder.clone())
+}
+
+pub(super) fn open_pr_for(app: &mut App, folder: String) -> Task<Msg> {
+    app.delivery.pr_tool.card_folder = Some(folder);
+    open_pr_tool(app)
+}
+
 fn open_pr_tool(app: &mut App) -> Task<Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = pr_folder(app) else {
         app.delivery.notice = Some(NO_FOLDER.to_string());
         return Task::none();
     };
@@ -448,7 +460,7 @@ fn open_pr_tool(app: &mut App) -> Task<Msg> {
 }
 
 fn create_pr(app: &mut App) -> Task<Msg> {
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = pr_folder(app) else {
         app.delivery.pr_tool.notice = Some(NO_FOLDER.to_string());
         return Task::none();
     };
@@ -489,7 +501,7 @@ fn pr_created(
     request: u64,
     result: dawsha_devops::flow::ActionResult,
 ) -> Task<Msg> {
-    if app.settings.folder.as_deref() != Some(folder)
+    if pr_folder(app).as_deref() != Some(folder)
         || app.delivery.pr_tool.request != request
         || !app.delivery.pr_tool.open
     {

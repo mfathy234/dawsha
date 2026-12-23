@@ -123,6 +123,7 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
     pane.rank = app.panes[old].rank;
     pane.agent_session = pending.conversation;
     pane.mine = app.panes[old].mine.clone();
+    carry_opener(app, pending.old, &pane);
     super::care::forget(app, old);
     app.panes[old] = pane;
     super::care::persist(app, old);
@@ -131,6 +132,48 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
     name_panes(&mut app.panes);
     resize_all(app);
     true
+}
+
+/// The new pane keeps who opened the old one, and the panes the old one opened stay its own.
+fn carry_opener(app: &mut App, old: SessionId, pane: &crate::pane::Pane) {
+    let new = pane.snapshot.session;
+    let (by_old, by_new) = (old.0.to_string(), new.0.to_string());
+    let kept = position(app, old)
+        .and_then(|i| app.panes[i].launch.as_ref())
+        .map(|launch| super::files::scm::baseline_key(old, launch.started_at))
+        .and_then(|key| app.settings.agent_opened.get(&key).cloned());
+    if app.settings.agent_opened.values().any(|o| o.by == by_old) {
+        super::change_settings(app, |settings| {
+            for opened in settings.agent_opened.values_mut() {
+                if opened.by == by_old {
+                    opened.by = by_new.clone();
+                }
+            }
+        });
+    }
+    let Some(kept) = kept else { return };
+    match &pane.launch {
+        Some(launch) => {
+            let key = super::files::scm::baseline_key(new, launch.started_at);
+            super::change_settings(app, |settings| {
+                settings.agent_opened.insert(key, kept);
+            });
+        }
+        None => app.panel.accounts.openers.push((new, kept)),
+    }
+}
+
+/// Saves a carried opener once the supervisor has said when the new program started.
+pub(super) fn started(app: &mut App, session: SessionId, started_at: u64) {
+    let openers = &mut app.panel.accounts.openers;
+    let Some(at) = openers.iter().position(|(id, _)| *id == session) else {
+        return;
+    };
+    let (_, kept) = openers.remove(at);
+    let key = super::files::scm::baseline_key(session, started_at);
+    super::change_settings(app, |settings| {
+        settings.agent_opened.insert(key, kept);
+    });
 }
 
 /// A supervisor notice that says a session did not start moves the tab it was for to the failed list.

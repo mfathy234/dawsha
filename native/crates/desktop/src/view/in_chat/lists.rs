@@ -2,7 +2,7 @@
 
 use super::{card, clock, empty, now_ms};
 use crate::app::Msg;
-use crate::panel::{ChatCard, InChatMsg, SessionState};
+use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Ink, Lead, Look, Tone};
 use dawsha_agents::inventory::{is_artifact_url, ArtifactEntry, PullRequest};
 use iced::widget::{row, Column};
@@ -17,7 +17,9 @@ pub(super) fn skills_card(look: &Look, state: &SessionState) -> Element<'static,
         let mut chips = row![].spacing(ui::tokens::SP2);
         for skill in skills {
             let label = format!("{} ×{}", skill.name, skill.uses);
-            chips = chips.push(ui::chip(look, Tone::Neutral, label));
+            let copy = RowAction::Copy(skill.name.clone());
+            let menu = Msg::InChat(InChatMsg::Menu(vec![("Copy skill name", copy)]));
+            chips = chips.push(ui::chip(look, Tone::Neutral, label).on_press(menu));
         }
         content = content.push(
             iced::widget::container(chips.wrap()).padding([ui::tokens::SP1, ui::tokens::SP3]),
@@ -49,6 +51,18 @@ pub(super) fn artifacts_card(look: &Look, state: &SessionState) -> Element<'stat
     card(look, state, ChatCard::Artifacts, count, warn, content)
 }
 
+/// The three dots at the end of a row that already opens on press.
+fn more(look: &Look, entries: Vec<(&'static str, RowAction)>) -> Element<'static, Msg> {
+    ui::icon_btn(
+        look,
+        icons::MORE,
+        "More actions",
+        ui::IconSize::Sm,
+        false,
+        Some(Msg::InChat(InChatMsg::Menu(entries))),
+    )
+}
+
 fn artifact_row(look: &Look, artifact: &ArtifactEntry) -> Element<'static, Msg> {
     let name = dawsha_timeline::timeline::basename(&artifact.file);
     let title = [artifact.title.as_str(), name, "Artifact"]
@@ -61,7 +75,10 @@ fn artifact_row(look: &Look, artifact: &ArtifactEntry) -> Element<'static, Msg> 
     } else if artifact.failed {
         format!("Last publish failed {at}")
     } else if artifact.publishes > 1 {
-        format!("Updated {} times, last {at}", artifact.publishes - 1)
+        match artifact.publishes - 1 {
+            1 => format!("Updated once, {at}"),
+            times => format!("Updated {times} times, last {at}"),
+        }
     } else {
         format!("Published {at}")
     };
@@ -69,7 +86,10 @@ fn artifact_row(look: &Look, artifact: &ArtifactEntry) -> Element<'static, Msg> 
         .lead(Lead::Icon(icons::LAYOUT))
         .secondary(meta);
     if !artifact.deleted && is_artifact_url(&artifact.url) {
-        row = row.on_press(Msg::OpenExternal(artifact.url.clone()));
+        let copy = RowAction::Copy(artifact.url.clone());
+        row = row
+            .on_press(Msg::OpenExternal(artifact.url.clone()))
+            .trailing(more(look, vec![("Copy link", copy)]));
     }
     row.into()
 }
@@ -183,6 +203,8 @@ fn pull_row(look: &Look, pull: &PullRequest) -> Element<'static, Msg> {
         .secondary(meta.trim_end().to_string());
     if crate::external::is_web_url(&pull.url) {
         row = row.on_press(Msg::OpenExternal(pull.url.clone()));
+        let copy = RowAction::Copy(pull.url.clone());
+        row = row.trailing(more(look, vec![("Copy link", copy)]));
     }
     row.into()
 }

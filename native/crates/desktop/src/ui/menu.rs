@@ -33,6 +33,31 @@ pub fn menu_item<'a, M: Clone + 'a>(
     option(look, lead, label.into(), hint, (checked, false), on_press)
 }
 
+/// A menu option that removes something, in the error colour.
+pub fn menu_danger<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(super::fit_line(
+            &look,
+            Role::Body,
+            Ink::Danger,
+            label.into(),
+        ))
+        .height(Length::Fill)
+        .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, 10.0]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| item_style(&look, false, status))
+    .into()
+}
+
 fn option<'a, M: Clone + 'a>(
     look: &Look,
     lead: Lead<'a, M>,
@@ -139,6 +164,26 @@ pub fn menu_entry<'a, M: Clone + 'a>(
     .height(Length::Fixed(height))
     .padding(Padding::from([0.0, 10.0]))
     .on_press_maybe(on_press)
+    .style(move |_, status| item_style(&look, false, status))
+    .into()
+}
+
+/// A two-line menu option made of `face`, as wide as its menu.
+pub fn menu_press<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(iced::Alignment::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(super::tokens::ROW_TALL))
+    .padding(iced::Padding::from([0.0, 10.0]))
+    .on_press(on_press)
     .style(move |_, status| item_style(&look, false, status))
     .into()
 }

@@ -153,6 +153,7 @@ fn every_side_panel_tab_fits_the_panel() {
     let items = words
         .into_iter()
         .map(|label| ui::PanelTabItem {
+            count: String::new(),
             icon: ui::icons::INFO,
             label,
             selected: false,

@@ -21,6 +21,50 @@ pub struct ScmPanel {
     pub session_folded: bool,
     /// The changed image shown in place of a text diff.
     pub image: Option<ImageView>,
+    /// Whether every checkout's changes are listed instead of this one's.
+    pub all: bool,
+    /// The checkouts with changes; none while they are read.
+    pub groups: Option<Vec<ReviewGroup>>,
+    /// The comment open in a text box, as a new or an edited draft.
+    pub editing: Option<crate::review_drafts::ReviewDraft>,
+    /// The overall note for the agent.
+    pub note: String,
+    /// Whether the note field shows.
+    pub note_open: bool,
+    /// Whether the comments list is folded.
+    pub comments_folded: bool,
+    /// The comment waiting for a delete confirmation, and the words that name it.
+    pub pending_delete: Option<(String, String)>,
+    /// Which session most likely wrote the lines of the chosen file.
+    pub blame: Option<(String, Vec<dawsha_status::activity::BlameSource>)>,
+}
+
+/// An agent session working in a checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewSession {
+    pub session: dawsha_core::ids::SessionId,
+    pub title: String,
+    pub kind: crate::pane::Kind,
+    pub folder: String,
+}
+
+/// One changed file of a checkout.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewFile {
+    pub path: String,
+    pub letter: char,
+    pub added: Option<u64>,
+    pub removed: Option<u64>,
+}
+
+/// One checkout with uncommitted changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewGroup {
+    pub folder: String,
+    pub main: bool,
+    pub branch: String,
+    pub files: Vec<ReviewFile>,
+    pub sessions: Vec<ReviewSession>,
 }
 
 /// One pop-up of the Source control screen.
@@ -32,6 +76,8 @@ pub enum ScmMenu {
     Folder(String),
     /// The actions of one change of a file's diff.
     Hunk(String, usize),
+    /// Which session the comments go to.
+    Send,
 }
 
 /// The commit dialog's text and ticks.
@@ -118,4 +164,60 @@ pub enum ScmUi {
     ImageToggle,
     /// Move the dividing line.
     ImageSplit(u8),
+    /// List this checkout's changes (false) or every checkout's (true).
+    Scope(bool),
+    /// The checkouts with changes were read.
+    Groups(Vec<ReviewGroup>),
+    /// Open a file of another checkout.
+    OpenAcross(String, String),
+    /// Show a session.
+    Jump(dawsha_core::ids::SessionId),
+    /// Start a comment on a line of the chosen file.
+    CommentAdd(String, usize),
+    /// Edit a saved comment.
+    CommentEdit(String),
+    CommentText(String),
+    CommentSave,
+    CommentCancel,
+    /// Ask before deleting a comment.
+    CommentDelete(String),
+    CommentDeleteConfirm(bool),
+    /// Show the file and line a comment is on.
+    CommentJump(String),
+    CommentsFold,
+    NoteToggle,
+    Note(String),
+    /// Add the comments and the note to a session's input.
+    Send(Option<dawsha_core::ids::SessionId>),
+    /// The session logs were read for who wrote the chosen file's lines.
+    Blame(String, Vec<dawsha_status::activity::BlameSource>),
+}
+
+impl ReviewGroup {
+    /// The group's heading: the main checkout, else its session's title or its branch.
+    pub fn heading(&self) -> &str {
+        if self.main {
+            return "Main checkout";
+        }
+        match self.sessions.first() {
+            Some(session) => &session.title,
+            None if !self.branch.is_empty() => &self.branch,
+            None => &self.folder,
+        }
+    }
+}
+
+/// The letter a changed file is marked with: new and added files share the A.
+pub fn letter_code(file: &dawsha_git::GitFileEntry) -> char {
+    if file.untracked {
+        'A'
+    } else if file.conflicted {
+        '!'
+    } else if "MADRCT".contains(file.index) {
+        file.index
+    } else if "MADRCT".contains(file.worktree) {
+        file.worktree
+    } else {
+        'M'
+    }
 }

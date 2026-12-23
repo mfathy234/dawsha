@@ -1,6 +1,7 @@
 //! The project sidebar: the find field, the projects with their sessions and the foot, or the rail
 //! when folded. Built only from the design system.
 
+mod broadcast;
 mod care_dialogs;
 mod care_rows;
 mod menus;
@@ -210,7 +211,6 @@ pub(super) fn open(menu: Menu) -> Msg {
 mod tests {
     use super::*;
     use crate::settings::Settings;
-    use crate::theme::palette;
     use iced::advanced::layout::{Limits, Node};
     use iced::advanced::renderer::Headless;
     use iced::advanced::widget::Tree;
@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn the_sidebar_keeps_its_width_and_the_head_is_one_line() {
         for app in [App::new(None, String::new(), Settings::default()), filled()] {
-            let p = palette(app.settings.theme, app.settings.accent);
+            let p = crate::theme::palette_of(&app.settings);
             for height in [600.0, 900.0] {
                 let node = lay_out(sidebar(&app, p), height);
                 assert_eq!(node.size().width, ui::tokens::SIDEBAR);

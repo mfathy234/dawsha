@@ -63,6 +63,8 @@ pub struct AgentSettings {
     /// Environment ids where writes of saved requests do not ask.
     pub trusted: Vec<String>,
     pub body_cap: usize,
+    /// How many sent requests are kept.
+    pub history_limit: usize,
 }
 
 impl Default for AgentSettings {
@@ -71,6 +73,7 @@ impl Default for AgentSettings {
             access: AgentAccess::default(),
             trusted: Vec::new(),
             body_cap: 10 * 1024 * 1024,
+            history_limit: 500,
         }
     }
 }

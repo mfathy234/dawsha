@@ -95,6 +95,8 @@ pub struct SidebarState {
     pub care: super::care::CareState,
     /// The project dialogs and the spending watch.
     pub project_care: super::project_care::ProjectCare,
+    /// "Send to several…" and the messages still waiting.
+    pub broadcast: super::broadcast::Broadcast,
     /// The row last pressed, to tell a double click.
     pub(super) pressed: Option<(u64, Instant)>,
     pub(super) check_due: Option<Instant>,
@@ -172,18 +174,22 @@ pub enum SidebarMsg {
     Checked(Vec<(String, bool)>),
     /// A session action.
     Care(super::care::CareMsg),
+    /// "Send to several…".
+    Broadcast(super::broadcast::BroadcastMsg),
     /// A project action.
     Project(super::project_care::ProjectMsg),
 }
 
 /// Times the sessions' states and looks for the project folders, each when due.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let mut waiting = Task::none();
     if app.sidebar.clock_due.is_none_or(|due| now >= due) {
         app.sidebar.clock_due = Some(now + CLOCK_EVERY);
         time_states(app, now);
         super::care::wake_due(app);
+        waiting = super::broadcast::tick(app);
     }
-    let spending = super::project_care::tick(app, now);
+    let spending = Task::batch([waiting, super::project_care::tick(app, now)]);
     let due = app.sidebar.check_due.is_none_or(|due| now >= due);
     if app.sidebar.checking || !due {
         return spending;

@@ -43,7 +43,7 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
             app.services.live_requests = None;
         }
     }
-    if !on_services && app.layout != Layout::Home {
+    if !on_services && app.layout != Layout::Home && !app.panel.chat_shown() {
         return Task::batch(tasks);
     }
     app.services.runtime.set_panes(pane_roots(pane_pids(app)));

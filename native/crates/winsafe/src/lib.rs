@@ -1,4 +1,5 @@
-//! Safe, narrow access to Windows DPAPI for application encryption keys, the listening TCP table, and process trees.
+//! Safe, narrow access to Windows DPAPI for application encryption keys, the listening TCP table, process trees, and the
+//! web view calls of the built-in browser.
 
 pub mod agent_processes;
 pub mod listening_tcp;
@@ -6,6 +7,8 @@ pub mod presence;
 pub mod process_tree;
 pub mod sound;
 pub mod taskbar;
+#[cfg(all(windows, feature = "webview"))]
+pub mod webview;
 
 pub use listening_tcp::{listening_tcp, ListeningTcp};
 pub use presence::{PresenceFacts, PresenceSource, SystemPresenceSource};

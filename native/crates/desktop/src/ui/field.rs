@@ -354,6 +354,28 @@ pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
     editor(look, content, placeholder, on_action, height, Role::Mono)
 }
 
+/// A message to write: the same well in the interface font, with an id so it can take the keyboard.
+pub fn message_box<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    id: &'static str,
+    placeholder: &'a str,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, _, font) = Role::Body.metrics();
+    text_editor(content)
+        .id(id)
+        .on_action(on_action)
+        .placeholder(placeholder)
+        .height(Length::Fixed(height))
+        .size(size)
+        .font(font)
+        .style(move |_, status| area_style(&look, status))
+        .into()
+}
+
 fn editor<'a, M: Clone + 'a>(
     look: &Look,
     content: &'a text_editor::Content,
@@ -376,19 +398,22 @@ fn editor<'a, M: Clone + 'a>(
         .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
         .height(Length::Fixed(height))
         .padding(Padding::from([10.0, SP3]))
-        .style(move |_, status| {
-            let focused = matches!(status, text_editor::Status::Focused { .. });
-            text_editor::Style {
-                background: Background::Color(look.p.well),
-                border: Border {
-                    color: if focused { look.focus } else { look.field_ring },
-                    width: if focused { 2.0 } else { 1.0 },
-                    radius: R_TILE.into(),
-                },
-                placeholder: look.p.text3,
-                value: look.p.text,
-                selection: alpha(look.p.accent, 35.0),
-            }
-        })
+        .style(move |_, status| area_style(&look, status))
         .into()
+}
+
+/// The look of a multi-line field, for one that needs its own id.
+pub fn area_style(look: &Look, status: text_editor::Status) -> text_editor::Style {
+    let focused = matches!(status, text_editor::Status::Focused { .. });
+    text_editor::Style {
+        background: Background::Color(look.p.well),
+        border: Border {
+            color: if focused { look.focus } else { look.field_ring },
+            width: if focused { 2.0 } else { 1.0 },
+            radius: R_TILE.into(),
+        },
+        placeholder: look.p.text3,
+        value: look.p.text,
+        selection: alpha(look.p.accent, 35.0),
+    }
 }

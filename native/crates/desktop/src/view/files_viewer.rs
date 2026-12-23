@@ -251,6 +251,10 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             Msg::Files(FilesMsg::ActivateTab(index)),
         );
         item.lead = Some(ui::file_mark(&look, &tab.path));
+        item.on_hover = Some((
+            Msg::Files(FilesMsg::TabHover(Some(index))),
+            Msg::Files(FilesMsg::TabHover(None)),
+        ));
         item.italic = state.preview_tab.as_deref() == Some(tab.path.as_str());
         let unsaved: Element<'_, Msg> = if dirty {
             ui::chip::<Msg>(&look, ui::Tone::Needs, "Unsaved").into()

@@ -107,9 +107,48 @@ pub fn at(pane: &Pane, row: usize, col: usize) -> Option<Found> {
             });
         }
     }
-    plain(&line)
+    wrapped(pane, row, col).or_else(|| {
+        plain(&line)
+            .into_iter()
+            .find(|found| (found.start..found.end).contains(&col))
+    })
+}
+
+/// The most rows one address is followed across.
+const ROWS: usize = 6;
+
+/// An address that runs over rows filled to the last column, as one link. The screen does not say
+/// which rows wrapped, so a full row is taken to go on in the next.
+fn wrapped(pane: &Pane, row: usize, col: usize) -> Option<Found> {
+    let width = usize::from(pane.snapshot.cols);
+    let lines = &pane.snapshot.lines;
+    let full = |at: usize| {
+        lines[at].chars().count() >= width && pane.display_line(&lines[at]) == lines[at]
+    };
+    let mut first = row;
+    while first > 0 && row - first < ROWS && full(first - 1) {
+        first -= 1;
+    }
+    let mut last = row;
+    while last + 1 < lines.len() && last - row < ROWS && full(last) {
+        last += 1;
+    }
+    if first == last {
+        return None;
+    }
+    let before: usize = lines[first..row].iter().map(|l| l.chars().count()).sum();
+    let here = lines[row].chars().count();
+    let joined = lines[first..=last].concat();
+    let found = plain(&joined)
         .into_iter()
-        .find(|found| (found.start..found.end).contains(&col))
+        .find(|found| (found.start..found.end).contains(&(before + col)))?;
+    let spans = found.start < before || found.end > before + here;
+    spans.then(|| Found {
+        start: found.start.saturating_sub(before),
+        end: (found.end - before).min(here),
+        url: found.url,
+        hidden_address: true,
+    })
 }
 
 /// Lets one click open one link (Electron's `linkOnce`).

@@ -53,6 +53,12 @@ pub const DEFS: &[Def] = &[
     def("session.new", "New session", "", &["Ctrl+N"]),
     def("session.resume", "Resume a session", "", &["Ctrl+Shift+R"]),
     def(
+        "session.broadcast",
+        "Send to several sessions…",
+        "broadcast message all idle sessions send many",
+        &[],
+    ),
+    def(
         "compare.open",
         "Ask two agents",
         "compare worktree prompt claude codex",
@@ -133,6 +139,12 @@ pub const DEFS: &[Def] = &[
         "Sessions grid: mission control",
         "grid layout tiles equal mission control sessions",
         &[],
+    ),
+    def(
+        "session.timeline",
+        "Show the session's Timeline",
+        "history events prompts edits commands replay",
+        &["Ctrl+Shift+T"],
     ),
     def("view.session-panel", "Show or hide the session panel", "context outputs files session panel side right dock", &["Ctrl+Alt+B"]),
     def("view.grid", "Open Sessions", "back to the grid terminals", &["Ctrl+Shift+S"]),
