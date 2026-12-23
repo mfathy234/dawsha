@@ -86,3 +86,4 @@ mod files_testing_profiler;
 mod files_trash;
 mod files_tree;
 mod files_ui;
+mod focus_safety;
