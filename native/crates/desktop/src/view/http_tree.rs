@@ -1,6 +1,7 @@
 //! Renders the collections, folders and requests of the HTTP side column.
 
 use crate::app::http::folders::FolderMsg;
+use crate::app::http::tree_ops::TreeMsg;
 use crate::app::http::{HttpMenu, HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, Ink, Kind, Look, Role, Size};
@@ -20,6 +21,9 @@ fn ids(value: &Value) -> Vec<&str> {
         .map(|items| items.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default()
 }
+
+#[path = "http_tree_drag.rs"]
+mod drag;
 
 struct Tree<'a, 'b> {
     state: &'b HttpState,
@@ -58,7 +62,11 @@ pub(super) fn tree<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         .padding(ui::tokens::SP2)
         .into();
     }
-    column(tree.rows).spacing(ui::tokens::SP_H).into()
+    ui::hover_area(
+        column(tree.rows).spacing(ui::tokens::SP_H),
+        Msg::Http(HttpMsg::HoverKeyValue(None)),
+        Msg::Http(HttpMsg::Tree(TreeMsg::Left)),
+    )
 }
 
 fn empty<'a>(look: &Look) -> Element<'a, Msg> {
@@ -153,6 +161,7 @@ impl<'a> Tree<'a, '_> {
         ];
         self.branch(
             id,
+            id,
             text(collection, "name").unwrap_or("Collection"),
             open,
             0,
@@ -166,6 +175,7 @@ impl<'a> Tree<'a, '_> {
 
     fn branch(
         &mut self,
+        collection_id: &str,
         id: &str,
         name: &str,
         open: bool,
@@ -188,13 +198,7 @@ impl<'a> Tree<'a, '_> {
         let content = row![ui::icon_sized(chevron, 12.0, self.look.p.text3), label,]
             .spacing(6)
             .align_y(Vertical::Center);
-        let base = http_kit::tree_row(
-            self.look,
-            content,
-            false,
-            indent(depth),
-            Msg::Http(HttpMsg::ToggleCollection(id.to_owned())),
-        );
+        let base = self.draggable(collection_id, id, content.into(), false, indent(depth));
         let row = self.with_menu(base, id, menu);
         self.rows.push(row);
     }
@@ -214,12 +218,20 @@ impl<'a> Tree<'a, '_> {
                         .iter()
                         .any(|item| item == id);
                 self.branch(
+                    collection_id,
                     id,
                     text(folder, "name").unwrap_or("Folder"),
                     open,
                     depth,
                     false,
                     vec![
+                        (
+                            "New request",
+                            HttpMsg::Tree(TreeMsg::NewIn(
+                                collection_id.to_owned(),
+                                (*id).to_owned(),
+                            )),
+                        ),
                         (
                             "New folder",
                             HttpMsg::Folder(FolderMsg::New(
@@ -262,25 +274,44 @@ impl<'a> Tree<'a, '_> {
         };
         let name = text(request, "name").unwrap_or("Request");
         let selected = self.state.request_tab_id.as_deref() == Some(id);
-        let open = Msg::Http(HttpMsg::SelectRequestInCollection(
-            collection_id.to_owned(),
-            id.to_owned(),
-        ));
         let content = row![
             container(http_kit::method_word(self.look, method))
                 .width(Length::Fixed(36.0))
                 .align_x(Horizontal::Right),
-            http_kit::elided(self.look, Role::Body, Ink::Text, None, name),
+            container(http_kit::elided(
+                self.look,
+                Role::Body,
+                Ink::Text,
+                None,
+                name
+            ))
+            .width(Length::Fill),
         ]
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center);
-        let base = http_kit::tree_row(self.look, content, selected, indent(depth), open.clone());
+        let examples = request["examples"].as_array().map_or(0, Vec::len);
+        let content = content.push((examples > 0).then(|| {
+            ui::line(
+                self.look,
+                Role::Caption,
+                Ink::Text3,
+                format!("{examples} ex"),
+            )
+        }));
+        let base = self.draggable(collection_id, id, content.into(), selected, indent(depth));
         let menu = vec![
             (
                 "Open",
                 HttpMsg::SelectRequestInCollection(collection_id.to_owned(), id.to_owned()),
             ),
             ("Duplicate", HttpMsg::DuplicateRequest(id.to_owned())),
+            (
+                "Rename request…",
+                HttpMsg::Tree(TreeMsg::RenameRequest(
+                    collection_id.to_owned(),
+                    id.to_owned(),
+                )),
+            ),
             (
                 "Delete request…",
                 HttpMsg::AskDeleteRequestId(id.to_owned()),

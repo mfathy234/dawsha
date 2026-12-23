@@ -6,13 +6,16 @@ use crate::app::Msg;
 use crate::ui::http_kit::{self, Hue};
 use crate::ui::{self, http_buttons, Ink, Kind, Look, Role, Size};
 use iced::alignment::{Horizontal, Vertical};
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
 #[path = "http_response_detail.rs"]
 pub(super) mod detail;
-use detail::{body, pairs, test_rows, timing};
+use detail::{body, filtered_tests, pairs, timing};
+
+#[path = "http_response_diff.rs"]
+mod changes;
 
 /// The colour of an HTTP status.
 pub(super) fn status_hue(status: u64) -> Hue {
@@ -54,7 +57,7 @@ pub(super) fn response_panel<'a>(state: &'a HttpState, look: &Look) -> Element<'
         match &state.response {
             None => empty(look),
             Some(response) => match response["error"].as_str() {
-                Some(error) => failed(look, error),
+                Some(error) => failed(look, error, &state.tools.hint),
                 None => answered(state, look, response),
             },
         }
@@ -146,19 +149,13 @@ fn sending<'a>(look: &Look) -> Element<'a, Msg> {
     .into()
 }
 
-fn failed<'a>(look: &Look, error: &str) -> Element<'a, Msg> {
+fn failed<'a>(look: &Look, error: &str, hint: &str) -> Element<'a, Msg> {
     let first = error.lines().next().unwrap_or("The request failed.");
     column![
         meta(look, vec![http_kit::hued(look, Hue::Red, "Could not send")]),
         centred(column![
             ui::tc(look, Role::Label, Ink::Danger, first.to_owned()).align_x(Horizontal::Center),
-            ui::tc(
-                look,
-                Role::Secondary,
-                Ink::Text3,
-                "Check the address and the environment, then try again."
-            )
-            .align_x(Horizontal::Center),
+            ui::tc(look, Role::Secondary, Ink::Text3, hint.to_owned()).align_x(Horizontal::Center),
             row![
                 action(look, "Try again", HttpMsg::Send),
                 action(
@@ -175,24 +172,130 @@ fn failed<'a>(look: &Look, error: &str) -> Element<'a, Msg> {
     .into()
 }
 
+fn cookies<'a>(look: &Look, rows: &[Value]) -> Element<'a, Msg> {
+    let clear = container(
+        ui::btn(look, Kind::Ghost, "Clear cookie jar…")
+            .size(Size::Sm)
+            .on_press(Msg::Http(HttpMsg::AskClearCookies)),
+    )
+    .padding(Padding::from([ui::tokens::SP2, ui::tokens::SP2]));
+    let full: Vec<Value> = rows
+        .iter()
+        .map(|cookie| {
+            let text = |key: &str| cookie[key].as_str().unwrap_or("");
+            let mut about = vec![text("value").to_owned()];
+            about.push(format!("{}{}", text("domain"), text("path")));
+            about.push(cookie["expires"].as_str().unwrap_or("Session").to_owned());
+            for (key, word) in [("httpOnly", "HttpOnly"), ("secure", "Secure")] {
+                if cookie[key] == true {
+                    about.push(word.to_owned());
+                }
+            }
+            about.retain(|part| !part.is_empty());
+            serde_json::json!({"name": text("name"), "about": about.join(" · ")})
+        })
+        .collect();
+    column![
+        container(pairs(
+            look,
+            &full,
+            ["name", "about"],
+            "This response set no cookies."
+        ))
+        .height(Length::Fill),
+        clear
+    ]
+    .into()
+}
+
 fn rows_of<'a>(response: &'a Value, key: &str) -> &'a [Value] {
     response[key].as_array().map_or(&[], Vec::as_slice)
+}
+
+/// What the line above a response says and offers.
+struct Answer {
+    status: u64,
+    text: String,
+    time: Option<String>,
+    size: Option<String>,
+    example: bool,
+    baseline: bool,
+}
+
+/// A narrow panel gives up the status words, then the time and size, so the two actions stay in reach.
+fn answer_bar<'a>(look: &Look, answer: Answer) -> Element<'a, Msg> {
+    let look = *look;
+    responsive(move |room| {
+        let look = &look;
+        let words = if room.width < 320.0 {
+            answer.status.to_string()
+        } else {
+            format!("{} {}", answer.status, answer.text)
+        };
+        let mut items = vec![http_kit::status_pill(
+            look,
+            status_hue(answer.status),
+            words,
+        )];
+        if room.width >= 240.0 {
+            for fact in [&answer.time, &answer.size].into_iter().flatten() {
+                items.push(ui::line(look, Role::MonoSm, Ink::Text2, fact.clone()).into());
+            }
+        }
+        items.push(Space::new().width(Length::Fill).into());
+        let act = |icon, words: &'static str, on: bool, message: HttpMsg| {
+            ui::icon_btn(
+                look,
+                icon,
+                words,
+                ui::IconSize::Sm,
+                on,
+                Some(Msg::Http(message)),
+            )
+        };
+        if answer.example {
+            items.push(act(
+                ui::icons::SAVE,
+                "Save as example",
+                false,
+                HttpMsg::SaveExample,
+            ));
+        }
+        items.push(if answer.baseline {
+            act(
+                ui::icons::PIN,
+                "Unpin baseline: stop comparing with the pinned response",
+                true,
+                HttpMsg::UnpinBaseline,
+            )
+        } else {
+            act(
+                ui::icons::PIN,
+                "Pin as baseline: compare later responses of this request with this one",
+                false,
+                HttpMsg::PinBaseline,
+            )
+        });
+        meta(look, items)
+    })
+    .height(Length::Shrink)
+    .into()
 }
 
 fn answered<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -> Element<'a, Msg> {
     let status = response["status"].as_u64().unwrap_or(0);
     let status_text = response["statusText"].as_str().unwrap_or("");
-    let mut items = vec![http_kit::status_pill(
+    let bar = answer_bar(
         look,
-        status_hue(status),
-        format!("{status} {status_text}"),
-    )];
-    if let Some(ms) = response["timing"]["totalMs"].as_f64() {
-        items.push(ui::line(look, Role::MonoSm, Ink::Text2, format_ms(ms)).into());
-    }
-    if let Some(bytes) = response["bodyBytes"].as_u64() {
-        items.push(ui::line(look, Role::MonoSm, Ink::Text2, format_bytes(bytes)).into());
-    }
+        Answer {
+            status,
+            text: status_text.to_owned(),
+            time: response["timing"]["totalMs"].as_f64().map(format_ms),
+            size: response["bodyBytes"].as_u64().map(format_bytes),
+            example: state.request_tab_id.is_some(),
+            baseline: state.diff.has_baseline,
+        },
+    );
     let tests = rows_of(response, "tests");
     let passed = tests
         .iter()
@@ -218,34 +321,40 @@ fn answered<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -> Eleme
         ),
         (ResponseSection::Timing, "Timing", None),
     ];
+    // A tab with nothing to compare shows the body, and keeps its choice for the next response.
+    let chosen = match (state.response_tab, &state.diff.view) {
+        (ResponseSection::Diff, None) => ResponseSection::Body,
+        (section, _) => section,
+    };
+    let mut sections = sections.to_vec();
+    if let Some(diff) = &state.diff.view {
+        let badge = if diff.differs { "changed" } else { "same" };
+        sections.push((ResponseSection::Diff, "Diff", Some(badge.to_owned())));
+    }
     let tabs = sections
         .into_iter()
         .map(|(section, label, count)| SectionTab {
             label,
             count,
-            selected: state.response_tab == section,
+            selected: chosen == section,
             open: Msg::Http(HttpMsg::SetResponseSection(section)),
         })
         .collect();
-    let content: Element<'a, Msg> = match state.response_tab {
+    let content: Element<'a, Msg> = match chosen {
+        ResponseSection::Diff => changes::diff(state, look),
         ResponseSection::Headers => pairs(
             look,
             rows_of(response, "headers"),
             ["key", "value"],
             "No headers came back.",
         ),
-        ResponseSection::Cookies => pairs(
-            look,
-            rows_of(response, "cookies"),
-            ["name", "value"],
-            "The response set no cookies.",
-        ),
-        ResponseSection::Tests => test_rows(look, tests),
+        ResponseSection::Cookies => cookies(look, rows_of(response, "cookies")),
+        ResponseSection::Tests => filtered_tests(state, look, tests),
         ResponseSection::Timing => timing(look, response),
         ResponseSection::Body | ResponseSection::Request => body(state, look, response),
     };
     column![
-        meta(look, items),
+        bar,
         container(http_more_tabs::strip(
             look,
             tabs,
@@ -265,6 +374,6 @@ fn answered<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -> Eleme
     .into()
 }
 
-fn scroll<'a>(look: &Look, content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
+pub(super) fn scroll<'a>(look: &Look, content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
     ui::scroll_sized(look, content, Length::Fill, Length::Fill)
 }

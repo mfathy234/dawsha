@@ -57,7 +57,11 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         String::new()
     };
     let look = Look::new(p);
-    let card = ui::floating_card(&look, question(app, &look, pending, more, true), WIDTH);
+    let card = ui::floating_card(
+        &look,
+        question(app, &look, pending, more, true, false),
+        WIDTH,
+    );
     Some(
         container(opaque(card))
             .padding(ui::tokens::SP4)
@@ -76,6 +80,7 @@ pub(in crate::view) fn question(
     pending: Pending,
     more: String,
     can_allow: bool,
+    can_edit: bool,
 ) -> Element<'static, Msg> {
     let id = pending.id;
     let ask = pending.approval;
@@ -140,13 +145,21 @@ pub(in crate::view) fn question(
         row![
             ui::tc(look, Role::Caption, Ink::Text2, more),
             Space::new().width(Length::Fill),
-            answer(Kind::Default, "Deny", Some(HttpAgentMsg::Deny(id))),
-            answer(
-                Kind::Primary,
-                "Allow",
-                can_allow.then_some(HttpAgentMsg::Allow(id))
-            ),
         ]
+        .push(
+            can_edit.then(|| answer(Kind::Ghost, "Edit first", Some(HttpAgentMsg::EditFirst(id)))),
+        )
+        .push(
+            row![
+                answer(Kind::Default, "Deny", Some(HttpAgentMsg::Deny(id))),
+                answer(
+                    Kind::Primary,
+                    "Allow",
+                    can_allow.then_some(HttpAgentMsg::Allow(id))
+                ),
+            ]
+            .spacing(ui::tokens::SP2),
+        )
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center),
     );

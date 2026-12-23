@@ -196,6 +196,16 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if let Some(message) = super::db::dismiss(app) {
         return Some(message);
     }
+    if app.http.mocks.delete.is_some() || app.http.mocks.remove_route.is_some() {
+        return Some(Msg::Http(super::http::HttpMsg::Mock(
+            super::http::mocks::MockMsg::Cancel,
+        )));
+    }
+    if app.http.save_as.is_some() {
+        return Some(Msg::Http(super::http::HttpMsg::Tree(
+            super::http::tree_ops::TreeMsg::SaveCancel,
+        )));
+    }
     if app.http.delete_request.is_some() {
         return Some(Msg::Http(super::http::HttpMsg::CancelDelete));
     }

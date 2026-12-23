@@ -143,6 +143,24 @@ pub struct HttpState {
     pub header_count: usize,
     /// Active response detail section.
     pub response_tab: ResponseSection,
+    /// The variable matrix, shown instead of the environment editor.
+    pub matrix: Option<super::matrix::MatrixState>,
+    /// The "All projects" tree, shown instead of this project's.
+    pub all_projects: Option<super::projects::AllProjects>,
+    /// A request of another project, opened once that project is loaded.
+    pub open_after_load: Option<(Option<String>, String, String)>,
+    /// The variable whose card is open.
+    pub variable_card: Option<String>,
+    /// The row being dragged in the tree: collection and item.
+    pub drag: Option<(String, String)>,
+    /// The save dialog of a request without a collection.
+    pub save_as: Option<super::tree_ops::SaveAs>,
+    /// The session HTTP was opened from.
+    pub return_to: Option<super::tree_ops::ReturnTo>,
+    /// Search, folding, the tests filter and the failure hint.
+    pub tools: super::response_tools::ResponseTools,
+    /// Pinned baselines and the comparison with the shown response.
+    pub diff: super::diff::DiffState,
     /// Whether response JSON is shown raw.
     pub response_raw: bool,
     /// JSON editor for the selected request, including all supported auth and body kinds.
@@ -217,12 +235,12 @@ pub struct HttpState {
     pub delete_environment: Option<(String, String)>,
     /// Destination folder id for Move, empty means the collection root.
     pub move_parent: String,
-    /// Active per-collection loopback server.
-    pub mock_server: Option<dawsha_http::MockServer>,
-    /// Manager that owns the active mock listener.
-    pub mock_manager: Option<Arc<dawsha_http::MockServers>>,
+    /// Saved mock servers of the project and their editors.
+    pub mocks: super::mocks::Mocks,
     /// The project whose data is in this state; `None` is the personal workspace.
     pub owner: Option<String>,
+    /// Runs and late errors of projects that are not on the screen.
+    pub parked: super::parked::Parked,
     /// Changes on disk made by another program.
     pub disk_state: DiskState,
     /// Scripts waiting for the person to trust them.
@@ -468,6 +486,8 @@ pub enum ResponseSection {
     Timing,
     /// Request sent to the server.
     Request,
+    /// The response against the pinned baseline.
+    Diff,
 }
 
 /// Workspace data, cookie history, saved HTTP history, layout and code drawer state.

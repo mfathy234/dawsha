@@ -72,7 +72,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         | "files.references"
         | "files.rename"
         | "files.calls" => files && app.files.active.is_some(),
-        "http.new" => app.http.workspace.is_some(),
+        "http.new" | "http.paste" => app.http.workspace.is_some(),
         "view.grid-layout" => app.layout != Layout::Grid,
         "view.board" => app.layout != Layout::Board,
         "view.panel" => app.layout != Layout::Panel,
@@ -210,6 +210,9 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "tools.diff" => tool(ToolPage::Diff),
         "tools.converter" => tool(ToolPage::Converter),
         "http.open" => vec![Msg::SetLayout(Layout::Http)],
+        "http.paste" => vec![Msg::Http(crate::app::http::HttpMsg::Tree(
+            crate::app::http::tree_ops::TreeMsg::PasteCurl,
+        ))],
         "http.new" => vec![
             Msg::SetLayout(Layout::Http),
             Msg::Http(crate::app::http::HttpMsg::AddRequest),

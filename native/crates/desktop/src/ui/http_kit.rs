@@ -450,3 +450,88 @@ pub fn elided<'a, M: 'a>(
     .height(Length::Fixed(role.metrics().1))
     .into()
 }
+
+/// One line of a response comparison, tinted when it was added or removed.
+pub fn diff_line<'a, M: 'a>(look: &Look, tint: Option<Hue>, text: String) -> Element<'a, M> {
+    let ink = if tint.is_some() {
+        super::Ink::Text
+    } else {
+        super::Ink::Text2
+    };
+    let words = container(
+        super::tc(look, Role::MonoSm, ink, text)
+            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+    )
+    .width(Length::Fill)
+    .padding([1.0, super::tokens::SP3]);
+    match tint {
+        Some(tint) => {
+            let color = iced::Color {
+                a: 0.14,
+                ..hue(look, tint)
+            };
+            fill(color, 0.0, words).width(Length::Fill).into()
+        }
+        None => words.into(),
+    }
+}
+
+/// A line of the response body, tinted when it holds what is searched for.
+pub fn matched<'a, M: 'a>(look: &Look, found: bool, content: Element<'a, M>) -> Element<'a, M> {
+    if !found {
+        return content;
+    }
+    let color = iced::Color {
+        a: 0.18,
+        ..hue(look, Hue::Amber)
+    };
+    fill(color, 0.0, content).width(Length::Fill).into()
+}
+
+/// A tree row that can be dragged: it reports the press and the release instead of a click.
+pub fn drag_row<'a, M: Clone + 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    selected: bool,
+    hovered: bool,
+    indent: f32,
+    on_press: M,
+    on_release: M,
+) -> Element<'a, M> {
+    let color = if selected {
+        look.accent_soft
+    } else if hovered {
+        look.hover
+    } else {
+        Color::TRANSPARENT
+    };
+    let face = fill(color, R_TILE, content)
+        .width(Length::Fill)
+        .height(Length::Fixed(28.0))
+        .padding(Padding {
+            top: 0.0,
+            bottom: 0.0,
+            left: indent,
+            right: SP2,
+        })
+        .align_y(Vertical::Center);
+    iced::widget::mouse_area(face)
+        .on_press(on_press)
+        .on_release(on_release)
+        .interaction(iced::mouse::Interaction::Pointer)
+        .into()
+}
+
+/// Scrolls a wide table both ways.
+pub fn scroll_both<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    use iced::widget::scrollable::{Direction, Scrollable, Scrollbar};
+    let bar = Scrollbar::new().width(8).scroller_width(8);
+    Scrollable::new(content)
+        .direction(Direction::Both {
+            vertical: bar,
+            horizontal: bar,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
