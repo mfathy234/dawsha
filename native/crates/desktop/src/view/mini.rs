@@ -22,6 +22,8 @@ const COUNT_ROOM: f32 = 20.0;
 const CHIP_ROOM: f32 = 28.0;
 /// How many other sessions the detail header offers.
 const TILES_MAX: usize = 4;
+/// The group of the sessions that wait for an answer.
+const NEEDS: &str = "Needs you";
 /// Where a row's title starts, so Review lines up under it.
 const REVIEW_INSET: f32 = 40.0;
 
@@ -29,12 +31,7 @@ const REVIEW_INSET: f32 = 40.0;
 pub fn mini_window(app: &App) -> Element<'_, Msg> {
     let p = crate::theme::palette_of(&app.settings);
     let look = Look::new(p);
-    let rows = mini::visible_rows(&app.panes, &app.mini_hidden)
-        .into_iter()
-        .filter(|row| {
-            app.settings.mini_idle_open || matches!(row.pill, Pill::NeedsYou | Pill::Working)
-        })
-        .collect::<Vec<_>>();
+    let rows = mini::visible_rows(&app.panes, &app.mini_hidden);
     let hidden = app
         .panes
         .iter()
@@ -264,7 +261,14 @@ fn session_list(app: &App, look: &Look, rows: Vec<Row>, hidden: usize) -> Elemen
     let mut list: Column<'static, Msg> = Column::new().spacing(2);
     if rows.is_empty() {
         list = list
-            .push(ui::empty_line(look, "No sessions open"))
+            .push(ui::empty_line(
+                look,
+                if hidden > 0 {
+                    "No sessions shown"
+                } else {
+                    "No sessions open"
+                },
+            ))
             .push(Space::new().height(ui::tokens::SP3))
             .push(
                 ui::btn(look, ui::Kind::Primary, "New session")
@@ -272,23 +276,34 @@ fn session_list(app: &App, look: &Look, rows: Vec<Row>, hidden: usize) -> Elemen
                     .on_press(Msg::MiniNew),
             );
     }
-    for row in rows {
-        let pane = app.panes.get(row.pane);
-        let todo = pane.and_then(|pane| app.todo_feed.get(&pane.snapshot.session));
-        let plan = pane
-            .and_then(|pane| app.todo_plans.get(&pane.snapshot.session))
-            .map(Vec::as_slice);
-        let prompt = pane.and_then(mini::permission_prompt);
-        let session_id = pane.map(|pane| pane.snapshot.session.0);
-        let details = with_pull(app, &row, session_id, row_details(todo, plan));
-        list = list.push(session_row(
-            look,
-            row,
-            details,
-            prompt,
-            session_id,
-            app.settings.theme,
-        ));
+    let (idle, busy): (Vec<Row>, Vec<Row>) = rows
+        .into_iter()
+        .partition(|row| matches!(row.pill, Pill::Idle | Pill::Ended));
+    let (needs, working): (Vec<Row>, Vec<Row>) =
+        busy.into_iter().partition(|row| row.pill == Pill::NeedsYou);
+    // With nothing else on the list the idle sessions always show, so there is nothing to fold.
+    let alone = needs.is_empty() && working.is_empty();
+    let open = alone || app.settings.mini_idle_open;
+    for (title, group, folds) in [
+        (NEEDS, needs, false),
+        ("Working", working, false),
+        ("Idle", idle, !alone),
+    ] {
+        if group.is_empty() {
+            continue;
+        }
+        let count = group.len();
+        list = list.push(if folds {
+            ui::fold_head(look, title, count, open, None, Msg::MiniToggleIdle)
+        } else {
+            group_name(look, title, count)
+        });
+        if folds && !open {
+            continue;
+        }
+        for row in group {
+            list = list.push(listed(app, look, row));
+        }
     }
     if hidden > 0 {
         list = list.push(
@@ -303,6 +318,35 @@ fn session_list(app: &App, look: &Look, rows: Vec<Row>, hidden: usize) -> Elemen
         );
     }
     list.into()
+}
+
+/// A group's name and how many sessions it holds.
+fn group_name(look: &Look, title: &'static str, count: usize) -> Element<'static, Msg> {
+    let ink = if title == NEEDS {
+        Ink::Needs
+    } else {
+        Ink::Text
+    };
+    row![
+        ui::line(look, Role::Label, ink, title),
+        ui::line(look, Role::Secondary, Ink::Text3, count.to_string()),
+    ]
+    .spacing(ui::tokens::SP2)
+    .padding([ui::tokens::SP1, 0.0])
+    .into()
+}
+
+/// One session of the list with what it is doing.
+fn listed(app: &App, look: &Look, row: Row) -> Element<'static, Msg> {
+    let pane = app.panes.get(row.pane);
+    let todo = pane.and_then(|pane| app.todo_feed.get(&pane.snapshot.session));
+    let plan = pane
+        .and_then(|pane| app.todo_plans.get(&pane.snapshot.session))
+        .map(Vec::as_slice);
+    let prompt = pane.and_then(mini::permission_prompt);
+    let session_id = pane.map(|pane| pane.snapshot.session.0);
+    let details = with_pull(app, &row, session_id, row_details(todo, plan));
+    session_row(look, row, details, prompt, session_id, app.settings.theme)
 }
 
 fn session_row(
