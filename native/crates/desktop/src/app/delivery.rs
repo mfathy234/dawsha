@@ -16,6 +16,7 @@ use crate::delivery_ui::{self as ui, Armed, DeliveryMsg as Dm};
 use crate::recent;
 use crate::worktrees_ui::{self as wt, CleanupAsk, CleanupState};
 use dawsha_workspace::{CleanupItem, CleanupList, CleanupOutcome};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// How often the list is read while a merge waits for its checks.
@@ -157,6 +158,18 @@ fn open_paths(app: &App) -> Vec<String> {
         .collect()
 }
 
+/// Branches whose pull request is known to be merged, with the commit it ended on.
+fn merged_heads(app: &App) -> HashMap<String, String> {
+    app.pr_watch
+        .states
+        .values()
+        .filter(|state| {
+            state.phase == "merged" && !state.head_ref.is_empty() && !state.head_sha.is_empty()
+        })
+        .map(|state| (state.head_ref.clone(), state.head_sha.clone()))
+        .collect()
+}
+
 fn chosen_folder(app: &mut App) -> Option<String> {
     let folder = app.settings.folder.clone();
     if folder.is_none() {
@@ -170,9 +183,10 @@ fn open_cleanup(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let open = open_paths(app);
+    let merged = merged_heads(app);
     Task::perform(
         async move {
-            let result = list_worktrees(&folder, &open, false);
+            let result = list_worktrees(&folder, &open, false, merged);
             (folder, result)
         },
         |(folder, result)| wrap(Dm::CleanupListed(folder, result)),
@@ -202,6 +216,7 @@ fn cleanup_listed(app: &mut App, folder: String, result: Result<CleanupList, Str
 
 fn refresh_cleanup(app: &mut App) -> Task<Msg> {
     let open = open_paths(app);
+    let merged = merged_heads(app);
     let Some(state) = app.delivery.cleanup.as_mut() else {
         return Task::none();
     };
@@ -211,7 +226,7 @@ fn refresh_cleanup(app: &mut App) -> Task<Msg> {
     state.status = "Fetching from the remote...".to_string();
     let folder = state.folder.clone();
     Task::perform(
-        async move { list_worktrees(&folder, &open, true) },
+        async move { list_worktrees(&folder, &open, true, merged) },
         |result| wrap(Dm::CleanupRefreshed(result)),
     )
 }
@@ -268,6 +283,7 @@ fn confirm_risks(app: &mut App) -> Task<Msg> {
 
 fn run_removal(app: &mut App, items: Vec<CleanupItem>) -> Task<Msg> {
     let open = open_paths(app);
+    let merged = merged_heads(app);
     let Some(state) = app.delivery.cleanup.as_mut() else {
         return Task::none();
     };
@@ -276,7 +292,7 @@ fn run_removal(app: &mut App, items: Vec<CleanupItem>) -> Task<Msg> {
     state.status = "Removing…".to_string();
     let folder = state.folder.clone();
     Task::perform(
-        async move { remove_worktrees(&folder, &open, items) },
+        async move { remove_worktrees(&folder, &open, items, merged) },
         |result| wrap(Dm::CleanupRemoved(result)),
     )
 }

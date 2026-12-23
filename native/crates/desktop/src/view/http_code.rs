@@ -11,7 +11,7 @@ use crate::ui::{self, http_field, IconSize, Ink, Look, Role};
 use iced::widget::{column, container, mouse_area, opaque, responsive, row, stack};
 use iced::{Element, Length, Padding};
 
-const FONT: f32 = 12.0;
+pub(super) const FONT: f32 = 12.0;
 const CARD_WIDTH: f32 = 280.0;
 const CARD_ROOM: f32 = 140.0;
 const FIND_HEIGHT: f32 = 38.0;

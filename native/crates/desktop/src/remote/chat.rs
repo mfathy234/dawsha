@@ -89,22 +89,62 @@ pub(super) fn send_chat(
     Ok(())
 }
 
+const START_WAIT: Duration = Duration::from_secs(5);
+
+/// Says in this window that an agent stayed idle after a phone's message.
+fn watch_starts(app: &mut App, now: Instant) {
+    let watched = std::mem::take(&mut app.remote_prompt_watch);
+    for (session, due) in watched {
+        let Some(pane) = app
+            .panes
+            .iter()
+            .find(|pane| pane.snapshot.session == session && !pane.ended())
+        else {
+            continue;
+        };
+        if matches!(
+            pane.activity,
+            Some(
+                dawsha_status::rules::RuleState::Working | dawsha_status::rules::RuleState::Blocked
+            )
+        ) {
+            continue;
+        }
+        if now < due {
+            app.remote_prompt_watch.push((session, due));
+        } else if app.settings.agent_status.prompt_start_notice {
+            app.status = format!("{} did not start; check the pane", pane.name);
+        }
+    }
+}
+
 /// Presses Enter for messages whose pause is over, after checking the session again.
 pub fn advance_chat_sends(app: &mut App, now: Instant) {
     let (due, later): (Vec<_>, Vec<_>) = std::mem::take(&mut app.remote_pending_chat)
         .into_iter()
         .partition(|send| send.at <= now);
     app.remote_pending_chat = later;
+    watch_starts(app, now);
     for send in due {
         let result = if now >= send.deadline {
             Err(NO_ANSWER.to_owned())
         } else {
-            ready_pane(app, send.session).map(|_| ()).and_then(|()| {
+            let ready = ready_pane(app, send.session).map(|_| ());
+            if let Err(reason) = &ready {
+                app.status.clone_from(reason);
+            }
+            ready.and_then(|()| {
                 send_input(app, send.session, crate::chat::SUBMIT.to_vec())
                     .then(|| RemoteReply::Json(json!({"ok":true})))
                     .ok_or_else(|| UNREACHABLE.to_owned())
             })
         };
+        if result.is_ok() {
+            app.remote_prompt_watch
+                .retain(|(session, _)| *session != send.session);
+            app.remote_prompt_watch
+                .push((send.session, now + START_WAIT));
+        }
         let _ = send.reply.send(result);
     }
 }

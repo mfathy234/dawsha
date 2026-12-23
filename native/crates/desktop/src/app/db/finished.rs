@@ -80,7 +80,10 @@ pub(super) fn finished(app: &mut App, result: DbResult) -> Task<Msg> {
                     app.db.candidates = candidates;
                     app.db.discovery_open = true;
                 }
-                Err(error) => app.db.status = error,
+                Err(error) => {
+                    app.db.status_error = error.clone();
+                    app.db.status = error;
+                }
                 Ok(_) => {}
             }
             Task::none()
@@ -133,7 +136,10 @@ fn form(app: &mut App, request: u64, outcome: Result<DbPayload, String>) -> Task
                 return open_selected(app);
             }
         }
-        Err(error) => app.db.status = error,
+        Err(error) => {
+            app.db.status_error = error.clone();
+            app.db.status = error;
+        }
         Ok(_) => {}
     }
     Task::none()

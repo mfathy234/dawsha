@@ -85,13 +85,14 @@ pub(super) fn row(
     let line = chat_rows::tool_line(look, line_of(draw, place, call), toggle);
     let mut body = column![line].spacing(ui::tokens::SP1);
     if let Some(card) = card_of(draw, call) {
-        body = body.push(card);
+        body = body.push(chat_rows::inset(card));
     }
     if let Some(found) = message::pictures(draw, row) {
-        body = body.push(container(found).padding(iced::Padding::ZERO.left(ui::tokens::SP6)));
+        let found = container(found).padding(iced::Padding::ZERO.left(ui::tokens::SP6));
+        body = body.push(chat_rows::inset(found));
     }
     if draw.app.turns.open_tools.contains(&call.id) {
-        body = body.push(detail(draw, row, call));
+        body = body.push(chat_rows::inset(detail(draw, row, call)));
     }
     body.into()
 }

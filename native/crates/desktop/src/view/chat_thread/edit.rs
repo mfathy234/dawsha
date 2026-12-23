@@ -80,7 +80,8 @@ fn foot(
             "Show less".to_string()
         } else {
             let hidden = diff.lines.len() - shown + diff.more;
-            format!("Show {hidden} more lines")
+            let lines = if hidden == 1 { "line" } else { "lines" };
+            format!("Show {hidden} more {lines}")
         };
         let toggle = msg(ChatViewMsg::Toggle(key));
         left = left.push(chat_rows::text_link(look, label, toggle));

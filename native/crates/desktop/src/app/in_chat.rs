@@ -15,6 +15,8 @@ pub struct Continue {
     pub launcher: usize,
     pub folder: String,
     pub error: Option<String>,
+    /// Set for Continue in another agent: where the conversation was saved, when it could be.
+    pub saved: Option<Option<std::path::PathBuf>>,
 }
 
 /// Hands the tab what Settings say about its looks.
@@ -148,6 +150,7 @@ fn open_continue(app: &mut App) -> Task<Msg> {
         launcher,
         folder,
         error: None,
+        saved: None,
     });
     iced::widget::operation::focus(CONTINUE_ID)
 }
@@ -165,6 +168,31 @@ fn start(app: &mut App) -> Task<Msg> {
     app.panel.session.ui.next = None;
     super::worktree_flow::start_agent(app, launcher, folder, Some(text));
     Task::none()
+}
+
+fn saved(app: &App) -> Option<std::path::PathBuf> {
+    app.panel.session.ui.next.as_ref()?.saved.clone()?
+}
+
+/// Shows the saved conversation in its folder, and nothing outside the folder Dawsha saves them in.
+fn reveal_saved(app: &App) -> Task<Msg> {
+    let Some(path) = saved(app) else {
+        return Task::none();
+    };
+    let launcher = app.file_launcher.clone();
+    Task::perform(
+        async move {
+            let dir = dawsha_supervisor::paths::data_dir().join("handoffs");
+            let name = path.file_name().and_then(|name| name.to_str());
+            crate::file_actions::run_file_action(
+                launcher.as_ref(),
+                &dir,
+                name,
+                &crate::file_actions::FileAction::Reveal,
+            )
+        },
+        |result| Msg::Files(crate::files_ui::FilesMsg::PathRan(result)),
+    )
 }
 
 /// The order with `card` moved `step` places, kept inside the list.
@@ -276,6 +304,13 @@ pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
         }
         InChatMsg::ContinueStart => return start(app),
         InChatMsg::ContinueCancel => app.panel.session.ui.next = None,
+        InChatMsg::CopySaved => {
+            if let Some(path) = saved(app) {
+                app.status = "Path copied".into();
+                return super::clips::copied(app, path.display().to_string());
+            }
+        }
+        InChatMsg::RevealSaved => return reveal_saved(app),
         other => {
             app.panel.session.ui.menu = menu;
             app.panel.session.ui.update(other);

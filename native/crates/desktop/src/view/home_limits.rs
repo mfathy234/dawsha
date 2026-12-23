@@ -15,7 +15,17 @@ use super::home_marks::agent_mark;
 /// From this many columns the cards sit side by side.
 const SIDE_BY_SIDE: u16 = 5;
 
-pub(super) fn limits_column(app: &App, cell: Cell, p: Palette) -> Element<'static, Msg> {
+pub(super) fn side_by_side(cell: Cell) -> bool {
+    cell.span >= SIDE_BY_SIDE
+}
+
+/// The limit cards, filling the cell or, when `natural`, only as high as they are.
+pub(super) fn limits_column(
+    app: &App,
+    cell: Cell,
+    natural: bool,
+    p: Palette,
+) -> Element<'static, Msg> {
     let look = Look::new(p);
     let accounts = &app.panel.accounts;
     let cards = all_limits(app);
@@ -48,10 +58,11 @@ pub(super) fn limits_column(app: &App, cell: Cell, p: Palette) -> Element<'stati
         .view
         .as_ref()
         .is_some_and(|view| view.rows.len() > 1);
+    let under = side_by_side(cell);
     items.extend(cards.iter().map(|item| {
         let mut item = item.clone();
         item.active &= several;
-        account_card(&item, theme, framed, p)
+        account_card(&item, theme, framed, under, natural, p)
     }));
     if items.is_empty() && installed().is_some() {
         items.push(dash::plain_card(
@@ -75,16 +86,22 @@ pub(super) fn limits_column(app: &App, cell: Cell, p: Palette) -> Element<'stati
             },
             theme,
             framed,
+            under,
+            natural,
             p,
         ));
     }
-    if cell.span >= SIDE_BY_SIDE {
+    if side_by_side(cell) {
         items
             .into_iter()
             .fold(Row::new().spacing(ui::tokens::SP4), |list, item| {
                 list.push(item)
             })
-            .height(Length::Fill)
+            .height(if natural {
+                Length::Shrink
+            } else {
+                Length::Fill
+            })
             .into()
     } else {
         items
@@ -108,29 +125,14 @@ fn account_card(
     item: &LimitCard,
     theme: crate::settings::Theme,
     framed: bool,
+    under: bool,
+    natural: bool,
     p: Palette,
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let mut head = row![
-        agent_mark(&look, kind_of(&item.name), theme),
-        ui::fill_line(&look, Role::CardTitle, Ink::Text, item.name.clone())
-    ]
-    .spacing(ui::tokens::SP2)
-    .align_y(iced::Alignment::Center);
-    if let Some(lead) = &item.lead {
-        head = head.push(ui::chip(&look, Tone::Accent, lead.label.clone()).size(ui::ChipSize::Sm));
-    }
-    if item.active {
-        head = head.push(ui::chip(&look, Tone::Accent, "In use").size(ui::ChipSize::Sm));
-    }
-    if item.needs_login {
-        head = head.push(ui::chip(&look, Tone::Error, "Sign in again").size(ui::ChipSize::Sm));
-    }
-    if item.stale {
-        head = head.push(ui::chip(&look, Tone::Muted, "stale").size(ui::ChipSize::Sm));
-    }
+    let head = card_head(item, theme, p);
     let body = match &item.lead {
-        Some(lead) => lead_view(lead, p),
+        Some(lead) => lead_view(lead, under, p),
         None => column![
             row![
                 ui::tc(&look, Role::Display, Ink::Text3, "No reading"),
@@ -142,10 +144,67 @@ fn account_card(
         .spacing(ui::tokens::SP2)
         .into(),
     };
-    dash::plain_card(&look, framed, column![head, body].spacing(6))
+    let content = column![head, body].spacing(6);
+    if natural {
+        dash::fit_card(&look, framed, content)
+    } else {
+        dash::plain_card(&look, framed, content)
+    }
 }
 
-fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {
+/// The agent and the account's name, with its chips on the line under them, the same on every card.
+fn card_head(item: &LimitCard, theme: crate::settings::Theme, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let name = row![
+        agent_mark(&look, kind_of(&item.name), theme),
+        ui::fill_line(&look, Role::CardTitle, Ink::Text, item.name.clone())
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    let mut chips = Row::new().spacing(ui::tokens::SP1);
+    let lead = item
+        .lead
+        .as_ref()
+        .map(|lead| (Tone::Accent, lead.label.clone()));
+    let states = [
+        (item.active, Tone::Accent, "In use"),
+        (item.needs_login, Tone::Error, "Sign in again"),
+        (item.stale, Tone::Muted, "stale"),
+    ];
+    for (tone, words) in lead.into_iter().chain(
+        states
+            .into_iter()
+            .filter(|(on, ..)| *on)
+            .map(|(_, tone, words)| (tone, words.to_string())),
+    ) {
+        chips = chips.push(ui::chip(&look, tone, words).size(ui::ChipSize::Sm));
+    }
+    column![name, chips].spacing(ui::tokens::SP2).into()
+}
+
+/// The share used and when it resets: beside the number in a stacked card, under it in cards side by side, so
+/// that all of them read alike.
+fn used(percent: String, words: String, under: bool, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let number = ui::tc(&look, Role::Display, Ink::Text, percent);
+    if under {
+        let words = words.trim_start().to_string();
+        column![
+            number,
+            ui::fill_line(&look, Role::Secondary, Ink::Text3, words)
+        ]
+        .into()
+    } else {
+        row![
+            number,
+            ui::fill_line(&look, Role::Secondary, Ink::Text3, words)
+        ]
+        .align_y(iced::Alignment::Center)
+        .into()
+    }
+}
+
+fn lead_view(lead: &LeadBar, under: bool, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let reset = if lead.reset.is_empty() {
         String::new()
@@ -154,16 +213,12 @@ fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {
     };
     let value = f32::from(lead.percent.min(100)) / 100.0;
     column![
-        row![
-            ui::tc(
-                &look,
-                Role::Display,
-                Ink::Text,
-                format!("{}%", lead.percent)
-            ),
-            ui::fill_line(&look, Role::Secondary, Ink::Text3, format!(" used{reset}")),
-        ]
-        .align_y(iced::Alignment::Center),
+        used(
+            format!("{}%", lead.percent),
+            format!(" used{reset}"),
+            under,
+            p
+        ),
         dash::edged_bar(&look, Some(value), BarSize::Lg, Level::of(value), false),
     ]
     .spacing(ui::tokens::SP2)

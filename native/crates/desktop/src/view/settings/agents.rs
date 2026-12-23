@@ -82,6 +82,9 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let state = &app.agent_versions;
     let mut items = access_rows(app, look);
     items.push(super::behaviour::agy(app, look));
+    if !state.rows.is_empty() {
+        items.push(subhead(look, "Versions", None));
+    }
     for tool in &state.rows {
         let installed = tool.installed.as_deref().unwrap_or("Not installed");
         let latest = if tool.name == "Antigravity CLI" {
@@ -103,7 +106,10 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
         items.push(line(
             look,
             tool.name,
-            Some(format!("Installed: {installed} · Latest: {latest}")),
+            Some(match tool.installed {
+                Some(_) => format!("Installed: {installed} · Latest: {latest}"),
+                None => format!("Latest: {latest}"),
+            }),
             ui::t(look, Role::Secondary, status),
             Keys::default(),
         ));

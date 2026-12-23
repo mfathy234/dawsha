@@ -289,7 +289,7 @@ fn panel_strip<'a, M: Clone + 'a>(
         .into()
 }
 
-/// Rounded tabs side by side; the open one carries a 2 px accent line that follows its corners.
+/// Rounded tabs side by side; the open one carries the HTTP side tabs' straight accent line.
 pub fn pill_tabs<'a, M: Clone + 'a>(
     look: &Look,
     items: Vec<Tab<'a, M>>,
@@ -309,27 +309,8 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
             .height(Length::Fill)
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, side]));
-        let fill = move |color: Color| container::Style {
-            background: Some(Background::Color(color)),
-            border: Border {
-                radius: R_TILE.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        };
         let face: Element<'a, M> = if selected {
-            container(
-                container(face)
-                    .height(Length::Fill)
-                    .style(move |_| fill(look.p.surface)),
-            )
-            .height(Length::Fill)
-            .padding(Padding {
-                bottom: 2.0,
-                ..Padding::ZERO
-            })
-            .style(move |_| fill(look.p.accent))
-            .into()
+            super::http_kit::underlined(&look, R_TILE.into(), face)
         } else {
             face.into()
         };

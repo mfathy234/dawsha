@@ -261,7 +261,7 @@ fn open_message(
     if count == 0 {
         return 0;
     }
-    let (shown, hidden) = chat_thread::fold(text);
+    let (shown, hidden) = app.chat.fold(row, text);
     if turn.role == "notice" {
         open_key(app, format!("n:{session}:{row}"), opened);
     } else if hidden > 0 && matches(shown, needle).len() < matches(text, needle).len() {

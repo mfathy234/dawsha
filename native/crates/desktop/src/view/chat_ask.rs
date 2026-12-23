@@ -44,7 +44,12 @@ pub(super) fn card<'a>(
             .size(ui::Size::Sm)
             .on_press(Msg::Dock(DockMsg::ShowTerminal)),
     );
-    let height = (app.window.height * ASK_SHARE).clamp(ASK_HEIGHT.0, ASK_HEIGHT.1);
+    let height = if super::chat::low(app) {
+        // The whole card scrolls there.
+        f32::INFINITY
+    } else {
+        (app.window.height * ASK_SHARE).clamp(ASK_HEIGHT.0, ASK_HEIGHT.1)
+    };
     let blocks = container(blocks).padding(iced::Padding::ZERO.bottom(ui::tokens::SP2));
     let body = column![ui::scroll_fit(look, blocks, height), footer].spacing(ui::tokens::SP2);
     ui::card(look, body).width(Length::Fill).into()

@@ -5,7 +5,7 @@ use crate::app::{App, HomeBoardMsg, Msg};
 use crate::home::card_state;
 use crate::home::CardState;
 use crate::home_day::{
-    axis_labels, axis_percent, bar_fact, day_axis, day_footer, day_sessions, day_start,
+    axis_labels, axis_percent, bar_fact, bar_label, day_axis, day_footer, day_sessions, day_start,
     footer_words, layout_lanes, DayAxis, DayLane, DaySession, PaneDay,
 };
 use crate::pane::Kind;
@@ -142,6 +142,11 @@ fn pane_days(app: &App) -> Vec<PaneDay> {
         .collect()
 }
 
+/// The narrowest a bar is drawn.
+const BAR_LEAST: f32 = 18.0;
+/// Between a lane's name and its track.
+const LANE_GAP: f32 = 10.0;
+
 fn name_width(width: f32) -> f32 {
     (width * 0.3).clamp(110.0, 220.0)
 }
@@ -161,9 +166,10 @@ fn timeline(
         let mut lanes = Column::new()
             .push(Space::new().height(Length::Fill))
             .spacing(0);
+        let track = (size.width - names - LANE_GAP).max(0.0);
         for lane in &layout.lanes {
             lanes = lanes
-                .push(lane_row(lane, axis, now, start, names, theme, p))
+                .push(lane_row(lane, axis, now, start, (names, track), theme, p))
                 .push(Space::new().height(Length::Fill));
         }
         column![
@@ -224,7 +230,7 @@ fn lane_row(
     axis: DayAxis,
     now: i64,
     start: i64,
-    names: f32,
+    (names, track): (f32, f32),
     theme: Theme,
     p: Palette,
 ) -> Element<'static, Msg> {
@@ -238,16 +244,22 @@ fn lane_row(
         .iter()
         .map(|bar| {
             let session = &bar.session;
+            // No bar passes "now", though the shortest one is stretched to be seen.
+            let present = axis_percent(now, start, axis);
+            let end = (bar.left + bar.width).min(present);
+            let least = f64::from(BAR_LEAST / track.max(1.0)) * 100.0;
+            let left = bar.left.min(end - least).max(0.0);
+            let words = fitting(session, now, share(end - left) * track);
             (
                 TrackSpot {
-                    at: share(bar.left),
-                    width: Some(share(bar.width)),
+                    at: share(left),
+                    width: Some(share(end - left)),
                     anchor: 0.0,
                 },
                 dash::day_bar(
                     &look,
                     bar_state(session.state),
-                    bar_fact(session, now),
+                    words,
                     session.pane.map(Msg::HomeOpen),
                 ),
             )
@@ -262,9 +274,25 @@ fn lane_row(
             bars
         )
     ]
-    .spacing(10)
+    .spacing(LANE_GAP)
     .align_y(iced::Alignment::Center)
     .into()
+}
+
+/// The bar's state and time, the state alone, or nothing: a cut time reads as another one.
+fn fitting(session: &DaySession, now: i64, room: f32) -> String {
+    let fits =
+        |words: &str| ui::text_width(words, Role::Caption, None) + 2.0 * ui::tokens::SP2 <= room;
+    let fact = bar_fact(session, now);
+    if fits(&fact) {
+        return fact;
+    }
+    let state = bar_label(session.state);
+    if fits(state) {
+        state.to_string()
+    } else {
+        String::new()
+    }
 }
 
 fn name_cell(lead: &DaySession, count: usize, theme: Theme, p: Palette) -> Element<'static, Msg> {

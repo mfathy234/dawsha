@@ -8,8 +8,11 @@ use crate::home_upnext::{count_text, up_next, when_text, with_runs, Slot, SHOWN}
 use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Look, Role, Tone};
-use iced::widget::{column, row, Row};
+use iced::widget::{column, row, Column, Row};
 use iced::{Element, Length};
+
+/// The most of a slot's title that decides whether two stand side by side.
+const TITLE_ROOM: f32 = 150.0;
 
 fn slots(app: &App, now: i64) -> Vec<Slot> {
     let runs = coming(&app.settings.automation, now, &chrono::Local)
@@ -44,15 +47,33 @@ pub(super) fn upnext_body(app: &App, p: Palette) -> Element<'static, Msg> {
     if slots.is_empty() {
         return ui::empty_line(&look, "No scheduled runs or limit resets.");
     }
-    slots
+    let shown: Vec<Slot> = slots.into_iter().take(SHOWN).collect();
+    // Two slots stand side by side only while both titles can be read whole.
+    let widest = shown
         .iter()
-        .take(SHOWN)
-        .enumerate()
-        .fold(
-            Row::new().spacing(ui::tokens::SP2),
-            |list, (index, slot)| list.push(slot_view(&look, slot, now, index == 0)),
-        )
-        .into()
+        .map(|slot| ui::text_width(&slot.title, Role::Body, None).min(TITLE_ROOM))
+        .fold(0.0, f32::max);
+    iced::widget::responsive(move |size| {
+        let views = shown
+            .iter()
+            .enumerate()
+            .map(|(index, slot)| slot_view(&look, slot, now, index == 0));
+        if (size.width - ui::tokens::SP2) / 2.0 - 2.0 * ui::tokens::SP3 >= widest {
+            views
+                .fold(Row::new().spacing(ui::tokens::SP2), |list, view| {
+                    list.push(view)
+                })
+                .into()
+        } else {
+            views
+                .fold(Column::new().spacing(ui::tokens::SP2), |list, view| {
+                    list.push(view)
+                })
+                .into()
+        }
+    })
+    .height(Length::Shrink)
+    .into()
 }
 
 fn slot_view(look: &Look, slot: &Slot, now: i64, first: bool) -> Element<'static, Msg> {

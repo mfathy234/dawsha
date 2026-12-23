@@ -113,17 +113,27 @@ fn quiet_row<'a, M: Clone + 'a>(
 
 /// A quiet link inside the thread, such as "Show 12 more lines".
 pub fn text_link<'a, M: Clone + 'a>(look: &Look, label: String, on_press: M) -> Element<'a, M> {
-    let (plain, strong) = (look.p.text2, look.p.text);
+    text_action(look, label, Some(on_press))
+}
+
+/// The same link for an action that may not be on offer now.
+pub fn text_action<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl iced::widget::text::IntoFragment<'a>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let (plain, strong, off) = (look.p.text2, look.p.text, look.p.text3);
     button(
         iced::widget::text(label)
             .size(tokens::FS1)
             .font(super::fonts::ui()),
     )
     .padding(0)
-    .on_press(on_press)
+    .on_press_maybe(on_press)
     .style(move |_, status| button::Style {
         text_color: match status {
             button::Status::Hovered => strong,
+            button::Status::Disabled => off,
             _ => plain,
         },
         ..button::Style::default()
@@ -190,11 +200,7 @@ pub fn latest_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M
     .style(move |_, _| button::Style {
         background: Some(look.p.pop.into()),
         text_color: look.p.text,
-        border: iced::Border {
-            color: look.line,
-            width: 1.0,
-            radius: tokens::R_PILL.into(),
-        },
+        border: iced::border::rounded(tokens::R_PILL),
         shadow: iced::Shadow {
             color: iced::Color::from_rgba(0.0, 0.0, 0.0, 0.25),
             offset: iced::Vector::new(0.0, 4.0),
@@ -278,7 +284,11 @@ pub fn find_bar_with<'a, M: Clone + 'a>(
 
 /// What the person wrote: a raised bubble with no edge, at most three quarters of the thread.
 pub fn bubble<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
-    let raised = look.p.raised;
+    let raised = if look.light {
+        look.fill_neutral
+    } else {
+        look.p.raised
+    };
     container(content)
         .max_width(BUBBLE_WIDTH)
         .padding([tokens::SP2, tokens::SP3])
@@ -304,6 +314,19 @@ pub fn column<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
         .center_x(Length::Fill)
         .padding([0.0, tokens::SP6])
         .into()
+}
+
+/// The thread's column, a tool row's padding wider on each side so its icon starts where the words around it do.
+pub fn thread_column<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(container(content).max_width(COLUMN_WIDTH + tokens::SP2 * 2.0))
+        .center_x(Length::Fill)
+        .padding([0.0, tokens::SP6 - tokens::SP2])
+        .into()
+}
+
+/// What stands in the thread's column but is not a tool row.
+pub fn inset<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(content).padding([0.0, tokens::SP2]).into()
 }
 
 /// An agent's lettered mark and name, over its message.
