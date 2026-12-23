@@ -32,13 +32,14 @@ fn tools<'a>(app: &'a App, look: &Look) -> [Element<'a, Msg>; 2] {
         app.clips.open,
         Some(Msg::Clips(ClipsMsg::Toggle)),
     );
-    let bell = ui::icon_btn(
+    let bell = ui::icon_btn_badged(
         look,
         icons::BELL,
         "Notifications",
         IconSize::Md,
         app.notes.open,
         Some(Msg::Notes(NotesMsg::Toggle)),
+        crate::notify_history::unread_count(&app.notes.rows),
     );
     [clipboard, ui::spotlight::mark("tour-notifications", bell)]
 }

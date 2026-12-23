@@ -1,7 +1,7 @@
 //! The Brief, Focus timer, Quick actions and Projects cards of Home.
 
 use crate::app::{day_facts, App, HomeCardMsg, Layout, Msg};
-use crate::home::{card_state, span_text, CardState};
+use crate::home::{span_text, CardState};
 use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::ui::{self, icons, BarSize, Ink, Kind, Level, Look, Role};
@@ -109,7 +109,7 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         .panes
         .iter()
         .filter(|pane| pane.kind.agent().is_some())
-        .filter(|pane| card_state(pane.activity, pane.ended()) == CardState::Done)
+        .filter(|pane| app.card_state(pane) == CardState::Done)
         .count();
     let trend = app.home.reports.as_ref().and_then(|reports| {
         let now = now_millis();
@@ -334,7 +334,7 @@ pub(super) fn projects_body(app: &App, p: Palette) -> Element<'static, Msg> {
             .collect::<Vec<_>>();
         let needs = open
             .iter()
-            .filter(|(_, pane)| card_state(pane.activity, pane.ended()) == CardState::Needs)
+            .filter(|(_, pane)| app.card_state(pane) == CardState::Needs)
             .count();
         let time = time_of(&crate::recent::label(folder));
         let mut meta = vec![if open.is_empty() {

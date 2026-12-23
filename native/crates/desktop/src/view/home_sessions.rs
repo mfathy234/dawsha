@@ -1,7 +1,7 @@
 //! Session cards shown on the Home board.
 
 use super::*;
-use crate::home::{card_state, group_cards, CardState, SessionCard};
+use crate::home::{group_cards, CardState, SessionCard};
 use crate::home_peek::preview_lines;
 use crate::ui::{self, Ink, Look, Role};
 use iced::widget::{column, row, Column};
@@ -21,7 +21,7 @@ pub(super) fn session_groups(app: &App) -> CardGroups {
             pane: index,
             title: pane.name.clone(),
             agent: pane.kind.label(),
-            state: card_state(pane.activity, pane.ended()),
+            state: app.card_state(pane),
         })
         .collect();
     group_cards(cards)

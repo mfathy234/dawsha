@@ -524,9 +524,20 @@ pub fn icon_btn_badged<'a, M: Clone + 'a>(
     message: Option<M>,
     count: usize,
 ) -> Element<'a, M> {
+    // On a small button the number would cover the icon, so a dot stands for it.
+    let small = matches!(size, IconSize::Sm | IconSize::Md);
     let button = icon_btn(look, icon, label, size, selected, message);
     if count == 0 {
         return button;
+    }
+    if small {
+        let dot = container(super::inventory::status_dot(look, Ink::Needs, false))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Horizontal::Right)
+            .align_y(Vertical::Top)
+            .padding(Padding::from(4.0));
+        return iced::widget::stack![button, dot].into();
     }
     let count = if count > 99 {
         "99+".to_string()

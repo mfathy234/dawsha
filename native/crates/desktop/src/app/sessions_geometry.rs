@@ -122,6 +122,13 @@ impl App {
         }
     }
 
+    /// What a session's card on Home says: a finished one is done until it was looked at.
+    pub fn card_state(&self, pane: &crate::pane::Pane) -> crate::home::CardState {
+        let clock = self.sidebar.clocks.get(&pane.snapshot.session.0);
+        let done = clock.is_some_and(|c| c.state == crate::frame::model::State::Done);
+        crate::home::card_state(pane.activity, done || pane.ended())
+    }
+
     /// The board peek's width.
     pub fn peek_width(&self) -> f32 {
         ((self.window.width - self.sidebar_width()) * 0.42).clamp(320.0, 520.0)

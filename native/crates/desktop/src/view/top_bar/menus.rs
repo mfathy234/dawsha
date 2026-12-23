@@ -174,12 +174,7 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
     ));
     ui::popup_layer(
         ui::menu(&look, 280.0, items),
-        // Under the sidebar's New session row in the Sidebar frame.
-        if app.settings.appearance.framed() {
-            Anchor::At(ui::tokens::SP2, 84.0)
-        } else {
-            Anchor::TopEnd(ui::tokens::SP4)
-        },
+        crate::view::menus::new_anchor(app),
         Msg::ToggleNew,
     )
 }
