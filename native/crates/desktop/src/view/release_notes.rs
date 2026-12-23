@@ -12,6 +12,7 @@ pub(super) fn notes(look: &Look, text: &str) -> Element<'static, Msg> {
         ink: Ink::Text,
         scale: REPLY,
         fill: true,
+        room: f32::INFINITY,
         links: &|_| Vec::new(),
         web: &|url| Msg::Sessions(SessionsMsg::OpenLink(url)),
         local: &|_| None,

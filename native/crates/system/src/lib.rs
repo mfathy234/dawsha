@@ -1,4 +1,4 @@
-//! Notifications, Windows start-with-Windows settings, limit warnings and app info for Dawsha Native.
+//! Notifications, Windows start-with-Windows settings, limit warnings and app info for Dawsha.
 //! Showing toasts and windows is the window's job; this crate decides what is shown, when, and what is stored.
 
 mod app_info;

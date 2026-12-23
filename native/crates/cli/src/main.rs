@@ -123,13 +123,13 @@ fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {
                 }
             };
             if !native.is_file() {
-                return dawsha_cli::Reply { ok: false, exit: 1, out: "dawsha: Dawsha Native is not running and its app executable is unavailable. Start Dawsha Native first.".into() };
+                return dawsha_cli::Reply { ok: false, exit: 1, out: "dawsha: Dawsha is not running and its app executable is unavailable. Start Dawsha first.".into() };
             }
             if let Err(error) = std::process::Command::new(native).spawn() {
                 return dawsha_cli::Reply {
                     ok: false,
                     exit: 1,
-                    out: format!("dawsha: could not start Dawsha Native: {error}"),
+                    out: format!("dawsha: could not start Dawsha: {error}"),
                 };
             }
             for _ in 0..50 {
@@ -141,7 +141,7 @@ fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {
             dawsha_cli::Reply {
                 ok: false,
                 exit: 1,
-                out: "dawsha: Dawsha Native did not start in time. Open it, then try again.".into(),
+                out: "dawsha: Dawsha did not start in time. Open it, then try again.".into(),
             }
         }
     }

@@ -20,14 +20,16 @@ pub(crate) fn is_angular_serve(script: &str) -> bool {
     matches(r"(?i)\bng\s+(?:serve|s)\b", script).unwrap_or(false)
 }
 
-fn strip_xml_comments(xml: &str) -> ServiceResult<String> {
+/// The project file without its comments.
+pub fn strip_xml_comments(xml: &str) -> ServiceResult<String> {
     Ok(Regex::new(r"(?s)<!--.*?-->")
         .map_err(|error| ServiceError::new(error.to_string()))?
         .replace_all(xml, "")
         .into_owned())
 }
 
-fn is_test_project(xml: &str) -> ServiceResult<bool> {
+/// Whether the project file is a test project.
+pub fn is_test_project(xml: &str) -> ServiceResult<bool> {
     Ok(matches(r"(?i)<IsTestProject\b[^>]*>\s*true\s*<", xml)?
         || matches(
             r"(?i)(?:Microsoft\.NET\.Test\.Sdk|xunit|nunit|MSTest\.TestAdapter)",
@@ -35,14 +37,16 @@ fn is_test_project(xml: &str) -> ServiceResult<bool> {
         )?)
 }
 
-fn has_unresolved_settings(xml: &str) -> ServiceResult<bool> {
+/// Whether settings that need evaluating decide how the project builds.
+pub fn has_unresolved_settings(xml: &str) -> ServiceResult<bool> {
     matches(
         r"(?i)\$\(|<OutputType\b[^>]*Condition\s*=|<PropertyGroup\b[^>]*Condition\s*=|<Import\b",
         xml,
     )
 }
 
-fn is_runnable(xml: &str) -> ServiceResult<bool> {
+/// Whether the project file builds a program or a web app.
+pub fn is_runnable(xml: &str) -> ServiceResult<bool> {
     Ok(
         matches(r"(?i)<OutputType\b[^>]*>\s*(?:Exe|WinExe)\s*<", xml)?
             || matches(

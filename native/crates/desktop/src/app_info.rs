@@ -1,6 +1,6 @@
 //! Build and runtime details shown in Settings.
 
-/// Identifying details for this Dawsha Native build.
+/// Identifying details for this Dawsha build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppInfo {
     /// The application name shown in Settings.
@@ -16,7 +16,7 @@ pub struct AppInfo {
 /// Returns the build details for the current window.
 pub fn app_info() -> AppInfo {
     AppInfo {
-        name: "Dawsha Native",
+        name: "Dawsha",
         version: env!("CARGO_PKG_VERSION"),
         platform: std::env::consts::OS,
         architecture: std::env::consts::ARCH,

@@ -84,48 +84,87 @@ fn project_name(state: &FilesState) -> String {
 
 /// The project and branch pickers above the column, shared with Source control.
 pub(super) fn loc_head<'a>(state: &FilesState, look: &Look) -> iced::widget::Column<'a, Msg> {
+    let entries = &state.workspaces.entries;
+    let open = entries.iter().find(|entry| state.is_folder(&entry.folder));
+    let linked = open.filter(|entry| !entry.main);
+    // A worktree's row keeps the project's name; the branch row says which checkout is open.
+    let project = linked
+        .and(entries.iter().find(|entry| entry.main))
+        .map_or_else(|| project_name(state), |main| folder_name(&main.folder));
     let mut content = column![picker(
         look,
         ui::icons::FOLDER,
-        project_name(state),
+        project,
+        None,
         LocationMenu::Project
     )]
     .spacing(ui::tokens::SP1);
-    if let Some(branch) = state
-        .listing
-        .as_ref()
-        .filter(|listing| listing.repo)
-        .and(state.scm.status.as_ref())
-        .and_then(|status| status.info.branch.clone())
-    {
-        content = content.push(picker(
-            look,
-            ui::icons::BRANCH,
-            branch,
-            LocationMenu::Branch,
-        ));
+    if state.listing.as_ref().is_some_and(|listing| listing.repo) {
+        let branch = state
+            .scm
+            .status
+            .as_ref()
+            .and_then(|status| status.info.branch.clone())
+            .or_else(|| {
+                open.filter(|entry| entry.detached).map(|entry| {
+                    format!(
+                        "detached {}",
+                        entry.head.chars().take(7).collect::<String>()
+                    )
+                })
+            });
+        if let Some(branch) = branch {
+            content = content.push(picker(
+                look,
+                ui::icons::BRANCH,
+                branch,
+                linked.map(|entry| entry.folder.clone()),
+                LocationMenu::Branch,
+            ));
+        }
     }
     content
+}
+
+/// The last part of a path.
+pub(super) fn folder_name(folder: &str) -> String {
+    folder
+        .trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(folder)
+        .to_string()
 }
 
 fn picker<'a>(
     look: &Look,
     icon: ui::icons::Icon,
     label: String,
+    worktree: Option<String>,
     menu: LocationMenu,
 ) -> Element<'a, Msg> {
-    ui::list_row(look, label)
+    let chevron = ui::icon_ink(look, ui::icons::CHEVRON_DOWN, 14.0, ui::Ink::Text3);
+    let trailing: Element<'a, Msg> = match &worktree {
+        Some(_) => row![
+            Element::from(ui::chip(look, Tone::Accent, "worktree")),
+            chevron
+        ]
+        .spacing(ui::tokens::SP1)
+        .align_y(iced::Alignment::Center)
+        .into(),
+        None => chevron,
+    };
+    let row: Element<'a, Msg> = ui::list_row(look, label)
         .lead(Lead::Icon(icon))
-        .trailing(ui::icon_ink(
-            look,
-            ui::icons::CHEVRON_DOWN,
-            14.0,
-            ui::Ink::Text3,
-        ))
+        .trailing(trailing)
         .light()
         .compact()
         .on_press(act(FilesMsg::LocationToggle(menu)))
-        .into()
+        .into();
+    match worktree {
+        Some(folder) => ui::tip_on(look, row, folder),
+        None => row,
+    }
 }
 
 fn chevron<'a>(look: &Look, open: bool) -> Lead<'a, Msg> {

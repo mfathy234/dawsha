@@ -207,7 +207,7 @@ pub(super) fn pill_pressed(app: &mut App) -> Task<Msg> {
 }
 
 fn release_page(version: &str) -> String {
-    format!("https://github.com/mfathy234/dawsha/releases/tag/native-v{version}")
+    format!("https://github.com/mfathy234/dawsha/releases/tag/v{version}")
 }
 
 /// Retries the failed stage: only the download when the release was already found.

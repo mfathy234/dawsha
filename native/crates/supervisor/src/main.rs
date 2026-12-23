@@ -1,4 +1,4 @@
-//! The session supervisor process started by the Dawsha Native window.
+//! The session supervisor process started by the Dawsha window.
 #![windows_subsystem = "windows"]
 
 use dawsha_supervisor::paths::{new_credential, pipe_name};

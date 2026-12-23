@@ -142,6 +142,8 @@ struct Supervisor {
     rich: bool,
     /// The cell size the last window that wanted images gave; programs' images are kept while it is set.
     cell_pixels: Option<(u16, u16)>,
+    /// The terminal's text and ground colours, as the window last said.
+    colors: Option<(u32, u32)>,
     /// When the recording limits were last read, and the clean-up last run with which.
     sweep: recording::Sweep,
 }
@@ -188,6 +190,7 @@ impl Supervisor {
             recording_folder: folder,
             rich: false,
             cell_pixels: None,
+            colors: None,
             sweep: recording::Sweep::default(),
         }
     }
@@ -312,6 +315,12 @@ impl Supervisor {
         let generation = self.live().unwrap_or(0);
         match message {
             Message::Welcome { generation: asked } => self.features(asked),
+            Message::TerminalColors { text, ground } => {
+                self.colors = Some((text, ground));
+                for session in self.sessions.values_mut() {
+                    session.set_colors(self.colors);
+                }
+            }
             Message::ClearHistory { session } => {
                 if let Some(kept) = self.sessions.get_mut(&session) {
                     kept.clear_history();
@@ -479,6 +488,7 @@ impl Supervisor {
         let mut out = vec![Message::Welcome {
             generation: dawsha_core::message::FEATURES
                 | dawsha_core::message::FEATURE_CLEAR_HISTORY
+                | dawsha_core::message::FEATURE_COLORS
                 | dawsha_core::message::PASTES,
         }];
         for (id, session) in &mut self.sessions {
@@ -575,6 +585,7 @@ impl Supervisor {
         match Session::spawn(id, &spec) {
             Ok(mut session) => {
                 session.set_images(self.cell_pixels);
+                session.set_colors(self.colors);
                 let snapshot = session.snapshot(generation);
                 let cwd_text = cwd.to_string();
                 recording::start(&mut self.recorder, id, &spec, &cwd_text);

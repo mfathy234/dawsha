@@ -258,7 +258,7 @@ pub(super) fn setup_guide(app: &App, starter: Option<usize>, p: Palette) -> Elem
         ui::btn(
             &look,
             ui::Kind::Default,
-            "Bring everything over from Dawsha"
+            "Bring everything over from Dawsha 1"
         )
         .size(Size::Sm)
         .on_press(Msg::DataImport(Box::new(ImportMsg::Open))),

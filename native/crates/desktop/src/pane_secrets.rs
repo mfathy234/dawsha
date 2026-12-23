@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::hint::black_box;
 
 /// What an older supervisor leaves a pane without, said in words.
-pub const NO_SECRET: &str = "This pane has no secret because an older Dawsha session supervisor is still running. Close every pane, quit Dawsha Native, and open it again after a minute.";
+pub const NO_SECRET: &str = "This pane has no secret because an older Dawsha session supervisor is still running. Close every pane, quit Dawsha, and open it again after a minute.";
 
 /// Who a pane is, once its secret checks out.
 #[derive(Debug, Clone, PartialEq, Eq)]

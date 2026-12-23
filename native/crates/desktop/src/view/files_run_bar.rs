@@ -8,6 +8,9 @@ use dawsha_debug::model::{AppStatus, RunApp, RunMode};
 use iced::widget::{container, row, Space};
 use iced::Element;
 
+#[path = "files_run_configs.rs"]
+mod configs;
+
 /// Draws the selected run configuration and the controls backed by the debug runtime.
 pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
@@ -39,7 +42,16 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             ))),
         );
     }
-    controls = controls.push(picker);
+    let menu = app
+        .files
+        .debug
+        .picker_open
+        .then(|| configs::menu(app, &look));
+    controls = controls.push(ui::anchored_start(
+        picker,
+        menu,
+        Msg::Files(FilesMsg::DebugPickerToggle),
+    ));
     let ready = app.files.debug.selected.is_some() && !app.files.debug.starting;
     let hot_ready = app
         .files
@@ -247,32 +259,4 @@ pub(super) fn running<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
         Anchor::TopEnd(12.0),
         Msg::Files(FilesMsg::DebugRunningToggle),
     )
-}
-
-/// Draws the configuration menu over the Files screen.
-pub(super) fn picker(app: &App, p: Palette) -> Element<'static, Msg> {
-    let look = Look::new(p);
-    let selected = app.files.debug.selected.as_deref();
-    let mut items = Vec::new();
-    for config in &app.files.debug.configs {
-        items.push(ui::menu_item(
-            &look,
-            Lead::Icon(ui::icons::PLAY),
-            config.name.clone(),
-            None,
-            selected == Some(config.id.as_str()),
-            Some(Msg::Files(FilesMsg::DebugSelect(config.id.clone()))),
-        ));
-    }
-    if items.is_empty() {
-        items.push(ui::menu_item(
-            &look,
-            Lead::Icon(ui::icons::SETTINGS),
-            "No run configuration",
-            None,
-            false,
-            None,
-        ));
-    }
-    ui::menu(&look, 260.0, items)
 }

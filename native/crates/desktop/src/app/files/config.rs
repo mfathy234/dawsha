@@ -2,6 +2,8 @@
 
 use crate::app::{App, Msg};
 use crate::files_ui::FilesMsg;
+use dawsha_core::local_path::{is_local, stays_local};
+use dawsha_services::run_paths::plain_path;
 use iced::Task;
 use std::path::Path;
 use std::time::Duration;
@@ -51,12 +53,16 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 app.files.workspaces.git = git;
                 app.files.workspaces.entries = entries;
                 app.files.workspaces.error = None;
+                if app.files.location_menu.is_some() {
+                    return Some(worktree_changes(&app.files.workspaces.entries));
+                }
             }
             Err(error) => {
                 app.files.workspaces.error = Some(error);
                 app.files.workspaces.entries.clear();
             }
         },
+        FilesMsg::WorkspacesChanged(changed) => app.files.workspaces.changed = changed,
         FilesMsg::WorkspaceSelect(path) => {
             let Some(folder) = app.files.folder.clone() else {
                 return Some(Task::none());
@@ -79,6 +85,40 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         _ => return None,
     }
     Some(Task::none())
+}
+
+/// Asks Git which of the listed checkouts have changes.
+fn worktree_changes(entries: &[crate::files_ui::CheckoutEntry]) -> Task<Msg> {
+    let folders: Vec<String> = entries
+        .iter()
+        .filter(|entry| !entry.unavailable)
+        .map(|entry| entry.folder.clone())
+        .collect();
+    crate::work::perform(
+        async move {
+            folders
+                .into_iter()
+                .filter(|folder| {
+                    let status = ["--no-optional-locks", "status", "--porcelain", "-z"];
+                    dawsha_git::run_git(Path::new(folder), &status, GIT_TIMEOUT)
+                        .is_ok_and(|run| run.status.success() && !run.stdout.is_empty())
+                })
+                .collect()
+        },
+        |changed| Msg::Files(FilesMsg::WorkspacesChanged(changed)),
+    )
+}
+
+/// A checkout's folder as Dawsha names it elsewhere. A path Git names on another machine, or through
+/// a link to one, is left as it is and never touched.
+fn checkout_folder(path: &str) -> Option<String> {
+    let path = Path::new(path);
+    if !is_local(path) || !stays_local(path) {
+        return None;
+    }
+    let full = std::fs::canonicalize(path).ok()?;
+    full.is_dir()
+        .then(|| plain_path(full).to_string_lossy().into_owned())
 }
 
 /// Loads config files for the selected checkout.
@@ -136,16 +176,13 @@ pub(super) fn read_worktrees(
             if let Some(entry) = current.take() {
                 entries.push(entry);
             }
-            let canonical = std::fs::canonicalize(path);
+            let folder = checkout_folder(path);
             current = Some(crate::files_ui::CheckoutEntry {
-                folder: canonical.map_or_else(
-                    |_| path.to_string(),
-                    |full| full.to_string_lossy().into_owned(),
-                ),
+                unavailable: folder.is_none(),
+                folder: folder.unwrap_or_else(|| path.to_string()),
                 branch: String::new(),
                 head: String::new(),
                 detached: false,
-                unavailable: !std::path::Path::new(path).is_dir(),
                 main: entries.is_empty(),
                 locked: false,
             });
@@ -173,16 +210,10 @@ pub(super) fn read_worktrees(
 }
 
 fn validate_checkout(folder: &str, requested: &str) -> Result<String, String> {
-    let requested = std::fs::canonicalize(requested)
-        .map_err(|_| "That checkout is no longer available.".to_string())?;
+    let requested = checkout_folder(requested)
+        .ok_or_else(|| "That checkout is no longer available.".to_string())?;
     let (_, rows) = read_worktrees(folder)?;
     rows.into_iter()
-        .find_map(|row| {
-            if row.unavailable {
-                return None;
-            }
-            let listed = std::fs::canonicalize(row.folder).ok()?;
-            (listed == requested).then(|| listed.to_string_lossy().into_owned())
-        })
+        .find_map(|row| (!row.unavailable && row.folder == requested).then_some(row.folder))
         .ok_or_else(|| "Choose a checkout listed for this project.".to_string())
 }

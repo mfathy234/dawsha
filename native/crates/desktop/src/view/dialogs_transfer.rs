@@ -20,7 +20,7 @@ pub(super) fn update_offer_dialog(
     p: Palette,
 ) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let release = format!("https://github.com/mfathy234/dawsha/releases/tag/native-v{version}");
+    let release = format!("https://github.com/mfathy234/dawsha/releases/tag/v{version}");
     let released = offer
         .and_then(|offer| offer.released.as_ref())
         .map_or_else(String::new, |day| format!(" · released {day}"));
@@ -42,7 +42,7 @@ pub(super) fn update_offer_dialog(
     }
     let card = ui::dialog_frame(
         &look,
-        format!("Dawsha Native {version} is available"),
+        format!("Dawsha {version} is available"),
         body.into(),
         vec![
             ui::btn(&look, Kind::Ghost, "Dismiss")

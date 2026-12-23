@@ -1,10 +1,12 @@
-//! Debugging for Dawsha Native: the Debug Adapter Protocol client, run configurations, breakpoints,
+//! Debugging for Dawsha: the Debug Adapter Protocol client, run configurations, breakpoints,
 //! debug sessions and the debugger toolchain (src/main/debug and src/main/toolchain in Electron).
 
 pub mod breakpoints;
 pub mod build_lane;
 pub mod config_detect;
 pub mod config_file;
+mod config_scan;
+mod config_sources;
 pub mod configs;
 pub mod dap;
 pub mod launch;

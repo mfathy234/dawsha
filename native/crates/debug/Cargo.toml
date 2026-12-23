@@ -1,6 +1,6 @@
 [package]
 name = "dawsha-debug"
-description = "Debug Adapter Protocol client, launch configurations, debug sessions and the debugger toolchain for Dawsha Native."
+description = "Debug Adapter Protocol client, launch configurations, debug sessions and the debugger toolchain for Dawsha."
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -11,6 +11,7 @@ flate2 = "1"
 regex = "1"
 serde_json = "1"
 sha2 = "0.10"
+toml_edit = "0.22"
 ureq = "2"
 url = "2"
 

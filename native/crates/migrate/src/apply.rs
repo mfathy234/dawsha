@@ -37,7 +37,7 @@ pub fn apply_stopping_after(
     if let Some(stopped) = journal::load(native)? {
         if stopped.state != DONE {
             return Err(
-                "An earlier import stopped. Start Dawsha Native again to finish it.".into(),
+                "An earlier import stopped. Start Dawsha again to finish it.".into(),
             );
         }
     }

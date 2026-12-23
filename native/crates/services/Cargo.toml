@@ -1,6 +1,6 @@
 [package]
 name = "dawsha-services"
-description = "Run commands, service logs and metrics, process sampling, Docker and dev ports for Dawsha Native."
+description = "Run commands, service logs and metrics, process sampling, Docker and dev ports for Dawsha."
 edition.workspace = true
 license.workspace = true
 version.workspace = true

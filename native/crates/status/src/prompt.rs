@@ -427,11 +427,12 @@ fn question_before(lines: &[String], first: usize) -> String {
     String::new()
 }
 
-/// A live picker: one of its rows carries the selection mark and the screen says which keys answer it.
-fn is_picker(lines: &[String], run: &[Row]) -> bool {
+/// A live picker: one of its rows carries the selection mark, and it asks something or says which keys answer it.
+/// A reply's own numbered list has no such mark, whatever its last line before the numbers asks.
+fn is_picker(lines: &[String], run: &[Row], question: &str) -> bool {
     let marked = run.iter().any(|row| hit(&SELECTED, &lines[row.index]));
     let first = run.first().map_or(0, |row| row.index);
-    marked && lines[first..].iter().any(|line| hit(&HINT, line))
+    marked && (hit(&MENU_ASKS, question) || lines[first..].iter().any(|line| hit(&HINT, line)))
 }
 
 /// Reads a numbered menu from the screen text: its question and the rows a number key chooses.
@@ -464,7 +465,7 @@ pub fn parse_menu_prompt(tail: &str) -> Option<MenuPrompt> {
         return None;
     }
     let question = question_before(&lines, run[0].index);
-    if !hit(&MENU_ASKS, &question) && !is_picker(&lines, &run) {
+    if !is_picker(&lines, &run, &question) {
         return None;
     }
     Some(MenuPrompt {

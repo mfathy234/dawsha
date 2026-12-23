@@ -1,6 +1,6 @@
 [package]
 name = "dawsha-system"
-description = "Notifications, start with Windows and app info for Dawsha Native."
+description = "Notifications, start with Windows and app info for Dawsha."
 edition.workspace = true
 license.workspace = true
 version.workspace = true

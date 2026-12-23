@@ -150,6 +150,7 @@ pub(super) fn formatted(
         ink: if dim { Ink::Text3 } else { Ink::Text },
         scale,
         fill,
+        room: chat_rows::column_width(crate::view::chat::width(draw.app)),
         links: &links,
         web: &web,
         local: &|_| None,

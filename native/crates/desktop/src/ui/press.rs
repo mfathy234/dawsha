@@ -314,7 +314,12 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
         let down = hovered && state.pressed;
         let mut changed = false;
         if state.hover.value() != hovered {
-            state.hover.go_mut(hovered, now);
+            // Leaving clears at once: a pointer run down a list would light several rows.
+            state.hover = if hovered {
+                state.hover.clone().go(true, now)
+            } else {
+                motion::flag(false, motion::HOVER)
+            };
             changed = true;
         }
         if state.down.value() != down {

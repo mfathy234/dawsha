@@ -77,6 +77,10 @@ pub struct Finder {
     pub preview: Option<(String, String)>,
     pub preview_wanted: Option<String>,
     pub projects_open: bool,
+    /// The file list a search off the window's thread reads, held between keystrokes.
+    pub index: Option<std::sync::Arc<Vec<String>>>,
+    /// Which search the shown files belong to; an older answer is dropped.
+    pub ranked_run: u64,
 }
 
 /// The editor group beside the main one. The main group is always the active tab; this one keeps its
@@ -143,6 +147,7 @@ pub enum ShellMsg {
     FinderPick(usize, OpenHow),
     FinderPreview(String, String),
     FinderSymbols(u64, Vec<Symbol>),
+    FinderRanked(u64, Vec<String>),
     FinderProjects,
     FinderProject(String),
     TabMenu(String),

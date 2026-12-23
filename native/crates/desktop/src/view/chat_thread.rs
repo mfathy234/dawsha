@@ -91,6 +91,7 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let under = responsive(move |size| {
         // Layout runs after every pane is built, so the chat is chosen again here.
         app.chat.select(Some(session));
+        let wide = super::chat::width(app);
         let draw = Draw {
             low: size.height < LOW,
             ..Draw::new(app, look)
@@ -99,7 +100,7 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         // A short thread sits at the foot of the pane.
         let body = row![
             Space::new().height(Length::Fixed(size.height)),
-            chat_rows::thread_column(lines)
+            chat_rows::thread_column(wide, lines)
         ]
         .align_y(Alignment::End);
         let list = ui::layout::scroll_gutter(&look, thread_id(session), body, |viewport| {

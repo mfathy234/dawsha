@@ -12,7 +12,7 @@ use alacritty_terminal::Term;
 use crate::images::{place, Cells, Scanner};
 use crate::osc::{OscEvent, OscParser};
 use alacritty_terminal::term::cell::Cell;
-use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor};
+use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor, Rgb};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::{HistoryRow, Picture, HISTORY_ROW_LIMIT};
 use dawsha_core::snapshot::{Cursor, LinkRun, Snapshot};
@@ -25,14 +25,40 @@ use std::sync::{Arc, Mutex};
 /// Collects what the terminal wants to write back to the program, such as the answer to a cursor
 /// position query. Windows' console host waits for that answer before it sends any output.
 #[derive(Clone, Default)]
-pub struct Replies(Arc<Mutex<Vec<u8>>>);
+pub struct Replies {
+    out: Arc<Mutex<Vec<u8>>>,
+    /// Text and ground as 0xRRGGBB, once a window has said them.
+    colors: Arc<Mutex<Option<(u32, u32)>>>,
+}
+
+impl Replies {
+    fn color(&self, index: usize) -> Option<Rgb> {
+        let (text, ground) = (*self.colors.lock().ok()?)?;
+        let value = if index == NamedColor::Background as usize {
+            ground
+        } else if index == NamedColor::Foreground as usize || index == NamedColor::Cursor as usize {
+            text
+        } else {
+            return None;
+        };
+        let [_, r, g, b] = value.to_be_bytes();
+        Some(Rgb { r, g, b })
+    }
+}
 
 impl EventListener for Replies {
     fn send_event(&self, event: Event) {
-        if let Event::PtyWrite(text) = event {
-            if let Ok(mut out) = self.0.lock() {
-                out.extend_from_slice(text.as_bytes());
-            }
+        let text = match event {
+            Event::PtyWrite(text) => text,
+            // Agents ask for the ground at start, to pick their own colours, and wait for the answer.
+            Event::ColorRequest(index, words) => match self.color(index) {
+                Some(color) => words(color),
+                None => return,
+            },
+            _ => return,
+        };
+        if let Ok(mut out) = self.out.lock() {
+            out.extend_from_slice(text.as_bytes());
         }
     }
 }
@@ -121,6 +147,13 @@ impl Screen {
         self.parser
             .advance(&mut self.term, bytes.get(from..).unwrap_or_default());
         self.stamp();
+    }
+
+    /// What the terminal answers a program that asks for its text and ground colours, as 0xRRGGBB.
+    pub fn set_colors(&mut self, colors: Option<(u32, u32)>) {
+        if let Ok(mut kept) = self.replies.colors.lock() {
+            *kept = colors;
+        }
     }
 
     /// Turns images on, with the size of a cell, or off; turned off, the kept images go.
@@ -268,7 +301,7 @@ impl Screen {
     /// attributes); the caller must write them to the program's input.
     pub fn take_replies(&mut self) -> Vec<u8> {
         self.replies
-            .0
+            .out
             .lock()
             .map(|mut out| std::mem::take(&mut *out))
             .unwrap_or_default()

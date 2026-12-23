@@ -1,4 +1,4 @@
-//! Dawsha Native (preview): terminal panes for shells and coding agents, drawn from a supervisor
+//! Dawsha: terminal panes for shells and coding agents, drawn from a supervisor
 //! process that keeps sessions alive when this window closes.
 #![windows_subsystem = "windows"]
 
@@ -337,8 +337,8 @@ fn title(app: &App, window: window::Id) -> String {
         "Dawsha Mini".into()
     } else {
         match dawsha_desktop::app::taskbar::badge_count(app.waiting) {
-            0 => "Dawsha Native (preview)".into(),
-            count => format!("({count}) Dawsha Native (preview)"),
+            0 => "Dawsha".into(),
+            count => format!("({count}) Dawsha"),
         }
     }
 }

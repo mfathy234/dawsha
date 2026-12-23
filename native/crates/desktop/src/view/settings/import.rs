@@ -19,9 +19,9 @@ pub(super) fn blocks<'a>(look: &Look) -> Vec<Block<'a>> {
     let everything = ui::btn(look, Kind::Default, "Bring over").on_press(open());
     vec![Block::Panel(vec![line(
         look,
-        "Bring everything over from Dawsha",
+        "Bring everything over from Dawsha 1",
         Some(
-            "Lists what the released app has on this PC and copies what you tick. Its files are only read, and you can undo."
+            "Lists what Dawsha 1 has on this PC and copies what you tick. Its files are only read, and you can undo."
                 .into(),
         ),
         everything,

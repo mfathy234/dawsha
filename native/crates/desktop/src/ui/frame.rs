@@ -119,7 +119,7 @@ pub fn row_shell<'a, M: Clone + 'a>(
     .on_press(spec.on_press)
     .style(move |_, status| {
         let (bg, edge) = match status {
-            _ if selected => (look.p.pop, look.ring),
+            _ if selected => (look.tab_fill, Color::TRANSPARENT),
             iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
                 (look.hover, Color::TRANSPARENT)
             }

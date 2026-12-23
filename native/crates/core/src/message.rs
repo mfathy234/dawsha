@@ -190,6 +190,12 @@ pub enum Message {
     ClearHistory {
         session: SessionId,
     },
+    /// Window to supervisor: the terminal's text and ground colours as 0xRRGGBB, for the programs that ask. Only a
+    /// supervisor that answered with `FEATURE_COLORS` may be sent this.
+    TerminalColors {
+        text: u32,
+        ground: u32,
+    },
     /// Supervisor to window: the answer to `ReadHistory`.
     History {
         request: u64,
@@ -241,6 +247,8 @@ pub const FEATURES: u64 = 1 << 63;
 const FEATURE_IMAGES: u64 = 1 << 62;
 /// Set in a supervisor's `Welcome` answer when it takes `ClearHistory`.
 pub const FEATURE_CLEAR_HISTORY: u64 = 1 << 61;
+/// Set in a supervisor's `Welcome` answer when it takes `TerminalColors`.
+pub const FEATURE_COLORS: u64 = 1 << 60;
 /// Set in a supervisor's answer when it reads [`Message::Paste`].
 pub const PASTES: u64 = 1;
 /// The largest image data one message carries.
@@ -584,6 +592,11 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u8(37);
             w.u64(session.0);
         }
+        Message::TerminalColors { text, ground } => {
+            w.u8(38);
+            w.u32(*text);
+            w.u32(*ground);
+        }
         Message::ReadHistory { session, request } => {
             w.u8(34);
             w.u64(session.0);
@@ -887,6 +900,10 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
         }
         37 => Message::ClearHistory {
             session: SessionId(r.u64()?),
+        },
+        38 => Message::TerminalColors {
+            text: r.u32()?,
+            ground: r.u32()?,
         },
         34 => Message::ReadHistory {
             session: SessionId(r.u64()?),

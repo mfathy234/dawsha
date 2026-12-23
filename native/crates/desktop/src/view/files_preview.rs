@@ -150,6 +150,7 @@ fn markdown<'a>(page: &'a Page, parts: &'a [Part], look: &Look) -> Element<'a, M
         ink: Ink::Text,
         scale: REPLY,
         fill: true,
+        room: f32::INFINITY,
         links: &links,
         web: &web,
         local: &local,

@@ -499,7 +499,7 @@ impl RunService {
         let Some(config) = configs.iter().find(|item| item.base.id == config_id) else {
             return false;
         };
-        if !config.base.custom || config_hash(&fields_of(config)) != hash {
+        if !(config.base.custom || config.needs_trust) || config_hash(&fields_of(config)) != hash {
             return false;
         }
         trust.set(&root_text, config_id, hash);
