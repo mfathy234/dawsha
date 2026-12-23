@@ -128,7 +128,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             return update(app, *message);
         }
         FilesMsg::Scm(message) => return super::scm_panel::update(app, message),
-        FilesMsg::ScmRefresh => return refresh(app, None),
+        FilesMsg::ScmRefresh => {
+            let selected = app.files.scm.selected.clone();
+            return refresh(app, selected);
+        }
         FilesMsg::ScmSelect(path) => {
             app.files.scm.selected = Some(path.clone());
             app.files.scm.history.clear();

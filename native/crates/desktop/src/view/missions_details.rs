@@ -322,7 +322,7 @@ fn actions<'a>(state: &MissionsState, m: &MissionView, i: usize, look: &Look, ou
         out.push(ask("Recover task", MissionAction::Recover));
     } else if t.active {
         out.push(ask("Stop worker", MissionAction::Stop));
-    } else if t.state != "done" && m.status != "draft" {
+    } else if t.state != "done" && !matches!(m.status.as_str(), "draft" | "aborted") {
         if t.state == "failed" {
             out.push(ask("Retry task", MissionAction::Retry));
         }

@@ -64,10 +64,21 @@ pub enum Command {
     Approve,
     Pause,
     Resume,
-    Cancel { task: Option<String> },
-    Recover { task: String },
-    Retry { task: String },
-    Handoff { task: String, worker: String },
+    Cancel {
+        task: Option<String>,
+    },
+    /// End the mission for good, stopping its workers.
+    Abort,
+    Recover {
+        task: String,
+    },
+    Retry {
+        task: String,
+    },
+    Handoff {
+        task: String,
+        worker: String,
+    },
 }
 
 /// Shared state behind the engine handle; background runs hold a clone of it.
@@ -168,7 +179,8 @@ impl MissionEngine {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .read(id)?;
-        if m.revision != revision {
+        // A running mission moves on while the question is open; ending it does not depend on where it got to.
+        if m.revision != revision && command != Command::Abort {
             return Err("Mission changed. Refresh and try again.".into());
         }
         let task_state = |task: &str| m.progress.iter().find(|p| p.id == task);
@@ -200,6 +212,7 @@ impl MissionEngine {
                 self.with_store(|s| s.resume(id))?;
             }
             Command::Cancel { task } => self.cancel(id, &m, task.as_deref())?,
+            Command::Abort => self.abort(id)?,
             Command::Recover { task } => {
                 let token =
                     task_state(&task).and_then(|p| p.claim.as_ref().map(|c| c.token.clone()));
@@ -262,6 +275,23 @@ impl MissionEngine {
         let active = self.inner.active.lock().unwrap_or_else(|e| e.into_inner());
         for p in chosen {
             if let Some(flag) = p.claim.as_ref().and_then(|c| active.get(&c.token)) {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
+        Ok(())
+    }
+
+    fn abort(&self, id: &str) -> Result<(), String> {
+        // Holding the dispatch turn: no claim of this mission is made or started while it ends.
+        let _turn = self
+            .inner
+            .dispatch_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let tokens = self.with_store(|s| s.abort(id, now_ms()))?;
+        let active = self.inner.active.lock().unwrap_or_else(|e| e.into_inner());
+        for token in tokens {
+            if let Some(flag) = active.get(&token) {
                 flag.store(true, Ordering::Relaxed);
             }
         }

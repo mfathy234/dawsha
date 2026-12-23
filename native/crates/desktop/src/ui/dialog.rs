@@ -38,6 +38,8 @@ pub enum Verb {
     Install,
     /// Put another session in a pane's place.
     Replace,
+    /// End a mission for good.
+    Abort,
 }
 
 impl Verb {
@@ -57,6 +59,7 @@ impl Verb {
             Verb::Update => "Update",
             Verb::Install => "Install",
             Verb::Replace => "Replace",
+            Verb::Abort => "Abort",
         }
     }
 

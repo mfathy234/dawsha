@@ -78,7 +78,7 @@ fn request_tabs<'a>(state: &HttpState, look: &Look, width: f32) -> Element<'a, M
         let selected = state.request_tab_id.as_deref() == Some(id.as_str());
         let key = format!("tab:{id}");
         let hovered = state.hovered_key_value.as_deref() == Some(key.as_str());
-        let ink = if selected { Ink::Text } else { Ink::Text2 };
+        let ink = if selected { Ink::Text } else { Ink::Text3 };
         let shown = ui::fit_width(
             &tab.name,
             if tight && selected { 40.0 } else { budget },

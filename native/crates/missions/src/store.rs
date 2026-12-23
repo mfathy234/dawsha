@@ -205,6 +205,36 @@ impl MissionStore {
         })
     }
 
+    /// Ends a running or paused mission for good. Every claim is dropped, so a late result of a stopped worker finds no
+    /// owner and changes nothing. Returns the tokens of the dropped claims, for stopping their workers.
+    pub fn abort(&mut self, id: &str, now: i64) -> Result<Vec<String>, String> {
+        let mut tokens = Vec::new();
+        self.change(id, |tx, m| {
+            if !matches!(m.status, MissionStatus::Running | MissionStatus::Paused) {
+                return Err("Only a running or paused mission can be aborted.".into());
+            }
+            for p in &mut m.progress {
+                p.next = None;
+                if p.verify_status == Some(VerifyStatus::Pending) {
+                    p.verify_status = None;
+                    p.verify_output = None;
+                }
+                let Some(claim) = p.claim.take() else {
+                    continue;
+                };
+                tx.execute(
+                    "UPDATE reservations SET released=?1 WHERE token=?2",
+                    params![now, claim.token],
+                )
+                .map_err(db)?;
+                tokens.push(claim.token);
+            }
+            m.status = MissionStatus::Aborted;
+            Ok(Some("Aborted".into()))
+        })?;
+        Ok(tokens)
+    }
+
     /// Records the commit a worker produced for its claimed task.
     pub fn checkpoint(&mut self, id: &str, token: &str, sha: &str) -> Result<(), String> {
         if !is_object_id(sha) {
@@ -285,6 +315,9 @@ impl MissionStore {
     pub fn replan(&mut self, id: &str, revision: i64, plan: Plan) -> Result<(), String> {
         validate_plan(&plan)?;
         self.change(id, |_, m| {
+            if m.status == MissionStatus::Aborted {
+                return Err("This mission was aborted.".into());
+            }
             if m.revision != revision
                 || m.status == MissionStatus::Running
                 || m.progress.iter().any(|p| p.claim.is_some())
@@ -321,7 +354,7 @@ impl MissionStore {
                 p.claim.is_none()
                     && p.state != TaskState::Done
                     && approved
-                    && m_status != MissionStatus::Draft
+                    && !matches!(m_status, MissionStatus::Draft | MissionStatus::Aborted)
             }) else {
                 return Err("Choose an idle task and approved worker.".into());
             };
@@ -343,6 +376,9 @@ impl MissionStore {
     /// Gives a failed task another round of attempts.
     pub fn retry(&mut self, id: &str, task_id: &str) -> Result<(), String> {
         self.change(id, |_, m| {
+            if m.status == MissionStatus::Aborted {
+                return Err("This mission was aborted.".into());
+            }
             let p = m.progress.iter_mut().find(|row| row.id == task_id);
             match p {
                 Some(p) if p.claim.is_none() && p.state == TaskState::Failed => {
@@ -404,6 +440,7 @@ fn status_word(status: MissionStatus) -> String {
         MissionStatus::Running => "running",
         MissionStatus::Paused => "paused",
         MissionStatus::Complete => "complete",
+        MissionStatus::Aborted => "aborted",
     }
     .into()
 }

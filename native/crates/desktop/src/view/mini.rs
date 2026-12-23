@@ -1,13 +1,13 @@
 //! The Mini window: every session with its status chip, and Pip's face. Clicking a row shows that
 //! session's detail; Open in Dawsha goes to it in the main window.
 
-use crate::app::{App, Msg};
+use crate::app::{App, MiniMsg, Msg};
 use crate::mini::{self, Pill, Row};
 use crate::settings::Theme;
 use crate::ui::{self, Ink, Lead, Look, Role, Tone};
 use dawsha_core::ids::SessionId;
-use iced::widget::{column, row, Column, Space};
-use iced::{Element, Length};
+use iced::widget::{column, container, mouse_area, row, stack, Column, Space};
+use iced::{Element, Length, Padding};
 
 use super::companion::{pip, pip_for};
 use super::home_marks::agent_mark;
@@ -24,6 +24,8 @@ const CHIP_ROOM: f32 = 28.0;
 const TILES_MAX: usize = 4;
 /// The group of the sessions that wait for an answer.
 const NEEDS: &str = "Needs you";
+/// How wide the strip that resizes the window is.
+const EDGE: f32 = 5.0;
 /// Where a row's title starts, so Review lines up under it.
 const REVIEW_INSET: f32 = 40.0;
 
@@ -44,29 +46,97 @@ pub fn mini_window(app: &App) -> Element<'_, Msg> {
     });
     let header = header(app, &look, &rows, selected);
     let content = if app.settings.mini_folded {
-        column![header]
+        None
     } else if let Some(form) = &app.mini.start {
-        column![header, ui::scroll(&look, start_form(app, &look, form))]
+        Some(column![ui::scroll(&look, start_form(app, &look, form))])
     } else if let Some(session) = selected {
-        column![
-            header,
+        Some(column![
             ui::scroll(&look, detail(app, &look, session)),
             composer(app, &look, session)
-        ]
+        ])
     } else {
-        column![
-            header,
-            ui::scroll(&look, session_list(app, &look, rows, hidden))
-        ]
+        Some(column![ui::scroll(
+            &look,
+            session_list(app, &look, rows, hidden)
+        )])
     };
-    let content = ui::region(p.chrome, content.spacing(ui::tokens::SP3))
-        .padding(ui::tokens::SP3)
+    // The window has no title bar: its top, down to the content, is what it is moved by.
+    let handle = mouse_area(container(header).padding(Padding {
+        bottom: 0.0,
+        ..Padding::from(ui::tokens::SP3)
+    }))
+    .on_press(Msg::Mini(MiniMsg::Drag));
+    let mut page = column![handle].spacing(ui::tokens::SP3);
+    if let Some(content) = content {
+        page = page.push(
+            container(content.spacing(ui::tokens::SP3)).padding(Padding {
+                top: 0.0,
+                ..Padding::from(ui::tokens::SP3)
+            }),
+        );
+    }
+    let page = ui::region(p.chrome, page)
         .width(Length::Fill)
         .height(Length::Fill);
+    let mut layers = stack![page, edges()];
     if app.show_mini_menu {
-        return iced::widget::stack![content, options(app, &look, hidden)].into();
+        layers = layers.push(options(app, &look, hidden));
     }
-    content.into()
+    layers.into()
+}
+
+/// The strips along the sides and the corners the window is resized by.
+fn edges() -> Element<'static, Msg> {
+    use iced::mouse::Interaction;
+    use iced::window::Direction;
+    let grip = |width: Length, height: Length, direction: Direction, pointer: Interaction| {
+        mouse_area(Space::new().width(width).height(height))
+            .on_press(Msg::Mini(MiniMsg::Resize(direction)))
+            .interaction(pointer)
+    };
+    let edge = Length::Fixed(EDGE);
+    let corner = |direction, pointer| grip(edge, edge, direction, pointer);
+    column![
+        row![
+            corner(Direction::NorthWest, Interaction::ResizingDiagonallyDown),
+            grip(
+                Length::Fill,
+                edge,
+                Direction::North,
+                Interaction::ResizingVertically
+            ),
+            corner(Direction::NorthEast, Interaction::ResizingDiagonallyUp),
+        ],
+        row![
+            grip(
+                edge,
+                Length::Fill,
+                Direction::West,
+                Interaction::ResizingHorizontally
+            ),
+            Space::new().width(Length::Fill),
+            grip(
+                edge,
+                Length::Fill,
+                Direction::East,
+                Interaction::ResizingHorizontally
+            ),
+        ]
+        .height(Length::Fill),
+        row![
+            corner(Direction::SouthWest, Interaction::ResizingDiagonallyUp),
+            grip(
+                Length::Fill,
+                edge,
+                Direction::South,
+                Interaction::ResizingVertically
+            ),
+            corner(Direction::SouthEast, Interaction::ResizingDiagonallyDown),
+        ],
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .into()
 }
 
 /// The one-line header of whichever page shows.
@@ -116,7 +186,7 @@ fn header(
             .take(TILES_MAX)
         {
             let session = app.panes[row.pane].snapshot.session;
-            let area = iced::widget::mouse_area(agent_mark(look, row.kind, app.settings.theme))
+            let area = mouse_area(agent_mark(look, row.kind, app.settings.theme))
                 .on_press(Msg::MiniSelect(Some(session)))
                 .interaction(iced::mouse::Interaction::Pointer);
             let tile = ui::focus::stop(area).press(move || vec![Msg::MiniSelect(Some(session))]);

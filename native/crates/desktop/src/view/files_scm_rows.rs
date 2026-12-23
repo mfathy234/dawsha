@@ -15,7 +15,7 @@ const FOLD_FILES: usize = 25;
 const HEAVY_BYTES: u64 = 100 * 1024 * 1024;
 
 /// The letter at a row's end and its colour: new and added files share the A, as in the released app.
-pub(super) fn letter(file: &GitFileEntry) -> (char, Ink) {
+pub(in crate::view) fn letter(file: &GitFileEntry) -> (char, Ink) {
     let code = crate::files_ui::letter_code(file);
     (code, letter_ink(code))
 }
@@ -43,7 +43,7 @@ pub(super) fn counts<'a>(look: &Look, file: &GitFileEntry) -> Option<Element<'a,
 }
 
 /// "+added -removed", each in its colour.
-pub(super) fn counts_of<'a>(look: &Look, added: u64, removed: u64) -> Element<'a, Msg> {
+pub(in crate::view) fn counts_of<'a>(look: &Look, added: u64, removed: u64) -> Element<'a, Msg> {
     row![
         ui::tc(look, Role::Caption, Ink::Accent, format!("+{added}")),
         ui::tc(

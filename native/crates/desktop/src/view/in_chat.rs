@@ -182,8 +182,8 @@ const FOUR_ACROSS: f32 = 520.0;
 const HEAD: f32 = 44.0;
 const HEAD_COMPACT: f32 = 38.0;
 const HEAD_LEFT: f32 = 20.0;
-const COUNT_COVER: f32 = 48.0;
-const CHEVRON_ROOM: f32 = 32.0;
+/// What the count chip takes beside its number.
+const CHIP_SIDES: f32 = 14.0;
 
 /// One foldable card: its icon and title, a count, and its content.
 fn card(
@@ -210,7 +210,12 @@ fn card(
             Ink::Needs,
         ));
     }
+    // The menu button's own place, so it covers nothing when the pointer brings it.
+    head = head.push(Space::new().width(Length::Fixed(ui::tokens::H_SM)));
+    let mut tools_right = ui::tokens::SP3 + ui::tokens::ICON_SM + ui::tokens::SP2;
     if !count.is_empty() {
+        let font = Some(ui::fonts::ui_medium());
+        tools_right += ui::text_width(&count, Role::Secondary, font) + CHIP_SIDES + ui::tokens::SP2;
         head = head.push(ui::inventory::count_chip(look, count));
     }
     head = head.push(ui::icon_ink(
@@ -231,7 +236,7 @@ fn card(
         HEAD_LEFT,
         Msg::InChat(InChatMsg::Fold(kind)),
     );
-    let head = iced::widget::hover(head, card_tools(look, kind));
+    let head = iced::widget::hover(head, card_tools(look, kind, tools_right));
     let mut body = column![head];
     if !folded {
         let inset = Padding {
@@ -249,7 +254,7 @@ fn card(
 }
 
 /// The grip and the menu of a card's header, shown while the pointer is on it.
-fn card_tools(look: &Look, kind: ChatCard) -> Element<'static, Msg> {
+fn card_tools(look: &Look, kind: ChatCard, right: f32) -> Element<'static, Msg> {
     let grip = mouse_area(ui::icon_ink(
         look,
         icons::GRIP,
@@ -266,9 +271,8 @@ fn card_tools(look: &Look, kind: ChatCard) -> Element<'static, Msg> {
         false,
         Some(Msg::InChat(InChatMsg::CardMenu(kind))),
     );
-    let over_count = ui::inventory::cover(look, more, COUNT_COVER);
-    row![grip, Space::new().width(Length::Fill), over_count]
-        .padding(Padding::ZERO.right(CHEVRON_ROOM))
+    row![grip, Space::new().width(Length::Fill), more]
+        .padding(Padding::ZERO.right(right))
         .height(Length::Fill)
         .align_y(Alignment::Center)
         .into()
