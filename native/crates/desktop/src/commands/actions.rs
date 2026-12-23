@@ -89,6 +89,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
                 )
         }
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
+        "terminal.reading" if app.layout == Layout::Chat => has_pane,
         _ if id.starts_with("terminal.") => {
             matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
                 && app.panes.get(app.focused).is_some()
@@ -248,7 +249,12 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         "clipboard.open" if !app.clips.open => vec![Msg::Clips(ClipsMsg::Toggle)],
         "settings.export" => vec![Msg::ExportSettings],
         "settings.import" => vec![Msg::ImportSettings],
-        _ if id.starts_with("pane.") || id.starts_with("git.") => pane_messages(app, id),
+        _ if ["pane.", "git.", "terminal."]
+            .iter()
+            .any(|group| id.starts_with(group)) =>
+        {
+            pane_messages(app, id)
+        }
         "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
         _ if id.starts_with("files.") => files_messages(id),
         _ => view_messages(app, id),
