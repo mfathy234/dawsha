@@ -41,17 +41,30 @@ pub enum Dialog {
     AskUndo(Vec<String>),
     Undone(Undone),
     Failed(String),
+    /// Asks before Dawsha 1 is removed; it holds its name with the version.
+    AskRemove(String),
+    Removing(String),
+    Removed {
+        name: String,
+        note: Option<String>,
+    },
+    NotRemoved(String),
 }
 
 #[derive(Debug, Clone)]
 pub enum ImportMsg {
     Open,
+    /// The first window after Dawsha 1 updated itself to this app.
+    Greet,
     Looked(Result<(Box<Scan>, bool), String>),
     Tick(Kind, bool),
     Start,
     Copied(Result<Box<Staged>, String>),
     AskUndo,
     Undo,
+    AskRemove,
+    Remove,
+    Removed(Result<Option<String>, String>),
     Close,
 }
 

@@ -3,6 +3,7 @@
 
 pub(super) mod board;
 mod card;
+mod changes;
 mod checks;
 mod http;
 mod menu;

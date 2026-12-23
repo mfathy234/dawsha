@@ -3,7 +3,7 @@
 
 use super::missions::close_engine;
 use super::panes::resize_all;
-use super::{prefs::change_settings, App, Msg};
+use super::{prefs::change_settings, App, MiniMsg, Msg};
 use crate::mini;
 use crate::settings::{MiniBounds, Settings};
 use crate::ui::motion::{set_reduced, system_reduced_motion};
@@ -11,11 +11,18 @@ use dawsha_core::ids::SessionId;
 use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
 use iced::{Point, Task};
+use std::time::Duration;
+
+/// How long the Mini window rests before its place is written.
+const SETTLE: Duration = Duration::from_millis(400);
+/// Coordinates below this are where Windows parks a minimised window.
+const PARKED: f32 = -30000.0;
 
 /// Opens the Mini window if it is closed, and closes it if it is open.
 pub(super) fn toggle_mini(app: &mut App) -> Task<Msg> {
     match app.mini_window.take() {
         Some(id) => {
+            save_mini_bounds(app);
             set_mini_checked(false);
             window::close(id)
         }
@@ -75,7 +82,20 @@ fn open_mini(app: &mut App) -> Task<Msg> {
     let (id, open) = window::open(mini::window_settings(app.settings.mini_bounds));
     app.mini_window = Some(id);
     set_mini_checked(true);
-    open.discard()
+    // A place saved on a screen that is gone is brought back once the window exists.
+    open.then(window::raw_id::<Msg>)
+        .map(|window| Msg::Mini(MiniMsg::Placed(window)))
+}
+
+/// Moves the Mini window with the pointer while its button is held.
+pub(super) fn drag_mini(app: &App) -> Task<Msg> {
+    app.mini_window.map_or_else(Task::none, window::drag)
+}
+
+/// Resizes the Mini window from the edge or corner that was taken.
+pub(super) fn resize_mini(app: &App, edge: window::Direction) -> Task<Msg> {
+    app.mini_window
+        .map_or_else(Task::none, |id| window::drag_resize(id, edge))
 }
 
 /// Brings the main window back from hidden or minimized and focuses it.
@@ -514,6 +534,7 @@ pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
 
 /// Stops the Missions engine before the app exits.
 pub(super) fn quit(app: &mut App) -> Task<Msg> {
+    save_mini_bounds(app);
     super::drawer::close_all(app);
     super::restore::flush(app);
     // A closing window answers every waiting agent request with Deny.
@@ -564,13 +585,19 @@ pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<M
 
 fn mini_event(app: &mut App, id: window::Id, event: window::Event) -> Task<Msg> {
     match event {
-        window::Event::Moved(Point { x, y }) => remember(app, |b| MiniBounds { x, y, ..b }),
-        window::Event::Resized(size) => remember(app, |b| MiniBounds {
-            width: size.width,
-            height: size.height,
-            ..b
-        }),
+        // A minimised window reports a place far off every screen, which is not one to remember.
+        window::Event::Moved(Point { x, y }) if x > PARKED && y > PARKED => {
+            remember(app, |b| MiniBounds { x, y, ..b })
+        }
+        window::Event::Resized(size) if size.width > 0.0 && size.height > 0.0 => {
+            remember(app, |b| MiniBounds {
+                width: size.width,
+                height: size.height,
+                ..b
+            })
+        }
         window::Event::CloseRequested => {
+            save_mini_bounds(app);
             app.mini_window = None;
             set_mini_checked(false);
             window::close(id)
@@ -584,13 +611,29 @@ fn mini_event(app: &mut App, id: window::Id, event: window::Event) -> Task<Msg> 
     }
 }
 
+/// Keeps the new place at once and writes it when the window has rested, not at every step of a drag.
 fn remember(app: &mut App, change: impl FnOnce(MiniBounds) -> MiniBounds) -> Task<Msg> {
     let current = app
         .settings
         .mini_bounds
         .unwrap_or_else(|| mini::bounds_of(Point::ORIGIN, mini::DEFAULT_SIZE));
-    change_settings(app, |s| s.mini_bounds = Some(change(current)));
-    Task::none()
+    let next = change(current);
+    if app.settings.mini_bounds == Some(next) {
+        return Task::none();
+    }
+    app.settings.mini_bounds = Some(next);
+    app.mini.moves = app.mini.moves.wrapping_add(1);
+    let moves = app.mini.moves;
+    crate::work::perform(tokio::time::sleep(SETTLE), move |()| {
+        Msg::Mini(MiniMsg::Rested(moves))
+    })
+}
+
+/// Writes the Mini window's place if it changed since it was last written.
+pub(super) fn save_mini_bounds(app: &mut App) {
+    if std::mem::take(&mut app.mini.moves) > 0 {
+        super::prefs::save_now(app);
+    }
 }
 
 #[cfg(windows)]

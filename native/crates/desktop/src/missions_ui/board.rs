@@ -13,7 +13,7 @@ pub struct StatusPill {
 
 /// The pill for a mission: a mission with a failed task reads as paused, as the Electron window does.
 pub fn status_pill(m: &MissionView) -> StatusPill {
-    let word = if m.tasks.iter().any(|t| t.state == "failed") {
+    let word = if m.status != "aborted" && m.tasks.iter().any(|t| t.state == "failed") {
         "paused"
     } else {
         m.status.as_str()
@@ -34,6 +34,10 @@ pub fn status_pill(m: &MissionView) -> StatusPill {
         "complete" => StatusPill {
             label: "Complete",
             key: "complete",
+        },
+        "aborted" => StatusPill {
+            label: "Aborted",
+            key: "aborted",
         },
         _ => StatusPill {
             label: "Unknown",
@@ -98,6 +102,7 @@ pub fn task_word(m: &MissionView, i: usize) -> &'static str {
         Some(TaskKey::Failed) => "Failed",
         Some(TaskKey::Interrupted) => "Interrupted",
         Some(TaskKey::Queued) if m.status == "draft" => "Not started",
+        Some(TaskKey::Queued) if m.status == "aborted" => "Not run",
         Some(TaskKey::Queued) if !open_needs(m, i).is_empty() => "Waiting",
         Some(TaskKey::Queued) => "Ready",
         None => "Unknown",
@@ -216,6 +221,9 @@ pub struct NextStep {
 
 /// What the callout says next, or None when nothing needs the person.
 pub fn next_step(m: &MissionView) -> Option<NextStep> {
+    if m.status == "aborted" {
+        return None;
+    }
     if let Some(failed) = m
         .plan
         .tasks

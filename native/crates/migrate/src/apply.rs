@@ -36,9 +36,7 @@ pub fn apply_stopping_after(
 ) -> Result<Outcome, String> {
     if let Some(stopped) = journal::load(native)? {
         if stopped.state != DONE {
-            return Err(
-                "An earlier import stopped. Start Dawsha again to finish it.".into(),
-            );
+            return Err("An earlier import stopped. Start Dawsha again to finish it.".into());
         }
     }
     let planned = plan::build(native, staged, codec)?;

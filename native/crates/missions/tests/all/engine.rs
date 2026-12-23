@@ -168,6 +168,41 @@ fn stops_only_the_selected_worker_and_allows_other_claims_to_drain() {
 }
 
 #[test]
+fn an_aborted_mission_starts_no_worker_and_ignores_a_late_result() {
+    let mut store = MissionStore::open_in_memory().unwrap();
+    let id = store.create(sample()).unwrap();
+    let started = Arc::new(Mutex::new(0));
+    let release = Arc::new(AtomicBool::new(false));
+    let (count, gate) = (started.clone(), release.clone());
+    let executor = Script(move |_: &MissionRun| {
+        *count.lock().unwrap() += 1;
+        while !gate.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        passed(&"c".repeat(40))
+    });
+    let engine = engine_with(store, Arc::new(Allow), Arc::new(executor), no_verify());
+    engine.command(&id, 0, Command::Approve).unwrap();
+    assert!(wait_until(WAIT, || *started.lock().unwrap() == 1));
+    // The revision the person saw may be old by the time they confirm.
+    engine.command(&id, 0, Command::Abort).unwrap();
+    let aborted = engine.list().unwrap()[0].clone();
+    assert_eq!(aborted.status, "aborted");
+    release.store(true, Ordering::SeqCst);
+    assert!(wait_until(WAIT, || engine.finished_workers() == 1));
+    engine.tick();
+    let after = engine.list().unwrap()[0].clone();
+    assert_eq!(after.status, "aborted");
+    assert_eq!(after.revision, aborted.revision);
+    assert!(after.tasks[0].checkpoint.is_none());
+    assert!(engine
+        .command(&id, after.revision, Command::Resume)
+        .is_err());
+    assert_eq!(*started.lock().unwrap(), 1);
+    engine.close();
+}
+
+#[test]
 fn cannot_resume_a_cancelled_claim_while_the_provider_is_still_exiting() {
     let store = MissionStore::open_in_memory().unwrap();
     let mut store = store;

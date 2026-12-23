@@ -51,6 +51,8 @@ pub struct MiniUi {
     pub start: Option<StartForm>,
     /// The session whose typed reply was left unsent because it asked something.
     pub held: Option<SessionId>,
+    /// How often the window moved or was resized since its place was last written.
+    pub moves: u32,
 }
 
 impl MiniUi {
@@ -72,6 +74,14 @@ pub enum MiniMsg {
     StartSubmit,
     /// Press Enter after a typed reply.
     Enter(SessionId),
+    /// The window's top was pressed: move the window with the pointer.
+    Drag,
+    /// An edge or corner was pressed.
+    Resize(iced::window::Direction),
+    /// The new window exists, as this system handle.
+    Placed(u64),
+    /// The window has not moved since this change.
+    Rested(u32),
 }
 
 pub(super) fn select(app: &mut App, session: Option<SessionId>) -> Task<Msg> {
@@ -210,6 +220,11 @@ pub(super) fn update_mini(app: &mut App, message: MiniMsg) -> Task<Msg> {
         }
         MiniMsg::StartSubmit => submit(app),
         MiniMsg::Enter(session) => enter(app, session),
+        MiniMsg::Drag => return super::windows::drag_mini(app),
+        MiniMsg::Resize(edge) => return super::windows::resize_mini(app, edge),
+        MiniMsg::Placed(window) => dawsha_winsafe::keep_on_screen(window),
+        MiniMsg::Rested(moves) if moves == app.mini.moves => super::windows::save_mini_bounds(app),
+        MiniMsg::Rested(_) => {}
     }
     Task::none()
 }

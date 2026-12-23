@@ -223,7 +223,7 @@ fn blocks<'a>(app: &'a App, p: Palette) -> Vec<Block<'a>> {
             stopped(|stops| project_setup::card(app, look, stops), app)
         }
         SettingsSection::Instructions => stopped(|stops| instructions::card(app, p, stops), app),
-        SettingsSection::Import => import::blocks(&look),
+        SettingsSection::Import => import::blocks(app, &look),
         SettingsSection::Updates => updates::blocks(app, &look),
         SettingsSection::About => about::blocks(&look),
         SettingsSection::RemoteAccess => vec![Block::Free(remote::section(app, &look))],

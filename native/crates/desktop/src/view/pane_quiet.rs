@@ -54,6 +54,9 @@ pub(super) fn frame<'a>(
             RECAP_HEIGHT,
         ));
     }
+    // An ended session and one with a question both wait for the person.
+    let waits =
+        pane.ended() || super::pane_head::state_of(app, pane) == crate::frame::model::State::Needs;
     let foot = pane_foot::pane_foot(app, pane, i, rect.width, look);
     if !quiet_on {
         let mut content = column![top, body];
@@ -63,7 +66,7 @@ pub(super) fn frame<'a>(
         return ui::pane_frame(
             look,
             focused,
-            pane.ended(),
+            waits,
             header,
             content.into(),
             (rect.width, rect.height),
@@ -86,7 +89,7 @@ pub(super) fn frame<'a>(
     ui::pane::quiet_frame(
         look,
         focused,
-        pane.ended(),
+        waits,
         content,
         (rect.width, rect.height),
         dim.is_some(),
@@ -124,7 +127,12 @@ fn summary_of<'a>(app: &'a App, pane: &Pane) -> Option<&'a TurnSummary> {
 fn reply_line<'a>(app: &App, pane: &Pane, i: usize, width: f32, look: &Look) -> Element<'a, Msg> {
     let session = pane.snapshot.session;
     let Some(summary) = summary_of(app, pane) else {
-        let none = ui::line(look, Role::Secondary, Ink::Text3, "No changes yet");
+        let none = ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            "No edits from this session yet",
+        );
         return line(none, REPLY_HEIGHT);
     };
     let key = (session, summary.key.clone());

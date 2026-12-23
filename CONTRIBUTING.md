@@ -1,22 +1,24 @@
 # Contributing to Dawsha
 
-Thanks for helping. Dawsha is a small Electron + TypeScript app; changes are easiest to review when they are focused.
+Thanks for helping. Dawsha is a native Windows app written in Rust, in `native/`. Changes are easiest to review when they are focused.
 
 ## Set up
 
-```bash
-npm install
-npm run dev
+```
+cd native
+cargo run -p dawsha-desktop
 ```
 
-Requirements: Windows, Node 24.
+Requirements: Windows and the stable Rust toolchain (MSVC). [native/README.md](native/README.md) says what each crate does and how to try the app without touching your own data.
 
 ## Before you open a pull request
 
-- `npm run build` type-checks and builds.
-- `npm test` runs the unit tests (vitest) and the Electron end-to-end tests (Playwright). New behaviour needs a test: a unit test for pure logic in `src/shared` or `src/main`, an end-to-end test for UI behaviour. The end-to-end tests use temporary folders and fake agent commands, never your real settings.
-- Follow the surrounding code: plain TypeScript in the renderer, small modules, immutable state updates, no explanatory comments where the code is clear.
-- Screenshots in `docs/screenshots` come from `npm run screenshots` with fake demo projects. Never commit images or fixtures that show real project names, session titles or personal paths.
+- `cargo clippy -p <crate> --all-targets -- -D warnings` and `cargo fmt -p <crate>` are clean for the crates you changed. GitHub runs both, and all tests, on every pull request.
+- Add a test where a bug would lose data, leak a secret or break a main flow. Tests use temporary folders and stand-in agent commands, never your real settings, sign-ins or the network.
+- Build screens from the pieces in `native/crates/desktop/src/ui/`, described in [docs/native/design-system.md](docs/native/design-system.md).
+- Never commit images or fixtures that show real project names, session titles or personal paths.
+
+The Electron code of Dawsha 1 is in `src/`. It gets no new features.
 
 ## Commits and pull requests
 

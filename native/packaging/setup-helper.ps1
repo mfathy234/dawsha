@@ -1,7 +1,8 @@
 # Used by the installer and the uninstaller. It only ever touches what runs from, or names, the folder given.
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('Sessions', 'Window', 'Stop', 'Swap', 'Unregister')][string]$Mode,
-  [Parameter(Mandatory = $true)][string]$Dir
+  [Parameter(Mandatory = $true)][ValidateSet('Sessions', 'Window', 'Stop', 'Swap', 'Unregister', 'Unname')][string]$Mode,
+  [Parameter(Mandatory = $true)][string]$Dir,
+  [string]$Shortcut
 )
 $ErrorActionPreference = 'Stop'
 $Dir = $Dir.TrimEnd('\')
@@ -69,6 +70,12 @@ try {
     }
     foreach ($step in $done) { Remove-Item -LiteralPath $step.Aside -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+  } elseif ($Mode -eq 'Unname') {
+    # Only a shortcut that opens a program in this folder is ours.
+    if (Test-Path -LiteralPath $Shortcut) {
+      $target = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut).TargetPath
+      if ($target.StartsWith("$Dir\", [StringComparison]::OrdinalIgnoreCase)) { Remove-Item -LiteralPath $Shortcut -Force }
+    }
   } else {
     # Takes back the PATH entry and the sign-in entry, only where they still name this folder.
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)

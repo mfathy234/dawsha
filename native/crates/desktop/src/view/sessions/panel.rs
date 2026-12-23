@@ -2,7 +2,6 @@
 
 use super::send;
 use crate::app::sessions::SessionsMsg;
-use crate::app::turns::TurnMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::pane::Pane;
 use crate::sessions_prefs::SideTab;
@@ -82,7 +81,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     let body = match (app.panes.get(app.focused), tab) {
         (None, _) => ui::empty_line(&look, "No session is open."),
         (Some(_), SideTab::Session) => crate::view::session::session_body(app, p),
-        (Some(pane), SideTab::Changes) => changes(app, pane, &look),
+        (Some(pane), SideTab::Changes) => super::changes::changes(app, pane, &look),
         (Some(pane), SideTab::Plan) => plan(app, pane, &look),
         (Some(pane), SideTab::Checks) => super::checks::checks(app, pane, &look),
         (Some(_), SideTab::InChat) => crate::view::in_chat::in_chat_body(app, p, width),
@@ -141,60 +140,12 @@ pub(super) fn status<'a>(app: &'a App, pane: &Pane) -> Option<&'a PaneGitStatus>
         .or_else(|| app.pane_git_status.get(&launch.cwd))
 }
 
-fn changes<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
-    let status = match status(app, pane) {
-        Some(PaneGitStatus::Ready(status)) => status,
-        Some(PaneGitStatus::Failed(error)) => {
-            return ui::tc(look, Role::Secondary, Ink::Danger, error.clone()).into()
-        }
-        Some(PaneGitStatus::NotRepository) => {
-            return ui::empty_line(look, "This folder is not a Git repository.")
-        }
-        None => return ui::empty_line(look, "Reading the folder's changes."),
-    };
-    let files = &status.info.files;
-    if files.is_empty() {
-        return nothing(
-            look,
-            "No changes yet.",
-            "Files a reply changes show up here.",
-        );
-    }
-    let count = files.len();
-    let added: u64 = files.iter().filter_map(|file| file.added).sum();
-    let removed: u64 = files.iter().filter_map(|file| file.removed).sum();
-    let plural = if count == 1 { "file" } else { "files" };
-    let line = row![
-        ui::tc(
-            look,
-            Role::Body,
-            Ink::Text,
-            format!("{count} {plural} changed in this session")
-        ),
-        ui::tc(look, Role::Body, Ink::Done, format!("+{added}")),
-        ui::tc(look, Role::Body, Ink::Danger, format!("−{removed}")),
-    ]
-    .spacing(ui::tokens::SP2);
-    let folder = pane
-        .launch
-        .as_ref()
-        .map_or_else(String::new, |launch| launch.cwd.clone());
-    let actions = row![
-        ui::btn(look, Kind::Default, "Review changes")
-            .size(ui::Size::Sm)
-            .on_press(Msg::Turn(TurnMsg::Review(folder))),
-        ui::btn(look, Kind::Default, "Open in Files")
-            .size(ui::Size::Sm)
-            .on_press(Msg::OpenPaneGit(app.focused)),
-    ]
-    .spacing(ui::tokens::SP2);
-    column![line.wrap(), actions]
-        .spacing(ui::tokens::SP3)
-        .into()
-}
-
 /// A tab with nothing to show yet, and what will fill it.
-fn nothing<'a>(look: &Look, title: &'static str, hint: &'static str) -> Element<'a, Msg> {
+pub(super) fn nothing<'a>(
+    look: &Look,
+    title: &'static str,
+    hint: &'static str,
+) -> Element<'a, Msg> {
     column![
         ui::tc(look, Role::Body, Ink::Text, title),
         ui::tc(look, Role::Secondary, Ink::Text3, hint),

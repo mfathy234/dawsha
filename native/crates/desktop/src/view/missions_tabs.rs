@@ -2,9 +2,10 @@
 
 use super::missions_details::when;
 use crate::app::Msg;
-use crate::missions_ui::gate::Ask;
+use crate::missions_ui::gate::{Ask, Effect};
 use crate::theme::Palette;
 use crate::ui::{self, mission as parts, Look, Role};
+use dawsha_missions::engine::Command;
 use dawsha_missions::view::MissionView;
 use iced::widget::{column, container, row};
 use iced::{Element, Padding};
@@ -71,6 +72,17 @@ pub(super) fn shared_state<'a>(m: &MissionView, look: &Look) -> Element<'a, Msg>
 
 pub(super) fn ask_dialog(ask: &Ask, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
+    if ask.effect == Effect::Command(Command::Abort) {
+        return ui::confirm(
+            &look,
+            ui::Verb::Abort,
+            "mission",
+            &ask.title,
+            &ask.body,
+            Msg::ConfirmMissionAsk,
+            Msg::CancelMissionAsk,
+        );
+    }
     let mut body = column![ui::t(&look, Role::Body, ask.body.clone())].spacing(ui::tokens::SP3);
     for (id, command) in &ask.commands {
         body = body.push(ui::tile(

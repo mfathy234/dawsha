@@ -9,7 +9,7 @@ version.workspace = true
 dawsha-services = { path = "../services" }
 flate2 = "1"
 regex = "1"
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 toml_edit = "0.22"
 ureq = "2"

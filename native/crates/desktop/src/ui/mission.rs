@@ -129,18 +129,26 @@ pub fn head<'a, M: 'a>(
             .width(Length::Fill)
             .into()
     };
+    // In a narrow column the buttons would squeeze the title to a few letters, so they take a line of their own.
+    let below = compact && actions.len() > 1;
     let mut top = row![name].spacing(SP2);
+    let mut buttons = Vec::new();
     for action in actions {
-        top = top.push(action);
+        if below {
+            buttons.push(action);
+        } else {
+            top = top.push(action);
+        }
     }
-    let content = column![
-        top,
-        Space::new().height(6.0),
-        meta,
-        Space::new().height(18.0),
-        row(bars).spacing(SP3)
-    ]
-    .spacing(SP1);
+    let mut content = column![top, Space::new().height(6.0), meta].spacing(SP1);
+    if below {
+        content = content
+            .push(Space::new().height(SP2))
+            .push(row(buttons).spacing(SP2).wrap().vertical_spacing(SP2));
+    }
+    content = content
+        .push(Space::new().height(18.0))
+        .push(row(bars).spacing(SP3));
     let look = *look;
     container(content)
         .width(Length::Fill)
@@ -285,12 +293,14 @@ pub fn task<'a, M: Clone + 'a>(
         .padding(Padding::from([SP3, 14.0]))
         .on_press(message)
         .style(move |_, status| button::Style {
-            background: Some(Background::Color(look_of.p.surface)),
+            background: Some(Background::Color(if selected {
+                look_of.tab_fill
+            } else {
+                look_of.p.surface
+            })),
             text_color: look_of.p.text,
             border: Border {
-                color: if selected {
-                    look_of.focus
-                } else if status == button::Status::Hovered {
+                color: if status == button::Status::Hovered {
                     look_of.line_strong
                 } else {
                     look_of.line
@@ -300,21 +310,7 @@ pub fn task<'a, M: Clone + 'a>(
             },
             ..button::Style::default()
         });
-    container(card)
-        .padding(3)
-        .style(move |_| container::Style {
-            border: Border {
-                color: if selected {
-                    look_of.accent_soft
-                } else {
-                    Color::TRANSPARENT
-                },
-                width: 3.0,
-                radius: (R_TILE + 3.0).into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+    container(card).padding(3).into()
 }
 
 /// The panel of the chosen task, scrolling inside itself.

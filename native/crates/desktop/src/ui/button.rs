@@ -791,9 +791,12 @@ pub fn run_config_picker<'a, M: Clone + 'a>(
     let look = *look;
     let face = row![
         super::icon_sized(super::icons::SETTINGS, ICON_SM, look.p.text2),
-        container(super::typo::plain(Role::Label, label.into()))
-            .width(Length::Fill)
-            .clip(true),
+        container(super::typo::plain(
+            Role::Label,
+            super::fit_width(&label.into(), 134.0, Role::Label, None),
+        ))
+        .width(Length::Fill)
+        .clip(true),
         super::icon_sized(
             if expanded {
                 super::icons::CHEVRON_UP

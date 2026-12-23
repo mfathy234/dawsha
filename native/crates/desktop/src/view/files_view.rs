@@ -28,14 +28,14 @@ const PATH_MENU_WIDTH: f32 = 200.0;
 pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let explorer = match app.files.mode {
-        FilesMode::Explorer | FilesMode::Debug => files_explorer::explorer(&app.files, p),
+        FilesMode::Explorer | FilesMode::Debug => files_explorer::explorer(app, p),
         FilesMode::Search => files_explorer::search(&app.files, p),
         FilesMode::Tests => super::files_testing::testing_view(
             &app.files.testing,
             app.settings.files_tests_rerun,
             p,
         ),
-        FilesMode::Profiler => super::files_profiler::profiler_view(&app.files, p),
+        FilesMode::Profiler => super::files_profiler::profiler_view(app, p),
         FilesMode::SourceControl => files_scm::source_control(app, p),
         FilesMode::History => files_explorer::history(&app.files, p),
         FilesMode::Config => files_explorer::config(&app.files, p),

@@ -68,8 +68,6 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         look: Look::new(p),
         items: Vec::new(),
     };
-    let mut extra = None;
-    let mut width = WIDTH;
     let mut close = FilesMsg::MenusClose;
     let at = if let Some((path, at)) = &app.files.shell.tab_menu {
         tab_menu(app, path, &mut items);
@@ -79,26 +77,33 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         all_tabs(app, &mut items);
         close = FilesMsg::Shell(ShellMsg::TabMenuClose);
         iced::Point::new(app.window.width, 110.0)
-    } else if let Some(menu) = &app.files.row_menu {
+    } else {
+        let menu = app.files.row_menu.as_ref()?;
         row_menu(app, menu, &mut items);
         menu.at
-    } else {
-        match app.files.location_menu? {
-            LocationMenu::Project => project_menu(app, &mut items),
-            LocationMenu::Branch => {
-                let (rows, height) = files_scm_menus::branch_menu(app, &items.look);
-                items.items = rows;
-                extra = Some(height);
-                width = BRANCH_WIDTH;
-            }
-        }
-        app.files.location_at
     };
-    let height = extra.unwrap_or(items.items.len() as f32 * ROW);
-    let x = at.x.min(app.window.width - width - 8.0).max(8.0);
+    let height = items.items.len() as f32 * ROW;
+    let x = at.x.min(app.window.width - WIDTH - 8.0).max(8.0);
     let y = at.y.min(app.window.height - height - 8.0).max(8.0);
-    let surface = ui::menu(&items.look, width, items.items);
+    let surface = ui::menu(&items.look, WIDTH, items.items);
     Some(ui::popup_layer(surface, Anchor::At(x, y), act(close)))
+}
+
+/// The menu of the project or the branch row, which hangs it under itself.
+pub(super) fn location(app: &App, look: &Look, menu: LocationMenu) -> Element<'static, Msg> {
+    match menu {
+        LocationMenu::Project => {
+            let mut items = Items {
+                look: *look,
+                items: Vec::new(),
+            };
+            project_menu(app, &mut items);
+            ui::menu(look, WIDTH, items.items)
+        }
+        LocationMenu::Branch => {
+            ui::menu(look, BRANCH_WIDTH, files_scm_menus::branch_menu(app, look))
+        }
+    }
 }
 
 fn tab_menu(app: &App, path: &str, items: &mut Items<'static>) {

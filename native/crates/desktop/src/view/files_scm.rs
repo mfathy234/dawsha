@@ -17,10 +17,11 @@ mod files_scm_diff;
 mod files_scm_review;
 #[path = "files_scm_rows.rs"]
 mod files_scm_rows;
+pub(super) use files_scm_rows::{counts_of, letter};
 
 pub(super) use files_scm_dialogs::{scm_dialog, switch_dialog};
 pub(super) use files_scm_diff::changes;
-use files_scm_rows::{counts, counts_of, letter, letter_ink, rows};
+use files_scm_rows::{counts, letter_ink, rows};
 
 fn scm(message: ScmUi) -> Msg {
     Msg::Files(FilesMsg::Scm(message))
@@ -30,7 +31,7 @@ fn scm(message: ScmUi) -> Msg {
 pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.files.scm;
-    let mut body = files_explorer::loc_head(&app.files, &look).push(ui::seam(&look));
+    let mut body = files_explorer::loc_head(app, &look).push(ui::seam(&look));
     if let Some(notice) = &state.notice {
         body = body.push(notice_line(&look, notice));
     }

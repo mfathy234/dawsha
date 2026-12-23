@@ -853,6 +853,10 @@ pub struct App {
     pub settings_import: Option<crate::settings_transfer::ImportPreview>,
     /// The import from the released app, while its dialog is open.
     pub data_import: Option<crate::data_import::Dialog>,
+    /// Dawsha 1's name with its version while it is installed.
+    pub old_app: Option<String>,
+    /// The import list opened by itself, so leaving it goes on to the start guide.
+    pub import_greets: bool,
     /// The released app's data folder; None finds it. Tests pass a temporary one.
     pub released_folder: Option<PathBuf>,
     /// When the next automatic update check is due; None while one is running or none is scheduled.
@@ -2321,6 +2325,8 @@ impl App {
             update_offer_open: false,
             settings_import: None,
             data_import: None,
+            old_app: None,
+            import_greets: false,
             released_folder: None,
             update_check_at: Some(first_check_at(std::time::Instant::now())),
             update_confirm: false,

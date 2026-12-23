@@ -20,6 +20,8 @@ pub enum MissionStatus {
     Running,
     Paused,
     Complete,
+    /// Ended by the person. Final: nothing resumes it.
+    Aborted,
 }
 
 /// Where a task is: waiting, waiting for review, done, or failed for good.

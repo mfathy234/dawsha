@@ -54,11 +54,9 @@
     $('section:not(.hero) h2').forEach((h) => reveal(h));
     $('.section-lead').forEach((p) => reveal(p, { y: 12 }));
     $('.showcase .shot').forEach((f, i) => reveal(f, { delay: (i % 2) * 0.09, y: 24 }));
-    reveal('.feature-shot', { y: 24 });
     $('.feat-row').forEach((row) => reveal(row, { y: 24 }));
     $('.fgroup').forEach((grp, c) => reveal([$('h3', grp)[0], ...$('li', grp)], { trigger: grp, stagger: 0.04, delay: c * 0.1 }));
     reveal('.badges li', { trigger: '.works-row', stagger: 0.08, y: 10 });
-    reveal('.dl-card', { trigger: '.dl-grid', stagger: 0.11, y: 24 });
 
     const st = $('.steps')[0];
     const lis = $('li', st);
@@ -87,8 +85,8 @@
     $('.ill').forEach((ill) => {
       const paths = $('.dr', ill);
       const fds = $('.fd', ill);
-      g.set(paths, { drawSVG: '0%', opacity: 0 });
-      g.set(fds, { opacity: 0 });
+      if (paths.length) g.set(paths, { drawSVG: '0%', opacity: 0 });
+      if (fds.length) g.set(fds, { opacity: 0 });
       const tl = g.timeline({ paused: true });
       const mine = [];
       paths.forEach((p) => tl.to(p, { drawSVG: '100%', opacity: 1, duration: 0.9, ease: 'power2.out' }, dd(p)));
@@ -101,12 +99,6 @@
             .to(s, { y: 0, duration: 1.6, ease: 'sine.inOut' }, i * 0.18);
         });
         $('.bob', ill).forEach((b, i) => mine.push(g.to(b, { y: -2.5, duration: 3, ease: 'sine.inOut', yoyo: true, repeat: -1, delay: 2 + i * 0.4, paused: true })));
-      }
-      if (ill.classList.contains('ill-hop')) {
-        const lit = $('.lit', ill)[0];
-        g.set(lit, { opacity: 0 });
-        tl.to(lit, { opacity: 1, duration: 0.3 }, 0.7);
-        [{ x: 40 }, { y: 40 }, { x: 0 }, { y: 0 }].forEach((v) => tl.to(lit, { ...v, duration: 0.45, ease: 'power2.inOut' }, '+=0.2'));
       }
       if (ill.classList.contains('ill-lock')) {
         const sh = $('.shk', ill)[0];

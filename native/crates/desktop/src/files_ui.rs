@@ -304,8 +304,6 @@ pub struct FilesState {
     pub row_menu: Option<RowMenu>,
     /// The open picker at the top of the explorer.
     pub location_menu: Option<LocationMenu>,
-    /// Where the open picker was asked for.
-    pub location_at: iced::Point,
     /// The tab a single click opened, which the next single click takes over.
     pub preview_tab: Option<String>,
     /// The last row clicked for a preview, to tell a double click.

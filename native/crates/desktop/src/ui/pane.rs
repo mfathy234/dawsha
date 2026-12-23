@@ -146,7 +146,7 @@ pub fn quiet_header<'a, M: Clone + 'a>(
 pub fn quiet_frame<'a, M: 'a>(
     look: &Look,
     focused: bool,
-    ended: bool,
+    waits: bool,
     content: Element<'a, M>,
     size: (f32, f32),
     picture: bool,
@@ -166,8 +166,8 @@ pub fn quiet_frame<'a, M: 'a>(
             text_color: Some(look.p.term_fg),
             border: Border {
                 radius: R_QUIET.into(),
-                width: if ended || focused { 1.0 } else { 0.0 },
-                color: if ended {
+                width: if waits || focused { 1.0 } else { 0.0 },
+                color: if waits {
                     look.needs_ring
                 } else {
                     look.pane_ring
@@ -337,13 +337,13 @@ pub fn state_mark<'a, M: 'a>(look: &Look, state: State, worded: bool) -> Element
 }
 
 /// The pane frame: header over body, on the terminal background, radius 18. A focused pane gets
-/// a stronger ring; an ended one a needs-you ring. `picture` is the dim in percent when a
+/// a stronger ring; one that waits for the person a needs-you ring. `picture` is the dim in percent when a
 /// background picture shows behind the panes: the pane then takes 55% of the surface and the
 /// terminal ground takes the dim, as Electron lays them over the picture.
 pub fn pane_frame<'a, M: 'a>(
     look: &Look,
     focused: bool,
-    ended: bool,
+    waits: bool,
     header: Element<'a, M>,
     body: Element<'a, M>,
     size: (f32, f32),
@@ -379,7 +379,7 @@ pub fn pane_frame<'a, M: 'a>(
     } else {
         look.p.well
     };
-    let edge = if ended {
+    let edge = if waits {
         look.needs_ring
     } else if focused {
         // Solid, so it reads the same beside the dark header as beside the body.
