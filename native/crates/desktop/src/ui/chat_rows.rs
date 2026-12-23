@@ -3,7 +3,7 @@
 
 use super::icons::Icon;
 use super::look::{Ink, Look};
-use super::{icon_ink, tokens, typo::Role};
+use super::{icon_ink, tokens, typo::Role, Tone};
 use iced::alignment::Alignment;
 use iced::widget::{button, container, row, Column, Row, Space};
 use iced::{Element, Length};
@@ -23,6 +23,10 @@ pub struct ToolLine {
     pub mono: bool,
     pub added: u64,
     pub removed: u64,
+    /// "12 passed", "failed" and the like.
+    pub note: Option<(String, Ink)>,
+    /// The state of the background work the call started.
+    pub badge: Option<(&'static str, Tone)>,
     /// Find's current match is in this call.
     pub found: bool,
 }
@@ -45,6 +49,12 @@ pub fn tool_line<'a, M: Clone + 'a>(look: &Look, line: ToolLine, on_press: M) ->
     if line.removed > 0 {
         let removed = format!("-{}", line.removed);
         body = body.push(super::line(look, Role::MonoSm, Ink::Danger, removed));
+    }
+    if let Some((note, ink)) = line.note {
+        body = body.push(super::line(look, Role::Caption, ink, note));
+    }
+    if let Some((words, tone)) = line.badge {
+        body = body.push(super::chip(look, tone, words).size(super::ChipSize::Sm));
     }
     quiet_row(look, body, line.found, on_press)
 }

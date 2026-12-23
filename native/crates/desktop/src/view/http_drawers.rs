@@ -1,11 +1,13 @@
 //! The status bar, the console below the request and the code snippet drawer.
 
+use crate::app::http::results::ResultMsg;
 use crate::app::http::{HttpMenu, HttpMsg, HttpPage, HttpState};
 use crate::app::{App, Msg};
-use crate::ui::{self, http_buttons, http_kit, Ink, Look, Role};
+use crate::ui::{self, http_buttons, http_kit, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
+use serde_json::Value;
 
 const SHORTCUTS: [(&str, &str); 10] = [
     ("Find request", "Ctrl P"),
@@ -134,6 +136,7 @@ fn drawer_head<'a>(
     look: &Look,
     title: &'static str,
     note: &'static str,
+    action: Option<Element<'a, Msg>>,
     close: HttpMsg,
 ) -> Element<'a, Msg> {
     container(
@@ -142,19 +145,78 @@ fn drawer_head<'a>(
             container(ui::line(look, Role::Caption, Ink::Text3, note))
                 .width(Length::Fill)
                 .clip(true),
-            ui::icon_btn(
-                look,
-                ui::icons::CLOSE_SMALL,
-                "Close",
-                ui::IconSize::Sm,
-                false,
-                Some(Msg::Http(close)),
-            ),
         ]
+        .push(action)
+        .push(ui::icon_btn(
+            look,
+            ui::icons::CLOSE_SMALL,
+            "Close",
+            ui::IconSize::Sm,
+            false,
+            Some(Msg::Http(close)),
+        ))
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center),
     )
     .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP3]))
+    .into()
+}
+
+/// One console line: when, what kind, what it says, and how it went.
+fn console_line<'a>(look: &Look, entry: &Value) -> Element<'a, Msg> {
+    let time = entry["at"]
+        .as_i64()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(String::new, |at| {
+            at.with_timezone(&chrono::Local)
+                .format("%H:%M:%S")
+                .to_string()
+        });
+    let kind = entry["kind"].as_str().unwrap_or("");
+    let word: Element<'a, Msg> = match entry["method"].as_str() {
+        Some(method) => http_kit::method_word(look, method),
+        None => ui::line(look, Role::MonoSm, Ink::Text3, kind.to_owned()).into(),
+    };
+    let ink = if kind == "error" {
+        Ink::Danger
+    } else {
+        Ink::Text2
+    };
+    let status = entry.get("status").map(|status| {
+        let code = status.as_u64();
+        http_kit::hued(
+            look,
+            if code.is_some_and(|code| code < 400) {
+                http_kit::Hue::Green
+            } else {
+                http_kit::Hue::Red
+            },
+            code.map_or_else(|| "err".to_owned(), |code| code.to_string()),
+        )
+    });
+    let ms = entry["ms"].as_f64().map(|ms| {
+        ui::line(
+            look,
+            Role::MonoSm,
+            Ink::Text3,
+            super::http_response::format_ms(ms),
+        )
+    });
+    row![
+        ui::line(look, Role::MonoSm, Ink::Text3, time),
+        container(word).width(Length::Fixed(40.0)),
+        http_kit::elided(
+            look,
+            Role::MonoSm,
+            ink,
+            None,
+            entry["text"].as_str().unwrap_or("")
+        ),
+    ]
+    .push(status)
+    .push(ms)
+    .spacing(10)
+    .align_y(Vertical::Center)
     .into()
 }
 
@@ -163,39 +225,27 @@ pub(super) fn console<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
     let mut lines = column![]
         .spacing(ui::tokens::SP_H)
         .padding(Padding::from([0.0, ui::tokens::SP3]));
-    let line = |text: String| ui::line(look, Role::MonoSm, Ink::Text2, text);
-    for entry in state.history.iter().take(100).rev() {
-        let status = entry["status"]
-            .as_u64()
-            .map_or_else(|| "failed".to_owned(), |status| status.to_string());
-        let time = entry["totalMs"]
-            .as_f64()
-            .map_or_else(String::new, super::http_response::format_ms);
-        lines = lines.push(line(format!(
-            "{} {}  {status}  {time}",
-            entry["method"].as_str().unwrap_or("GET"),
-            entry["url"].as_str().unwrap_or("")
-        )));
+    // Newest first, as it is logged.
+    for entry in state.results.console.iter().rev() {
+        lines = lines.push(console_line(look, entry));
     }
-    let logs = state
-        .response
-        .as_ref()
-        .and_then(|response| response["logs"].as_array());
-    for entry in logs.into_iter().flatten() {
-        lines = lines.push(line(
-            entry
-                .as_str()
-                .map_or_else(|| entry.to_string(), str::to_owned),
+    if state.results.console.is_empty() {
+        lines = lines.push(ui::line(
+            look,
+            Role::MonoSm,
+            Ink::Text2,
+            "Nothing yet. Send a request.",
         ));
     }
-    if state.history.is_empty() && logs.is_none_or(Vec::is_empty) {
-        lines = lines.push(line("Nothing yet. Send a request.".to_owned()));
-    }
+    let clear = ui::btn(look, Kind::Ghost, "Clear")
+        .size(Size::Sm)
+        .on_press(Msg::Http(HttpMsg::Results(ResultMsg::ClearConsole)));
     let content = column![
         drawer_head(
             look,
             "Console",
             "every request, with script logs",
+            Some(clear.into()),
             HttpMsg::ToggleConsole
         ),
         ui::scroll(look, lines)
@@ -260,7 +310,7 @@ pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg
                 "Copy",
                 None,
                 false,
-                Msg::Http(HttpMsg::CopyCode(code.clone()))
+                Msg::Http(HttpMsg::CopySnippet(code.clone()))
             )
         ]
         .spacing(ui::tokens::SP2)
@@ -298,7 +348,7 @@ pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg
     )
     .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP3]));
     let content = column![
-        drawer_head(look, "Code snippet", "", HttpMsg::ToggleCode),
+        drawer_head(look, "Code snippet", "", None, HttpMsg::ToggleCode),
         tools,
         secrets,
         container(well).padding(ui::tokens::SP3)

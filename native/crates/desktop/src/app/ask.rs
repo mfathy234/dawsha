@@ -156,7 +156,7 @@ fn deliver(app: &mut App, index: usize, prompt: &str, code: bool) -> Task<Msg> {
             } else {
                 format!("Added to {name}. Press Enter there to send it.")
             };
-            if crate::view::pip_floats(app.layout) {
+            if crate::view::pip_walks(app.layout) {
                 Task::none()
             } else {
                 Task::done(Msg::SetLayout(Layout::Focus))

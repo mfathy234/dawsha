@@ -48,7 +48,11 @@ fn websocket_events_are_recorded_by_http_update() {
     );
     app.http.workspace = Some(json!({"collections":[]}));
     app.http.request_id = Some("socket-1".into());
-    app.http.ws_connection_id = Some("socket-1".into());
+    app.http
+        .sockets
+        .entry("socket-1".into())
+        .or_default()
+        .connection = Some("socket-1".into());
     let _task = update(
         &mut app,
         Msg::Http(HttpMsg::WebSocketEvent(json!({
@@ -58,5 +62,5 @@ fn websocket_events_are_recorded_by_http_update() {
             "text":"مرحبا"
         }))),
     );
-    assert_eq!(app.http.ws_log[0]["text"], "مرحبا");
+    assert_eq!(app.http.sockets["socket-1"].log[0]["text"], "مرحبا");
 }

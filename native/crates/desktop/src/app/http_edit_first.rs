@@ -45,7 +45,26 @@ pub(super) fn open_draft(app: &mut App, request: &Value) -> Task<Msg> {
     added
 }
 
+/// The agent's project when it is a folder on this computer that the screen is not on.
+fn elsewhere(app: &App, ask: &Approval) -> Option<String> {
+    let project = std::path::Path::new(&ask.project);
+    let local = project.is_absolute() && dawsha_core::local_path::is_local(project);
+    let here = app
+        .http
+        .owner
+        .as_deref()
+        .is_some_and(|owner| std::path::Path::new(owner) == project);
+    (local && !here).then(|| ask.project.clone())
+}
+
 pub(in crate::app) fn edit_agent_request(app: &mut App, ask: &Approval) -> Task<Msg> {
+    // The draft is filled from the screen's variables when sent, so it opens in the agent's own project.
+    if let Some(folder) = elsewhere(app, ask) {
+        app.http.edit_after_load = Some(ask.clone());
+        let shown = crate::app::update(app, Msg::SetLayout(Layout::Http));
+        let switched = super::update(app, HttpMsg::SwitchWorkspace(Some(folder)));
+        return Task::batch([shown, switched]);
+    }
     let found = saved(app, ask);
     let shown = crate::app::update(app, Msg::SetLayout(Layout::Http));
     app.http.page = HttpPage::Collections;

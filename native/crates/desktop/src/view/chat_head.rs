@@ -1,67 +1,18 @@
-//! The line above the thread: which agent takes the box, handing the chat over, and the dialogs the chat asks with.
+//! The relay menu that hands the chat over, and the dialogs the chat asks with.
 
 use super::home_marks::agent_mark;
-use crate::app::{App, ComposeMsg, DockMsg, Msg};
+use crate::app::{App, ComposeMsg, Msg, SwitchMsg};
 use crate::chat_compose::{limit_of, ChatMenu};
 use crate::pane::{Kind, Pane};
 use crate::theme::Palette;
 use crate::ui::{self, icons, IconSize, Ink, Lead, Look, Role};
-use iced::alignment::Alignment;
-use iced::widget::{column, container, row, Row, Space};
+use iced::widget::{column, row, Row, Space};
 use iced::{Element, Length};
 
 const MENU_WIDTH: f32 = 300.0;
 const PREVIEW_WIDTH: f32 = 640.0;
 const PREVIEW_HEIGHT: f32 = 320.0;
 const AGENTS: [Kind; 3] = [Kind::Claude, Kind::Codex, Kind::Antigravity];
-
-pub(super) fn bar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let mut chips = Row::new()
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
-    for pane in app.panes.iter().filter(|pane| pane.kind.agent().is_some()) {
-        let session = pane.snapshot.session;
-        let active = app.chat.active_session() == Some(session);
-        let face = row![
-            agent_mark(look, pane.kind, app.settings.theme),
-            ui::t(look, Role::Label, ui::fit_text(&pane.name, 24)),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
-        chips = chips.push(ui::press_row(
-            look,
-            container(face).padding(ui::tokens::SP1),
-            active,
-            Msg::ChatSwitch(session),
-        ));
-    }
-    let mut tools = Row::new()
-        .spacing(ui::tokens::SP2)
-        .align_y(Alignment::Center);
-    if app.chat.handover_file.is_some() {
-        tools = tools.push(
-            ui::btn(look, ui::Kind::Ghost, "Reveal handover")
-                .size(ui::Size::Sm)
-                .on_press(Msg::RevealHandover),
-        );
-    }
-    if app.chat.active_session().is_some() {
-        tools = tools.push(handover(app, look));
-    }
-    tools = tools.push(ui::segmented(
-        look,
-        ui::SegStyle::Quiet,
-        true,
-        vec![
-            ui::segment("Terminal", false, Msg::Dock(DockMsg::ShowTerminal)),
-            ui::segment("Chat", true, Msg::SetLayout(crate::app::Layout::Chat)),
-        ],
-    ));
-    row![container(chips).width(Length::Fill).clip(true), tools]
-        .spacing(ui::tokens::SP3)
-        .align_y(Alignment::Center)
-        .into()
-}
 
 fn pane_of(app: &App, kind: Kind) -> Option<&Pane> {
     let active = app.chat.active_session();
@@ -93,7 +44,8 @@ fn hint_of(app: &App, kind: Kind, pane: Option<&Pane>, active: bool) -> String {
     }
 }
 
-fn handover<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+/// The relay menu: a named agent takes the chat.
+pub(super) fn handover<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let button = ui::icon_btn(
         look,
         icons::RELAY,
@@ -103,49 +55,118 @@ fn handover<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         Some(Msg::Compose(ComposeMsg::Menu(Some(ChatMenu::Agents)))),
     );
     let menu = (app.chat.compose.menu == Some(ChatMenu::Agents)).then(|| {
-        let mut items = vec![ui::menu_group(look, "Switch agent")];
-        let mut previews = Vec::new();
-        for kind in AGENTS {
-            let pane = pane_of(app, kind);
-            let active =
-                pane.is_some_and(|p| app.chat.active_session() == Some(p.snapshot.session));
-            let hint = hint_of(app, kind, pane, active);
-            let target = pane
-                .filter(|_| hint == "switch")
-                .map(|p| p.snapshot.session);
-            items.push(ui::menu_item(
-                look,
-                Lead::Element(agent_mark(look, kind, app.settings.theme)),
-                kind.label(),
-                Some(hint),
-                active,
-                target.map(Msg::ChatSwitch),
-            ));
-            if let Some(session) = target {
-                previews.push(ui::menu_item(
-                    look,
-                    Lead::None,
-                    format!("Preview what {} gets…", kind.label()),
-                    None,
-                    false,
-                    Some(Msg::Compose(ComposeMsg::Preview(session))),
-                ));
-            }
-        }
-        if !previews.is_empty() {
-            items.push(ui::menu_separator(look));
-            items.extend(previews);
-        }
-        ui::menu(look, MENU_WIDTH, items)
+        // The header can be dark in a light theme; the menu floats over the page and keeps the page's colours.
+        menu(app, &Look::new(crate::theme::palette_of(&app.settings)))
     });
     ui::anchored(button, menu, Msg::Compose(ComposeMsg::Menu(None)))
+}
+
+fn menu<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+    let mut items = vec![ui::menu_group(look, "Switch agent")];
+    let mut previews = Vec::new();
+    for kind in AGENTS {
+        let pane = pane_of(app, kind);
+        let active = pane.is_some_and(|p| app.chat.active_session() == Some(p.snapshot.session));
+        let hint = hint_of(app, kind, pane, active);
+        let target = pane
+            .filter(|_| hint == "switch")
+            .map(|p| p.snapshot.session);
+        let start = (pane.is_none() && hint != "not installed").then_some(SwitchMsg::Start(kind));
+        let press = target.map(SwitchMsg::Pick).or(start).map(Msg::Switch);
+        let label = match pane.filter(|p| !active && p.name != kind.label()) {
+            Some(pane) => format!("{} · {}", kind.label(), ui::fit_text(&pane.name, 20)),
+            None => kind.label().to_string(),
+        };
+        items.push(ui::menu_item(
+            look,
+            Lead::Element(agent_mark(look, kind, app.settings.theme)),
+            label,
+            Some(if pane.is_none() && hint != "not installed" {
+                "start".to_string()
+            } else {
+                hint
+            }),
+            active,
+            press,
+        ));
+        if let Some(session) = target {
+            previews.push(ui::menu_item(
+                look,
+                Lead::None,
+                format!("Preview what {} gets…", kind.label()),
+                None,
+                false,
+                Some(Msg::Compose(ComposeMsg::Preview(session))),
+            ));
+        }
+    }
+    if app.chat.handover_file.is_some() {
+        previews.push(ui::menu_item(
+            look,
+            Lead::None,
+            "Reveal handover",
+            None,
+            false,
+            Some(Msg::RevealHandover),
+        ));
+    }
+    if !previews.is_empty() {
+        items.push(ui::menu_separator(look));
+        items.extend(previews);
+    }
+    ui::menu(look, MENU_WIDTH, items)
+}
+
+/// The question before a session is handed the chat, or while the agent that leaves is working.
+fn switch_dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let named = |session| app.panes.iter().find(|p| p.snapshot.session == session);
+    let from = app.chat.active_kind()?.label();
+    let (title, words, actions) = if let Some(to) = app.chat.ask_working {
+        let target = named(to)?.kind.label();
+        (
+            format!("{from} is working"),
+            format!("Switching to {target} now would put two agents in the same folder. Stop {from}, or let it finish its turn first."),
+            vec![
+                (ui::Kind::Default, format!("Stop {from} and switch"), SwitchMsg::StopAndSwitch),
+                (ui::Kind::Primary, format!("Switch when {from} finishes"), SwitchMsg::WhenDone),
+            ],
+        )
+    } else {
+        let pane = named(app.chat.confirm_to?)?;
+        let name = ui::isolate(&pane.name);
+        (
+            format!("Hand the chat to {name}?"),
+            format!("{} in that session was not started for this chat. The handover is typed into it and comes out of its quota.", pane.kind.label()),
+            vec![(ui::Kind::Primary, format!("Hand over to {name}"), SwitchMsg::Confirm)],
+        )
+    };
+    let mut row = Row::new()
+        .spacing(ui::tokens::SP2)
+        .push(Space::new().width(Length::Fill))
+        .push(ui::btn(look, ui::Kind::Ghost, "Cancel").on_press(Msg::Switch(SwitchMsg::Cancel)));
+    for (kind, label, press) in actions {
+        row = row.push(ui::btn(look, kind, label).on_press(Msg::Switch(press)));
+    }
+    let body = column![
+        ui::t(look, Role::DialogTitle, title),
+        ui::tc(look, Role::Secondary, Ink::Text2, words),
+        row,
+    ]
+    .spacing(ui::tokens::SP3);
+    Some(ui::dialog_layer(
+        look,
+        ui::dialog_card(look, PREVIEW_WIDTH, body),
+    ))
 }
 
 /// The clear confirmation, or the preview of what another agent would be handed.
 pub(super) fn dialogs(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     let look = Look::new(p);
-    if app.layout != crate::app::Layout::Chat {
+    if !app.chat_shown() {
         return None;
+    }
+    if let Some(dialog) = switch_dialog(app, &look) {
+        return Some(dialog);
     }
     if let Some(path) = &app.chat.compose.viewing {
         let handle = app
@@ -185,7 +206,7 @@ pub(super) fn dialogs(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
         ui::btn(&look, ui::Kind::Default, "Cancel")
             .on_press(Msg::Compose(ComposeMsg::ClosePreview)),
         ui::btn(&look, ui::Kind::Primary, format!("Switch to {name}"))
-            .on_press(Msg::ChatSwitch(*session)),
+            .on_press(Msg::Switch(SwitchMsg::Pick(*session))),
     ]
     .spacing(ui::tokens::SP2);
     let body = column![

@@ -8,7 +8,6 @@ use crate::mini;
 use crate::settings::{MiniBounds, Settings};
 use crate::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::Message;
 use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
 use iced::{Point, Task};
@@ -22,41 +21,6 @@ pub(super) fn toggle_mini(app: &mut App) -> Task<Msg> {
         }
         None => open_mini(app),
     }
-}
-
-/// Sends the Mini composer text to its selected live agent, then presses Enter after the agent's paste delay.
-pub(super) fn mini_send(app: &mut App) -> Task<Msg> {
-    let Some(session) = app.mini_composer else {
-        return Task::none();
-    };
-    let Some(pane) = app
-        .panes
-        .iter()
-        .find(|pane| pane.snapshot.session == session)
-    else {
-        app.mini_composer = None;
-        app.mini_draft.clear();
-        app.status = "That session is no longer open.".into();
-        return Task::none();
-    };
-    if pane.kind.agent().is_none()
-        || pane.ended()
-        || pane.activity == Some(dawsha_status::rules::RuleState::Blocked)
-        || crate::mini::permission_prompt(pane).is_some()
-    {
-        app.status = "This session can't receive a message right now.".into();
-        return Task::none();
-    }
-    let Some(bytes) = crate::chat::composer_bytes(&app.mini_draft) else {
-        return Task::none();
-    };
-    let kind = pane.kind;
-    app.mini_draft.clear();
-    app.mini_composer = None;
-    app.status.clear();
-    super::when_done::typed(app, session, &bytes);
-    app.send(Message::Input { session, bytes });
-    super::chat::submit_later(session, kind)
 }
 
 /// Opens the selected session's project in Source Control so the user can review its changed files.
@@ -93,12 +57,15 @@ pub(super) fn mini_switch_agent(app: &mut App, session: SessionId) -> Task<Msg> 
         app.status = "That agent is no longer available.".into();
         return Task::none();
     };
-    app.focused = index;
-    app.layout = super::Layout::Chat;
-    let chat = if app.chat.active_session().is_some() {
-        super::chat::begin_switch(app, session)
+    let handing = app.chat.of(app
+        .panes
+        .get(app.focused)
+        .map_or(session, |p| p.snapshot.session));
+    let chat = if handing.is_some_and(|chat| chat.shown) && app.focused != index {
+        super::update(app, Msg::Switch(super::SwitchMsg::Pick(session)))
     } else {
-        super::chat::open(app)
+        app.focused = index;
+        super::update(app, Msg::SetLayout(super::Layout::Chat))
     };
     Task::batch([chat, show_main(app.main_window)])
 }
@@ -234,9 +201,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         return Task::none();
     }
     match event {
-        window::Event::FileDropped(path) if app.layout == super::Layout::Chat => {
-            super::chat::attach_path(app, path)
-        }
+        window::Event::FileDropped(path) if app.chat_shown() => super::chat::attach_path(app, path),
         window::Event::CloseRequested => close_main(app, id),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {

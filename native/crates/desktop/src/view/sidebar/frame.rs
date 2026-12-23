@@ -17,12 +17,10 @@ pub(super) const TOP: f32 = SP2 + HEAD_ROW + NEW_PILL + 1.0 + (VIEWS + 1.0) * (N
 /// Where the rail's project tiles start under the frame's marks.
 pub(super) const RAIL_TOP: f32 = SP2 + 5.0 * (H_LG + SP1) + 10.0 * (NAV_ROW + 1.0) + SP2;
 
-fn main_press(app: &App) -> Msg {
-    if app.link.is_some() {
-        Msg::Start(1)
-    } else {
-        Msg::ToggleNew
-    }
+fn main_press() -> Msg {
+    Msg::StartUi(crate::app::start_flow::StartMsg::New(
+        crate::app::start_new::NewMsg::Open,
+    ))
 }
 
 fn tools<'a>(app: &'a App, look: &Look) -> [Element<'a, Msg>; 2] {
@@ -42,7 +40,7 @@ fn tools<'a>(app: &'a App, look: &Look) -> [Element<'a, Msg>; 2] {
         app.notes.open,
         Some(Msg::Notes(NotesMsg::Toggle)),
     );
-    [clipboard, bell]
+    [clipboard, ui::spotlight::mark("tour-notifications", bell)]
 }
 
 pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
@@ -58,7 +56,7 @@ pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     .height(Length::Fixed(HEAD_ROW))
     .align_y(Alignment::Center);
     let new = row![
-        new_pill(look, main_press(app)),
+        ui::spotlight::mark("tour-new-session", new_pill(look, main_press())),
         ui::icon_btn(
             look,
             icons::CHEVRON_DOWN,
@@ -79,7 +77,7 @@ pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     );
     let mut list = column![head, new, search].spacing(1);
     for entry in top_bar::entries(app) {
-        list = list.push(if entry.current {
+        let line = if entry.current {
             nav_current(look, entry.icon, entry.label, entry.on_press)
         } else {
             nav_row(
@@ -90,7 +88,8 @@ pub(super) fn top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 false,
                 entry.on_press,
             )
-        });
+        };
+        list = list.push(ui::spotlight::mark_view(entry.label, line));
     }
     container(list)
         .height(Length::Fixed(TOP))
@@ -150,14 +149,15 @@ pub(super) fn rail_top<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     .spacing(SP1)
     .align_x(Alignment::Center);
     for entry in top_bar::entries(app) {
-        marks = marks.push(ui::icon_btn(
+        let tool = ui::icon_btn(
             look,
             entry.icon,
             entry.label,
             IconSize::Md,
             entry.current,
             Some(entry.on_press),
-        ));
+        );
+        marks = marks.push(ui::spotlight::mark_view(entry.label, tool));
     }
     marks.into()
 }

@@ -27,8 +27,11 @@ pub mod carry;
 pub mod chat;
 mod chat_box;
 mod chat_dock;
+pub(crate) mod chat_memory;
+mod chat_panes;
 mod chat_queue;
 pub(crate) mod chat_reader;
+mod chat_switch;
 pub mod chat_view;
 pub mod cleanup_nudge;
 pub mod clips;
@@ -39,6 +42,7 @@ mod context_watch;
 pub(crate) mod db;
 pub mod gutters;
 pub(crate) mod pip_life;
+mod pip_ui;
 pub mod tabs;
 mod term_copy;
 pub mod term_decode;
@@ -62,6 +66,7 @@ mod git_inventory;
 pub mod git_status;
 mod home;
 mod home_arrange;
+mod home_cards;
 pub mod http;
 mod http_editor;
 pub mod http_json;
@@ -84,6 +89,7 @@ pub mod live_info;
 mod mcp;
 mod mcp_details;
 pub mod merge_back;
+mod mini_state;
 mod missions;
 mod missions_wizard;
 mod notes_history;
@@ -129,6 +135,10 @@ pub mod settings_screen;
 mod settings_transfer;
 pub mod settings_typed;
 mod shell_history;
+pub mod start_flow;
+pub mod start_new;
+pub mod start_relay;
+pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
@@ -160,7 +170,16 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
+pub use self::chat_switch::{Starting, SwitchMsg};
 pub use self::home::HomeBoardMsg;
+pub(crate) use self::home_cards::day_facts;
+pub use self::home_cards::HomeCardMsg;
+pub use self::mini_state::{
+    agents as mini_agents, send_blocked as mini_send_blocked, Exchange, MiniMsg, MiniUi, StartForm,
+    SENT_FOR,
+};
+pub(crate) use self::pip_ui::place as pip_place;
+pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS, INTRO};
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -185,7 +204,7 @@ pub(crate) use self::ask::{sessions as ask_sessions, short_name};
 pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
 pub use self::chat_box::{BoxKey, ComposeMsg};
-pub use self::chat_dock::{look as look_at_chat_screen, DockMsg};
+pub use self::chat_dock::{look as look_at_chat_screen, DockMsg, Permit};
 use self::companion::{companion_tick, pet_counted};
 use self::delivery::{delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
@@ -247,7 +266,6 @@ use self::worktree_flow::{
     branch_update, prompt_tick, setup_tick, start_in_worktree, worktree_made,
 };
 use crate::accounts_worker::AccountsWorker;
-use crate::chat::ChatState;
 use crate::chat_log::LogRead;
 use crate::companion::Companion;
 use crate::home_data::{HomeLoad, HomeState};
@@ -644,6 +662,7 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    pub start: start_flow::StartState,
     /// The launcher Enter starts while the New session menu is open for the next agent.
     pub new_other: Option<usize>,
     /// The "Ask agent" question on its way to a session.
@@ -825,7 +844,7 @@ pub struct App {
     /// A dim or blur moved on its slider and not saved yet.
     pub background_unsaved: Option<background::Unsaved>,
     /// The Chat view: the active agent, its thread and the composer.
-    pub chat: ChatState,
+    pub chat: crate::chats::Chats,
     /// The panes' secrets and the mission tools' bridge.
     pub agents: AgentHub,
     /// The commands agents in panes are running, and what the person is asked about them.
@@ -896,6 +915,8 @@ pub struct App {
     pub reduced_motion: bool,
     /// Pip's walk, note and events.
     pub pip_life: crate::pip_life::PipLife,
+    /// Pip in the hand, its menu, nap and introduction.
+    pub pip_ui: PipUi,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     pub(crate) dragging: bool,
@@ -936,7 +957,7 @@ pub struct App {
     /// Distinct candidate paths checked for file links.
     pub file_link_disk_checks: usize,
     /// The active chat log revision last included in file-link scans.
-    pub file_link_chat_revision: Option<(SessionId, std::time::Instant)>,
+    pub file_link_chat_revision: HashMap<SessionId, std::time::Instant>,
     /// Increasing request number for clicked terminal and chat links.
     pub file_link_click_number: u64,
     /// Local History records waiting for ordered background persistence.
@@ -998,10 +1019,8 @@ pub struct App {
     todo_cache: HashMap<SessionId, todo_feed::CachedLog>,
     /// Latest plan lines for Mini, including completed and in-progress steps.
     pub todo_plans: HashMap<SessionId, Vec<crate::chat_log::PlanLine>>,
-    /// The Mini session whose message composer is open.
-    pub mini_composer: Option<SessionId>,
-    /// Text typed into the Mini message composer.
-    pub mini_draft: String,
+    /// The open Mini session, its drafts and the New session form.
+    pub mini: MiniUi,
     /// Whether a to-do feed read is running off the window thread.
     pub todo_feed_running: bool,
     /// Whether the first feed read has established its baseline.
@@ -1128,6 +1147,8 @@ pub enum Msg {
         Result<dawsha_git::SessionBaseline, String>,
     ),
     Start(usize),
+    /// The New session and Relay chat dialogs, the first run and the tour.
+    StartUi(start_flow::StartMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
     Focus(usize),
@@ -1153,8 +1174,10 @@ pub enum Msg {
     ToggleViewMenu,
     /// Focus this session's pane in the main window, from the Mini window's list.
     MiniFocus(usize),
-    /// Open or close the Mini message composer for an agent session.
-    MiniCompose(SessionId),
+    /// Show one session's detail in Mini, or go back to the list.
+    MiniSelect(Option<SessionId>),
+    /// The Mini session detail and its New session form.
+    Mini(MiniMsg),
     /// Edit the Mini message composer.
     MiniDraft(String),
     /// Send the Mini message to its selected agent session.
@@ -1730,12 +1753,18 @@ pub enum Msg {
     Timeline(session_timeline::TimelineMsg),
     /// The composer's text changed.
     ChatDraft(String),
+    /// Something a pane's chat shows was pressed.
+    FromPane(SessionId, Box<Msg>),
+    /// What a pane's chat asked for came back.
+    PaneChat(SessionId, Box<Msg>),
+    /// Handing a chat over to another agent.
+    Switch(SwitchMsg),
+    /// An earlier agent's part of a saved chat was read.
+    ChatStretch(usize, Result<LogRead, String>),
     /// The chat's message box and its menus.
     Compose(ComposeMsg),
     /// The cards above the message box.
     Dock(DockMsg),
-    /// Text pasted by the focused Chat composer.
-    ChatPaste(String),
     /// The Chat thread scrolled to a different image window.
     ChatScrolled(f32),
     /// What the person does in the chat thread.
@@ -2007,8 +2036,12 @@ pub enum Msg {
     HomePrLoaded(crate::home_pr_load::PrLoad),
     /// Customize, the day's filter and Pip's card on Home.
     HomeBoard(HomeBoardMsg),
+    /// The to-do, note, focus and Pick up cards.
+    HomeCard(HomeCardMsg),
     /// A button on Pip's note.
     PipNote(crate::pip_life::PipAct),
+    /// Pip was dragged, right-clicked or chosen from.
+    Pip(PipMsg),
 }
 
 impl App {
@@ -2111,6 +2144,7 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            start: Default::default(),
             new_other: None,
             ask: AskState::default(),
             show_more: false,
@@ -2230,7 +2264,7 @@ impl App {
             background_request: 0,
             background_load: None,
             background_unsaved: None,
-            chat: ChatState::default(),
+            chat: crate::chats::Chats::default(),
             agents: AgentHub::default(),
             control: Control::default(),
             mcp_entry: None,
@@ -2268,6 +2302,7 @@ impl App {
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
             pip_life: Default::default(),
+            pip_ui: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,
@@ -2288,7 +2323,7 @@ impl App {
             file_link_generation: 0,
             file_link_rows_copied: 0,
             file_link_disk_checks: 0,
-            file_link_chat_revision: None,
+            file_link_chat_revision: HashMap::new(),
             file_link_click_number: 0,
             local_history_queue: std::collections::VecDeque::new(),
             local_history_running: false,
@@ -2320,8 +2355,7 @@ impl App {
             todo_feed: HashMap::new(),
             todo_cache: HashMap::new(),
             todo_plans: HashMap::new(),
-            mini_composer: None,
-            mini_draft: String::new(),
+            mini: MiniUi::default(),
             todo_feed_running: false,
             todo_feed_initialized: false,
             todo_feed_at: None,
@@ -2586,12 +2620,12 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
     app.file_link_scan_at = Some(now);
     app.file_link_cache
         .expire(now, std::time::Duration::from_secs(60));
-    let chat_session = if app.layout == Layout::Chat {
-        app.chat.active_session()
-    } else {
-        None
-    };
-    let chat_revision = chat_session.zip(app.chat.loaded_at);
+    let chats: Vec<SessionId> = app
+        .chat
+        .sessions()
+        .into_iter()
+        .filter(|session| app.chat_on_screen(*session))
+        .collect();
     let mut work: std::collections::HashMap<SessionId, (String, u64, Vec<String>)> =
         std::collections::HashMap::new();
     let focused_only = sessions::single(app.layout);
@@ -2599,7 +2633,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
         if focused_only && index != app.focused {
             continue;
         }
-        if app.layout == Layout::Chat && Some(pane.snapshot.session) != chat_session {
+        if app.chat.shown(pane.snapshot.session) {
             continue;
         }
         let Some(launch) = pane.launch.as_ref() else {
@@ -2628,31 +2662,8 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
         app.file_link_rows_copied = app.file_link_rows_copied.saturating_add(rows.len());
         work.insert(session, (folder, pane.snapshot.seq, rows));
     }
-    if chat_revision != app.file_link_chat_revision {
-        app.file_link_chat_revision = chat_revision;
-        if let Some(session) = chat_session {
-            if let Some(pane) = app
-                .panes
-                .iter()
-                .find(|pane| pane.snapshot.session == session)
-            {
-                if let Some(launch) = &pane.launch {
-                    let work_item = work
-                        .entry(session)
-                        .or_insert_with(|| (launch.cwd.clone(), pane.snapshot.seq, Vec::new()));
-                    for row in app.chat.visible_rows() {
-                        if crate::file_links::has_path_candidate(&row.text)
-                            && !app.file_link_cache.contains(&work_item.0, &row.text)
-                            && app
-                                .file_link_pending
-                                .insert((work_item.0.clone(), row.text.clone()))
-                        {
-                            work_item.2.push(row.text);
-                        }
-                    }
-                }
-            }
-        }
+    for session in chats {
+        chat_link_rows(app, session, &mut work);
     }
     let tasks = work
         .into_iter()
@@ -2683,6 +2694,38 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
     Task::batch(tasks)
 }
 
+type LinkWork = std::collections::HashMap<SessionId, (String, u64, Vec<String>)>;
+
+/// The file names in a chat's rows that have not been looked up, once for each read of its log.
+fn chat_link_rows(app: &mut App, session: SessionId, work: &mut LinkWork) {
+    let Some(revision) = app.chat.of(session).and_then(|chat| chat.loaded_at) else {
+        return;
+    };
+    if app.file_link_chat_revision.insert(session, revision) == Some(revision) {
+        return;
+    }
+    let Some(pane) = app.panes.iter().find(|p| p.snapshot.session == session) else {
+        return;
+    };
+    let Some(launch) = &pane.launch else {
+        return;
+    };
+    let item = work
+        .entry(session)
+        .or_insert_with(|| (launch.cwd.clone(), pane.snapshot.seq, Vec::new()));
+    let rows = app.chat.of(session).map(|chat| chat.visible_rows());
+    for row in rows.into_iter().flatten() {
+        if crate::file_links::has_path_candidate(&row.text)
+            && !app.file_link_cache.contains(&item.0, &row.text)
+            && app
+                .file_link_pending
+                .insert((item.0.clone(), row.text.clone()))
+        {
+            item.2.push(row.text);
+        }
+    }
+}
+
 /// Adds text from outside the box to the end of the draft.
 fn append_draft(app: &mut App, text: &str) {
     let draft = format!("{}{text}", app.chat.draft);
@@ -2691,6 +2734,7 @@ fn append_draft(app: &mut App, text: &str) {
 
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
     let task = handle_message(app, msg);
     files::review::settle(app);
@@ -2704,13 +2748,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
+    let load = Task::batch([load, http::session::follow(app)]);
     // The native page is placed from the state every message leaves behind.
     let page = if app.browser.open {
         browser::sync(app)
     } else {
         Task::none()
     };
-    Task::batch([task, load, taskbar::sync(app), page])
+    let task = Task::batch([task, load, taskbar::sync(app), page]);
+    Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
 
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
@@ -2817,7 +2863,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 return Task::none();
             }
             if chat {
-                if app.layout != Layout::Chat || app.chat.active_session() != Some(session) {
+                if !app.chat_shown() || app.chat.active_session() != Some(session) {
                     app.status = "The chat for this drop is no longer active.".to_string();
                     return Task::none();
                 }
@@ -2830,7 +2876,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     app.status = "The session for this drop is no longer available.".to_string();
                     return Task::none();
                 };
-                if app.layout == Layout::Chat {
+                if app.chat_shown() {
                     app.status = "The target session is no longer visible.".to_string();
                     return Task::none();
                 }
@@ -2943,6 +2989,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(warning_task);
             let updates = update::tick(app, now);
             let home = home_tick(app);
+            cli_tasks.push(home_cards::tick(app));
+            cli_tasks.push(mini_state::tick(app, now));
+            pip_ui::tick(app, now);
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
@@ -3085,7 +3134,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::PipNote(act) => return pip_life::act(app, act),
+        Msg::Pip(message) => return pip_ui::update_pip(app, message),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
+        Msg::HomeCard(message) => return home_cards::update_cards(app, message),
         Msg::AccountsUpdated(request_id, result) => {
             let follow_up = self::account_switch::accounts_answer(app, request_id, result);
             if app.panel.accounts.open_login_after_add == Some(request_id) {
@@ -3674,7 +3725,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::Compose(message) => return chat_box::update(app, message),
         Msg::Dock(message) => return chat_dock::update(app, message),
-        Msg::ChatPaste(text) => app.chat.set_draft(&text),
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
         Msg::ChatView(message) => return chat_view::update(app, message),
         Msg::ChatPickImage => return chat::pick_image(app),
@@ -3715,12 +3765,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Quiet(message) => return quiet::update(app, message),
         Msg::Drawer(message) => return drawer::update(app, message),
         Msg::WhenDone(message) => return when_done::update(app, message),
-        Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
+        Msg::ChatSwitch(to) => return chat_switch::begin(app, to),
+        Msg::Switch(message) => return chat_switch::update(app, message),
+        Msg::ChatStretch(place, result) => chat_memory::stretch_read(app, place, result),
         Msg::ChatSwitched(to, request, result) => {
-            return chat::finish_switch(app, to, request, result)
+            return chat_switch::finish(app, to, request, result)
         }
         Msg::HandoverWritten(to, request, read, handover, result) => {
-            return chat::handover_written(app, to, request, read, handover, result)
+            return chat_switch::written(app, to, request, read, handover, result)
         }
         Msg::RevealHandover => return chat::reveal_handover(app),
         Msg::LimitWarning(message) => app.limit_warning = Some(message),
@@ -4019,6 +4071,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             start(app, i)
         }
+        Msg::StartUi(message) => return start_flow::update(app, message),
         Msg::StartClaude => {
             app.show_new = false;
             self::launch::start_kind(app, Kind::Claude);
@@ -4091,6 +4144,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     return task;
                 }
             }
+            if let Some(task) = http::agents::key(app, &event) {
+                return task;
+            }
             if app.layout == Layout::Http {
                 if let Some(task) = http::key(app, &event) {
                     return task;
@@ -4102,11 +4158,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             return key(app, &event);
         }
-        Msg::Paste(Some(text)) if app.layout == Layout::Chat => {
+        Msg::Paste(Some(text)) if app.chat_shown() => {
             append_draft(app, &text);
         }
         Msg::Paste(Some(text)) if !text.is_empty() => return paste::focused(app, text),
-        Msg::Paste(_) if app.layout == Layout::Chat => return chat::paste_image(),
+        Msg::Paste(_) if app.chat_shown() => return chat::paste_image(),
         Msg::Paste(_) => return paste::image(app),
         Msg::PastedImage(session, saved) => paste::image_saved(app, session, saved),
         Msg::Window(id, event) => return window_event(app, id, event),
@@ -4141,31 +4197,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let focus = update(app, Msg::Focus(i));
             return Task::batch([focus, show_main(app.main_window)]);
         }
-        Msg::MiniCompose(session) => {
-            if app.mini_composer == Some(session) {
-                app.mini_composer = None;
-                app.mini_draft.clear();
-            } else if app.panes.iter().any(|pane| {
-                pane.snapshot.session == session
-                    && pane.kind.agent().is_some()
-                    && !pane.ended()
-                    && pane.activity != Some(dawsha_status::rules::RuleState::Blocked)
-                    && crate::mini::permission_prompt(pane).is_none()
-            }) {
-                app.mini_composer = Some(session);
-                app.mini_draft.clear();
-            } else {
-                app.status = "This session can't receive a message right now.".into();
-            }
-        }
-        Msg::MiniDraft(text) => {
-            if text.chars().count() <= 8000 {
-                app.mini_draft = text;
-            } else {
-                app.status = "Messages must be 8,000 characters or fewer.".into();
-            }
-        }
-        Msg::MiniSend => return windows::mini_send(app),
+        Msg::MiniSelect(session) => return mini_state::select(app, session),
+        Msg::MiniDraft(text) => mini_state::draft(app, text),
+        Msg::MiniSend => return mini_state::send(app),
+        Msg::Mini(message) => return mini_state::update_mini(app, message),
         Msg::MiniReview(session) => return windows::mini_review(app, session),
         Msg::MiniSwitchAgent(session) => return windows::mini_switch_agent(app, session),
         Msg::MiniHide(index) => {
@@ -4183,11 +4218,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MiniToggleIdle => change_settings(app, |settings| {
             settings.mini_idle_open = !settings.mini_idle_open
         }),
-        Msg::MiniNew => {
-            app.show_new = true;
-            app.show_folders = false;
-            return windows::show_main(app.main_window);
-        }
+        Msg::MiniNew => mini_state::open_start(app),
         Msg::MiniToggleSound => change_settings(app, |settings| {
             settings.notification_sound = !settings.notification_sound
         }),
@@ -4310,6 +4341,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_menu = None;
             app.font_search.clear();
         }
+        Msg::SetLayout(Layout::Chat) => return chat::open(app),
+        Msg::FromPane(..) | Msg::PaneChat(..) => {}
         Msg::SetLayout(layout) => {
             http::tree_ops::remember_return(app, layout);
             if app.show_settings {
@@ -4325,10 +4358,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 }
             }
             recordings::leave_replay(app);
-            if layout != Layout::Chat {
-                app.chat.switching = false;
-                app.chat.switch_request = app.chat.switch_request.saturating_add(1);
-            }
             if layout != Layout::Services {
                 app.services.runtime.stop_container_log();
             }
@@ -4345,9 +4374,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_more = false;
             app.show_limits = false;
             resize_all(app);
-            if layout == Layout::Chat {
-                return chat::open(app);
-            }
             if layout == Layout::Skills {
                 return skills_show(app);
             }

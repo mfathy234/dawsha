@@ -4,6 +4,10 @@ use super::*;
 
 /// Handles an HTTP screen action.
 pub fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg> {
+    if let Some(offset) = super::results::only_scrolls(&message) {
+        app.http.results.scroll = offset;
+        return Task::none();
+    }
     let task = dispatch(app, message);
     crate::app::http_view_data::refresh(&mut app.http);
     task
@@ -36,7 +40,10 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             };
             Task::none()
         }
+        HttpMsg::Results(message) => super::results::update(app, message),
         HttpMsg::Navigate(page) => {
+            app.http.results.iterations = None;
+            app.http.results.delay = None;
             app.http.page = page;
             app.http.env_reveal = false;
             super::env_page::flush(app)
@@ -81,8 +88,9 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             app.http.history_selected = None;
             persist_history(app)
         }
-        HttpMsg::SelectHistory(index) => {
-            app.http.history_selected = Some(index);
+        HttpMsg::SelectHistory(id) => {
+            app.http.history_selected = Some(id);
+            app.http.results.compare = None;
             app.http.page = HttpPage::History;
             Task::none()
         }
@@ -239,6 +247,17 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             .and_then(|response| response["bodyText"].as_str())
             .map_or_else(Task::none, |body| iced::clipboard::write(body.to_owned())),
         HttpMsg::CopyCode(code) => iced::clipboard::write(code),
+        HttpMsg::CopySnippet(code) => {
+            app.http.notice = Some(
+                if app.http.include_secrets {
+                    "Copied, with secrets."
+                } else {
+                    "Copied. Secrets are shown as dots; tick 'Include secrets' to copy the real ones."
+                }
+                .to_owned(),
+            );
+            iced::clipboard::write(code)
+        }
         HttpMsg::SetLayout(layout) => {
             if layout == HttpLayout::Code {
                 app.http.code_open = !app.http.code_open;
@@ -368,17 +387,15 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         HttpMsg::Projects(message) => super::projects::update(app, message),
         HttpMsg::VariableCard(name) => {
             app.http.variable_card = name;
+            app.http.variable_text = None;
             Task::none()
         }
-        HttpMsg::EditVariable(environment) => {
-            app.http.variable_card = None;
-            app.http.matrix = None;
-            app.http.page = super::HttpPage::Environments;
-            super::update(
-                app,
-                HttpMsg::Env(super::env_page::EnvMsg::Select(environment)),
-            )
+        HttpMsg::EditVariable => super::variables::edit(app),
+        HttpMsg::VariableText(text) => {
+            app.http.variable_text = Some(text);
+            Task::none()
         }
+        HttpMsg::SaveVariable => super::variables::save(app),
         HttpMsg::Matrix(message) => {
             use super::matrix::MatrixMsg;
             match message {

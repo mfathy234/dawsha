@@ -15,7 +15,10 @@ pub use background::{background_work, elapsed, summary, Work, WorkStatus};
 pub use complete::{
     completion_token, ranked, walk_files, Complete, Row, RowAction, Token, TokenKind,
 };
-pub use screen::{detect_terminal_menu, limit_of, screen_tail, Limit, Screen, SCREEN_ROWS};
+pub use screen::{
+    detect_terminal_menu, limit_of, permission_of, screen_tail, Limit, Permission, Screen,
+    SCREEN_ROWS,
+};
 
 use crate::chat_log::PlanLine;
 use dawsha_core::ids::SessionId;

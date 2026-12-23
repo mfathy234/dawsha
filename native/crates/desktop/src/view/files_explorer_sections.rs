@@ -76,12 +76,15 @@ fn search_summary(state: &FilesState, look: &Look) -> Element<'static, Msg> {
 /// Draws grouped search results.
 pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body = column![
-        search_box(state, p),
-        replace_box(state, &look),
-        search_summary(state, &look)
-    ]
-    .spacing(ui::tokens::SP3);
+    let mut body = column![iced::widget::container(
+        column![
+            search_box(state, p),
+            replace_box(state, &look),
+            search_summary(state, &look)
+        ]
+        .spacing(ui::tokens::SP3)
+    )
+    .padding(ui::tokens::SP3)];
     if let Some(found) = &state.results {
         for file in &found.files {
             body = body.push(ui::group_header(&look, file.path.clone(), Vec::new()));

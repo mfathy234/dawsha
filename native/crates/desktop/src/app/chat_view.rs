@@ -1,6 +1,6 @@
 //! The thread's own messages: copying, opening folds, following the latest row, find, the bells and diagrams.
 
-use super::{App, Layout, Msg};
+use super::{App, Msg};
 use crate::chat_compose::{detect_terminal_menu, screen_tail, SCREEN_ROWS};
 use crate::chat_thread::{self, matches};
 use crate::chat_view_state::{Diagram, Find};
@@ -47,17 +47,22 @@ fn msg(message: ChatViewMsg) -> Msg {
     Msg::ChatView(message)
 }
 
-pub fn thread_id() -> Id {
-    Id::new("chat-thread")
+pub fn thread_id(session: SessionId) -> Id {
+    Id::from(format!("chat-thread-{}", session.0))
 }
 
-pub fn find_id() -> Id {
-    Id::new("chat-find")
+pub fn find_id(session: SessionId) -> Id {
+    Id::from(format!("chat-find-{}", session.0))
+}
+
+/// The pane whose chat is selected, which its widgets' ids carry.
+fn owner(app: &App) -> SessionId {
+    app.chat.selected().unwrap_or(SessionId(0))
 }
 
 /// The widget id of one thread row, so find can bring it into view.
-pub fn row_id(row: usize) -> Id {
-    Id::from(format!("chat-row-{row}"))
+pub fn row_id(session: SessionId, row: usize) -> Id {
+    Id::from(format!("chat-row-{}-{row}", session.0))
 }
 
 pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
@@ -80,8 +85,8 @@ pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
             let query = find.query.clone();
             search(app, query);
             return Task::batch([
-                operation::focus(find_id()),
-                operation::select_all(find_id()),
+                operation::focus(find_id(owner(app))),
+                operation::select_all(find_id(owner(app))),
             ]);
         }
         ChatViewMsg::FindText(query) => {
@@ -145,17 +150,22 @@ pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
 
 /// Keeps the newest row in sight unless the person scrolled up to read.
 pub(super) fn follow(app: &App) -> Task<Msg> {
-    if app.layout != Layout::Chat || app.chat.view.scrolled_up || app.chat.view.find.is_some() {
+    if !app.chat.shown || app.chat.view.scrolled_up || app.chat.view.find.is_some() {
         return Task::none();
     }
-    operation::snap_to(thread_id(), operation::RelativeOffset::END)
+    operation::snap_to(thread_id(owner(app)), operation::RelativeOffset::END)
+}
+
+/// Scrolls the thread to one of its rows.
+pub(super) fn show_row(session: SessionId, row: usize) -> Task<Msg> {
+    reveal::reveal(thread_id(session), row_id(session, row))
 }
 
 fn show_current(app: &App) -> Task<Msg> {
     let found = app.chat.view.find.as_ref();
     let row = found.and_then(|find| find.found.get(find.current));
     row.map_or_else(Task::none, |(row, _)| {
-        reveal::reveal(thread_id(), row_id(*row))
+        reveal::reveal(thread_id(owner(app)), row_id(owner(app), *row))
     })
 }
 

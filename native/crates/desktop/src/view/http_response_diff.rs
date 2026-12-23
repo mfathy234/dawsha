@@ -186,21 +186,28 @@ fn page<'a>(state: &'a HttpState, look: &Look, narrow: bool) -> Element<'a, Msg>
         if diff.added + diff.removed == 0 && !state.diff.all {
             content = content.push(note("The body is the same as the baseline."));
         } else {
-            for line in &diff.rows {
-                content = content.push(match line {
-                    DiffRow::Gap => http_kit::diff_line(look, None, "…".to_owned()),
-                    DiffRow::Line(LineChange::Same, text) => {
-                        http_kit::diff_line(look, None, format!("\u{200E}  {text}"))
-                    }
-                    DiffRow::Line(LineChange::Removed, text) => {
-                        http_kit::diff_line(look, Some(Hue::Red), format!("\u{200E}- {text}"))
-                    }
-                    DiffRow::Line(_, text) => {
-                        http_kit::diff_line(look, Some(Hue::Green), format!("\u{200E}+ {text}"))
-                    }
-                });
-            }
+            content = content.push(body_rows(look, diff));
         }
     }
     scroll(look, content)
+}
+
+/// The compared lines.
+pub(in crate::view) fn body_rows<'a>(look: &Look, diff: &DiffView) -> Element<'a, Msg> {
+    let mut rows = column![];
+    for line in &diff.rows {
+        rows = rows.push(match line {
+            DiffRow::Gap => http_kit::diff_line(look, None, "…".to_owned()),
+            DiffRow::Line(LineChange::Same, text) => {
+                http_kit::diff_line(look, None, format!("\u{200E}  {text}"))
+            }
+            DiffRow::Line(LineChange::Removed, text) => {
+                http_kit::diff_line(look, Some(Hue::Red), format!("\u{200E}- {text}"))
+            }
+            DiffRow::Line(_, text) => {
+                http_kit::diff_line(look, Some(Hue::Green), format!("\u{200E}+ {text}"))
+            }
+        });
+    }
+    rows.into()
 }

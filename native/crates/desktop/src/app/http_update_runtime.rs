@@ -110,6 +110,8 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                 Ok(response) => response,
                 Err(error) => json!({"error": error}),
             };
+            // A cancelled send goes back to the empty pane.
+            let cancelled = response["error"] == CANCELLED;
             let request = app
                 .http
                 .sent_request
@@ -119,12 +121,16 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             let tab_id = app.http.sent_tab_id.take();
             let collection_id = app.http.sent_collection_id.take();
             let secrets = std::mem::take(&mut app.http.sent_secrets);
+            let shown = (!cancelled).then(|| response.clone());
             if app.http.request_tab_id == tab_id {
-                app.http.response = Some(response.clone());
+                app.http.response = shown;
             } else if let Some(id) = tab_id.as_ref() {
                 if let Some(tab) = app.http.request_tabs.get_mut(id) {
-                    tab.response = Some(response.clone());
+                    tab.response = shown;
                 }
+            }
+            if !cancelled {
+                super::results::log_send(&mut app.http, &response, request.as_ref(), &secrets);
             }
             if let Some(request) = request {
                 let request_id = request_id
@@ -148,28 +154,22 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             if app.http.sending {
                 // The answer of the dropped send is ignored when it arrives.
                 app.http.send_seq = app.http.send_seq.wrapping_add(1);
-                return update_runtime(app, HttpMsg::Sent(Err("Request cancelled.".to_owned())));
+                return update_runtime(app, HttpMsg::Sent(Err(CANCELLED.to_owned())));
             }
             Task::none()
         }
         HttpMsg::RunnerIterations(value) => {
-            match value.parse::<usize>() {
-                Ok(value) if (1..=10_000).contains(&value) => {
-                    app.http.runner_iterations = Some(value);
-                    app.http.error = None;
-                }
-                _ => app.http.error = Some("Iterations must be a number from 1 to 10000.".into()),
+            if let Ok(number) = value.trim().parse::<usize>() {
+                app.http.runner_iterations = Some(number.clamp(1, 10_000));
             }
+            app.http.results.iterations = Some(value);
             Task::none()
         }
         HttpMsg::RunnerDelay(value) => {
-            match value.parse::<u64>() {
-                Ok(value) if value <= 3_600_000 => {
-                    app.http.runner_delay_ms = value;
-                    app.http.error = None;
-                }
-                _ => app.http.error = Some("Delay must be a number from 0 to 3600000.".into()),
+            if let Ok(number) = value.trim().parse::<u64>() {
+                app.http.runner_delay_ms = number.min(3_600_000);
             }
+            app.http.results.delay = Some(value);
             Task::none()
         }
         HttpMsg::RunnerStopOnFailure(value) => {
@@ -198,7 +198,11 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             }
             Task::none()
         }
-        HttpMsg::RunCollection => super::runs::run_collection(app),
+        HttpMsg::RunCollection => {
+            app.http.results.iterations = None;
+            app.http.results.delay = None;
+            super::runs::run_collection(app)
+        }
         HttpMsg::RunnerScope(collection, folder) => {
             app.http.runner_collection = Some(collection);
             app.http.runner_folder = folder;
@@ -339,27 +343,29 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         HttpMsg::ConnectWebSocket => connect_websocket(app),
         HttpMsg::WebSocketConnected(attempt, result) => {
             // The answer of a replaced or abandoned attempt is closed unheard.
-            if app.http.ws_connection_id.as_deref() != Some(attempt.as_str()) {
+            let Some(socket) =
+                super::http_websocket::socket_of(app, &attempt).filter(|socket| socket.connecting)
+            else {
                 return super::http_websocket::close_session(result.ok());
-            }
-            app.http.ws_connecting = false;
+            };
+            socket.connecting = false;
             match result {
                 Ok(session) => {
-                    app.http.ws_log.clear();
-                    app.http.ws_log.push(json!({
+                    socket.log.clear();
+                    socket.log.push(json!({
                         "connectionId": session.id,
                         "kind":"open",
                         "at":crate::services_ui::now_millis(),
                         "text":"Connected"
                     }));
                     let events = dawsha_http::ws_events(session.clone());
-                    app.http.ws_session = Some(session);
+                    socket.session = Some(session);
                     app.http.error = None;
                     return Task::run(events, |event| {
                         crate::app::Msg::Http(HttpMsg::WebSocketEvent(event))
                     });
                 }
-                Err(error) => app.http.ws_log.push(json!({
+                Err(error) => socket.log.push(json!({
                     "connectionId": attempt,
                     "kind":"error",
                     "at":crate::services_ui::now_millis(),
@@ -369,25 +375,30 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::WebSocketEvent(event) => {
-            if app.http.ws_connection_id.as_deref()
-                == event.get("connectionId").and_then(Value::as_str)
-            {
-                app.http.ws_log.push(event.clone());
-                if app.http.ws_log.len() > 200 {
-                    app.http.ws_log.remove(0);
+            let socket = event
+                .get("connectionId")
+                .and_then(Value::as_str)
+                .and_then(|id| super::http_websocket::socket_of(app, id));
+            if let Some(socket) = socket {
+                socket.log.push(event.clone());
+                if socket.log.len() > 200 {
+                    socket.log.remove(0);
                 }
                 if matches!(
                     event.get("kind").and_then(Value::as_str),
                     Some("close" | "error")
                 ) {
-                    app.http.ws_session = None;
+                    socket.session = None;
                 }
             }
             Task::none()
         }
         HttpMsg::DisconnectWebSocket => {
-            app.http.ws_connecting = false;
-            if let Some(session) = app.http.ws_session.take() {
+            let Some(socket) = super::http_websocket::active(app) else {
+                return Task::none();
+            };
+            socket.connecting = false;
+            if let Some(session) = socket.session.take() {
                 let id = session.id.clone();
                 return Task::perform(
                     async move { dawsha_http::ws_close(&session).await },
@@ -401,14 +412,19 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::WebSocketMessage(message) => {
-            app.http.ws_message = message;
+            if let Some(tab) = app.http.request_tab_id.clone() {
+                app.http.sockets.entry(tab).or_default().message = message;
+            }
             Task::none()
         }
         HttpMsg::SendWebSocketMessage => {
-            let Some(session) = app.http.ws_session.clone() else {
+            let Some(socket) = super::http_websocket::active(app) else {
                 return Task::none();
             };
-            let message = std::mem::take(&mut app.http.ws_message);
+            let Some(session) = socket.session.clone() else {
+                return Task::none();
+            };
+            let message = std::mem::take(&mut socket.message);
             if message.is_empty() {
                 return Task::none();
             }
@@ -425,6 +441,8 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         _ => Task::none(),
     }
 }
+
+const CANCELLED: &str = "Request cancelled.";
 
 pub(super) const KEPT_RESPONSES: usize = 100;
 const KEPT_BODY_CHARS: usize = 200_000;

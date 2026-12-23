@@ -21,22 +21,18 @@ pub struct HttpState {
     pub history: Vec<Value>,
     /// Search text for visible history entries.
     pub history_search: String,
-    /// Selected history entry index in the filtered list.
-    pub history_selected: Option<usize>,
+    /// The id of the call picked on the History page.
+    pub history_selected: Option<String>,
+    /// The console, past calls and long bodies.
+    pub results: super::results::Results,
     /// Request row whose action menu is open.
     pub request_menu: Option<String>,
     /// Electron-compatible workspace data.
     pub workspace: Option<Value>,
     /// Machine-local cookie jar rows loaded for the active project.
     pub cookies: Vec<Value>,
-    /// Active WebSocket transport for the selected request.
-    pub ws_session: Option<Arc<dawsha_http::WebSocketSession>>,
-    /// WebSocket request connection id.
-    pub ws_connection_id: Option<String>,
-    /// Text currently entered in the WebSocket composer.
-    pub ws_message: String,
-    /// Timestamped WebSocket event log.
-    pub ws_log: Vec<Value>,
+    /// The WebSocket of each request tab, by tab id.
+    pub sockets: HashMap<String, super::http_websocket::Socket>,
     /// Whether the clear-all cookie confirmation is visible.
     pub confirm_clear_cookies: bool,
     /// Workspace loading has started.
@@ -105,12 +101,14 @@ pub struct HttpState {
     pub history_tab: usize,
     /// The quick request line of the Side panel.
     pub quick: super::quick::Quick,
+    /// The project of the session the Side panel shows.
+    pub side: super::session::SideProject,
+    /// An agent's request waiting for its project to load before it opens.
+    pub edit_after_load: Option<dawsha_http::agent::Approval>,
+    /// A past call waiting for its project to load before it opens.
+    pub call_after_load: Option<(Option<String>, String)>,
     /// The clear-history question is open.
     pub confirm_clear_history: bool,
-    /// A WebSocket handshake is under way.
-    pub ws_connecting: bool,
-    /// The request tab the socket and its log belong to.
-    pub ws_owner: Option<String>,
     /// Folder or collection name being typed.
     pub naming: Option<crate::app::http::folders::Naming>,
     /// Folder waiting for the delete answer.
@@ -153,6 +151,8 @@ pub struct HttpState {
     pub request_variables: Vec<String>,
     /// The variable whose card is open.
     pub variable_card: Option<String>,
+    /// The value being typed in that card.
+    pub variable_text: Option<String>,
     /// The row being dragged in the tree: collection and item.
     pub drag: Option<(String, String)>,
     /// The save dialog of a request without a collection.

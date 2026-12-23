@@ -7,10 +7,10 @@ use crate::ui::tokens::{ICON_XL, SP1, SP2};
 use crate::ui::{self, Look, Role};
 
 /// One limit window: the ring's letters, the window's name and the used share.
-pub(super) struct Window {
+pub(in crate::view) struct Window {
     letters: &'static str,
-    name: String,
-    percent: u8,
+    pub name: String,
+    pub percent: u8,
     stage: Stage,
 }
 
@@ -26,7 +26,7 @@ impl Window {
 }
 
 /// One agent's limit windows.
-pub(super) struct Usage {
+pub(in crate::view) struct Usage {
     pub agent: Agent,
     pub windows: Vec<Window>,
 }
@@ -61,7 +61,7 @@ fn letters(name: &str) -> &'static str {
 }
 
 /// The agents with limits to show; none while nothing was read.
-pub(super) fn usage(app: &App) -> Vec<Usage> {
+pub(in crate::view) fn usage(app: &App) -> Vec<Usage> {
     let mut all = Vec::new();
     let claude = app
         .panel

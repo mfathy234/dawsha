@@ -126,12 +126,22 @@ pub struct PipPrefs {
     pub quiet_hours: bool,
     pub quiet_from: String,
     pub quiet_to: String,
+    /// When the focus timer Pip counts down ends, in Unix milliseconds; 0 when none runs.
+    pub focus_until: i64,
+    /// Whether Pip has introduced itself.
+    pub intro_seen: bool,
+    /// Where Pip was left, as a share of the room across and down the window; None is its corner.
+    pub spot: Option<(f32, f32)>,
     /// The saved keys this version does not know, kept as they were read.
     extra: Map<String, Value>,
 }
 
 /// The saved keys this version reads; any other one is kept as it was.
-const KNOWN_KEYS: [&str; 13] = [
+const KNOWN_KEYS: [&str; 17] = [
+    "focusUntil",
+    "introSeen",
+    "x",
+    "y",
     "walks",
     "recap",
     "celebrates",
@@ -163,9 +173,20 @@ impl Default for PipPrefs {
             quiet_hours: false,
             quiet_from: "22:00".into(),
             quiet_to: "07:00".into(),
+            focus_until: 0,
+            intro_seen: false,
+            spot: None,
             extra: Map::new(),
         }
     }
+}
+
+fn share(value: &Value, key: &str) -> Option<f32> {
+    value
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|number| number.is_finite())
+        .map(|number| number.clamp(0.0, 1.0) as f32)
 }
 
 /// Minutes since midnight now, local time.
@@ -214,6 +235,12 @@ impl PipPrefs {
             quiet_hours: flag("quietHours", base.quiet_hours),
             quiet_from: clock("quietFrom", base.quiet_from),
             quiet_to: clock("quietTo", base.quiet_to),
+            focus_until: value
+                .get("focusUntil")
+                .and_then(Value::as_i64)
+                .map_or(0, |until| until.max(0)),
+            intro_seen: flag("introSeen", base.intro_seen),
+            spot: share(value, "x").zip(share(value, "y")),
             extra: value.as_object().map_or_else(Map::new, |saved| {
                 saved
                     .iter()
@@ -241,8 +268,14 @@ impl PipPrefs {
             ("quietHours", Value::from(self.quiet_hours)),
             ("quietFrom", Value::from(self.quiet_from.as_str())),
             ("quietTo", Value::from(self.quiet_to.as_str())),
+            ("focusUntil", Value::from(self.focus_until)),
+            ("introSeen", Value::from(self.intro_seen)),
         ] {
             object.insert(key.to_string(), value);
+        }
+        if let Some((x, y)) = self.spot {
+            object.insert("x".to_string(), Value::from(f64::from(x)));
+            object.insert("y".to_string(), Value::from(f64::from(y)));
         }
         Value::Object(object)
     }

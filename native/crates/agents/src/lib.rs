@@ -8,6 +8,7 @@ pub mod codex;
 pub mod codex_limits;
 mod file_touches;
 pub mod inventory;
+mod inventory_agy;
 pub mod other_limits;
 pub mod scan;
 mod shell_touches;

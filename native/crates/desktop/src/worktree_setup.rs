@@ -11,9 +11,20 @@ use std::path::{Path, PathBuf};
 /// The file that holds the pending worktrees, next to the settings file.
 pub const PENDING_FILE: &str = "pending-worktrees.json";
 
+/// How one launch differs from the settings, as the dialog that asked for it chose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Opening {
+    /// Whether the session opens as a chat; None follows the settings.
+    pub chat: Option<bool>,
+    /// Full access for this launch only.
+    pub full_access: bool,
+}
+
 /// A setup command running in a worktree, and the agent that starts there once it succeeds. The command's script is removed
 /// when this is dropped, so it is kept until the setup pane has ended.
 pub struct SetupRun {
+    /// How the agent opens once the setup succeeds.
+    pub opening: Opening,
     /// The worktree folder the setup runs in.
     pub cwd: String,
     /// The launcher the agent starts with once the setup succeeds.

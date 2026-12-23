@@ -12,10 +12,12 @@ pub(super) fn websocket_panel(
     state: &crate::app::http::HttpState,
     look: &Look,
 ) -> Element<'static, Msg> {
-    // A socket belongs to the request that opened it.
-    let mine = state.ws_owner.is_none() || state.ws_owner == state.request_tab_id;
-    let connected = mine && state.ws_session.is_some();
-    let connecting = mine && state.ws_connecting;
+    let socket = state
+        .request_tab_id
+        .as_deref()
+        .and_then(|tab| state.sockets.get(tab));
+    let connected = socket.is_some_and(|socket| socket.session.is_some());
+    let connecting = socket.is_some_and(|socket| socket.connecting);
     let control = if connected {
         ui::btn(look, Kind::Default, "Disconnect").on_press(Msg::Http(HttpMsg::DisconnectWebSocket))
     } else if connecting {
@@ -31,16 +33,18 @@ pub(super) fn websocket_panel(
         "Disconnected"
     };
     let send = ui::btn(look, Kind::Default, "Send");
+    let message = socket.map_or_else(String::new, |socket| socket.message.clone());
+    let mut field = ui::field(look, "Message to send", message)
+        .mono()
+        .compact()
+        .on_input(|value| Msg::Http(HttpMsg::WebSocketMessage(value)));
+    if connected {
+        field = field.on_submit(Msg::Http(HttpMsg::SendWebSocketMessage));
+    }
     let composer = row![
         control,
         ui::line(look, Role::Secondary, Ink::Text2, status),
-        container(
-            ui::field(look, "Message to send", state.ws_message.clone())
-                .mono()
-                .compact()
-                .on_input(|value| Msg::Http(HttpMsg::WebSocketMessage(value))),
-        )
-        .width(Length::Fill),
+        container(field).width(Length::Fill),
         if connected {
             send.on_press(Msg::Http(HttpMsg::SendWebSocketMessage))
         } else {
@@ -50,10 +54,11 @@ pub(super) fn websocket_panel(
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
     let mut log = column![].spacing(ui::tokens::SP_H);
-    if !mine || state.ws_log.is_empty() {
+    let events = socket.map_or(&[][..], |socket| socket.log.as_slice());
+    if events.is_empty() {
         log = log.push(ui::empty_line(look, "Connect to see WebSocket messages."));
     } else {
-        for event in &state.ws_log {
+        for event in events {
             let kind = event.get("kind").and_then(Value::as_str).unwrap_or("event");
             let arrow = match kind {
                 "message-out" => "↑",

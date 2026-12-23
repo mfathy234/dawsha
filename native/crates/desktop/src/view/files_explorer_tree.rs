@@ -281,14 +281,19 @@ fn name_row(
         .id(name_field_id())
         .on_input(|value| act(FilesMsg::DialogText(value)))
         .on_submit(act(FilesMsg::DialogConfirm));
+    let indent = depth as f32 * INDENT + 18.0;
     let mut body = column![row![
-        Space::new().width(Length::Fixed(depth as f32 * INDENT + 18.0)),
+        Space::new().width(Length::Fixed(indent)),
         ui::on_escape(field, act(FilesMsg::DialogCancel)),
     ]];
     if let Some(error) = error {
         body = body.push(
             iced::widget::container(ui::tc(look, Role::Caption, Ink::Danger, error.clone()))
-                .padding([0.0, ui::tokens::SP3]),
+                .padding(
+                    iced::Padding::ZERO
+                        .left(indent + ui::tokens::SP2)
+                        .bottom(ui::tokens::SP1),
+                ),
         );
     }
     body.into()
