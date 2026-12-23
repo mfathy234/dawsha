@@ -13,10 +13,10 @@ use iced::Element;
 
 /// The most past sessions a quiet card lists.
 const PAST: usize = 6;
-/// A card's head, its line of words and the space under its list.
-const AROUND: f32 = 96.0;
+/// A card's head, its two lines of words and the space under its list.
+const AROUND: f32 = 118.0;
 /// One past session in a list, with the gap under it.
-const PAST_ROW: f32 = 46.0;
+const PAST_ROW: f32 = 54.0;
 /// One stacked limit card with the gap under it.
 const LIMIT_CARD: f32 = 158.0;
 
@@ -72,11 +72,11 @@ pub(super) fn with_past(
     if entries.is_empty() || room == 0 {
         return list.push(ui::empty_line(&look, words)).into();
     }
-    list = list.push(ui::tc(
+    list = list.push(ui::empty_line(&look, words)).push(ui::tc(
         &look,
-        Role::Body,
-        Ink::Text3,
-        format!("{words} Pick up where you left off:"),
+        Role::Secondary,
+        Ink::Text2,
+        "Pick up where you left off",
     ));
     let now = std::time::SystemTime::now();
     let rows = entries
@@ -97,23 +97,18 @@ pub(super) fn rows_needed(
     (row, gap): (f32, f32),
 ) -> Vec<u16> {
     let rows_for = |height: f32| (((height + gap) / (row + gap)).ceil() as u16).max(2);
-    // From a line of words up to the whole list of past sessions.
-    let listing = |id: &str| {
-        let count = offered(app, groups, id).len();
-        if count == 0 {
-            return vec![2];
-        }
-        (1..=count)
-            .map(|shown| rows_for(AROUND + shown as f32 * PAST_ROW))
-            .collect()
-    };
+    let past = |shown: usize| rows_for(AROUND + shown as f32 * PAST_ROW);
     let home = &app.home;
     match id {
-        "day" if day_is_empty(app) => listing(id),
+        // The whole list, in the card that is the day's largest.
+        "day" if day_is_empty(app) => match offered(app, groups, id).len() {
+            0 => vec![2],
+            count => vec![past(count).min(cell.rows)],
+        },
+        // As many as fill the room the cards beside it leave.
         "needs" if groups.needs.is_empty() => {
-            let mut rows = listing(id);
-            rows.push(2);
-            rows
+            let count = offered(app, groups, id).len();
+            (1..=count).map(past).chain([2]).collect()
         }
         "pr" if home
             .pr
