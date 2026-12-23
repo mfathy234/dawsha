@@ -165,7 +165,6 @@ impl<'a> Tree<'a, '_> {
             text(collection, "name").unwrap_or("Collection"),
             open,
             0,
-            true,
             menu,
         );
         if open {
@@ -180,7 +179,6 @@ impl<'a> Tree<'a, '_> {
         name: &str,
         open: bool,
         depth: usize,
-        strong: bool,
         menu: Vec<(&'static str, HttpMsg)>,
     ) {
         let chevron = if open {
@@ -192,7 +190,7 @@ impl<'a> Tree<'a, '_> {
             self.look,
             Role::Body,
             Ink::Text,
-            strong.then(ui::fonts::ui_medium),
+            (depth == 0).then(ui::fonts::ui_medium),
             name,
         );
         let content = row![ui::icon_sized(chevron, 12.0, self.look.p.text3), label,]
@@ -223,7 +221,6 @@ impl<'a> Tree<'a, '_> {
                     text(folder, "name").unwrap_or("Folder"),
                     open,
                     depth,
-                    false,
                     vec![
                         (
                             "New request",
