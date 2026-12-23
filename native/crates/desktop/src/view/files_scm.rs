@@ -31,7 +31,7 @@ fn scm(message: ScmUi) -> Msg {
 pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.files.scm;
-    let mut body = files_explorer::loc_head(&app.files, &look).push(ui::seam(&look));
+    let mut body = files_explorer::loc_head(app, &look).push(ui::seam(&look));
     if let Some(notice) = &state.notice {
         body = body.push(notice_line(&look, notice));
     }

@@ -1,7 +1,7 @@
 //! The Files screen's profiler column: the process, what can be captured and what was saved.
 
-use crate::app::Msg;
-use crate::files_ui::{FilesMsg, FilesState, ProfilerState, ProfilerTab, ProfilerWork};
+use crate::app::{App, Msg};
+use crate::files_ui::{FilesMsg, ProfilerState, ProfilerTab, ProfilerWork};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use dawsha_profiler::model::{ProfilerProcess, ProfilerToolName};
@@ -16,10 +16,11 @@ fn act(message: FilesMsg) -> Msg {
 }
 
 /// Draws the column under the project and branch pickers.
-pub(super) fn profiler_view(files: &FilesState, p: Palette) -> Element<'_, Msg> {
+pub(super) fn profiler_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
+    let files = &app.files;
     let state = &files.profiler;
-    let head = super::files_explorer::loc_head(files, &look);
+    let head = super::files_explorer::loc_head(app, &look);
     let mut body = column![
         ui::t(&look, Role::SectionTitle, "Profiler"),
         target(state, &look),

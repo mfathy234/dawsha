@@ -93,7 +93,7 @@ fn branch_row<'a>(look: &Look, branch: &ScmBranch, now: u64) -> Element<'a, Msg>
 }
 
 /// The find-or-create field, recent and remote branches, New branch and the repository actions.
-pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>, f32) {
+pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> Vec<Element<'a, Msg>> {
     let scm = &app.files.scm;
     let query = scm.branch_name.trim();
     let needle = query.to_lowercase();
@@ -190,7 +190,6 @@ pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>,
     } else {
         LIST
     };
-    let height = (count as f32 * ROW).min(most);
     let rows: Element<'a, Msg> = if count as f32 * ROW > most {
         container(ui::scroll(look, rows))
             .height(Length::Fixed(most))
@@ -208,7 +207,7 @@ pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>,
         bottom: ui::tokens::SP1 + ui::tokens::SP_H,
         left: ui::tokens::SP1,
     });
-    let items = vec![
+    vec![
         field.into(),
         rows,
         ui::menu_separator(look),
@@ -243,8 +242,7 @@ pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>,
             "Fetch",
             Some(pick(FilesMsg::ScmQuick(ScmQuickAction::Fetch))),
         ),
-    ];
-    (items, height + ROW * 7.0)
+    ]
 }
 
 fn choose(message: FilesMsg) -> Msg {

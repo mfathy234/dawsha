@@ -1,6 +1,6 @@
 //! The Files layout's explorer: project and branch pickers, the tree and the changed and open files.
 
-use crate::app::Msg;
+use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, FilesState, LocationMenu};
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Lead, Look, Tone};
@@ -27,15 +27,16 @@ fn act(message: FilesMsg) -> Msg {
 }
 
 /// The explorer column.
-pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
-    iced::widget::responsive(move |size| column_of(state, p, size.height)).into()
+pub(super) fn explorer(app: &App, p: Palette) -> Element<'_, Msg> {
+    iced::widget::responsive(move |size| column_of(app, p, size.height)).into()
 }
 
-fn column_of(state: &FilesState, p: Palette, height: f32) -> Element<'_, Msg> {
+fn column_of(app: &App, p: Palette, height: f32) -> Element<'_, Msg> {
+    let state = &app.files;
     let look = Look::new(p);
     let project_open = state.project_section_open.unwrap_or(true);
     let project_name = project_name(state);
-    let mut content = loc_head(state, &look).height(Length::Fill);
+    let mut content = loc_head(app, &look).height(Length::Fill);
     content = content.push(ui::seam(&look)).push(
         ui::btn(&look, Kind::Default, "Go to file…")
             .icon(ui::icons::SEARCH)
@@ -82,8 +83,14 @@ fn project_name(state: &FilesState) -> String {
         .unwrap_or_else(|| "Project".to_string())
 }
 
-/// The project and branch pickers above the column, shared with Source control.
-pub(super) fn loc_head<'a>(state: &FilesState, look: &Look) -> iced::widget::Column<'a, Msg> {
+/// The project and branch pickers above the column, shared with Source control. Each opens its menu under itself.
+pub(super) fn loc_head<'a>(app: &App, look: &Look) -> iced::widget::Column<'a, Msg> {
+    let state = &app.files;
+    let hung = |row: Element<'a, Msg>, menu: LocationMenu| {
+        let open = (state.location_menu == Some(menu))
+            .then(|| super::files_menus::location(app, look, menu));
+        ui::anchored_start(row, open, act(FilesMsg::MenusClose))
+    };
     let entries = &state.workspaces.entries;
     let open = entries.iter().find(|entry| state.is_folder(&entry.folder));
     let linked = open.filter(|entry| !entry.main);
@@ -91,14 +98,14 @@ pub(super) fn loc_head<'a>(state: &FilesState, look: &Look) -> iced::widget::Col
     let project = linked
         .and(entries.iter().find(|entry| entry.main))
         .map_or_else(|| project_name(state), |main| folder_name(&main.folder));
-    let mut content = column![picker(
+    let row = picker(
         look,
         ui::icons::FOLDER,
         project,
         None,
-        LocationMenu::Project
-    )]
-    .spacing(ui::tokens::SP1);
+        LocationMenu::Project,
+    );
+    let mut content = column![hung(row, LocationMenu::Project)].spacing(ui::tokens::SP1);
     if state.listing.as_ref().is_some_and(|listing| listing.repo) {
         let branch = state
             .scm
@@ -114,13 +121,14 @@ pub(super) fn loc_head<'a>(state: &FilesState, look: &Look) -> iced::widget::Col
                 })
             });
         if let Some(branch) = branch {
-            content = content.push(picker(
+            let row = picker(
                 look,
                 ui::icons::BRANCH,
                 branch,
                 linked.map(|entry| entry.folder.clone()),
                 LocationMenu::Branch,
-            ));
+            );
+            content = content.push(hung(row, LocationMenu::Branch));
         }
     }
     content

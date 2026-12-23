@@ -150,7 +150,8 @@ pub(super) fn formatted(
         ink: if dim { Ink::Text3 } else { Ink::Text },
         scale,
         fill,
-        room: chat_rows::column_width(crate::view::chat::width(draw.app)),
+        // The pane's own edge and the scroll bar take a little of its width.
+        room: chat_rows::column_width(crate::view::chat::width(draw.app) - ui::tokens::SP6),
         links: &links,
         web: &web,
         local: &|_| None,

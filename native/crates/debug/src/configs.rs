@@ -1,6 +1,5 @@
 //! Run configurations of a checkout: detected from its project files and merged with the saved `.dawsha/run.json` (configs.ts).
 
-use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -12,7 +11,7 @@ use dawsha_services::run_manifest::{
     has_unresolved_settings, is_runnable, is_test_project, strip_xml_comments,
 };
 use dawsha_services::run_paths::{plain_path, run_path};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::config_detect::{
     find_entry_line, first_url, guess_script_url, parse_compose_services, quote, split_command_line,
@@ -165,24 +164,20 @@ fn is_compose_name(name: &str) -> bool {
         })
 }
 
-fn read_profiles(root: &Path, project: &str) -> BTreeMap<String, Value> {
+/// The launch profiles in the order the file names them: the first is the one to run.
+fn read_profiles(root: &Path, project: &str) -> Map<String, Value> {
     let Some(text) = read_text(
         root,
         &posix_join(&posix_dirname(project), "Properties/launchSettings.json"),
     ) else {
-        return BTreeMap::new();
+        return Map::new();
     };
     let Ok(json) = parse_run_json(&text) else {
-        return BTreeMap::new();
+        return Map::new();
     };
     json.get("profiles")
         .and_then(Value::as_object)
-        .map(|profiles| {
-            profiles
-                .iter()
-                .map(|(name, value)| (name.clone(), value.clone()))
-                .collect()
-        })
+        .cloned()
         .unwrap_or_default()
 }
 
@@ -239,7 +234,7 @@ pub(crate) fn dotnet_config(
     project: &str,
     profile_name: Option<&String>,
     sln: Option<&str>,
-    profiles: &BTreeMap<String, Value>,
+    profiles: &Map<String, Value>,
 ) -> ResolvedConfig {
     let project = project.to_string();
     let profile_name = profile_name.cloned();

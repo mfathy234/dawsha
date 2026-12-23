@@ -127,7 +127,12 @@ fn summary_of<'a>(app: &'a App, pane: &Pane) -> Option<&'a TurnSummary> {
 fn reply_line<'a>(app: &App, pane: &Pane, i: usize, width: f32, look: &Look) -> Element<'a, Msg> {
     let session = pane.snapshot.session;
     let Some(summary) = summary_of(app, pane) else {
-        let none = ui::line(look, Role::Secondary, Ink::Text3, "No changes yet");
+        let none = ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            "No edits from this session yet",
+        );
         return line(none, REPLY_HEIGHT);
     };
     let key = (session, summary.key.clone());

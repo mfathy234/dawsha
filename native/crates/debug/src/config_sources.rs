@@ -1,11 +1,11 @@
 //! Run configurations from Cargo manifests and `.vscode/launch.json`. Both are only read.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use dawsha_services::run_jsonc::parse_run_json;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use toml_edit::{DocumentMut, Item};
 
 use crate::config_detect::{quote, split_command_line};
@@ -273,7 +273,7 @@ fn launch_config(
             });
             match project {
                 Some(project) => {
-                    let mut built = dotnet_config(root, project, None, None, &BTreeMap::new());
+                    let mut built = dotnet_config(root, project, None, None, &Map::new());
                     let mut line = vec![built.base.args.clone()];
                     if !args.is_empty() {
                         line.push(format!("-- {}", joined(&args)));

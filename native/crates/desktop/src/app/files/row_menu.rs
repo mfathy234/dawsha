@@ -65,7 +65,6 @@ fn toggle_location(app: &mut App, menu: LocationMenu) -> Task<Msg> {
         return Task::none();
     }
     app.files.location_menu = Some(menu);
-    app.files.location_at = app.cursor_position;
     match menu {
         LocationMenu::Project => Task::batch([
             super::files_update(app, FilesMsg::WorkspacesRefresh),
