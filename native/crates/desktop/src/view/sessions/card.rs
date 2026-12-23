@@ -90,11 +90,10 @@ pub(super) fn card<'a>(
     } else {
         ui::sessions::CardMood::Plain
     };
-    let (down, up) = (
-        send(SessionsMsg::Drag(session.id)),
-        send(SessionsMsg::Click(session.id)),
-    );
-    ui::sessions::board_card(look, mood, body, down, up)
+    let click = send(SessionsMsg::Click(session.id));
+    let dragged = (lane == Lane::Done)
+        .then(|| (send(SessionsMsg::Drag(session.id)), send(SessionsMsg::Drop)));
+    ui::sessions::board_card(look, mood, body, click, dragged)
 }
 
 /// How the session's last test run went, from its operations snapshot.

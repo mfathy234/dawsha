@@ -36,6 +36,8 @@ pub struct SessionsState {
     pub closing: Vec<u64>,
     /// The Done card being dragged.
     pub drag: Option<u64>,
+    /// Whether the pointer is over the Reviewed column.
+    pub over_reviewed: bool,
     /// Whether the list of tabs that did not fit is open.
     pub more_tabs: bool,
     /// Whether the Layouts popover is open.
@@ -84,12 +86,14 @@ pub enum SessionsMsg {
     KeepOpen,
     /// Close the ones still reviewed.
     ConfirmClose,
-    /// A Done card was pressed and may be dragged.
+    /// A Done card is being dragged.
     Drag(u64),
-    /// The press ended on the card: a click.
+    /// A card was clicked.
     Click(u64),
-    /// The press ended over the Reviewed column.
-    DropReviewed,
+    /// The pointer came over the Reviewed column or left it.
+    OverReviewed(bool),
+    /// The dragged card was let go, wherever that is.
+    Drop,
     /// Show a Side panel tab.
     Tab(SideTab),
     /// Open or fold the Side panel.
@@ -327,14 +331,6 @@ fn close_reviewed(app: &mut App) {
     }
 }
 
-fn review(app: &mut App, session: u64) {
-    if let Some(clock) = app.sidebar.clocks.get_mut(&session) {
-        if clock.state == crate::frame::model::State::Done {
-            clock.state = crate::frame::model::State::Idle;
-        }
-    }
-}
-
 fn peek(app: &mut App, session: u64) -> Task<Msg> {
     let Some(i) = position(app, session) else {
         return Task::none();
@@ -381,7 +377,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
         SessionsMsg::SendReply => return send_reply(app),
         SessionsMsg::Project(id) => app.sessions.project = id,
         SessionsMsg::Agent(id) => app.sessions.agent = id,
-        SessionsMsg::Review(session) => review(app, session),
+        SessionsMsg::Review(session) => super::sidebar::mark_seen(app, session),
         SessionsMsg::Changes(session) => {
             if let Some(i) = position(app, session) {
                 return super::update(app, Msg::OpenPaneGit(i));
@@ -395,9 +391,11 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             app.sessions.drag = None;
             return peek(app, session);
         }
-        SessionsMsg::DropReviewed => {
-            if let Some(session) = app.sessions.drag.take() {
-                review(app, session);
+        SessionsMsg::OverReviewed(over) => app.sessions.over_reviewed = over,
+        SessionsMsg::Drop => {
+            let dragged = app.sessions.drag.take();
+            if let Some(session) = dragged.filter(|_| app.sessions.over_reviewed) {
+                super::sidebar::mark_seen(app, session);
             }
         }
         SessionsMsg::Tab(tab) => return show_side(app, tab),

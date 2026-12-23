@@ -227,6 +227,12 @@ fn button_room(app: &App) -> f32 {
         {
             64.0
         }
+        // The peek has a chat's message box or a reply row at its foot.
+        Layout::Board => match app.peeked().and_then(|i| app.panes.get(i)) {
+            Some(pane) if app.chat.shown(pane.snapshot.session) => 96.0,
+            Some(_) => super::sessions::PEEK_REPLY,
+            None => 0.0,
+        },
         // The message box stands above the pane's own rows.
         Layout::Grid | Layout::Focus => match crate::view::chat_under_corner(app) {
             0.0 => 0.0,

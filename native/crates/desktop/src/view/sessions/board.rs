@@ -9,7 +9,7 @@ use crate::frame::project::Project;
 use crate::sessions_board::{column as column_of, Column as Lane};
 use crate::theme::{Palette, GAP};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
-use iced::widget::{column, container, mouse_area, row, Column, Space};
+use iced::widget::{column, container, row, Column, Space};
 use iced::{Alignment, Element, Length, Padding};
 
 /// The narrowest a column gets before the board scrolls sideways.
@@ -209,11 +209,11 @@ fn one<'a>(
             Padding::from([0.0, ui::tokens::SP3])
         })
         .align_y(Alignment::Center);
-    let target = lane == Lane::Reviewed && app.sessions.drag.is_some();
-    let tray = ui::sessions::column_tray(look, target, column![head, body]);
-    if target {
-        mouse_area(tray)
-            .on_release(send(SessionsMsg::DropReviewed))
+    let lit = lane == Lane::Reviewed && app.sessions.drag.is_some() && app.sessions.over_reviewed;
+    let tray = ui::sessions::column_tray(look, lit, column![head, body]);
+    if lane == Lane::Reviewed {
+        ui::drag::drag(tray)
+            .target(|over| send(SessionsMsg::OverReviewed(over)))
             .into()
     } else {
         tray
@@ -274,18 +274,22 @@ fn peeked<'a>(app: &'a App, i: usize, p: Palette) -> Element<'a, Msg> {
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
     let terminal = crate::view::pane_body(app, pane, i, p);
-    let card = column![
+    let mut card = column![
         container(head)
             .height(Length::Fixed(PEEK_HEAD))
             .padding(Padding::from([0.0, ui::tokens::SP2]))
             .align_y(Alignment::Center),
         ui::seam(&look),
         container(terminal).height(Length::Fill).clip(true),
-        ui::seam(&look),
-        container(foot)
-            .height(Length::Fixed(PEEK_REPLY - 2.0))
-            .padding(Padding::from([0.0, ui::tokens::SP2]))
-            .align_y(Alignment::Center),
     ];
+    // A chat has its own message box.
+    if !app.chat.shown(pane.snapshot.session) {
+        card = card.push(ui::seam(&look)).push(
+            container(foot)
+                .height(Length::Fixed(PEEK_REPLY - 2.0))
+                .padding(Padding::from([0.0, ui::tokens::SP2]))
+                .align_y(Alignment::Center),
+        );
+    }
     ui::sessions::plain_card(&look, card)
 }

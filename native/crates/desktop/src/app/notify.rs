@@ -37,6 +37,7 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     let mut alerts = Vec::new();
     let mut done = Vec::new();
     // A snoozed session is quiet until it wakes; one that needs the owner wakes first.
+    let watched = app.watched();
     let awake = app.panes.iter().enumerate();
     for (index, pane) in awake.filter(|(_, pane)| pane.mine.snooze.is_none()) {
         let waiting = pane.activity == Some(RuleState::Blocked);
@@ -54,7 +55,7 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
             pane.snapshot.session,
             waiting,
             app.window_focused,
-            index == app.focused,
+            watched == Some(index),
         );
         if events.record || events.toast {
             alerts.push(alert(pane, events));
@@ -80,6 +81,7 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
 pub fn done_notices(app: &mut App) -> Vec<SessionId> {
     let open: Vec<SessionId> = app.panes.iter().map(|pane| pane.snapshot.session).collect();
     app.done.retain(&open);
+    let watched = app.watched();
     app.panes
         .iter()
         .enumerate()
@@ -89,7 +91,7 @@ pub fn done_notices(app: &mut App) -> Vec<SessionId> {
                 pane.activity == Some(RuleState::Working),
                 pane.activity == Some(RuleState::Blocked),
             );
-            let seen = app.window_focused && index == app.focused;
+            let seen = watched == Some(index);
             (completed && !seen && pane.mine.snooze.is_none()).then_some(pane.snapshot.session)
         })
         .collect()

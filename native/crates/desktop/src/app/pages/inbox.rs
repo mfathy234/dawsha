@@ -172,15 +172,6 @@ pub(super) fn tick(app: &mut App) -> Task<Msg> {
     read_detail(app)
 }
 
-/// Marks a finished session as seen.
-fn mark_read(app: &mut App, session: u64) {
-    if let Some(clock) = app.sidebar.clocks.get_mut(&session) {
-        if clock.state == State::Done {
-            clock.state = State::Idle;
-        }
-    }
-}
-
 fn move_on(app: &mut App, session: u64) -> Task<Msg> {
     if app.pages.inbox.selected == Some(session) {
         app.pages.inbox.selected =
@@ -261,7 +252,7 @@ fn reply(app: &mut App, session: u64) -> Task<Msg> {
         },
         |session| Msg::Page(PageMsg::Inbox(InboxMsg::Submit(session))),
     );
-    mark_read(app, session);
+    crate::app::sidebar::mark_seen(app, session);
     Task::batch([later, move_on(app, session)])
 }
 
@@ -286,7 +277,7 @@ fn open(app: &mut App, session: u64) -> Task<Msg> {
     let Some(index) = index_of(app, session) else {
         return Task::none();
     };
-    mark_read(app, session);
+    crate::app::sidebar::mark_seen(app, session);
     let shown = super::super::update(app, Msg::Sessions(crate::app::sessions::SessionsMsg::Show));
     let focused = super::super::update(app, Msg::Focus(index));
     Task::batch([shown, focused])
@@ -305,7 +296,7 @@ pub(super) fn update(app: &mut App, message: InboxMsg) -> Task<Msg> {
         InboxMsg::Send(session) => return reply(app, session),
         InboxMsg::Submit(session) => submit(app, session),
         InboxMsg::Read(session) => {
-            mark_read(app, session);
+            crate::app::sidebar::mark_seen(app, session);
             return move_on(app, session);
         }
         InboxMsg::Open(session) => return open(app, session),

@@ -398,3 +398,34 @@ fn bridge_changes_wait_for_confirmation() {
     let _ = update(&mut app, Msg::CancelBridge);
     assert_eq!(app.confirm_bridge, None, "cancel changes nothing");
 }
+
+#[test]
+fn a_finished_session_stays_done_until_it_is_on_screen_or_reviewed() {
+    use dawsha_desktop::app::{sidebar, Layout};
+    use dawsha_desktop::frame::model::State;
+    use dawsha_status::rules::RuleState;
+
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    let look = |app: &mut App| {
+        sidebar::time_states(app, std::time::Instant::now());
+        app.sidebar.clocks[&1].state
+    };
+    app.window_focused = true;
+    app.layout = Layout::Board;
+    app.panes[0].activity = Some(RuleState::Working);
+    assert_eq!(look(&mut app), State::Working);
+    app.panes[0].activity = Some(RuleState::Idle);
+    assert_eq!(look(&mut app), State::Done);
+    assert_eq!(look(&mut app), State::Done);
+
+    sidebar::mark_seen(&mut app, 1);
+    assert_eq!(look(&mut app), State::Idle);
+    assert_eq!(look(&mut app), State::Idle);
+
+    app.panes[0].activity = Some(RuleState::Working);
+    look(&mut app);
+    app.panes[0].activity = Some(RuleState::Idle);
+    assert_eq!(look(&mut app), State::Done);
+    app.layout = Layout::Grid;
+    assert_eq!(look(&mut app), State::Idle);
+}
