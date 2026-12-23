@@ -124,7 +124,7 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     );
     let ready = !state.text.trim().is_empty() && !state.sending() && workspace.is_some();
     let go = send(QuickMsg::Send(pane.snapshot.session));
-    let mut field = ui::field(look, "URL, curl, or a saved request", state.text.clone())
+    let mut field = ui::field(look, "URL, curl or name", state.text.clone())
         .mono()
         .compact()
         .on_input(|text| send(QuickMsg::Text(text)))

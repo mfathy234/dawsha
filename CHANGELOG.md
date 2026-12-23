@@ -1,6 +1,8 @@
 # Changelog
 
-All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
+Dawsha 2.0.0 and later, the app rewritten in Rust, have their own notes in [native/CHANGELOG.md](native/CHANGELOG.md).
+
+All notable changes to Dawsha 1 are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [1.16.6] - 2026-12-20
