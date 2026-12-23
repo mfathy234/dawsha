@@ -1,6 +1,7 @@
 //! The terminal text of a pane: rows split into styled spans, with the selection and the cursor.
 
 use crate::app::{App, Msg};
+use crate::highlights::first_match;
 use crate::paint::paint;
 use crate::pane::Pane;
 use crate::selection::Point;
@@ -99,6 +100,14 @@ pub(super) fn terminal_snapshot<'a>(
             .as_ref()
             .filter(|(row, _)| *row == r)
             .map(|(_, found)| found.start..found.end);
+        let matched = (cursor.is_some_and(|c| r < usize::from(c.row))
+            && app.settings.highlights.enabled)
+            .then(|| first_match(&app.settings.highlights.rules, &line).map(|rule| rule.color))
+            .flatten();
+        let mark = |row, color: Option<crate::highlights::Color>| {
+            let tint = color.map(|color| color.tint());
+            crate::ui::highlighted(row, tint, !dark, Length::Fixed(cell_h))
+        };
         // Plain rows (most of them) skip the per-character work.
         // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
         if cursor_col.is_none()
@@ -107,13 +116,11 @@ pub(super) fn terminal_snapshot<'a>(
             && file_ranges.is_empty()
             && web_range.is_none()
         {
-            return {
-                text(line)
-                    .font(crate::ui::fonts::terminal())
-                    .size(size)
-                    .line_height(iced::Pixels(cell_h))
-                    .into()
-            };
+            let plain = text(line)
+                .font(crate::ui::fonts::terminal())
+                .size(size)
+                .line_height(iced::Pixels(cell_h));
+            return mark(plain.into(), matched);
         }
         // Visual-order rows were turned back into reading order, so their runs no longer line up
         // character by character; they keep only the row's first look.
@@ -167,11 +174,11 @@ pub(super) fn terminal_snapshot<'a>(
             },
         );
         let folder = links.map(|(_, folder)| folder.to_string());
-        rich_text(spans)
+        let rich = rich_text(spans)
             .on_link_click(move |file| Msg::FileLinkClick(folder.clone().unwrap_or_default(), file))
             .size(size)
-            .line_height(iced::Pixels(cell_h))
-            .into()
+            .line_height(iced::Pixels(cell_h));
+        mark(rich.into(), matched)
     });
     Column::with_children(rows).width(Length::Fill).into()
 }

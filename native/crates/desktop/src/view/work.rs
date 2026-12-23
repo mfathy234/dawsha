@@ -1,6 +1,7 @@
 //! The Work page: the header with the period, the page tabs with the search and project filter, and the chosen tab.
 
 use super::delivery::delivery_body;
+use super::scheduled::scheduled_body;
 use super::{work_sessions, work_tickets};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
@@ -133,6 +134,7 @@ fn tabs(app: &App, look: &Look) -> Element<'static, Msg> {
     let items = [
         ("Sessions", WorkMode::Sessions),
         ("Tickets", WorkMode::Tickets),
+        ("Scheduled", WorkMode::Scheduled),
         ("Pull requests", WorkMode::Pulls),
     ]
     .into_iter()
@@ -141,9 +143,9 @@ fn tabs(app: &App, look: &Look) -> Element<'static, Msg> {
     ui::segmented(look, SegStyle::Underline, false, items)
 }
 
-/// The width of the three tabs as [`tabs`] draws them.
+/// The width of the tabs as [`tabs`] draws them.
 fn tabs_width() -> f32 {
-    ["Sessions", "Tickets", "Pull requests"]
+    ["Sessions", "Tickets", "Pull requests", "Scheduled"]
         .iter()
         .map(|text| ui::text_width(text, Role::Label, None) + 28.0)
         .sum::<f32>()
@@ -244,7 +246,7 @@ fn filters(app: &App, look: &Look, search_width: f32) -> Element<'static, Msg> {
 /// The page tabs at the start and the filters at the end, on one line while both fit.
 fn toolbar<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let look = *look;
-    if app.work.mode == WorkMode::Pulls {
+    if matches!(app.work.mode, WorkMode::Pulls | WorkMode::Scheduled) {
         return row![tabs(app, &look)].into();
     }
     responsive(move |size| {
@@ -329,6 +331,10 @@ pub(super) fn work_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let body = if app.work.mode == WorkMode::Pulls {
         column![toolbar(app, &look), delivery_body(&app.delivery, &look)]
+            .spacing(ui::tokens::SP4)
+            .into()
+    } else if app.work.mode == WorkMode::Scheduled {
+        column![toolbar(app, &look), scheduled_body(app, &look)]
             .spacing(ui::tokens::SP4)
             .into()
     } else {

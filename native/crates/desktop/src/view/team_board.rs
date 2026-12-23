@@ -14,6 +14,8 @@ use iced::{Element, Length, Padding};
 
 const BOARD_WIDTH: f32 = 1080.0;
 const SKELETON_ROWS: usize = 6;
+/// The widest a session's name stands on the way back to it.
+const BACK_NAME: f32 = 140.0;
 
 pub(super) fn act(message: Bm) -> Msg {
     Msg::TeamBoard(message)
@@ -41,6 +43,7 @@ fn header(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static
         ui::line(look, Role::SectionTitle, Ink::Text, "Board"),
         tabs,
         Space::new().width(Length::Fill),
+        back_to_session(app, look),
         ui::btn(
             look,
             Kind::Ghost,
@@ -55,6 +58,19 @@ fn header(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static
     container(bar)
         .padding(Padding::from([0.0, ui::tokens::SP6]))
         .into()
+}
+
+/// The way back to the session the person came from, while there is one.
+fn back_to_session(app: &App, look: &Look) -> Element<'static, Msg> {
+    let Some(pane) = app.panes.get(app.focused) else {
+        return Space::new().into();
+    };
+    let name = ui::fit_width(&pane.name, BACK_NAME, Role::Label, None);
+    let button = ui::btn(look, Kind::Default, format!("Back to {name}"))
+        .icon(ui::icons::CHEVRON_LEFT)
+        .size(ui::Size::Sm)
+        .on_press(Msg::HomeOpen(app.focused));
+    ui::tip_on(look, button, format!("Back to the {} session", pane.name))
 }
 
 /// The pull request or story `id` of a project, when it is on the Board.

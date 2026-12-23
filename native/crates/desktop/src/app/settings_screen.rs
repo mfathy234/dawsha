@@ -5,6 +5,7 @@ use crate::sessions_prefs::GridStyle;
 use crate::settings::{Accent, Theme};
 use crate::view::settings::{first_match, row_keys, scroll_id};
 use dawsha_http::agent::AgentAccess;
+use dawsha_system::CloseBehavior;
 use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
@@ -127,6 +128,16 @@ pub enum SettingsMsg {
     FocusMoves(bool),
     /// Whether sessions other than the focused one are dimmed.
     DimOthers(bool),
+    /// What the window's close button does.
+    CloseBehavior(CloseBehavior),
+    /// Whether a finished to-do list is announced.
+    TodoDone(bool),
+    /// Whether a stuck to-do step is announced.
+    TodoStuck(bool),
+    /// Whether pull requests of open sessions are checked.
+    WatchPulls(bool),
+    /// Whether tag words take their tag's colour.
+    TagColours(bool),
     /// Whether the sidebar is folded to its rail.
     SidebarCollapsed(bool),
     /// Move the picture's dim by one step up or down.
@@ -154,6 +165,16 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         }
         SettingsMsg::FocusMoves(on) => {
             super::change_settings(app, |s| s.sessions.focus_moves_selected = on)
+        }
+        SettingsMsg::CloseBehavior(choice) => {
+            super::change_settings(app, |s| s.close_behavior = choice);
+            return super::windows::refresh_login_entry(app);
+        }
+        SettingsMsg::TodoDone(on) => super::change_settings(app, |s| s.notify_todo_done = on),
+        SettingsMsg::TodoStuck(on) => super::change_settings(app, |s| s.notify_todo_stuck = on),
+        SettingsMsg::WatchPulls(on) => super::change_settings(app, |s| s.watch_pull_requests = on),
+        SettingsMsg::TagColours(on) => {
+            super::change_settings(app, |s| s.color_sessions_by_tag = on)
         }
         SettingsMsg::DimOthers(on) => super::change_settings(app, |s| s.sessions.dim_others = on),
         SettingsMsg::SidebarCollapsed(on) => {

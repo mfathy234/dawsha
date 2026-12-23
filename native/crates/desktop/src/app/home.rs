@@ -5,13 +5,13 @@
 use super::panel::accounts_refresh;
 use super::panes::resize_all;
 use super::prefs::change_settings;
-use super::{update, App, Layout, Msg, SettingsSection};
+use super::{update, App, Layout, Msg};
+use crate::companion_prefs::{clock_minutes, PipChange};
 use crate::home_data::{load_home, work_service, HomeLoad};
 use crate::home_layout::HomeLayout;
 use crate::home_pr_load::{load_pull_requests, PrLoad};
 use crate::pane::Kind;
 use crate::services::now_millis;
-use dawsha_core::message::Message;
 use iced::Task;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,8 +24,20 @@ const LIMITS_EVERY: Duration = Duration::from_secs(60);
 pub enum HomeBoardMsg {
     /// Customize, or Done.
     Customize(bool),
-    /// Back to the Board preset.
+    /// Ask before going back to the Board preset.
     Reset,
+    /// Back to the Board preset.
+    ConfirmReset,
+    CancelReset,
+    /// Comfortable or compact rows.
+    Compact(bool),
+    /// This card's corner was taken.
+    ResizeStart(&'static str),
+    /// The corner is this many columns and rows from where it was taken.
+    ResizeBy(i32, i32),
+    ResizeEnd,
+    /// Open the Scheduled view of Work.
+    ManageSchedules,
     /// Show this card.
     Add(&'static str),
     /// Hide this card.
@@ -40,8 +52,12 @@ pub enum HomeBoardMsg {
     DayMenu(bool),
     /// Narrow the day to one agent, or show all.
     DayAgent(Option<Kind>),
-    /// Open the setting that shows or hides Pip.
+    /// Open "Customize Pip".
     CustomizePip,
+    ClosePip,
+    Pip(PipChange),
+    /// The quiet hours as typed: from, to.
+    QuietTime(bool, String),
 }
 
 /// Applies what was done on the board.
@@ -50,13 +66,50 @@ pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Ms
         HomeBoardMsg::Customize(on) => {
             app.home.board.editing = on;
             app.home.board.dragged = None;
+            app.home.board.resizing = None;
         }
-        HomeBoardMsg::Reset => change_settings(app, |settings| {
-            settings.home_layout = HomeLayout {
-                open_on_start: settings.home_layout.open_on_start,
-                ..HomeLayout::default()
-            };
+        HomeBoardMsg::Reset => app.home.board.ask_reset = true,
+        HomeBoardMsg::CancelReset => app.home.board.ask_reset = false,
+        HomeBoardMsg::ConfirmReset => {
+            app.home.board.ask_reset = false;
+            change_settings(app, |settings| {
+                settings.home_layout = HomeLayout {
+                    open_on_start: settings.home_layout.open_on_start,
+                    ..HomeLayout::default()
+                };
+            });
+        }
+        HomeBoardMsg::Compact(compact) => change_settings(app, |settings| {
+            settings.home_layout.compact = compact;
         }),
+        HomeBoardMsg::ResizeStart(id) => {
+            app.home.board.resizing = app
+                .settings
+                .home_layout
+                .widgets
+                .iter()
+                .find(|item| item.id == id)
+                .map(|item| (item.id.clone(), item.w, item.h));
+        }
+        HomeBoardMsg::ResizeBy(columns, rows) => {
+            if let Some((id, w, h)) = app.home.board.resizing.clone() {
+                // Shown at once and saved when the corner is let go.
+                app.settings.home_layout = app.settings.home_layout.resized(
+                    &id,
+                    i32::from(w) + columns,
+                    i32::from(h) + rows,
+                );
+            }
+        }
+        HomeBoardMsg::ResizeEnd => {
+            if app.home.board.resizing.take().is_some() {
+                super::prefs::save_now(app);
+            }
+        }
+        HomeBoardMsg::ManageSchedules => {
+            app.work.mode = crate::work_ui::WorkMode::Scheduled;
+            return update(app, Msg::SetLayout(Layout::Delivery));
+        }
         HomeBoardMsg::Add(id) => change_settings(app, |settings| {
             settings.home_layout = settings.home_layout.with(id);
         }),
@@ -71,7 +124,8 @@ pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Ms
             }
         }
         HomeBoardMsg::Drop => {
-            if app.home.board.dragged.take().is_some() {
+            let dragged = app.home.board.dragged.take().is_some();
+            if app.home.board.resizing.take().is_some() || dragged {
                 super::prefs::save_now(app);
             }
         }
@@ -81,9 +135,28 @@ pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Ms
             app.home.board.day_menu = false;
         }
         HomeBoardMsg::CustomizePip => {
-            app.settings_section = SettingsSection::General;
-            if !app.show_settings {
-                return update(app, Msg::ToggleSettings);
+            let pip = &app.settings.pip;
+            app.home.board.pip_dialog = Some((pip.quiet_from.clone(), pip.quiet_to.clone()));
+        }
+        HomeBoardMsg::ClosePip => app.home.board.pip_dialog = None,
+        HomeBoardMsg::Pip(change) => change_settings(app, |settings| {
+            settings.pip = settings.pip.changed(change);
+        }),
+        HomeBoardMsg::QuietTime(from, typed) => {
+            let typed: String = typed.chars().take(5).collect();
+            let valid = clock_minutes(&typed).is_some();
+            if let Some(draft) = app.home.board.pip_dialog.as_mut() {
+                *(if from { &mut draft.0 } else { &mut draft.1 }) = typed.clone();
+            }
+            if valid {
+                change_settings(app, |settings| {
+                    let pip = &mut settings.pip;
+                    *(if from {
+                        &mut pip.quiet_from
+                    } else {
+                        &mut pip.quiet_to
+                    }) = typed;
+                });
             }
         }
     }
@@ -312,15 +385,6 @@ pub(super) fn use_detected_project_icon(app: &mut App, folder: &str) {
 pub(super) fn pr_loaded(app: &mut App, load: PrLoad) {
     app.home.pr_loading = false;
     app.home.pr = Some(load);
-}
-
-/// A quick reply was clicked: its bytes go to the session's pane, the same way typed keys do.
-pub(super) fn home_answer(app: &mut App, pane: usize, bytes: Vec<u8>) -> Task<Msg> {
-    if let Some(target) = app.panes.get(pane).filter(|target| !target.ended()) {
-        let session = target.snapshot.session;
-        app.send(Message::Input { session, bytes });
-    }
-    Task::none()
 }
 
 /// A session card was clicked: its pane opens in the grid and takes the focus.

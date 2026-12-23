@@ -82,7 +82,7 @@ pub(super) fn services_view(app: &App, p: Palette) -> Element<'_, Msg> {
 fn page_body(app: &App, look: Look, size: iced::Size) -> Element<'_, Msg> {
     let mut page = column![].width(Length::Fill).height(Length::Fill);
     if app.services.view.runs_open && app.services.page != Page::Performance {
-        page = page.push(run_panel(app, look, size.height * 0.58));
+        page = page.push(run_panel(app, look, run_height(app, size.height)));
     }
     let body: Element<'_, Msg> = match app.services.page {
         Page::Overview => split(app, look, overview(app, look, size.width)),
@@ -96,11 +96,32 @@ fn page_body(app: &App, look: Look, size: iced::Size) -> Element<'_, Msg> {
     page.push(body).into()
 }
 
-/// The page over the log pane: the logs take 34 % of the page, header included.
-fn split<'a>(app: &'a App, look: Look, top: Element<'a, Msg>) -> Element<'a, Msg> {
+/// The least height the released app keeps for the table under the Run commands panel.
+const TABLE_LEAST: f32 = 210.0;
+/// The least height of the Run commands panel.
+const RUNS_LEAST: f32 = 180.0;
+
+/// How tall the Run commands panel may be: 58 % of the page, less when the table and the logs need the room.
+fn run_height(app: &App, height: f32) -> f32 {
+    let logs = match app.services.page {
+        Page::Overview | Page::Containers => logs_height(app),
+        _ => 0.0,
+    };
+    (height - logs - TABLE_LEAST)
+        .max(RUNS_LEAST)
+        .min(height * 0.58)
+}
+
+/// How much of the page the log pane under a table takes: 34 % of the window, header included.
+fn logs_height(app: &App) -> f32 {
     let window = app.window;
     let least = if window.width <= 850.0 { 260.0 } else { 176.0 };
-    let below = ((window.height - TOP_BAR) * 0.34).max(least);
+    ((window.height - TOP_BAR) * 0.34).max(least)
+}
+
+/// The page over the log pane: the logs take 34 % of the page, header included.
+fn split<'a>(app: &'a App, look: Look, top: Element<'a, Msg>) -> Element<'a, Msg> {
+    let below = logs_height(app);
     column![
         container(top)
             .width(Length::Fill)

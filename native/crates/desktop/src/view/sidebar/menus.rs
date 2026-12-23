@@ -1,17 +1,19 @@
 //! The sidebar's popup menus and its rename and remove dialogs.
 
 use super::{care_dialogs, data, Data};
+use crate::app::broadcast::BroadcastMsg;
 use crate::app::care::CareMsg;
+
 use crate::app::project_care::ProjectMsg;
 use crate::app::sidebar::{Menu, SidebarMsg};
-use crate::app::{App, Msg, LAUNCHERS};
+use crate::app::{App, Msg, PaneGitStatus, LAUNCHERS};
 use crate::care::Tag;
 use crate::frame::model::{status_line, State};
 use crate::frame::project::{Project, Sort};
 use crate::theme::Palette;
-use crate::ui::{self, Anchor, Lead, Look};
-use iced::widget::row;
-use iced::Element;
+use crate::ui::{self, Anchor, Ink, Lead, Look, Role};
+use iced::widget::{column, container, row, Space};
+use iced::{Alignment, Element, Length};
 
 /// Wide enough for the longest entry, "Remove … from Dawsha…".
 const PROJECT_MENU: f32 = 290.0;
@@ -39,6 +41,8 @@ pub(in crate::view) fn layers(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(remove);
     }
     layers.extend(care_dialogs::layers(app, &look));
+    layers.extend(super::broadcast::layer(app, &look));
+    layers.extend(super::super::in_chat::extra::layers(app, &look));
     layers
 }
 
@@ -182,7 +186,7 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
         project_act(ProjectMsg::Settings(id.to_string())),
     ));
     items.push(ui::menu_separator(look));
-    items.push(item(
+    items.push(ui::menu_danger(
         look,
         format!("Remove {} from Dawsha…", ui::fit_text(&project.name, 14)),
         send(SidebarMsg::Remove(id.to_string())),
@@ -254,6 +258,11 @@ fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Elemen
         item(look, pin, act(CareMsg::Pin(id, !mine.starred))),
         item(look, "Add note…", act(CareMsg::Note(id))),
         item(look, "Snooze…", act(CareMsg::Snooze(id))),
+        item(
+            look,
+            "Send to several…",
+            send(SidebarMsg::Broadcast(BroadcastMsg::Open(Some(id)))),
+        ),
         ui::menu_separator(look),
     ];
     items.extend(Tag::ALL.into_iter().map(|tag| {
@@ -268,11 +277,21 @@ fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Elemen
     items
 }
 
-fn flyout_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Element<'a, Msg>> {
+fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Element<'a, Msg>> {
     let Some(project) = data.projects.iter().find(|p| p.id == id) else {
         return Vec::new();
     };
-    let mut items = vec![ui::menu_group(look, ui::fit_text(&project.name, 34))];
+    let mut head = row![container(ui::menu_group(
+        look,
+        ui::fit_text(&project.name, 28)
+    ))]
+    .align_y(Alignment::Center);
+    if let Some(branch) = branch_of(app, &project.folder) {
+        head = head
+            .push(Space::new().width(Length::Fill))
+            .push(ui::menu_group(look, ui::fit_text(branch, 18)));
+    }
+    let mut items: Vec<Element<'a, Msg>> = vec![head.into()];
     let own: Vec<_> = data.sessions.iter().filter(|s| s.project == id).collect();
     if own.is_empty() {
         items.push(item(look, "No sessions", None));
@@ -282,24 +301,21 @@ fn flyout_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Elemen
             continue;
         };
         let mark = super::super::home_marks::agent_mark(look, pane.kind, app.settings.theme);
-        let state = if session.state == State::Needs {
-            "Needs you".into()
-        } else {
-            status_line(session.state, super::session::running_agents(app, pane))
-        };
-        items.push(ui::menu_item(
+        let words = status_line(session.state, super::session::running_agents(app, pane));
+        items.push(fly_session(
             look,
-            Lead::Element(mark),
+            mark,
             session.title.clone(),
-            Some(state),
-            false,
-            send(SidebarMsg::Open(session.id)),
+            (session.state, words),
+            Msg::Sidebar(SidebarMsg::Open(session.id)),
         ));
     }
     items.push(ui::menu_separator(look));
+    let launcher = default_launcher(project);
     let start = (!data.missing.contains(id) && app.link.is_some())
-        .then(|| Msg::Sidebar(SidebarMsg::Start(id.to_string(), 1)));
-    items.push(item(look, "New Claude Code session", start));
+        .then(|| Msg::Sidebar(SidebarMsg::Start(id.to_string(), launcher)));
+    let agent = LAUNCHERS[launcher].0.label();
+    items.push(item(look, format!("New {agent} session"), start));
     if data.missing.contains(id) {
         items.push(item(
             look,
@@ -329,6 +345,59 @@ fn flyout_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Elemen
         ));
     }
     items
+}
+
+/// The launcher of the project's agent; Claude Code when none is saved.
+fn default_launcher(project: &Project) -> usize {
+    let saved = project.extra.get("defaultAgent").and_then(|v| v.as_str());
+    LAUNCHERS
+        .iter()
+        .position(|(_, _, name)| !name.is_empty() && saved == Some(*name))
+        .unwrap_or(1)
+}
+
+fn branch_of<'a>(app: &'a App, folder: &str) -> Option<&'a str> {
+    let root = app.pane_git_roots.get(folder)?;
+    match app.pane_git_status.get(root)? {
+        PaneGitStatus::Ready(repository) => repository.info.branch.as_deref(),
+        _ => None,
+    }
+}
+
+/// A session of the rail's flyout: its name over its state.
+fn fly_session<'a>(
+    look: &Look,
+    mark: Element<'a, Msg>,
+    title: String,
+    (state, words): (State, String),
+    press: Msg,
+) -> Element<'a, Msg> {
+    let look = *look;
+    let ink = match state {
+        State::Needs => Ink::Needs,
+        State::Working => Ink::Accent,
+        State::Done => Ink::Done,
+        State::Exited => Ink::Danger,
+        State::Idle => Ink::Text3,
+    };
+    let lines = column![
+        ui::fit_line(&look, Role::Body, Ink::Text, title),
+        ui::line(&look, Role::Caption, ink, words),
+    ];
+    let face = row![mark, container(lines).width(Length::Fill).clip(true)]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center);
+    ui::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Alignment::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(ui::tokens::ROW_TALL))
+    .padding(iced::Padding::from([0.0, 10.0]))
+    .on_press(press)
+    .style(move |_, status| ui::menu::item_style(&look, false, status))
+    .into()
 }
 
 fn rename<'a>(look: &Look, name: &str) -> Element<'a, Msg> {

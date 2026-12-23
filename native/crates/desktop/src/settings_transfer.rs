@@ -1,5 +1,6 @@
 //! Settings export and import with strict envelope checks and path confinement.
 
+use crate::automation::saved::Automation;
 use crate::settings::{self, Settings};
 use serde_json::{json, Value};
 use std::fs;
@@ -24,6 +25,9 @@ const KEYS: &[&str] = &[
     "clipboardHistory",
     "recordSessions",
     "companionEnabled",
+    "companion",
+    "showAllPorts",
+    "boardFilters",
     "miniFolded",
     "miniCompact",
     "miniIdleOpen",
@@ -34,6 +38,9 @@ const KEYS: &[&str] = &[
     "keybindings",
     "paletteShortcut",
 ];
+
+/// Keys an import may carry but an export never writes: the schedules of another PC.
+const IMPORT_ONLY: &str = "scheduledRuns";
 
 /// What the preview and the import result say when a file has agent control on and it is off here.
 pub const AGENT_CONTROL_KEPT_OFF: &str =
@@ -132,7 +139,10 @@ pub fn read_import(path: &Path, current: &Settings) -> Result<ImportPreview, Str
         .get("data")
         .and_then(Value::as_object)
         .ok_or_else(|| "The settings export has no valid data section.".to_string())?;
-    if data.keys().any(|key| !KEYS.contains(&key.as_str())) {
+    if data
+        .keys()
+        .any(|key| !KEYS.contains(&key.as_str()) && key != IMPORT_ONLY)
+    {
         return Err("The settings export contains an unknown setting.".into());
     }
     let run_count = data
@@ -150,6 +160,9 @@ pub fn read_import(path: &Path, current: &Settings) -> Result<ImportPreview, Str
     if kept_off {
         imported.agent_status.control = false;
     }
+    let mut arriving = current.automation.clone();
+    let added = add_off(&mut arriving, &imported.automation);
+    imported.automation = arriving;
     let before: Value = serde_json::from_str(&settings::to_json(current))
         .map_err(|_| "The current settings could not be compared.".to_string())?;
     let after: Value = serde_json::from_str(&settings::to_json(&imported))
@@ -162,6 +175,15 @@ pub fn read_import(path: &Path, current: &Settings) -> Result<ImportPreview, Str
         .map(|key| (*key).to_string())
         .collect::<Vec<_>>();
     let mut lines = preview_lines(current, &imported, &changed)?;
+    let mut changed = changed;
+    if !added.is_empty() {
+        changed.push(IMPORT_ONLY.to_string());
+    }
+    lines.extend(
+        added
+            .iter()
+            .map(|name| format!("Scheduled run “{name}”: add, off until you turn it on")),
+    );
     if kept_off {
         lines.push(AGENT_CONTROL_KEPT_OFF.to_string());
     }
@@ -186,19 +208,42 @@ pub fn apply_import(current: &Settings, preview: &ImportPreview) -> Result<Setti
     let Some(target) = current_json.as_object_mut() else {
         return Err("The current settings could not be prepared for import.".into());
     };
-    for key in &preview.changed {
+    for key in preview.changed.iter().filter(|key| *key != IMPORT_ONLY) {
         if target.get(key) == base.get(key) {
             if let Some(value) = incoming.get(key) {
                 target.insert(key.clone(), value.clone());
             }
         }
     }
-    let (merged, warnings) = settings::parse(&current_json.to_string());
-    if warnings.is_empty() {
+    let (mut merged, warnings) = settings::parse(&current_json.to_string());
+    // Entries already in this PC's file that cannot be read stay there and do not stop an import.
+    let unread = crate::automation::saved::UNREAD_WARNING;
+    if warnings.iter().all(|warning| warning.ends_with(unread)) {
+        if preview.changed.iter().any(|key| key == IMPORT_ONLY) {
+            add_off(&mut merged.automation, &preview.settings.automation);
+        }
         Ok(merged)
     } else {
         Err("The imported settings could not be applied safely.".into())
     }
+}
+
+/// Adds the schedules this PC does not have yet, switched off and without the other PC's history; their names.
+fn add_off(to: &mut Automation, from: &Automation) -> Vec<String> {
+    let mut added = Vec::new();
+    for schedule in from.schedules() {
+        if to.schedule(&schedule.id).is_some() {
+            continue;
+        }
+        let mut schedule = schedule.clone();
+        schedule.enabled = false;
+        schedule.last_run_at = None;
+        schedule.last_checked_at = None;
+        schedule.runs.clear();
+        added.push(schedule.name.clone());
+        to.put_schedule(schedule);
+    }
+    added
 }
 
 fn preview_lines(
@@ -326,6 +371,9 @@ fn setting_label(key: &str) -> &str {
         "clipboardHistory" => "Clipboard history",
         "recordSessions" => "Record sessions",
         "companionEnabled" => "Pip companion",
+        "companion" => "Pip look and behaviour",
+        "showAllPorts" => "Show system and background ports",
+        "boardFilters" => "Board filters",
         "miniFolded" => "Fold Mini",
         "miniCompact" => "Compact Mini rows",
         "miniIdleOpen" => "Show idle sessions in Mini",

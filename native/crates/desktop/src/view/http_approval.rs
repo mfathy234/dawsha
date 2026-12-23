@@ -95,7 +95,7 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     } else {
         String::new()
     };
-    let button = |kind, label: &'static str, message| {
+    let answer = |kind, label: &'static str, message| {
         ui::btn(&look, kind, label)
             .size(Size::Sm)
             .on_press(Msg::HttpAgents(message))
@@ -104,16 +104,13 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         row![
             ui::tc(&look, Role::Caption, Ink::Text2, more),
             Space::new().width(Length::Fill),
-            button(Kind::Default, "Deny", HttpAgentMsg::Deny(id)),
-            button(Kind::Primary, "Allow", HttpAgentMsg::Allow(id)),
+            answer(Kind::Default, "Deny", HttpAgentMsg::Deny(id)),
+            answer(Kind::Primary, "Allow", HttpAgentMsg::Allow(id)),
         ]
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center),
     );
-    let card = container(body)
-        .padding(ui::tokens::SP4)
-        .width(Length::Fixed(WIDTH))
-        .style(move |_| ui::card::overlay_style(&look, ui::tokens::R_CARD));
+    let card = ui::floating_card(&look, body, WIDTH);
     Some(
         container(opaque(card))
             .padding(ui::tokens::SP4)

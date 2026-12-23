@@ -27,6 +27,7 @@ pub enum WorkMode {
     Sessions,
     Tickets,
     Pulls,
+    Scheduled,
 }
 
 /// The ticket editor that is open, with what was typed.

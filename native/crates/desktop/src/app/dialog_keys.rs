@@ -33,8 +33,54 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.settings.restore_ask {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }
+    if app.highlights.ask.is_some() {
+        return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
+    }
+    if app.saved_dialog.is_some() {
+        return Some(Msg::Saved(super::saved_prompts::SavedMsg::Cancel));
+    }
+    if app.layout == super::Layout::Usage && app.pages.usage.asking {
+        return Some(Msg::Page(super::pages::PageMsg::Usage(
+            super::pages::UsageMsg::CancelExport,
+        )));
+    }
+    if app.layout == super::Layout::Projects {
+        if app.pages.projects.menu.is_some() {
+            return Some(Msg::Page(super::pages::PageMsg::Projects(
+                super::pages::ProjectsMsg::Menu(None),
+            )));
+        }
+        if app.pages.tasks.asking.is_some() || app.pages.tasks.deleting.is_some() {
+            return Some(Msg::Page(super::pages::PageMsg::Tasks(
+                super::pages::TasksMsg::Cancel,
+            )));
+        }
+        if app.instructions.confirm_overwrite {
+            return Some(Msg::CancelOverwriteInstruction);
+        }
+        if app.instructions.confirm_discard {
+            return Some(Msg::CancelDiscardInstruction);
+        }
+    }
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
+    }
+    if app.agent_update.ask.is_some() {
+        return Some(Msg::AgentUpdate(
+            super::agent_update::AgentUpdateMsg::Cancel,
+        ));
+    }
+    if app.show_limits {
+        return Some(Msg::ToggleLimits);
+    }
+    if app.home.board.ask_reset {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::CancelReset));
+    }
+    if app.home.board.pip_dialog.is_some() {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::ClosePip));
+    }
+    if app.automation_dialog_open() {
+        return Some(Msg::Automation(super::automation::AutomationMsg::Dismiss));
     }
     let files = &app.files;
     if let Some(merge) = &app.merge {
@@ -89,6 +135,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         || app.sidebar.care.renaming.is_some()
         || app.sidebar.care.dialog.is_some()
         || app.sidebar.project_care.dialog.is_some()
+        || app.sidebar.broadcast.dialog.is_some()
+        || app.panel.session.ui.menu.is_some()
+        || app.panel.session.ui.next.is_some()
+        || app.panel.usage.replace.is_some()
     {
         return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
     }

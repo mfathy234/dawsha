@@ -7,6 +7,7 @@ mod agents;
 mod appearance;
 mod features;
 mod general;
+mod highlights;
 mod http;
 mod import;
 mod instructions;
@@ -24,6 +25,7 @@ use iced::widget::{column, container, row, Column};
 use iced::{Element, Length};
 use search::heading;
 
+pub use highlights::dialog as highlight_dialog;
 pub use search::first_match;
 
 /// The widest the page's column runs.

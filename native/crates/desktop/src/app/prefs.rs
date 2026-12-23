@@ -90,7 +90,7 @@ fn with_retry<T>(action: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> 
 }
 
 /// Writes a temporary file and renames it, so a crash in between leaves the old settings whole.
-fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
+pub(super) fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
     let text = settings::to_json(settings);
     with_retry(|| dawsha_debug::store_file::write_atomic(path, &text))
 }
