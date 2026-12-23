@@ -171,9 +171,7 @@ fn chosen(found: &[Found], now: i64, limits: Limits, live: &HashSet<String>) -> 
         .filter(|f| !f.finished || live.contains(&f.entry.id))
         .map(|f| f.entry.id.clone())
         .collect();
-    let keep_days = limits
-        .keep_days
-        .map_or(now / DAY_MS + 1, |days| i64::from(days));
+    let keep_days = limits.keep_days.map_or(now / DAY_MS + 1, i64::from);
     let max_bytes = limits
         .max_megabytes
         .map_or(u64::MAX, |mb| u64::from(mb) * MEGABYTE);

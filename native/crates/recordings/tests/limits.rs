@@ -1,5 +1,6 @@
 //! The clean-up deletes: it must touch nothing but the recordings the chosen limits no longer keep.
 
+#[allow(dead_code)]
 mod support;
 
 use dawsha_recordings::format::{recording_id, RecordingMeta};
