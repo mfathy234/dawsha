@@ -7,7 +7,7 @@ use crate::chat_saved::{self, Leg, Relay, Saved, Sent, BOXES_MAX, RELAYS_MAX};
 use crate::model_list::{as_set, full_name, Choice};
 use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
-use dawsha_models::{Maker, Model};
+use dawsha_models::{local_address, start_args, Local, Maker, Model, Server};
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use iced::Task;
 use std::collections::{HashMap, HashSet};
@@ -113,14 +113,21 @@ pub(super) fn hydrate(app: &mut App, session: SessionId) -> Task<Msg> {
     }
 }
 
-const MAKERS: [(&str, Maker); 4] = [
+const MAKERS: [(&str, Maker); 3] = [
     ("claude", Maker::Claude),
     ("codex", Maker::Codex),
     ("agy", Maker::Antigravity),
-    ("local", Maker::Local),
 ];
+/// A local model is kept with its server's address, so its chat never comes back on a paid one.
+const SERVERS: [(&str, Server); 2] = [("lmstudio", Server::LmStudio), ("ollama", Server::Ollama)];
 
 fn stored(model: &Model) -> [String; 3] {
+    if let Some(local) = &model.local {
+        let server = SERVERS.iter().find(|(_, server)| *server == local.server);
+        let word = server.map_or("lmstudio", |(word, _)| word);
+        let maker = format!("{word} {}", local.address);
+        return [maker, model.id.clone(), model.name.clone()];
+    }
     let maker = MAKERS
         .iter()
         .find(|(_, maker)| *maker == model.maker)
@@ -129,11 +136,21 @@ fn stored(model: &Model) -> [String; 3] {
 }
 
 fn choice_of([maker, id, name]: &[String; 3], effort: Option<String>) -> Choice {
+    let local = maker.split_once(' ').and_then(|(word, address)| {
+        let (_, server) = SERVERS.iter().find(|(known, _)| *known == word)?;
+        Some(Local {
+            server: *server,
+            address: local_address(address).ok().filter(|a| !a.is_empty())?,
+            loaded: None,
+            largest: None,
+        })
+    });
     let maker = MAKERS
         .iter()
         .find(|(word, _)| word == maker)
         .map_or(Maker::Claude, |(_, maker)| *maker);
-    let mut model = as_set(maker);
+    let mut model = as_set(if local.is_some() { Maker::Local } else { maker });
+    model.local = local;
     model.id.clone_from(id);
     model.name.clone_from(name);
     Choice { model, effort }
@@ -142,6 +159,40 @@ fn choice_of([maker, id, name]: &[String; 3], effort: Option<String>) -> Choice 
 fn mark_local(app: &mut App, session: SessionId, choice: &Choice) {
     if let Some(at) = position(app, session) {
         app.panes[at].local = choice.model.maker == Maker::Local;
+    }
+}
+
+/// The local model a conversation was on, when it was on one.
+fn local_model(app: &App, conversation: &str) -> Option<Model> {
+    let saved = app.chat.memory.saved.as_ref()?;
+    let boxes = saved
+        .boxes
+        .iter()
+        .filter(|held| held.conversation == conversation)
+        .filter_map(|held| held.model.as_ref());
+    let legs = saved.relays.iter().flat_map(|relay| &relay.legs);
+    let legs = legs
+        .filter(|leg| leg.conversation == conversation)
+        .filter_map(|leg| leg.model.as_ref());
+    boxes
+        .chain(legs)
+        .map(|held| choice_of(held, None).model)
+        .find(|model| model.local.is_some())
+}
+
+/// Puts a resumed conversation that was on a local model back on it; Codex alone would use its own paid one.
+pub(super) fn keep_local(app: &mut App, extra: &mut Vec<String>) {
+    let [first, conversation, ..] = extra.as_slice() else {
+        return;
+    };
+    if first != "resume" || extra.iter().any(|arg| arg == "-m") {
+        return;
+    }
+    let conversation = conversation.clone();
+    ensure_read(app);
+    if let Some(model) = local_model(app, &conversation) {
+        let after = start_args(&model, None, None);
+        extra.splice(2..2, after);
     }
 }
 
@@ -200,6 +251,16 @@ pub(super) fn revive(app: &mut App) -> Task<Msg> {
             .map(|pane| pane.snapshot.session)
             .collect()
     };
+    let local: Vec<usize> = (0..app.panes.len())
+        .filter(|&at| app.panes[at].kind == Kind::Codex && !app.panes[at].local)
+        .filter(|&at| {
+            let id = app.panes[at].agent_session.as_deref();
+            id.is_some_and(|id| local_model(app, id).is_some())
+        })
+        .collect();
+    for at in local {
+        app.panes[at].local = true;
+    }
     for session in waiting {
         let Some(kind) = position(app, session).map(|at| app.panes[at].kind) else {
             continue;

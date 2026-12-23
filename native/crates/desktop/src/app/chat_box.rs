@@ -439,7 +439,14 @@ pub(super) fn read_models(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     app.models.loading = true;
-    crate::work::perform(async { crate::model_list::read_catalog() }, Msg::Models)
+    let more = app.settings.more.clone();
+    crate::work::perform(
+        async move {
+            let addresses = crate::model_search::addresses(&more);
+            crate::model_list::read_catalog(&addresses)
+        },
+        Msg::Models,
+    )
 }
 
 /// The arrows and Enter of the open model list.

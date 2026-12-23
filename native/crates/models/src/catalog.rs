@@ -93,7 +93,18 @@ fn collect(sources: Vec<Source>, deadline: Instant) -> Catalog {
             .problems
             .extend(problem.map(|why| (source.maker, why)));
     }
+    tell_apart(&mut catalog.models);
     catalog
+}
+
+/// Two files of one local model keep their full names.
+fn tell_apart(models: &mut [Model]) {
+    let names: Vec<String> = models.iter().map(|model| model.name.clone()).collect();
+    for model in models.iter_mut().filter(|m| m.maker == Maker::Local) {
+        if names.iter().filter(|name| **name == model.name).count() > 1 {
+            model.name = agents::words(&model.id);
+        }
+    }
 }
 
 /// Reads every source at once; one that fails or stalls leaves the others as they are.

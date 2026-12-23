@@ -119,7 +119,7 @@ pub(super) fn type_in(
         return Task::none();
     };
     let from = app.chat.active_session();
-    let plain = from == Some(to) && app.chat.rows().is_empty();
+    let plain = from == Some(to) && (next.same || app.chat.rows().is_empty());
     let text = if plain {
         next.text.clone()
     } else {

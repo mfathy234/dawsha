@@ -160,3 +160,12 @@ fn a_saved_chat_comes_back_with_the_same_agents() {
     let _ = std::fs::remove_file(&file);
     assert_eq!(read, Some(saved));
 }
+
+#[test]
+fn another_model_of_an_agent_that_never_said_its_own_is_not_ignored() {
+    use dawsha_desktop::model_list::must_change;
+    let mut wanted = as_set(Maker::Codex);
+    wanted.id = "gpt-6-luna".into();
+    assert!(must_change(&wanted, &as_set(Maker::Codex)));
+    assert!(!must_change(&as_set(Maker::Codex), &wanted));
+}

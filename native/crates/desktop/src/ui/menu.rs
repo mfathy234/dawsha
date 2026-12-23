@@ -239,6 +239,29 @@ pub fn press_row<'a, M: Clone + 'a>(
         .into()
 }
 
+/// As [`press_row`], taller and lit without the accent: for a long list where one row is always lit.
+pub fn press_row_calm<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    lit: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(face)
+        .menu_row()
+        .width(Length::Fill)
+        .padding(super::tokens::SP2)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut style = item_style(&look, false, status);
+            if lit {
+                style.background = Some(Background::Color(look.press));
+            }
+            style
+        })
+        .into()
+}
+
 /// The style of a menu option.
 pub fn item_style(
     look: &Look,

@@ -36,7 +36,7 @@ pub(super) fn left_of(app: &App, maker: Maker) -> Option<u8> {
         .into_iter()
         .find(|usage| usage.agent == kind_of(maker))?;
     let used = usage.windows.iter().map(|window| window.percent).max()?;
-    Some(100u8.saturating_sub(u8::try_from(used).unwrap_or(100)))
+    Some(100u8.saturating_sub(used))
 }
 
 /// Whether a maker can take a message now.
@@ -103,7 +103,7 @@ pub(super) fn list<'a>(
             if let Some(left) = left_words(app, maker) {
                 face = face.push(ui::tc(look, Role::Caption, Ink::Text3, left));
             }
-            let pick = ui::press_row(look, face, lit, choose(model.clone()));
+            let pick = ui::press_row_calm(look, face, lit, choose(model.clone()));
             let item = match preview.filter(|current| lit && *current != maker) {
                 Some(_) => row![
                     pick,

@@ -78,6 +78,9 @@ fn spawn(
     opening: Opening,
 ) -> Option<String> {
     let (kind, var, default) = LAUNCHERS.get(index).copied()?;
+    if kind == Kind::Codex {
+        super::chat_memory::keep_local(app, &mut extra);
+    }
     if app.settings.mission_agent_access {
         if let Some(entry) = &app.mcp_entry {
             extra.extend(crate::mcp_attach::args(entry, kind));

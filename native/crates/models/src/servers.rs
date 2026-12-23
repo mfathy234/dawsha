@@ -1,6 +1,6 @@
 //! What the local model servers hold.
 
-use crate::agents::words;
+use crate::agents::{local_name, words};
 use crate::args::valid_id;
 use crate::http::{self, Failure};
 use crate::{address, Local, Maker, Model, Server};
@@ -51,8 +51,8 @@ fn model(server: Server, address: &str, id: &str) -> Model {
     Model {
         maker: Maker::Local,
         id: id.to_string(),
-        name: words(id),
-        hint: String::new(),
+        name: words(&local_name(id)),
+        hint: label(server).to_string(),
         efforts: Vec::new(),
         local: Some(Local {
             server,

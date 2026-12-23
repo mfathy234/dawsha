@@ -28,7 +28,9 @@ pub(crate) fn current(app: &App, session: SessionId) -> Choice {
                         model.maker == maker && lower.contains(&model.id.to_lowercase())
                     });
                 let mut model = found.unwrap_or_else(|| as_set(maker));
-                model.name = name;
+                if maker == Maker::Claude || model.id.is_empty() {
+                    model.name = name;
+                }
                 model
             },
         );
@@ -52,7 +54,7 @@ pub(crate) fn chosen(app: &App) -> Choice {
 }
 
 pub(super) fn differs(wanted: &Choice, has: &Choice) -> bool {
-    !same_model(&wanted.model, &has.model)
+    must_change(&wanted.model, &has.model)
         || (wanted.effort.is_some() && wanted.effort != has.effort)
 }
 
@@ -62,7 +64,7 @@ pub(in crate::app) fn elsewhere(app: &App, draft: &str) -> Option<(Choice, bool)
     pane_at(app, active)?.kind.agent()?;
     let has = current(app, active);
     if let Some(model) = asked_once(draft, &app.models.now().models) {
-        if !same_model(&model, &has.model) {
+        if must_change(&model, &has.model) {
             return Some((
                 Choice {
                     model,
@@ -74,7 +76,8 @@ pub(in crate::app) fn elsewhere(app: &App, draft: &str) -> Option<(Choice, bool)
     }
     let wanted = chosen(app);
     let ended = pane_at(app, active).is_some_and(Pane::ended);
-    (app.chat.next.is_some() || ended || differs(&wanted, &has)).then_some((wanted, false))
+    let load = has.model.local.is_some() && !busy(app);
+    (app.chat.next.is_some() || ended || load || differs(&wanted, &has)).then_some((wanted, false))
 }
 
 /// The agents of the selected chat that are open, each once, the one that answers last.

@@ -124,3 +124,12 @@ fn each_maker_is_started_its_own_way() {
          -c model_providers.dawsha_local.wire_api=responses -c model_context_window=40000"
     );
 }
+
+#[test]
+fn a_local_file_name_reads_as_words() {
+    assert_eq!(crate::agents::local_name("gemma-4-12b-it"), "Gemma 4 12B");
+    assert_eq!(
+        crate::agents::local_name("qwen/qwen3-coder:30b"),
+        "Qwen3 Coder 30B"
+    );
+}

@@ -14,36 +14,26 @@ pub const START_WAIT: Duration = Duration::from_secs(60);
 pub const MESSAGE_MARK: &str = "[Dawsha message]";
 
 /// The models that can be used now. Slow once it asks the agents and local servers, so never on the window's thread.
-pub fn read_catalog() -> Catalog {
-    fixed()
+pub fn read_catalog(addresses: &dawsha_models::Addresses) -> Catalog {
+    dawsha_models::catalog::read(&search(), addresses)
+}
+
+fn search() -> dawsha_models::Search<'static> {
+    dawsha_models::Search {
+        home: crate::model_search::home(),
+        locate: &crate::model_search::locate,
+    }
 }
 
 /// Loads a local model before its agent starts and gives the context window it got. Takes seconds to minutes.
-pub fn prepare_local(_model: &Model) -> Result<u32, String> {
-    Ok(32768)
+pub fn prepare_local(model: &Model) -> Result<u32, String> {
+    dawsha_models::local::prepare(model, &search())
 }
 
 /// The list used until the catalog is read.
 pub fn fixed() -> Catalog {
-    let claude = [
-        ("opus", "Opus", "Everyday coding"),
-        ("sonnet", "Sonnet", "Quick edits"),
-        ("haiku", "Haiku", "Small jobs"),
-    ];
     Catalog {
-        models: claude
-            .into_iter()
-            .map(|(id, name, hint)| Model {
-                maker: Maker::Claude,
-                id: id.into(),
-                name: name.into(),
-                hint: hint.into(),
-                efforts: crate::chat_compose::CLAUDE_EFFORTS
-                    .map(str::to_string)
-                    .to_vec(),
-                local: None,
-            })
-            .collect(),
+        models: dawsha_models::claude(),
         problems: Vec::new(),
     }
 }
@@ -83,6 +73,8 @@ pub struct Outgoing {
     pub resend: bool,
     /// The local model is loaded.
     pub prepared: bool,
+    /// The agent that answers goes on with the model it has, so nothing is said about it.
+    pub same: bool,
     pub stage: Stage,
 }
 
@@ -170,20 +162,24 @@ pub fn as_set(maker: Maker) -> Model {
     }
 }
 
+/// Whether an agent set to `has` must be told to use `wanted`; one that is unknown must.
+pub fn must_change(wanted: &Model, has: &Model) -> bool {
+    wanted.maker != has.maker || (!wanted.id.is_empty() && wanted.id != has.id)
+}
+
 /// Whether two picks name the same model; an unnamed one matches any model of its maker.
 pub fn same_model(a: &Model, b: &Model) -> bool {
     a.maker == b.maker && (a.id.is_empty() || b.id.is_empty() || a.id == b.id)
 }
 
-/// The word that names a model after "@": its first word when no other model starts with it.
+/// The word that names a model after "@": its first word for the first model that has it, which is the newest.
 pub fn handle(model: &Model, all: &[Model]) -> String {
     let first = |name: &str| name.split_whitespace().next().unwrap_or("").to_string();
     let word = first(&model.name);
-    let taken = all
+    let holder = all
         .iter()
-        .filter(|other| first(&other.name).eq_ignore_ascii_case(&word))
-        .count();
-    if taken == 1 {
+        .find(|other| first(&other.name).eq_ignore_ascii_case(&word));
+    if holder.is_some_and(|holder| holder.maker == model.maker && holder.id == model.id) {
         word
     } else {
         model.name.split_whitespace().collect::<Vec<_>>().join("-")

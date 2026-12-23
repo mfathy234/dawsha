@@ -28,14 +28,63 @@ fn model(maker: Maker, id: &str, name: &str, efforts: Vec<String>) -> Model {
     }
 }
 
-pub(crate) fn claude() -> Vec<Model> {
-    ["Fable", "Opus", "Sonnet", "Haiku"]
-        .iter()
-        .map(|name| {
-            let efforts = LEVELS.map(str::to_string).to_vec();
-            model(Maker::Claude, &name.to_ascii_lowercase(), name, efforts)
+/// Claude Code's own aliases, which always mean the newest model of that name.
+pub fn claude() -> Vec<Model> {
+    [
+        ("Fable", "Hardest work"),
+        ("Opus", "Deep reasoning"),
+        ("Sonnet", "Everyday coding"),
+        ("Haiku", "Quick answers"),
+    ]
+    .iter()
+    .map(|(name, hint)| {
+        let efforts = LEVELS.map(str::to_string).to_vec();
+        let mut found = model(Maker::Claude, &name.to_ascii_lowercase(), name, efforts);
+        found.hint = hint.to_string();
+        found
+    })
+    .collect()
+}
+
+/// "GPT-6.3-Astra" as "Astra 6.3"; any other name as it is.
+fn codex_name(name: &str) -> String {
+    let Some((version, title)) = name
+        .strip_prefix("GPT-")
+        .and_then(|rest| rest.split_once(['-', ' ']))
+    else {
+        return name.to_string();
+    };
+    if version.starts_with(|c: char| c.is_ascii_digit()) && !title.is_empty() {
+        format!("{title} {version}")
+    } else {
+        name.to_string()
+    }
+}
+
+/// A local model's file name in words: "gemma-4-12b-it" as "Gemma 4 12B".
+pub(crate) fn local_name(id: &str) -> String {
+    const NOISE: [&str; 4] = ["it", "instruct", "gguf", "latest"];
+    let file = id.rsplit('/').next().unwrap_or(id);
+    let parts: Vec<String> = file
+        .split(['-', '_', ':'])
+        .filter(|part| !part.is_empty() && !NOISE.contains(&part.to_ascii_lowercase().as_str()))
+        .map(|part| {
+            let size = part.strip_suffix(['b', 'B']).is_some_and(|n| {
+                !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.')
+            });
+            let mut letters = part.chars();
+            match letters.next() {
+                _ if size => part.to_ascii_uppercase(),
+                Some(first) => first.to_uppercase().chain(letters).collect(),
+                None => String::new(),
+            }
         })
-        .collect()
+        .collect();
+    if parts.is_empty() {
+        id.to_string()
+    } else {
+        parts.join(" ")
+    }
 }
 
 /// `codex debug models`: the listed models in Codex's own order. `None` when it is not that JSON.
@@ -57,7 +106,7 @@ pub(crate) fn codex(text: &str) -> Option<Vec<Model>> {
                 .map(str::to_string)
                 .collect();
             let name = entry["display_name"].as_str().unwrap_or(id);
-            let mut found = model(Maker::Codex, id, name, efforts);
+            let mut found = model(Maker::Codex, id, &codex_name(name), efforts);
             found.hint = words(entry["description"].as_str().unwrap_or_default());
             Some((entry["priority"].as_i64().unwrap_or(i64::MAX), found))
         })

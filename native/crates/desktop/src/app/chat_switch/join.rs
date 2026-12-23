@@ -284,10 +284,7 @@ pub(super) fn starting(
 /// The next command that brings a Claude session to `to`, noted as done.
 pub(super) fn setting(app: &mut App, session: SessionId, to: &Choice) -> Option<String> {
     let has = current(app, session);
-    let known = app.chat.running.contains_key(&session);
-    let model = (!to.model.id.is_empty())
-        .then(|| to.model.id.clone())
-        .filter(|id| !same_model(&to.model, &has.model) || (!known && has.model.id != *id));
+    let model = must_change(&to.model, &has.model).then(|| to.model.id.clone());
     if let Some(id) = model {
         let now = Choice {
             model: to.model.clone(),

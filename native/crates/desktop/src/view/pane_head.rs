@@ -92,7 +92,6 @@ fn send(message: SidebarMsg) -> Msg {
 }
 
 /// The agent's mark in a square of its own, so every title starts at the same place.
-
 pub(super) fn mark_box<'a>(look: &Look, app: &App, kind: Agent) -> Element<'a, Msg> {
     container(home_marks::agent_mark(look, kind, app.settings.theme))
         .center_x(Length::Fixed(ICON_XL))

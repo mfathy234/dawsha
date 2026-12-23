@@ -8,7 +8,7 @@ use crate::chat_compose::{detect_terminal_menu, read_ask, screen_tail, SCREEN_RO
 use crate::chat_handover::{delivery, divider_text, prompt, write_handover, Delivery, Handover};
 use crate::chat_log::{read_log, LogRead};
 use crate::model_list::{
-    as_set, asked_once, full_name, kind_of, maker_of, prepare_local, same_model, short_name,
+    as_set, asked_once, full_name, kind_of, maker_of, must_change, prepare_local, short_name,
     Choice, Outgoing, Stage, START_WAIT,
 };
 use crate::pane::{Kind, Pane};
@@ -104,6 +104,7 @@ fn choose(app: &mut App, model: Model) {
         if next.stage == Stage::Waiting && !next.once {
             next.to = choice.clone();
             next.prepared = false;
+            next.same = false;
         }
     }
     super::chat_memory::remember_model(app, &choice.model);
@@ -139,6 +140,7 @@ pub(super) fn hold(
                 attachments,
                 resend,
                 prepared: false,
+                same: false,
                 stage: Stage::Waiting,
             });
         }
@@ -212,16 +214,19 @@ fn begin(app: &mut App, to: Choice) -> Task<Msg> {
         join(app, to, active);
         return Task::none();
     };
-    let has = current(app, member);
-    let unnamed = has.model.id.is_empty() && !app.chat.running.contains_key(&member);
-    if maker != Maker::Claude
-        && (differs(&to, &has) || (unnamed && !to.model.id.is_empty() && member != active))
-    {
+    let changes = differs(&to, &current(app, member));
+    if to.model.local.is_some() {
+        // The server frees an idle model, and by itself would load it again with too small a window.
         if let Some(load) = load(app, &to) {
             return load;
         }
+    }
+    if maker != Maker::Claude && changes {
         restart(app, to, member);
         return Task::none();
+    }
+    if let Some(next) = app.chat.next.as_mut() {
+        next.same = member == active && !changes;
     }
     set_stage(
         app,
