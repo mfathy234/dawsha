@@ -38,6 +38,8 @@ pub struct McpRow {
     pub transport: String,
     /// The command or URL, with secret arguments masked.
     pub line: String,
+    /// The environment variables and headers by name; true marks a header. Values stay in the file.
+    pub entries: Vec<(bool, String)>,
 }
 
 /// What the tab shows after a read or a change: every server and whether each agent's file can be written.
@@ -147,11 +149,13 @@ pub fn load_mcp(
     let rows = servers
         .into_iter()
         .map(|server| {
-            let (transport, line) = command_line(&server, paths, projects).unwrap_or_default();
+            let (transport, line, entries) =
+                command_line(&server, paths, projects).unwrap_or_default();
             McpRow {
                 server,
                 transport,
                 line,
+                entries,
             }
         })
         .collect();
@@ -166,7 +170,7 @@ fn command_line(
     server: &Server,
     paths: &McpPaths,
     projects: &Projects,
-) -> Option<(String, String)> {
+) -> Option<(String, String, Vec<(bool, String)>)> {
     let target = target_of(server, paths, projects)?;
     let draft = read_server(
         &target.path,
@@ -176,7 +180,13 @@ fn command_line(
         &server.name,
     )
     .ok()?;
-    Some((draft.transport.clone(), masked_line(&draft)))
+    let entries = draft
+        .env
+        .iter()
+        .map(|(key, _)| (false, key.clone()))
+        .chain(draft.headers.iter().map(|(key, _)| (true, key.clone())))
+        .collect();
+    Some((draft.transport.clone(), masked_line(&draft), entries))
 }
 
 /// The command and its arguments, or the URL; arguments that carry a secret are masked.
@@ -201,8 +211,25 @@ pub fn masked_line(draft: &ServerDraft) -> String {
         }
         parts.join(" ")
     } else {
-        draft.url.clone()
+        masked_url(&draft.url)
     }
+}
+
+/// The URL with the values of secret query parameters masked.
+fn masked_url(url: &str) -> String {
+    let Some((base, query)) = url.split_once('?') else {
+        return url.to_string();
+    };
+    let query: Vec<String> = query
+        .split('&')
+        .map(|pair| match pair.split_once('=') {
+            Some((key, _)) if is_secret_name(key) || key.eq_ignore_ascii_case("key") => {
+                format!("{key}={MASK}")
+            }
+            _ => pair.to_string(),
+        })
+        .collect();
+    format!("{base}?{}", query.join("&"))
 }
 
 /// Whether a key or flag name reads like a credential, such as `token` or `api-key`.

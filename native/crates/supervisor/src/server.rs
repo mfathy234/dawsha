@@ -426,15 +426,15 @@ impl Supervisor {
             }
             Message::SetRecordingTitle { session, title } => {
                 let key = recording::key(session);
-                let result = if self.recorder.is_paused(&key).is_some() {
-                    self.recorder.set_title(&key, &title)
-                } else {
-                    Err(io::Error::new(
-                        io::ErrorKind::NotFound,
-                        "This session is not being recorded.",
-                    ))
-                };
-                let error = result.err().map(|error| error.to_string());
+                // A renamed session that is not recorded has no title to keep.
+                if self.recorder.is_paused(&key).is_none() {
+                    return;
+                }
+                let error = self
+                    .recorder
+                    .set_title(&key, &title)
+                    .err()
+                    .map(|error| error.to_string());
                 self.send_all(vec![Message::RecordingTitleResult {
                     session,
                     title,
@@ -551,7 +551,7 @@ impl Supervisor {
                 session.set_images(self.cell_pixels);
                 let snapshot = session.snapshot(generation);
                 let cwd_text = cwd.to_string();
-                recording::start(&mut self.recorder, id, &spec, &command, &cwd_text);
+                recording::start(&mut self.recorder, id, &spec, &cwd_text);
                 let launch = Launch {
                     pid: session.process_id().unwrap_or(0),
                     started_at: unix_millis(),

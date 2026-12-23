@@ -3,12 +3,15 @@
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::layouts::LayoutMsg;
+use crate::app::project_care::ProjectMsg;
 use crate::app::sessions::SessionsMsg;
+use crate::app::settings_screen::SettingsMsg;
+use crate::app::settings_typed::MoreMsg;
 use crate::app::sidebar::{self, SidebarMsg};
 use crate::app::term_tools::TermMsg;
 use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
-use crate::app::{App, Layout, Msg, PaneGitStatus};
+use crate::app::{App, Layout, Msg, PaneGitStatus, SettingsSection};
 use crate::delivery_ui::DeliveryMsg;
 use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
 use crate::frame::model::State;
@@ -174,6 +177,10 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.sidebar" => vec![Msg::Sidebar(SidebarMsg::Collapse)],
         "sidebar.filter" => vec![Msg::Sidebar(SidebarMsg::Find)],
         "view.files" => layout(Layout::Files),
+        "view.agents" => settings()
+            .into_iter()
+            .chain([Msg::SettingsSectionChanged(SettingsSection::Agents)])
+            .collect(),
         "view.missions" => layout(Layout::Missions),
         "view.work" => layout(Layout::Delivery),
         "view.home" => layout(Layout::Home),
@@ -237,6 +244,13 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
         ],
         "app.shortcuts" => vec![Msg::Commands(crate::app::palette::CommandMsg::OpenSheet)],
         "app.updates" => vec![Msg::CheckUpdates],
+        "app.setup" => vec![Msg::SettingsScreen(SettingsMsg::More(MoreMsg::Guide(
+            Some(None),
+        )))],
+        "replay.open" => vec![Msg::Commands(
+            crate::app::palette::CommandMsg::OpenRecordings,
+        )],
+        "agents.pause-all" => vec![Msg::Sidebar(SidebarMsg::Project(ProjectMsg::AskPauseAll))],
         "project.cleanup-worktrees" => vec![
             Msg::SetLayout(Layout::Delivery),
             Msg::Delivery(DeliveryMsg::OpenCleanup),

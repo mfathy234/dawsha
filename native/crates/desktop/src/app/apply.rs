@@ -254,7 +254,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             super::account_resume::start_refused(app, &text);
             app.status = text;
         }
-        Message::Recordings { entries } => super::recordings::set_entries(app, entries),
+        Message::Recordings { entries } => {
+            super::recordings::set_entries(app, entries);
+            super::palette::recordings_arrived(app);
+        }
         Message::Deleted { removed } => {
             if app.panel.recordings.delete_all_pending {
                 let Some(expected) = app.panel.recordings.delete_all_expected else {

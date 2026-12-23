@@ -31,6 +31,7 @@ mod delivery_review;
 mod delivery_review_body;
 mod delivery_review_diff;
 mod dialogs;
+mod dialogs_transfer;
 mod files_bottom_panel;
 mod files_browser;
 mod files_debug;
@@ -90,6 +91,7 @@ mod layout_check;
 pub(crate) mod layouts;
 mod limits_menu;
 mod mcp;
+mod mcp_details;
 mod mcp_form;
 mod menus;
 mod merge_back;
@@ -115,6 +117,7 @@ mod pip_note;
 mod pr_watch;
 pub(crate) mod presets;
 mod recordings;
+mod release_notes;
 mod replay;
 mod rewind;
 mod saved_prompts;
@@ -456,7 +459,12 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         if app.update_confirm {
             layers.push(update_dialog(version, p));
         } else if app.update_offer_open {
-            layers.push(dialogs::update_offer_dialog(version, p));
+            layers.push(dialogs_transfer::update_offer_dialog(
+                version,
+                &app.update.current_version,
+                app.update_offer.as_ref(),
+                p,
+            ));
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
@@ -469,7 +477,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         ));
     }
     if let Some(preview) = &app.settings_import {
-        layers.push(dialogs::settings_import_dialog(preview, p));
+        layers.push(dialogs_transfer::settings_import_dialog(preview, p));
     }
     if let Some(catch_up) = &app.catch_up {
         layers.push(dialogs::catch_up_dialog(catch_up, p));

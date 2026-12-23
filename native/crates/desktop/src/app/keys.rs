@@ -46,6 +46,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
                     Named::ArrowRight => {
                         Task::done(Msg::ReplaySeek((position + 5_000.0).min(total)))
                     }
+                    Named::PageUp => Task::done(Msg::ReplaySeek((position - 30_000.0).max(0.0))),
+                    Named::PageDown => {
+                        Task::done(Msg::ReplaySeek((position + 30_000.0).min(total)))
+                    }
+                    Named::Home => Task::done(Msg::ReplaySeek(0.0)),
+                    Named::End => Task::done(Msg::ReplaySeek(total)),
                     _ => Task::none(),
                 };
             }

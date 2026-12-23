@@ -14,8 +14,24 @@ pub(super) fn dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     let look = Look::new(p);
     let version = crate::app_info::app_info().version;
     let entries = crate::whats_new::entries_up_to(version);
-    let count = if older { entries.len() } else { 1 };
+    let from = app.whats_new_from.as_deref();
+    let fresh = from.map_or(1, |seen| {
+        entries
+            .iter()
+            .take_while(|entry| crate::update_check::is_newer(&entry.version, seen))
+            .count()
+            .max(1)
+    });
+    let count = if older { entries.len() } else { fresh };
     let mut notes = column![].spacing(ui::tokens::SP2);
+    if let Some(seen) = from {
+        notes = notes.push(ui::tc(
+            &look,
+            Role::Secondary,
+            Ink::Text3,
+            format!("Updated from {seen}"),
+        ));
+    }
     if entries.is_empty() {
         notes = notes.push(ui::t(
             &look,
@@ -43,7 +59,7 @@ pub(super) fn dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     ))
     .max_height(NOTES_HEIGHT);
     let mut actions: Vec<Element<'_, Msg>> = Vec::new();
-    if !older && entries.len() > 1 {
+    if !older && entries.len() > fresh {
         actions.push(
             ui::btn(&look, Kind::Ghost, "Show older versions")
                 .on_press(Msg::WhatsNew(Some(true)))

@@ -1,17 +1,28 @@
 //! Settings export and import with strict envelope checks and path confinement.
 
-use crate::automation::saved::Automation;
+mod words;
+
 use crate::settings::{self, Settings};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use words::preview_lines;
 
 /// Maximum settings export size accepted by the window.
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
-const KEYS: &[&str] = &[
-    "shell",
+/// Every setting a file carries in both directions. Anything else in a file is left out and named.
+pub(crate) const KEYS: &[&str] = &[
+    "projects",
+    "layouts",
+    "savedPrompts",
+    "highlights",
+    "homeLayout",
+    "accounts",
+    "warnUsageLimits",
     "limitLineLength",
     "fontLigatures",
+    "showTerminalImages",
+    "readingOnScroll",
     "appearance",
     "autoUpdateCheck",
     "fontSize",
@@ -24,9 +35,10 @@ const KEYS: &[&str] = &[
     "notifyNeeds",
     "notificationSound",
     "notifyLongCommands",
+    "notifyTodoDone",
+    "notifyTodoStuck",
     "catchUp",
     "startHidden",
-    "clipboardHistory",
     "recordSessions",
     "companionEnabled",
     "companion",
@@ -35,19 +47,22 @@ const KEYS: &[&str] = &[
     "miniFolded",
     "miniCompact",
     "miniIdleOpen",
-    "worktreeSetup",
-    "pullRequests",
-    "runCommands",
     "agentStatus",
     "keybindings",
     "paletteShortcut",
     "showRecap",
     "liveActivityMotion",
     "shellDrawerHeight",
+    "sessionsLayout",
+    "gridStyle",
+    "focusMovesSelected",
+    "dimOtherPanes",
+    "sidePanel",
+    "sidebarSort",
+    "sidebarHideEmpty",
+    "sidebarCollapsed",
+    "colorSessionsByTag",
 ];
-
-/// Keys an import may carry but an export never writes: the schedules of another PC.
-const IMPORT_ONLY: &str = "scheduledRuns";
 
 /// What the preview and the import result say when a file has agent control on and it is off here.
 pub const AGENT_CONTROL_KEPT_OFF: &str =
@@ -68,6 +83,22 @@ pub struct ImportPreview {
     pub changed: Vec<String>,
     /// Plain language changes shown before Apply.
     pub lines: Vec<String>,
+    /// The Replace choice, offered when the file has lists that can take the place of the ones here.
+    pub replacing: Option<Box<Replacing>>,
+}
+
+/// What Replace would save instead of Merge, and what it asks first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Replacing {
+    pub settings: Settings,
+    /// Names everything that is overwritten.
+    pub warning: String,
+    /// The confirm button, which counts what is removed.
+    pub button: String,
+    /// Replace is the picked choice.
+    pub chosen: bool,
+    /// The confirmation is open.
+    pub asking: bool,
 }
 
 /// Writes a versioned export to a selected file inside its canonical parent directory.
@@ -99,6 +130,7 @@ pub fn export_to(path: &Path, settings: &Settings) -> Result<PathBuf, String> {
         .cloned()
         .ok_or_else(|| "The settings could not be encoded for export.".to_string())?;
     data.retain(|key, _| KEYS.contains(&key.as_str()));
+    crate::settings_import::strip_for_export(&mut data);
     let envelope = json!({
         "app": "dawsha",
         "kind": "settings-export",
@@ -146,269 +178,122 @@ pub fn read_import(path: &Path, current: &Settings) -> Result<ImportPreview, Str
         .get("data")
         .and_then(Value::as_object)
         .ok_or_else(|| "The settings export has no valid data section.".to_string())?;
-    if data
-        .keys()
-        .any(|key| !KEYS.contains(&key.as_str()) && key != IMPORT_ONLY)
-    {
-        return Err("The settings export contains an unknown setting.".into());
-    }
-    let run_count = data
-        .get("runCommands")
-        .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    let (mut imported, warnings) = settings::parse(&Value::Object(data.clone()).to_string());
-    if !warnings.is_empty() || imported.run_commands.len() != run_count {
-        return Err(warnings
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "The settings export contains an invalid saved command.".into()));
-    }
-    let kept_off = imported.agent_status.control && !current.agent_status.control;
-    if kept_off {
-        imported.agent_status.control = false;
-    }
-    let mut arriving = current.automation.clone();
-    let added = add_off(&mut arriving, &imported.automation);
-    imported.automation = arriving;
-    let before: Value = serde_json::from_str(&settings::to_json(current))
-        .map_err(|_| "The current settings could not be compared.".to_string())?;
-    let after: Value = serde_json::from_str(&settings::to_json(&imported))
-        .map_err(|_| "The imported settings could not be compared.".to_string())?;
-    let provided = data.keys().cloned().collect::<Vec<_>>();
+    let base = object_of(current)?;
+    let baseline = settings::parse(&Value::Object(base.clone()).to_string()).1;
+    let merge = crate::settings_import::plan(&base, data, false)?;
+    let mut imported = read_back(&merge.object, &baseline)?;
+    let kept_off = keep_agents_strict(current, &mut imported);
+    let replace = if merge.can_replace {
+        let plan = crate::settings_import::plan(&base, data, true)?;
+        let mut settings = read_back(&plan.object, &baseline)?;
+        keep_agents_strict(current, &mut settings);
+        Some((plan, settings))
+    } else {
+        None
+    };
+    let before = Value::Object(base);
+    let after = Value::Object(object_of(&imported)?);
+    let replaced = replace
+        .as_ref()
+        .map(|(_, settings)| object_of(settings).map(Value::Object))
+        .transpose()?;
+    let differs = |key: &&&str| {
+        before.get(**key) != after.get(**key)
+            || replaced
+                .as_ref()
+                .is_some_and(|other| before.get(**key) != other.get(**key))
+    };
     let changed = KEYS
         .iter()
-        .filter(|key| provided.iter().any(|provided| provided == **key))
-        .filter(|key| before.get(**key) != after.get(**key))
+        .filter(differs)
         .map(|key| (*key).to_string())
         .collect::<Vec<_>>();
-    let mut lines = preview_lines(current, &imported, &changed)?;
-    let mut changed = changed;
-    if !added.is_empty() {
-        changed.push(IMPORT_ONLY.to_string());
-    }
-    lines.extend(
-        added
-            .iter()
-            .map(|name| format!("Scheduled run “{name}”: add, off until you turn it on")),
-    );
+    let shown = changed
+        .iter()
+        .filter(|key| !matches!(key.as_str(), "projects" | "layouts"))
+        .filter(|key| before.get(key.as_str()) != after.get(key.as_str()))
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut lines = merge.lines;
+    lines.extend(preview_lines(current, &imported, &shown)?);
     if kept_off {
         lines.push(AGENT_CONTROL_KEPT_OFF.to_string());
+    }
+    if !merge.left_out.is_empty() {
+        lines.push(format!("Left out: {}.", merge.left_out.join(", ")));
     }
     Ok(ImportPreview {
         path: resolved,
         settings: imported,
         base: Box::new(current.clone()),
-        provided,
+        provided: data.keys().cloned().collect(),
         changed,
         lines,
+        replacing: replace.map(|(plan, settings)| {
+            Box::new(Replacing {
+                settings,
+                warning: plan.warning,
+                button: plan.button,
+                chosen: false,
+                asking: false,
+            })
+        }),
     })
+}
+
+fn object_of(settings: &Settings) -> Result<Map<String, Value>, String> {
+    serde_json::from_str::<Value>(&settings::to_json(settings))
+        .ok()
+        .and_then(|value| value.as_object().cloned())
+        .ok_or_else(|| "The settings could not be compared.".to_string())
+}
+
+/// Parses the planned settings; a warning this PC's own file does not already raise refuses the file.
+fn read_back(object: &Map<String, Value>, baseline: &[String]) -> Result<Settings, String> {
+    let (settings, warnings) = settings::parse(&Value::Object(object.clone()).to_string());
+    match warnings.into_iter().find(|w| !baseline.contains(w)) {
+        Some(warning) => Err(warning),
+        None => Ok(settings),
+    }
+}
+
+/// An import never lets an agent do more than it may here; true when the file asked for control.
+fn keep_agents_strict(current: &Settings, imported: &mut Settings) -> bool {
+    let here = current.agent_status;
+    let file = &mut imported.agent_status;
+    let kept_off = file.control && !here.control;
+    file.control &= here.control;
+    file.claude &= here.claude;
+    file.codex &= here.codex;
+    file.agy &= here.agy;
+    file.ask_open |= here.ask_open;
+    file.ask_prompt |= here.ask_prompt;
+    kept_off
 }
 
 /// Applies only imported changes whose current value still matches the preview baseline.
 pub fn apply_import(current: &Settings, preview: &ImportPreview) -> Result<Settings, String> {
-    let mut current_json: Value = serde_json::from_str(&settings::to_json(current))
-        .map_err(|_| "The current settings could not be read for import.".to_string())?;
-    let base: Value = serde_json::from_str(&settings::to_json(&preview.base))
-        .map_err(|_| "The preview settings could not be read for import.".to_string())?;
-    let incoming: Value = serde_json::from_str(&settings::to_json(&preview.settings))
-        .map_err(|_| "The imported settings could not be read for import.".to_string())?;
-    let Some(target) = current_json.as_object_mut() else {
-        return Err("The current settings could not be prepared for import.".into());
+    let chosen = match preview.replacing.as_deref() {
+        Some(replacing) if replacing.chosen => &replacing.settings,
+        _ => &preview.settings,
     };
-    for key in preview.changed.iter().filter(|key| *key != IMPORT_ONLY) {
+    let mut target = object_of(current)?;
+    let base = object_of(&preview.base)?;
+    let incoming = object_of(chosen)?;
+    for key in &preview.changed {
         if target.get(key) == base.get(key) {
             if let Some(value) = incoming.get(key) {
                 target.insert(key.clone(), value.clone());
             }
         }
     }
-    let (mut merged, warnings) = settings::parse(&current_json.to_string());
+    let (merged, warnings) = settings::parse(&Value::Object(target).to_string());
     // Entries already in this PC's file that cannot be read stay there and do not stop an import.
     let unread = crate::automation::saved::UNREAD_WARNING;
     if warnings.iter().all(|warning| warning.ends_with(unread)) {
-        if preview.changed.iter().any(|key| key == IMPORT_ONLY) {
-            add_off(&mut merged.automation, &preview.settings.automation);
-        }
         Ok(merged)
     } else {
         Err("The imported settings could not be applied safely.".into())
-    }
-}
-
-/// Adds the schedules this PC does not have yet, switched off and without the other PC's history; their names.
-fn add_off(to: &mut Automation, from: &Automation) -> Vec<String> {
-    let mut added = Vec::new();
-    for schedule in from.schedules() {
-        if to.schedule(&schedule.id).is_some() {
-            continue;
-        }
-        let mut schedule = schedule.clone();
-        schedule.enabled = false;
-        schedule.last_run_at = None;
-        schedule.last_checked_at = None;
-        schedule.runs.clear();
-        added.push(schedule.name.clone());
-        to.put_schedule(schedule);
-    }
-    added
-}
-
-fn preview_lines(
-    current: &Settings,
-    incoming: &Settings,
-    changed: &[String],
-) -> Result<Vec<String>, String> {
-    let before: Value = serde_json::from_str(&settings::to_json(current))
-        .map_err(|_| "The current settings could not be compared.".to_string())?;
-    let after: Value = serde_json::from_str(&settings::to_json(incoming))
-        .map_err(|_| "The imported settings could not be compared.".to_string())?;
-    let mut lines = Vec::new();
-    for key in changed.iter().filter(|key| {
-        !matches!(
-            key.as_str(),
-            "worktreeSetup" | "runCommands" | "agentStatus"
-        )
-    }) {
-        let label = setting_label(key);
-        lines.push(format!(
-            "{label}: {} → {}",
-            plain_value(before.get(key)),
-            plain_value(after.get(key))
-        ));
-    }
-    if changed.iter().any(|key| key == "agentStatus") {
-        lines.extend(agent_lines(&before["agentStatus"], &after["agentStatus"]));
-    }
-    if changed.iter().any(|key| key == "worktreeSetup") {
-        for (folder, command) in &incoming.worktree_setup {
-            let previous = current.worktree_setup.get(folder);
-            if previous != Some(command) {
-                lines.push(format!(
-                    "Worktree setup in {folder}: {}",
-                    command_change(previous, command)
-                ));
-            }
-        }
-        for (folder, command) in &current.worktree_setup {
-            if !incoming.worktree_setup.contains_key(folder) {
-                lines.push(format!("Worktree setup in {folder}: remove “{command}”"));
-            }
-        }
-    }
-    if changed.iter().any(|key| key == "runCommands") {
-        for override_set in &incoming.run_commands {
-            let previous = current
-                .run_commands
-                .iter()
-                .find(|old| old.folder == override_set.folder);
-            for command in &override_set.commands {
-                let old = previous
-                    .and_then(|set| set.commands.iter().find(|entry| entry.id == command.id));
-                let value = command.shell_command.as_str();
-                let Some(old) = old else {
-                    lines.push(format!(
-                        "Run command “{}” in {}: add “{}”",
-                        command.name, override_set.folder, value
-                    ));
-                    continue;
-                };
-                if old.shell_command != command.shell_command {
-                    lines.push(format!(
-                        "Run command “{}” in {}: change “{}” to “{}”",
-                        command.name, override_set.folder, old.shell_command, value
-                    ));
-                }
-            }
-        }
-        for override_set in &current.run_commands {
-            let incoming_set = incoming
-                .run_commands
-                .iter()
-                .find(|set| set.folder == override_set.folder);
-            for command in &override_set.commands {
-                if !incoming_set
-                    .is_some_and(|set| set.commands.iter().any(|entry| entry.id == command.id))
-                {
-                    lines.push(format!(
-                        "Run command “{}” in {}: remove “{}”",
-                        command.name, override_set.folder, command.shell_command
-                    ));
-                }
-            }
-        }
-    }
-    Ok(lines)
-}
-
-/// One line per agent control switch that changes.
-fn agent_lines(before: &Value, after: &Value) -> Vec<String> {
-    let word = |value: &Value| if value == &json!(true) { "On" } else { "Off" };
-    [
-        ("agentControl", "Agent control"),
-        ("agentControlClaude", "Claude may control Dawsha"),
-        ("agentControlCodex", "Codex may control Dawsha"),
-        ("agentControlAgy", "Antigravity may control Dawsha"),
-        ("agentControlAskOpen", "Ask before an agent opens a pane"),
-        (
-            "agentControlAskPrompt",
-            "Ask before an agent types into another",
-        ),
-    ]
-    .iter()
-    .filter(|(key, _)| before[*key] != after[*key])
-    .map(|(key, label)| format!("{label}: {} → {}", word(&before[*key]), word(&after[*key])))
-    .collect()
-}
-
-fn setting_label(key: &str) -> &str {
-    match key {
-        "shell" => "Shell",
-        "fontSize" => "Terminal font size",
-        "uiFont" => "Interface font",
-        "codeFont" => "Code font",
-        "arabicFont" => "Arabic font",
-        "theme" => "Theme",
-        "accent" => "Accent colour",
-        "confirmClose" => "Confirm before closing sessions",
-        "notifyNeeds" => "Notifications for sessions that need you",
-        "notificationSound" => "Notification sound",
-        "notifyLongCommands" => "Notifications for long shell commands",
-        "catchUp" => "Catch-up after an absence",
-        "startHidden" => "Start hidden in the tray",
-        "clipboardHistory" => "Clipboard history",
-        "recordSessions" => "Record sessions",
-        "companionEnabled" => "Pip companion",
-        "companion" => "Pip look and behaviour",
-        "showAllPorts" => "Show system and background ports",
-        "boardFilters" => "Board filters",
-        "miniFolded" => "Fold Mini",
-        "miniCompact" => "Compact Mini rows",
-        "miniIdleOpen" => "Show idle sessions in Mini",
-        "pullRequests" => "Pull request settings",
-        "keybindings" => "Keyboard shortcuts",
-        "paletteShortcut" => "Command palette shortcut",
-        "appearance" => "Appearance",
-        "showRecap" => "Session recap",
-        "liveActivityMotion" => "Live activity motion",
-        "shellDrawerHeight" => "Shell drawer height",
-        _ => "Setting",
-    }
-}
-
-fn plain_value(value: Option<&Value>) -> String {
-    match value {
-        None | Some(Value::Null) => "not set".into(),
-        Some(Value::Bool(true)) => "On".into(),
-        Some(Value::Bool(false)) => "Off".into(),
-        Some(Value::String(text)) => format!("“{text}”"),
-        Some(other) => other.to_string(),
-    }
-}
-
-fn command_change(previous: Option<&String>, next: &str) -> String {
-    match previous {
-        Some(previous) => format!("change “{previous}” to “{next}”"),
-        None => format!("add “{next}”"),
     }
 }
 

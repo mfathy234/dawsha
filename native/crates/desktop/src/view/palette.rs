@@ -15,6 +15,8 @@ use iced::{Element, Length, Padding};
 
 const WIDTH: f32 = 640.0;
 const HINT_WIDTH: f32 = 160.0;
+/// A recording says its project, start, length and size, which needs more room.
+const RECORDING_HINT_WIDTH: f32 = 340.0;
 const LEAD: f32 = 20.0;
 
 fn send(message: CommandMsg) -> Msg {
@@ -26,12 +28,20 @@ fn head<'a>(app: &'a App, state: &'a State, look: &Look) -> Element<'a, Msg> {
         ui::icon_ink(look, ui::icons::SEARCH, ui::tokens::ICON_MD, Ink::Text3),
         ui::palette::search_input(
             look,
-            "Type a command, a session or a project",
+            if state.recordings {
+                "Search recordings by title, project, agent or date"
+            } else {
+                "Type a command, a session or a project"
+            },
             &state.query,
             INPUT_ID.into(),
             |query| send(CommandMsg::Query(query)),
         ),
-        ui::palette::keycaps(look, &palette_label(app)),
+        if state.recordings {
+            Space::new().into()
+        } else {
+            ui::palette::keycaps(look, &palette_label(app))
+        },
         ui::icon_btn(
             look,
             ui::icons::CLOSE,
@@ -74,10 +84,14 @@ fn result<'a>(
     chosen: bool,
     width: f32,
 ) -> Element<'a, Msg> {
-    let hint = command
-        .hint
-        .as_ref()
-        .map(|hint| ui::fit_width(hint, HINT_WIDTH, Role::MonoSm, None));
+    let hint = command.hint.as_ref().map(|hint| {
+        let room = if command.group == "Recordings" {
+            RECORDING_HINT_WIDTH
+        } else {
+            HINT_WIDTH
+        };
+        ui::fit_width(hint, room, Role::MonoSm, None)
+    });
     let hint_width = hint.as_ref().map_or(0.0, |h| {
         ui::text_width(h, Role::MonoSm, None) + ui::tokens::SP3
     });
@@ -120,11 +134,38 @@ fn result<'a>(
         .into()
 }
 
+/// Why the recording picker has no row.
+fn no_recordings<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let words = |words: &'static str| -> Element<'a, Msg> {
+        ui::line(look, Role::Body, Ink::Text3, words).into()
+    };
+    match app.panel.recordings.entries.as_deref() {
+        None => words("Loading recordings…"),
+        Some([]) if app.settings.record_sessions => {
+            words("No recordings yet. Sessions you start from now on are recorded.")
+        }
+        Some([]) => row![
+            words("Recording is off, so there is nothing to replay."),
+            ui::btn(look, ui::Kind::Primary, "Turn on recording")
+                .size(ui::Size::Sm)
+                .on_press(Msg::SetRecordSessions(true)),
+        ]
+        .spacing(ui::tokens::SP3)
+        .align_y(Vertical::Center)
+        .into(),
+        Some(_) => words("No recordings match that."),
+    }
+}
+
 /// Only the labels and rows in view are built; spaces stand for the rest.
 fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Element<'a, Msg> {
     let height = state.view_height(app.window.height);
     if state.is_empty() {
-        let words = ui::line(look, Role::Body, Ink::Text3, "Nothing matches that.");
+        let words = if state.recordings {
+            no_recordings(app, look)
+        } else {
+            ui::line(look, Role::Body, Ink::Text3, "Nothing matches that.").into()
+        };
         return container(words)
             .height(Length::Fixed(height))
             .padding(Padding::from([ui::tokens::SP6, ui::tokens::SP4]))
@@ -177,7 +218,7 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
         .into()
 }
 
-fn foot<'a>(look: &Look) -> Element<'a, Msg> {
+fn foot<'a>(look: &Look, recordings: bool) -> Element<'a, Msg> {
     let hint = |key: &str, words: &str| {
         row![
             ui::palette::keycaps::<Msg>(look, key),
@@ -187,7 +228,7 @@ fn foot<'a>(look: &Look) -> Element<'a, Msg> {
         .align_y(Vertical::Center)
     };
     let content = row![
-        hint("Enter", "run"),
+        hint("Enter", if recordings { "replay" } else { "run" }),
         hint("Tab", "next group"),
         hint("↑ ↓", "move"),
         hint("Esc", "close"),
@@ -212,7 +253,7 @@ pub(super) fn palette_layer<'a>(app: &'a App, p: Palette) -> Option<Element<'a, 
         ui::seam(&look),
         results(app, state, &look, width),
         ui::seam(&look),
-        foot(&look),
+        foot(&look, state.recordings),
     ];
     let panel = opaque(ui::palette::panel(&look, width, body));
     let placed = container(panel)

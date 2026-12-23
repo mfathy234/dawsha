@@ -5,6 +5,7 @@ pub mod clock;
 pub mod format;
 pub mod limits;
 pub mod paths;
+pub mod projects;
 pub mod recorder;
 pub mod retention;
 pub mod store;

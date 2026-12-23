@@ -210,7 +210,10 @@ fn markdown_body(blocks: Vec<dawsha_files::MarkdownBlock>, look: &Look) -> Eleme
     ui::card(look, iced::widget::scrollable(content)).into()
 }
 
-fn markdown_block(block: dawsha_files::MarkdownBlock, look: &Look) -> Element<'static, Msg> {
+pub(super) fn markdown_block(
+    block: dawsha_files::MarkdownBlock,
+    look: &Look,
+) -> Element<'static, Msg> {
     use dawsha_files::{MarkdownBlock, MarkdownSpan, MarkdownStyle};
     match block {
         MarkdownBlock::Heading { level, spans } => {
