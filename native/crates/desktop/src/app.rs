@@ -23,6 +23,7 @@ mod bridge;
 pub mod broadcast;
 pub mod browser;
 pub mod care;
+pub mod carry;
 pub mod chat;
 mod chat_box;
 mod chat_dock;
@@ -36,7 +37,9 @@ pub mod compare;
 mod connected_accounts;
 mod context_watch;
 pub(crate) mod db;
+pub mod gutters;
 pub(crate) mod pip_life;
+pub mod tabs;
 mod term_copy;
 pub mod term_decode;
 pub mod term_find;
@@ -79,6 +82,7 @@ pub use restore::{
 pub mod layouts;
 pub mod live_info;
 mod mcp;
+mod mcp_details;
 pub mod merge_back;
 mod missions;
 mod missions_wizard;
@@ -319,7 +323,7 @@ pub(crate) fn start_here(app: &mut App, index: usize, project: &str) -> bool {
     };
     let owner = crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, &cwd);
     owner.is_some_and(|owner| crate::recent::same(owner, project))
-        && launch::spawn_launcher(app, index, Vec::new(), cwd).is_some()
+        && tabs::add_tab(app, app.focused, index)
 }
 
 /// The launchers named in `list` (comma separated: shell, claude, codex, agy), as `Start`
@@ -684,6 +688,12 @@ pub struct App {
     pub shell_history_query: String,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
+    /// Pane tabs: what is being opened, closed or offered again.
+    pub tabs: tabs::TabsState,
+    /// What the pointer is carrying.
+    pub carry: carry::CarryState,
+    /// The grid's gutters.
+    pub gutters: gutters::GutterState,
     /// The bridge change waiting for the user's confirmation.
     pub confirm_bridge: Option<crate::bridge::BridgeAction>,
     /// When the panes' activity was last read from their screens.
@@ -953,6 +963,8 @@ pub struct App {
     pub saved_dialog: Option<crate::saved_prompts::Dialog>,
     /// The open release notes; true also shows the older versions.
     pub whats_new: Option<bool>,
+    /// The version the app was updated from, while the notes opened by that update show.
+    pub whats_new_from: Option<String>,
     /// The open full-access or preset dialog.
     pub preset_dialog: Option<presets::PresetDialog>,
     /// When the main window last lost focus, while catch-up is enabled.
@@ -1428,6 +1440,12 @@ pub enum Msg {
     Layouts(self::layouts::LayoutMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
+    /// Pane tabs and the pane order.
+    Tabs(tabs::TabsMsg),
+    /// Dragging a pane, a tab or a project.
+    Carry(carry::CarryMsg),
+    /// The grid's gutters.
+    Gutter(gutters::GutterMsg),
     /// A message of the Usage, Projects or Inbox page.
     Page(pages::PageMsg),
     /// Show this tab of the side panel.
@@ -1523,6 +1541,8 @@ pub enum Msg {
     DownloadUpdate,
     /// Choose a settings export destination.
     ExportSettings,
+    /// Opens an address in Dawsha's own browser, in the Files view.
+    OpenInDawsha(String),
     /// The settings export finished.
     SettingsExported(Result<Option<PathBuf>, String>),
     /// Choose and validate a settings import file.
@@ -1531,6 +1551,8 @@ pub enum Msg {
     SettingsImported(Result<Option<Box<crate::settings_transfer::ImportPreview>>, String>),
     /// Apply the settings shown in the import preview.
     ApplySettingsImport,
+    /// Picks Replace (true) or Merge for the previewed file.
+    SettingsImportReplace(bool),
     /// Cancel the settings import preview.
     CancelSettingsImport,
     /// Open a validated HTTP or HTTPS link in the system browser.
@@ -1577,6 +1599,8 @@ pub enum Msg {
     McpChanged(Result<McpSnapshot, String>),
     /// Open the folder of the server's config file.
     RevealMcp(String),
+    /// The opened details of a server.
+    McpDetail(crate::mcp_details::McpDetail),
     /// The folder was opened, or why it could not be.
     McpRevealed(Result<(), String>),
     /// Open the server's config file.
@@ -2103,6 +2127,9 @@ impl App {
             shell_history: shell_history::ShellHistoryState::default(),
             shell_history_query: String::new(),
             confirm_close: None,
+            tabs: Default::default(),
+            carry: Default::default(),
+            gutters: Default::default(),
             confirm_bridge: None,
             last_status_scan: None,
             pending_autostart: Vec::new(),
@@ -2268,6 +2295,7 @@ impl App {
             saved_dialog: None,
             preset_dialog: None,
             whats_new: None,
+            whats_new_from: None,
             highlights: Default::default(),
             todo_stalled: Default::default(),
             away_since: None,
@@ -2411,7 +2439,9 @@ impl App {
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
             Layout::Grid => {
-                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
+                let awake: Vec<usize> = (0..self.panes.len())
+                    .filter(|&i| self.awake(i) && !self.panes[i].behind)
+                    .collect();
                 let rects = self.grid_rects(awake.len());
                 let mut shown: Vec<(usize, Rect)> = awake.into_iter().zip(rects).collect();
                 compare::arrange(self, &mut shown);
@@ -2658,6 +2688,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let said = notes_history::said(app);
     let task = handle_message(app, msg);
     files::review::settle(app);
+    tabs::settle(app);
     if let Some(said) = said {
         notes_history::keep(app, said);
     }
@@ -2679,6 +2710,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Browser(message) => return browser::update(app, message),
+        Msg::Tabs(message) => return tabs::update(app, message),
+        Msg::Carry(message) => return carry::update(app, message),
+        Msg::Gutter(message) => return gutters::update(app, message),
         Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
         Msg::AskAgentTo(session) => return ask::to(app, session),
         Msg::StartAskAgent(launcher) => ask::start(app, launcher),
@@ -2911,6 +2945,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
             cli_tasks.push(sidebar::tick(app, now));
+            gutters::tick(app, now);
+            tabs::tick(app, now);
             cli_tasks.push(background::tick(app, now));
             setup_tick(app);
             compare::tick(app);
@@ -3207,6 +3243,22 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             return update::download(app);
         }
         Msg::ExportSettings => return settings_transfer::export(app),
+        Msg::OpenInDawsha(url) => {
+            return Task::batch([
+                update(app, Msg::SetLayout(Layout::Files)),
+                update(
+                    app,
+                    Msg::Files(crate::files_ui::FilesMsg::BottomPanelSelect(
+                        crate::files_ui::FilesBottomPanel::Browser,
+                    )),
+                ),
+                update(
+                    app,
+                    Msg::Browser(crate::browser_ui::BrowserMsg::Address(url)),
+                ),
+                update(app, Msg::Browser(crate::browser_ui::BrowserMsg::Navigate)),
+            ]);
+        }
         Msg::SettingsExported(result) => match result {
             Ok(Some(path)) => app.status = format!("Settings saved to {}", path.display()),
             Ok(None) => {}
@@ -3217,7 +3269,27 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.settings_import = preview.map(|preview| *preview);
         }
         Msg::SettingsImported(Err(error)) => app.status = error,
+        Msg::SettingsImportReplace(on) => {
+            if let Some(replacing) = app
+                .settings_import
+                .as_mut()
+                .and_then(|p| p.replacing.as_mut())
+            {
+                replacing.chosen = on;
+                replacing.asking = false;
+            }
+        }
         Msg::ApplySettingsImport => {
+            if let Some(replacing) = app
+                .settings_import
+                .as_mut()
+                .and_then(|p| p.replacing.as_mut())
+            {
+                if replacing.chosen && !replacing.asking {
+                    replacing.asking = true;
+                    return Task::none();
+                }
+            }
             if let Some(preview) = app.settings_import.take() {
                 match crate::settings_transfer::apply_import(&app.settings, &preview) {
                     Ok(settings) => {
@@ -3285,6 +3357,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ToggleMcp(id, enabled) => return toggle_mcp_switch(app, id, enabled),
         Msg::McpChanged(result) => return mcp_changed(app, result),
         Msg::RevealMcp(id) => return reveal(app, id),
+        Msg::McpDetail(message) => return mcp_details::update(app, message),
         Msg::McpRevealed(result) => revealed(app, result),
         Msg::OpenMcpConfig(id) => return open_config(app, id),
         Msg::McpConfigOpened(result) => {
@@ -3620,7 +3693,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::Saved(message) => return saved_prompts::apply(app, message),
         Msg::Preset(message) => return presets::apply(app, message),
-        Msg::WhatsNew(open) => app.whats_new = open,
+        Msg::WhatsNew(open) => {
+            if open != Some(true) {
+                app.whats_new_from = None;
+            }
+            app.whats_new = open;
+        }
         Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
@@ -3803,7 +3881,14 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let Some(replay) = app.recording_replay.as_ref() else {
                 return Task::none();
             };
-            let text = replay.snapshot().lines.join("\n");
+            let visual = crate::pane::kind_of(&replay.agent).prints_visual_order();
+            let text = replay
+                .snapshot()
+                .lines
+                .iter()
+                .map(|line| crate::pane::display_line(line, visual))
+                .collect::<Vec<_>>()
+                .join("\n");
             if text.trim().is_empty() {
                 app.status = "The screen is empty at this point.".into();
                 return Task::none();
@@ -3967,6 +4052,13 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 | keyboard::Event::KeyReleased { modifiers, .. }
                 | keyboard::Event::ModifiersChanged(modifiers) => *modifiers,
             };
+            if app.carry.held.is_some() && is_escape(&event) {
+                app.carry.held = None;
+                return Task::none();
+            }
+            if app.layout == Layout::Grid && gutters::key(app, &event) {
+                return Task::none();
+            }
             if let Some(task) = palette::key_first(app, &event) {
                 return task;
             }
@@ -4105,6 +4197,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
         Msg::Press(i) => {
+            app.gutters.focused = None;
             care::finish_rename(app, true);
             drawer::blur(app);
             press(app, i);

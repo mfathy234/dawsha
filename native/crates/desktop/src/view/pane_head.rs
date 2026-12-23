@@ -3,13 +3,16 @@
 
 use super::pane_words::{branch_of, git_line, note};
 use super::{home_marks, pr_watch};
+use crate::app::carry::{CarryMsg, Thing};
 use crate::app::sidebar::{pane_state, Menu, SidebarMsg};
+use crate::app::tabs::TabsMsg;
 use crate::app::{App, Layout, Msg};
 use crate::care::{auto_tag, Tag};
 use crate::frame::model::State;
 use crate::pane::{Kind as Agent, Pane};
 use crate::pr_watch_ui::PrWatchMsg;
 use crate::theme::{Palette, GAP};
+use crate::ui::drag::drag;
 use crate::ui::tokens::{ICON_XL, SP2};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, SegStyle, Tone};
 use iced::widget::container;
@@ -225,7 +228,13 @@ pub(super) fn pane_header<'a>(
         &mut used,
     );
     add(
-        icon_button(&look, icons::CLOSE, "Close pane", false, Msg::AskClose(i)),
+        icon_button(
+            &look,
+            icons::CLOSE,
+            "Close pane",
+            false,
+            Msg::Tabs(TabsMsg::AskClosePane(session)),
+        ),
         BUTTON,
         &mut used,
     );
@@ -243,7 +252,7 @@ pub(super) fn pane_header<'a>(
     let title = if quiet {
         pane.name.clone()
     } else {
-        format!("{} · {}", i + 1, pane.name)
+        format!("{} · {}", crate::app::tabs::number(app, i), pane.name)
     };
     if let Some((words, ready)) = git_line(app, pane).filter(|_| fit.branch) {
         let kept = ui::text_width(&title, Role::CardTitle, None).min(TITLE_ROOM);
@@ -297,7 +306,7 @@ pub(super) fn pane_header<'a>(
             lead.push(word.into());
         }
     }
-    if pane.mine.pinned && spare >= ICON_XL {
+    if crate::app::tabs::pinned(app, i) && spare >= ICON_XL {
         spare -= ICON_XL + SP2;
         lead.push(ui::icon_ink(&look, icons::PIN, ui::tokens::ICON_SM, ink));
     }
@@ -305,11 +314,30 @@ pub(super) fn pane_header<'a>(
     if !renamed && fit.fresh && spare >= ui::text_width(fresh, Role::Secondary, None) {
         lead.push(ui::line(&look, Role::Secondary, ink, fresh).into());
     }
-    if quiet {
-        ui::pane::quiet_header(lead, trailing, Msg::Focus(i))
+    let header = if quiet {
+        ui::pane::quiet_header(lead, trailing)
     } else {
-        ui::pane_header(&look, focused, lead, trailing, Msg::Focus(i))
+        ui::pane_header(&look, focused, lead, trailing)
+    };
+    carried(app, i, session, header)
+}
+
+/// Pressing the header focuses the pane, twice maximises it, and dragging it moves it.
+fn carried<'a>(app: &App, i: usize, session: u64, header: Element<'a, Msg>) -> Element<'a, Msg> {
+    let mut grip = drag(header).on_click(Msg::Focus(i));
+    match app.layout {
+        Layout::Grid => {
+            grip = grip
+                .on_double_click(send(SidebarMsg::Maximize(session)))
+                .source(
+                    Msg::Carry(CarryMsg::Start(Thing::Pane(session))),
+                    Msg::Carry(CarryMsg::Drop),
+                );
+        }
+        Layout::Focus => grip = grip.on_double_click(send(SidebarMsg::Restore)),
+        _ => {}
     }
+    grip.into()
 }
 
 /// The tag given to the session, else the one its branch or name suggests.
@@ -473,7 +501,7 @@ mod tests {
                 let rect = Rectangle::new(iced::Point::ORIGIN, Size::new(width, 300.0));
                 let inner = width - 2.0;
                 let node = lay_out(pane_header(&app, &app.panes[0], 0, rect, p), inner);
-                let band = &node.children()[0];
+                let band = &node;
                 assert_eq!(band.size().height, ui::pane::PANE_HEADER);
                 let bar = &band.children()[0];
                 let parts = bar.children();

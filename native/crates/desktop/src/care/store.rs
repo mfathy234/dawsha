@@ -3,12 +3,25 @@
 //! The values are kept as read, so what cannot be understood stays in the file.
 
 use super::{clean_name, Mine, Note, Snooze, SnoozeKind, Tag, NOTE_MAX};
+use crate::splits::{Split, MAX_SHAPES};
 use crate::when_done::{read_rule, rule_json};
 use serde_json::{json, Map, Value};
 
 const KEYS: [&str; 4] = ["workspace", "keptSessions", "spendLimits", "spendWarned"];
 /// The most sessions remembered; the oldest go first.
 const MAX_RECORDS: usize = 200;
+
+/// A closed agent session that can be opened again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kept {
+    pub agent: String,
+    pub session: String,
+    pub project: String,
+    /// The given name, else what it was called when it closed.
+    pub title: String,
+    /// When it closed, Unix milliseconds.
+    pub closed_at: i64,
+}
 
 /// The care keys of the settings file, as read.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -247,6 +260,88 @@ impl Store {
         if let Some(panes) = self.panes_mut() {
             panes.retain(|pane| !pane_key(pane).is_some_and(&drop));
         }
+    }
+
+    fn workspace(&self, key: &str) -> Option<&Value> {
+        self.raw.get("workspace")?.get(key)
+    }
+
+    /// The saved sizes of the layout shape `shape`; empty when it has none.
+    pub fn split(&self, shape: &str) -> Split {
+        let sizes = |axis: &str| {
+            self.workspace("splits")
+                .and_then(|all| all.get(shape)?.get(axis)?.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_f64().map(|v| v as f32))
+                .collect()
+        };
+        Split {
+            cols: sizes("cols"),
+            rows: sizes("rows"),
+        }
+    }
+
+    /// Saves the sizes of a shape, or forgets it with None, as a double-click asks.
+    pub fn set_split(&mut self, shape: &str, split: Option<&Split>) {
+        let Some(workspace) = object_in(&mut self.raw, "workspace") else {
+            return;
+        };
+        let Some(all) = object_in(workspace, "splits") else {
+            return;
+        };
+        match split {
+            Some(split) if all.len() < MAX_SHAPES || all.contains_key(shape) => {
+                let value = json!({ "cols": split.cols, "rows": split.rows });
+                all.insert(shape.to_string(), value);
+            }
+            Some(_) => {}
+            None => {
+                all.remove(shape);
+            }
+        }
+    }
+
+    /// Keeps a closed agent session, newest first, so it can be opened again.
+    pub fn close(&mut self, closed: &Kept) {
+        let Some(list) = list_in(&mut self.raw, "keptSessions") else {
+            return;
+        };
+        let at = list.iter().position(|k| {
+            text(k, "agent") == Some(&closed.agent) && text(k, "sessionId") == Some(&closed.session)
+        });
+        let mut entry = at
+            .and_then(|at| list.remove(at).as_object().cloned())
+            .unwrap_or_default();
+        entry.insert("agent".into(), json!(closed.agent));
+        entry.insert("sessionId".into(), json!(closed.session));
+        entry.insert("projectId".into(), json!(closed.project));
+        entry.insert("closedAt".into(), json!(closed.closed_at));
+        entry.insert("title".into(), json!(closed.title));
+        list.insert(0, Value::Object(entry));
+        list.truncate(MAX_RECORDS);
+    }
+
+    /// The kept sessions, newest first.
+    pub fn kept_list(&self) -> Vec<Kept> {
+        let mut found: Vec<Kept> = self
+            .raw
+            .get("keptSessions")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|k| {
+                Some(Kept {
+                    agent: text(k, "agent")?.to_string(),
+                    session: text(k, "sessionId")?.to_string(),
+                    project: text(k, "projectId")?.to_string(),
+                    title: text(k, "title").unwrap_or("Closed session").to_string(),
+                    closed_at: k.get("closedAt").and_then(Value::as_i64)?,
+                })
+            })
+            .collect();
+        found.sort_by_key(|k| std::cmp::Reverse(k.closed_at));
+        found
     }
 
     /// How many sessions of the project were closed and kept, and when the last one was.

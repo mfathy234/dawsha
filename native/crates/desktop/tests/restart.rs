@@ -23,6 +23,7 @@ fn pane(kind: Kind, session: u64, conversation: Option<&str>) -> SavedPane {
         name: None,
         tag: None,
         starred: false,
+        tab: None,
     }
 }
 

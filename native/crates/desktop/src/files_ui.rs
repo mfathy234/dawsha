@@ -1398,6 +1398,8 @@ pub enum FilesMsg {
     TimelineExported(Result<String, String>),
     /// Reopens the active file using a selected encoding.
     ReopenEncoding(String),
+    /// Make the next save write the open file in this encoding.
+    SaveEncoding(String),
     /// Reopening the file with a selected encoding finished.
     EditorEncodingOpened(EncodingReadRequest, Result<EditorDocument, String>),
     /// A Files worker completed for the folder where it started.

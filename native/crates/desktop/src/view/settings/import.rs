@@ -15,7 +15,7 @@ pub(super) fn blocks<'a>(look: &Look) -> Vec<Block<'a>> {
         look,
         "Settings file",
         Some(
-            "Choose a settings file to preview its projects and preferences before importing."
+            "Preview a file before importing. It carries projects, named layouts, saved prompts, highlight rules and preferences. It never carries full access, agent control, schedules, remote access, presets, program paths, run commands or recording limits."
                 .into(),
         ),
         buttons,

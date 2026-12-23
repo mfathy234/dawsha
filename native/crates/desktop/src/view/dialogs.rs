@@ -4,10 +4,10 @@
 
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::{MoreMsg, STARTERS};
+use crate::app::tabs::TabsMsg;
 use crate::app::{App, Msg};
 use crate::panel::{Confirm, RecordingDelete};
 use crate::services::AccountOp;
-use crate::settings_transfer::ImportPreview;
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Verb};
 use iced::widget::{column, row, Column};
@@ -48,6 +48,29 @@ pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
         Msg::ConfirmClose,
         Msg::CancelClose,
     )
+}
+
+/// The question before closing a pane with several tabs.
+pub(super) fn close_tabs_dialog<'a>(app: &App, p: Palette) -> Option<Element<'a, Msg>> {
+    let group = app.tabs.closing?;
+    let tabs = crate::app::tabs::members(app, group);
+    let front = tabs.iter().copied().find(|&i| !app.panes[i].behind)?;
+    let name = ui::fit_text(&app.panes[front].name, 24);
+    let others = tabs.len() - 1;
+    let noun = if others == 1 { "tab" } else { "tabs" };
+    let names: Vec<&str> = tabs.iter().map(|&i| app.panes[i].name.as_str()).collect();
+    Some(ask(
+        p,
+        format!("Close {name} and {others} other {noun}?"),
+        format!(
+            "This ends {} and everything they started. This cannot be undone.",
+            names.join(", ")
+        ),
+        format!("Close {name} and {others} {noun}"),
+        Kind::Danger,
+        Msg::Tabs(TabsMsg::ClosePane),
+        Msg::Tabs(TabsMsg::KeepPane),
+    ))
 }
 
 /// The question before quitting: what is not saved, and what will stop.
@@ -138,69 +161,6 @@ fn unsaved_rows<'a>(
                 .into(),
         ],
     )
-}
-
-/// The available release's Download, release-page and Dismiss actions.
-pub(super) fn update_offer_dialog(version: &str, p: Palette) -> Element<'static, Msg> {
-    let look = Look::new(p);
-    let release = format!("https://github.com/mfathy234/dawsha/releases/tag/native-v{version}");
-    let body = ui::tc(
-        &look,
-        Role::Body,
-        Ink::Text2,
-        format!("Dawsha Native {version} is available."),
-    );
-    let card = ui::dialog_frame(
-        &look,
-        "Update available",
-        body.into(),
-        vec![
-            ui::btn(&look, Kind::Ghost, "Dismiss")
-                .on_press(Msg::DismissUpdate)
-                .into(),
-            ui::btn(&look, Kind::Default, "Open release page")
-                .on_press(Msg::OpenExternal(release))
-                .into(),
-            ui::btn(&look, Kind::Primary, "Download")
-                .on_press(Msg::DownloadUpdate)
-                .into(),
-        ],
-    );
-    ui::dialog_layer(&look, card)
-}
-
-/// Shows the selected export path and plain language setting changes.
-pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Element<'static, Msg> {
-    let look = Look::new(p);
-    let mut lines = Column::new().spacing(crate::ui::tokens::SP1);
-    lines = lines.push(ui::t(
-        &look,
-        Role::Secondary,
-        format!("File: {}", preview.path.display()),
-    ));
-    let heading = if preview.changed.is_empty() {
-        "These settings already match."
-    } else {
-        "Settings that will change:"
-    };
-    lines = lines.push(ui::t(&look, Role::Body, heading));
-    for line in &preview.lines {
-        lines = lines.push(ui::t(&look, Role::Body, line.clone()));
-    }
-    let card = ui::dialog_frame(
-        &look,
-        "Preview settings import",
-        lines.into(),
-        vec![
-            ui::btn(&look, Kind::Ghost, "Cancel")
-                .on_press(Msg::CancelSettingsImport)
-                .into(),
-            ui::btn(&look, Kind::Primary, "Apply settings")
-                .on_press(Msg::ApplySettingsImport)
-                .into(),
-        ],
-    );
-    ui::dialog_layer(&look, card)
 }
 
 /// Lists sessions needing review after a long absence and focuses one when selected.

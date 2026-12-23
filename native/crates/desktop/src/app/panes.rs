@@ -10,7 +10,9 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
     if super::sessions::single(app.layout) {
         return app.cells_for(app.grid_area());
     }
-    let awake = (0..app.panes.len()).filter(|&i| app.awake(i)).count();
+    let awake = (0..app.panes.len())
+        .filter(|&i| app.awake(i) && !app.panes[i].behind)
+        .count();
     let rects = app.grid_rects(awake + 1);
     rects.last().map_or((80, 24), |r| app.cells_for(*r))
 }
@@ -18,32 +20,44 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
 pub(super) fn resize_all(app: &mut App) {
     app.live.footers = super::live_info::footers(app, &app.visible());
     // Hidden panes (focus layout) keep their size until they are shown again.
-    let changes: Vec<Message> = app
+    // Every tab of a shown pane takes its size, each with its own text size.
+    let tabs: Vec<(usize, Rect)> = app
         .visible()
         .into_iter()
-        .filter_map(|(i, rect)| app.panes.get(i).map(|pane| (pane, rect)))
-        .filter(|(pane, _)| !pane.ended())
-        .filter_map(|(pane, rect)| {
+        .filter(|&(i, _)| i < app.panes.len())
+        .flat_map(|(i, rect)| {
+            super::tabs::members(app, super::tabs::group_of(&app.panes[i]))
+                .into_iter()
+                .map(move |tab| (tab, rect))
+        })
+        .collect();
+    let changes: Vec<Message> = tabs
+        .into_iter()
+        .map(|(i, rect)| (i, &app.panes[i], rect))
+        .filter(|(_, pane, _)| !pane.ended())
+        .filter_map(|(i, pane, rect)| {
             let session = pane.snapshot.session;
-            let chrome = super::quiet::chrome(app, session);
-            let foot = if app.live.footers.contains(&session) {
+            let front = super::tabs::front_of(app, i);
+            let chrome = super::quiet::chrome(app, front);
+            let foot = if app.live.footers.contains(&front) {
                 PANE_FOOT
             } else {
                 0.0
             };
-            let drawn = super::drawer::height(app, session, rect.h);
+            let drawn = super::drawer::height(app, front, rect.h);
+            let bar = super::tabs::bar_height(app, i);
             let cell = app.pane_cell(pane);
             let (cols, rows) = app.cells_at(
                 cell,
                 Rect {
                     w: (rect.w - 2.0 * chrome.margin).max(1.0),
-                    h: (rect.h - foot - chrome.extra_height() - drawn).max(1.0),
+                    h: (rect.h - foot - chrome.extra_height() - drawn - bar).max(1.0),
                     ..rect
                 },
             );
             let changed = (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows);
             changed.then_some(Message::Resize {
-                session: pane.snapshot.session,
+                session,
                 cols,
                 rows,
             })
@@ -71,13 +85,13 @@ pub(super) fn resize_all(app: &mut App) {
 pub(super) fn ask_close(app: &mut App, i: usize) {
     let Some(pane) = app.panes.get(i) else { return };
     if pane.ended() {
-        remove_pane(app, i);
+        close_by_user(app, i);
     } else if app.settings.confirm_close {
         app.confirm_close = Some(pane.snapshot.session);
     } else {
         let session = pane.snapshot.session;
         app.send(Message::Kill { session });
-        remove_pane(app, i);
+        close_by_user(app, i);
     }
 }
 
@@ -87,18 +101,31 @@ pub(super) fn confirm_close(app: &mut App) {
     };
     app.send(Message::Kill { session });
     if let Some(i) = position(app, session) {
-        remove_pane(app, i);
+        close_by_user(app, i);
     }
+}
+
+/// Removes a pane the person closed, offering to open its agent session again.
+fn close_by_user(app: &mut App, i: usize) {
+    super::tabs::closing(app, i, true);
+    remove_pane(app, i);
 }
 
 pub(super) fn remove_pane(app: &mut App, i: usize) {
     if i < app.panes.len() {
+        super::tabs::closing(app, i, false);
         super::care::forget(app, i);
         let session = app.panes[i].snapshot.session;
+        let group = super::tabs::group_of(&app.panes[i]);
+        let was_focused = app.focused == i;
         app.term.pictures.remove(&session);
         app.term.cache.remove(&session);
         app.panes.remove(i);
+        if i < app.focused {
+            app.focused -= 1;
+        }
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
+        super::tabs::removed(app, i, group, was_focused);
         name_panes(&mut app.panes);
         resize_all(app);
         super::restore::write(app);
@@ -118,7 +145,13 @@ impl App {
     /// The pinned pane that stands beside the maximised one.
     pub(super) fn side_pane(&self) -> Option<usize> {
         let shown = self.focused.min(self.panes.len().checked_sub(1)?);
-        (0..self.panes.len()).find(|&i| i != shown && self.awake(i) && self.panes[i].mine.pinned)
+        let beside = super::tabs::group_of(&self.panes[shown]);
+        (0..self.panes.len()).find(|&i| {
+            !self.panes[i].behind
+                && super::tabs::group_of(&self.panes[i]) != beside
+                && self.awake(i)
+                && super::tabs::pinned(self, i)
+        })
     }
 
     pub(super) fn with_side_pane(&self) -> Vec<(usize, Rect)> {

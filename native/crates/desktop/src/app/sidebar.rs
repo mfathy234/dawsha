@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(super) use super::sidebar_actions::update;
-pub use super::sidebar_data::{projects, sessions};
+pub use super::sidebar_data::{displayed, projects, sessions};
 
 /// The id of the rename field, for focusing it.
 pub const RENAME_ID: &str = "sidebar-rename";

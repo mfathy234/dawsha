@@ -99,6 +99,14 @@ fn find_focus(app: &mut App) -> Task<Msg> {
     Task::batch(tasks)
 }
 
+/// A dragged project takes the place of the one it was dropped on.
+pub(super) fn reorder(app: &mut App, id: &str, target: &str) {
+    saved(app, id);
+    saved(app, target);
+    let shown = super::sidebar_data::displayed(app);
+    super::change_settings(app, |s| s.sidebar.reorder_from_display(&shown, id, target));
+}
+
 fn remove(app: &mut App) {
     let Some(id) = app.sidebar.remove.take() else {
         return;

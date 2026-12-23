@@ -10,7 +10,7 @@ use crate::app::{App, Msg};
 use crate::files_load::DiskStamp;
 use crate::files_ui::{
     ConflictTarget, FilesMsg, ScmAction, ScmBranch, ScmConflict, ScmDiff, ScmMenu, ScmQuickAction,
-    ScmResult,
+    ScmResult, ScmUi,
 };
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -104,6 +104,18 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     match message {
         FilesMsg::ScmFolderDone(folder, message) => {
             if !app.files.shows_folder(Some(&folder)) {
+                // A commit's answer still settles its dialog: a failed push must not be lost.
+                if matches!(
+                    *message,
+                    FilesMsg::Scm(ScmUi::CommitDone(_) | ScmUi::CommitPushDone(_))
+                ) {
+                    let Some(shown) = app.files.borrow_folder(&folder) else {
+                        return Task::none();
+                    };
+                    let task = update(app, *message);
+                    app.files.return_folder(shown);
+                    return task;
+                }
                 if let Some(state) = app.files.hidden_state_mut(&folder) {
                     state.scm.busy = false;
                     state.scm.baseline_busy = false;

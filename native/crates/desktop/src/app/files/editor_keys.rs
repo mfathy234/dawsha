@@ -60,6 +60,9 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if let Some(task) = super::row_menu::key(app, key, modifiers) {
         return Some(task);
     }
+    if let Some(task) = super::review_keys::key(app, key, modifiers) {
+        return Some(task);
+    }
     if matches!(key, Key::Named(Named::Escape)) {
         let ui = &mut app.files.editor_ui;
         if ui.menu.take().is_some() || ui.hunk.take().is_some() || ui.settings_open {

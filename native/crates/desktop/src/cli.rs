@@ -343,7 +343,7 @@ fn resume_newest(
     };
     let title = entry.session.title.clone();
     let label = cli_sessions::session_label(entry.session.agent);
-    let pane = app.panes.len().saturating_add(1);
+    let pane = crate::app::tabs::fronts(app).len().saturating_add(1);
     let task = app::update(app, Msg::Resume(entry));
     let _ = reply.send(success(format!(
         "Resumed '{title}' ({label}) in pane {pane}"

@@ -117,7 +117,7 @@ fn stage<'a>(app: &'a App, replay: &'a Replay, look: &Look) -> Element<'a, Msg> 
     let terminal = super::terminal::terminal_snapshot(
         app,
         &replay.snapshot(),
-        crate::pane::Kind::Shell,
+        crate::pane::kind_of(&replay.agent),
         None,
         false,
         super::terminal::Links::default(),

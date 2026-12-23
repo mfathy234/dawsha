@@ -65,7 +65,7 @@ fn exports_leave_machine_paths_and_session_numbers_out() {
 }
 
 #[test]
-fn imports_reject_unknown_settings_instead_of_silently_ignoring_them() {
+fn an_import_names_the_settings_it_leaves_out() {
     let folder = temp_folder();
     let path = folder.join("unknown.json");
     fs::write(
@@ -73,9 +73,11 @@ fn imports_reject_unknown_settings_instead_of_silently_ignoring_them() {
         r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"unknownSetting":true}}"#,
     )
     .expect("test file is written to a temporary folder");
-    assert!(read_import(&path, &Settings::default())
-        .unwrap_err()
-        .contains("unknown setting"));
+    let preview = read_import(&path, &Settings::default()).expect("the rest still imports");
+    assert!(preview
+        .lines
+        .iter()
+        .any(|line| line.starts_with("Left out") && line.contains("unknownSetting")));
 }
 
 #[test]
@@ -100,10 +102,10 @@ fn missing_keys_keep_current_settings_when_the_preview_is_applied() {
 }
 
 #[test]
-fn preview_names_each_command_that_will_be_added_or_changed() {
+fn commands_that_start_programs_never_leave_or_enter_with_a_settings_file() {
     let folder = temp_folder();
     let path = folder.join("commands.json");
-    let settings = Settings {
+    let mut settings = Settings {
         run_commands: vec![RunOverride {
             project_id: "local-project".into(),
             folder: r"C:\work\مشروع".into(),
@@ -116,20 +118,49 @@ fn preview_names_each_command_that_will_be_added_or_changed() {
         }],
         ..Settings::default()
     };
-    let mut settings = settings;
     save_setup_command(&mut settings, r"C:\work\مشروع", "cargo test")
         .expect("worktree setup is valid");
-    export_to(&path, &settings).expect("export writes commands to the chosen temporary folder");
-    let preview = read_import(&path, &Settings::default()).expect("command export validates");
-    assert!(preview
-        .lines
-        .iter()
-        .any(|line| line.contains("npm run lint")));
-    assert!(preview.lines.iter().any(|line| line.contains("cargo test")));
-    assert!(preview
-        .lines
-        .iter()
-        .all(|line| !line.contains("runCommands") && !line.contains("worktreeSetup")));
+    export_to(&path, &settings).expect("export writes to the chosen temporary folder");
+    let text = fs::read_to_string(&path).expect("temporary export is readable");
+    assert!(!text.contains("npm run lint") && !text.contains("cargo test"));
+}
+
+#[test]
+fn a_network_or_relative_project_folder_is_never_listed() {
+    let folder = temp_folder();
+    let path = folder.join("projects.json");
+    fs::write(
+        &path,
+        r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"projects":[{"id":"a","name":"Share","folder":"\\server\share"},{"id":"b","name":"Here","folder":"relative\place"}]}}"#,
+    )
+    .expect("written");
+    let preview = read_import(&path, &Settings::default()).expect("valid");
+    let merged = apply_import(&Settings::default(), &preview).expect("applies");
+    let listed = dawsha_desktop::settings::to_json(&merged);
+    assert!(!listed.contains("server") && !listed.contains("relative"));
+}
+
+#[test]
+fn replace_names_the_projects_it_removes_before_it_saves() {
+    let folder = temp_folder();
+    let path = folder.join("replace.json");
+    fs::write(
+        &path,
+        r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"projects":[]}}"#,
+    )
+    .expect("written");
+    let current = dawsha_desktop::settings::parse(
+        r#"{"projects":[{"id":"a","name":"Ledger","folder":"C:\\work\\ledger"}]}"#,
+    )
+    .0;
+    let preview = read_import(&path, &current).expect("valid");
+    let replacing = preview.replacing.expect("the file has a project list");
+    assert!(!replacing.chosen && !replacing.asking);
+    assert!(
+        replacing.warning.contains("Ledger"),
+        "{}",
+        replacing.warning
+    );
 }
 
 #[test]
@@ -149,7 +180,10 @@ fn agent_status_travels_with_an_export_but_never_turns_control_on() {
         "an import never turns control on"
     );
     assert!(!merged.agent_status.codex);
-    assert!(!merged.agent_status.ask_prompt);
+    assert!(
+        merged.agent_status.ask_prompt,
+        "an import never stops the prompt question"
+    );
     assert!(
         preview.lines.iter().any(|l| l.contains("stays off")),
         "{:?}",
@@ -198,5 +232,7 @@ fn phone_permissions_never_leave_or_enter_with_a_settings_file() {
         "approvalsAllowConfigEdits": true
     });
     fs::write(&path, envelope.to_string()).expect("temporary file is rewritten");
-    assert!(read_import(&path, &Settings::default()).is_err());
+    let preview = read_import(&path, &Settings::default()).expect("the rest imports");
+    let merged = apply_import(&Settings::default(), &preview).expect("applies");
+    assert_eq!(merged.remote, Settings::default().remote);
 }

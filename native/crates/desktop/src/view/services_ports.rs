@@ -187,6 +187,7 @@ fn port_row<'a>(app: &'a App, look: Look, port: &&'a DevPort, now: i64) -> Eleme
     };
     let mut actions = row![
         text("Open", Msg::OpenExternal(address(port))),
+        text("Browser", Msg::OpenInDawsha(address(port))),
         text("Copy", view_act(ViewMsg::CopyAddress(address(port)))),
     ]
     .spacing(2);

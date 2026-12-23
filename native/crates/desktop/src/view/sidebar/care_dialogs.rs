@@ -56,7 +56,10 @@ pub(super) fn layers<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
             layers.extend(find(app, project).map(|p| settings(app, look, &p, detected.as_deref())));
         }
         Some(ProjectDialog::Pause { project }) => {
-            layers.extend(find(app, project).map(|p| pause(app, look, &p)));
+            layers.extend(match project {
+                Some(id) => find(app, id).map(|p| pause(app, look, Some(&p))),
+                None => Some(pause(app, look, None)),
+            });
         }
         None => {}
     }
@@ -272,16 +275,16 @@ fn settings<'a>(
     )
 }
 
-fn pause<'a>(app: &App, look: &Look, project: &Project) -> Element<'a, Msg> {
-    let count = project_care::working(app, &project.id).len();
+fn pause<'a>(app: &App, look: &Look, project: Option<&Project>) -> Element<'a, Msg> {
+    let count = project_care::working(app, project.map(|p| p.id.as_str())).len();
     let sessions = if count == 1 { "session" } else { "sessions" };
+    let place = project.map_or_else(String::new, |p| format!(" in {}", p.name));
     let body = ui::tc(
         look,
         Role::Body,
         Ink::Text2,
         format!(
-            "Each working agent in {} gets Esc and stops its current turn. The sessions stay open, so you can send a new message to carry on.",
-            project.name
+            "Each working agent{place} gets Esc and stops its current turn. The sessions stay open, so you can send a new message to carry on."
         ),
     );
     framed(

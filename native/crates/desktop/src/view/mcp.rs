@@ -4,12 +4,14 @@
 use super::stops::Stops;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
+use crate::mcp_details::McpDetail;
 use crate::mcp_service::{McpRow, McpSnapshot};
 use crate::panel::McpState;
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Look, Role, Severity, Tone, Verb};
 use dawsha_mcp::{McpHealth, McpStatusReport, Server};
-use iced::widget::{row, Column, Space};
+use iced::alignment::Vertical;
+use iced::widget::{row, Column, Row, Space};
 use iced::{Element, Length};
 
 /// The agents in the order the section lists them, with the name each card carries.
@@ -31,7 +33,15 @@ pub(super) fn mcp_body<'a>(app: &'a App, p: Palette, stops: &Stops) -> Element<'
         None => body,
         Some(snapshot) => {
             for (agent, name) in AGENTS {
-                body = body.push(agent_card(state, snapshot, agent, name, &look, stops));
+                let theme = app.settings.theme;
+                body = body.push(agent_card(
+                    state,
+                    snapshot,
+                    (agent, name),
+                    theme,
+                    &look,
+                    stops,
+                ));
             }
             body
         }
@@ -76,8 +86,8 @@ fn search_box(state: &McpState, look: &Look, stops: &Stops) -> Element<'static, 
 fn agent_card(
     state: &McpState,
     snapshot: &McpSnapshot,
-    agent: &'static str,
-    name: &'static str,
+    (agent, name): (&'static str, &'static str),
+    theme: crate::settings::Theme,
     look: &Look,
     stops: &Stops,
 ) -> Element<'static, Msg> {
@@ -113,7 +123,19 @@ fn agent_card(
         ));
     }
     for item in rows {
-        body = body.push(server_row(state, item, writable, look, stops));
+        body = body.push(server_row(
+            state,
+            (snapshot, theme),
+            item,
+            writable,
+            look,
+            stops,
+        ));
+        if state.details.open.contains(&item.server.id) {
+            body = body.push(super::mcp_details::details(
+                state, item, writable, look, stops,
+            ));
+        }
     }
     let trailing = vec![
         ui::chip(look, Tone::Neutral, count_label(total)).into(),
@@ -144,6 +166,7 @@ fn matches(server: &Server, query: &str) -> bool {
 
 fn server_row(
     state: &McpState,
+    (snapshot, theme): (&McpSnapshot, crate::settings::Theme),
     item: &McpRow,
     writable: bool,
     look: &Look,
@@ -151,10 +174,16 @@ fn server_row(
 ) -> Element<'static, Msg> {
     let server = &item.server;
     let (tone, text) = status_view(server, state.status.as_ref(), state.status_loading);
+    let open = state.details.open.contains(&server.id);
+    let toggle_details = Msg::McpDetail(McpDetail::Toggle(server.id.clone()));
     let mut row = ui::list_row(look, server.name.clone())
-        .secondary(format!("{} · {}", server.scope, item.transport))
-        .meta(item.line.clone())
-        .trailing(ui::chip(look, tone, text));
+        .secondary(format!(
+            "{} · {} · {}",
+            server.scope, item.transport, item.line
+        ))
+        .on_press(toggle_details.clone())
+        .trailing(ui::chip(look, tone, text))
+        .trailing(on_in(snapshot, theme, &server.name, look));
     if server.toggle && writable {
         let (id, next) = (server.id.clone(), !server.enabled);
         let switch = ui::toggle(look, server.enabled, move |_| {
@@ -162,37 +191,53 @@ fn server_row(
         });
         let press = Msg::ToggleMcp(server.id.clone(), next);
         row = row.trailing(stops.stop(look, switch, Some(press)));
-    } else if !server.toggle {
-        row = row.trailing(ui::t(look, Role::Secondary, "Edit to switch"));
     }
-    let free = !state.busy;
-    let actions = [
-        (
-            Kind::Ghost,
-            "Edit",
-            (writable && free).then_some(Msg::EditMcp(server.id.clone())),
-        ),
-        (
-            Kind::Ghost,
-            "Reveal",
-            free.then_some(Msg::RevealMcp(server.id.clone())),
-        ),
-        (
-            Kind::Ghost,
-            "Open config",
-            free.then_some(Msg::OpenMcpConfig(server.id.clone())),
-        ),
-        (
-            Kind::DangerQuiet,
-            "Remove",
-            (writable && free).then_some(Msg::AskRemoveMcp(server.id.clone())),
-        ),
-    ];
-    for (kind, label, press) in actions {
-        let button = ui::btn(look, kind, label).on_press_maybe(press.clone());
-        row = row.trailing(stops.stop(look, button, press));
+    let (icon, label) = if open {
+        (ui::icons::CHEVRON_UP, "Hide details")
+    } else {
+        (ui::icons::CHEVRON_DOWN, "Details")
+    };
+    let button = ui::icon_btn(
+        look,
+        icon,
+        label,
+        ui::IconSize::Md,
+        false,
+        Some(toggle_details.clone()),
+    );
+    row.trailing(stops.stop(look, button, Some(toggle_details)))
+        .into()
+}
+
+/// One mark per agent: lit where a server of this name is on in it.
+fn on_in(
+    snapshot: &McpSnapshot,
+    theme: crate::settings::Theme,
+    server: &str,
+    look: &Look,
+) -> Element<'static, Msg> {
+    let mut marks = Row::new().spacing(2).align_y(Vertical::Center);
+    for (agent, name) in AGENTS {
+        let same = snapshot
+            .rows
+            .iter()
+            .find(|row| row.server.agent == agent && row.server.name == server);
+        let (mark, words) = match same {
+            Some(row) if row.server.enabled => (
+                super::home_marks::agent_mark(look, crate::pane::kind_of(agent), theme),
+                format!("On in {name}"),
+            ),
+            found => (
+                ui::t(look, Role::Secondary, "–").into(),
+                match found {
+                    Some(_) => format!("Off in {name}"),
+                    None => format!("Not set up in {name}"),
+                },
+            ),
+        };
+        marks = marks.push(ui::tip_on(look, mark, words));
     }
-    row.into()
+    marks.into()
 }
 
 /// The status chip's tone and words, as Electron shows them for each server.

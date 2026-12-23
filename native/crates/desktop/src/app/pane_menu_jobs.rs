@@ -44,7 +44,7 @@ pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
             Task::none()
         }
         PaneMenuMsg::Move(_, to) => {
-            move_pane(app, i, to);
+            super::tabs::move_pane(app, id, to);
             Task::none()
         }
         PaneMenuMsg::Large(_) => {
@@ -57,15 +57,7 @@ pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
             Task::none()
         }
         PaneMenuMsg::Terminal(_, launcher) => {
-            let pane = &app.panes[i];
-            let folder = pane
-                .launch
-                .as_ref()
-                .map(|launch| launch.cwd.clone())
-                .or_else(|| pane.folder.clone())
-                .unwrap_or_default();
-            super::launch::spawn_launcher(app, launcher, Vec::new(), folder);
-            Task::none()
+            super::tabs::update(app, super::tabs::TabsMsg::New(session, launcher))
         }
         PaneMenuMsg::Find(_) => super::term_find::update(app, super::term_find::FindMsg::Open),
         PaneMenuMsg::Replay(_) => super::update(
@@ -99,22 +91,13 @@ pub(super) fn run(app: &mut App, message: PaneMenuMsg) -> Task<Msg> {
     Task::batch([focus, next])
 }
 
-fn move_pane(app: &mut App, from: usize, to: usize) {
-    if from == to || to >= app.panes.len() {
-        return;
-    }
-    let pane = app.panes.remove(from);
-    app.panes.insert(to, pane);
-    app.focused = to;
-    super::panes::resize_all(app);
-}
-
 /// Pins the pane beside a maximised one, taking the place from any other, or unpins it.
 fn pin(app: &mut App, session: u64) {
     let Some(i) = position(app, session) else {
         return;
     };
-    let on = !app.panes[i].mine.pinned;
+    // The pane is pinned whichever of its tabs was in front when it was.
+    let on = !super::tabs::pinned(app, i);
     let others: Vec<u64> = app
         .panes
         .iter()

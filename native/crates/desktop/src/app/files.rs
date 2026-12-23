@@ -27,6 +27,7 @@ mod preview_diagram;
 mod profiler;
 mod rename_ops;
 pub mod review;
+mod review_keys;
 mod row_menu;
 pub mod scm;
 pub mod scm_panel;
@@ -35,6 +36,7 @@ pub mod side_tools;
 mod stale;
 mod testing_profiler;
 mod timeline;
+pub mod touches;
 pub mod trash_project;
 
 use std::path::Path;
