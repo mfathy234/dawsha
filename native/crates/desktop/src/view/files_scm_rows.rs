@@ -16,24 +16,18 @@ const HEAVY_BYTES: u64 = 100 * 1024 * 1024;
 
 /// The letter at a row's end and its colour: new and added files share the A, as in the released app.
 pub(super) fn letter(file: &GitFileEntry) -> (char, Ink) {
-    let code = if file.untracked {
-        'A'
-    } else if file.conflicted {
-        '!'
-    } else if "MADRCT".contains(file.index) {
-        file.index
-    } else if "MADRCT".contains(file.worktree) {
-        file.worktree
-    } else {
-        'M'
-    };
-    let ink = match code {
+    let code = crate::files_ui::letter_code(file);
+    (code, letter_ink(code))
+}
+
+/// The colour of a row's letter.
+pub(super) fn letter_ink(code: char) -> Ink {
+    match code {
         'M' => Ink::Needs,
         'A' => Ink::Accent,
         'D' | '!' => Ink::Danger,
         _ => Ink::Text3,
-    };
-    (code, ink)
+    }
 }
 
 /// Lines added and removed, each in its colour; nothing for a binary or unread file.
@@ -41,24 +35,26 @@ pub(super) fn counts<'a>(look: &Look, file: &GitFileEntry) -> Option<Element<'a,
     if file.added.is_none() && file.removed.is_none() {
         return None;
     }
-    Some(
-        row![
-            ui::tc(
-                look,
-                Role::Caption,
-                Ink::Accent,
-                format!("+{}", file.added.unwrap_or(0))
-            ),
-            ui::tc(
-                look,
-                Role::Caption,
-                Ink::Danger,
-                format!("\u{2212}{}", file.removed.unwrap_or(0))
-            ),
-        ]
-        .spacing(ui::tokens::SP1)
-        .into(),
-    )
+    Some(counts_of(
+        look,
+        file.added.unwrap_or(0),
+        file.removed.unwrap_or(0),
+    ))
+}
+
+/// "+added -removed", each in its colour.
+pub(super) fn counts_of<'a>(look: &Look, added: u64, removed: u64) -> Element<'a, Msg> {
+    row![
+        ui::tc(look, Role::Caption, Ink::Accent, format!("+{added}")),
+        ui::tc(
+            look,
+            Role::Caption,
+            Ink::Danger,
+            format!("\u{2212}{removed}")
+        ),
+    ]
+    .spacing(ui::tokens::SP1)
+    .into()
 }
 
 /// The changed files, with big folders of new files folded into one row each.

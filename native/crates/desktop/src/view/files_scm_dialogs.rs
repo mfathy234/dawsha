@@ -45,6 +45,20 @@ pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Elem
             ),
         ));
     }
+    if let Some((_, place)) = &state.panel.pending_delete {
+        return Some(ui::dialog_layer(
+            look,
+            ui::confirm(
+                look,
+                ui::Verb::Delete,
+                "comment",
+                place,
+                "This comment is removed from the review.",
+                scm(ScmUi::CommentDeleteConfirm(true)),
+                scm(ScmUi::CommentDeleteConfirm(false)),
+            ),
+        ));
+    }
     if let Some(commit) = &state.panel.commit {
         return Some(ui::dialog_layer(look, commit_dialog(look, state, commit)));
     }

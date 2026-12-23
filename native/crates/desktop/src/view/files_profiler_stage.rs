@@ -62,7 +62,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::region(surface, body)
             .width(Length::Fill)
             .height(Length::Fill),
-        act(FilesMsg::ProfilerStage(None)),
+        act(FilesMsg::ProfilerEscape),
     )
 }
 
