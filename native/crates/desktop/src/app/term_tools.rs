@@ -168,7 +168,7 @@ pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) 
             screen_top,
             offset,
             rows,
-        } => {
+        } if app.term.pending.contains_key(&request) => {
             if let Some((session, want)) = app.term.pending.remove(&request) {
                 tasks.push(arrived(
                     app,

@@ -27,9 +27,21 @@ pub(super) fn view<'a>(
         Msg::Drawer(DrawerMsg::Height(MIRROR - mirrored))
     });
     let folder = crate::recent::label(&held.folder);
+    let other = if held.commands.is_some() {
+        "Live shell"
+    } else {
+        "Commands"
+    };
     let head = row![
         ui::line(look, Role::Label, Ink::Text, "Shell"),
         container(ui::fit_line(look, Role::Caption, Ink::Text3, folder)).width(Length::Fill),
+        ui::btn(look, ui::Kind::Ghost, other)
+            .size(ui::Size::Sm)
+            .on_press_maybe(
+                held.session
+                    .is_some()
+                    .then_some(Msg::Drawer(DrawerMsg::Commands(i)))
+            ),
         ui::btn(look, ui::Kind::Ghost, "New session here")
             .size(ui::Size::Sm)
             .on_press(Msg::Drawer(DrawerMsg::NewSession(i))),
@@ -79,7 +91,17 @@ pub(super) fn view<'a>(
         }
         (None, _) => Msg::Drawer(DrawerMsg::Focus(i)),
     });
-    let content = column![grip, ui::seam(look), head, screen];
+    let body: Element<'a, Msg> = match held.commands.as_ref() {
+        Some(commands) => mouse_area(
+            container(super::drawer_commands::list(app, look, i, commands))
+                .width(Length::Fill)
+                .height(Length::Fill),
+        )
+        .on_press(Msg::Drawer(DrawerMsg::Focus(i)))
+        .into(),
+        None => screen.into(),
+    };
+    let content = column![grip, ui::seam(look), head, body];
     Some(
         container(content)
             .width(Length::Fill)

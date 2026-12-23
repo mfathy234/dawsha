@@ -339,6 +339,12 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
                     } else {
                         Part::Number
                     };
+                    let marked = signs.is_some_and(|signs| signs.breakpoint.is_some());
+                    let part = if part == Part::Breakpoint && marked && local.modifiers.shift() {
+                        Part::Menu
+                    } else {
+                        part
+                    };
                     let at = cursor.position().unwrap_or(Point::ORIGIN);
                     shell.publish((self.report)(Sent::Gutter { line, part, at }));
                     return;
@@ -360,6 +366,16 @@ impl<M> Widget<M, Theme, Renderer> for CodeEditor<'_, M> {
             }
             Event::Mouse(mouse::Event::ButtonPressed(Button::Right)) => {
                 if let Some((point, at)) = inside.zip(cursor.position()) {
+                    if point.x < TEXT_LEFT - 2.0 {
+                        let line = state.rows.line_at(state.row_at(point.y)).0;
+                        shell.publish((self.report)(Sent::Gutter {
+                            line,
+                            part: Part::Menu,
+                            at,
+                        }));
+                        shell.capture_event();
+                        return;
+                    }
                     let offset = self.offset_at(&state, point);
                     shell.publish((self.report)(Sent::Context { offset, at }));
                     shell.capture_event();

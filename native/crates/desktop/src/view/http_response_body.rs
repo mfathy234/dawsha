@@ -2,12 +2,14 @@
 
 use super::super::{format_bytes, scroll};
 use super::note;
+use crate::app::html_view::HtmlMsg;
 use crate::app::http::results::ResultMsg;
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::http_json::{Piece, Token};
 use crate::app::http_view_data::ResponseView;
 use crate::app::Msg;
 use crate::ui::{self, http_kit, http_kit::Hue, Ink, Kind, Look, Role, Size};
+use crate::view::html_view;
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::text::{Rich, Span, Wrapping};
 use iced::widget::{column, container, responsive, row, Space};
@@ -17,6 +19,8 @@ use std::collections::HashSet;
 
 /// The height of a line of a long body, which does not wrap.
 const LINE: f32 = 18.0;
+/// The narrowest bar that keeps its choices and actions on one line.
+const BAR_ONE_LINE: f32 = 280.0;
 /// Lines built above and below the ones in view.
 const SPARE: usize = 20;
 
@@ -247,6 +251,60 @@ pub(in crate::view) fn modes<'a>(
     )
 }
 
+/// Pretty, Raw or Preview, with copy and save. A panel too narrow for one line puts the two actions under the choice.
+fn body_bar<'a>(look: &Look, kind: String, shown: bool, raw: bool) -> Element<'a, Msg> {
+    let look = *look;
+    iced::widget::responsive(move |room| {
+        let look = &look;
+        let mode = |label: &str, on: bool, raw: bool, preview: bool| {
+            let message = Msg::Html(HtmlMsg::Response { raw, preview });
+            (label.to_owned(), on, message)
+        };
+        let modes = http_kit::chips(
+            look,
+            vec![
+                mode("Pretty", !shown && !raw, false, false),
+                mode("Raw", !shown && raw, true, false),
+                mode("Preview", shown, raw, true),
+            ],
+        );
+        let act = |icon, words: &'static str, message: HttpMsg| {
+            let message = Some(Msg::Http(message));
+            ui::icon_btn(look, icon, words, ui::IconSize::Sm, false, message)
+        };
+        let actions = [
+            act(ui::icons::COPY, "Copy body", HttpMsg::CopyBody),
+            act(
+                ui::icons::DOWNLOAD,
+                "Save body to a file",
+                HttpMsg::SaveBody,
+            ),
+        ];
+        let line = |items: Vec<Element<'a, Msg>>| {
+            container(
+                row(items)
+                    .spacing(ui::tokens::SP3)
+                    .align_y(Vertical::Center),
+            )
+            .height(Length::Fixed(36.0))
+            .padding(Padding::from([0.0, ui::tokens::SP2]))
+            .align_y(Vertical::Center)
+        };
+        let space = || Element::from(Space::new().width(Length::Fill));
+        if room.width < BAR_ONE_LINE {
+            let mut below = vec![space()];
+            below.extend(actions);
+            column![line(vec![modes]), line(below)].into()
+        } else {
+            let mut items = vec![modes, content_type(look, kind.clone()), space()];
+            items.extend(actions);
+            line(items).into()
+        }
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
 pub(in crate::view::http_response) fn body<'a>(
     state: &'a HttpState,
     look: &Look,
@@ -263,43 +321,19 @@ pub(in crate::view::http_response) fn body<'a>(
         .next()
         .unwrap_or("")
         .to_owned();
-    let act = |icon, words, message| {
-        ui::icon_btn(
-            look,
-            icon,
-            words,
-            ui::IconSize::Sm,
-            false,
-            Some(Msg::Http(message)),
-        )
-    };
-    let raw = state.response_raw;
-    let choice = modes(look, raw, move |picked| {
-        // Picking the shown one again changes nothing.
-        Msg::Http(if picked == raw {
-            HttpMsg::ToggleMenu(None)
+    let shown = state.response_preview;
+    let bar = body_bar(look, kind, shown, state.response_raw);
+    if shown {
+        let html = response["contentType"]
+            .as_str()
+            .is_some_and(|kind| kind.contains("html"));
+        let content = if html {
+            html_view::stage(html_view::Place::Response)
         } else {
-            HttpMsg::ToggleResponseRaw
-        })
-    });
-    let bar = container(
-        row![
-            choice,
-            content_type(look, kind),
-            Space::new().width(Length::Fill),
-            act(ui::icons::COPY, "Copy body", HttpMsg::CopyBody),
-            act(
-                ui::icons::DOWNLOAD,
-                "Save body to a file",
-                HttpMsg::SaveBody
-            ),
-        ]
-        .spacing(ui::tokens::SP3)
-        .align_y(Vertical::Center),
-    )
-    .height(Length::Fixed(36.0))
-    .padding(Padding::from([0.0, ui::tokens::SP2]))
-    .align_y(Vertical::Center);
+            note(look, "Preview renders HTML responses in a sandboxed frame with scripts off. This response is not HTML, so use Pretty or Raw.")
+        };
+        return column![bar, content].into();
+    }
     let view = &state.response_view;
     let search = state.tools.search.trim();
     let answer: Option<Element<'a, Msg>> = if search.starts_with('$') {

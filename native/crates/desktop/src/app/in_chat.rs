@@ -21,6 +21,13 @@ pub struct Continue {
 pub(super) fn sync_looks(app: &mut App) {
     app.panel.session.ui.compact = app.settings.more.compact_inventory;
     app.panel.session.ui.live = app.settings.more.live_activity_motion;
+    let folded = app.settings.sessions.chat_folded.iter().copied().collect();
+    app.panel.session.ui.folded = folded;
+}
+
+fn save_folded(app: &mut App) {
+    let folded: Vec<ChatCard> = app.panel.session.ui.folded.iter().copied().collect();
+    super::change_settings(app, |s| s.sessions.chat_folded = folded);
 }
 
 fn run(app: &mut App, action: RowAction) -> Task<Msg> {
@@ -40,14 +47,79 @@ fn run(app: &mut App, action: RowAction) -> Task<Msg> {
             }
         }
         RowAction::OpenInFiles(folder, path) => {
-            app.files.set_folder(Some(folder));
-            let shown = super::update(app, Msg::SetLayout(super::Layout::Files));
             let file = crate::files_ui::FilesMsg::OpenAt(path, None, None);
-            let open = super::update(app, Msg::Files(file));
-            return Task::batch([shown, open]);
+            return open_files(app, folder, file);
         }
+        RowAction::ShowChanges(folder, path) => {
+            let file = crate::files_ui::FilesMsg::ShowChanges(path);
+            return open_files(app, folder, file);
+        }
+        RowAction::InDawsha(url) => return super::update(app, Msg::OpenInDawsha(url)),
+        RowAction::StopPort(pid, port) => ask_stop(app, pid, port),
+        RowAction::Reconnect => return reconnect(app),
+        RowAction::Settings(section) => {
+            let mut tasks = Vec::new();
+            if !app.show_settings {
+                tasks.push(super::update(app, Msg::ToggleSettings));
+            }
+            tasks.push(super::update(app, Msg::SettingsSectionChanged(section)));
+            return Task::batch(tasks);
+        }
+        RowAction::Nothing | RowAction::Separator => {}
     }
     Task::none()
+}
+
+fn open_files(app: &mut App, folder: String, then: crate::files_ui::FilesMsg) -> Task<Msg> {
+    app.files.set_folder(Some(folder));
+    let shown = super::update(app, Msg::SetLayout(super::Layout::Files));
+    let open = super::update(app, Msg::Files(then));
+    Task::batch([shown, open])
+}
+
+fn ask_stop(app: &mut App, pid: u32, port: u16) {
+    let found = app.services.ports.as_ref().and_then(|found| {
+        found
+            .ports
+            .iter()
+            .find(|each| each.pid == pid && each.port == port)
+    });
+    let owner = app.panes.get(app.focused).map(|pane| pane.name.as_str());
+    let ask = found.and_then(|found| crate::services_ui::port_stop_ask(found, owner));
+    if ask.is_none() {
+        app.status = "Dawsha does not stop this process.".to_owned();
+    }
+    app.panel.session.ui.stop = ask;
+}
+
+/// Frees the port asked about, only if the same process still holds it.
+fn stop_port(app: &mut App) -> Task<Msg> {
+    let Some(crate::services_ui::Ask::StopPort {
+        target, name, port, ..
+    }) = app.panel.session.ui.stop.take()
+    else {
+        return Task::none();
+    };
+    let runtime = std::sync::Arc::clone(&app.services.runtime);
+    Task::perform(
+        async move {
+            runtime
+                .free_port(target)
+                .map(|()| format!("Stopped {name} on :{port}."))
+        },
+        |result| Msg::InChat(InChatMsg::Stopped(result)),
+    )
+}
+
+fn reconnect(app: &mut App) -> Task<Msg> {
+    let index = app.focused;
+    match super::pr_watch::type_into_pane(app, index, "/mcp") {
+        Some(submit) => {
+            app.panel.session.ui.mcp_sent = Some(std::time::Instant::now());
+            submit
+        }
+        None => Task::none(),
+    }
 }
 
 fn open_continue(app: &mut App) -> Task<Msg> {
@@ -117,6 +189,21 @@ fn dropped(order: &[ChatCard], card: ChatCard, over: ChatCard) -> Vec<ChatCard> 
     }
 }
 
+fn reveal(card: ChatCard) -> Task<Msg> {
+    let scroll = iced::widget::Id::new(crate::ui::SIDE_SCROLL);
+    let target = iced::widget::Id::new(card.id());
+    let find = crate::ui::reveal::Reveal::new(scroll.clone(), target);
+    iced::advanced::widget::operate(find).then(move |y| {
+        iced::widget::operation::scroll_to(
+            scroll.clone(),
+            iced::widget::scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(y),
+            },
+        )
+    })
+}
+
 pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
     let menu = app.panel.session.ui.menu.take();
     match message {
@@ -127,20 +214,36 @@ pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
         InChatMsg::CardMenu(card) => {
             let far = ChatCard::ALL.len() as isize;
             let entries = vec![
-                ("Move up", RowAction::Move(card, -1)),
-                ("Move down", RowAction::Move(card, 1)),
-                ("Move to top", RowAction::Move(card, -far)),
-                ("Reset order", RowAction::ResetOrder),
+                ("Move up".into(), RowAction::Move(card, -1)),
+                ("Move down".into(), RowAction::Move(card, 1)),
+                ("Move to top".into(), RowAction::Move(card, -far)),
+                ("Reset order".into(), RowAction::ResetOrder),
                 if app.settings.more.compact_inventory {
-                    ("Comfortable rows", RowAction::Density(false))
+                    ("Comfortable rows".into(), RowAction::Density(false))
                 } else {
-                    ("Compact rows", RowAction::Density(true))
+                    ("Compact rows".into(), RowAction::Density(true))
                 },
             ];
             app.panel.session.ui.menu = Some((entries, app.cursor_position));
         }
         InChatMsg::CloseMenu => {}
         InChatMsg::Do(action) => return run(app, action),
+        InChatMsg::Fold(card) => {
+            app.panel.session.ui.update(InChatMsg::Fold(card));
+            save_folded(app);
+        }
+        InChatMsg::GoTo(card) => {
+            if app.panel.session.ui.folded.remove(&card) {
+                save_folded(app);
+            }
+            return reveal(card);
+        }
+        InChatMsg::StopYes => return stop_port(app),
+        InChatMsg::StopNo => app.panel.session.ui.stop = None,
+        InChatMsg::Stopped(result) => {
+            app.status = result.unwrap_or_else(|error| error);
+            app.services.ports_next = None;
+        }
         InChatMsg::Move(card, step) => {
             let order = moved(&app.settings.sessions.chat_order, card, step);
             super::change_settings(app, |s| s.sessions.chat_order = order);

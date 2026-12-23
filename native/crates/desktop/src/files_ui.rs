@@ -14,7 +14,7 @@ pub use scm_panel::{
     ScmMenu, ScmPanel, ScmUi,
 };
 pub use side_tools::{DepsTab, PrTab, ToolTabMsg};
-pub use testing::TestingState;
+pub use testing::{Node as TestNode, Status as TestStatus, TestingState};
 
 use crate::app::files::editor::EditorDocument;
 use crate::files_load::{DiskSeen, DiskStamp, SaveFailure, Saved, ViewFile};
@@ -405,6 +405,8 @@ pub struct FilesState {
     pub profiler: ProfilerState,
     /// Source control status and controls for this project.
     pub scm: ScmState,
+    /// The finder, tab menus, marked rows and the side editor.
+    pub shell: crate::files_shell::ShellState,
 }
 
 /// One project file written by one or more open sessions.
@@ -727,6 +729,25 @@ pub struct FilesDebugState {
     pub pending_config: Option<String>,
     /// Selected frame index in the current stack.
     pub selected_frame: Option<usize>,
+    /// Whether this project's saved breakpoints were asked for, and whether they arrived.
+    pub asked: bool,
+    pub loaded: bool,
+    /// The line whose breakpoint menu is open (file, one-based line, where).
+    pub line_menu: Option<(String, usize, iced::Point)>,
+    /// The breakpoint detail being written.
+    pub prompt: Option<crate::app::files::breakpoints::Prompt>,
+    /// Whether removing every breakpoint awaits confirmation.
+    pub confirm_remove_all: bool,
+    /// The lines of open files as their breakpoints last saw them.
+    pub seen: std::collections::HashMap<(String, String), crate::app::files::breakpoints::Seen>,
+    /// The app whose output is shown; the latest when none is chosen.
+    pub output_app: Option<String>,
+    /// Whether the run bar's list of running apps is open.
+    pub running_open: bool,
+    /// Apps whose "Restart to apply" was put off.
+    pub restart_later: HashSet<String>,
+    /// The latest Hot Reload report.
+    pub hot: Option<dawsha_debug::model::HotReloadEvent>,
 }
 
 impl FilesDebugState {
@@ -735,7 +756,24 @@ impl FilesDebugState {
         use dawsha_debug::model::{DebugEvent, SessionState};
         match event {
             DebugEvent::Apps(apps) => {
-                let next = apps.last().map(|app| app.id.as_str());
+                if !apps
+                    .iter()
+                    .any(|app| Some(&app.id) == self.output_app.as_ref())
+                {
+                    self.output_app = None;
+                }
+                self.restart_later
+                    .retain(|id| apps.iter().any(|app| app.id == *id && app.restart_needed));
+                if apps
+                    .iter()
+                    .all(|app| app.mode != dawsha_debug::model::RunMode::Hot)
+                {
+                    self.hot = None;
+                }
+                let next = self
+                    .output_app
+                    .as_deref()
+                    .or(apps.last().map(|app| app.id.as_str()));
                 if self
                     .output_key
                     .as_ref()
@@ -748,7 +786,11 @@ impl FilesDebugState {
             }
             DebugEvent::Output {
                 app_id, text, seq, ..
-            } if self.apps.last().is_some_and(|app| app.id == app_id)
+            } if self
+                .output_app
+                .as_ref()
+                .or(self.apps.last().map(|app| &app.id))
+                == Some(&app_id)
                 && self
                     .output_key
                     .as_ref()
@@ -794,7 +836,8 @@ impl FilesDebugState {
                     None => format!("{state:?}: {percent}%"),
                 });
             }
-            DebugEvent::Breakpoints { .. } | DebugEvent::Hot(_) | DebugEvent::Build { .. } => {}
+            DebugEvent::Hot(report) => self.hot = Some(report),
+            DebugEvent::Breakpoints { .. } | DebugEvent::Build { .. } => {}
             DebugEvent::Output { .. } => {}
         }
     }
@@ -1008,6 +1051,8 @@ impl FilesState {
         next.column_drag_start = self.column_drag_start;
         next.inspector_tab = self.inspector_tab;
         next.inspector_hidden = self.inspector_hidden;
+        next.shell.explorer_hidden = self.shell.explorer_hidden;
+        next.shell.follow = self.shell.follow;
         // A half-typed comment travels along, so it can be saved for the checkout it was written in.
         next.scm.panel.editing = self.scm.panel.editing.take();
     }
@@ -1316,6 +1361,8 @@ pub enum LocationMenu {
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// The finder, tabs, tree marks and side editor.
+    Shell(crate::files_shell::ShellMsg),
     /// The preview of a Markdown, picture or diagram tab.
     Preview(crate::app::files::preview::PreviewMsg),
     /// Opens or closes the Changes section.
@@ -1654,6 +1701,20 @@ pub enum FilesMsg {
     DebugConfigField(&'static str, String),
     /// Save the configuration form.
     DebugSave,
+    /// The breakpoint menu, its details and removing all.
+    Breakpoint(crate::app::files::breakpoints::BreakpointMsg),
+    /// Stops one running app.
+    DebugStopApp(String),
+    /// Restarts one running app.
+    DebugRestartApp(String),
+    /// Shows one app's output.
+    DebugShowOutput(String),
+    /// Opens or closes the list of running apps.
+    DebugRunningToggle,
+    /// Puts off restarting an app to apply saved changes.
+    DebugRestartLater(String),
+    /// Opens a running app's address.
+    DebugOpenUrl(String),
     /// Toggle a breakpoint at a project's file and line.
     DebugToggleBreakpoint(String, usize),
     /// Remove a breakpoint from the panel.
@@ -1844,6 +1905,20 @@ pub enum FilesMsg {
     TestingCancel,
     /// Include coverage in the next run.
     TestingCoverage(bool),
+    /// The tests filter changed.
+    TestingFilter(String),
+    /// A row of the tests tree was pressed.
+    TestingRow(String),
+    /// Runs the tests under a row.
+    TestingRunMany(Vec<String>),
+    /// Debugs one test.
+    TestingDebug(String),
+    /// Turns rerunning on save on or off.
+    TestingRerunOnSave(bool),
+    /// A file was saved; its tests may be due a rerun.
+    TestingSaved(String),
+    /// The wait after a save ended.
+    TestingRerunDue(u64),
     /// A test discovery completed.
     TestingDiscovered(Result<dawsha_testing::model::Discovery, String>),
     /// A queued test result arrived.

@@ -43,3 +43,12 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     );
     Some(super::pip_over::over_pip(app, card, WIDTH))
 }
+
+/// The room the note takes, counting two lines of text for each of its lines.
+pub(super) fn room(app: &App) -> Option<iced::Rectangle> {
+    let note = app.pip_life.note.as_ref()?;
+    let rows = note.lines.len() as f32 * 2.0 + if note.title.is_some() { 1.0 } else { 0.0 };
+    let buttons = if note.actions.is_empty() { 0.0 } else { 40.0 };
+    let height = rows * 20.0 + buttons + 32.0;
+    Some(super::pip_over::card_room(app, WIDTH, height))
+}

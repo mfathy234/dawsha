@@ -2,9 +2,18 @@
 
 use super::view_state::{Matches, State, MATCH_LIMIT};
 use super::Marks;
-use crate::ui::code_layout::{boundaries, line_height};
+use crate::ui::code_layout::{boundaries, line_height, TEXT_LEFT};
 use dawsha_editor::{Buffer, FindOptions};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// Where an offset stands inside the editor, and the editor's size.
+#[derive(Debug, Clone, Copy)]
+pub struct CaretAt {
+    pub x: f32,
+    pub top: f32,
+    pub line: f32,
+    pub editor: iced::Size,
+}
 
 /// The view state of one document.
 #[derive(Clone, Default)]
@@ -19,6 +28,11 @@ impl std::fmt::Debug for DocumentView {
 impl DocumentView {
     pub(super) fn lock(&self) -> MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether two handles are one view.
+    pub fn shares(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 
     /// Asks the next redraw to bring the caret into view even though it did not move.
@@ -77,6 +91,27 @@ impl DocumentView {
             return None;
         }
         Some(buffer.offset_of(state.position_on(buffer, target, x)))
+    }
+
+    /// Where the text at an offset stands inside the editor: its left edge and the top of its row.
+    pub fn caret_at(&self, buffer: &Buffer, offset: usize) -> Option<CaretAt> {
+        let state = self.lock();
+        let setup = state.setup?;
+        let position = buffer.position_of(offset);
+        let segment = state.segment_of(buffer, position);
+        let x = segment.x(
+            &boundaries(&segment.shown, setup.font_size),
+            position.column,
+        );
+        let height = line_height(setup.font_size);
+        let row = state.rows.row_of(position.line) + segment.sub;
+        let top = state.top() + row as f32 * height - state.scroll.1;
+        Some(CaretAt {
+            x: TEXT_LEFT + x - state.scroll.0,
+            top,
+            line: height,
+            editor: setup.size,
+        })
     }
 
     /// Find's matches in the buffer, searched once for each text, query and switches.

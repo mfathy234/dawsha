@@ -18,6 +18,7 @@ pub(super) fn notes(look: &Look, text: &str) -> Element<'static, Msg> {
         copy: &|text| Msg::Sidebar(crate::app::sidebar::SidebarMsg::Copy(text)),
         diagram: &|_, _| None,
         marks: &Marks::default(),
+        select: None,
     };
     chat_text::blocks(&ctx, &dawsha_chat::markdown::parse(text))
 }

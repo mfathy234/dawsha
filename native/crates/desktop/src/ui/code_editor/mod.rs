@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-pub use document_view::DocumentView;
+pub use document_view::{CaretAt, DocumentView};
 pub use rows::{follow, RowMap};
 pub use view_state::{Matches, MATCH_LIMIT};
 pub use widget::{code_editor, CodeEditor};
@@ -116,6 +116,8 @@ impl Marks {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
     Breakpoint,
+    /// A breakpoint's menu: a right press in the gutter, or a shift press on its mark.
+    Menu,
     Test,
     Change,
     Number,

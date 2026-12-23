@@ -1,8 +1,10 @@
 //! The web views. Every value here stays on the window thread.
 
 use crate::page::{self, Pick};
+use crate::preview::{self, Load, PreviewPage, DOCUMENT};
 use crate::{event_sender, BrowserEvent, Operation, PaneId, NO_WEBVIEW};
-use dawsha_winsafe::webview::{self, PageSignal};
+use dawsha_winsafe::webview::{self, PageSignal, PreviewSignal};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
@@ -119,6 +121,101 @@ pub(super) fn create<W: HasWindowHandle>(
         Rc::new(move |signal| report(id, signal)),
     )?;
     page::watch_console(id, &webview)?;
+    let entry = Entry {
+        view,
+        pick: Rc::default(),
+        _context: context,
+    };
+    VIEWS.with(|views| views.borrow_mut().insert(id, Rc::new(entry)));
+    Ok(())
+}
+
+/// The preview's own requests never resolve a name or use a proxy, so not even a preconnect can leave. The first
+/// part is what wry passes by default.
+const PREVIEW_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --no-proxy-server --host-resolver-rules=\"MAP * ~NOTFOUND\" --disable-background-networking";
+
+fn answer(page: &PreviewPage, url: &str) -> wry::http::Response<Cow<'static, [u8]>> {
+    let found = match preview::load_of(url) {
+        Load::Document => Some(("text/html; charset=utf-8", page.html.as_bytes().to_vec())),
+        Load::Asset(path) => page.files.as_ref().and_then(|read| read(&path)),
+        Load::Blocked => None,
+    };
+    let status = if found.is_some() { 200 } else { 404 };
+    let (kind, body) = found.unwrap_or(("text/plain", Vec::new()));
+    let mut response = wry::http::Response::new(Cow::Owned(body));
+    *response.status_mut() = wry::http::StatusCode::from_u16(status).unwrap_or_default();
+    let policy = preview::policy(page.files.is_some());
+    for (name, value) in [
+        ("content-type", kind),
+        ("content-security-policy", policy.as_str()),
+        ("x-content-type-options", "nosniff"),
+        ("x-dns-prefetch-control", "off"),
+        ("cache-control", "no-store"),
+        // The sandboxed page has no origin of its own, which fonts need allowed.
+        ("access-control-allow-origin", "*"),
+    ] {
+        if let Ok(value) = wry::http::HeaderValue::from_str(value) {
+            response.headers_mut().insert(name, value);
+        }
+    }
+    response
+}
+
+/// A view for untrusted HTML, in a private profile of its own that keeps nothing.
+pub(super) fn create_preview<W: HasWindowHandle>(
+    id: PaneId,
+    window: &W,
+    profile: &Path,
+    page: PreviewPage,
+) -> Result<(), String> {
+    let mut context = WebContext::new(Some(profile.to_path_buf()));
+    let view = WebViewBuilder::new_with_web_context(&mut context)
+        .with_asynchronous_custom_protocol("dawsha-preview".into(), move |_, request, responder| {
+            let page = page.clone();
+            // wry names the request by its protocol again; the rules are written for what the page asks.
+            let url = request.uri().to_string().replacen(
+                "dawsha-preview://",
+                "http://dawsha-preview.",
+                1,
+            );
+            // Files are read away from the window thread.
+            std::thread::spawn(move || responder.respond(answer(&page, &url)));
+        })
+        .with_additional_browser_args(PREVIEW_ARGUMENTS)
+        .with_url("about:blank")
+        .with_visible(false)
+        .with_focused(false)
+        .with_incognito(true)
+        .with_general_autofill_enabled(false)
+        .with_browser_accelerator_keys(false)
+        .with_devtools(false)
+        .with_javascript_disabled()
+        .with_permission_handler(|_| PermissionResponse::Deny)
+        .with_download_started_handler(|_, _| false)
+        .build_as_child(window)
+        .map_err(|error| start_failure(&error.to_string()))?;
+    let opened = Cell::new(None);
+    webview::guard_preview(
+        &view.webview(),
+        &view.controller(),
+        preview::stays,
+        preview::may_load,
+        Rc::new(move |signal| match signal {
+            PreviewSignal::Focused => publish(id, BrowserEvent::Focused),
+            PreviewSignal::Link(url) => {
+                let quiet = opened
+                    .get()
+                    .is_none_or(|at: Instant| at.elapsed() >= POPUP_PAUSE);
+                if quiet && preview::leaves_for_web(&url) {
+                    opened.set(Some(Instant::now()));
+                    publish(id, BrowserEvent::ExternalLink(url));
+                }
+            }
+        }),
+    )?;
+    view.load_url(DOCUMENT)
+        .map_err(|error| start_failure(&error.to_string()))?;
     let entry = Entry {
         view,
         pick: Rc::default(),

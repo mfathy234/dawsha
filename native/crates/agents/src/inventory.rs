@@ -237,6 +237,10 @@ pub struct SkillUse {
     pub name: String,
     /// Number of uses seen in the readable log.
     pub uses: usize,
+    /// The skill's `SKILL.md`, when the log named it.
+    pub path: String,
+    /// Whether a typed slash command started it.
+    pub typed: bool,
 }
 
 /// Counts shown in the In this chat inventory.
@@ -265,6 +269,8 @@ pub struct InventoryTotals {
 pub struct ChatInventory {
     /// Whether the session's log was found.
     pub log_found: bool,
+    /// Whether the log was so long that only its newest part was counted.
+    pub truncated: bool,
     /// Latest plan written in the log.
     pub plan: Vec<InventoryStep>,
     /// Helpers named in the parent transcript.
@@ -328,6 +334,7 @@ pub struct InventoryParser {
     failed_servers: Vec<FailedServer>,
     skills: BTreeMap<String, usize>,
     typed_skill: Option<String>,
+    skill_marks: SkillMarks,
     pulls: BTreeMap<String, PullRequest>,
     pending_pulls: BTreeMap<String, (String, String)>,
     files_read: BTreeSet<String>,
@@ -351,6 +358,7 @@ impl InventoryParser {
             failed_servers: Vec::new(),
             skills: BTreeMap::new(),
             typed_skill: None,
+            skill_marks: SkillMarks::default(),
             pulls: BTreeMap::new(),
             pending_pulls: BTreeMap::new(),
             files_read: BTreeSet::new(),
@@ -399,7 +407,12 @@ impl InventoryParser {
                 ),
             }
             if agent == InventoryAgent::Claude {
-                claude_typed_skill(&record, &mut self.typed_skill, &mut self.skills);
+                claude_typed_skill(
+                    &record,
+                    &mut self.typed_skill,
+                    &mut self.skills,
+                    &mut self.skill_marks,
+                );
             }
             connector_results(
                 agent,
@@ -411,7 +424,13 @@ impl InventoryParser {
             );
             record_failed_servers(agent, &record, &mut self.failed_servers);
             self.activity.observe(agent, &record);
-            collect_reads(agent, &record, &mut self.files_read, &mut self.skills);
+            collect_reads(
+                agent,
+                &record,
+                &mut self.files_read,
+                &mut self.skills,
+                &mut self.skill_marks,
+            );
             let at_ms = record
                 .get("timestamp")
                 .and_then(Value::as_str)
@@ -436,6 +455,7 @@ impl InventoryParser {
         let activity = self.activity.clone().finish();
         ChatInventory {
             log_found: false,
+            truncated: false,
             plan: self.plan.clone(),
             helpers: self
                 .helpers
@@ -478,7 +498,17 @@ impl InventoryParser {
                 .skills
                 .clone()
                 .into_iter()
-                .map(|(name, uses)| SkillUse { name, uses })
+                .map(|(name, uses)| SkillUse {
+                    path: self
+                        .skill_marks
+                        .paths
+                        .get(&name)
+                        .cloned()
+                        .unwrap_or_default(),
+                    typed: self.skill_marks.typed.contains(&name),
+                    name,
+                    uses,
+                })
                 .collect(),
             pulls: pull_rows,
             files_read: self.files_read.iter().take(2000).cloned().collect(),
@@ -822,10 +852,27 @@ fn touch_pull(
     );
 }
 
+/// What is known about a skill besides how often it ran.
+#[derive(Debug, Clone, Default)]
+struct SkillMarks {
+    paths: BTreeMap<String, String>,
+    typed: BTreeSet<String>,
+}
+
+fn skill_file(folder: &str) -> String {
+    let folder = folder.trim_end_matches(['/', '\\']);
+    let separator = if folder.contains('\\') { '\\' } else { '/' };
+    format!("{folder}{separator}SKILL.md")
+        .chars()
+        .take(512)
+        .collect()
+}
+
 fn claude_typed_skill(
     record: &Value,
     typed: &mut Option<String>,
     skills: &mut BTreeMap<String, usize>,
+    marks: &mut SkillMarks,
 ) {
     let kind = record
         .get("type")
@@ -865,6 +912,17 @@ fn claude_typed_skill(
         .is_some_and(|source| !source.is_empty())
     {
         *typed = None;
+        let last = folder
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default();
+        let ran = skills
+            .keys()
+            .find(|name| name.rsplit(':').next() == Some(last));
+        if let Some(name) = ran {
+            marks.paths.insert(name.clone(), skill_file(folder));
+        }
         return;
     }
     let folder_name = folder
@@ -872,11 +930,14 @@ fn claude_typed_skill(
         .rsplit(['/', '\\'])
         .next()
         .map_or("", |value| value);
-    let name = match typed.take() {
-        Some(value) => value,
-        None => folder_name.to_string(),
-    };
+    let command = typed.take();
+    let by_command = command.is_some();
+    let name = command.unwrap_or_else(|| folder_name.to_string());
     if !name.is_empty() {
+        marks.paths.insert(name.clone(), skill_file(folder));
+        if by_command {
+            marks.typed.insert(name.clone());
+        }
         add_count(skills, name);
     }
 }
@@ -1124,6 +1185,7 @@ fn collect_reads(
     record: &Value,
     files: &mut BTreeSet<String>,
     skills: &mut BTreeMap<String, usize>,
+    marks: &mut SkillMarks,
 ) {
     let calls = match agent {
         InventoryAgent::Claude | InventoryAgent::Agy => record
@@ -1162,6 +1224,9 @@ fn collect_reads(
         {
             for path in paths {
                 if let Some(skill) = skill_from_path(&path) {
+                    marks
+                        .paths
+                        .insert(skill.clone(), path.chars().take(512).collect());
                     add_count(skills, skill);
                     continue;
                 }

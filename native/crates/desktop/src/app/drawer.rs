@@ -3,12 +3,15 @@
 
 use super::{App, Msg};
 use crate::settings_more::{DRAWER_MAX, DRAWER_MIN};
+use commands::{Commands, Done};
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::Message;
+use dawsha_core::message::{Message, TerminalEventData};
 use dawsha_core::snapshot::Snapshot;
 use iced::keyboard::{self, key};
 use iced::Task;
 use std::collections::{HashMap, HashSet};
+
+pub mod commands;
 
 /// Request ids of drawers, apart from every other asker's: scheduled starts own `1 << 62` and up.
 const REQUESTS: u64 = 1 << 61;
@@ -29,6 +32,10 @@ pub struct Drawer {
     pub snapshot: Option<Snapshot>,
     /// The folder the shell started in.
     pub folder: String,
+    /// The commands the shell reported as finished.
+    done: Vec<Done>,
+    /// The "Commands" view, while it stands in place of the live shell.
+    pub commands: Option<Commands>,
     size: (u16, u16),
 }
 
@@ -53,6 +60,11 @@ pub enum DrawerMsg {
     Height(f32),
     NewSession(usize),
     Wheel(SessionId, i32),
+    /// Swaps the live shell and its list of commands.
+    Commands(usize),
+    Filter(usize, String),
+    Fold(usize, usize),
+    FoldAll(usize),
 }
 
 /// The height an open drawer takes in a pane this tall, grip and head included.
@@ -69,7 +81,15 @@ pub fn height(app: &App, pane: SessionId, pane_height: f32) -> f32 {
 pub(super) fn input_target(app: &App) -> Option<SessionId> {
     let pane = app.panes.get(app.focused)?;
     let drawer = app.drawers.get(pane.snapshot.session)?;
-    drawer.focused.then_some(drawer.session).flatten()
+    (drawer.focused && drawer.commands.is_none())
+        .then_some(drawer.session)
+        .flatten()
+}
+
+/// The connection to the supervisor is gone, and the drawers' shells with it.
+pub(crate) fn lost(app: &mut App) {
+    app.drawers.by_pane.clear();
+    app.drawers.asked.clear();
 }
 
 /// Ctrl+`.
@@ -118,6 +138,24 @@ pub(super) fn update(app: &mut App, message: DrawerMsg) -> Task<Msg> {
             }
         }
         DrawerMsg::Wheel(session, lines) => app.send(Message::Scroll { session, lines }),
+        DrawerMsg::Commands(index) => return commands::swap(app, index),
+        DrawerMsg::Filter(index, text) => {
+            if let Some(commands) = commands::of(app, index) {
+                commands.filter = text;
+            }
+        }
+        DrawerMsg::Fold(index, at) => {
+            if let Some(commands) = commands::of(app, index) {
+                if !commands.folded.remove(&at) {
+                    commands.folded.insert(at);
+                }
+            }
+        }
+        DrawerMsg::FoldAll(index) => {
+            if let Some(commands) = commands::of(app, index) {
+                commands.fold_all();
+            }
+        }
     }
     Task::none()
 }
@@ -136,6 +174,7 @@ fn toggle(app: &mut App, index: usize) {
         if let Some(drawer) = app.drawers.by_pane.get_mut(&owner) {
             drawer.open = false;
             drawer.focused = false;
+            drawer.commands = None;
         }
         super::panes::resize_all(app);
         return;
@@ -220,6 +259,21 @@ pub(super) fn take(app: &mut App, message: &Message) -> bool {
         }
         return true;
     }
+    if let Message::History { request, rows, .. } = message {
+        if !(REQUESTS..REQUESTS_END).contains(request) {
+            return false;
+        }
+        for drawer in app.drawers.by_pane.values_mut() {
+            let done = &drawer.done;
+            if let Some(commands) = drawer.commands.as_mut() {
+                if commands.request == Some(*request) {
+                    commands.request = None;
+                    commands.arrived(rows, done);
+                }
+            }
+        }
+        return true;
+    }
     let Some(session) = session_of(message) else {
         return false;
     };
@@ -245,6 +299,26 @@ pub(super) fn take(app: &mut App, message: &Message) -> bool {
                     super::panes::resize_all(app);
                 }
             }
+        }
+        Message::TerminalEvent {
+            event:
+                TerminalEventData::CommandFinished {
+                    exit_code,
+                    duration_ms,
+                    command,
+                    ..
+                },
+            ..
+        } => {
+            if let Some(drawer) = app.drawers.by_pane.get_mut(&owner) {
+                let finished = Done {
+                    command: command.clone(),
+                    exit: Some(i64::from(*exit_code)),
+                    duration_ms: *duration_ms,
+                };
+                commands::keep(&mut drawer.done, finished);
+            }
+            commands::read_history(app, owner);
         }
         Message::Delta(delta) => {
             if let Some(held) = app

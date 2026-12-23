@@ -43,7 +43,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 }
                 let is_active = app.files.active_path() == Some(path.as_str());
                 app.files.editors.insert(path.clone(), document);
-                app.files.editor_focus = true;
+                if app.files.shell.quiet_open.as_deref() == Some(path.as_str()) {
+                    app.files.shell.quiet_open = None;
+                } else {
+                    app.files.editor_focus = true;
+                }
                 if loaded_index.is_some() {
                     let outline = if is_active {
                         navigation::outline_refresh(app)

@@ -3,7 +3,7 @@
 use super::super::{App, Msg};
 use super::debug_runtime::DebugRuntime;
 use crate::files_ui::FilesMsg;
-use dawsha_debug::model::{DebugEvent, RunMode, RunOptions, RunOutcome};
+use dawsha_debug::model::{DebugEvent, DebugTestTarget, RunMode, RunOptions, RunOutcome};
 #[path = "debug_inspect.rs"]
 mod inspect;
 use iced::Task;
@@ -34,6 +34,7 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
                             )
                         {
                             run_app.restart_needed = true;
+                            state.debug.restart_later.remove(&run_app.id);
                         }
                     }
                 }
@@ -41,8 +42,13 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
                     runtime.run.file_saved(folder, path);
                 }
             }
-            Some(Task::none())
+            Some(if app.files.folder.as_ref() == Some(folder) {
+                Task::done(Msg::Files(FilesMsg::TestingSaved(path.clone())))
+            } else {
+                Task::none()
+            })
         }
+        FilesMsg::TestingDebug(id) => Some(debug_test(app, id)),
         FilesMsg::DebugHot => Some(start(app, RunMode::Hot)),
         FilesMsg::DebugNextPort => Some(retry_next_port(app)),
         FilesMsg::DebugStopPortOwner => {
@@ -72,7 +78,33 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
             }
         }
         FilesMsg::DebugStop => Some(stop(app)),
+        FilesMsg::DebugStopApp(id) => Some(stop_app(app, id.clone())),
+        FilesMsg::DebugRestartApp(id) => Some(restart_app(app, id.clone())),
+        FilesMsg::DebugShowOutput(id) => {
+            app.files.debug.running_open = false;
+            app.files.debug.output_app = Some(id.clone());
+            app.files.debug.output.clear();
+            app.files.debug.output_key = None;
+            app.files.bottom_panel = crate::files_ui::FilesBottomPanel::Run;
+            app.files.bottom_panel_open = true;
+            Some(poll(app))
+        }
+        FilesMsg::DebugRunningToggle => {
+            app.files.debug.running_open = !app.files.debug.running_open;
+            Some(Task::none())
+        }
+        FilesMsg::DebugRestartLater(id) => {
+            app.files.debug.restart_later.insert(id.clone());
+            Some(Task::none())
+        }
+        FilesMsg::DebugOpenUrl(url) => {
+            if let Err(error) = crate::external::open_web_url(url) {
+                app.files.debug.error = Some(error);
+            }
+            Some(Task::none())
+        }
         FilesMsg::DebugAskStopAll => {
+            app.files.debug.running_open = false;
             app.files.debug.confirm_stop_all = app.files.debug.apps.iter().any(app_is_active);
             Some(Task::none())
         }
@@ -270,6 +302,18 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
         }
         FilesMsg::DebugOutcome(result) => {
             app.files.debug.starting = false;
+            // The questions and failures a start can end in are answered in the Run panel.
+            if matches!(
+                result,
+                Ok(RunOutcome::NeedsTrust(_)
+                    | RunOutcome::DebuggerMissing { .. }
+                    | RunOutcome::PortInUse { .. }
+                    | RunOutcome::BuildFailed { .. })
+                    | Err(_)
+            ) {
+                app.files.bottom_panel = crate::files_ui::FilesBottomPanel::Run;
+                app.files.bottom_panel_open = true;
+            }
             match result {
                 Ok(RunOutcome::NeedsTrust(prompt)) => {
                     app.files.debug.trust_prompt = Some(prompt.clone())
@@ -360,6 +404,52 @@ fn start_id(app: &mut App, id: String, mode: RunMode) -> Task<Msg> {
     )
 }
 
+/// Runs one test under the debugger; the runners that have one are Vitest and Jest.
+fn debug_test(app: &mut App, id: &str) -> Task<Msg> {
+    use dawsha_debug::model::TestFramework as Runner;
+    use dawsha_testing::model::TestFramework;
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let target = app
+        .files
+        .testing
+        .tests
+        .iter()
+        .find(|test| test.id == id)
+        .and_then(|test| {
+            let framework = match test.framework {
+                TestFramework::Vitest => Runner::Vitest,
+                TestFramework::Jest => Runner::Jest,
+                TestFramework::Dotnet | TestFramework::Pytest => return None,
+            };
+            Some(DebugTestTarget {
+                framework,
+                file: test.file.clone()?,
+                name: test.name.clone(),
+            })
+        });
+    let Some(target) = target else {
+        app.files.testing.message =
+            Some("Debugging a test works for Vitest and Jest tests with a known file.".to_string());
+        return Task::none();
+    };
+    app.files.debug.starting = true;
+    app.files.debug.pending_mode = Some(RunMode::Debug);
+    app.files.debug.error = None;
+    app.files.bottom_panel = crate::files_ui::FilesBottomPanel::Run;
+    app.files.bottom_panel_open = true;
+    let runtime = DebugRuntime::for_app(app);
+    let options = RunOptions {
+        test: Some(target),
+        port: None,
+    };
+    Task::perform(
+        async move { runtime.run.run(&folder, "test", RunMode::Debug, options) },
+        |result| Msg::Files(FilesMsg::DebugOutcome(Ok(result))),
+    )
+}
+
 fn retry_next_port(app: &mut App) -> Task<Msg> {
     let Some((port, _)) = app.files.debug.port_failure else {
         return Task::none();
@@ -403,10 +493,20 @@ fn stop_port_owner(app: &mut App) -> Task<Msg> {
     )
 }
 
+fn latest(app: &App) -> Option<String> {
+    let apps = &app.files.debug.apps;
+    apps.iter()
+        .rev()
+        .find(|run| app_is_active(run))
+        .map(|run| run.id.clone())
+}
+
 fn stop(app: &mut App) -> Task<Msg> {
-    let Some(app_id) = app.files.debug.apps.last().map(|app| app.id.clone()) else {
-        return Task::none();
-    };
+    latest(app).map_or_else(Task::none, |id| stop_app(app, id))
+}
+
+fn stop_app(app: &mut App, app_id: String) -> Task<Msg> {
+    app.files.debug.running_open = false;
     let runtime = DebugRuntime::for_app(app);
     Task::perform(
         async move { runtime.run.stop(&app_id).map_err(|error| error.to_string()) },
@@ -440,9 +540,12 @@ fn app_is_active(app: &dawsha_debug::model::RunApp) -> bool {
 }
 
 fn restart(app: &mut App) -> Task<Msg> {
-    let Some(app_id) = app.files.debug.apps.last().map(|app| app.id.clone()) else {
-        return Task::none();
-    };
+    latest(app).map_or_else(Task::none, |id| restart_app(app, id))
+}
+
+fn restart_app(app: &mut App, app_id: String) -> Task<Msg> {
+    app.files.debug.running_open = false;
+    app.files.debug.restart_later.remove(&app_id);
     app.files.debug.starting = true;
     let runtime = DebugRuntime::for_app(app);
     Task::perform(async move { runtime.run.restart(&app_id) }, |result| {
@@ -455,6 +558,7 @@ fn poll(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let folder = app.files.folder.clone();
+    let chosen = app.files.debug.output_app.clone();
     Task::perform(
         async move {
             let mut events = runtime.drain();
@@ -464,7 +568,11 @@ fn poll(app: &mut App) -> Task<Msg> {
                 .into_iter()
                 .filter(|app| folder.as_deref() == Some(app.folder.as_str()))
                 .collect();
-            if let Some(app) = apps.last() {
+            let shown = apps
+                .iter()
+                .find(|app| chosen.as_deref() == Some(app.id.as_str()))
+                .or(apps.last());
+            if let Some(app) = shown {
                 let app_id = app.id.clone();
                 let (text, seq) = runtime.run.output(&app_id);
                 events.push(DebugEvent::Apps(apps));

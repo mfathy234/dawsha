@@ -12,6 +12,7 @@ const TOOL_HEIGHT: f32 = 26.0;
 const BUBBLE_WIDTH: f32 = 547.0;
 const COLUMN_WIDTH: f32 = 720.0;
 const MARK_SIDE: f32 = 18.0;
+const MENU_WIDTH: f32 = 168.0;
 
 /// What a tool row reads.
 pub struct ToolLine {
@@ -326,4 +327,32 @@ pub fn column_beside_bar<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Eleme
     container(column(content))
         .padding(iced::Padding::ZERO.right(super::layout::LIST_BAR_ROOM))
         .into()
+}
+
+/// The one-row menu of a selection.
+pub fn selection_menu<'a, M: Clone + 'a>(
+    look: &Look,
+    label: &str,
+    hint: Option<String>,
+    on_press: M,
+) -> Element<'a, M> {
+    let row = super::menu::menu_row(
+        look,
+        super::Lead::Icon(super::icons::COPY),
+        label,
+        hint,
+        false,
+        Some(on_press),
+    );
+    let style = super::card::card_style(look);
+    let pop = look.p.pop;
+    iced::widget::opaque(
+        iced::widget::container(row)
+            .width(Length::Fixed(MENU_WIDTH))
+            .padding(super::tokens::SP1)
+            .style(move |_| iced::widget::container::Style {
+                background: Some(pop.into()),
+                ..style
+            }),
+    )
 }

@@ -3,9 +3,10 @@
 use super::{msg, Draw};
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::{App, Msg};
+use crate::chat_select::SelectMsg;
 use crate::ui::{self, chat_rows, Ink, Look, Role};
 use iced::alignment::Alignment;
-use iced::widget::row;
+use iced::widget::{container, row};
 use iced::Element;
 
 pub(super) fn find_bar(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
@@ -63,4 +64,16 @@ pub(super) fn working_line(draw: &Draw<'_>) -> Option<Element<'static, Msg>> {
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center);
     Some(line.into())
+}
+
+/// The right-click menu of the thread's selection, at the pointer.
+pub(super) fn copy_menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let at = app.chat.view.select.menu?;
+    let copy = crate::app::chat_select::msg(SelectMsg::Copy);
+    let card = chat_rows::selection_menu(look, "Copy", Some("Ctrl+C".into()), copy);
+    Some(
+        container(card)
+            .padding(iced::Padding::ZERO.top(at.y).left(at.x))
+            .into(),
+    )
 }

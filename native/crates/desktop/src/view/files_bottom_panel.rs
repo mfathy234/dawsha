@@ -139,15 +139,19 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.files.bottom_panel_open {
         let body = match app.files.bottom_panel {
             FilesBottomPanel::Run => {
-                super::files_debug::panel(&app.files.debug, app.files.active_path(), p)
+                iced::widget::container(super::files_debug::panel(&app.files.debug, p))
+                    .padding(iced::Padding::from([ui::tokens::SP2, 0.0]).left(ui::tokens::SP4))
+                    .into()
             }
             FilesBottomPanel::Problems => super::files_view::problems(&app.files, &look, counts),
             FilesBottomPanel::Config => super::files_explorer::config(&app.files, p),
             FilesBottomPanel::Dependencies => super::files_side_tools::dependencies(app, p),
             FilesBottomPanel::PullRequest => super::files_pr_tab::pull_request(app, p),
-            FilesBottomPanel::TestResults => {
-                super::files_testing::testing_view(&app.files.testing, p)
-            }
+            FilesBottomPanel::TestResults => super::files_testing::testing_view(
+                &app.files.testing,
+                app.settings.files_tests_rerun,
+                p,
+            ),
             FilesBottomPanel::Browser => super::files_browser::view(app, p),
         };
         panel = panel.push(

@@ -90,6 +90,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if super::drawer::is_toggle(event) && terminal_shown(app) {
         return super::drawer::update(app, super::drawer::DrawerMsg::Toggle(app.focused));
     }
+    if let Some(task) = crate::app::files::shell::key(app, event) {
+        return task;
+    }
     if let Some(task) = super::pane_menu::key(app, event) {
         return task;
     }
@@ -138,6 +141,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     }
     if !terminal_shown(app) {
         return Task::none();
+    }
+    if let Some(task) = super::drawer::commands::key(app, event) {
+        return task;
     }
     if let Some(step) = find_step(app, event) {
         return super::term_find::update(app, FindMsg::Step(step));
@@ -206,7 +212,8 @@ pub(crate) fn escape_request(app: &App) -> Option<u64> {
         || app.keyboard.wants_all_keys()
         || app.term.find.is_some()
         || app.term.open.is_some()
-        || (app.chat_shown() && app.chat.view.find.is_some());
+        || (app.chat_shown() && app.chat.view.find.is_some())
+        || (app.chat_shown() && super::chat_select::holds_escape(app));
     if elsewhere {
         return None;
     }
@@ -270,6 +277,9 @@ fn zoom_step(event: &keyboard::Event) -> Option<i8> {
 /// Ctrl+F finds in the chat; Esc closes find, and otherwise stops a working agent.
 fn chat_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     use super::chat_view::{self, ChatViewMsg};
+    if let Some(task) = super::chat_select::key(app, event) {
+        return Some(task);
+    }
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
         return None;
     };

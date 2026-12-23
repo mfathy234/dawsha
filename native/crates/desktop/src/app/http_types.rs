@@ -165,6 +165,8 @@ pub struct HttpState {
     pub diff: super::diff::DiffState,
     /// Whether response JSON is shown raw.
     pub response_raw: bool,
+    /// Whether an HTML response is shown as a page.
+    pub response_preview: bool,
     /// JSON editor for the selected request, including all supported auth and body kinds.
     pub editor: text_editor::Content,
     /// JavaScript editor for the selected request's active script phase.

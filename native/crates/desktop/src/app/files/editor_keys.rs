@@ -64,6 +64,14 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         return Some(task);
     }
     if matches!(key, Key::Named(Named::Escape)) {
+        let debug = &mut app.files.debug;
+        if debug.line_menu.take().is_some()
+            || debug.prompt.take().is_some()
+            || std::mem::take(&mut debug.confirm_remove_all)
+            || std::mem::take(&mut debug.running_open)
+        {
+            return Some(Task::none());
+        }
         let ui = &mut app.files.editor_ui;
         if ui.menu.take().is_some() || ui.hunk.take().is_some() || ui.settings_open {
             ui.settings_open = false;
@@ -77,6 +85,9 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     }
     if !app.files.editor_focus {
         return None;
+    }
+    if let Some(task) = super::assist::key(app, key, latin, modifiers) {
+        return Some(task);
     }
     let symbol = match key {
         Key::Named(Named::F12) if control => Some(NavQuery::Implementation),
@@ -137,6 +148,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     if typed.is_some() {
         app.files.last_editor_input = Some(std::time::Instant::now());
     }
+    let before = super::assist::before(&app.files);
     let document = active_document_for_reading(&mut app.files)?;
     if document.read_only && edits(key, latin, typed, modifiers) {
         app.files.notice = Some("This file is read-only.".to_string());
@@ -144,7 +156,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     }
     if let Some(typed) = typed.filter(|_| !matches!(key, Key::Named(Named::Enter | Named::Tab))) {
         let _ = document.editor.insert_text(typed);
-        return Some(Task::none());
+        return Some(super::assist::after(app, before, Some(typed)));
     }
     if chord {
         if let Some(latin) = latin {
@@ -253,7 +265,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         Key::Named(Named::PageDown) => document.move_page(1, page, shift),
         _ => return None,
     }
-    Some(Task::none())
+    Some(super::assist::after(app, before, None))
 }
 
 /// Moves the carets a row when lines wrap, else a line, stepping over folded ones.

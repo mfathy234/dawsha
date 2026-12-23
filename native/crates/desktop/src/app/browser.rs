@@ -25,6 +25,7 @@ fn wrap(message: BrowserMsg) -> Msg {
 pub fn wanted(app: &App) -> Option<(Rectangle, bool)> {
     let browser = &app.browser;
     let stage = browser.stage.filter(|_| browser.open)?;
+    let stage = crate::view::beside_pip(app, stage);
     let visible = !browser.url.is_empty()
         && stage.width > MIN_PAGE
         && stage.height > MIN_PAGE
@@ -110,6 +111,9 @@ pub(super) fn update(app: &mut App, message: BrowserMsg) -> Task<Msg> {
         }
         BrowserMsg::Escape => return escape(app),
         BrowserMsg::Event(id, event) => {
+            if id >= super::html_view::FIRST_ID {
+                return super::html_view::event(app, id, event);
+            }
             if id == app.browser.request && app.browser.open {
                 return page_event(app, event);
             }
