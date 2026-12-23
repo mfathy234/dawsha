@@ -1007,6 +1007,8 @@ pub struct App {
     pub suggestion_gate: dawsha_accounts::SuggestionGate,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
+    /// When something other than the clock last reached the window; it ticks slower after a while.
+    pub stirred: std::time::Instant,
     /// Whether the tray icon exists; without it the window is never hidden.
     pub tray_ready: bool,
     /// The highlight rule being typed and the lines its triggers have seen.
@@ -2389,6 +2391,7 @@ impl App {
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
+            stirred: std::time::Instant::now(),
             tray_ready: false,
             saved_dialog: None,
             preset_dialog: None,
@@ -2816,6 +2819,9 @@ fn append_draft(app: &mut App, text: &str) {
 
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    if !matches!(msg, Msg::Tick | Msg::TaskbarPoll) {
+        app.stirred = std::time::Instant::now();
+    }
     let (routed, msg, moved) = chat_panes::route(app, msg);
     let said = notes_history::said(app);
     let opened = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
