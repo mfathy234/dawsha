@@ -185,6 +185,11 @@ pub enum Message {
         session: SessionId,
         request: u64,
     },
+    /// Window to supervisor: drop a session's kept history; the screen and its recording stay. Only a supervisor
+    /// that answered with `FEATURE_CLEAR_HISTORY` may be sent this.
+    ClearHistory {
+        session: SessionId,
+    },
     /// Supervisor to window: the answer to `ReadHistory`.
     History {
         request: u64,
@@ -234,6 +239,8 @@ impl fmt::Debug for Picture {
 /// one answers with a `Welcome` carrying the same bit, and only then may either side use messages 33 and up.
 pub const FEATURES: u64 = 1 << 63;
 const FEATURE_IMAGES: u64 = 1 << 62;
+/// Set in a supervisor's `Welcome` answer when it takes `ClearHistory`.
+pub const FEATURE_CLEAR_HISTORY: u64 = 1 << 61;
 /// Set in a supervisor's answer when it reads [`Message::Paste`].
 pub const PASTES: u64 = 1;
 /// The largest image data one message carries.
@@ -573,6 +580,10 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u16(picture.height);
             w.bytes(&picture.data);
         }
+        Message::ClearHistory { session } => {
+            w.u8(37);
+            w.u64(session.0);
+        }
         Message::ReadHistory { session, request } => {
             w.u8(34);
             w.u64(session.0);
@@ -874,6 +885,9 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
                 },
             }
         }
+        37 => Message::ClearHistory {
+            session: SessionId(r.u64()?),
+        },
         34 => Message::ReadHistory {
             session: SessionId(r.u64()?),
             request: r.u64()?,

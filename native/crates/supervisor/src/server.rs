@@ -309,6 +309,12 @@ impl Supervisor {
         let generation = self.live().unwrap_or(0);
         match message {
             Message::Welcome { generation: asked } => self.features(asked),
+            Message::ClearHistory { session } => {
+                if let Some(kept) = self.sessions.get_mut(&session) {
+                    kept.clear_history();
+                    self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
+                }
+            }
             Message::ReadHistory { session, request } => {
                 let (rows, screen_top, offset) = self
                     .sessions
@@ -458,7 +464,9 @@ impl Supervisor {
         self.rich = true;
         self.cell_pixels = images.then_some((width, height));
         let mut out = vec![Message::Welcome {
-            generation: dawsha_core::message::FEATURES | dawsha_core::message::PASTES,
+            generation: dawsha_core::message::FEATURES
+                | dawsha_core::message::FEATURE_CLEAR_HISTORY
+                | dawsha_core::message::PASTES,
         }];
         for (id, session) in &mut self.sessions {
             session.set_images(self.cell_pixels);

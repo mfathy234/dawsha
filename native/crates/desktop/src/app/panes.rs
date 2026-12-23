@@ -3,7 +3,7 @@
 use super::{position, App};
 use crate::layout::Rect;
 use crate::pane::name_panes;
-use crate::theme::PANE_FOOT;
+use crate::theme::{GAP, PANE_FOOT};
 use dawsha_core::message::Message;
 
 pub(super) fn next_size(app: &App) -> (u16, u16) {
@@ -109,4 +109,34 @@ pub(super) fn remove_pane(app: &mut App, i: usize) {
 pub fn confirm_name(app: &App) -> Option<String> {
     let session = app.confirm_close?;
     position(app, session).map(|i| app.panes[i].name.clone())
+}
+
+/// The share of a maximised view a pinned pane takes, as in the released app.
+const SIDE_SHARE: f32 = 0.32;
+
+impl App {
+    /// The pinned pane that stands beside the maximised one.
+    pub(super) fn side_pane(&self) -> Option<usize> {
+        let shown = self.focused.min(self.panes.len().checked_sub(1)?);
+        (0..self.panes.len()).find(|&i| i != shown && self.awake(i) && self.panes[i].mine.pinned)
+    }
+
+    pub(super) fn with_side_pane(&self) -> Vec<(usize, Rect)> {
+        let area = self.grid_area();
+        let shown = self.focused.min(self.panes.len() - 1);
+        let Some(side) = self.side_pane().filter(|_| self.awake(shown)) else {
+            return Vec::new();
+        };
+        let width = (area.w * SIDE_SHARE).floor();
+        let main = Rect {
+            w: area.w - width - GAP,
+            ..area
+        };
+        let beside = Rect {
+            x: area.x + main.w + GAP,
+            w: width,
+            ..area
+        };
+        vec![(shown, main), (side, beside)]
+    }
 }

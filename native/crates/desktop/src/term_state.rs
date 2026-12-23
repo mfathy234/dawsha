@@ -41,6 +41,9 @@ pub enum Want {
     CopyReply,
     /// A double click at this screen row.
     Select(usize),
+    Export,
+    /// Continue in the agent of this launcher.
+    Handoff(usize),
 }
 
 pub enum Summary {
@@ -111,6 +114,8 @@ impl Pictures {
 pub struct State {
     /// The supervisor said it reads messages 33 and up.
     pub rich: bool,
+    /// The supervisor can drop a session's kept history.
+    pub can_clear: bool,
     /// The features last told to the supervisor: images, cell width and height.
     pub told: Option<(bool, u16, u16)>,
     pub request: u64,

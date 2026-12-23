@@ -84,6 +84,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if super::drawer::is_toggle(event) && terminal_shown(app) {
         return super::drawer::update(app, super::drawer::DrawerMsg::Toggle(app.focused));
     }
+    if let Some(task) = super::pane_menu::key(app, event) {
+        return task;
+    }
     if let Some(task) = super::db::key(app, event) {
         return task;
     }

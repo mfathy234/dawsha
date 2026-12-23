@@ -88,6 +88,10 @@ mod notify;
 mod ops;
 pub mod pages;
 pub mod palette;
+pub mod pane_menu;
+mod pane_menu_jobs;
+mod pane_menu_sub;
+mod pane_menu_transcript;
 mod pane_sessions;
 mod panel;
 mod panes;
@@ -722,6 +726,7 @@ pub struct App {
     pub keyboard: palette::CommandsState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
+    pub pane_menu: pane_menu::PaneMenu,
     /// The Sessions layouts: the board, the Side panel and the View menu's popups.
     pub sessions: sessions::SessionsState,
     /// Layout snapshots and the dialogs of named layouts.
@@ -1111,6 +1116,8 @@ pub enum Msg {
         Result<dawsha_git::SessionBaseline, String>,
     ),
     Start(usize),
+    /// The pane header's "…" menu.
+    PaneMenu(pane_menu::PaneMenuMsg),
     Focus(usize),
     Key(keyboard::Event),
     /// The command palette, the shortcut sheet and the Shortcuts settings.
@@ -2121,6 +2128,7 @@ impl App {
             quiet: Default::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
+            pane_menu: pane_menu::PaneMenu::default(),
             sessions: sessions::SessionsState::default(),
             layouts: self::layouts::LayoutsState::default(),
             tools: tools::ToolsState::default(),
@@ -2430,6 +2438,7 @@ impl App {
             | Layout::Projects
             | Layout::Inbox => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
+            Layout::Focus if self.side_pane().is_some() => self.with_side_pane(),
             Layout::Focus | Layout::Panel => {
                 let shown = self.focused.min(self.panes.len() - 1);
                 self.awake(shown)
@@ -3000,6 +3009,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::OpsRead { generation, result } => return ops::loaded(app, generation, result),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
+        Msg::PaneMenu(msg) => return pane_menu::update(app, msg),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
         Msg::Layouts(message) => return layouts::update(app, message),

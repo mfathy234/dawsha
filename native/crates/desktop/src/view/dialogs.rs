@@ -43,7 +43,7 @@ pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
         p,
         format!("Close {name}?"),
         format!("{name} is still running. Closing it ends the program and everything it started. This cannot be undone."),
-        format!("Close {name}"),
+        format!("Close {}", ui::fit_text(&name, 28)),
         Kind::Danger,
         Msg::ConfirmClose,
         Msg::CancelClose,
