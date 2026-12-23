@@ -42,7 +42,10 @@ fn folder(app: &App) -> Option<&str> {
 }
 
 fn in_repository(app: &App) -> bool {
-    folder(app).is_some_and(|f| matches!(app.pane_git_status.get(f), Some(PaneGitStatus::Ready(_))))
+    folder(app).is_some_and(|f| {
+        let root = app.pane_git_roots.get(f).map_or(f, |root| root);
+        matches!(app.pane_git_status.get(root), Some(PaneGitStatus::Ready(_)))
+    })
 }
 
 /// The next session after the focused one that waits for the user or finished unseen.

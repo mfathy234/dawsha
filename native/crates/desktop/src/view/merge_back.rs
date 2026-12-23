@@ -122,13 +122,18 @@ fn commit_box<'a>(look: &Look, dialog: &MergeDialog, dirty: usize) -> Element<'a
 fn dialog_view<'a>(look: &Look, dialog: &MergeDialog) -> Element<'a, Msg> {
     let overview = dialog.overview.as_ref();
     let mut body = column![ui::t(look, Role::DialogTitle, "Merge back")].spacing(ui::tokens::SP3);
+    // Once all is merged, "0 commits" would read as if nothing had happened.
+    let merged = dialog.done.is_some() && overview.is_some_and(|o| o.ahead == 0);
     body = body.push(match overview {
+        Some(_) if merged => Element::from(Space::new()),
         Some(overview) => ui::tc(look, Role::Secondary, Ink::Text2, summary(overview)).into(),
         None if dialog.busy => ui::empty_line(look, "Reading the worktree..."),
         None => Element::from(Space::new()),
     });
     if let Some(overview) = overview {
-        body = body.push(files(look, overview));
+        if !merged {
+            body = body.push(files(look, overview));
+        }
         if overview.worktree_dirty > 0 {
             body = body.push(commit_box(look, dialog, overview.worktree_dirty));
         }

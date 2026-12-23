@@ -179,3 +179,16 @@ fn reset_and_restore_all_bring_the_defaults_back_after_asking() {
     send(&mut app, CommandMsg::ConfirmRestore);
     assert!(app.settings.keybindings.is_empty());
 }
+
+#[test]
+fn the_pane_menu_takes_the_arrows_and_enter() {
+    use dawsha_desktop::app::sidebar::Menu;
+    let mut app = app();
+    app.sidebar.menu = Some(Menu::Pane(1, 900.0, 100.0));
+    for key in [Named::ArrowDown, Named::ArrowDown, Named::ArrowUp] {
+        named(&mut app, key, Modifiers::empty());
+    }
+    assert_eq!(app.pane_menu.cursor, 1);
+    named(&mut app, Named::Enter, Modifiers::empty());
+    assert!(app.sidebar.menu.is_none(), "Enter ran the marked action");
+}

@@ -34,8 +34,20 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         return Task::none();
     }
     app.nudge.asked = true;
-    let projects: Vec<(String, String, String)> = super::sidebar::projects(app)
+    // A session's own worktree counts as its project, which is asked about first.
+    let (worktrees, own): (Vec<_>, Vec<_>) = super::sidebar::projects(app)
         .into_iter()
+        .partition(|p| dawsha_workspace::is_own_worktree(&p.folder));
+    let projects: Vec<(String, String, String)> = own
+        .into_iter()
+        .chain(
+            worktrees
+                .into_iter()
+                .map(|p| crate::frame::project::Project {
+                    name: p.name.trim_end_matches(" · worktree").to_string(),
+                    ..p
+                }),
+        )
         .filter(|p| !p.folder.is_empty() && is_local(Path::new(&p.folder)))
         .map(|p| (p.id, p.name, p.folder))
         .collect();

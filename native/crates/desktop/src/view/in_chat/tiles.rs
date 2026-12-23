@@ -55,6 +55,11 @@ fn stat(app: &App, kind: ChatCard, running: usize, short: bool) -> Stat {
         ChatCard::Helpers => (running, "running"),
         ChatCard::Ports => (super::ports::session_ports(app).len(), "ports"),
     };
+    let not_counted = matches!(kind, ChatCard::Todo | ChatCard::Helpers);
+    let label = match label.strip_suffix('s') {
+        Some(single) if count == 1 && !not_counted => single,
+        _ => label,
+    };
     let value = match kind {
         ChatCard::Todo if count == 0 => "-".to_string(),
         ChatCard::Todo => format!("{done}/{count}"),

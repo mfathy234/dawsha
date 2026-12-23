@@ -258,9 +258,11 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         let chat = item("In this chat", icons::INVENTORY, chat);
         push(keyed(app, chat, "pane.inventory"));
     }
+    // A repository's status is kept under the root Git reports for the folder.
     let repository = pane.launch.as_ref().is_some_and(|launch| {
+        let root = app.pane_git_roots.get(&launch.cwd).unwrap_or(&launch.cwd);
         matches!(
-            app.pane_git_status.get(&launch.cwd),
+            app.pane_git_status.get(root),
             Some(super::PaneGitStatus::Ready(_))
         )
     });
