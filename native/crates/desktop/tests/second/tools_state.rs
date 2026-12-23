@@ -5,12 +5,13 @@ use dawsha_desktop::app::tools::{KeyActionOutcome, ToolPage, ToolsMsg, ToolsStat
 use dawsha_desktop::app::App;
 use dawsha_desktop::settings::Settings;
 use dawsha_devtools::SecretStore;
+use iced::widget::text_editor;
 
 #[test]
 fn each_page_keeps_its_own_inputs_options_and_result() {
     let mut tools = ToolsState::default();
-    tools.for_page_mut(ToolPage::Jwt).left = Held::with_text("jwt-token");
-    tools.for_page_mut(ToolPage::Json).left = Held::with_text("{\"hello\":true}");
+    tools.for_page_mut(ToolPage::Jwt).left = text_editor::Content::with_text("jwt-token");
+    tools.for_page_mut(ToolPage::Json).left = text_editor::Content::with_text("{\"hello\":true}");
     tools.for_page_mut(ToolPage::Json).operation = "minify".into();
 
     assert_eq!(tools.for_page(ToolPage::Jwt).left.text(), "jwt-token");
@@ -25,7 +26,7 @@ fn each_page_keeps_its_own_inputs_options_and_result() {
 #[test]
 fn debug_output_redacts_editor_and_crypto_message_contents() {
     let mut tools = ToolsState::default();
-    tools.for_page_mut(ToolPage::Encrypt).right = Held::with_text("secret-token");
+    tools.for_page_mut(ToolPage::Encrypt).right = text_editor::Content::with_text("secret-token");
     let state_debug = format!("{tools:?}");
     let message_debug = format!(
         "{:?}",
