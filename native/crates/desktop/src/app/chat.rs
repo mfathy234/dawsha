@@ -142,6 +142,11 @@ pub(super) fn read_done(
 ) -> Task<Msg> {
     match result {
         Ok(read) => {
+            if app.chat.active_session() == Some(session) {
+                app.chat.compose.background = read.background;
+                app.chat.compose.logged = read.ask.map(|ask| (session, ask));
+                app.chat.compose.plan = read.plan;
+            }
             app.chat.apply_prepared_read(
                 session,
                 read.turns,
@@ -167,7 +172,7 @@ pub(super) fn read_done(
 
 /// The composer's text changed.
 pub(super) fn draft(app: &mut App, text: String) {
-    app.chat.draft = text;
+    app.chat.set_draft(&text);
 }
 
 /// Loads a different bounded image window when the person scrolls the transcript.
@@ -268,7 +273,7 @@ pub fn check_image_attachment(
         .map_err(|error| format!("The selected file is not a supported image: {error}"))?;
     Ok(crate::chat::ChatAttachment {
         path: plain_path(&resolved),
-        image: iced::widget::image::Handle::from_bytes(bytes),
+        image: Some(iced::widget::image::Handle::from_bytes(bytes)),
     })
 }
 
@@ -280,7 +285,36 @@ fn plain_path(path: &Path) -> String {
     text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
 }
 
-/// Checks a dropped image off the window thread using the same validation as the picker.
+/// A file that is not a picture only has its path typed: it is checked, never read.
+pub fn check_file_attachment(path: &Path) -> Result<crate::chat::ChatAttachment, String> {
+    const REFUSED: &str = "Network files are not allowed in Chat.";
+    if !is_local(path) {
+        return Err(REFUSED.into());
+    }
+    let resolved = std::fs::canonicalize(path)
+        .map_err(|error| format!("Could not open the dropped file: {error}"))?;
+    if !is_local(&resolved) {
+        return Err(REFUSED.into());
+    }
+    if !resolved.is_file() {
+        return Err("Only files can be attached.".into());
+    }
+    Ok(crate::chat::ChatAttachment {
+        path: plain_path(&resolved),
+        image: None,
+    })
+}
+
+fn is_picture(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            ["png", "jpg", "jpeg", "gif", "webp", "bmp"]
+                .contains(&extension.to_ascii_lowercase().as_str())
+        })
+}
+
+/// Checks a dropped or pasted file off the window thread; a picture gets the same checks as the picker.
 pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
     if app.layout != super::Layout::Chat {
         return Task::none();
@@ -288,6 +322,14 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
     let Some(session) = app.chat.active_session() else {
         return Task::none();
     };
+    // Several files dropped together each come alone, so a drop keeps the request the box is on.
+    let request = app.chat.attachment_request;
+    if !is_picture(&path) {
+        return Task::perform(
+            async move { check_file_attachment(&path).map(Some) },
+            move |result| Msg::ChatImagePicked(session, request, result),
+        );
+    }
     let Some(folder) = app
         .panes
         .iter()
@@ -298,8 +340,6 @@ pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
         app.chat.error = Some("The project folder is not ready for image attachments.".into());
         return Task::none();
     };
-    app.chat.attachment_request = app.chat.attachment_request.saturating_add(1);
-    let request = app.chat.attachment_request;
     Task::perform(
         async move { check_image_attachment(&folder, &path).map(Some) },
         move |result| Msg::ChatImagePicked(session, request, result),
@@ -425,7 +465,7 @@ pub(super) fn image_picked(
     match result {
         Ok(Some(attachment)) => {
             if app.chat.attachments.len() >= ATTACHMENTS_MAX {
-                app.chat.error = Some("Chat can attach up to 20 images at a time.".into());
+                app.chat.error = Some("Chat can attach up to 20 files at a time.".into());
             } else if !app
                 .chat
                 .attachments
@@ -448,7 +488,7 @@ pub(super) fn remove_image(app: &mut App, path: &str) {
 
 /// Picks a slash command from the suggestions: the composer holds it, ready for the rest of the message.
 pub(super) fn pick(app: &mut App, name: &str) {
-    app.chat.draft = format!("/{name} ");
+    app.chat.set_draft(&format!("/{name} "));
 }
 
 /// Types the composer's text into the active agent and presses Enter once the agent is ready for it.
@@ -469,10 +509,14 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let kind = pane.kind;
+    if app.chat.compose.screen.blocked() || super::pr_watch::asks_approval(pane) {
+        app.status = format!("{} is waiting for an answer. Your text is kept.", pane.name);
+        return Task::none();
+    }
     let mut text = String::new();
     for attachment in &app.chat.attachments {
         if attachment.path.contains(['"', '\r', '\n']) {
-            app.chat.error = Some("Image paths cannot contain quotes or line breaks.".into());
+            app.chat.error = Some("File paths cannot contain quotes or line breaks.".into());
             return Task::none();
         }
         if kind == Kind::Shell || attachment.path.chars().any(char::is_whitespace) {
@@ -488,10 +532,17 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
     let Some(bytes) = composer_bytes(&text) else {
         return Task::none();
     };
-    app.chat.draft.clear();
+    let working =
+        app.chat.compose.screen.working && !app.chat.draft.trim_start().starts_with(['/', '!']);
+    app.chat.compose.remember(session, &app.chat.draft);
+    app.chat.set_draft("");
     app.chat.attachments.clear();
     app.chat.error = None;
     super::when_done::typed(app, session, &bytes);
+    if working {
+        app.chat.compose.queue(session, text, None);
+        return Task::none();
+    }
     app.send(Message::Input { session, bytes });
     if kind == Kind::Codex {
         app.chat.view.confirm = Some(super::chat_view::confirm::Confirm::new(session, text));
@@ -531,6 +582,10 @@ pub(super) fn submit(app: &mut App, session: SessionId) {
             "{} is waiting for your approval. Your text is in its prompt, not sent.",
             pane.name
         );
+        let watched = app.chat.view.confirm.as_ref();
+        if watched.is_some_and(|confirm| confirm.session == session) {
+            app.chat.view.confirm = None;
+        }
         return;
     }
     app.send(Message::Input {
@@ -556,6 +611,8 @@ pub(super) fn begin_switch(app: &mut App, to: SessionId) -> Task<Msg> {
         return Task::none();
     }
     let request = request_for(pane);
+    app.chat.compose.menu = None;
+    app.chat.compose.preview = None;
     app.chat.switching = true;
     app.chat.switch_request = app.chat.switch_request.saturating_add(1);
     let switch_request = app.chat.switch_request;
@@ -700,7 +757,7 @@ pub(super) fn reveal_handover(app: &App) -> Task<Msg> {
     )
 }
 
-fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
+pub(super) fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
     let project = app
         .panes
         .iter()
@@ -732,8 +789,9 @@ fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
 /// Reads the active agent's log again while the chat is open and its last read is a second old.
 pub(super) fn refresh(app: &mut App, now: Instant) -> Task<Msg> {
     let watches = super::chat_view::check_watches(app, now_millis());
+    let dock = super::chat_dock::tick(app, now);
     if app.layout != Layout::Chat || !app.chat.refresh_due(now) {
-        return watches;
+        return Task::batch([watches, dock]);
     }
-    Task::batch([watches, read_active(app)])
+    Task::batch([watches, dock, read_active(app)])
 }

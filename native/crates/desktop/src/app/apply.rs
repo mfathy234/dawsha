@@ -169,6 +169,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 if !super::account_resume::adopt(app, focused) {
                     super::agent_open::pane_appeared(app, session, focused);
                 }
+                super::resume_picker::take_place(app, session);
                 return true;
             }
         },

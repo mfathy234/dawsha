@@ -1,5 +1,6 @@
 //! The open request tabs and the environment controls above the request.
 
+use crate::app::http::tree_ops::TreeMsg;
 use crate::app::http::{HttpMenu, HttpMsg, HttpPage, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_buttons, http_kit, Ink, Look, Role};
@@ -135,6 +136,16 @@ pub(super) fn tabs_bar<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg
     let bar = responsive(move |size| {
         let look = &look_copy;
         let narrow = size.width < 520.0;
+        let back = state.return_to.as_ref().map(|back| {
+            http_buttons::quiet(
+                look,
+                Some(ui::icons::CHEVRON_LEFT),
+                ui::fit_text(&back.label, if narrow { 8 } else { 18 }),
+                None,
+                false,
+                Msg::Http(HttpMsg::Tree(TreeMsg::Return)),
+            )
+        });
         row![
             container(responsive(move |size| request_tabs(
                 state, &look_copy, size.width
@@ -151,6 +162,7 @@ pub(super) fn tabs_bar<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg
             environment_picker(state, look, if narrow { 7 } else { 22 }),
             quick_look(state, look),
         ]
+        .push(back)
         .spacing(if narrow {
             ui::tokens::SP1
         } else {

@@ -1,6 +1,6 @@
 //! A tool call in the thread: its row, the checklist or answers it carries, and what it shows when opened.
 
-use super::{message, Draw};
+use super::{edit, message, Draw};
 use crate::app::turns::TurnMsg;
 use crate::app::Msg;
 use crate::chat::Row as ThreadRow;
@@ -78,6 +78,20 @@ pub(super) fn row(
     call: &ToolCall,
 ) -> Element<'static, Msg> {
     let look = &draw.look;
+    let toggle = Msg::Turn(TurnMsg::Tool(call.id.clone()));
+    let line = chat_rows::tool_line(look, line_of(draw, place, call), toggle);
+    let mut body = column![line].spacing(ui::tokens::SP1);
+    if let Some(card) = card_of(draw, call) {
+        body = body.push(card);
+    }
+    if draw.app.turns.open_tools.contains(&call.id) {
+        body = body.push(detail(draw, row, call));
+    }
+    body.into()
+}
+
+/// What the call's one row reads.
+fn line_of(draw: &Draw<'_>, place: usize, call: &ToolCall) -> ToolLine {
     let working = draw
         .app
         .chat
@@ -95,7 +109,8 @@ pub(super) fn row(
         &call.verb
     };
     let (verb, target, mono) = named(call, verb);
-    let line = ToolLine {
+    let find = draw.app.chat.view.find.as_ref();
+    ToolLine {
         icon: icon(&call.verb),
         ink,
         verb,
@@ -103,17 +118,14 @@ pub(super) fn row(
         mono,
         added: call.added,
         removed: call.removed,
-        found: draw
-            .app
-            .chat
-            .view
-            .find
-            .as_ref()
+        found: find
             .and_then(|find| find.found.get(find.current))
             .is_some_and(|(found, _)| *found == place),
-    };
-    let toggle = Msg::Turn(TurnMsg::Tool(call.id.clone()));
-    let mut body = column![chat_rows::tool_line(look, line, toggle)].spacing(ui::tokens::SP1);
+    }
+}
+
+/// The checklist or the chosen answers a call shows without being opened.
+fn card_of(draw: &Draw<'_>, call: &ToolCall) -> Option<Element<'static, Msg>> {
     match &call.card {
         Some(ToolCard::Todos(todos)) => {
             let items: Vec<(u8, String)> = todos
@@ -127,15 +139,11 @@ pub(super) fn row(
                     (mark, ui::isolate(text))
                 })
                 .collect();
-            body = body.push(chat_rows::checklist(look, &items));
+            Some(chat_rows::checklist(&draw.look, &items))
         }
-        Some(ToolCard::Answers(answers)) => body = body.push(answered(draw, answers)),
-        _ => {}
+        Some(ToolCard::Answers(answers)) => Some(answered(draw, answers)),
+        _ => None,
     }
-    if draw.app.turns.open_tools.contains(&call.id) {
-        body = body.push(detail(draw, row, call));
-    }
-    body.into()
 }
 
 fn answered(draw: &Draw<'_>, answers: &[(String, String)]) -> Element<'static, Msg> {
@@ -149,9 +157,12 @@ fn answered(draw: &Draw<'_>, answers: &[(String, String)]) -> Element<'static, M
     chat_rows::thread_block(look, list)
 }
 
-/// A plan as formatted text; anything else as the command and what it printed.
+/// An edit's change, a plan as formatted text; anything else as the command and what it printed.
 fn detail(draw: &Draw<'_>, row: &ThreadRow, call: &ToolCall) -> Element<'static, Msg> {
     let look = &draw.look;
+    if let Some(diff) = &call.diff {
+        return edit::change(draw, call, diff);
+    }
     if let Some(ToolCard::Plan(plan)) = &call.card {
         let doc = draw.app.chat.view.doc(plan);
         let place = draw.skipped;

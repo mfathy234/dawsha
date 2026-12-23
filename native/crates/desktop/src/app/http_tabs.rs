@@ -176,6 +176,7 @@ pub(super) fn response_section_name(section: ResponseSection) -> &'static str {
         ResponseSection::Tests => "tests",
         ResponseSection::Timing => "timing",
         ResponseSection::Request => "request",
+        ResponseSection::Diff => "diff",
     }
 }
 
@@ -186,6 +187,7 @@ pub(super) fn parse_response_section(section: Option<&str>) -> ResponseSection {
         Some("tests") => ResponseSection::Tests,
         Some("timing") => ResponseSection::Timing,
         Some("request") => ResponseSection::Request,
+        Some("diff") => ResponseSection::Diff,
         _ => ResponseSection::Body,
     }
 }

@@ -1,5 +1,6 @@
 //! Installed agent versions and their latest npm releases for the Settings screen.
 
+use crate::pane::Kind;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -128,6 +129,28 @@ pub fn check_with_runner(
             }
         })
         .collect()
+}
+
+/// The agents whose command is not on this computer.
+pub fn missing() -> Vec<Kind> {
+    [
+        (Kind::Claude, "DAWSHA_CLAUDE", "claude"),
+        (Kind::Codex, "DAWSHA_CODEX", "codex"),
+        (Kind::Antigravity, "DAWSHA_AGY", "agy"),
+    ]
+    .into_iter()
+    .filter(|(kind, variable, default)| {
+        let saved = (*kind == Kind::Antigravity)
+            .then(crate::settings_more::agy_override)
+            .flatten();
+        let command = saved
+            .or_else(|| std::env::var(variable).ok())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| (*default).to_string());
+        resolve_executable(&command).is_none()
+    })
+    .map(|(kind, _, _)| kind)
+    .collect()
 }
 
 fn is_newer(candidate: &str, current: &str) -> bool {

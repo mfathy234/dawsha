@@ -51,6 +51,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
             }
         }
     }
+    if let Some(task) = super::resume_picker::key(app, event) {
+        return task;
+    }
     if shell_history_shortcut(event)
         && app
             .panes

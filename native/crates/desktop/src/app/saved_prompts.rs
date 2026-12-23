@@ -51,7 +51,7 @@ pub(super) fn apply(app: &mut App, message: SavedMsg) -> Task<Msg> {
         SavedMsg::Cancel => app.saved_dialog = None,
         SavedMsg::Use(id) => {
             if let Some(text) = find(app, &id).map(|p| p.text.clone()) {
-                app.chat.draft = text;
+                app.chat.set_draft(&text);
                 return iced::widget::operation::focus(composer_id());
             }
         }
@@ -106,7 +106,7 @@ fn confirm(app: &mut App) {
                 .elapsed()
                 .map_or(0, |since| since.as_millis());
             let id = new_id(list, now);
-            app.chat.draft = text.clone();
+            app.chat.set_draft(&text);
             change_settings(app, |s| {
                 s.saved_prompts.push(SavedPrompt { id, name, text })
             });
