@@ -162,7 +162,7 @@ fn tile<'a, M: Clone + 'a>(look: &Look, stat: Stat, on_press: M, height: Length)
         .on_press(on_press)
         .width(Length::Fill)
         .height(height)
-        .padding(Padding::from(SP2))
+        .padding([SP2, 5.0])
         .style(move |_, status| {
             let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let fill = match (empty, hovered) {

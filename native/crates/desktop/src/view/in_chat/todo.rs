@@ -6,7 +6,7 @@ use crate::app::{App, Msg, SettingsSection};
 use crate::panel::{ChatCard, InChatMsg, RowAction};
 use crate::ui::{self, icons, Ink, Look, Role};
 use iced::widget::{container, row, Column};
-use iced::{Element, Length};
+use iced::{Element, Length, Padding};
 
 pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
     let state = &app.panel.session;
@@ -58,7 +58,7 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
                 .unwrap_or_else(|| step.label.clone());
             let line = container(
                 row![
-                    mark,
+                    container(mark).padding(Padding::ZERO.top(2)),
                     ui::tc(look, Role::Body, ink, label).width(Length::Fill)
                 ]
                 .spacing(ui::tokens::SP2),

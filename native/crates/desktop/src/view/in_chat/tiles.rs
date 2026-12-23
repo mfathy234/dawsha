@@ -19,7 +19,7 @@ pub(super) fn tiles(
         .iter()
         .map(|kind| {
             (
-                stat(app, *kind, running),
+                stat(app, *kind, running, across > 2),
                 Msg::InChat(InChatMsg::GoTo(*kind)),
             )
         })
@@ -27,7 +27,8 @@ pub(super) fn tiles(
     ui::inventory::stat_grid(look, stats, across)
 }
 
-fn stat(app: &App, kind: ChatCard, running: usize) -> Stat {
+/// `short` when three or more tiles share a line, where the long label would be cut.
+fn stat(app: &App, kind: ChatCard, running: usize, short: bool) -> Stat {
     let inventory = &app.panel.session.inventory;
     let done = inventory
         .plan
@@ -47,7 +48,10 @@ fn stat(app: &App, kind: ChatCard, running: usize) -> Stat {
         ChatCard::Commands => (inventory.commands.count, "commands"),
         ChatCard::Skills => (inventory.skills.len(), "skills"),
         ChatCard::Artifacts => (inventory.artifacts.len(), "artifacts"),
-        ChatCard::Pulls => (inventory.pulls.len(), "pull requests"),
+        ChatCard::Pulls => (
+            inventory.pulls.len(),
+            if short { "PRs" } else { "pull requests" },
+        ),
         ChatCard::Helpers => (running, "running"),
         ChatCard::Ports => (super::ports::session_ports(app).len(), "ports"),
     };
