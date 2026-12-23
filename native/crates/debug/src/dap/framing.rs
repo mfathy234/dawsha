@@ -1,4 +1,4 @@
-//! DAP wire framing: `Content-Length: n`, a blank line, then n bytes of JSON (dap/framing.ts).
+//! DAP wire framing: `Content-Length: n`, a blank line, then n bytes of JSON.
 
 use serde_json::Value;
 

@@ -174,7 +174,7 @@ pub fn codex_account(auth: &Value) -> AgentAccount {
 }
 
 /// The Claude config files that may name the signed-in account, in the order Dawsha checks them.
-/// `DAWSHA_CLAUDE_HOME` replaces `CLAUDE_CONFIG_DIR` here, exactly as in the Electron app.
+/// `DAWSHA_CLAUDE_HOME` replaces `CLAUDE_CONFIG_DIR` here, exactly as in Dawsha 1.
 pub fn claude_config_paths(
     home: &Path,
     dawsha_claude_home: Option<&Path>,

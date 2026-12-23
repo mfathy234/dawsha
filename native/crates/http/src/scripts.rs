@@ -161,7 +161,7 @@ fn execution_error(started: Instant) -> String {
     }
 }
 
-/// Converts Electron's URL or compact request input into the native HTTP request model.
+/// Converts Dawsha 1's URL or compact request input into the native HTTP request model.
 pub fn script_request(value: Value, original: &Value) -> Result<Value, String> {
     let mut request = original.clone();
     let id = script_request_id();

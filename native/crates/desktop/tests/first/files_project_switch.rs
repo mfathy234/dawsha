@@ -3,6 +3,7 @@ use dawsha_desktop::app::files::editor::EditorDocument;
 use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::files_ui::{FilesMsg, FilesSplitter, FilesState};
 use dawsha_desktop::settings::Settings;
+use iced_runtime::futures::futures::StreamExt;
 
 fn edited(state: &mut FilesState, text: &str) {
     state.open_tab("note.txt", None);
@@ -55,4 +56,47 @@ fn an_answer_for_another_project_leaves_the_shown_one_as_it_was() {
     assert!(std::sync::Arc::ptr_eq(&changed, &app.files.changed));
     let one = app.files.folder_states.values().next().expect("one kept");
     assert_eq!(one.editors["note.txt"].editor.text(), "one start");
+}
+
+/// Runs a task and what follows from it, as the window would.
+fn settle(app: &mut App, first: iced::Task<Msg>) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let mut waiting = vec![first];
+    for _ in 0..200 {
+        let Some(task) = waiting.pop() else { return };
+        let Some(stream) = iced_runtime::task::into_stream(task) else {
+            continue;
+        };
+        for action in runtime.block_on(stream.collect::<Vec<_>>()) {
+            if let iced_runtime::Action::Output(message @ Msg::Files(_)) = action {
+                waiting.push(update(app, message));
+            }
+        }
+        if app.files.listing.is_some() {
+            return;
+        }
+    }
+}
+
+#[test]
+fn switching_to_another_worktree_lists_its_files() {
+    let root = std::env::temp_dir().join(format!("dawsha-worktree-{}", std::process::id()));
+    let (main, tree) = (root.join("shop"), root.join("shop-loyalty"));
+    for folder in [&main, &tree] {
+        std::fs::create_dir_all(folder).expect("a folder");
+    }
+    std::fs::write(tree.join("loyalty.txt"), "card").expect("a file");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.files.set_folder(Some(main.display().to_string()));
+
+    let chosen = Ok(tree.display().to_string());
+    let task = update(&mut app, Msg::Files(FilesMsg::WorkspaceSelected(chosen)));
+    settle(&mut app, task);
+
+    let listing = format!("{:?}", app.files.listing.as_ref().expect("the files"));
+    assert!(listing.contains("loyalty.txt"), "{listing}");
+    let _ = std::fs::remove_dir_all(&root);
 }

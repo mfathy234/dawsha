@@ -11,7 +11,7 @@ use iced::{Alignment, Element, Length};
 const MESSAGE_HEIGHT: f32 = 72.0;
 const LIST_HEIGHT: f32 = 280.0;
 const ROW: f32 = 34.0;
-/// The released app's width: the picks and their count need one line.
+/// Dawsha 1's width: the picks and their count need one line.
 const WIDTH: f32 = 560.0;
 /// The state words at the end of a row, so the columns before them line up.
 const STATE: f32 = 170.0;

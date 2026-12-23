@@ -2,7 +2,7 @@
 use crate::types::{DbColumn, DbTableList, QueryResult};
 use serde_json::Value;
 
-/// Database host operation names included in the Electron protocol.
+/// Database host operation names included in the Dawsha 1 protocol.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostOperation {
     Test,

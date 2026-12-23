@@ -1,4 +1,4 @@
-//! Decides which package manager runs a package.json, from its packageManager field and the lockfiles around it (discovery.ts).
+//! Decides which package manager runs a package.json, from its packageManager field and the lockfiles around it.
 
 use std::path::Path;
 

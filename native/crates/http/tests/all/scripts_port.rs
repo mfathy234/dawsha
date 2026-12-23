@@ -25,7 +25,7 @@ fn response() -> Value {
 }
 
 #[test]
-fn runs_electron_expect_chains_and_preserves_arabic_iteration_data() {
+fn runs_dawsha_1_expect_chains_and_preserves_arabic_iteration_data() {
     let output = run_script(
         "pm.test('chains',()=>{ pm.expect(pm.response).to.have.property('code',200); pm.expect(3).to.be.within(2,4); pm.expect('abc').to.match(/^a/); pm.expect(2).to.be.oneOf([1,2]); pm.expect([1,2]).to.have.deep.members([2,1]); pm.expect(2).to.not.equal(3); pm.expect(2).to.be.at.least(2).and.at.most(2); }); pm.test('iteration',()=>pm.expect(pm.iterationData.get('row')).to.equal('\\u{0645}\\u{0631}\\u{062D}\\u{0628}\\u{0627}'));",
         input(),

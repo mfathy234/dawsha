@@ -14,7 +14,7 @@ pub trait SecretStore {
     fn seal(&self, value: &str) -> Result<String, String>;
     fn open(&self, value: &str) -> Result<String, String>;
 }
-/// File-backed store for Electron-compatible connection records.
+/// File-backed store for Dawsha 1 compatible connection records.
 pub struct ConnectionStore<S> {
     file: PathBuf,
     secrets: S,

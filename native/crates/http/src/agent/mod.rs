@@ -1,4 +1,4 @@
-//! What an agent in a pane may do with the HTTP workspace, as Electron's `HttpAgentBridge` allows it: the pane proves
+//! What an agent in a pane may do with the HTTP workspace, as Dawsha 1's `HttpAgentBridge` allows it: the pane proves
 //! who it is, only the workspace of the folder it runs in is reached, requests that need it wait for the person, and
 //! every answer is masked and capped.
 
@@ -22,13 +22,13 @@ use std::time::{Duration, Instant};
 
 pub use mask::Mask;
 
-/// Electron's refusal while agent access is off.
+/// Dawsha 1's refusal while agent access is off.
 pub const ACCESS_OFF: &str = "HTTP agent access is off in Settings > HTTP.";
 /// The largest reply an agent can be given.
 pub const REPLY_MAX: usize = 1024 * 1024;
 const DATA_FILE_MAX: u64 = 2 * 1024 * 1024;
 
-/// Electron's `agentAccess`.
+/// Dawsha 1's `agentAccess`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AgentAccess {
     Off,

@@ -1,4 +1,4 @@
-//! The debugger toolchain: which debuggers are installed, installing and cancelling them, and which .NET debugger to use (toolchain/index.ts).
+//! The debugger toolchain: which debuggers are installed, installing and cancelling them, and which .NET debugger to use.
 
 pub mod archive;
 pub mod download;

@@ -1,4 +1,4 @@
-//! The run service: starts, stops and restarts apps, and decides what each start may do (runService.ts).
+//! The run service: starts, stops and restarts apps, and decides what each start may do.
 #![allow(clippy::result_large_err)]
 //! Process work lives in `io`; the app records and their events in `apps`.
 

@@ -4,12 +4,12 @@ use crate::{atomic_json, read_json};
 use serde_json::{json, Map, Value};
 use std::path::Path;
 
-/// Electron's maximum retained HTTP history entries.
+/// Dawsha 1's maximum retained HTTP history entries.
 pub const MACHINE_HISTORY_LIMIT: usize = 5_000;
-/// Electron's maximum retained collection run records.
+/// Dawsha 1's maximum retained collection run records.
 pub const MACHINE_RUN_LIMIT: usize = 50;
 
-/// Reads saved HTTP tabs from machine state in the Electron-compatible shape.
+/// Reads saved HTTP tabs from machine state in the Dawsha 1 compatible shape.
 pub fn load_tabs(state: &Value) -> Value {
     let tabs = state
         .get("tabs")

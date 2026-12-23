@@ -283,6 +283,6 @@ impl TestingState {
 }
 
 fn data_root() -> std::path::PathBuf {
-    // The native app keeps its own data folder, apart from the Electron app's.
+    // The native app keeps its own data folder, apart from Dawsha 1's.
     dawsha_supervisor::paths::data_dir()
 }

@@ -233,7 +233,7 @@ pub(super) fn update_notes(app: &mut App, message: NotesMsg) -> Task<Msg> {
     Task::none()
 }
 
-/// Opening the list takes what is unread as the new entries, then marks the saved list read, as Electron does.
+/// Opening the list takes what is unread as the new entries, then marks the saved list read, as Dawsha 1 does.
 fn open_notes_toggle(app: &mut App) {
     app.notes.open = !app.notes.open;
     app.notes.ask_clear = false;

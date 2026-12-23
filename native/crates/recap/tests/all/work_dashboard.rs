@@ -1,4 +1,4 @@
-//! Ported from tests/unit/workDashboard.test.ts: classification, calendar periods, aggregation, active time, tickets and stepping.
+//! Classification, calendar periods, aggregation, active time, tickets and stepping.
 
 use chrono::{Local, TimeZone};
 use dawsha_agents::scan::Agent;

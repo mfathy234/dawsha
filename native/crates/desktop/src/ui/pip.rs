@@ -1,4 +1,4 @@
-//! Pip, drawn with the canvas from the same shapes as Electron's companion art (`companionArt.ts`):
+//! Pip, drawn with the canvas from the same shapes as Dawsha 1's companion art:
 //! the sitting puppy and the curled-up one, with the eyes and mouth each mood wears. The coat and the
 //! accessory are Pip's own art, the same in every theme.
 

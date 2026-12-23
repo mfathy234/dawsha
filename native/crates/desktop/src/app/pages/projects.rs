@@ -9,7 +9,7 @@ use iced::Task;
 use std::collections::HashMap;
 use std::path::Path;
 
-/// The key a project's default agent is saved under, as Electron writes it.
+/// The key a project's default agent is saved under, as Dawsha 1 writes it.
 const DEFAULT_AGENT: &str = "defaultAgent";
 /// The default agents, with the launcher each one starts.
 pub const AGENTS: [(&str, &str, usize); 3] = [

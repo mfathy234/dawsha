@@ -1,4 +1,4 @@
-//! The adapter and DAP launch arguments for a configuration (launchRequests.ts). A missing toolchain is reported by id so the UI can offer the install.
+//! The adapter and DAP launch arguments for a configuration. A missing toolchain is reported by id so the UI can offer the install.
 
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};

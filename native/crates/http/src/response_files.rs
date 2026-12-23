@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::Path;
 
-/// Electron's maximum total size for stored response files.
+/// Dawsha 1's maximum total size for stored response files.
 pub const MAX_STORED_RESPONSE_BYTES: u64 = 200 * 1024 * 1024;
 /// Response bodies longer than this are stored in a separate body file.
 pub const INLINE_BODY_LIMIT: usize = 256 * 1024;

@@ -1,4 +1,4 @@
-//! Chooses the language server for a file and project: TypeScript, C# and Python, with the arguments Electron uses.
+//! Chooses the language server for a file and project: TypeScript, C# and Python, with the arguments Dawsha 1 uses.
 
 use crate::spec::ServerSpec;
 use crate::text::root_uri;

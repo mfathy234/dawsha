@@ -1,4 +1,4 @@
-//! Encryption of saved logins: the cipher trait and Electron safeStorage's Windows format.
+//! Encryption of saved logins: the cipher trait and safeStorage's Windows format.
 
 use serde_json::Value;
 use std::fs;
@@ -14,48 +14,48 @@ pub trait Cipher {
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, String>;
 }
 
-/// The `Local State` file Electron keeps in its user-data folder.
+/// The `Local State` file Dawsha 1 keeps in its user-data folder.
 pub fn local_state_path(user_data: &Path) -> PathBuf {
     user_data.join("Local State")
 }
 
-/// Electron safeStorage-compatible Windows cipher backed by the app's Local State key.
+/// safeStorage-compatible Windows cipher backed by the app's Local State key.
 #[cfg(windows)]
-pub struct ElectronCipher {
+pub struct LocalStateCipher {
     key: [u8; 32],
 }
 
 #[cfg(windows)]
-impl ElectronCipher {
-    /// Opens the Local State file inside an Electron user-data folder supplied by the caller.
+impl LocalStateCipher {
+    /// Opens the Local State file inside a Dawsha 1 user-data folder supplied by the caller.
     pub fn from_user_data(user_data: &Path) -> Result<Self, String> {
         Self::from_local_state(&local_state_path(user_data))
     }
 
-    /// Opens an Electron Local State file without consulting any home-folder defaults.
+    /// Opens a Dawsha 1 Local State file without consulting any home-folder defaults.
     pub fn from_local_state(path: &Path) -> Result<Self, String> {
         let text = fs::read_to_string(path)
-            .map_err(|_| "Electron's Local State file could not be read.".to_string())?;
+            .map_err(|_| "Dawsha 1's Local State file could not be read.".to_string())?;
         let value: Value = serde_json::from_str(&text)
-            .map_err(|_| "Electron's Local State file is not valid JSON.".to_string())?;
+            .map_err(|_| "Dawsha 1's Local State file is not valid JSON.".to_string())?;
         let encoded = value
             .pointer("/os_crypt/encrypted_key")
             .and_then(Value::as_str)
-            .ok_or_else(|| "Electron's saved account key is missing.".to_string())?;
+            .ok_or_else(|| "Dawsha 1's saved account key is missing.".to_string())?;
         let wrapped = decode_base64(encoded)?;
         if !wrapped.starts_with(b"DPAPI") {
-            return Err("Electron's saved account key has an unsupported format.".to_string());
+            return Err("Dawsha 1's saved account key has an unsupported format.".to_string());
         }
         let clear = dawsha_winsafe::unprotect(&wrapped[5..])?;
         let key: [u8; 32] = clear
             .try_into()
-            .map_err(|_| "Electron's saved account key has an unsupported length.".to_string())?;
+            .map_err(|_| "Dawsha 1's saved account key has an unsupported length.".to_string())?;
         Ok(Self { key })
     }
 }
 
 #[cfg(windows)]
-impl Cipher for ElectronCipher {
+impl Cipher for LocalStateCipher {
     fn available(&self) -> bool {
         true
     }
@@ -99,7 +99,7 @@ fn fresh_nonce() -> Result<[u8; 12], String> {
     Ok(nonce)
 }
 
-/// Standard base64 with optional padding, as Electron writes `encrypted_key`.
+/// Standard base64 with optional padding, as Dawsha 1 writes `encrypted_key`.
 pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut output = Vec::new();
@@ -109,10 +109,10 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
         let value = alphabet
             .iter()
             .position(|candidate| *candidate == byte)
-            .ok_or_else(|| "Electron's saved account key is malformed.".to_string())?;
+            .ok_or_else(|| "Dawsha 1's saved account key is malformed.".to_string())?;
         buffer = (buffer << 6)
             | u32::try_from(value)
-                .map_err(|_| "Electron's saved account key is malformed.".to_string())?;
+                .map_err(|_| "Dawsha 1's saved account key is malformed.".to_string())?;
         bits += 6;
         if bits >= 8 {
             bits -= 8;

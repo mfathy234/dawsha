@@ -1,6 +1,6 @@
 //! Session recording for the supervisor: the recorder that writes open sessions, the folder they go to, and the
 //! list and delete a window asks for. Recording is off until a window turns it on; sessions started after that
-//! are recorded, as in the Electron app.
+//! are recorded, as in Dawsha 1.
 
 use crate::session::SpawnSpec;
 use dawsha_core::ids::SessionId;
@@ -54,7 +54,7 @@ impl Sweep {
     }
 }
 
-/// The Electron recordings folder, so the native app lists the same files as Electron does.
+/// The Dawsha 1 recordings folder, so the native app lists the same files as Dawsha 1 does.
 pub fn default_folder() -> PathBuf {
     dawsha_recordings::paths::recordings_dir()
 }
@@ -70,7 +70,7 @@ pub fn key(session: SessionId) -> String {
     session.0.to_string()
 }
 
-/// The agent a tab runs, named from its program as Electron names it: `claude`, `codex`, `agy` or `shell`. An agent
+/// The agent a tab runs, named from its program as Dawsha 1 names it: `claude`, `codex`, `agy` or `shell`. An agent
 /// installed as a script runs through `cmd.exe /c`; a `/k` tab stays open after its command, so it is a shell.
 pub fn agent_for(spec: &SpawnSpec) -> String {
     let stem = |program: &str| {

@@ -17,7 +17,7 @@ pub const RELAY_MARK: &str = "[Dawsha relay]";
 pub const ROWS_MAX: usize = 300;
 /// How often the active agent's log is read again while the chat is open.
 pub const REFRESH_EVERY: Duration = Duration::from_secs(1);
-/// The most of a log that is read (the head and the tail of a longer one), as the Electron chat reads it.
+/// The most of a log that is read (the head and the tail of a longer one), as the Dawsha 1 chat reads it.
 pub const TRANSCRIPT_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// How many slash-command suggestions are offered at once.
 pub const SUGGESTIONS_MAX: usize = 50;

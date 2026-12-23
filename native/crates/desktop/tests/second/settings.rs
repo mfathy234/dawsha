@@ -52,7 +52,7 @@ fn round_trips_through_json() {
 }
 
 #[test]
-fn account_preferences_match_electron_keys_and_round_trip() {
+fn account_preferences_match_dawsha_1_keys_and_round_trip() {
     let (settings, warnings) = parse(
         r#"{"accounts":{"nearLimit":"auto","threshold":82,"window":"seven_day","pickBy":"order","openTabs":"leave","showInTopbar":false,"fetchLimits":false}}"#,
     );

@@ -1,4 +1,4 @@
-//! Ported from tests/unit/worktreeGroups.test.ts: a git worktree counts under the project whose checkout it is.
+//! A git worktree counts under the project whose checkout it is.
 
 use dawsha_recap::work_worktrees::{group_worktree_projects, ProjectGroup, WorkProject};
 

@@ -82,7 +82,7 @@ pub fn reply_snippet(reply: &str) -> Option<String> {
     Some(format!("…{}", tail.trim_start()))
 }
 
-/// Removes one leading block marker, then every bold, underline and code mark, as the Electron regex does.
+/// Removes one leading block marker, then every bold, underline and code mark, as the Dawsha 1 regex does.
 fn plain_line(line: &str) -> String {
     let rest = if line.starts_with("**") || line.starts_with("__") || line.starts_with('`') {
         line
@@ -134,7 +134,7 @@ pub fn notify_attribution(project: Option<&str>, agent: &str) -> String {
         .join(" · ")
 }
 
-/// Electron's name for an agent in notifications.
+/// Dawsha 1's name for an agent in notifications.
 pub fn agent_label(agent: &str) -> &str {
     match agent {
         "claude" => "Claude Code",

@@ -1,4 +1,4 @@
-//! Approval of committed run configurations (trustStore.ts): a hash over exactly what a run would execute, per checkout.
+//! Approval of committed run configurations: a hash over exactly what a run would execute, per checkout.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

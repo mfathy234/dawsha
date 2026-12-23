@@ -100,7 +100,7 @@ pub fn current_row(state: &TeamBoardState, rows: &[RowKey]) -> Option<RowKey> {
         .or_else(|| rows.first().cloned())
 }
 
-/// The Electron Board's PR lane, or none when the PR is not in its review workflow.
+/// The Dawsha 1 Board's PR lane, or none when the PR is not in its review workflow.
 pub fn pr_lane(pull: &PullRequest) -> Option<&'static str> {
     let requested_changes = pull.reviewers.iter().any(|reviewer| {
         !reviewer.is_me && reviewer.vote == dawsha_devops::model::ReviewerVote::RequestChanges

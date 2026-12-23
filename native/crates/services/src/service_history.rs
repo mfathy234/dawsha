@@ -1,4 +1,4 @@
-//! Rolling CPU and memory history for the resource monitor: fine samples for five minutes, averaged ones for fifteen (shared/serviceHistory.ts).
+//! Rolling CPU and memory history for the resource monitor: fine samples for five minutes, averaged ones for fifteen.
 
 use std::collections::{HashMap, VecDeque};
 

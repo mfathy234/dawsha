@@ -38,7 +38,7 @@ fn debug_output_redacts_editor_and_crypto_message_contents() {
 }
 
 #[test]
-fn request_bearer_matches_electron_auth_and_header_precedence() {
+fn request_bearer_matches_dawsha_1_auth_and_header_precedence() {
     let token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhIn0.sig";
     let mut http = HttpState {
         editor: Held::with_text(&format!(

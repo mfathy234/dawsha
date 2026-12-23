@@ -20,7 +20,7 @@ fn a_prompt_is_announced_once_while_the_window_is_in_the_background() {
 }
 
 #[test]
-fn a_waiting_pane_is_written_to_the_history_in_the_electron_format() {
+fn a_waiting_pane_is_written_to_the_history_in_the_dawsha_1_format() {
     let folder = temp_folder("history");
     append_history(&folder, |id| {
         needs_entry(id, "Build", Some("dawsha"), SessionId(7), 1_700_000_000_000)

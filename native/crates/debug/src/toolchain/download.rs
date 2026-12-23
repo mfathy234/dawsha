@@ -1,4 +1,4 @@
-//! Downloads a pinned archive, checks its size and SHA-256, then unpacks it into place (toolchain/download.ts).
+//! Downloads a pinned archive, checks its size and SHA-256, then unpacks it into place.
 //! Nothing is extracted before the checksum passes.
 
 use std::fs::{self, File};

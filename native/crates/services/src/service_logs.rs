@@ -1,4 +1,4 @@
-//! Service log lines: filtering run output by name, text and severity, and planning how the pane updates its rows (shared/serviceLogs.ts).
+//! Service log lines: filtering run output by name, text and severity, and planning how the pane updates its rows.
 
 use crate::patterns::{matches, strip, ANSI_SGR_RE, ERROR_WORD_RE, WARN_WORD_RE};
 

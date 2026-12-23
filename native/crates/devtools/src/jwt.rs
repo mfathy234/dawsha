@@ -237,7 +237,7 @@ pub struct DecodedJwt {
     pub signature: String,
     /// Header and payload segments joined by a dot.
     pub signing_input: String,
-    /// Numeric `exp`, `iat` and `nbf` claims in Electron display order.
+    /// Numeric `exp`, `iat` and `nbf` claims in Dawsha 1 display order.
     pub times: Vec<JwtClaimTime>,
     /// Current validity derived from `exp` and `nbf`.
     pub state: JwtState,

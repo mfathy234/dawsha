@@ -1,4 +1,4 @@
-//! Ported from tests/unit/recap.test.ts: the per-session recap line read from a terminal screen.
+//! The per-session recap line read from a terminal screen.
 
 use dawsha_recap::screen_recap::{clean_recap, output_lines, recap_from_screen};
 

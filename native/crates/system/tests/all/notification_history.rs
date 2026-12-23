@@ -1,4 +1,4 @@
-//! Saved notification history, ported from the Electron notification center tests and the DataFile round trip.
+//! Saved notification history, ported from the Dawsha 1 notification center tests and the DataFile round trip.
 use dawsha_system::{load_notifications, sanitize_notifications, save_notifications};
 use serde_json::json;
 

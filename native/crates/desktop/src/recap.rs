@@ -1,4 +1,4 @@
-//! One line that says where a session is, read from its screen as Electron reads it: Claude Code's own "recap:" line,
+//! One line that says where a session is, read from its screen as Dawsha 1 reads it: Claude Code's own "recap:" line,
 //! else the first line of the last reply.
 
 use regex::Regex;

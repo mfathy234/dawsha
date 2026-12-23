@@ -1,4 +1,4 @@
-//! Saved SQL statements grouped by connection, with Electron-compatible limits.
+//! Saved SQL statements grouped by connection, with Dawsha 1 compatible limits.
 use crate::connection_store::{write_atomic, SecretStore};
 use serde_json::{json, Value};
 use std::{
@@ -29,7 +29,7 @@ pub struct SavedQueries<S = NoEncryption> {
     file: PathBuf,
     secrets: Option<S>,
 }
-/// Marker used by stores that leave saved SQL in the Electron-compatible plain file format.
+/// Marker used by stores that leave saved SQL in the Dawsha 1 compatible plain file format.
 pub struct NoEncryption;
 impl SecretStore for NoEncryption {
     fn seal(&self, value: &str) -> Result<String, String> {
@@ -120,7 +120,7 @@ impl<S: SecretStore> SavedQueries<S> {
         });
         Ok(out)
     }
-    /// Adds a query or updates one by id after checking Electron's name and size rules.
+    /// Adds a query or updates one by id after checking Dawsha 1's name and size rules.
     pub fn save(
         &self,
         connection_id: &str,

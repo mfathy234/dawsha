@@ -1,4 +1,4 @@
-//! How Pip looks and behaves, kept under `companion` with the Electron app's names. Pure.
+//! How Pip looks and behaves, kept under `companion` with Dawsha 1's names. Pure.
 
 use crate::companion::Mood;
 use serde_json::{Map, Value};

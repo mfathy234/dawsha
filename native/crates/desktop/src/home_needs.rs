@@ -18,7 +18,7 @@ pub enum QuickReply {
 }
 
 impl QuickReply {
-    /// The button's words: "Allow", "Deny" or "1. Yes", the way the Electron Home numbers a choice.
+    /// The button's words: "Allow", "Deny" or "1. Yes", the way the Dawsha 1 Home numbers a choice.
     pub fn label(&self) -> String {
         match self {
             Self::Allow => "Allow".to_string(),

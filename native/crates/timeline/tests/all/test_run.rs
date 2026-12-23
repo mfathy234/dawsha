@@ -1,4 +1,4 @@
-//! Ports tests/unit/testRun.test.ts: test command detection and runner output counts.
+//! Test command detection and runner output counts.
 
 use dawsha_timeline::test_run::{is_test_command, parse_test_counts, TestCounts};
 

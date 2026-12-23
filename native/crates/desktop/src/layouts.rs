@@ -143,7 +143,7 @@ pub fn name(layout: &Value) -> &str {
     text(layout, "name").unwrap_or_default()
 }
 
-/// "3 panes", as Electron words it.
+/// "3 panes", as Dawsha 1 words it.
 pub fn pane_count_text(count: usize) -> String {
     format!("{count} pane{}", if count == 1 { "" } else { "s" })
 }
@@ -218,7 +218,7 @@ pub fn read_saved(value: Option<&Value>) -> Vec<Value> {
     layouts
 }
 
-/// Why `name` cannot be used, in Electron's words; `except` is the layout being renamed.
+/// Why `name` cannot be used, in Dawsha 1's words; `except` is the layout being renamed.
 pub fn name_error(name: &str, layouts: &[Value], except: Option<&str>) -> Option<String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {

@@ -169,7 +169,7 @@ fn tray_notice(app: &mut App) {
     }
 }
 
-/// How many recent projects the jump list offers, as Electron's does.
+/// How many recent projects the jump list offers, as Dawsha 1's does.
 const JUMP_PROJECTS: usize = 5;
 
 /// Keeps the taskbar's right-click menu at "New session" and the recent projects.
@@ -211,7 +211,7 @@ pub(super) fn refresh_jump_list(app: &mut App) {
     });
 }
 
-/// A window event. Closing the main window quits, as Electron does, even while the Mini window is
+/// A window event. Closing the main window quits, as Dawsha 1 does, even while the Mini window is
 /// open; the main window's size is kept; the Mini window's place is saved or it is forgotten when
 /// closed.
 pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) -> Task<Msg> {
@@ -439,7 +439,7 @@ pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
     Task::none()
 }
 
-/// Applies Electron's five-second focus, lock, suspend and idle presence sample.
+/// Applies Dawsha 1's five-second focus, lock, suspend and idle presence sample.
 pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) -> Task<Msg> {
     let facts = dawsha_system::away::AwayFacts {
         window_focused: app.window_is_focused,

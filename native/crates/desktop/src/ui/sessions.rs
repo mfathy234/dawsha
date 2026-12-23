@@ -19,7 +19,7 @@ fn filled(fill: Color, radius: f32, edge: Option<Color>) -> container::Style {
     }
 }
 
-/// A board column: Electron's soft tray with a hairline.
+/// A board column: Dawsha 1's soft tray with a hairline.
 pub fn column_tray<'a, M: 'a>(
     look: &Look,
     drop_target: bool,

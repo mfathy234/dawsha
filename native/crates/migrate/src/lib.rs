@@ -1,4 +1,4 @@
-//! Brings the released app's data into the native data folder. The released profile is only ever read:
+//! Brings Dawsha 1's data into the native data folder. The released profile is only ever read:
 //! the ticked stores are copied into a staging folder, merged there with what is already here, and put in
 //! place behind a journal, with the changed native files copied to `backups/` first.
 

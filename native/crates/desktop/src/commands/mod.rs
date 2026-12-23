@@ -18,7 +18,7 @@ pub use table::{Def, DEFS};
 /// One command, as it stands now.
 #[derive(Debug, Clone)]
 pub struct Command {
-    /// The Electron app's id.
+    /// Dawsha 1's id.
     pub id: String,
     /// The words on its row.
     pub title: String,
@@ -121,7 +121,7 @@ fn command(app: &App, def: &Def) -> Command {
     }
 }
 
-/// Every command that can run now, in the Electron app's order.
+/// Every command that can run now, in Dawsha 1's order.
 pub fn list(app: &App) -> Vec<Command> {
     DEFS.iter()
         .filter(|def| actions::enabled(app, def.id))

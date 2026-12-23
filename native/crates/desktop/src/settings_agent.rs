@@ -1,4 +1,4 @@
-//! The settings of agent control and Mission access, under the names Electron saves them with.
+//! The settings of agent control and Mission access, under the names Dawsha 1 saves them with.
 
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -12,11 +12,11 @@ pub struct AgentStatus {
     pub agy: bool,
     pub ask_open: bool,
     pub ask_prompt: bool,
-    /// Whether the open panes are saved every fifteen minutes (Electron's `layoutSnapshots`).
+    /// Whether the open panes are saved every fifteen minutes (Dawsha 1's `layoutSnapshots`).
     pub layout_snapshots: bool,
-    /// Whether a restored pane whose folder is gone stays, with a warning (Electron's `keepMissingFolders`).
+    /// Whether a restored pane whose folder is gone stays, with a warning (Dawsha 1's `keepMissingFolders`).
     pub keep_missing_folders: bool,
-    /// Say so when a phone's message does not start the agent (Electron's `promptStartNotice`).
+    /// Say so when a phone's message does not start the agent (Dawsha 1's `promptStartNotice`).
     pub prompt_start_notice: bool,
 }
 

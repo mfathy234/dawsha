@@ -1,4 +1,4 @@
-//! Containers, environment key names and process metrics for the services panel (main/serviceResources.ts, shared/serviceResources.ts).
+//! Containers, environment key names and process metrics for the services panel.
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
@@ -212,7 +212,7 @@ pub fn follow_container_log(
     })
 }
 
-/// Keeps the newest lines from a live container log, as Electron's follower does.
+/// Keeps the newest lines from a live container log, as Dawsha 1's follower does.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContainerLogBuffer {
     lines: VecDeque<String>,

@@ -1,4 +1,4 @@
-//! The `dawsha agent` rules, case by case as Electron's agent control tests state them.
+//! The `dawsha agent` rules, case by case as Dawsha 1's agent control tests state them.
 
 use dawsha_desktop::agent_control::approvals::{Answer, Ask, AskKind, Broker, Decision};
 use dawsha_desktop::agent_control::args::{parse_agent_args, Action, Until, PROMPT_MAX_BYTES};

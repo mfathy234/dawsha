@@ -1,4 +1,4 @@
-//! The board's columns and its words (Electron's `shared/board.ts`).
+//! The board's columns and its words.
 
 use crate::frame::model::State;
 
@@ -16,7 +16,7 @@ pub enum Column {
 }
 
 impl Column {
-    /// Every column, in Electron's order.
+    /// Every column, in Dawsha 1's order.
     pub const ALL: [Self; 4] = [Self::Needs, Self::Working, Self::Done, Self::Reviewed];
 
     /// The heading.
@@ -62,7 +62,7 @@ pub fn column(state: State) -> Column {
     }
 }
 
-/// Time in a state as Electron writes it: nothing under a minute, then `3m`, `5h`, `2d`.
+/// Time in a state as Dawsha 1 writes it: nothing under a minute, then `3m`, `5h`, `2d`.
 pub fn age(secs: u64) -> String {
     let minutes = secs / 60;
     match minutes {

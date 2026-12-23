@@ -19,15 +19,13 @@ try {
   # The empty marker makes the unzipped copy portable: its data stays in data\ beside it.
   $marker = "$dist\portable.txt"
   Set-Content -NoNewline -Path $marker -Value ""
+  $notices = (Join-Path $native "..\LICENSE"), (Join-Path $native "..\THIRD_PARTY_NOTICES.md")
   $zip = "$dist\Dawsha-Portable-$Version.zip"
-  Compress-Archive -Force -Path "$target\release\dawsha-native.exe", "$target\release\dawsha-supervisor.exe", "$target\release\dawsha.exe", "$target\release\request-feed", $marker -DestinationPath $zip
+  Compress-Archive -Force -Path "$target\release\dawsha-native.exe", "$target\release\dawsha-supervisor.exe", "$target\release\dawsha.exe", "$target\release\request-feed", $marker, $notices[0], $notices[1] -DestinationPath $zip
   Remove-Item $marker
   $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
   if (-not $nsis) {
     $nsis = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-  }
-  if (-not $nsis) {
-    $nsis = Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache" -Recurse -Filter makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
   }
   if (-not $nsis) { throw "makensis not found (install NSIS)" }
   # The uninstaller removes these files one by one, so nothing a person put beside them goes with them.

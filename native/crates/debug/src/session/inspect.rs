@@ -1,4 +1,4 @@
-//! Stack frames, scopes, variables and evaluate (session.ts: framesOf, stack, scopes, variables, evaluate).
+//! Stack frames, scopes, variables and evaluate.
 
 use dawsha_services::ServiceError;
 use serde_json::{json, Value};

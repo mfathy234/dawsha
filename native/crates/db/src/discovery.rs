@@ -51,7 +51,7 @@ const PORTS: [(Engine, u16, &str); 4] = [
     (Engine::MongoDb, 27017, "MongoDB"),
 ];
 
-/// Merges known listening ports and container port mappings in Electron's engine order.
+/// Merges known listening ports and container port mappings in Dawsha 1's engine order.
 pub fn merge_candidates(open: &[u16], docker: &[Candidate]) -> Vec<Candidate> {
     let mut out = docker.to_vec();
     for (engine, port, label) in PORTS {

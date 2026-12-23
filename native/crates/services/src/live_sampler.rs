@@ -1,4 +1,4 @@
-//! Live CPU and memory for the processes and containers a view is showing. Sampling follows the view's requests: each request renews a short lease, and a lease that lapses clears everything (shared/processSample.ts and main/processSampler.ts createLiveSampler).
+//! Live CPU and memory for the processes and containers a view is showing. Sampling follows the view's requests: each request renews a short lease, and a lease that lapses clears everything.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};

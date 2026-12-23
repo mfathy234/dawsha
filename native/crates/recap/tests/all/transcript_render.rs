@@ -1,4 +1,4 @@
-//! Ported from tests/unit/transcript.test.ts: Markdown and HTML output, and file names.
+//! Markdown and HTML output, and file names.
 
 use crate::common::{doc, tool};
 use dawsha_recap::transcript::Entry;

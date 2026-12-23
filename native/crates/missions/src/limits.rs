@@ -8,7 +8,7 @@ pub const DOCUMENT_BYTES: usize = 128_000;
 pub const LABEL_CHARS: usize = 2_000;
 /// Longest free text (task description, constraints, criteria).
 pub const TEXT_CHARS: usize = 16_000;
-/// Largest serialized plan, in UTF-16 units as the Electron check counted them.
+/// Largest serialized plan, in UTF-16 units as the Dawsha 1 check counted them.
 pub const PLAN_CHARS: usize = 1_000_000;
 /// Largest prompt sent to a worker, in UTF-16 units.
 pub const PROMPT_CHARS: usize = 1_500_000;

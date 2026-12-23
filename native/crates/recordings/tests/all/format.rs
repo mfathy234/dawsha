@@ -28,7 +28,7 @@ fn file_names_keep_safe_characters_and_fall_back_to_terminal() {
 }
 
 #[test]
-fn sidecar_reads_null_and_unknown_values_the_way_electron_does() {
+fn sidecar_reads_null_and_unknown_values_the_way_dawsha_1_does() {
     let text = r#"{"terminalId":"t","startedAt":42,"agent":"gemini","endReason":"other","cols":"wide","endedAt":null}"#;
     let meta = RecordingMeta::from_json(text, "2026-10-15/t-2a").expect("readable");
     assert_eq!(meta.id, "2026-10-15/t-2a");

@@ -1,5 +1,5 @@
 //! The read-only pull request detail the Delivery page opens for a row: the byline, the pipeline and reviewer sentences, the
-//! description, the checks and the review conversation. The words follow Electron's review view. Pure, so it is tested
+//! description, the checks and the review conversation. The words follow Dawsha 1's review view. Pure, so it is tested
 //! without a window or a provider.
 
 use crate::delivery_review::{colour, parse_patch, Confirm, Draft, Hunk, LineKind, Target};

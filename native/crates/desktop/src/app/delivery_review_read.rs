@@ -162,7 +162,7 @@ pub(super) fn detail_refreshed(
     }
 }
 
-/// Records the pull request's comments as read, as Electron does when its review view shows, and clears the row's count.
+/// Records the pull request's comments as read, as Dawsha 1 does when its review view shows, and clears the row's count.
 fn mark_reviewed(app: &mut App, view: &DetailView) {
     let path = seen_path();
     let mut seen = load_seen(&path);

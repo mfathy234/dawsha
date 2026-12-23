@@ -33,7 +33,7 @@ pub(super) fn sessions_for(folders: &[String]) -> Vec<ResumeEntry> {
     entries
 }
 
-/// Renders the Electron-compatible sessions table for registered folders.
+/// Renders the Dawsha 1 compatible sessions table for registered folders.
 pub(super) fn reply_for(mut sessions: Vec<ResumeEntry>) -> Reply {
     if sessions.is_empty() {
         return success("No earlier sessions found.");
@@ -57,7 +57,7 @@ pub(super) fn reply_for(mut sessions: Vec<ResumeEntry>) -> Reply {
     success(table(&["AGENT", "TITLE", "LAST ACTIVE", "ID"], &rows))
 }
 
-/// Returns the Electron CLI label for a scanner agent.
+/// Returns the Dawsha 1 CLI label for a scanner agent.
 pub(super) fn agent_name(agent: Agent) -> &'static str {
     match agent {
         Agent::Claude => "claude",

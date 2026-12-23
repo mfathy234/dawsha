@@ -1,4 +1,4 @@
-//! Desktop lifecycle preferences, ported from the Electron desktop settings tests.
+//! Desktop lifecycle preferences, ported from the Dawsha 1 desktop settings tests.
 use dawsha_system::{close_action, login_item_args, CloseAction, CloseBehavior, DesktopSettings};
 
 fn settings(close: CloseBehavior, hidden: bool) -> DesktopSettings {

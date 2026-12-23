@@ -188,7 +188,7 @@ pub(super) fn sync_side(app: &mut App) {
     app.panel.side_chat = app.side_tab_on_screen() == Some(SideTab::InChat);
 }
 
-/// Shows a tab of the focused session's panel as Electron does: docked beside the grid in the
+/// Shows a tab of the focused session's panel as Dawsha 1 does: docked beside the grid in the
 /// Sidebar frame, otherwise in the Side panel layout.
 pub(super) fn show_side(app: &mut App, tab: SideTab) -> Task<Msg> {
     if !is_sessions(app.layout) {
@@ -439,6 +439,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
         SessionsMsg::Dim => prefs(app, |p| p.dim_others = !p.dim_others),
         SessionsMsg::Layouts => {
             app.show_view_menu = false;
+            app.show_more = false;
             app.sessions.layouts_open = !app.sessions.layouts_open;
         }
         SessionsMsg::Style(style) => {

@@ -143,7 +143,7 @@ fn working_folder_outside_the_project_is_refused() {
 }
 
 #[test]
-fn url_that_is_not_http_is_dropped_like_electron() {
+fn url_that_is_not_http_is_dropped_like_dawsha_1() {
     let input_value = CustomConfigInput {
         url: Some("ftp://localhost:21".into()),
         ..input("ftp", "npm start")

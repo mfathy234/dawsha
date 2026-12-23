@@ -1,4 +1,4 @@
-//! Breakpoints and exception choices per project, in their own file (breakpointStore.ts). Writes happen on `flush`.
+//! Breakpoints and exception choices per project, in their own file. Writes happen on `flush`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

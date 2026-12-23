@@ -14,7 +14,7 @@ const FOLD_FILES: usize = 25;
 /// The folder's size is shown as a warning from here.
 const HEAVY_BYTES: u64 = 100 * 1024 * 1024;
 
-/// The letter at a row's end and its colour: new and added files share the A, as in the released app.
+/// The letter at a row's end and its colour: new and added files share the A, as in Dawsha 1.
 pub(in crate::view) fn letter(file: &GitFileEntry) -> (char, Ink) {
     let code = crate::files_ui::letter_code(file);
     (code, letter_ink(code))

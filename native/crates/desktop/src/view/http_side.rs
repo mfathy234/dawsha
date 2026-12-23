@@ -119,7 +119,7 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .into()
 }
 
-/// Electron's "Import" menu: the formats, then an export per collection.
+/// Dawsha 1's "Import" menu: the formats, then an export per collection.
 pub(super) fn import_menu<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
     let open = state.menu == Some(HttpMenu::Import);
     let popup = open.then(|| {

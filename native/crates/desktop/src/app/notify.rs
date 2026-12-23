@@ -64,7 +64,7 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     if alerts.is_empty() && done.is_empty() {
         return Task::none();
     }
-    // The preview keeps its own history: the Electron app may be running and writing its file.
+    // The preview keeps its own history: Dawsha 1 may be running and writing its file.
     let Some(folder) = app.notification_folder.clone() else {
         return Task::none();
     };

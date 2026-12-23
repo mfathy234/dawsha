@@ -1,4 +1,4 @@
-//! The live sampler with fake readers and a fake clock: sampling cadence, CPU from two readings, the lease, and the watched-set limits (main/processSampler.ts createLiveSampler).
+//! The live sampler with fake readers and a fake clock: sampling cadence, CPU from two readings, the lease, and the watched-set limits.
 
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

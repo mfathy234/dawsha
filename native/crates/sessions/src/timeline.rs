@@ -1,4 +1,4 @@
-//! Finds the log file of one session for the timeline's log reader, by its id. As in the Electron
+//! Finds the log file of one session for the timeline's log reader, by its id. As in the Dawsha 1
 //! app, a request without a plain id (letters, digits, `_`, `-`) finds nothing.
 
 use crate::candidates::agy_transcript;

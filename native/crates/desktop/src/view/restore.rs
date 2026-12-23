@@ -8,7 +8,7 @@ use dawsha_core::ids::SessionId;
 use iced::widget::{column, container, row};
 use iced::{Element, Length};
 
-/// The body of a pane whose folder is gone, as Electron words it.
+/// The body of a pane whose folder is gone, as Dawsha 1 words it.
 pub(super) fn missing_folder<'a>(
     session: SessionId,
     index: usize,

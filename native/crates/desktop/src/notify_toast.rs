@@ -3,7 +3,7 @@
 use dawsha_system::NotificationText;
 use std::sync::Mutex;
 
-/// The app id the toasts are sent under; it is the native preview's own, not the Electron app's.
+/// The app id the toasts are sent under; it is the native preview's own, not Dawsha 1's.
 #[cfg(windows)]
 const APP_ID: &str = "io.github.mfathy234.dawsha.native";
 

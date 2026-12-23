@@ -121,7 +121,7 @@ fn replay_load_message_builds_a_window_model_and_ignores_late_results() {
 }
 
 #[test]
-fn replay_caps_damaged_header_dimensions_to_electron_limits() {
+fn replay_caps_damaged_header_dimensions_to_dawsha_1_limits() {
     let cast = "{\"version\":2,\"width\":65535,\"height\":65535}\n[0,\"o\",\"hello\"]";
     let parsed = dawsha_desktop::recording_replay::Replay::parse(
         "2026-12-21/dimensions".into(),

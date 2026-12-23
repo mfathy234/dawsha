@@ -1,4 +1,4 @@
-//! Prompts the person keeps under a name, offered in every chat's / list (Electron's `savedPrompts`).
+//! Prompts the person keeps under a name, offered in every chat's / list (Dawsha 1's `savedPrompts`).
 
 use serde_json::{json, Value};
 use std::collections::BTreeSet;

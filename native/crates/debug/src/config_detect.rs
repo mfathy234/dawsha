@@ -1,4 +1,4 @@
-//! Text helpers behind run-configuration detection: entry lines, addresses, compose services and command lines (configs.ts).
+//! Text helpers behind run-configuration detection: entry lines, addresses, compose services and command lines.
 
 use std::sync::OnceLock;
 

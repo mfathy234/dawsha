@@ -95,7 +95,7 @@ fn ctrl_k_opens_from_every_screen_and_never_reaches_the_shell() {
 }
 
 #[test]
-fn the_list_holds_electron_ids_sessions_and_projects_and_every_row_does_something() {
+fn the_list_holds_dawsha_1_ids_sessions_and_projects_and_every_row_does_something() {
     let app = app();
     let listed = commands::list(&app);
     let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();

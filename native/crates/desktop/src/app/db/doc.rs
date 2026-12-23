@@ -193,7 +193,7 @@ impl Doc {
             && matches!(&self.kind, DocKind::Table { schema: s, table: t } if s == schema && t == table)
     }
 
-    /// The tab's title, as the released app writes it.
+    /// The tab's title, as Dawsha 1 writes it.
     pub fn title(&self, engine: &str) -> String {
         let name = match &self.kind {
             DocKind::Query { number } => format!("Query {number}"),

@@ -1,4 +1,4 @@
-//! The Electron theme tokens used by the native window and terminal panes.
+//! The Dawsha 1 theme tokens used by the native window and terminal panes.
 
 use crate::settings::{Accent, Theme};
 use iced::Color;
@@ -67,7 +67,7 @@ pub struct Palette {
     pub well: Color,
     /// Primary text.
     pub text: Color,
-    /// Finished state color; theme accent where the Electron theme has no separate token.
+    /// Finished state color; theme accent where the Dawsha 1 theme has no separate token.
     pub done: Color,
     /// Secondary text.
     pub text2: Color,
@@ -126,7 +126,7 @@ pub const TOP_ROW: f32 = crate::ui::tokens::TOP_BAR;
 pub const VIEW_ROW: f32 = 0.0;
 /// Both rows of the top bar.
 pub const TOP_BAR: f32 = TOP_ROW + VIEW_ROW;
-/// Width of the right side panel: the Electron side panel's default width.
+/// Width of the right side panel: the Dawsha 1 side panel's default width.
 pub const PANEL_WIDTH: f32 = 380.0;
 /// Width of the session list.
 pub const SIDEBAR: f32 = crate::ui::tokens::SIDEBAR;
@@ -142,7 +142,7 @@ pub const PANE_FOOT: f32 = crate::ui::pane::PANE_FOOT;
 pub const GAP: f32 = 8.0;
 /// Padding inside a pane around the terminal text.
 pub const PANE_PAD: f32 = 8.0;
-/// Pip's size in the main window, in pixels: Electron's medium companion.
+/// Pip's size in the main window, in pixels: Dawsha 1's medium companion.
 pub const COMPANION_SIZE: f32 = 64.0;
 
 /// The colored letter mark for an agent kind, as (letter, background, foreground).

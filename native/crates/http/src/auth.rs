@@ -5,7 +5,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
-/// Applies supported authentication described by Electron JSON.
+/// Applies supported authentication described by Dawsha 1 JSON.
 pub fn apply_auth(
     auth: &Value,
     url: &mut String,

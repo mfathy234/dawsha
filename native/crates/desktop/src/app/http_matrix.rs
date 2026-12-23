@@ -1,4 +1,4 @@
-//! Every variable of every environment side by side, as Electron's matrix. Secret values are never in it.
+//! Every variable of every environment side by side, as Dawsha 1's matrix. Secret values are never in it.
 
 use serde_json::Value;
 use std::collections::BTreeSet;

@@ -1,4 +1,4 @@
-//! The saved form, under Electron's key names: `workspace.panes[]` for open sessions,
+//! The saved form, under Dawsha 1's key names: `workspace.panes[]` for open sessions,
 //! `keptSessions` for names that follow a saved agent session, `spendLimits` and `spendWarned`.
 //! The values are kept as read, so what cannot be understood stays in the file.
 

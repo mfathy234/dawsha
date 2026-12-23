@@ -1,6 +1,6 @@
 //! The clipboard history: the text copied inside Dawsha, kept in the native data folder so the
 //! Clipboard panel can copy, paste or delete an entry again. The limits and the secret rules are
-//! the Electron app's (`shared/clipboardHistory.ts`), and so is the same-text-moves-to-the-top rule.
+//! Dawsha 1's, and so is the same-text-moves-to-the-top rule.
 
 use serde_json::{json, Value};
 use std::fs;
@@ -221,7 +221,7 @@ pub fn add_clip(list: &[ClipEntry], text: &str, now: i64, id: &str) -> Vec<ClipE
     trim_clips(&next)
 }
 
-/// The list with the pin of clip `id` flipped. Order and text stay as they are, as in the Electron app.
+/// The list with the pin of clip `id` flipped. Order and text stay as they are, as in Dawsha 1.
 pub fn toggle_pin(list: &[ClipEntry], id: &str) -> Vec<ClipEntry> {
     list.iter()
         .map(|clip| {

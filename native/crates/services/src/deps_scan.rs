@@ -1,4 +1,4 @@
-//! Finds the package projects in a checkout by walking its folders, skipping links and build folders (main/depsRunner.ts detectProjectsIn).
+//! Finds the package projects in a checkout by walking its folders, skipping links and build folders.
 
 use std::collections::VecDeque;
 use std::fs;

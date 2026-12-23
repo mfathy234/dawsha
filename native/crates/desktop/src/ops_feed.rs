@@ -34,7 +34,7 @@ pub struct OpsState {
     pub next: Option<Instant>,
 }
 
-/// Poll interval used by Electron's operations watcher.
+/// Poll interval used by Dawsha 1's operations watcher.
 pub const POLL_EVERY: Duration = Duration::from_secs(1);
 
 /// A validated session snapshot used by the Home board.

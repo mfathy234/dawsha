@@ -1,4 +1,4 @@
-//! Ported from tests/unit/workCollector.test.ts (sessionWorkItems) and tests/unit/worktreeGroups.test.ts (sessionWorkItems grouping).
+//! How sessions share work items, alone and grouped by worktree.
 
 use dawsha_agents::scan::Agent;
 use dawsha_recap::work_dashboard::{WorkItem, WorkType};

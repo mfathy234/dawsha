@@ -16,7 +16,7 @@ pub const INTERRUPTED: &str = "Stopped";
 /// The words of the quiet row where the agent summed up the conversation so far.
 pub const COMPACTED: &str = "Conversation compacted";
 
-/// Reads the first and last portions of a large transcript using the Electron 8 MiB window.
+/// Reads the first and last portions of a large transcript using the Dawsha 1 8 MiB window.
 pub fn read_file(agent: &str, path: &Path, max_bytes: usize) -> io::Result<Vec<Turn>> {
     let mut follower = Follower::new(agent, "", path, max_bytes);
     follower.refresh()?;

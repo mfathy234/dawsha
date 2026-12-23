@@ -1,4 +1,4 @@
-//! One request of the Encrypt & decrypt tool, answered as the released app answers it. Nothing
+//! One request of the Encrypt & decrypt tool, answered as Dawsha 1 answers it. Nothing
 //! here logs or keeps keys, plaintext or ciphertext.
 
 use crate::catalog::{self, Algorithm, CipherKind};
@@ -163,7 +163,7 @@ fn number(request: &CipherRequest, scrypt: bool) -> Result<u32, String> {
     Ok(value)
 }
 
-/// What a failure inside the cipher means, in the released app's words.
+/// What a failure inside the cipher means, in Dawsha 1's words.
 fn failure(algorithm: &Algorithm, decrypt: bool) -> String {
     if algorithm.kind == CipherKind::Rsa {
         return if decrypt {

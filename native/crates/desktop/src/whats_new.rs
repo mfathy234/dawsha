@@ -1,4 +1,4 @@
-//! The release notes the app ships with, and what Electron saves about updates: automatic checks and the last version seen.
+//! The release notes the app ships with, and what Dawsha 1 saves about updates: automatic checks and the last version seen.
 
 use crate::update_check::is_newer;
 use serde_json::{Map, Value};
@@ -66,7 +66,7 @@ pub fn entries_up_to(current: &str) -> Vec<Entry> {
         .collect()
 }
 
-/// Checks are on unless turned off, as in Electron.
+/// Checks are on unless turned off, as in Dawsha 1.
 pub(crate) fn parse(obj: &Map<String, Value>) -> (bool, Option<String>) {
     let checks = obj.get("autoUpdateCheck").and_then(Value::as_bool) != Some(false);
     let seen = obj

@@ -8,7 +8,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
-/// Maximum instruction-file size, in bytes, matching Electron.
+/// Maximum instruction-file size, in bytes, matching Dawsha 1.
 pub const MAX_BYTES: usize = 512 * 1024;
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 

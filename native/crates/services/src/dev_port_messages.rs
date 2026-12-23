@@ -1,4 +1,4 @@
-//! The "port in use" messages a terminal prints, the wishes they leave behind, and the conflicts they still show (shared/devPorts.ts).
+//! The "port in use" messages a terminal prints, the wishes they leave behind, and the conflicts they still show.
 
 use crate::dev_ports::{
     DevPort, PortConflict, PortWish, CONFLICT_WINDOW_MS, MAX_OUTPUT_HINT, MAX_WISHES,

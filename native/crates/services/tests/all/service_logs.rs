@@ -1,4 +1,4 @@
-//! Service log filtering and row update planning (serviceLogs.test.ts).
+//! Service log filtering and row update planning.
 
 use dawsha_services::service_logs::{service_lines, LogRow, ServiceOutput};
 

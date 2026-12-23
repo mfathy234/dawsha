@@ -1,4 +1,4 @@
-//! The dependency check and update flow with a fake runner, in temp folders (tests/unit/depsOutdated.test.ts and main/depsService.ts).
+//! The dependency check and update flow with a fake runner, in temp folders.
 
 use std::cell::RefCell;
 use std::path::Path;

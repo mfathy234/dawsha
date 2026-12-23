@@ -1,4 +1,4 @@
-//! Unpacks zip and tar.gz archives with the standard library and flate2 alone (toolchain/archive.ts).
+//! Unpacks zip and tar.gz archives with the standard library and flate2 alone.
 //! Paths that leave the destination are skipped, links are never created, and size limits stop an oversized archive early.
 
 use std::fs;

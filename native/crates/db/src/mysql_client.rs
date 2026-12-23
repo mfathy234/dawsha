@@ -29,7 +29,7 @@ pub struct MysqlClient {
 }
 
 impl MysqlClient {
-    /// Opens MySQL or MariaDB with Electron-compatible TLS validation.
+    /// Opens MySQL or MariaDB with Dawsha 1 compatible TLS validation.
     pub fn connect(connection: &ResolvedConnection, timeout_ms: u64) -> Result<Self, String> {
         if connection.engine != Engine::Mysql {
             return Err("This connection is not MySQL.".into());

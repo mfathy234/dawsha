@@ -1,4 +1,4 @@
-//! Parsers and maths for the shared process sampler: the process table rows, CPU percentages, live readings and Docker stats (shared/processSample.ts).
+//! Parsers and maths for the shared process sampler: the process table rows, CPU percentages, live readings and Docker stats.
 
 use chrono::{Local, NaiveDateTime, TimeZone};
 use serde_json::Value;

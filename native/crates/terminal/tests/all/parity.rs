@@ -1,4 +1,4 @@
-//! The native terminal must draw the same screen as the Electron app's engine (@xterm/headless)
+//! The native terminal must draw the same screen as Dawsha 1's engine (@xterm/headless)
 //! for every recorded fixture in tests/fixtures/replay. Known differences are listed in KNOWN.
 use base64::Engine;
 use dawsha_core::snapshot::Cursor;
@@ -12,7 +12,7 @@ const KNOWN: &[(&str, &str)] = &[(
 )];
 
 fn fixtures() -> Vec<(String, Value)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/replay");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/replay");
     let mut out: Vec<(String, Value)> = std::fs::read_dir(&dir)
         .expect("fixtures folder")
         .filter_map(|e| e.ok())
@@ -51,7 +51,7 @@ fn replay(f: &Value) -> Screen {
 }
 
 #[test]
-fn matches_the_electron_terminal_on_every_fixture() {
+fn matches_the_dawsha_1_terminal_on_every_fixture() {
     let all = fixtures();
     assert!(all.len() >= 8, "expected the recorded fixtures");
     let mut failures = Vec::new();

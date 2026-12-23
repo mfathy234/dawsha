@@ -41,7 +41,7 @@ pub enum Page {
     Databases,
 }
 
-/// The pages with their tab labels, as Electron names them.
+/// The pages with their tab labels, as Dawsha 1 names them.
 pub const PAGES: [(Page, &str); 7] = [
     (Page::Overview, "Overview"),
     (Page::Logs, "Logs"),
@@ -408,7 +408,7 @@ pub fn now_millis() -> i64 {
         .unwrap_or(0)
 }
 
-/// The word a run's status is shown as, lower case as the Electron window shows it.
+/// The word a run's status is shown as, lower case as the Dawsha 1 window shows it.
 pub fn status_word(status: RunStatus) -> &'static str {
     match status {
         RunStatus::Running => "running",

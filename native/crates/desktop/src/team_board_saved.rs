@@ -1,4 +1,4 @@
-//! The Board's tab and filters as they are kept across restarts, under Electron's names. The search is not kept. Pure.
+//! The Board's tab and filters as they are kept across restarts, under Dawsha 1's names. The search is not kept. Pure.
 
 use crate::team_board_ui::{BoardTab, PrShow, TeamBoardState};
 use dawsha_devops::model::BoardScope;
@@ -110,7 +110,7 @@ impl BoardFilters {
     }
 }
 
-/// The entry a typed key or an arrow moves the menu's highlight to, as Electron's select menu does: a letter
+/// The entry a typed key or an arrow moves the menu's highlight to, as Dawsha 1's select menu does: a letter
 /// goes to the next entry that starts with it.
 pub fn menu_step(labels: &[&str], current: usize, step: MenuKey) -> Option<usize> {
     let last = labels.len().checked_sub(1)?;

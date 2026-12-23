@@ -1,7 +1,6 @@
 # Dawsha native UI: component spec (Board language, 1.16.5)
 
 Scope: the shared component library for the native window. Every screen is built only from these parts.
-Sources read: `styles.css` (tokens), `board.css`, `pagesBoard.css`, `refine.css`, `components/homeBoard.css`, `components/homeView.css`, `icons.ts`, the current-app reference screenshots (home, home-light, grid, services, settings, files, missions) and the native screenshots (m4, m4c).
 
 Renderer limits this spec is written for: one box shadow per container (offset, blur radius, colour), rounded corners, solid or linear-gradient backgrounds, one border (width, colour). No backdrop blur, no inset shadow, no second shadow, no radial or repeating gradient, no implicit transitions. Where the current app uses one of those, the "How to build" line says what replaces it. Points marked **verify** are API assumptions I did not test against the toolkit.
 
@@ -183,7 +182,7 @@ No shadow on buttons, chips, fields or rows. No glow.
 
 ### 2.8 Icons
 
-- Reuse the existing set in `icons.ts`: 24 × 24 view box, stroke 1.75, round caps and joins, no fill. Render as SVG with the colour taken from the parent's text colour.
+- Reuse the existing set in `ui/icons.rs`: 24 × 24 view box, stroke 1.75, round caps and joins, no fill. Render as SVG with the colour taken from the parent's text colour.
 - Sizes: 14 (inside chips, `h_sm`/`h_md` buttons, tabs, pane header), 16 (default: rows, buttons, fields, menus), 18 (top-bar utilities, file rail), 20 (empty-state mark). Nothing else.
 - Icon colour = the label colour of its control; decorative leading icons in rows use `text_3`.
 - Stroke stays 1.75 at every size; the check mark uses 2.2.

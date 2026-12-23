@@ -1,4 +1,4 @@
-//! Pure developer tools ported from Dawsha's Electron tools.
+//! Pure developer tools ported from Dawsha's Dawsha 1 tools.
 
 mod catalog;
 mod cipher_tool;

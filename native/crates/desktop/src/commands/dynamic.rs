@@ -204,7 +204,7 @@ fn chat_switches(app: &App) -> Vec<Command> {
         .collect()
 }
 
-/// Every command of this kind, in the Electron app's order.
+/// Every command of this kind, in Dawsha 1's order.
 fn turn_checks(app: &App) -> Vec<Command> {
     sidebar::projects(app)
         .into_iter()
@@ -278,7 +278,7 @@ fn closed(app: &App) -> Vec<Command> {
         .collect()
 }
 
-/// Electron's `closedAgoShort`.
+/// Dawsha 1's `closedAgoShort`.
 fn ago(millis: i64) -> String {
     match millis.max(0) / 60_000 {
         0 => "now".into(),

@@ -9,7 +9,7 @@ use iced::gradient::Linear;
 use iced::widget::{column, container, row, scrollable, svg, Space};
 use iced::{Background, Border, Color, Degrees, Element, Gradient, Length, Padding};
 
-/// Dawsha's mark as the released app ships it: the same colours in every theme.
+/// Dawsha's mark as Dawsha 1 ships it: the same colours in every theme.
 pub fn logo_svg() -> &'static str {
     r##"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="58" fill="#0c0e12"/><path d="M51 62h154a25 25 0 0 1 25 25v84a25 25 0 0 1-25 25h-74l-38 30v-30H51a25 25 0 0 1-25-25V87a25 25 0 0 1 25-25Z" fill="#34d399"/><path d="m61 114 27 19-27 19m56 1h34" fill="none" stroke="#06281c" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><rect x="166" y="108" width="33" height="10" rx="5" fill="#06281c"/><rect x="166" y="128" width="33" height="10" rx="5" fill="#06281c"/><rect x="166" y="148" width="33" height="10" rx="5" fill="#06281c"/></svg>"##
 }

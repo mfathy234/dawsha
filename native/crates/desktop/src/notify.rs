@@ -1,5 +1,5 @@
 //! Sessions that need the user: when a pane starts waiting, the toast text, the once-per-prompt rule, and the
-//! notification history the Electron app keeps in its user-data folder.
+//! notification history Dawsha 1 keeps in its user-data folder.
 
 use dawsha_core::ids::SessionId;
 use dawsha_status::prompt::parse_permission_detail;
@@ -122,7 +122,7 @@ pub fn needs_text(title: &str, project: Option<&str>, agent: &str, tail: &str) -
     notify_text(title, true, project, agent, detail.as_ref(), None)
 }
 
-/// The history line for a pane that started waiting, in the Electron format (`kind` and `source` are `needs`).
+/// The history line for a pane that started waiting, in the Dawsha 1 format (`kind` and `source` are `needs`).
 pub fn needs_entry(
     id: i64,
     title: &str,
@@ -206,7 +206,7 @@ fn append(folder: &Path, entry_at: impl FnOnce(i64) -> Value) -> Result<i64, Str
     Ok(next)
 }
 
-/// The Electron user-data folder: `DAWSHA_USER_DATA` when set, otherwise `Dawsha` under `%APPDATA%`.
+/// The Dawsha 1 user-data folder: `DAWSHA_USER_DATA` when set, otherwise `Dawsha` under `%APPDATA%`.
 pub fn user_data_dir(env: impl Fn(&str) -> Option<String>) -> PathBuf {
     if let Some(dir) = env("DAWSHA_USER_DATA").filter(|dir| !dir.is_empty()) {
         return PathBuf::from(dir);

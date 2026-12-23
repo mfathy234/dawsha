@@ -63,6 +63,19 @@ fn open_pane(app: &mut App, session: u64, command: &str, folder: &str) {
     let _ = apply(app, Message::Snapshot(snapshot(session, &["ready", "> "])));
 }
 
+/// The command of the session just asked for, joined as the supervisor reports it.
+fn started_command(app: &App) -> Option<String> {
+    app.unsent.iter().find_map(|message| match message {
+        Message::Spawn { program, args, .. } => Some(
+            std::iter::once(program.as_str())
+                .chain(args.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        _ => None,
+    })
+}
+
 fn app() -> App {
     let mut settings = Settings {
         recent_folders: vec![project("shop"), project("متجر")],
@@ -294,14 +307,7 @@ fn an_opened_pane_is_placed_beside_the_caller_and_can_be_closed_by_it() {
         &mut app,
         Msg::Agent(AgentMsg::Folder(1, Ok(folder.clone()))),
     );
-    let command = app
-        .unsent
-        .iter()
-        .find_map(|message| match message {
-            Message::Spawn { program, args, .. } => Some(format!("{program} {}", args.join(" "))),
-            _ => None,
-        })
-        .expect("a start");
+    let command = started_command(&app).expect("a start");
     open_pane(&mut app, 5, &command, &folder);
     assert_eq!(app.panes[1].snapshot.session, SessionId(5));
     assert!(app.control.notice.is_some());
@@ -409,14 +415,7 @@ fn a_tab_restarted_for_another_account_gets_a_new_secret_and_the_old_one_stops()
             reason: "test".into(),
         });
     let _ = update(&mut app, Msg::RetryAccountResume);
-    let command = app
-        .unsent
-        .iter()
-        .find_map(|message| match message {
-            Message::Spawn { program, args, .. } => Some(format!("{program} {}", args.join(" "))),
-            _ => None,
-        })
-        .expect("a restart");
+    let command = started_command(&app).expect("a restart");
     open_pane(&mut app, 4, &command, &project("shop"));
     assert_eq!(
         app.panes.len(),

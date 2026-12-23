@@ -1,4 +1,4 @@
-//! The gate that decides whether a folder belongs to a configured project before any file or run operation touches it (main/knownFolder.ts).
+//! The gate that decides whether a folder belongs to a configured project before any file or run operation touches it.
 //! Linked git worktrees are not recognised here yet; a folder counts when it is a project root or sits inside one.
 
 use std::path::PathBuf;

@@ -28,7 +28,7 @@ pub(crate) const NO_HOME: &str = "Could not find your home folder.";
 const NO_DATA_FOLDER: &str = "Could not find the Dawsha data folder.";
 /// The account vault's folder inside the Dawsha data folder.
 const ACCOUNTS_DIR: &str = "accounts";
-/// The usage history file inside the Dawsha data folder, shared with the Electron app.
+/// The usage history file inside the Dawsha data folder, shared with Dawsha 1.
 const USAGE_HISTORY_FILE: &str = "usage-history.json";
 /// The environment variable that overrides Claude's home folder.
 const CLAUDE_HOME_VAR: &str = "DAWSHA_CLAUDE_HOME";
@@ -431,30 +431,30 @@ pub fn open_accounts<H: HttpSend>(
 const DPAPI_RECORD: &[u8] = b"DWSHDPAPI1";
 
 enum KeystoreMode {
-    Electron(Box<dyn Cipher>),
+    LocalState(Box<dyn Cipher>),
     NativeDpapi,
     Failed(String),
 }
 
-/// Encrypts saved logins with the Electron key or, for new installs, Windows DPAPI.
+/// Encrypts saved logins with the Dawsha 1 key or, for new installs, Windows DPAPI.
 pub struct Keystore(KeystoreMode);
 
 impl Keystore {
-    /// Opens the Electron key when `Local State` exists; uses DPAPI only when it is absent.
+    /// Opens the Dawsha 1 key when `Local State` exists; uses DPAPI only when it is absent.
     pub fn open(user_data: &Path) -> Self {
         #[cfg(windows)]
         {
             let path = dawsha_accounts::local_state_path(user_data);
             match std::fs::symlink_metadata(&path) {
-                Ok(_) => match dawsha_accounts::ElectronCipher::from_local_state(&path) {
-                    Ok(cipher) => Self(KeystoreMode::Electron(Box::new(cipher))),
+                Ok(_) => match dawsha_accounts::LocalStateCipher::from_local_state(&path) {
+                    Ok(cipher) => Self(KeystoreMode::LocalState(Box::new(cipher))),
                     Err(error) => Self(KeystoreMode::Failed(error)),
                 },
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     Self(KeystoreMode::NativeDpapi)
                 }
                 Err(_) => Self(KeystoreMode::Failed(
-                    "Electron's Local State file could not be checked.".into(),
+                    "Dawsha 1's Local State file could not be checked.".into(),
                 )),
             }
         }
@@ -467,11 +467,11 @@ impl Keystore {
         }
     }
 
-    fn electron(&self) -> Result<&dyn Cipher, String> {
+    fn local_state(&self) -> Result<&dyn Cipher, String> {
         match &self.0 {
-            KeystoreMode::Electron(cipher) => Ok(cipher.as_ref()),
+            KeystoreMode::LocalState(cipher) => Ok(cipher.as_ref()),
             KeystoreMode::NativeDpapi => Err(
-                "This login was saved with Electron's account key, which is not available.".into(),
+                "This login was saved with Dawsha 1's account key, which is not available.".into(),
             ),
             KeystoreMode::Failed(error) => Err(error.clone()),
         }
@@ -481,7 +481,7 @@ impl Keystore {
 impl Cipher for Keystore {
     fn available(&self) -> bool {
         match &self.0 {
-            KeystoreMode::Electron(cipher) => cipher.available(),
+            KeystoreMode::LocalState(cipher) => cipher.available(),
             KeystoreMode::NativeDpapi => true,
             // Let the cipher return the specific Local State failure at save/read time instead of
             // replacing it with the generic "no system keyring" message.
@@ -491,9 +491,9 @@ impl Cipher for Keystore {
 
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
         match &self.0 {
-            // Electron's `v10` prefix identifies its cipher and keeps this record readable by
-            // Electron's existing safeStorage implementation.
-            KeystoreMode::Electron(cipher) => cipher.encrypt(plaintext),
+            // Dawsha 1's `v10` prefix identifies its cipher and keeps this record readable by
+            // Dawsha 1's existing safeStorage implementation.
+            KeystoreMode::LocalState(cipher) => cipher.encrypt(plaintext),
             KeystoreMode::NativeDpapi => {
                 #[cfg(windows)]
                 {
@@ -524,7 +524,7 @@ impl Cipher for Keystore {
             }
         }
         if ciphertext.starts_with(b"v10") {
-            return self.electron()?.decrypt(ciphertext);
+            return self.local_state()?.decrypt(ciphertext);
         }
         Err("The saved login has an unsupported encryption format.".into())
     }

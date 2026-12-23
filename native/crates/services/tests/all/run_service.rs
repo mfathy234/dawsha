@@ -1,4 +1,4 @@
-//! Run command service: detection, saved local commands, checkout binding and selection rules (runService.test.ts).
+//! Run command service: detection, saved local commands, checkout binding and selection rules.
 
 #![cfg(windows)]
 

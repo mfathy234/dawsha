@@ -475,7 +475,7 @@ pub struct PrAgentChoice {
     pub provider: Option<ProviderKind>,
 }
 
-/// Codex is Electron's fallback when a project has no default agent.
+/// Codex is Dawsha 1's fallback when a project has no default agent.
 pub const DEFAULT_ITEM_LAUNCHER: usize = 2;
 
 /// The launcher index selected by a work-item agent choice.

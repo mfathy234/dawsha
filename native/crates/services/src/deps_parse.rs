@@ -1,4 +1,4 @@
-//! Parsers for each package manager's outdated report, the version bump of each package, and the check commands (shared/depsOutdated.ts).
+//! Parsers for each package manager's outdated report, the version bump of each package, and the check commands.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};

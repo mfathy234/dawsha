@@ -5,7 +5,7 @@ use iced::window;
 use iced::Task;
 
 /// Acts on what the user did with the tray icon: show the main window, toggle the Mini window
-/// (as Electron's tray does) or quit.
+/// (as Dawsha 1's tray does) or quit.
 #[cfg(windows)]
 pub(super) fn tray_actions(main: Option<window::Id>) -> Task<Msg> {
     use crate::tray::TrayAction;

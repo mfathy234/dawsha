@@ -1,4 +1,4 @@
-//! The debug contract shared by the run bar, the Run & Debug view and the services (shared/debug.ts).
+//! The debug contract shared by the run bar, the Run & Debug view and the services.
 //! Paths are repo-relative with forward slashes unless a field says otherwise.
 
 /// Sizes and counts the debug UI relies on.

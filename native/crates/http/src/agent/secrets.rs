@@ -1,9 +1,9 @@
-//! What in a request is secret by its place or its variable's name, as Electron's `sanitizeRequest` decides.
+//! What in a request is secret by its place or its variable's name, as Dawsha 1's `sanitizeRequest` decides.
 
 use super::resolve::{enabled, rows, text};
 use serde_json::Value;
 
-/// Electron's rule for a variable whose name says it holds a secret.
+/// Dawsha 1's rule for a variable whose name says it holds a secret.
 pub(super) fn secret_variable_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));

@@ -1,4 +1,4 @@
-//! Outdated-package parsers, commands, project detection and wording (shared/depsOutdated.ts and tests/unit/depsOutdated.test.ts).
+//! Outdated-package parsers, commands, project detection and wording.
 
 use std::fs;
 use std::path::PathBuf;

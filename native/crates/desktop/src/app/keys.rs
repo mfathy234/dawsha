@@ -332,7 +332,7 @@ fn board_arrow(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     Some(super::update(app, Msg::Sessions(click)))
 }
 
-/// Electron's rule: up and down stay in the column; left and right take the same row, or the
+/// Dawsha 1's rule: up and down stay in the column; left and right take the same row, or the
 /// last card, of the next column that has any.
 fn neighbour(columns: &[Vec<u64>], from: u64, key: Named) -> Option<u64> {
     let (column, row) = columns

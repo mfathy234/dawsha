@@ -1,4 +1,4 @@
-//! Safe JSON file operations and Electron-compatible workspace slugs.
+//! Safe JSON file operations and Dawsha 1 compatible workspace slugs.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use unicode_normalization::UnicodeNormalization;
 
-/// Creates the Electron-compatible normalized label and ten-character id hash.
+/// Creates the Dawsha 1 compatible normalized label and ten-character id hash.
 pub fn slug(name: &str, id: &str) -> String {
     let mut label = String::new();
     let mut separator = false;

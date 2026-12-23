@@ -345,7 +345,7 @@ pub enum Sound {
     Done,
 }
 
-/// The sound as a WAV file in memory, made from the released app's tones: a few short sine notes.
+/// The sound as a WAV file in memory, made from Dawsha 1's tones: a few short sine notes.
 pub fn wav(sound: Sound) -> &'static [u8] {
     static NEEDS: OnceLock<Vec<u8>> = OnceLock::new();
     static DONE: OnceLock<Vec<u8>> = OnceLock::new();

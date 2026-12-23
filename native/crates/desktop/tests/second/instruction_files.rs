@@ -65,7 +65,7 @@ fn saves_inside_the_canonical_project_and_rejects_changed_files() {
 }
 
 #[test]
-fn rejects_non_regular_files_and_content_over_the_electron_size_limit() {
+fn rejects_non_regular_files_and_content_over_the_dawsha_1_size_limit() {
     let root = scratch("invalid");
     fs::create_dir(root.join("AGENTS.md")).expect("make a directory target");
     assert!(instruction_files::read(&root, FileName::Agents).is_err());

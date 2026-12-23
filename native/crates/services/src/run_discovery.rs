@@ -1,4 +1,4 @@
-//! Finds the commands a checkout can run from its package.json and .NET project files without evaluating any of them (main/runCommands/discovery.ts).
+//! Finds the commands a checkout can run from its package.json and .NET project files without evaluating any of them.
 
 use std::collections::HashMap;
 use std::fs::{self, File};

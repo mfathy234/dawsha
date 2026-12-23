@@ -1,4 +1,4 @@
-//! Caps values sent to the UI (dap/values.ts): the cut never splits a character.
+//! Caps values sent to the UI: the cut never splits a character.
 
 use crate::model::VALUE_BYTES;
 

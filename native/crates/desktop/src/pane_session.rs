@@ -1,5 +1,5 @@
 //! Which agent session each agent pane runs. Claude Code is matched by its process id and session files, Codex and
-//! Antigravity by folder and start time, the way the Electron app matches them. A pane with no match gets no session:
+//! Antigravity by folder and start time, the way Dawsha 1 matches them. A pane with no match gets no session:
 //! nothing is guessed.
 
 use crate::pane::{Kind, Pane};
@@ -79,7 +79,7 @@ pub struct Homes {
 }
 
 impl Homes {
-    /// The folders from the environment, the same way the Electron app finds them.
+    /// The folders from the environment, the same way Dawsha 1 finds them.
     pub fn from_env() -> Self {
         Self {
             claude_sessions: claude_sessions_dir(),
@@ -437,7 +437,7 @@ pub fn read_claude_files(dir: &Path) -> Vec<ClaudeFile> {
     })
 }
 
-/// Reads the session files whose process `running` says is still there. As in the Electron app,
+/// Reads the session files whose process `running` says is still there. As in Dawsha 1,
 /// files of exited processes are ignored, and a process Windows will not let us inspect counts as
 /// running.
 pub fn read_claude_files_with(dir: &Path, running: impl Fn(u32) -> bool) -> Vec<ClaudeFile> {

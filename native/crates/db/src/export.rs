@@ -15,7 +15,7 @@ pub enum ExportFormat {
     Sql,
 }
 
-/// Maximum export text size accepted by the Electron service.
+/// Maximum export text size accepted by the Dawsha 1 service.
 pub const MAX_EXPORT_CHARS: usize = 32 * 1024 * 1024;
 
 /// A result grid and optional source table information for SQL inserts.
@@ -103,7 +103,7 @@ pub fn clipping_note(rows: &[Vec<DbCell>], rows_cut: bool, row_count: usize) -> 
     parts.join(" and ")
 }
 
-/// Lays out an execution plan as readable text, matching the Electron plan pane.
+/// Lays out an execution plan as readable text, matching the Dawsha 1 plan pane.
 pub fn plan_text(columns: &[String], rows: &[Vec<DbCell>]) -> String {
     let cell = |value: Option<&DbCell>| value.map(text).unwrap_or_default();
     if columns.len() == 1 {

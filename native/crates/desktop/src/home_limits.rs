@@ -6,7 +6,7 @@ use crate::accounts_view::{limit_bar, AccountRow, AccountsView, LimitBar};
 use dawsha_accounts::LimitEntry;
 use dawsha_agents::other_limits::KnownLimits;
 
-/// Readings older than this are stale, as the Electron app treats them.
+/// Readings older than this are stale, as Dawsha 1 treats them.
 pub const STALE_AFTER_MS: i64 = 30 * 60_000;
 
 /// One account's card: its name, whether Claude Code is signed in with it, the window it leads with, and whether its reading is stale.
@@ -61,7 +61,7 @@ pub fn limit_cards(view: &AccountsView, now: i64) -> Vec<LimitCard> {
     view.rows.iter().map(|row| card(row, now)).collect()
 }
 
-/// The cards for Codex and Antigravity, in that order. An agent gets a card only when it has a reading with windows, as in Electron.
+/// The cards for Codex and Antigravity, in that order. An agent gets a card only when it has a reading with windows, as in Dawsha 1.
 pub fn agent_cards(known: Option<&KnownLimits>, now: i64) -> Vec<LimitCard> {
     let Some(known) = known else {
         return Vec::new();

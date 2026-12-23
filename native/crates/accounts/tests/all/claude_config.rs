@@ -82,7 +82,7 @@ fn a_change_made_between_read_and_save_is_kept_and_the_write_is_retried() {
 }
 
 #[test]
-fn retries_give_up_with_the_electron_error_and_leave_claudes_last_write() {
+fn retries_give_up_with_the_dawsha_1_error_and_leave_claudes_last_write() {
     let base = root("claude-config-give-up");
     let path = base.join(".claude.json");
     fs::write(&path, r#"{"oauthAccount":{"emailAddress":"old@x.com"}}"#).expect("config");

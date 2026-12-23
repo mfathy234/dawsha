@@ -1,4 +1,4 @@
-//! Dev ports: listener merging, host classes, noise, ownership through the parent chain, run and TLS detection, stop rules and wording (shared/devPorts.ts and tests/unit/devPorts.test.ts).
+//! Dev ports: listener merging, host classes, noise, ownership through the parent chain, run and TLS detection, stop rules and wording.
 
 use dawsha_services::dev_ports::{
     build_dev_ports, can_offer_stop, descendants_of, merge_listeners, port_in_use, stoppable,

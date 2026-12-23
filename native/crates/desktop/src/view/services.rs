@@ -16,7 +16,7 @@ use iced::alignment::Vertical;
 use iced::widget::{column, container, responsive, row, stack, Space};
 use iced::{Element, Length};
 
-/// The released app hides the title below this width.
+/// Dawsha 1 hides the title below this width.
 const TITLE_FROM: f32 = 900.0;
 const PROJECT_WIDTH: f32 = 158.0;
 const PROJECT_LEAST: f32 = 104.0;
@@ -97,7 +97,7 @@ fn page_body(app: &App, look: Look, size: iced::Size) -> Element<'_, Msg> {
     page.push(body).into()
 }
 
-/// The least height the released app keeps for the table under the Run commands panel.
+/// The least height Dawsha 1 keeps for the table under the Run commands panel.
 const TABLE_LEAST: f32 = 210.0;
 /// The least height of the Run commands panel.
 const RUNS_LEAST: f32 = 180.0;

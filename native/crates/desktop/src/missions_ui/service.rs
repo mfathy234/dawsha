@@ -21,7 +21,7 @@ use super::quota::{snapshot, Readings};
 use super::steps::read_repository;
 use super::{Engine, Loaded};
 
-/// The folder under the native data folder where the mission store lives, as Electron keeps it under its profile.
+/// The folder under the native data folder where the mission store lives, as Dawsha 1 keeps it under its profile.
 pub const MISSIONS_FOLDER: &str = "missions";
 /// The mission store's file name.
 pub const STORE_FILE: &str = "missions.sqlite";
@@ -88,7 +88,7 @@ fn locate_worker(worker: &Worker) -> Result<PathBuf, String> {
     locate(&worker.provider, override_value.as_deref(), &search)
 }
 
-/// Starts the engine over the store in `root`. Workers start only on a fresh quota reading from `readings`, as in Electron.
+/// Starts the engine over the store in `root`. Workers start only on a fresh quota reading from `readings`, as in Dawsha 1.
 pub fn start(
     root: &Path,
     folders: Arc<Mutex<Vec<String>>>,

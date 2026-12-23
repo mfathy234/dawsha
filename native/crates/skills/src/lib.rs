@@ -112,7 +112,7 @@ fn plugin_roots(
     roots
 }
 
-/// Computes Electron's 24-character SHA-256 inventory ID for a canonical path string.
+/// Computes Dawsha 1's 24-character SHA-256 inventory ID for a canonical path string.
 pub fn skill_id_for_path(canonical_path: &str) -> String {
     let digest = Sha256::digest(canonical_path.as_bytes());
     let mut hex = String::with_capacity(64);
@@ -161,7 +161,7 @@ fn description(path: &Path) -> Option<String> {
         .map(|v| v.trim_matches(['\'', '"']).chars().take(240).collect())
         .filter(|v: &String| !v.is_empty())
 }
-/// Lists skills and installed agents in Electron-compatible root order.
+/// Lists skills and installed agents in Dawsha 1 compatible root order.
 pub fn list_skills(locations: &SkillLocations) -> Vec<SkillEntry> {
     let mut roots: Vec<(PathBuf, String, String, Option<PathBuf>, bool)> = vec![
         (

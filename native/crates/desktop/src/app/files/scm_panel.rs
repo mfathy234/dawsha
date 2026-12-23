@@ -368,7 +368,7 @@ fn image_read(app: &mut App, path: &str, result: Result<ImagePair, String>) {
     }
 }
 
-/// The first draft of a commit message, as the released app writes it.
+/// The first draft of a commit message, as Dawsha 1 writes it.
 fn draft_message(paths: &[String]) -> String {
     match paths {
         [] => String::new(),

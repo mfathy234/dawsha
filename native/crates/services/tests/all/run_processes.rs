@@ -1,4 +1,4 @@
-//! Dedicated run processes: capture, duplicates, tree stop, bounded output and shutdown (runProcesses.test.ts, runProcessIntegration.test.ts).
+//! Dedicated run processes: capture, duplicates, tree stop, bounded output and shutdown.
 
 #![cfg(windows)]
 

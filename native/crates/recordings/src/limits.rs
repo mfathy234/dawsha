@@ -1,5 +1,5 @@
-//! The recording limits a person chose, and the careful clean-up that follows them. The folder is shared with the
-//! released app, so only finished recordings whose name, sidecar and header all agree are ever deleted.
+//! The recording limits a person chose, and the careful clean-up that follows them. The folder is shared with
+//! Dawsha 1, so only finished recordings whose name, sidecar and header all agree are ever deleted.
 
 use crate::format::{
     is_day_folder, is_recording_id, recording_id, RecordingMeta, DAY_MS, MEGABYTE,
@@ -18,7 +18,7 @@ pub const DEFAULT_KEEP_DAYS: u32 = 14;
 pub const DEFAULT_MEGABYTES: u32 = 1024;
 pub const KEEP_DAYS_RANGE: (u32, u32) = (1, 365);
 pub const MEGABYTES_RANGE: (u32, u32) = (50, 51_200);
-/// A file written this lately may still be open in the released app.
+/// A file written this lately may still be open in Dawsha 1.
 const RECENT_MS: i64 = 10 * 60 * 1000;
 const HEADER_MAX: u64 = 4096;
 const SIDECAR_MAX: u64 = 64 * 1024;

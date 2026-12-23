@@ -179,7 +179,7 @@ pub fn milestone_bar<'a, M: 'a>(
     .into()
 }
 
-/// A mission or task state as a word in a soft pill. `state` is the key the released app colours by.
+/// A mission or task state as a word in a soft pill. `state` is the key Dawsha 1 colours by.
 pub fn state<'a, M: 'a>(
     look: &Look,
     label: impl Into<String>,
@@ -189,7 +189,7 @@ pub fn state<'a, M: 'a>(
     let soft = alpha(look.p.text, 8.0);
     let (ground, ink) = match state {
         "running" | "done" | "complete" => (look.accent_soft, look.accent_ink),
-        "work" | "review" => (look.accent_soft, look.p.working),
+        "work" | "review" => (look.working_soft, look.p.working),
         "draft" | "paused" => (look.needs_soft, look.needs_ink),
         "failed" | "interrupted" => (mix(look.p.err, look.p.surface, 14.0), look.p.err),
         "queued" => (soft, look.p.text2),

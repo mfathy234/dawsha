@@ -1,5 +1,5 @@
 //! The HTTP workspace's own controls: flat fills, pill and request tabs, segmented chips, radios,
-//! tree rows and the method and drop buttons, measured from the released app's stylesheet.
+//! tree rows and the method and drop buttons, measured from Dawsha 1's stylesheet.
 
 use super::icons::Icon;
 use super::look::{alpha, Ink, Look};

@@ -1,4 +1,4 @@
-//! The prompt being typed, read off the screen by the released app's rules: the agent's input box, or its open
+//! The prompt being typed, read off the screen by Dawsha 1's rules: the agent's input box, or its open
 //! composer line. What was typed is never taken from the keys.
 
 use regex::Regex;

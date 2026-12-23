@@ -5,12 +5,12 @@ pub use markdown::{MarkdownBlock, MarkdownSpan, MarkdownStyle};
 use std::fs;
 use std::path::{Component, Path};
 
-/// The largest HTML or text preview accepted by Electron.
+/// The largest HTML or text preview accepted by Dawsha 1.
 pub const PREVIEW_MAX_BYTES: u64 = 1024 * 1024;
-/// The largest image shown by Electron.
+/// The largest image shown by Dawsha 1.
 pub const IMAGE_PREVIEW_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
-/// A file extension with a dedicated Electron preview.
+/// A file extension with a dedicated Dawsha 1 preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PreviewKind {
     /// Rendered Markdown document.
@@ -53,7 +53,7 @@ pub enum PreviewState {
     DiagramSvg { kind: PreviewKind, svg: Vec<u8> },
     /// Diagram source when its syntax is unsupported or invalid.
     DiagramSource { kind: PreviewKind, text: String },
-    /// Refusal due to Electron's preview size limit.
+    /// Refusal due to Dawsha 1's preview size limit.
     TooLarge { message: String },
 }
 

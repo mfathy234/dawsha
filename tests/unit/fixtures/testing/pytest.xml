@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" tests="3">
-<testcase classname="tests.test_pricing" name="test_discount" time="0.004"></testcase>
-<testcase classname="tests.test_pricing.TestRounding" name="test_half_up[1]" time="0.002"><failure message="assert 81.5 == 124">tests/test_pricing.py:9: AssertionError
-E   assert 81.5 == 124</failure></testcase>
-<testcase classname="tests.test_pricing.TestRounding" name="test_half_up[2]" time="0.001"><skipped message="later" /></testcase>
-</testsuite></testsuites>

@@ -1,4 +1,4 @@
-//! Ported from tests/unit/workSpans.test.ts: active spans read from a transcript's timestamps, with a cache keyed by size and modified time.
+//! Active spans read from a transcript's timestamps, with a cache keyed by size and modified time.
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use dawsha_agents::scan::Agent;

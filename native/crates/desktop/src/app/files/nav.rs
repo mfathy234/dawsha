@@ -208,7 +208,7 @@ fn clean_path(path: &str) -> Option<Vec<String>> {
     Some(parts)
 }
 
-/// The status-bar text Electron shows for a language server state.
+/// The status-bar text Dawsha 1 shows for a language server state.
 pub fn status_label(state: Option<ServerState>) -> &'static str {
     match state {
         None | Some(ServerState::Idle) => "",

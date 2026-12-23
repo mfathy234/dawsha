@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// The wait used by Electron before it falls back to searching references by name.
+/// The wait used by Dawsha 1 before it falls back to searching references by name.
 const REFERENCES_WAIT: Duration = Duration::from_secs(4);
 
 /// Starts collecting the active code selection and references on a worker thread.

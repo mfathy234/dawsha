@@ -1,4 +1,4 @@
-//! Turns a debugger permission failure into what the user should allow (permissionErrors.ts).
+//! Turns a debugger permission failure into what the user should allow.
 
 const MARKERS: [&str; 10] = [
     "eperm",

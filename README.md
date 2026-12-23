@@ -125,7 +125,7 @@ cargo build --release -p dawsha-desktop -p dawsha-supervisor -p dawsha-cli
 
 Three programs come out: the window, the supervisor that keeps terminals alive when the window closes, and the command line. More in [native/README.md](native/README.md).
 
-Dawsha 1, the Electron app, is described in [its own README](https://github.com/mfathy234/dawsha/blob/v1.16.6/README.md) and [CHANGELOG.md](CHANGELOG.md).
+Dawsha 1 is described in [its own README](https://github.com/mfathy234/dawsha/blob/v1.16.6/README.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 

@@ -1,4 +1,4 @@
-//! App information, derived from the Electron app info handler, the PTY manager's info, and the launch command helpers.
+//! App information, derived from Dawsha 1 info handler, the PTY manager's info, and the launch command helpers.
 use dawsha_system::{shell_command, Env};
 
 fn env(pairs: &[(&str, &str)]) -> Env {

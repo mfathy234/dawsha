@@ -1,4 +1,4 @@
-//! Reads what build tools, Hot Reload and programs print (runParsers.ts): build problems, watch lines, addresses and port moves.
+//! Reads what build tools, Hot Reload and programs print: build problems, watch lines, addresses and port moves.
 
 use std::path::Path;
 use std::sync::OnceLock;

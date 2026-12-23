@@ -1,4 +1,4 @@
-//! Maps adapter paths to repo-relative paths and back, in the checkout's own separator style (dap/paths.ts).
+//! Maps adapter paths to repo-relative paths and back, in the checkout's own separator style.
 
 fn windows_style(value: &str) -> bool {
     let bytes = value.as_bytes();

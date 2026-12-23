@@ -1,4 +1,4 @@
-//! DevOps data shared by the providers, the directory and the runtime (src/shared/devops.ts).
+//! DevOps data shared by the providers, the directory and the runtime.
 
 /// The two supported services.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

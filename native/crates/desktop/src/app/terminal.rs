@@ -8,7 +8,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_system::NotificationText;
 use iced::Task;
 
-/// Whether Electron's duration, focused-terminal and notification settings allow a shell notice.
+/// Whether Dawsha 1's duration, focused-terminal and notification settings allow a shell notice.
 pub fn should_notify_terminal_command(app: &App, session: SessionId, duration_ms: u64) -> bool {
     if duration_ms < 30_000 || !app.settings.notify_long_commands || !app.settings.notify_needs {
         return false;

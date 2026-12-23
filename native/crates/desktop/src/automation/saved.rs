@@ -1,4 +1,4 @@
-//! Schedules and queued prompts under Electron's names and shapes. An entry that cannot be read is
+//! Schedules and queued prompts under Dawsha 1's names and shapes. An entry that cannot be read is
 //! kept as it was and written back; a list that cannot be read is kept under a second key.
 
 mod file;

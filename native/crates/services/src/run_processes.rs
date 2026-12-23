@@ -1,4 +1,4 @@
-//! Owns the dedicated run processes: starts them with piped output, bounds their logs, and stops whole trees (main/runCommands/processes.ts).
+//! Owns the dedicated run processes: starts them with piped output, bounds their logs, and stops whole trees.
 
 use std::io::Read;
 use std::process::Child;

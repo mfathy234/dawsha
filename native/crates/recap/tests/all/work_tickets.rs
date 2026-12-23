@@ -1,4 +1,4 @@
-//! Ported from tests/unit/workDashboard.test.ts: how sessions group into tickets, and what a ticket is typed as.
+//! How sessions group into tickets, and what a ticket is typed as.
 
 use chrono::{Local, TimeZone};
 use dawsha_agents::scan::Agent;

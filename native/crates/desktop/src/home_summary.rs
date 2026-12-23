@@ -1,5 +1,5 @@
 //! The words and numbers behind Home's Day summary: active minutes by hour, time by project, the sentences and the
-//! standup, as Electron writes them. Pure.
+//! standup, as Dawsha 1 writes them. Pure.
 
 use crate::home::span_text;
 use dawsha_recap::work_dashboard::{active_ms, WorkItem};

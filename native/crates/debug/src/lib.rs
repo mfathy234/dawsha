@@ -1,5 +1,5 @@
 //! Debugging for Dawsha: the Debug Adapter Protocol client, run configurations, breakpoints,
-//! debug sessions and the debugger toolchain (src/main/debug and src/main/toolchain in Electron).
+//! debug sessions and the debugger toolchain.
 
 pub mod breakpoints;
 pub mod build_lane;

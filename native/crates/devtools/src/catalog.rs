@@ -1,4 +1,4 @@
-//! The algorithms of the Encrypt & decrypt tool, as the released app lists and describes them.
+//! The algorithms of the Encrypt & decrypt tool, as Dawsha 1 lists and describes them.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -85,7 +85,7 @@ impl CipherKind {
 /// One entry of the algorithm picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Algorithm {
-    /// The released app's identifier, also stored with a saved key.
+    /// Dawsha 1's identifier, also stored with a saved key.
     pub id: &'static str,
     /// Name in the picker.
     pub name: &'static str,

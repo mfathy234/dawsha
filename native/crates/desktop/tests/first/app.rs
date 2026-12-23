@@ -129,7 +129,7 @@ fn quit_names_an_unsaved_change_and_lists_running_work_apart() {
 }
 
 #[test]
-fn long_shell_notice_matches_electron_duration_visibility_and_setting_rules() {
+fn long_shell_notice_matches_dawsha_1_duration_visibility_and_setting_rules() {
     let mut app = app_with(&[(8, "pwsh.exe")]);
     app.layout = dawsha_desktop::app::Layout::Grid;
     app.window_focused = false;

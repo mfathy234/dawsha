@@ -1,4 +1,4 @@
-//! A pane's tab row, shown once it has a second tab (Electron's `.tabs`).
+//! A pane's tab row, shown once it has a second tab (Dawsha 1's `.tabs`).
 
 use crate::app::carry::{CarryMsg, Thing};
 use crate::app::sidebar::Menu;

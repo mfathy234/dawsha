@@ -1,4 +1,4 @@
-//! Runs the import from the released app: look, copy, then put in place on the window's own thread so no
+//! Runs the import from Dawsha 1: look, copy, then put in place on the window's own thread so no
 //! settings save can come in between.
 
 use super::{App, Msg};

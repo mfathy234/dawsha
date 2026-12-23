@@ -1,10 +1,10 @@
-//! The commands that exist whatever is open, in the Electron app's order with its ids, titles,
+//! The commands that exist whatever is open, in Dawsha 1's order with its ids, titles,
 //! words and keys. Commands whose feature the native window lacks are not here.
 
 /// One command of the table.
 #[derive(Debug, Clone, Copy)]
 pub struct Def {
-    /// The Electron app's id.
+    /// Dawsha 1's id.
     pub id: &'static str,
     /// The words on its row.
     pub title: &'static str,

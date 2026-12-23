@@ -151,7 +151,7 @@ fn wrapped(pane: &Pane, row: usize, col: usize) -> Option<Found> {
     })
 }
 
-/// Lets one click open one link (Electron's `linkOnce`).
+/// Lets one click open one link (Dawsha 1's `linkOnce`).
 #[derive(Debug, Default)]
 pub struct Once {
     last: Option<Instant>,

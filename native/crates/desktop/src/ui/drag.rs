@@ -1,4 +1,4 @@
-//! Wraps a block that can be dragged, dropped on, or both (Electron's `drag.ts`). A drag starts
+//! Wraps a block that can be dragged, dropped on, or both. A drag starts
 //! once the pressed pointer moves past a threshold; the window decides what a drop does.
 
 use iced::advanced::layout::{self, Layout};

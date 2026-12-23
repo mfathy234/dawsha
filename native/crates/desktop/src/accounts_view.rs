@@ -5,7 +5,7 @@ use crate::agent_accounts::AgentAccounts;
 use crate::format::reset_text;
 use dawsha_accounts::{Account, AccountsReport, LimitWindow};
 
-/// The Claude windows the Electron app names, by their key.
+/// The Claude windows Dawsha 1 names, by their key.
 const WINDOW_NAMES: [(&str, &str); 2] = [("five_hour", "5-hour"), ("seven_day", "Weekly")];
 
 /// One thin limit bar: a window's name, how much of it is used, and when it resets.

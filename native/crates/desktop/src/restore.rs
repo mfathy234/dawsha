@@ -1,4 +1,4 @@
-//! The list of open panes kept across restarts (Electron's saved workspace): the file, and what of it
+//! The list of open panes kept across restarts (Dawsha 1's saved workspace): the file, and what of it
 //! may be started again. It holds no tokens, environment values, typed text or screen text.
 
 use crate::layouts::safe_id;
@@ -268,7 +268,7 @@ pub fn running(panes: &[SavedPane], live: &[Live]) -> Vec<bool> {
     held
 }
 
-/// The arguments each pane to start gets, as Electron restores them: a known conversation is resumed
+/// The arguments each pane to start gets, as Dawsha 1 restores them: a known conversation is resumed
 /// once; without one, at most one Claude pane per folder continues the latest, and none where another
 /// pane already has a conversation by id. Everything else starts fresh.
 pub fn arguments(panes: &[SavedPane], live: &[Live]) -> Vec<Vec<String>> {

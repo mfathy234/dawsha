@@ -1,4 +1,4 @@
-//! Behaviour tests ported from the Electron database store and SQLite tests.
+//! Behaviour tests ported from the Dawsha 1 database store and SQLite tests.
 use dawsha_db::{
     connection_store::{ConnectionStore, SecretStore},
     edit_apply::{build_statements, Change, EditColumn, EditInfo, Engine},

@@ -18,8 +18,6 @@ Requirements: Windows and the stable Rust toolchain (MSVC). [native/README.md](n
 - Build screens from the pieces in `native/crates/desktop/src/ui/`, described in [docs/native/design-system.md](docs/native/design-system.md).
 - Never commit images or fixtures that show real project names, session titles or personal paths.
 
-The Electron code of Dawsha 1 is in `src/`. It gets no new features.
-
 ## Commits and pull requests
 
 Use short, imperative Conventional Commit messages (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`). One logical change per pull request, with a description of what changed and how you tested it.

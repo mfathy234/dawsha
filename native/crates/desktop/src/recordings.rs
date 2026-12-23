@@ -17,7 +17,7 @@ pub fn unavailable_note(supported: bool) -> Option<&'static str> {
     (!supported).then_some(RESTART_NOTE)
 }
 
-/// Turns recording on or off for sessions started from now on. An empty folder means the Electron recordings folder.
+/// Turns recording on or off for sessions started from now on. An empty folder means the Dawsha 1 recordings folder.
 pub fn set_recording_message(enabled: bool) -> Message {
     Message::SetRecording {
         enabled,

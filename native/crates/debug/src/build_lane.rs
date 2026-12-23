@@ -1,4 +1,4 @@
-//! A per-checkout lock: builds of one checkout take turns, so run, debug, watch and test never fight over bin and obj (buildLane.ts).
+//! A per-checkout lock: builds of one checkout take turns, so run, debug, watch and test never fight over bin and obj.
 
 use std::collections::HashSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};

@@ -251,7 +251,7 @@ pub(super) fn changes<'a>(
     body
 }
 
-/// Below this width Save takes a line of its own, as in the released app.
+/// Below this width Save takes a line of its own, as in Dawsha 1.
 const NARROW_PENDING: f32 = 520.0;
 /// Below this width the three actions cannot share a line with the count.
 const TIGHT_PENDING: f32 = 400.0;

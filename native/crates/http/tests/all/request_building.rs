@@ -1,4 +1,4 @@
-//! Ported HTTP request-building behavior from the Electron HTTP unit tests.
+//! Ported HTTP request-building behavior from the Dawsha 1 HTTP unit tests.
 
 use dawsha_http::{
     apply_auth, cookies_for, describe_variables, merge_cookies, validate_http_request, Cookie,

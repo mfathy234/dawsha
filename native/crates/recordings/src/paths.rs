@@ -1,9 +1,9 @@
-//! Where the Electron app keeps its recordings: `%APPDATA%\Dawsha\recordings`, with the same env override.
+//! Where Dawsha 1 keeps its recordings: `%APPDATA%\Dawsha\recordings`, with the same env override.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// The Electron user-data folder, given a way to read environment variables.
+/// The Dawsha 1 user-data folder, given a way to read environment variables.
 /// `DAWSHA_USER_DATA` wins, then `%APPDATA%\Dawsha`, then `%USERPROFILE%\AppData\Roaming\Dawsha`.
 pub fn user_data_dir_with(get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     let non_empty = |name: &str| {
@@ -24,7 +24,7 @@ pub fn user_data_dir_with(get: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     roaming.join("Dawsha")
 }
 
-/// The Electron user-data folder from the real environment.
+/// The Dawsha 1 user-data folder from the real environment.
 pub fn user_data_dir() -> PathBuf {
     user_data_dir_with(|name| {
         std::env::var_os(name).or_else(|| {
@@ -41,7 +41,7 @@ pub fn recordings_dir_in(user_data: &std::path::Path) -> PathBuf {
     user_data.join("recordings")
 }
 
-/// The recordings folder the Electron app writes to.
+/// The recordings folder Dawsha 1 writes to.
 pub fn recordings_dir() -> PathBuf {
     recordings_dir_in(&user_data_dir())
 }

@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 const METHOD_SAFE: [&str; 3] = ["GET", "HEAD", "OPTIONS"];
 
-/// Electron's `approvalPolicy`.
+/// Dawsha 1's `approvalPolicy`.
 pub(super) fn policy(
     settings: &AgentSettings,
     method: &str,

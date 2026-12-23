@@ -111,7 +111,7 @@ fn live_http_start_and_stop_are_window_actions_and_same_key_late_answers_are_ign
 }
 
 #[test]
-fn request_line_matches_electron_validation_and_keeps_arabic_paths() {
+fn request_line_matches_dawsha_1_validation_and_keeps_arabic_paths() {
     let line = r#"{"port":"5010","time":"12:30:00.123","request":"GET /Ø§Ù„Ù…Ø³Ø§Ø±?name=secret","status":"500"}"#;
     assert_eq!(
         request_line(line, 5010).as_deref(),

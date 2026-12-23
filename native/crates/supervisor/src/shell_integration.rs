@@ -126,7 +126,7 @@ fn zsh_launch(args: &[String], secret: &str) -> Result<Option<ShellIntegration>,
     }))
 }
 
-/// Adds Electron's PowerShell-style prompt markers to an interactive PowerShell command line.
+/// Adds Dawsha 1's PowerShell-style prompt markers to an interactive PowerShell command line.
 /// Returns None for other shells and for explicitly non-interactive commands.
 pub fn integrated_args(program: &str, args: &[String], secret: &str) -> Option<Vec<String>> {
     let name = program.rsplit(['/', '\\']).next()?;

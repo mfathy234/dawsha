@@ -196,7 +196,7 @@ async fn refuses_foreign_origins_and_requires_a_paired_device() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn serves_embedded_client_with_electron_cache_and_security_headers() {
+async fn serves_embedded_client_with_dawsha_1_cache_and_security_headers() {
     let server = test_server(auth(), Arc::new(EmptyState)).await;
     let root = raw_request(
         server.address,

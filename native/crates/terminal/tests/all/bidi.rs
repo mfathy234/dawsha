@@ -1,12 +1,12 @@
-//! Matches Electron Dawsha's handling of Claude Code's visual-order Arabic (recorded from
-//! src/shared/visualOrder.ts into tests/fixtures/bidi/visual-order.json).
+//! Matches Dawsha 1's handling of Claude Code's visual-order Arabic (recorded in
+//! tests/fixtures/bidi/visual-order.json).
 use dawsha_terminal::bidi::{logical_from_visual, visual_from_logical};
 use serde_json::Value;
 use std::path::PathBuf;
 
 fn cases() -> Vec<Value> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../tests/fixtures/bidi/visual-order.json");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bidi/visual-order.json");
     serde_json::from_str::<Value>(&std::fs::read_to_string(path).expect("fixture")).expect("json")
         ["cases"]
         .as_array()

@@ -1,4 +1,4 @@
-//! Finds the first syntax error of a JSON text, with the released app's words and position.
+//! Finds the first syntax error of a JSON text, with Dawsha 1's words and position.
 
 use crate::json::JsonError;
 

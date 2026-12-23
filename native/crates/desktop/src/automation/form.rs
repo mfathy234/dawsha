@@ -1,4 +1,4 @@
-//! The checks of the schedule form, with Electron's words.
+//! The checks of the schedule form, with Dawsha 1's words.
 
 use super::saved::{Agent, Schedule};
 use super::schedules::instant;

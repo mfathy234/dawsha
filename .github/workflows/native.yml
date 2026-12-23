@@ -1,13 +1,13 @@
 name: Native
 
-# The Rust preview in native/. Runs only when native code changes, so the Electron CI stays as it is.
+# Lint, tests and the installer. Runs only when the app or what it is built from changes.
 on:
   push:
     branches: ['feat/**']
-    paths: ['native/**', 'tests/fixtures/replay/**', '.github/workflows/native.yml']
+    paths: ['native/**', 'tools/**', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.github/workflows/native.yml']
   pull_request:
     branches: [main]
-    paths: ['native/**', 'tests/fixtures/replay/**', '.github/workflows/native.yml']
+    paths: ['native/**', 'tools/**', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.github/workflows/native.yml']
   workflow_dispatch:
 
 permissions:
@@ -79,7 +79,7 @@ jobs:
       - name: Install NSIS when the runner lacks it
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
-      - name: Build the preview installer
+      - name: Build the installer
         shell: pwsh
         run: pwsh packaging/build.ps1
       - name: Try the update from Dawsha 1 with the real programs

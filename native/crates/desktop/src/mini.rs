@@ -1,5 +1,5 @@
 //! The Mini window's view model: one row per session with its status pill, and the waiting count.
-//! Electron's Mini window lists sessions needing you first, then working ones, then the rest; the
+//! Dawsha 1's Mini window lists sessions needing you first, then working ones, then the rest; the
 //! same order is used here. Pure, so it is tested without a window.
 
 use crate::pane::{Kind, Pane};
@@ -30,7 +30,7 @@ impl Pill {
             Pill::NeedsYou => "Needs you",
             Pill::Working => "Working",
             Pill::Idle => "Idle",
-            Pill::Ended => "Ended",
+            Pill::Ended => "Exited",
         }
     }
 
@@ -129,7 +129,7 @@ pub fn summary(rows: &[Row]) -> String {
 }
 
 /// The settings a new Mini window opens with: the saved place and size, or the default size at
-/// the window manager's choice of place. It stays on top and out of the taskbar, as Electron's does.
+/// the window manager's choice of place. It stays on top and out of the taskbar, as Dawsha 1's does.
 pub fn window_settings(saved: Option<MiniBounds>) -> window::Settings {
     let (size, position) = match saved {
         Some(b) => (

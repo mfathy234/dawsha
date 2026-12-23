@@ -10,7 +10,7 @@ use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-/// Sends one HTTP request from the Electron request JSON model.
+/// Sends one HTTP request from the Dawsha 1 request JSON model.
 pub fn send_http(
     request: &Value,
     body_cap_bytes: usize,

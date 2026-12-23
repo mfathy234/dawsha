@@ -1,4 +1,4 @@
-//! Notification wording, ported from the Electron notify content tests.
+//! Notification wording, ported from the Dawsha 1 notify content tests.
 use dawsha_system::{
     asking_line, notify_text, toast_xml, NotificationAction, PermissionDetail, ToastContent,
 };

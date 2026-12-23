@@ -1,4 +1,4 @@
-//! Ports tests/unit/editLocate.test.ts: placing edits in a file, and reading the change an edit call made.
+//! Placing edits in a file, and reading the change an edit call made.
 
 use dawsha_timeline::{locate_edits, EditChange, EditPiece, LocatableEdit};
 use std::collections::BTreeMap;

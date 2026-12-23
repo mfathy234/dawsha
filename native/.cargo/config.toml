@@ -3,7 +3,7 @@
 # or the app's real settings. The built exe, started directly, is not affected.
 [env]
 DAWSHA_NATIVE_HOME = { value = "target/test-home/native", relative = true, force = true }
-DAWSHA_USER_DATA = { value = "target/test-home/electron", relative = true, force = true }
+DAWSHA_USER_DATA = { value = "target/test-home/dawsha-1", relative = true, force = true }
 DAWSHA_CLAUDE_HOME = { value = "target/test-home/home/.claude", relative = true, force = true }
 USERPROFILE = { value = "target/test-home/home", relative = true, force = true }
 HOME = { value = "target/test-home/home", relative = true, force = true }

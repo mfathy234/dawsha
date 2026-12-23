@@ -1,4 +1,4 @@
-//! Portable session logic for the native Dawsha prototype (see docs/plans/2026-12-15-native-rust-port.md).
+//! Portable session logic for Dawsha.
 //! Standard library only, so it builds and tests on every platform without a UI toolkit.
 
 pub mod conn;

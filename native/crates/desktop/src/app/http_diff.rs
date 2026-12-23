@@ -1,4 +1,4 @@
-//! The response pinned as a tab's baseline and how the shown one differs from it, as Electron's `diff.ts`.
+//! The response pinned as a tab's baseline and how the shown one differs from it, as in Dawsha 1.
 
 use super::HttpState;
 use dawsha_editor::LineChange;

@@ -1,4 +1,4 @@
-//! The editor's dark and light colours (the released app's) and the token colouring of the C-like languages,
+//! The editor's dark and light colours (Dawsha 1's) and the token colouring of the C-like languages,
 //! whose bundled grammars do not tell types, functions and control words apart.
 
 use crate::highlight::Span;

@@ -48,7 +48,7 @@ pub(super) fn note(pane: &Pane, long: bool) -> Option<String> {
         return Some(match (long, code) {
             (true, Some(c)) => format!("Ended with code {c}. Press Enter to close."),
             (true, None) => "Ended. Press Enter to close.".into(),
-            (false, _) => "Ended".into(),
+            (false, _) => "Exited".into(),
         });
     }
     (pane.offset > 0).then(|| {

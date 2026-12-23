@@ -24,7 +24,7 @@ use self::quota::Readings;
 use self::tasks::ShownDiff;
 pub use self::wizard::{Editors, WizardState};
 
-/// How long the list stays as it is before it is read again, as the Electron window waits.
+/// How long the list stays as it is before it is read again, as the Dawsha 1 window waits.
 pub const REFRESH_EVERY: Duration = Duration::from_secs(4);
 
 /// The tabs under a mission's header.

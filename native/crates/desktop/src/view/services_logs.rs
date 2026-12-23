@@ -174,7 +174,7 @@ fn tools<'a>(app: &'a App, look: Look, width: f32) -> Element<'a, Msg> {
                 .on_press(view_act(ViewMsg::ClearFilters)),
         )
         .push(ask_button(app, look));
-    // Search gives way first, down to the released app's minimum; then it takes a line of its own.
+    // Search gives way first, down to Dawsha 1's minimum; then it takes a line of its own.
     if width < LEVEL_WIDTH + RUN_WIDTH + 111.0 + 118.0 + 140.0 + 4.0 * ui::tokens::SP2 {
         return column![search, rest].spacing(ui::tokens::SP2).into();
     }

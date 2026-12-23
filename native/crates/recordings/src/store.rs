@@ -1,5 +1,5 @@
 //! Lists, reads, deletes and ages out the recordings in the recordings folder. Cleanup is best effort:
-//! a file that cannot be changed is skipped, as the Electron app skips it.
+//! a file that cannot be changed is skipped, as Dawsha 1 skips it.
 
 use crate::format::{is_day_folder, is_recording_id, RecordingMeta, DAY_MS, MAX_READ_BYTES};
 use crate::retention::{select_retention, RetentionEntry};

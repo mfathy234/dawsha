@@ -1,4 +1,4 @@
-//! Recording ids, file names and the `.json` sidecar, in the same shape the Electron app writes.
+//! Recording ids, file names and the `.json` sidecar, in the same shape Dawsha 1 writes.
 
 use serde_json::{json, Value};
 use std::io;
@@ -147,7 +147,7 @@ pub struct RecordingMeta {
 }
 
 impl RecordingMeta {
-    /// The sidecar text, with the same keys the Electron app writes.
+    /// The sidecar text, with the same keys Dawsha 1 writes.
     pub fn to_json(&self) -> String {
         json!({
             "id": self.id,
@@ -167,7 +167,7 @@ impl RecordingMeta {
         .to_string()
     }
 
-    /// Reads a sidecar leniently, the way the Electron app does. `None` when it has no terminal or start time.
+    /// Reads a sidecar leniently, the way Dawsha 1 does. `None` when it has no terminal or start time.
     pub fn from_json(text: &str, id: &str) -> Option<Self> {
         let raw: Value = serde_json::from_str(text).ok()?;
         let terminal_id = raw.get("terminalId")?.as_str()?.to_string();

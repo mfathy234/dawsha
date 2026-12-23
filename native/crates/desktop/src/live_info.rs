@@ -89,7 +89,7 @@ impl Foot {
     }
 }
 
-/// Which parts a footer of one width shows: the released app's container widths.
+/// Which parts a footer of one width shows: Dawsha 1's container widths.
 #[derive(Debug, Clone, Copy)]
 pub struct Fit {
     pub elapsed: bool,

@@ -1,4 +1,4 @@
-//! Whether a file lies inside a project root, the check the Electron code runs before it touches a path.
+//! Whether a file lies inside a project root, the check the Dawsha 1 code runs before it touches a path.
 
 use dawsha_git::{fold_case, normalize_lexically};
 use std::path::{Component, Path};

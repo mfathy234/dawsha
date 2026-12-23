@@ -1,4 +1,4 @@
-//! The words after `dawsha http`, read as Electron's `parseHttpArgs` reads them, and the saved request paths.
+//! The words after `dawsha http`, read as Dawsha 1's `parseHttpArgs` reads them, and the saved request paths.
 
 use super::resolve::text;
 use serde_json::{json, Value};

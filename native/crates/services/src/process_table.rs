@@ -1,4 +1,4 @@
-//! One shared process table: a single read serves the port scanner, the activity badge and the services overview (processSampler.ts createProcessTable).
+//! One shared process table: a single read serves the port scanner, the activity badge and the services overview.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};

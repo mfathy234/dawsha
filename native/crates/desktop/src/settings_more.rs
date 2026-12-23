@@ -1,4 +1,4 @@
-//! The smaller Settings rows, under the names Electron saves them with: the recap line, live activity, rows in "In this
+//! The smaller Settings rows, under the names Dawsha 1 saves them with: the recap line, live activity, rows in "In this
 //! chat", how new sessions open, the shell drawer, the programs a person may point at and the recording limits.
 
 use crate::pane::Kind;

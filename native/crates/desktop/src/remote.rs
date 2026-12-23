@@ -205,7 +205,7 @@ impl RemoteState for RemoteBridge {
         self.json(RemoteRequest::StartSession { request })
     }
     fn resize_terminal(&self, _id: &str, _cols: u16, _rows: u16) -> Result<(), String> {
-        // Electron accepts the phone's mirrored size but keeps the desktop PTY dimensions.
+        // Dawsha 1 accepts the phone's mirrored size but keeps the desktop PTY dimensions.
         Ok(())
     }
     fn read_chat(&self, id: &str, version: Option<&str>) -> Result<Value, String> {

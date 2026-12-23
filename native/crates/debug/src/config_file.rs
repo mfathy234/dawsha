@@ -1,4 +1,4 @@
-//! The committed run configurations of a checkout in `.dawsha/run.json` (configFile.ts).
+//! The committed run configurations of a checkout in `.dawsha/run.json`.
 
 use std::fs;
 use std::io::{ErrorKind, Read};

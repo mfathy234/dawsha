@@ -61,7 +61,7 @@ const REGEX_SCRIPT: &str = r#"(() => {
   });
 })()"#;
 
-/// A named regex preset shown by the Electron Regex tester.
+/// A named regex preset shown by the Dawsha 1 Regex tester.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegexPreset {
     /// Stable preset identifier.
@@ -76,7 +76,7 @@ pub struct RegexPreset {
     pub sample: &'static str,
 }
 
-/// Returns the six presets offered by Electron's Regex tester.
+/// Returns the six presets offered by Dawsha 1's Regex tester.
 pub fn regex_presets() -> &'static [RegexPreset] {
     &[
         RegexPreset { id: "email", label: "Email", pattern: r"(?<user>[a-zA-Z0-9._%+-]+)@(?<domain>[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", flags: "g", sample: "Contact support@dawsha.dev or alice.chen+dev@example.co.uk for access." },

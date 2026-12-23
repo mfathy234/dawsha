@@ -40,7 +40,7 @@ pub struct LimitEntry {
     pub windows: Vec<LimitWindow>,
 }
 
-/// The API base override Electron reads from `DAWSHA_CLAUDE_API_BASE`, without trailing slashes; empty means none.
+/// The API base override Dawsha 1 reads from `DAWSHA_CLAUDE_API_BASE`, without trailing slashes; empty means none.
 pub fn api_base_from_env(value: Option<&str>) -> Option<String> {
     let trimmed = value?.trim().trim_end_matches('/');
     (!trimmed.is_empty()).then(|| trimmed.to_string())

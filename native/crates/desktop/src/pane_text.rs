@@ -1,4 +1,4 @@
-//! Terminal rows as plain text, as the released app copies them.
+//! Terminal rows as plain text, as Dawsha 1 copies them.
 
 use dawsha_core::message::HistoryRow;
 

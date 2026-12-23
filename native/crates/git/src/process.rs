@@ -1,4 +1,4 @@
-//! Runs git as a child process the way the Electron main process does: literal pathspecs, no prompts, hidden window.
+//! Runs git as a child process the way the Dawsha 1 main process does: literal pathspecs, no prompts, hidden window.
 
 use crate::locality::{check_local, READ_ONLY_SAFE};
 use std::io::{self, Read, Write};
@@ -9,7 +9,7 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-/// The wait for a git command that reads repository state, as the Electron repository helpers use.
+/// The wait for a git command that reads repository state, as the Dawsha 1 repository helpers use.
 pub const QUICK_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);

@@ -181,7 +181,7 @@ pub(super) fn reveal_usage_export(app: &mut App) -> Task<Msg> {
     )
 }
 
-/// The Accounts tab opened: reads the accounts and fetches every limit that is due, as Electron does on open.
+/// The Accounts tab opened: reads the accounts and fetches every limit that is due, as Dawsha 1 does on open.
 pub(super) fn accounts_read(app: &mut App) {
     if app.panel.accounts.busy {
         return;
@@ -401,7 +401,7 @@ pub(super) fn confirm_account(app: &mut App) {
     finish_account_change(app, confirm, restart);
 }
 
-/// Confirms the tab policy selected in Electron's Ask mode, then queues the account switch.
+/// Confirms the tab policy selected in Dawsha 1's Ask mode, then queues the account switch.
 pub(super) fn confirm_account_tabs(app: &mut App, restart: bool) {
     if app.panel.accounts.busy {
         return;

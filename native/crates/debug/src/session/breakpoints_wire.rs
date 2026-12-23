@@ -1,4 +1,4 @@
-//! Breakpoints and exception filters sent to the adapter (session.ts: sendBreakpoints, sendExceptions, setBreakpoints, setExceptions).
+//! Breakpoints and exception filters sent to the adapter.
 
 use dawsha_services::ServiceError;
 use serde_json::{json, Value};

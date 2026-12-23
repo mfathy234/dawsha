@@ -1,4 +1,4 @@
-//! Dev ports: what listens on this computer, which Dawsha session started it, and what to hide as noise (shared/devPorts.ts). Pure, so the views and the tests share it.
+//! Dev ports: what listens on this computer, which Dawsha session started it, and what to hide as noise. Pure, so the views and the tests share it.
 
 use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;

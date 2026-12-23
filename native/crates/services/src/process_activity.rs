@@ -1,4 +1,4 @@
-//! Which processes belong to a terminal: a root process and its descendants that started after it (main/processActivity.ts).
+//! Which processes belong to a terminal: a root process and its descendants that started after it.
 
 use std::collections::{HashMap, VecDeque};
 

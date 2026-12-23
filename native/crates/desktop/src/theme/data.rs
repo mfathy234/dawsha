@@ -1,4 +1,4 @@
-//! Exact resolved UI and terminal tokens for each Electron theme.
+//! Exact resolved UI and terminal tokens for each Dawsha 1 theme.
 
 use super::{hex, hexa, Palette, TerminalPalette};
 use crate::settings::Theme;

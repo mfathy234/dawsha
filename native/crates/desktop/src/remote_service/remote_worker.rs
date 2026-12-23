@@ -221,7 +221,7 @@ pub(super) fn worker(
                 match auth_result {
                     Ok(next_auth) => {
                         auth = Some(next_auth.clone());
-                        // Port 0 lets Windows pick a free port, as Electron does.
+                        // Port 0 lets Windows pick a free port, as Dawsha 1 does.
                         let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
                         match runtime.block_on(RemoteServer::start(
                             address,

@@ -1,4 +1,4 @@
-//! Review comments on lines of a diff, as the released app keeps them under `reviewDrafts` (shared/reviewDrafts.ts).
+//! Review comments on lines of a diff, as Dawsha 1 keeps them under `reviewDrafts`.
 
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -25,7 +25,7 @@ pub struct ReviewDraft {
     pub id: String,
     /// The checkout the diff is from.
     pub folder: String,
-    /// The session the comment is for, as the released app wrote it.
+    /// The session the comment is for, as Dawsha 1 wrote it.
     pub pane_id: Option<String>,
     /// Path relative to the checkout.
     pub path: String,
@@ -69,7 +69,7 @@ fn base36(mut value: u32) -> String {
     digits.iter().rev().collect()
 }
 
-/// A stable hash of a line's text, ignoring spacing at the ends and runs of blanks. The released app's value.
+/// A stable hash of a line's text, ignoring spacing at the ends and runs of blanks. Dawsha 1's value.
 pub fn line_hash(text: &str) -> String {
     let mut hash = 0x811c_9dc5_u32;
     for unit in one_line(text).encode_utf16() {

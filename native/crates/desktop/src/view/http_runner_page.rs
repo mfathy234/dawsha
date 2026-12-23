@@ -1,5 +1,5 @@
 //! The collection runner: the page head, the run order, the run settings and the results, placed as
-//! Electron places them.
+//! Dawsha 1 places them.
 
 use crate::app::http::results::ResultMsg;
 use crate::app::http::{runs::runner_scope, HttpMsg, HttpPage, HttpState};

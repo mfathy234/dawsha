@@ -83,7 +83,7 @@ fn parse_json(text: &str) -> Result<Value, JsonError> {
     })
 }
 
-/// Parses a document, with the released app's message and position for the first syntax error.
+/// Parses a document, with Dawsha 1's message and position for the first syntax error.
 pub fn parse(text: &str) -> Result<Value, JsonError> {
     parse_json(text)
 }

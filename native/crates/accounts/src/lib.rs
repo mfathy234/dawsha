@@ -19,7 +19,7 @@ pub use agents::{
     AgentAccountsCache, NO_ACCOUNT,
 };
 #[cfg(windows)]
-pub use cipher::ElectronCipher;
+pub use cipher::LocalStateCipher;
 pub use cipher::{local_state_path, Cipher};
 pub use login::{
     identity_of, login_paths, read_credentials, read_oauth_account, write_credentials,

@@ -1,4 +1,4 @@
-//! The configuration that debugs one JavaScript test: the runner's own script under the debugger, filtered to that test (testConfig.ts).
+//! The configuration that debugs one JavaScript test: the runner's own script under the debugger, filtered to that test.
 
 use std::path::{Component, Path};
 

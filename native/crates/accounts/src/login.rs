@@ -17,7 +17,7 @@ pub struct LoginPaths {
     pub credentials: PathBuf,
 }
 
-/// Resolves Claude paths like Electron does: `DAWSHA_CLAUDE_HOME` (or `CLAUDE_CONFIG_DIR`) holds both files;
+/// Resolves Claude paths like Dawsha 1 does: `DAWSHA_CLAUDE_HOME` (or `CLAUDE_CONFIG_DIR`) holds both files;
 /// otherwise the config sits in the home folder and the credentials in `~/.claude`.
 pub fn login_paths(
     home: &Path,

@@ -16,7 +16,7 @@ impl LogParser<Vec<TimelineEvent>> for LineParser {
     }
 }
 
-/// Claude logs use the Claude format; every other agent's log is read with the Codex format, as the Electron parser does.
+/// Claude logs use the Claude format; every other agent's log is read with the Codex format, as the Dawsha 1 parser does.
 pub fn line_agent(agent: LogAgent) -> LineAgent {
     match agent {
         LogAgent::Claude => LineAgent::Claude,
