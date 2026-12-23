@@ -234,6 +234,9 @@ pub fn key_button<'a, M: Clone + 'a>(
         .into()
 }
 
+/// Over and under the words of a shortcut row, so one line of them stands in a 32 px row.
+const KEY_ROW_PAD: f32 = 6.0;
+
 /// A command and what stands at its end. Pressing anywhere on it records new keys.
 pub fn key_row<'a, M: Clone + 'a>(
     look: &Look,
@@ -243,15 +246,13 @@ pub fn key_row<'a, M: Clone + 'a>(
     on_press: M,
 ) -> Element<'a, M> {
     let look = *look;
-    let words = typo::line(&look, Role::Body, Ink::Text, title.to_string());
-    let face = row![container(words).width(Length::Fill).clip(true), end.into()]
+    let words = typo::tc(&look, Role::Body, Ink::Text, title.to_string());
+    let face = row![container(words).width(Length::Fill), end.into()]
         .spacing(SP3)
-        .height(Length::Fill)
         .align_y(Vertical::Center);
     let press = super::press::press(face)
         .width(Length::Fill)
-        .height(Length::Fixed(H_LG))
-        .padding(Padding::from([0.0, SP3]))
+        .padding(Padding::from([KEY_ROW_PAD, SP3]))
         .on_press(on_press)
         .style(move |_, status| {
             let hovered = matches!(status, iced::widget::button::Status::Hovered);
