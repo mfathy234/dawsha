@@ -6,7 +6,7 @@ use crate::app::files::editor_marks;
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, FilesState};
 use crate::theme::Palette;
-use crate::ui::code_editor::{self, code_editor, code_plate, Event, MATCH_LIMIT};
+use crate::ui::code_editor::{code_editor, code_plate, Event, MATCH_LIMIT};
 use crate::ui::{self, Anchor, IconSize, Ink, Kind, Lead, Look, Role};
 use iced::widget::{column, container, row, stack, Space};
 use iced::{Element, Length};
@@ -64,11 +64,7 @@ pub(super) fn surface<'a>(
             .find_open
             .then_some((state.find_query.as_str(), state.editor_ui.find)),
     );
-    let edge = if document.view.limits().1 > 0.0 {
-        code_editor::BAR
-    } else {
-        0.0
-    };
+    let edge = document.view.bar_width();
     let corner: Element<'a, Msg> = if state.find_open {
         find_widget(state, document, &look)
     } else {
