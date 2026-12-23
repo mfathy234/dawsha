@@ -5,7 +5,7 @@ members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/deskto
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "0.1.0"
+version = "0.9.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -13,6 +13,12 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+
+# Smaller shipped programs. Panic stays at unwind, so behaviour is the same as in development.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
 
 # Test binaries without debug info: linking ~160 of them otherwise runs out of memory.
 [profile.test]

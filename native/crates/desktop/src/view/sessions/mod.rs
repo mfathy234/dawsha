@@ -52,6 +52,7 @@ fn address<'a>(app: &App, i: usize, look: &Look) -> Option<Element<'a, Msg>> {
     }
     let (_, cell_h) = app.pane_cell(pane);
     let shown = ui::fit_text(&found.url, 72);
+    let row = row.saturating_sub(crate::app::rows_window(app, i).0);
     let below = (row + 1) as f32 * cell_h + crate::theme::PANE_PAD;
     Some(
         container(ui::sessions::address_tip(look, shown))

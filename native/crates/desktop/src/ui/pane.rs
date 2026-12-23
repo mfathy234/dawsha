@@ -2,13 +2,13 @@
 //! focused pane's header is the flat dark anchor.
 
 use super::card::card_style;
-use super::look::{alpha, Ink, Look};
+use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
 use crate::frame::model::State;
 use iced::border::Radius;
 use iced::widget::{column, container, row, Space};
-use iced::{Background, Border, Element, Length, Padding};
+use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// The pane header's height.
 pub const PANE_HEADER: f32 = 36.0;
@@ -59,8 +59,8 @@ pub fn pane_header<'a, M: Clone + 'a>(
     }
     let look = *look;
     let top = Radius {
-        top_left: R_CARD - 1.0,
-        top_right: R_CARD - 1.0,
+        top_left: R_CARD,
+        top_right: R_CARD,
         bottom_left: 0.0,
         bottom_right: 0.0,
     };
@@ -255,16 +255,37 @@ pub fn branch_width(words: &str) -> f32 {
     super::typo::text_width(words, Role::MonoSm, None) + ICON_SM + SP1 + 2.0 * BRANCH_PAD
 }
 
-/// A session's state in a pane header: a pill with a dot (a ring while idle) and its word, tinted
-/// while the session works or waits. Without the word, the pill says it in a tooltip.
-pub fn state_mark<'a, M: 'a>(look: &Look, state: State, worded: bool) -> Element<'a, M> {
-    let color = match state {
+/// A session's state where there is no room for its word: the coloured dot, the word in a tooltip.
+pub fn state_dot<'a, M: 'a>(look: &Look, state: State) -> Element<'a, M> {
+    let color = state_color(look, state);
+    let dot = container(Space::new())
+        .width(Length::Fixed(8.0))
+        .height(Length::Fixed(8.0))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+    super::tip_on(look, dot, state.label())
+}
+
+fn state_color(look: &Look, state: State) -> Color {
+    match state {
         State::Needs => look.p.needs,
         State::Working => look.p.working,
         State::Done => look.p.done,
         State::Exited => look.p.err,
         State::Idle => look.p.text3,
-    };
+    }
+}
+
+/// A session's state in a pane header: a pill with a dot (a ring while idle) and its word, tinted
+/// while the session works or waits. Without the word, the pill says it in a tooltip.
+pub fn state_mark<'a, M: 'a>(look: &Look, state: State, worded: bool) -> Element<'a, M> {
+    let color = state_color(look, state);
     let hollow = state == State::Idle;
     let word = worded.then(|| state.label());
     let dot = container(Space::new())
@@ -336,8 +357,8 @@ pub fn pane_frame<'a, M: 'a>(
                     radius: Radius {
                         top_left: 0.0,
                         top_right: 0.0,
-                        bottom_left: R_CARD - 1.0,
-                        bottom_right: R_CARD - 1.0,
+                        bottom_left: R_CARD,
+                        bottom_right: R_CARD,
                     },
                     ..Border::default()
                 },
@@ -351,7 +372,16 @@ pub fn pane_frame<'a, M: 'a>(
     } else {
         look.p.well
     };
-    container(column![header, body])
+    let edge = if ended {
+        look.needs_ring
+    } else if focused {
+        // Solid, so it reads the same beside the dark header as beside the body.
+        let ring = look.pane_ring;
+        mix(Color { a: 1.0, ..ring }, look.p.bg, ring.a * 100.0)
+    } else {
+        look.ring
+    };
+    let face = container(column![header, body])
         .width(Length::Fixed(size.0))
         .height(Length::Fixed(size.1))
         .clip(true)
@@ -359,14 +389,20 @@ pub fn pane_frame<'a, M: 'a>(
             let mut style = card_style(&look);
             style.background = Some(Background::Color(frame));
             style.text_color = Some(look.p.term_fg);
-            style.border.color = if ended {
-                look.needs_ring
-            } else if focused {
-                look.pane_ring
-            } else {
-                look.ring
-            };
+            style.border.width = 0.0;
             style
-        })
-        .into()
+        });
+    // The ring lies over the header and the body, which would otherwise paint it out.
+    let ring = container(Space::new())
+        .width(Length::Fixed(size.0))
+        .height(Length::Fixed(size.1))
+        .style(move |_| container::Style {
+            border: Border {
+                color: edge,
+                width: 1.0,
+                radius: R_CARD.into(),
+            },
+            ..container::Style::default()
+        });
+    iced::widget::stack![face, ring].into()
 }

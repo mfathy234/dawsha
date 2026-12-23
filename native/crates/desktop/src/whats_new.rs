@@ -3,7 +3,7 @@
 use crate::update_check::is_newer;
 use serde_json::{Map, Value};
 
-const CHANGELOG: &str = include_str!("../../../../CHANGELOG.md");
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 
 /// One release's notes.
 #[derive(Debug, Clone, PartialEq, Eq)]

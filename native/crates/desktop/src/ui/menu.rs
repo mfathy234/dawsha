@@ -470,14 +470,28 @@ pub fn toast<'a, M: Clone + 'a>(
     } else {
         super::icons::CIRCLE_ALERT
     };
+    // Buttons under the words top-align the row, so the icon drops to the first line's centre.
+    let drop = if actions.len() > 1 { SP1 / 2.0 } else { 0.0 };
     let mut content = row![
-        super::icon_sized(icon, ICON_MD, tone),
+        container(super::icon_sized(icon, ICON_MD, tone)).padding(Padding::ZERO.top(drop)),
         container(t(look, Role::Body, message.into())).width(Length::Fill)
     ]
     .spacing(10)
     .align_y(Vertical::Center);
-    for action in actions {
-        content = content.push(action);
+    // Two buttons beside the words squeeze them onto several lines, so they go in a row under them.
+    let mut under = None;
+    if actions.len() > 1 {
+        // Their words start where the message does.
+        let indent = ICON_MD + 10.0 - SP1 - SP3;
+        let mut buttons = row![Space::new().width(indent)].spacing(SP1);
+        for action in actions {
+            buttons = buttons.push(action);
+        }
+        under = Some(buttons);
+    } else {
+        for action in actions {
+            content = content.push(action);
+        }
     }
     content = content.push(super::button::icon_btn(
         look,
@@ -487,6 +501,12 @@ pub fn toast<'a, M: Clone + 'a>(
         false,
         Some(on_close),
     ));
+    let content: Element<'a, M> = match under {
+        Some(buttons) => column![content.align_y(Vertical::Top), buttons]
+            .spacing(SP1)
+            .into(),
+        None => content.into(),
+    };
     let look = *look;
     let card = container(content)
         .max_width(380.0)

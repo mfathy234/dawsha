@@ -4,11 +4,19 @@ use crate::app::clips::{ClipAsk, ClipsMsg, PANEL_ROWS};
 use crate::app::{App, Msg};
 use crate::clipboard_history::{clip_name, ClipItem, ClipPage};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Anchor, IconSize, Kind, Lead, Look, SegStyle, Size, Verb};
+use crate::ui::{self, icons, Anchor, IconSize, Ink, Kind, Look, Role, SegStyle, Size, Verb};
 use crate::updates::format_ago;
 use iced::alignment::Vertical;
-use iced::widget::row;
-use iced::Element;
+use iced::widget::{column, container, row, Space};
+use iced::{Element, Length};
+
+/// The most of a clip's text a row shows.
+const TEXT_CHARS: usize = 200;
+/// About what one clip takes, and the most the list takes before it scrolls.
+const ROW_ROOM: f32 = 104.0;
+const LIST_HEIGHT: f32 = 420.0;
+/// The heading, search, tabs and Clear under the top bar, around the list.
+const CHROME: f32 = 190.0;
 
 pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
@@ -54,9 +62,13 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         items.push(ui::empty_line(&look, sentence));
     }
     let now = crate::services_ui::now_millis();
-    items.extend(page.items.iter().map(|item| clip_row(&look, item, now)));
+    let mut rows: Vec<Element<'_, Msg>> = page
+        .items
+        .iter()
+        .map(|item| clip_row(&look, item, now))
+        .collect();
     if page.total > page.items.len() {
-        items.push(ui::empty_line(
+        rows.push(ui::empty_line(
             &look,
             format!(
                 "Showing {} of {}. Search to find more.",
@@ -64,6 +76,12 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                 page.total
             ),
         ));
+    }
+    if !rows.is_empty() {
+        let room = (app.window.height - app.top_height() - CHROME).min(LIST_HEIGHT);
+        let height = (page.items.len() as f32 * ROW_ROOM).min(room);
+        let list = ui::scroll(&look, column(rows));
+        items.push(container(list).height(Length::Fixed(height)).into());
     }
     items.push(ui::menu_separator(&look));
     let clear: Element<'_, Msg> = ui::btn(&look, Kind::Ghost, "Clear unpinned")
@@ -78,16 +96,14 @@ pub(super) fn clips_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     )
 }
 
-/// One clip: its first line, its kind and age, and the Paste, Copy and Delete actions.
+/// One clip: its kind and age with Pin, Copy and Delete, its text, and Paste.
 fn clip_row(look: &Look, item: &ClipItem, now: i64) -> Element<'static, Msg> {
     let id = item.id.clone();
     let ago = format_ago(item.at.max(0) as u64, now.max(0) as u64);
-    let paste: Element<'static, Msg> = ui::btn(look, Kind::Default, "Paste to session")
-        .size(Size::Sm)
-        .on_press(Msg::Clips(ClipsMsg::Paste(id.clone())))
-        .into();
-    let actions = row![
-        paste,
+    let meta = row![
+        ui::t(look, Role::Label, item.kind.label()),
+        ui::tc(look, Role::Caption, Ink::Text3, ago),
+        Space::new().width(Length::Fill),
         ui::icon_btn(
             look,
             icons::PIN,
@@ -110,15 +126,19 @@ fn clip_row(look: &Look, item: &ClipItem, now: i64) -> Element<'static, Msg> {
             "Delete",
             IconSize::Sm,
             false,
-            Some(Msg::Clips(ClipsMsg::AskDelete(id))),
+            Some(Msg::Clips(ClipsMsg::AskDelete(id.clone()))),
         ),
     ]
-    .spacing(ui::tokens::SP1)
+    .spacing(ui::tokens::SP2)
     .align_y(Vertical::Center);
-    ui::list_row(look, clip_name(&item.preview, 60))
-        .lead(Lead::Icon(icons::COPY))
-        .secondary(format!("{} · {ago}", item.kind.label()))
-        .trailing(actions)
+    let well = look.p.well;
+    let words = ui::t(look, Role::MonoSm, clip_name(&item.preview, TEXT_CHARS)).width(Length::Fill);
+    let text = ui::sessions::block(words, well, ui::tokens::R_CONTROL).padding(ui::tokens::SP2);
+    let paste = ui::btn(look, Kind::Default, "Paste to session")
+        .size(Size::Sm)
+        .on_press(Msg::Clips(ClipsMsg::Paste(id)));
+    container(column![meta, text, paste].spacing(ui::tokens::SP1))
+        .padding([ui::tokens::SP2, ui::tokens::SP2])
         .into()
 }
 
