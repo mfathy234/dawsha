@@ -594,3 +594,34 @@ pub fn page_fixed<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, 
         .height(Length::Fill)
         .into()
 }
+
+/// A stage that scrolls both ways under a widget id, for a zoomed picture.
+pub fn stage_scroll<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    let bar = scrollable::Scrollbar::new().width(6).scroller_width(6);
+    scrollable(content)
+        .id(id)
+        .direction(scrollable::Direction::Both {
+            vertical: bar,
+            horizontal: bar,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
+/// A picture on its own rounded ground; white paper for a drawing that expects it.
+pub fn paper<'a, M: 'a>(content: impl Into<Element<'a, M>>, white: bool) -> Element<'a, M> {
+    iced::widget::container(content)
+        .style(move |_| iced::widget::container::Style {
+            background: white.then(|| iced::Color::WHITE.into()),
+            border: iced::border::rounded(super::tokens::R_CONTROL),
+            ..iced::widget::container::Style::default()
+        })
+        .into()
+}

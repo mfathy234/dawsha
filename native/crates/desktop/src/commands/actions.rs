@@ -2,6 +2,7 @@
 
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::files::preview::PreviewMsg;
 use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
@@ -71,6 +72,16 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "view.sidebar" => app.layout != Layout::Files,
         "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
         "files.branch" | "files.stale" => files && app.files.folder.is_some(),
+        "files.copyDiagram" | "files.saveDiagram" => {
+            files
+                && app.files.active_path().is_some_and(|path| {
+                    app.files
+                        .previews
+                        .pages
+                        .get(path)
+                        .is_some_and(|page| !page.diagrams.is_empty())
+                })
+        }
         "files.definition"
         | "files.implementation"
         | "files.references"
@@ -161,6 +172,8 @@ fn files_messages(id: &str) -> Vec<Msg> {
         "files.rename" => FilesMsg::NavigationRenameStart,
         "files.calls" => FilesMsg::NavigationCalls(CallDirection::Incoming),
         "files.stale" => FilesMsg::StaleCallersRun,
+        "files.copyDiagram" => FilesMsg::Preview(PreviewMsg::CopyDiagram),
+        "files.saveDiagram" => FilesMsg::Preview(PreviewMsg::SaveDiagram),
         _ => return Vec::new(),
     };
     vec![Msg::Files(message)]

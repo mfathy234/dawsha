@@ -93,6 +93,7 @@ pub(super) fn formatted(
         fill,
         links: &links,
         web: &web,
+        local: &|_| None,
         copy: &copy,
         diagram: &picture,
         marks: &marks,
