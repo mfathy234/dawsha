@@ -7,7 +7,7 @@ use iced::widget::{rich_text, span};
 use iced::{Element, Length};
 
 /// `content` filling its width, every match of `query` on the warning tint.
-pub fn highlighted<'a, M: 'a>(
+pub fn found_text<'a, M: 'a>(
     look: &Look,
     role: Role,
     ink: Ink,

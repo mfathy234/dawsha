@@ -111,7 +111,6 @@ pub(super) fn results<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             group.total,
             if group.total == 1 { "" } else { "es" }
         );
-        let theme = *look;
         let title = column![
             row![
                 ui::icon_ink(look, icons::CHEVRON_RIGHT, ui::tokens::ICON_SM, Ink::Text3),
@@ -128,27 +127,25 @@ pub(super) fn results<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             ui::line(look, Role::Caption, Ink::Text3, meta),
         ]
         .spacing(2);
-        let mut hits = Column::new().spacing(2).push(
-            ui::press::press(title)
-                .width(Length::Fill)
-                .padding(ui::tokens::SP1)
-                .on_press(send(TimelineMsg::OpenResult(index, None)))
-                .style(move |_, status| ui::menu::item_style(&theme, false, status)),
-        );
+        let mut hits = Column::new().spacing(2).push(ui::press_row(
+            look,
+            title,
+            false,
+            send(TimelineMsg::OpenResult(index, None)),
+        ));
         for (at, hit) in group.hits.iter().enumerate() {
             let text: String = hit.snippet.iter().map(|part| part.text.as_str()).collect();
             let line = row![
                 ui::line(look, Role::Caption, Ink::Text3, clock(hit.at)),
-                ui::highlighted(look, Role::Secondary, Ink::Text2, &text, &query),
+                ui::found_text(look, Role::Secondary, Ink::Text2, &text, &query),
             ]
             .spacing(ui::tokens::SP2);
-            hits = hits.push(
-                ui::press::press(line)
-                    .width(Length::Fill)
-                    .padding(ui::tokens::SP1)
-                    .on_press(send(TimelineMsg::OpenResult(index, Some(at))))
-                    .style(move |_, status| ui::menu::item_style(&theme, false, status)),
-            );
+            hits = hits.push(ui::press_row(
+                look,
+                line,
+                false,
+                send(TimelineMsg::OpenResult(index, Some(at))),
+            ));
         }
         list = list.push(ui::card::seam(look)).push(hits);
     }

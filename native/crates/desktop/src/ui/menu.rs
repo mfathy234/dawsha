@@ -188,6 +188,22 @@ pub fn menu_press<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A line of a list that is pressed like a menu option; `chosen` keeps it lit.
+pub fn press_row<'a, M: Clone + 'a>(
+    look: &Look,
+    face: impl Into<Element<'a, M>>,
+    chosen: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(face)
+        .width(Length::Fill)
+        .padding(super::tokens::SP1)
+        .on_press(on_press)
+        .style(move |_, status| item_style(&look, chosen, status))
+        .into()
+}
+
 /// The style of a menu option.
 pub fn item_style(
     look: &Look,

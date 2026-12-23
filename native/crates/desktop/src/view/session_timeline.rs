@@ -74,7 +74,7 @@ fn event_row<'a>(
     let content = row![
         ui::icon_ink(look, icon, ui::tokens::ICON_MD, ink),
         column![
-            ui::highlighted(look, Role::Body, Ink::Text, &words, query),
+            ui::found_text(look, Role::Body, Ink::Text, &words, query),
             under,
         ]
         .spacing(2)
@@ -82,15 +82,12 @@ fn event_row<'a>(
     ]
     .spacing(ui::tokens::SP2);
     let row: Element<'a, Msg> = match edited {
-        Some(path) => {
-            let theme = *look;
-            ui::press::press(content)
-                .width(Length::Fill)
-                .padding(ui::tokens::SP1)
-                .on_press(send(TimelineMsg::Edit(path.to_owned())))
-                .style(move |_, status| ui::menu::item_style(&theme, current, status))
-                .into()
-        }
+        Some(path) => ui::press_row(
+            look,
+            content,
+            current,
+            send(TimelineMsg::Edit(path.to_owned())),
+        ),
         None if current => ui::tile(look, ui::Tile::Well, content)
             .width(Length::Fill)
             .into(),

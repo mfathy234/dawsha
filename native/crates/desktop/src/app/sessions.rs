@@ -380,7 +380,8 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
         SessionsMsg::PanelOpen(open) => {
             // Folded only for want of room: the other panel makes way.
             if open && app.panel.open && !app.side_shown(app.sessions_room()) {
-                app.panel.open = false;
+                // Closing reads nothing, so there is no task to keep.
+                let _ = super::panel::toggle(app);
             }
             prefs(app, |p| p.panel_open = open);
             resize_all(app);

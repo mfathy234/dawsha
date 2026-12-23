@@ -15,7 +15,7 @@ fn now_ms() -> i64 {
     crate::services::now_millis()
 }
 
-fn changes<'a>(app: &'a App) -> &'a [(i64, State)] {
+fn changes(app: &App) -> &[(i64, State)] {
     app.panes
         .get(app.focused)
         .and_then(|pane| app.panel.timeline.states.get(&pane.snapshot.session.0))

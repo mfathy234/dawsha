@@ -135,7 +135,7 @@ pub use field::{
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
-pub use highlight::highlighted;
+pub use highlight::found_text;
 pub use hover::{hover_actions, hover_area};
 pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
@@ -157,7 +157,7 @@ pub use markdown::{
 pub use marks::{agent_color, highlighted};
 pub use menu::{
     menu, menu_danger, menu_group, menu_item, menu_item_at, menu_press, menu_row, menu_separator,
-    popup_layer, toast, Anchor,
+    popup_layer, press_row, toast, Anchor,
 };
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};

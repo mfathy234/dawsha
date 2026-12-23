@@ -257,12 +257,7 @@ fn call<'a>(app: &'a App, look: &Look, entry: &Value) -> Element<'a, Msg> {
         ],
     ]
     .spacing(2);
-    let theme = *look;
-    let summary = ui::press::press(top)
-        .width(Length::Fill)
-        .padding(ui::tokens::SP1)
-        .on_press(send(QuickMsg::Call(id.clone())))
-        .style(move |_, status| ui::menu::item_style(&theme, open, status));
+    let summary = ui::press_row(look, top, open, send(QuickMsg::Call(id.clone())));
     let mut card = column![summary].spacing(ui::tokens::SP2);
     if open {
         card = card
