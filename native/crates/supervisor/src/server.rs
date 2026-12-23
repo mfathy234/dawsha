@@ -367,6 +367,10 @@ impl Supervisor {
                             u32::from(rows),
                         ));
                     }
+                    // The window learns the new size only from a whole screen; later changes
+                    // to rows it does not know would be lost.
+                    let snapshot = s.snapshot(generation);
+                    self.send_all(vec![Message::Snapshot(snapshot)]);
                 }
             }
             Message::Spawn {
