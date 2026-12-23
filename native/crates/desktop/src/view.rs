@@ -104,8 +104,10 @@ mod missions_wizard_review;
 mod notify_history;
 mod pages;
 pub(crate) mod palette;
+mod pane_drawer;
 mod pane_foot;
 mod pane_head;
+mod pane_quiet;
 mod pane_words;
 mod panel;
 mod pip_dialog;
@@ -131,11 +133,13 @@ mod services_toolbar;
 mod session;
 mod session_timeline;
 mod sessions;
+mod stops;
 
 /// The sessions board's cards by column, for the arrow keys.
 pub(crate) fn board_columns(app: &crate::app::App) -> Vec<Vec<u64>> {
     sessions::board::columns(app)
 }
+// The merged-away `view/settings.rs` is still on disk until it is removed.
 pub(crate) mod settings;
 mod shortcut_settings;
 pub mod shortcut_sheet;
@@ -155,6 +159,7 @@ mod top_bar;
 mod turn_dialogs;
 mod usage;
 mod whats_new;
+mod when_done;
 mod work;
 mod work_rows;
 mod work_sessions;
@@ -182,6 +187,19 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
         return mini_window(app);
     }
     main_view(app)
+}
+
+/// The page, with the Sidebar frame's slim row over it or over its tab row.
+fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, Msg> {
+    if !app.settings.appearance.framed() {
+        return page;
+    }
+    let bar = top_bar::frame_bar(app, p);
+    if app.top_height() > 0.0 {
+        column![bar, page].width(Length::Fill).into()
+    } else {
+        stack![page, bar].width(Length::Fill).into()
+    }
 }
 
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
@@ -233,14 +251,29 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(notes_menu(app, p));
     }
     layers.extend(sidebar::layers(app, p));
+    if let Some(dialog) = when_done::layer(app, &crate::ui::Look::new(p)) {
+        layers.push(dialog);
+    }
     if let Some(dialog) = clip_dialog(app, p) {
         layers.push(dialog);
     }
     if let Some(dialog) = notes_clear_dialog(app, p) {
         layers.push(dialog);
     }
+    if app.show_settings {
+        layers.extend(settings::remote_dialog(app, p));
+    }
     if let Some(dialog) = settings::highlight_dialog(app, p) {
         layers.push(dialog);
+    }
+    if let Some(picker) = settings::theme_picker(app, &crate::ui::Look::new(p)) {
+        layers.push(picker);
+    }
+    if let Some((_, plan)) = app.settings_screen.typed.ask.as_ref() {
+        layers.push(dialogs::recording_limit_dialog(plan, p));
+    }
+    if let Some(starter) = app.settings_screen.typed.guide {
+        layers.push(dialogs::setup_guide(app, starter, p));
     }
     if let Some(dialog) = whats_new::dialog(app, p) {
         layers.push(dialog);
@@ -479,18 +512,22 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let p = crate::theme::palette_of(&app.settings);
     let replaying = app.recording_replay.is_some();
     let mut body = if app.show_settings {
-        row![sidebar(app, p), settings_page(app, p)].height(Length::Fill)
+        row![sidebar(app, p), framed(app, p, settings_page(app, p))].height(Length::Fill)
     } else if replaying {
-        row![sidebar(app, p), replay::replay_page(app, p)].height(Length::Fill)
-    } else if app.layout == Layout::Files {
+        row![sidebar(app, p), framed(app, p, replay::replay_page(app, p))].height(Length::Fill)
+    } else if app.layout == Layout::Files && !app.settings.appearance.framed() {
         row![grid(app, p)].height(Length::Fill)
     } else {
-        row![sidebar(app, p), grid(app, p)].height(Length::Fill)
+        row![sidebar(app, p), framed(app, p, grid(app, p))].height(Length::Fill)
     };
     if app.panel.open && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
-    let content = column![top_bar(app, p)];
+    let content = if app.settings.appearance.framed() {
+        column![]
+    } else {
+        column![top_bar(app, p)]
+    };
     let page = crate::ui::region(p.bg, content.push(body))
         .width(Length::Fill)
         .height(Length::Fill);
@@ -777,7 +814,13 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         layer = layer.push(all_snoozed(app, p));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
-        layer = layer.push(container(sessions::strip::strip(app, p, room)).width(room));
+        let held = if app.settings.appearance.framed() {
+            top_bar::rings_room(app)
+        } else {
+            0.0
+        };
+        let tabs = sessions::strip::strip(app, p, (room - held).max(1.0));
+        layer = layer.push(container(tabs).width((room - held).max(1.0)));
     }
     if app.layout == Layout::Panel {
         let area = app.grid_area();
@@ -898,18 +941,9 @@ fn pane_view<'a>(
     let focused = i == app.focused;
     let header = pane_head::pane_header(app, pane, i, rect, p);
     let look = crate::ui::Look::new(p);
-    let body = pane_body(app, pane, i, p);
-    let mut content = column![body];
-    if let Some(foot) = pane_foot::pane_foot(app, pane, i, rect.width, &look) {
-        content = content.push(foot);
+    let mut body = pane_body(app, pane, i, p);
+    if let Some(drawer) = pane_drawer::view(app, pane, i, rect.height, &look, p) {
+        body = column![body, drawer].into();
     }
-    crate::ui::pane_frame(
-        &look,
-        focused,
-        pane.ended(),
-        header,
-        content.into(),
-        (rect.width, rect.height),
-        crate::app::background::shown_dim(app),
-    )
+    pane_quiet::frame(app, pane, i, focused, rect, &look, header, body)
 }

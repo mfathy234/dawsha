@@ -118,6 +118,9 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    if super::drawer::take(app, &message) {
+        return false;
+    }
     super::agent_ui::observe(app, &message);
     match message {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
@@ -131,6 +134,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 // A redraw starts without links; the supervisor sends the ones still on screen next.
                 app.panes[i].links.clear();
                 app.panes[i].images.clear();
+                crate::remote::screen_changed(app, session);
             }
             None => {
                 let session = snapshot.session;
@@ -140,6 +144,9 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     .get(&snapshot.session)
                     .map_or(Kind::Shell, |c| kind_of(c));
                 let launch = app.launches.remove(&snapshot.session);
+                if let Some(launch) = launch.as_ref() {
+                    crate::remote::session_started(app, snapshot.session, kind, &launch.cwd);
+                }
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
                 pane.folder = app.settings.folder.clone();
@@ -153,6 +160,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
+                super::quiet::appeared(app, kind);
                 super::care::restore(app, app.focused);
                 super::ask::appeared(app, app.focused);
                 if printed {
@@ -171,6 +179,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     Ok(next) => app.panes[i].snapshot = next,
                     Err(_) => app.panes[i].snapshot.seq = delta.seq,
                 }
+                crate::remote::screen_changed(app, delta.session);
             }
         }
         Message::Links { session, links } => {
@@ -183,6 +192,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Exit { session, code } => {
+            app.remote_managed_sessions.remove(&session);
             app.terminal_progress.remove(&session);
             super::taskbar::progress_changed(app);
             let key = session.0.to_string();
@@ -214,6 +224,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             };
             match position(app, session) {
                 Some(i) => {
+                    let kind = app.panes[i].kind;
+                    crate::remote::session_started(app, session, kind, &launch.cwd);
                     app.panes[i].launch = Some(launch);
                     app.panes[i].baseline = app
                         .settings

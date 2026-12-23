@@ -142,6 +142,8 @@ struct Supervisor {
     rich: bool,
     /// The cell size the last window that wanted images gave; programs' images are kept while it is set.
     cell_pixels: Option<(u16, u16)>,
+    /// When the recording limits were last read, and the clean-up last run with which.
+    sweep: recording::Sweep,
 }
 
 struct IdGenHolder(IdGen);
@@ -183,6 +185,7 @@ impl Supervisor {
             recording_folder: folder,
             rich: false,
             cell_pixels: None,
+            sweep: recording::Sweep::default(),
         }
     }
 
@@ -601,6 +604,7 @@ impl Supervisor {
     }
 
     fn tick(&mut self) {
+        self.sweep.tick(&self.recording_folder, &self.recorder);
         let generation = self.live().unwrap_or(0);
         let mut out = Vec::new();
         let mut ended = Vec::new();

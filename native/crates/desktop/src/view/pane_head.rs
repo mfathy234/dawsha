@@ -10,7 +10,7 @@ use crate::frame::model::State;
 use crate::pane::{Kind as Agent, Pane};
 use crate::pr_watch_ui::PrWatchMsg;
 use crate::theme::{Palette, GAP};
-use crate::ui::tokens::{ICON_XL, SP2, TOP_BAR};
+use crate::ui::tokens::{ICON_XL, SP2};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, SegStyle, Tone};
 use iced::widget::container;
 use iced::{Element, Length, Rectangle};
@@ -103,7 +103,9 @@ pub(super) fn pane_header<'a>(
     rect: Rectangle,
     p: Palette,
 ) -> Element<'a, Msg> {
-    let focused = i == app.focused;
+    // Quiet panes have no dark header, so the focused one is drawn like the others.
+    let quiet = app.settings.appearance.quiet();
+    let focused = i == app.focused && !quiet;
     let base = Look::new(p);
     let look = if focused { base.on_anchor() } else { base };
     let session = pane.snapshot.session.0;
@@ -176,7 +178,8 @@ pub(super) fn pane_header<'a>(
         add(switch, width, &mut used);
     }
     if fit.inventory {
-        let on = app.panel.open && app.panel.tab == crate::panel::PanelTab::Session && focused;
+        let on =
+            app.panel.open && app.panel.tab == crate::panel::PanelTab::Session && i == app.focused;
         let message = send(SidebarMsg::PaneInfo(session));
         add(
             icon_button(&look, icons::INVENTORY, "In this chat", on, message),
@@ -207,7 +210,8 @@ pub(super) fn pane_header<'a>(
     }
     // The menu hangs from its button: left of the close button, under the header.
     let right = app.sidebar_width() + GAP + rect.x + rect.width - 7.0 - BUTTON - SP2;
-    let top = TOP_BAR + GAP + rect.y + ui::pane::PANE_HEADER;
+    let header = crate::app::quiet::chrome(app, pane.snapshot.session).header;
+    let top = app.top_height() + GAP + rect.y + header;
     let menu = send(SidebarMsg::Menu(Menu::Pane(session, right, top)));
     let open = matches!(app.sidebar.menu, Some(Menu::Pane(id, ..)) if id == session);
     add(
@@ -231,7 +235,11 @@ pub(super) fn pane_header<'a>(
         );
     }
 
-    let title = format!("{} · {}", i + 1, pane.name);
+    let title = if quiet {
+        pane.name.clone()
+    } else {
+        format!("{} · {}", i + 1, pane.name)
+    };
     if let Some((words, ready)) = git_line(app, pane).filter(|_| fit.branch) {
         let kept = ui::text_width(&title, Role::CardTitle, None).min(TITLE_ROOM);
         let spare = rect.width - used - kept - SP2 - ui::pane::branch_width("");
@@ -288,7 +296,11 @@ pub(super) fn pane_header<'a>(
     if !renamed && fit.fresh && spare >= ui::text_width(fresh, Role::Secondary, None) {
         lead.push(ui::line(&look, Role::Secondary, ink, fresh).into());
     }
-    ui::pane_header(&look, focused, lead, trailing, Msg::Focus(i))
+    if quiet {
+        ui::pane::quiet_header(lead, trailing, Msg::Focus(i))
+    } else {
+        ui::pane_header(&look, focused, lead, trailing, Msg::Focus(i))
+    }
 }
 
 /// The tag given to the session, else the one its branch or name suggests.

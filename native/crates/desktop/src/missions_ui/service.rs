@@ -76,7 +76,11 @@ fn locate_worker(worker: &Worker) -> Result<PathBuf, String> {
         .map(PathBuf::from);
     let lookup = |name: &str| std::env::var(name).ok();
     let search = search_from_env(&path, &lookup, home.as_deref());
-    let override_value = override_var(&worker.provider).and_then(lookup);
+    let override_value = override_var(&worker.provider).and_then(lookup).or_else(|| {
+        (worker.provider == "agy")
+            .then(crate::settings_more::agy_override)
+            .flatten()
+    });
     locate(&worker.provider, override_value.as_deref(), &search)
 }
 

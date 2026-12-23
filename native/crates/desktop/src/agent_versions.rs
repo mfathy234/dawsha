@@ -101,8 +101,11 @@ pub fn check_with_runner(
     TOOLS
         .iter()
         .map(|(name, override_name, default, package)| {
-            let command = std::env::var(override_name)
-                .ok()
+            let saved = (*default == "agy")
+                .then(crate::settings_more::agy_override)
+                .flatten();
+            let command = saved
+                .or_else(|| std::env::var(override_name).ok())
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| (*default).to_string());
             let installed = locate(&command)

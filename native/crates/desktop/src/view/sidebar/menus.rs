@@ -258,6 +258,7 @@ fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Elemen
         item(look, pin, act(CareMsg::Pin(id, !mine.starred))),
         item(look, "Add note…", act(CareMsg::Note(id))),
         item(look, "Snooze…", act(CareMsg::Snooze(id))),
+        crate::view::when_done::menu_item(look, id),
         item(
             look,
             "Send to several…",

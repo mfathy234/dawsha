@@ -65,6 +65,7 @@ pub mod placed;
 pub mod popover;
 pub mod press;
 pub mod project_icon;
+pub mod qr_code;
 pub mod resize_grip;
 pub mod reveal;
 pub mod review;
@@ -127,11 +128,13 @@ pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone}
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use columns::{stacked, Stack};
 pub use context_area::context_area;
-pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
+pub use dialog::{
+    confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, shorten, Verb,
+};
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
-    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
-    field, message_box, text_box, toggle, toggle_maybe,
+    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_id,
+    code_editor_with_placeholder, field, message_box, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
