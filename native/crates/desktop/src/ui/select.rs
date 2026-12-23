@@ -74,6 +74,38 @@ pub fn select<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A full-width chooser: what is chosen on the left, the arrow on the right.
+pub fn chooser<'a, M: Clone + 'a>(
+    look: &Look,
+    chosen: String,
+    expanded: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let chevron = if expanded {
+        super::icons::CHEVRON_UP
+    } else {
+        super::icons::CHEVRON_DOWN
+    };
+    let face = row![
+        super::fill_line(look, Role::Label, super::Ink::Text, chosen),
+        super::icon_sized(chevron, ICON_SM, look.p.text3),
+    ]
+    .spacing(SP3)
+    .align_y(Vertical::Center);
+    let look = *look;
+    super::press::press(
+        container(face)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, SP3]))
+    .on_press(on_press)
+    .style(move |_, status| trigger_style(&look, status))
+    .into()
+}
+
 /// The style of a picker's trigger: a well with the field's edge.
 pub fn trigger_style(
     look: &Look,

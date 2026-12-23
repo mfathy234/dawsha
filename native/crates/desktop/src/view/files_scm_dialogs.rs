@@ -31,14 +31,20 @@ fn commit_date(timestamp: u64) -> String {
 
 /// The Source control dialog that is open, if any.
 pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Element<'static, Msg>> {
-    if let Some((path, _)) = &state.pending_hunk {
+    if let Some((path, hunk)) = &state.pending_hunk {
+        let [_, _, start, count] = hunk.coordinates;
+        let place = match count {
+            0 => format!("{path}, after line {start}"),
+            1 => format!("{path}, line {start}"),
+            _ => format!("{path}, lines {start}\u{2013}{}", start + count - 1),
+        };
         return Some(ui::dialog_layer(
             look,
             ui::confirm(
                 look,
                 ui::Verb::Discard,
                 "change",
-                path,
+                &place,
                 "This reverts the selected change in the working file.",
                 Msg::Files(FilesMsg::ScmHunkConfirm(true)),
                 Msg::Files(FilesMsg::ScmHunkConfirm(false)),

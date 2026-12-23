@@ -120,8 +120,8 @@ pub fn chrome(app: &App, session: SessionId) -> Chrome {
 }
 
 /// A new session of an agent that Settings open as Chat was asked for.
-pub(super) fn starting(app: &mut App, kind: crate::pane::Kind) {
-    if app.settings.more.chat_views.chat(kind) {
+pub(super) fn starting(app: &mut App, kind: crate::pane::Kind, chat: Option<bool>) {
+    if chat.unwrap_or_else(|| app.settings.more.chat_views.chat(kind)) {
         app.quiet.opening.push(kind);
     }
 }

@@ -42,7 +42,13 @@ pub(super) fn update(app: &mut crate::app::App, message: FilesMsg) -> Option<Tas
             let load_coverage = event.done.as_ref().is_some_and(|done| done.coverage);
             app.files.testing.apply_event(event);
             if load_coverage {
-                return Some(testing_coverage(&mut app.files));
+                let totals = testing_coverage(&mut app.files);
+                let lines = app
+                    .files
+                    .active_path()
+                    .map(str::to_string)
+                    .map_or_else(Task::none, |path| super::editor_actions::refresh(app, path));
+                return Some(Task::batch([totals, lines]));
             }
         }
         FilesMsg::TestingCoverageLoaded(lines) => app.files.testing.set_coverage_lines(&lines),

@@ -54,7 +54,10 @@ pub(super) fn handover<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         app.chat.compose.menu == Some(ChatMenu::Agents),
         Some(Msg::Compose(ComposeMsg::Menu(Some(ChatMenu::Agents)))),
     );
-    let menu = (app.chat.compose.menu == Some(ChatMenu::Agents)).then(|| menu(app, look));
+    let menu = (app.chat.compose.menu == Some(ChatMenu::Agents)).then(|| {
+        // The header can be dark in a light theme; the menu floats over the page and keeps the page's colours.
+        menu(app, &Look::new(crate::theme::palette_of(&app.settings)))
+    });
     ui::anchored(button, menu, Msg::Compose(ComposeMsg::Menu(None)))
 }
 
@@ -122,10 +125,10 @@ fn switch_dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
         let target = named(to)?.kind.label();
         (
             format!("{from} is working"),
-            format!("Switching now would put two agents in the same folder. Stop {from}, or let it finish its turn first."),
+            format!("Switching to {target} now would put two agents in the same folder. Stop {from}, or let it finish its turn first."),
             vec![
-                (ui::Kind::Primary, format!("Stop {from} and switch to {target}"), SwitchMsg::StopAndSwitch),
-                (ui::Kind::Default, format!("Switch when {from} finishes"), SwitchMsg::WhenDone),
+                (ui::Kind::Default, format!("Stop {from} and switch"), SwitchMsg::StopAndSwitch),
+                (ui::Kind::Primary, format!("Switch when {from} finishes"), SwitchMsg::WhenDone),
             ],
         )
     } else {
@@ -139,14 +142,15 @@ fn switch_dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
     };
     let mut row = Row::new()
         .spacing(ui::tokens::SP2)
-        .push(ui::btn(look, ui::Kind::Default, "Cancel").on_press(Msg::Switch(SwitchMsg::Cancel)));
+        .push(Space::new().width(Length::Fill))
+        .push(ui::btn(look, ui::Kind::Ghost, "Cancel").on_press(Msg::Switch(SwitchMsg::Cancel)));
     for (kind, label, press) in actions {
         row = row.push(ui::btn(look, kind, label).on_press(Msg::Switch(press)));
     }
     let body = column![
         ui::t(look, Role::DialogTitle, title),
         ui::tc(look, Role::Secondary, Ink::Text2, words),
-        row.wrap(),
+        row,
     ]
     .spacing(ui::tokens::SP3);
     Some(ui::dialog_layer(

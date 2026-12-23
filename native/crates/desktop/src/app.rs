@@ -42,6 +42,7 @@ mod context_watch;
 pub(crate) mod db;
 pub mod gutters;
 pub(crate) mod pip_life;
+mod pip_ui;
 pub mod tabs;
 mod term_copy;
 pub mod term_decode;
@@ -65,6 +66,7 @@ mod git_inventory;
 pub mod git_status;
 mod home;
 mod home_arrange;
+mod home_cards;
 pub mod http;
 mod http_editor;
 pub mod http_json;
@@ -87,6 +89,7 @@ pub mod live_info;
 mod mcp;
 mod mcp_details;
 pub mod merge_back;
+mod mini_state;
 mod missions;
 mod missions_wizard;
 mod notes_history;
@@ -132,6 +135,10 @@ pub mod settings_screen;
 mod settings_transfer;
 pub mod settings_typed;
 mod shell_history;
+pub mod start_flow;
+pub mod start_new;
+pub mod start_relay;
+pub mod start_tour;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
@@ -165,6 +172,14 @@ use std::sync::Arc;
 pub use self::chat::composer_id;
 pub use self::chat_switch::{Starting, SwitchMsg};
 pub use self::home::HomeBoardMsg;
+pub(crate) use self::home_cards::day_facts;
+pub use self::home_cards::HomeCardMsg;
+pub use self::mini_state::{
+    agents as mini_agents, send_blocked as mini_send_blocked, Exchange, MiniMsg, MiniUi, StartForm,
+    SENT_FOR,
+};
+pub(crate) use self::pip_ui::place as pip_place;
+pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS, INTRO};
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -647,6 +662,7 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    pub start: start_flow::StartState,
     /// The launcher Enter starts while the New session menu is open for the next agent.
     pub new_other: Option<usize>,
     /// The "Ask agent" question on its way to a session.
@@ -899,6 +915,8 @@ pub struct App {
     pub reduced_motion: bool,
     /// Pip's walk, note and events.
     pub pip_life: crate::pip_life::PipLife,
+    /// Pip in the hand, its menu, nap and introduction.
+    pub pip_ui: PipUi,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     pub(crate) dragging: bool,
@@ -1001,10 +1019,8 @@ pub struct App {
     todo_cache: HashMap<SessionId, todo_feed::CachedLog>,
     /// Latest plan lines for Mini, including completed and in-progress steps.
     pub todo_plans: HashMap<SessionId, Vec<crate::chat_log::PlanLine>>,
-    /// The Mini session whose message composer is open.
-    pub mini_composer: Option<SessionId>,
-    /// Text typed into the Mini message composer.
-    pub mini_draft: String,
+    /// The open Mini session, its drafts and the New session form.
+    pub mini: MiniUi,
     /// Whether a to-do feed read is running off the window thread.
     pub todo_feed_running: bool,
     /// Whether the first feed read has established its baseline.
@@ -1131,6 +1147,8 @@ pub enum Msg {
         Result<dawsha_git::SessionBaseline, String>,
     ),
     Start(usize),
+    /// The New session and Relay chat dialogs, the first run and the tour.
+    StartUi(start_flow::StartMsg),
     /// The pane header's "…" menu.
     PaneMenu(pane_menu::PaneMenuMsg),
     Focus(usize),
@@ -1156,8 +1174,10 @@ pub enum Msg {
     ToggleViewMenu,
     /// Focus this session's pane in the main window, from the Mini window's list.
     MiniFocus(usize),
-    /// Open or close the Mini message composer for an agent session.
-    MiniCompose(SessionId),
+    /// Show one session's detail in Mini, or go back to the list.
+    MiniSelect(Option<SessionId>),
+    /// The Mini session detail and its New session form.
+    Mini(MiniMsg),
     /// Edit the Mini message composer.
     MiniDraft(String),
     /// Send the Mini message to its selected agent session.
@@ -2016,8 +2036,12 @@ pub enum Msg {
     HomePrLoaded(crate::home_pr_load::PrLoad),
     /// Customize, the day's filter and Pip's card on Home.
     HomeBoard(HomeBoardMsg),
+    /// The to-do, note, focus and Pick up cards.
+    HomeCard(HomeCardMsg),
     /// A button on Pip's note.
     PipNote(crate::pip_life::PipAct),
+    /// Pip was dragged, right-clicked or chosen from.
+    Pip(PipMsg),
 }
 
 impl App {
@@ -2114,6 +2138,7 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            start: Default::default(),
             new_other: None,
             ask: AskState::default(),
             show_more: false,
@@ -2271,6 +2296,7 @@ impl App {
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
             pip_life: Default::default(),
+            pip_ui: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,
@@ -2323,8 +2349,7 @@ impl App {
             todo_feed: HashMap::new(),
             todo_cache: HashMap::new(),
             todo_plans: HashMap::new(),
-            mini_composer: None,
-            mini_draft: String::new(),
+            mini: MiniUi::default(),
             todo_feed_running: false,
             todo_feed_initialized: false,
             todo_feed_at: None,
@@ -2717,6 +2742,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
+    let load = Task::batch([load, http::session::follow(app)]);
     // The native page is placed from the state every message leaves behind.
     let page = if app.browser.open {
         browser::sync(app)
@@ -2957,6 +2983,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(warning_task);
             let updates = update::tick(app, now);
             let home = home_tick(app);
+            cli_tasks.push(home_cards::tick(app));
+            cli_tasks.push(mini_state::tick(app, now));
+            pip_ui::tick(app, now);
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
@@ -3099,7 +3128,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::PipNote(act) => return pip_life::act(app, act),
+        Msg::Pip(message) => return pip_ui::update_pip(app, message),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
+        Msg::HomeCard(message) => return home_cards::update_cards(app, message),
         Msg::AccountsUpdated(request_id, result) => {
             let follow_up = self::account_switch::accounts_answer(app, request_id, result);
             if app.panel.accounts.open_login_after_add == Some(request_id) {
@@ -4034,6 +4065,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             start(app, i)
         }
+        Msg::StartUi(message) => return start_flow::update(app, message),
         Msg::StartClaude => {
             app.show_new = false;
             self::launch::start_kind(app, Kind::Claude);
@@ -4106,6 +4138,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     return task;
                 }
             }
+            if let Some(task) = http::agents::key(app, &event) {
+                return task;
+            }
             if app.layout == Layout::Http {
                 if let Some(task) = http::key(app, &event) {
                     return task;
@@ -4156,31 +4191,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let focus = update(app, Msg::Focus(i));
             return Task::batch([focus, show_main(app.main_window)]);
         }
-        Msg::MiniCompose(session) => {
-            if app.mini_composer == Some(session) {
-                app.mini_composer = None;
-                app.mini_draft.clear();
-            } else if app.panes.iter().any(|pane| {
-                pane.snapshot.session == session
-                    && pane.kind.agent().is_some()
-                    && !pane.ended()
-                    && pane.activity != Some(dawsha_status::rules::RuleState::Blocked)
-                    && crate::mini::permission_prompt(pane).is_none()
-            }) {
-                app.mini_composer = Some(session);
-                app.mini_draft.clear();
-            } else {
-                app.status = "This session can't receive a message right now.".into();
-            }
-        }
-        Msg::MiniDraft(text) => {
-            if text.chars().count() <= 8000 {
-                app.mini_draft = text;
-            } else {
-                app.status = "Messages must be 8,000 characters or fewer.".into();
-            }
-        }
-        Msg::MiniSend => return windows::mini_send(app),
+        Msg::MiniSelect(session) => return mini_state::select(app, session),
+        Msg::MiniDraft(text) => mini_state::draft(app, text),
+        Msg::MiniSend => return mini_state::send(app),
+        Msg::Mini(message) => return mini_state::update_mini(app, message),
         Msg::MiniReview(session) => return windows::mini_review(app, session),
         Msg::MiniSwitchAgent(session) => return windows::mini_switch_agent(app, session),
         Msg::MiniHide(index) => {
@@ -4198,11 +4212,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MiniToggleIdle => change_settings(app, |settings| {
             settings.mini_idle_open = !settings.mini_idle_open
         }),
-        Msg::MiniNew => {
-            app.show_new = true;
-            app.show_folders = false;
-            return windows::show_main(app.main_window);
-        }
+        Msg::MiniNew => mini_state::open_start(app),
         Msg::MiniToggleSound => change_settings(app, |settings| {
             settings.notification_sound = !settings.notification_sound
         }),

@@ -128,6 +128,9 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
     }
     app.pip_life.working = working;
     let done = !finished.is_empty();
+    if began || done {
+        app.pip_ui.napping = false;
+    }
     for name in finished {
         happened(app, PipEvent::Finished { name });
     }
@@ -169,7 +172,16 @@ fn away(app: &mut App, now: Instant) {
     }
 }
 
-/// Pip's own corner: the bottom right of the panes.
+/// The height the page's own button takes in the bottom-right corner.
+fn button_room(app: &App) -> f32 {
+    match app.layout {
+        Layout::Chat => 96.0,
+        Layout::Missions if app.missions.wizard.is_some() => 64.0,
+        _ => 0.0,
+    }
+}
+
+/// Pip's place: where it was left, or the bottom right corner; never over the page's corner button.
 pub(crate) fn corner(app: &App) -> (f32, f32) {
     let size = app.settings.pip.size.pixels();
     let panel = if app.panel.open {
@@ -177,15 +189,23 @@ pub(crate) fn corner(app: &App) -> (f32, f32) {
     } else {
         0.0
     };
-    (
-        app.window.width - 16.0 - panel - size,
-        app.window.height - 16.0 - crate::view::footer_room(app) - size,
-    )
+    let keep = button_room(app);
+    let (left, mut top) = match app.settings.pip.spot {
+        Some(spot) => super::pip_ui::from_spot(app, spot),
+        None => (
+            app.window.width - 16.0 - panel - size,
+            app.window.height - 16.0 - crate::view::footer_room(app).max(keep) - size,
+        ),
+    };
+    if keep > 0.0 && left + size > app.window.width - panel - 220.0 {
+        top = top.min(app.window.height - keep - 8.0 - size);
+    }
+    super::pip_ui::inside(app, (left, top))
 }
 
 /// Where Pip should stand to ask for `session`: at the bottom of its pane, when that pane is on screen.
 fn spot(app: &App, session: u64) -> Option<(f32, f32)> {
-    if !crate::view::pip_floats(app.layout) {
+    if !crate::view::pip_walks(app.layout) {
         return None;
     }
     let (_, rect) = app.visible().into_iter().find(|(index, _)| {
@@ -245,7 +265,7 @@ fn ask(app: &mut App, now: Instant) {
     let asking = waiting.filter(|_| {
         prefs.walks
             && prefs.reacts
-            && crate::view::pip_floats(app.layout)
+            && crate::view::pip_walks(app.layout)
             && app.pip_life.answered.is_none()
     });
     let Some((session, name)) = asking else {

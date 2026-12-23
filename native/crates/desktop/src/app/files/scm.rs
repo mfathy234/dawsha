@@ -503,6 +503,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 }
                 Err(error) => app.files.scm.notice = Some(error),
             }
+            if let Some(path) = app.files.active_path().map(str::to_string) {
+                if app.files.editors.contains_key(&path) {
+                    return super::editor_actions::refresh(app, path);
+                }
+            }
         }
         _ => return Task::none(),
     }
@@ -874,7 +879,7 @@ fn pop_stash(root: &Path) -> Result<String, String> {
         .map_err(|error| format!("{error}\nThe stash was kept so nothing is lost."))
 }
 
-fn hunk_action(
+pub(super) fn hunk_action(
     app: &mut App,
     path: String,
     hunk: crate::files_ui::ScmHunk,

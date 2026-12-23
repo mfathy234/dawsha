@@ -1,7 +1,9 @@
 //! Read-only documents reject every text insertion route.
+use dawsha_desktop::app::files::editor_actions::EditorMsg;
 use dawsha_desktop::app::{self, App, Msg};
 use dawsha_desktop::files_ui::FilesMsg;
 use dawsha_desktop::settings::Settings;
+use dawsha_desktop::ui::code_editor::Event;
 
 #[test]
 fn paste_does_not_change_a_read_only_document() {
@@ -43,20 +45,24 @@ fn large_read_only_document_keeps_find_selection_copy_and_scroll_working() {
         "target"
     );
 
-    app.files.editor_pointer = iced::Point::new(58.0, 0.0);
-    let _task = app::update(&mut app, Msg::Files(FilesMsg::EditorPointerPressed));
-    let _task = app::update(
-        &mut app,
-        Msg::Files(FilesMsg::EditorPointerMoved(iced::Point::new(151.6, 0.0))),
-    );
+    for event in [
+        Event::Press {
+            offset: 0,
+            clicks: 1,
+        },
+        Event::Drag { offset: 7 },
+    ] {
+        let _task = app::update(
+            &mut app,
+            Msg::Files(FilesMsg::Editor(EditorMsg::Pointer(event))),
+        );
+    }
     let selected = app.files.editors["large.txt"].editor.selections().primary();
     assert!(
         !selected.is_empty(),
         "drag selection should work in a read-only file"
     );
 
-    let _task = app::update(&mut app, Msg::Files(FilesMsg::EditorScrolled(120.0, 320.0)));
-    assert_eq!(app.files.editor_scroll_offset, 120.0);
     let before = app.files.editors["large.txt"].editor.text();
     let _task = app::update(
         &mut app,

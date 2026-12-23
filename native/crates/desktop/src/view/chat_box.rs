@@ -29,7 +29,8 @@ pub(super) fn area<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if let Some(list) = completion(app, look) {
         body = body.push(list);
     }
-    body.push(message_box(app, look)).into()
+    let input = ui::spotlight::mark("tour-chat-input", message_box(app, look));
+    body.push(input).into()
 }
 
 /// The status line's context share for the active agent.

@@ -334,7 +334,7 @@ fn mini_message_composer_sends_to_the_selected_agent_and_renders() {
     app.panes[1].kind = dawsha_desktop::pane::Kind::Claude;
     app.panes[1].activity = Some(RuleState::Working);
     let message = "راجع README الخاص بالمشروع";
-    let _ = update(&mut app, Msg::MiniCompose(SessionId(2)));
+    let _ = update(&mut app, Msg::MiniSelect(Some(SessionId(2))));
     let _ = update(&mut app, Msg::MiniDraft(message.into()));
     let _ = update(&mut app, Msg::ToggleMini);
     let mini = app.mini_window.expect("Mini opened");
@@ -346,7 +346,7 @@ fn mini_message_composer_sends_to_the_selected_agent_and_renders() {
     assert!(
         matches!(app.unsent.last(), Some(Message::Input { session, bytes }) if *session == SessionId(2) && bytes == message.as_bytes())
     );
-    assert!(app.mini_composer.is_none());
+    assert!(app.mini.draft().is_empty());
 }
 
 #[test]
@@ -354,12 +354,11 @@ fn mini_message_composer_refuses_a_session_that_is_waiting_for_approval() {
     let mut app = app_with_two_sessions();
     app.panes[1].kind = dawsha_desktop::pane::Kind::Claude;
     app.panes[1].activity = Some(RuleState::Blocked);
-    let _ = update(&mut app, Msg::MiniCompose(SessionId(2)));
-    assert!(app.mini_composer.is_none());
-    assert_eq!(
-        app.status,
-        "This session can't receive a message right now."
-    );
+    let _ = update(&mut app, Msg::MiniSelect(Some(SessionId(2))));
+    let _ = update(&mut app, Msg::MiniDraft("keep me".into()));
+    let _ = update(&mut app, Msg::MiniSend);
+    assert_eq!(app.status, "Answer the request above first.");
+    assert_eq!(app.mini.draft(), "keep me");
     assert!(app.unsent.is_empty());
 }
 

@@ -92,46 +92,7 @@ pub(super) fn resume_checked(
 /// Lists the sessions saved for the current folder, off the window's thread.
 pub(super) fn load_resumable(folders: Vec<String>, request: u64) -> Task<Msg> {
     Task::perform(
-        async move {
-            let mut all = Vec::new();
-            let mut missing = Vec::new();
-            let stamps = project_stamps(&folders);
-            for folder in &folders {
-                if checked_folder(folder).is_err() {
-                    missing.push(folder.clone());
-                    continue;
-                }
-                let mut sessions = Vec::new();
-                if let Some(dir) = dawsha_agents::scan::claude_projects_dir() {
-                    sessions.extend(dawsha_agents::scan::claude_sessions(
-                        &dir,
-                        folder,
-                        RESUME_LIMIT,
-                    ));
-                }
-                if let Some(home) = dawsha_agents::scan::codex_home() {
-                    sessions.extend(dawsha_agents::scan::codex_sessions(
-                        &home,
-                        folder,
-                        RESUME_LIMIT,
-                    ));
-                }
-                if let Some(home) = dawsha_agents::scan::agy_home() {
-                    sessions.extend(dawsha_agents::scan::agy_sessions(
-                        &home,
-                        folder,
-                        RESUME_LIMIT,
-                    ));
-                }
-                all.extend(sessions.into_iter().map(|session| ResumeEntry {
-                    folder: folder.clone(),
-                    session,
-                }));
-            }
-            all.sort_by_key(|entry| std::cmp::Reverse(entry.session.modified));
-            all.truncate(RESUME_LIMIT * 10);
-            (all, stamps, missing)
-        },
+        async move { scan(&folders) },
         move |(entries, stamps, missing)| Msg::ResumeList {
             request,
             entries,
@@ -139,6 +100,48 @@ pub(super) fn load_resumable(folders: Vec<String>, request: u64) -> Task<Msg> {
             missing,
         },
     )
+}
+
+/// The saved sessions of these folders, newest first, with the folders' stamps and the missing ones.
+pub(super) fn scan(folders: &[String]) -> (Vec<ResumeEntry>, HashMap<String, u64>, Vec<String>) {
+    let mut all = Vec::new();
+    let mut missing = Vec::new();
+    let stamps = project_stamps(folders);
+    for folder in folders {
+        if checked_folder(folder).is_err() {
+            missing.push(folder.clone());
+            continue;
+        }
+        let mut sessions = Vec::new();
+        if let Some(dir) = dawsha_agents::scan::claude_projects_dir() {
+            sessions.extend(dawsha_agents::scan::claude_sessions(
+                &dir,
+                folder,
+                RESUME_LIMIT,
+            ));
+        }
+        if let Some(home) = dawsha_agents::scan::codex_home() {
+            sessions.extend(dawsha_agents::scan::codex_sessions(
+                &home,
+                folder,
+                RESUME_LIMIT,
+            ));
+        }
+        if let Some(home) = dawsha_agents::scan::agy_home() {
+            sessions.extend(dawsha_agents::scan::agy_sessions(
+                &home,
+                folder,
+                RESUME_LIMIT,
+            ));
+        }
+        all.extend(sessions.into_iter().map(|session| ResumeEntry {
+            folder: folder.clone(),
+            session,
+        }));
+    }
+    all.sort_by_key(|entry| std::cmp::Reverse(entry.session.modified));
+    all.truncate(RESUME_LIMIT * 10);
+    (all, stamps, missing)
 }
 
 fn project_stamps(folders: &[String]) -> HashMap<String, u64> {

@@ -17,6 +17,7 @@ pub mod chat_rows;
 mod chat_table;
 pub mod chat_text;
 pub mod chip;
+pub mod code_editor;
 pub mod code_layout;
 pub mod code_view;
 pub mod columns;
@@ -49,6 +50,7 @@ pub mod http_field;
 pub mod http_kit;
 mod hung_menu;
 pub mod icons;
+pub mod key_card;
 pub mod layout;
 pub mod list;
 pub mod look;
@@ -86,9 +88,11 @@ pub mod slide;
 pub mod slider;
 pub mod spinner;
 pub mod splitter;
+pub mod spotlight;
 pub mod sql;
 pub mod sql_highlight;
 mod stacked;
+pub mod start_kit;
 pub mod states;
 mod surface;
 pub mod svg_path;
@@ -133,7 +137,7 @@ pub use card::{
 };
 pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
-pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
+pub use code_view::file_lines as code_file_lines;
 pub use columns::{stacked, Stack};
 pub use composer::composer;
 pub use context_area::context_area;
@@ -143,7 +147,8 @@ pub use dialog::{
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
     area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_id,
-    code_editor_with_placeholder, field, message_box, text_box, toggle, toggle_maybe,
+    code_editor_with_placeholder, field, message_box, note_box, text_box, text_box_hinted, toggle,
+    toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
@@ -189,7 +194,7 @@ pub use review::{
 pub use review_page::{merge_line, review_file_row, review_skeleton, review_title};
 pub use seek::{seek, seek_element, seek_markers, SeekMarker};
 pub use segmented::{segment, segment_maybe, segmented, SegStyle};
-pub use select::{menu as select_menu, select as select_button};
+pub use select::{chooser, menu as select_menu, select as select_button};
 pub use slider::slider;
 pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};

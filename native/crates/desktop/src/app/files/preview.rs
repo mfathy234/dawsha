@@ -364,15 +364,6 @@ fn wheel(app: &mut App, path: &str, index: usize, delta: mouse::ScrollDelta) -> 
 
 /// Shows the source with the caret on the line an error names.
 fn to_line(app: &mut App, path: &str, line: usize) -> Task<Msg> {
-    app.files.previews.choice.insert(path.to_string(), false);
-    if let Some(document) = app.files.editors.get_mut(path) {
-        let offset = document.editor.buffer().offset_of(dawsha_editor::Position {
-            line: line.saturating_sub(1),
-            column: 0,
-        });
-        document
-            .editor
-            .set_selections(dawsha_editor::Selections::at(offset));
-    }
+    app.files.editor_focus = true;
     super::explorer::open(app, path, Some(line))
 }

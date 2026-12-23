@@ -290,6 +290,7 @@ pub(super) fn open_at(
     if new {
         return read_tab(app, path);
     }
+    jump_to_line(&mut app.files, index);
     scroll_to_line(&app.files, index)
 }
 
@@ -313,6 +314,24 @@ pub(super) fn viewed(app: &mut App, path: &str, result: Result<ViewFile, String>
     match app.files.tabs.iter().position(|tab| tab.path == path) {
         Some(index) => scroll_to_line(&app.files, index),
         None => Task::none(),
+    }
+}
+
+/// Puts an open document's caret on the line its tab was opened at.
+fn jump_to_line(state: &mut FilesState, index: usize) {
+    let Some((tab, line)) = state.tabs.get(index).and_then(|tab| Some((tab, tab.line?))) else {
+        return;
+    };
+    let column = tab.column.map_or(0, |column| column.saturating_sub(1));
+    if let Some(document) = state.editors.get_mut(&tab.path) {
+        let offset = document.editor.buffer().offset_of(dawsha_editor::Position {
+            line: line.saturating_sub(1),
+            column,
+        });
+        document
+            .editor
+            .set_selections(dawsha_editor::Selections::at(offset));
+        document.view.reveal();
     }
 }
 

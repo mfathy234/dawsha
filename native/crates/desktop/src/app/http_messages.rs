@@ -121,6 +121,8 @@ pub enum HttpMsg {
     CopyBody,
     /// Copies the generated request code.
     CopyCode(String),
+    /// Copies the code drawer's text and says whether secrets went with it.
+    CopySnippet(String),
     /// Formats a valid JSON request body.
     FormatJsonBody,
     /// Keeps the shown response as the baseline of its tab.
@@ -139,8 +141,12 @@ pub enum HttpMsg {
     Projects(crate::app::http::projects::ProjectsMsg),
     /// Opens or closes the card of a variable in the address.
     VariableCard(Option<String>),
-    /// Opens the environment (or Globals) a variable is edited in.
-    EditVariable(Option<String>),
+    /// Turns the card's value into its input.
+    EditVariable,
+    /// Types in that input.
+    VariableText(String),
+    /// Writes the typed value where the variable lives, or adds it.
+    SaveVariable,
     /// The variable matrix.
     Matrix(crate::app::http::matrix::MatrixMsg),
     /// The tree, the save dialog, pasting, finding and going back.
