@@ -3,22 +3,26 @@
 use super::pane_menu::PaneMenuMsg;
 use super::{App, Msg, LAUNCHERS};
 use crate::pane::Kind;
+use dawsha_agents::scan::Agent;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::HistoryRow;
 use dawsha_recap::transcript::{Entry, ParsedSession, TranscriptDoc};
 use dawsha_recap::transcript_export::{build_transcript_doc, DocRequest, LoadedSession};
 use dawsha_sessions::SessionHomes;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
+use dawsha_turns::git::{git, QUICK};
+use dawsha_turns::handoff::{
+    build_handoff, build_transcript_handoff, HandoffInput, TranscriptHandoffInput,
+};
 use iced::Task;
 use std::path::{Path, PathBuf};
-
-const HANDOFF_OUTPUT_LINES: usize = 40;
 
 /// Where a transcript comes from, taken from the pane before the work leaves the window's thread.
 pub(super) struct Source {
     homes: Option<SessionHomes>,
     request: Option<LogRequest>,
     agent: &'static str,
+    kind: Kind,
     project: String,
     folder: String,
     title: String,
@@ -41,6 +45,7 @@ fn source(app: &App, session: SessionId, rows: &[HistoryRow]) -> Option<Source> 
         homes: app.locations.sessions.clone(),
         request: super::session::request_for(pane),
         agent: pane.kind.label(),
+        kind: pane.kind,
         project,
         folder,
         title: pane.mine.name.clone().unwrap_or_default(),
@@ -128,32 +133,59 @@ pub(super) fn export(app: &mut App, session: SessionId, rows: &[HistoryRow]) -> 
     )
 }
 
+/// The files with changes in this folder, or none outside a repository.
+fn changed_files(folder: &str) -> Vec<String> {
+    let folder = Path::new(folder);
+    let read = |args: &[&str]| {
+        let outcome = git(folder, args, QUICK, false);
+        outcome.ok.then_some(outcome.stdout).unwrap_or_default()
+    };
+    let tracked = read(&["diff", "HEAD", "--numstat"]);
+    let untracked = read(&["ls-files", "--others", "--exclude-standard"]);
+    let mut files: Vec<String> = Vec::new();
+    let names = tracked
+        .lines()
+        .filter_map(|line| line.splitn(3, '\t').nth(2))
+        .chain(untracked.lines());
+    for name in names.map(str::trim).filter(|name| !name.is_empty()) {
+        if !files.iter().any(|seen| seen == name) {
+            files.push(name.to_owned());
+        }
+    }
+    files
+}
+
 /// The first message of the agent that takes the session over, as the released app writes it.
 fn handoff_text(source: &Source, transcript: Option<&Path>) -> String {
-    let title = if source.title.is_empty() {
-        "(not captured, describe it here)"
-    } else {
-        &source.title
+    let from = match source.kind {
+        Kind::Codex => Agent::Codex,
+        Kind::Antigravity => Agent::Agy,
+        Kind::Claude | Kind::Shell => Agent::Claude,
     };
-    let mut text = format!(
-        "Continue this task. Handoff from {} in {}.\n\nGoal: {title}",
-        source.agent, source.project
-    );
-    if let Some(path) = transcript {
-        text.push_str(&format!(
-            "\nThe earlier conversation is saved at \"{}\". Read it first.",
-            path.display()
-        ));
+    let title = (!source.title.is_empty()).then(|| source.title.clone());
+    let files = changed_files(&source.folder);
+    let (project_name, output) = (source.project.clone(), source.scrollback.clone());
+    match transcript {
+        Some(path) => build_transcript_handoff(&TranscriptHandoffInput {
+            from,
+            project_name,
+            title,
+            files,
+            plan: None,
+            check: None,
+            output,
+            transcript_path: path.display().to_string(),
+        }),
+        None => build_handoff(&HandoffInput {
+            from,
+            project_name,
+            title,
+            files,
+            plan: None,
+            check: None,
+            output,
+        }),
     }
-    let lines: Vec<&str> = source.scrollback.lines().collect();
-    let tail = &lines[lines.len().saturating_sub(HANDOFF_OUTPUT_LINES)..];
-    if !tail.is_empty() {
-        text.push_str(&format!(
-            "\n\nRecent terminal output (last {HANDOFF_OUTPUT_LINES} lines at most):\n{}",
-            tail.join("\n")
-        ));
-    }
-    text
 }
 
 fn save_transcript(source: &Source) -> Option<PathBuf> {
@@ -193,9 +225,12 @@ pub(super) fn handoff(
     Task::perform(
         async move {
             let saved = save_transcript(&source);
-            (handoff_text(&source, saved.as_deref()), source.folder)
+            let text = handoff_text(&source, saved.as_deref());
+            (text, source.folder, saved)
         },
-        move |(text, folder)| Msg::PaneMenu(PaneMenuMsg::HandoffReady(launcher, folder, text)),
+        move |(text, folder, saved)| {
+            Msg::PaneMenu(PaneMenuMsg::HandoffReady(launcher, folder, text, saved))
+        },
     )
 }
 
@@ -205,6 +240,7 @@ pub(super) fn handoff_ready(
     launcher: usize,
     folder: String,
     text: String,
+    saved: Option<PathBuf>,
 ) -> Task<Msg> {
     if LAUNCHERS
         .get(launcher)
@@ -217,6 +253,7 @@ pub(super) fn handoff_ready(
         launcher,
         folder,
         error: None,
+        saved: Some(saved),
     });
     iced::widget::operation::focus(super::in_chat::CONTINUE_ID)
 }

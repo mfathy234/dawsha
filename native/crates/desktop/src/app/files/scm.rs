@@ -141,8 +141,14 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::ScmAction(ScmAction::Discard(path)) => {
             app.files.scm.discard = Some(path);
         }
-        FilesMsg::ScmDiscardConfirm(false) => app.files.scm.discard = None,
+        FilesMsg::ScmDiscardConfirm(false) => {
+            app.files.scm.discard = None;
+            app.files.scm.discard_many = None;
+        }
         FilesMsg::ScmDiscardConfirm(true) => {
+            if let Some(paths) = app.files.scm.discard_many.take() {
+                return action(app, ScmAction::DiscardMany(paths));
+            }
             let Some(path) = app.files.scm.discard.take() else {
                 return Task::none();
             };
@@ -237,6 +243,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             if let ConflictTarget::Editor(bytes) = &conflict.target {
                 if dawsha_files::all_resolved(&conflict.merge, &conflict.resolutions) {
                     let text = dawsha_files::merged_text(&conflict.merge, &conflict.resolutions);
+                    keep_merge_sides(app, &folder, &conflict.path, bytes);
                     super::disk::take_merge(&mut app.files, &conflict.path, bytes, text);
                     app.files.scm.conflict = None;
                 }
@@ -399,7 +406,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             }
             match result {
-                Ok(details) => app.files.scm.commit_detail = Some(details),
+                Ok(details) => {
+                    app.files.scm.panel.commit_full = false;
+                    app.files.scm.panel.commit_text = false;
+                    app.files.scm.commit_detail = Some(details);
+                }
                 Err(error) => app.files.scm.notice = Some(error),
             }
         }
@@ -1244,8 +1255,16 @@ fn action(app: &mut App, action: ScmAction) -> Task<Msg> {
     let message = app.files.scm.commit_message.clone();
     app.files.scm.busy = true;
     let result_folder = folder.clone();
+    let history = app.local_history.clone();
     Task::perform(
         async move {
+            match &action {
+                ScmAction::Discard(path) => {
+                    keep_texts(&history, &folder, std::slice::from_ref(path))?;
+                }
+                ScmAction::DiscardMany(paths) => keep_texts(&history, &folder, paths)?,
+                _ => {}
+            }
             let notice = run_action(&folder, action, &message)?;
             read_status(&folder, selected.as_deref(), notice)
         },
@@ -1334,19 +1353,16 @@ fn working_stamp(folder: &str, path: &str) -> Option<DiskStamp> {
 /// Loads the text and independently stageable hunks for one changed file.
 pub fn file_diff(status: &RepoStatus, path: &str) -> Result<ScmDiff, String> {
     let root = Path::new(&status.root);
-    let path = match dawsha_workspace::resolve_project_file(&status.root, path) {
-        Ok(target) => target.real_rel,
-        Err(error) => error
-            .missing
-            .map(|missing| missing.rel)
-            .filter(|_| {
-                status
-                    .info
-                    .files
-                    .iter()
-                    .any(|file| file.path == path && file.worktree == 'D')
-            })
-            .ok_or(error.message)?,
+    // A file that is gone from disk still has its text on main to show.
+    let (path, gone) = match dawsha_workspace::resolve_project_file(&status.root, path) {
+        Ok(target) => (target.real_rel, false),
+        Err(error) => (
+            error
+                .missing
+                .map(|missing| missing.rel)
+                .ok_or(error.message)?,
+            true,
+        ),
     };
     if status
         .info
@@ -1378,7 +1394,7 @@ pub fn file_diff(status: &RepoStatus, path: &str) -> Result<ScmDiff, String> {
             &["ls-tree", "-z", &base_ref, "--", &path],
             QUICK_TIMEOUT,
         )?;
-        if listed.stdout.is_empty() {
+        if listed.stdout.is_empty() && !gone {
             Ok(String::new())
         } else {
             Err(error)
@@ -1388,15 +1404,7 @@ pub fn file_diff(status: &RepoStatus, path: &str) -> Result<ScmDiff, String> {
         Ok(file) => file
             .text
             .ok_or_else(|| format!("Could not read {path} for its diff."))?,
-        Err(_)
-            if status
-                .info
-                .files
-                .iter()
-                .any(|file| file.path == path && file.worktree == 'D') =>
-        {
-            String::new()
-        }
+        Err(_) if gone => String::new(),
         Err(_) => return Err(format!("Could not read {path} for its diff.")),
     };
     let output = run_git(
@@ -1495,6 +1503,126 @@ pub fn image_base(folder: &str, path: &str) -> Result<Vec<u8>, String> {
     Ok(output.stdout)
 }
 
+/// Keeps both sides of an editor merge in Local History, so neither is lost with the choices made.
+fn keep_merge_sides(app: &mut App, folder: &str, path: &str, bytes: &[u8]) {
+    let mine = app
+        .files
+        .editors
+        .get(path)
+        .map(|document| document.editor.text());
+    let theirs = dawsha_editor::document::decode(bytes)
+        .ok()
+        .map(|read| read.text);
+    let sides = [
+        (mine, dawsha_files::HistorySource::Buffer),
+        (theirs, dawsha_files::HistorySource::Disk),
+    ];
+    for (text, source) in sides {
+        if let Some(text) = text {
+            app.local_history.record(
+                folder,
+                path,
+                &text,
+                dawsha_files::RecordOptions {
+                    source,
+                    by: None,
+                    label: None,
+                    at: None,
+                },
+            );
+        }
+    }
+    if let Err(error) = app.local_history.flush() {
+        app.files.notice = Some(format!("Local History could not keep both sides: {error}"));
+    }
+}
+
+/// Puts the working text of files about to be discarded into Local History. A file that cannot be written there
+/// stops the discard; a binary or oversized file has no text to keep.
+pub fn keep_texts(
+    history: &dawsha_files::HistoryStore,
+    folder: &str,
+    paths: &[String],
+) -> Result<(), String> {
+    let root = dawsha_git::repo_root(folder)
+        .ok_or_else(|| "This folder is not a git repository.".to_string())?;
+    let prefix = run_git(
+        Path::new(folder),
+        &["rev-parse", "--show-prefix"],
+        QUICK_TIMEOUT,
+    )
+    .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())?;
+    for path in paths {
+        let full = Path::new(&root).join(path);
+        if !dawsha_core::local_path::is_local(&full) || !full.is_file() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&full) else {
+            continue;
+        };
+        let (owner, rel) = path
+            .strip_prefix(prefix.as_str())
+            .map_or((root.as_str(), path.as_str()), |rel| (folder, rel));
+        history.record(
+            owner,
+            rel,
+            &text,
+            dawsha_files::RecordOptions {
+                source: dawsha_files::HistorySource::You,
+                by: None,
+                label: Some("Before discard".to_string()),
+                at: None,
+            },
+        );
+    }
+    history.flush().map_err(|error| {
+        format!("Nothing was discarded. Local History could not keep a copy: {error}")
+    })
+}
+
+/// Puts several files back to the last commit; a new file is deleted.
+fn discard_many(folder: &str, root: &Path, paths: &[String]) -> Result<String, String> {
+    let status = repo_status(folder)?;
+    let mut entries = Vec::new();
+    for path in paths {
+        let entry = status.info.files.iter().find(|file| &file.path == path);
+        entries.push(entry.ok_or_else(|| format!("{path} has no changes to discard."))?);
+    }
+    let added = |index: char| matches!(index, 'A' | 'R' | 'C');
+    let (mut remove, mut restore, mut clean) = (Vec::new(), Vec::new(), Vec::new());
+    for entry in entries {
+        if entry.untracked {
+            clean.push(entry.path.as_str());
+        } else if added(entry.index) {
+            remove.push(entry.path.as_str());
+            if entry.index == 'R' {
+                restore.extend(entry.orig_path.as_deref());
+            }
+        } else {
+            restore.push(entry.path.as_str());
+        }
+    }
+    let run = |command: &[&str], files: Vec<&str>| {
+        if files.is_empty() {
+            return Ok(());
+        }
+        let mut args = command.to_vec();
+        args.push("--");
+        args.extend(files);
+        run_git(root, &args, QUICK_TIMEOUT).map(|_| ())
+    };
+    run(&["rm", "-f", "-q"], remove)?;
+    run(
+        &["restore", "--source=HEAD", "--staged", "--worktree"],
+        restore,
+    )?;
+    run(&["clean", "-f"], clean)?;
+    Ok(match paths {
+        [path] => format!("Discarded {path}"),
+        many => format!("Discarded {} files", many.len()),
+    })
+}
+
 /// Runs a Git source control action using literal paths and a direct commit message argument.
 pub fn run_action(
     folder: &str,
@@ -1529,6 +1657,7 @@ pub fn run_action(
             }
             Ok(Some(format!("Discarded {path}.")))
         }
+        ScmAction::DiscardMany(paths) => discard_many(folder, root, &paths).map(Some),
         ScmAction::Commit => {
             if message.trim().is_empty() {
                 return Err("Enter a commit message.".to_string());

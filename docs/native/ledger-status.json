@@ -1,13 +1,13 @@
 {
  "bridgePreview": {
-  "status": "partly",
-  "native": "desktop/view/dialogs.rs",
-  "note": "Confirm before editing settings.json does not name your current status line command, and an unreadable settings file is not reported before you confirm"
+  "status": "done",
+  "native": "desktop/app/bridge.rs",
+  "note": ""
  },
  "checkpointPrepare": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/app/turns.rs",
-  "note": "Snapshot only for messages sent straight from the chat box; a message queued while the agent works is sent later without one, so no Undo or Rewind for it"
+  "note": ""
  },
  "checkpointToWorktree": {
   "status": "done",
@@ -40,14 +40,14 @@
   "note": ""
  },
  "fileCommitDetails": {
-  "status": "partly",
-  "native": "desktop/view/files_scm_dialogs.rs",
-  "note": "Author email and committer are not shown"
+  "status": "done",
+  "native": "desktop/view/files_scm_commit.rs",
+  "note": ""
  },
  "fileCommitFile": {
-  "status": "partly",
-  "native": "desktop/view/files_scm_dialogs.rs",
-  "note": "Only the diff of the file you came from; the other files listed in a commit cannot be opened. No side by side, no show full diff"
+  "status": "done",
+  "native": "desktop/view/files_scm_commit.rs",
+  "note": ""
  },
  "filePreviewUrl": {
   "status": "done",
@@ -95,14 +95,14 @@
   "note": ""
  },
  "gitDiscard": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/app/files/scm.rs",
-  "note": "One file at a time; no discarding several ticked files at once"
+  "note": ""
  },
  "gitFiles": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/app/pane_menu_transcript.rs",
-  "note": "Continue in another agent: the handoff message has no list of changed files"
+  "note": ""
  },
  "gitIgnoreAdd": {
   "status": "done",
@@ -140,9 +140,9 @@
   "note": ""
  },
  "listProcessActivity": {
-  "status": "missing",
-  "native": "desktop/view/pane_head.rs",
-  "note": "Pane header and meter never show the session's process memory; only the Services screen reads processes"
+  "status": "partly",
+  "native": "desktop/app/memory.rs",
+  "note": "Shown in the pane footer; there is no meter popover, and reading does not pause while the window is minimised"
  },
  "mergeCommit": {
   "status": "done",
@@ -225,9 +225,9 @@
   "note": ""
  },
  "worktreeCleanupList": {
-  "status": "partly",
-  "native": "desktop/delivery_load.rs",
-  "note": "Merged pull request heads from PR watch are never passed in, so some branches merged on GitHub may not be marked merged"
+  "status": "done",
+  "native": "desktop/app/delivery.rs",
+  "note": ""
  },
  "worktreeCleanupRun": {
   "status": "done",
@@ -371,8 +371,8 @@
  },
  "onCliNotice": {
   "status": "partly",
-  "native": "desktop/cli.rs",
-  "note": "unsure: command results go to the terminal only; no message in the window for CLI or remote notices"
+  "native": "desktop/remote/chat.rs",
+  "note": "Phone-message notices show in the window; CLI words given to the app program itself are not run, so they have no notice. No Settings switch for the did-not-start notice"
  },
  "onCloseCheck": {
   "status": "done",
@@ -955,9 +955,9 @@
   "note": ""
  },
  "remoteAccess": {
-  "status": "partly",
-  "native": "desktop/view/settings/remote.rs",
-  "note": "No way to set the email that Cloudflare sends a one-time PIN to before the link opens"
+  "status": "done",
+  "native": "desktop/view/settings/remote/limits.rs",
+  "note": ""
  },
  "agentAccounts": {
   "status": "done",
@@ -1045,9 +1045,9 @@
   "note": ""
  },
  "revealHandoff": {
-  "status": "missing",
-  "native": "",
-  "note": "Continue in another agent saves the earlier conversation without showing where; no Copy path or Show in folder"
+  "status": "done",
+  "native": "desktop/view/in_chat/extra.rs",
+  "note": ""
  },
  "usageExport": {
   "status": "done",
@@ -1940,9 +1940,9 @@
   "note": ""
  },
  "fileAgainstBase": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/app/files/scm.rs",
-  "note": "The editor has no changes view against main and a deleted file cannot be opened from it; changes against main are only in the review"
+  "note": ""
  },
  "fileImage": {
   "status": "done",
@@ -1971,8 +1971,8 @@
  },
  "openFile": {
   "status": "partly",
-  "native": "desktop/app/files.rs",
-  "note": "Ctrl+click on a terminal path always opens it in Files; no way from the terminal to open it in the default app, VS Code or copy its path"
+  "native": "desktop/app/files/term_paths.rs",
+  "note": "Terminal paths outside the project folder are not links"
  },
  "openFileInBrowser": {
   "status": "done",
@@ -2055,9 +2055,9 @@
   "note": ""
  },
  "debug.cancelInstall": {
-  "status": "missing",
-  "native": "",
-  "note": "A running debugger download cannot be cancelled"
+  "status": "done",
+  "native": "desktop/view/files_debug_run.rs",
+  "note": ""
  },
  "debug.configs": {
   "status": "done",
@@ -2170,9 +2170,9 @@
   "note": ""
  },
  "explorer.move": {
-  "status": "partly",
-  "native": "desktop/view/files_menus.rs",
-  "note": "Move works through a dialog; files cannot be dragged onto another folder"
+  "status": "done",
+  "native": "desktop/view/files_explorer_tree.rs",
+  "note": ""
  },
  "http.clearHistory": {
   "status": "done",
@@ -2215,9 +2215,9 @@
   "note": ""
  },
  "localHistory.snapshot": {
-  "status": "partly",
-  "native": "desktop/app/files/local_history.rs",
-  "note": "Kept on save and restore, but merging an editor conflict does not keep the two sides in Local History"
+  "status": "done",
+  "native": "desktop/app/files/scm.rs",
+  "note": ""
  },
  "lsp.cancel": {
   "status": "done",

@@ -16,6 +16,8 @@ pub struct AgentStatus {
     pub layout_snapshots: bool,
     /// Whether a restored pane whose folder is gone stays, with a warning (Electron's `keepMissingFolders`).
     pub keep_missing_folders: bool,
+    /// Say so when a phone's message does not start the agent (Electron's `promptStartNotice`).
+    pub prompt_start_notice: bool,
 }
 
 impl Default for AgentStatus {
@@ -29,6 +31,7 @@ impl Default for AgentStatus {
             ask_prompt: true,
             layout_snapshots: true,
             keep_missing_folders: true,
+            prompt_start_notice: true,
         }
     }
 }
@@ -52,11 +55,13 @@ pub(crate) fn parse_status(value: &Value) -> AgentStatus {
         ask_prompt: on("agentControlAskPrompt"),
         layout_snapshots: on("layoutSnapshots"),
         keep_missing_folders: on("keepMissingFolders"),
+        prompt_start_notice: on("promptStartNotice"),
     }
 }
 
 pub(crate) fn status_json(status: &AgentStatus) -> Value {
     json!({
+        "promptStartNotice": status.prompt_start_notice,
         "agentControl": status.control,
         "agentControlClaude": status.claude,
         "agentControlCodex": status.codex,

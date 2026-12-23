@@ -200,6 +200,7 @@ pub(super) fn catch_up_dialog(catch_up: &crate::app::CatchUp, p: Palette) -> Ele
 /// Confirms an edit of Claude Code's settings.json, naming the file on the message and the button.
 pub(super) fn bridge_dialog<'a>(
     action: crate::bridge::BridgeAction,
+    previous: Option<&str>,
     p: Palette,
 ) -> Element<'a, Msg> {
     let path = crate::bridge::claude_settings_path().map_or_else(
@@ -211,8 +212,14 @@ pub(super) fn bridge_dialog<'a>(
             "Edit Claude Code's settings.json?".to_string(),
             format!(
                 "Dawsha will set the status line in {path} so Claude Code reports each session's status. \
-                 Your current status line keeps working: Dawsha passes its input on. \
-                 A copy of the file is saved next to it as settings.json.dawsha-backup."
+                 {} \
+                 A copy of the file is saved next to it as settings.json.dawsha-backup.",
+                previous.map_or_else(
+                    || "You have no status line set today.".to_string(),
+                    |command| format!(
+                        "Your current status line ({command}) is backed up and keeps running."
+                    ),
+                )
             ),
             "Edit settings.json",
         ),

@@ -70,12 +70,54 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
             }
         }
         ScmUi::CommitRun => return commit_run(app, false),
+        ScmUi::DiscardTicked => {
+            let excluded = app.files.scm.panel.commit.as_ref().map(|c| &c.excluded);
+            let ticked: Vec<String> = changed(app)
+                .into_iter()
+                .filter(|path| excluded.is_some_and(|excluded| !excluded.contains(path)))
+                .collect();
+            app.files.scm.discard_many = (!ticked.is_empty()).then_some(ticked);
+        }
         ScmUi::CommitPushRun => return commit_run(app, true),
         ScmUi::CommitDone(result) => return commit_done(app, result),
         ScmUi::CommitPushDone(result) => return commit_pushed(app, result),
         ScmUi::PushAgain => return push_again(app),
         ScmUi::PushAgainDone(result) => return push_done(app, result),
         ScmUi::CommitText => app.files.scm.panel.commit_text = !app.files.scm.panel.commit_text,
+        ScmUi::CommitInline(inline) => app.files.scm.panel.commit_inline = inline,
+        ScmUi::CommitShow(path) => {
+            app.files.scm.panel.commit_text = false;
+            app.files.scm.panel.commit_full = false;
+            return read_commit_file(app, path, false);
+        }
+        ScmUi::CommitFull => {
+            app.files.scm.panel.commit_full = true;
+            let shown = app
+                .files
+                .scm
+                .commit_detail
+                .as_ref()
+                .map(|d| d.shown.clone());
+            return shown.map_or_else(Task::none, |path| read_commit_file(app, path, true));
+        }
+        ScmUi::CommitPart(hash, path, whole, result) => {
+            let Some(detail) = app.files.scm.commit_detail.as_mut() else {
+                return Task::none();
+            };
+            // An answer for a file the person has since left is dropped.
+            if detail.hash != hash || detail.shown != path {
+                return Task::none();
+            }
+            match result {
+                Ok(part) => {
+                    detail.text = part.text;
+                    detail.diff = part.diff;
+                    detail.truncated = part.truncated && !whole;
+                    detail.binary = part.binary;
+                }
+                Err(error) => detail.diff = error,
+            }
+        }
         ScmUi::Touched(touches) => app.files.scm.panel.touches = Some(touches),
         ScmUi::CommitClose => {
             if app.files.scm.panel.commit.as_ref().is_some_and(|c| !c.busy) {
@@ -217,6 +259,36 @@ fn neighbour(app: &App, forward: bool) -> Option<String> {
 fn open(app: &mut App, path: String) -> Task<Msg> {
     let tab = explorer::open(app, &path, None);
     Task::batch([tab, select(app, path)])
+}
+
+/// Reads one file of the commit on show, off the window's thread.
+fn read_commit_file(app: &mut App, path: String, whole: bool) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let Some(detail) = app.files.scm.commit_detail.as_mut() else {
+        return Task::none();
+    };
+    if !whole {
+        detail.shown.clone_from(&path);
+        detail.diff = "Loading diff\u{2026}".to_string();
+        detail.text = None;
+        detail.truncated = false;
+        detail.binary = false;
+    }
+    let hash = detail.hash.clone();
+    let (worker_hash, worker_path) = (hash.clone(), path.clone());
+    Task::perform(
+        async move { super::history::commit_file(&folder, &worker_hash, &worker_path, whole) },
+        move |result| {
+            Msg::Files(FilesMsg::Scm(ScmUi::CommitPart(
+                hash.clone(),
+                path.clone(),
+                whole,
+                result,
+            )))
+        },
+    )
 }
 
 /// Shows a file's changes: its text diff, or the picture itself for an image.

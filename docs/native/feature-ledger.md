@@ -8,20 +8,20 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 
 | Area | Done | Partly | Missing | Not needed | Todo | Rows |
 |---|---|---|---|---|---|---|
-| Agents (Claude, Codex, Antigravity) | 41 | 0 | 1 | 2 | 0 | 44 |
+| Agents (Claude, Codex, Antigravity) | 42 | 0 | 0 | 2 | 0 | 44 |
 | Companion, Mini window, tray | 11 | 0 | 0 | 2 | 0 | 13 |
 | Settings, layouts, appearance | 19 | 0 | 0 | 0 | 0 | 19 |
 | Terminal and sessions | 60 | 1 | 0 | 3 | 0 | 64 |
-| Git, worktrees, checkpoints | 82 | 7 | 1 | 1 | 0 | 91 |
+| Git, worktrees, checkpoints | 89 | 1 | 0 | 1 | 0 | 91 |
 | Missions | 3 | 0 | 0 | 1 | 0 | 4 |
 | Services, schedules, Docker, logs | 37 | 0 | 0 | 3 | 0 | 40 |
-| Files and IDE | 81 | 4 | 1 | 1 | 0 | 87 |
+| Files and IDE | 85 | 1 | 0 | 1 | 0 | 87 |
 | HTTP, databases, connected tools | 69 | 0 | 0 | 0 | 0 | 69 |
-| Remote access | 0 | 1 | 0 | 0 | 0 | 1 |
+| Remote access | 1 | 0 | 0 | 0 | 0 | 1 |
 | CLI | 1 | 11 | 0 | 0 | 0 | 12 |
 | MCP tools | 10 | 0 | 0 | 0 | 0 | 10 |
 | Remote routes | 14 | 0 | 0 | 0 | 0 | 14 |
-| **All** | 428 | 24 | 3 | 13 | 0 | 468 |
+| **All** | 441 | 14 | 0 | 13 | 0 | 468 |
 
 ## Agents (Claude, Codex, Antigravity) (milestone 2, 44)
 
@@ -64,7 +64,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `openInstruction` | done | desktop/view/pages/instructions.rs | - |
 | `readInstruction` | done | desktop/instruction_files.rs | - |
 | `reloadAgentRules` | done | desktop/view/settings/agent_status.rs | - |
-| `revealHandoff` | missing | - | Continue in another agent saves the earlier conversation without showing where; no Copy path or Show in folder |
+| `revealHandoff` | done | desktop/view/in_chat/extra.rs | - |
 | `todoFeed.onChanges` | done | desktop/app/todo_feed.rs | - |
 | `todoFeed.watch` | done | desktop/app/todo_feed.rs | - |
 | `usageExport` | done | desktop/app/panel.rs | - |
@@ -143,7 +143,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `listSkills` | done | desktop/view/pages/skills.rs | - |
 | `listStatus` | done | desktop/app/live_info.rs | - |
 | `onAgySessions` | done | desktop/app/pane_sessions.rs | - |
-| `onCliNotice` | partly | desktop/cli.rs | unsure: command results go to the terminal only; no message in the window for CLI or remote notices |
+| `onCliNotice` | partly | desktop/remote/chat.rs | Phone-message notices show in the window; CLI words given to the app program itself are not run, so they have no notice. No Settings switch for the did-not-start notice |
 | `onCloseCheck` | done | desktop/app/leaving.rs | - |
 | `onCodexSessions` | done | desktop/app/pane_sessions.rs | - |
 | `onData` | done | desktop/app/apply.rs | - |
@@ -187,8 +187,8 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 
 | Feature | Status | Native code | Note |
 |---|---|---|---|
-| `bridgePreview` | partly | desktop/view/dialogs.rs | Confirm before editing settings.json does not name your current status line command, and an unreadable settings file is not reported before you confirm |
-| `checkpointPrepare` | partly | desktop/app/turns.rs | Snapshot only for messages sent straight from the chat box; a message queued while the agent works is sent later without one, so no Undo or Rewind for it |
+| `bridgePreview` | done | desktop/app/bridge.rs | - |
+| `checkpointPrepare` | done | desktop/app/turns.rs | - |
 | `checkpointToWorktree` | done | desktop/app/turns/try_again.rs | - |
 | `compareCreate` | done | desktop/app/compare.rs | - |
 | `compareProbe` | done | desktop/app/compare.rs | - |
@@ -207,8 +207,8 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `devops.workItem` | done | desktop/app/team_board.rs | - |
 | `devops.worktree` | done | desktop/app/item_start.rs | - |
 | `explorer.probe` | not needed | desktop/app/files.rs | Only patches the released tree after a change; native reads the tree again |
-| `fileCommitDetails` | partly | desktop/view/files_scm_dialogs.rs | Author email and committer are not shown |
-| `fileCommitFile` | partly | desktop/view/files_scm_dialogs.rs | Only the diff of the file you came from; the other files listed in a commit cannot be opened. No side by side, no show full diff |
+| `fileCommitDetails` | done | desktop/view/files_scm_commit.rs | - |
+| `fileCommitFile` | done | desktop/view/files_scm_commit.rs | - |
 | `filePreviewUrl` | done | desktop/app/html_view.rs | - |
 | `gitBaseline` | done | desktop/app/files/scm.rs | - |
 | `gitBranch` | done | desktop/app/pages/projects.rs | - |
@@ -218,8 +218,8 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `gitDiff` | done | desktop/app/files/scm.rs | - |
 | `gitDiffSince` | done | desktop/app/files/scm.rs | - |
 | `gitDirty` | done | desktop/app/files/git_extras.rs | - |
-| `gitDiscard` | partly | desktop/app/files/scm.rs | One file at a time; no discarding several ticked files at once |
-| `gitFiles` | partly | desktop/app/pane_menu_transcript.rs | Continue in another agent: the handoff message has no list of changed files |
+| `gitDiscard` | done | desktop/app/files/scm.rs | - |
+| `gitFiles` | done | desktop/app/pane_menu_transcript.rs | - |
 | `gitIgnoreAdd` | done | desktop/app/files/git_extras.rs | - |
 | `gitPush` | done | desktop/app/files/scm.rs | - |
 | `gitQuick` | done | desktop/app/files/scm.rs | - |
@@ -231,7 +231,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `http.onApproval` | done | desktop/app/http_agents.rs | - |
 | `http.stopRun` | done | desktop/view/http_runner_page.rs | - |
 | `listCheckpoints` | done | desktop/app/turns/rewind.rs | - |
-| `listProcessActivity` | missing | desktop/view/pane_head.rs | Pane header and meter never show the session's process memory; only the Services screen reads processes |
+| `listProcessActivity` | partly | desktop/app/memory.rs | Shown in the pane footer; there is no meter popover, and reading does not pause while the window is minimised |
 | `mergeCommit` | done | desktop/app/merge_back.rs | - |
 | `mergeInto` | done | desktop/app/merge_back.rs | - |
 | `mergeOverview` | done | desktop/app/merge_back.rs | - |
@@ -273,7 +273,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `trashProjectPath` | done | desktop/app/files/trash_project.rs | - |
 | `workbench.readHead` | done | desktop/app/files/editor_marks.rs | - |
 | `worktreeCleanupCount` | done | desktop/app/cleanup_nudge.rs | - |
-| `worktreeCleanupList` | partly | desktop/delivery_load.rs | Merged pull request heads from PR watch are never passed in, so some branches merged on GitHub may not be marked merged |
+| `worktreeCleanupList` | done | desktop/app/delivery.rs | - |
 | `worktreeCleanupRun` | done | desktop/app/delivery.rs | - |
 | `worktreeCreate` | done | desktop/worktree_launch.rs | - |
 | `worktreeSetupInspect` | done | desktop/app/folders.rs | - |
@@ -347,7 +347,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `db.test` | done | desktop/app/db/form.rs | - |
 | `debug.apps` | done | desktop/app/files/debug_run.rs | - |
 | `debug.breakpoints` | done | desktop/app/files/debug_run.rs | - |
-| `debug.cancelInstall` | missing | - | A running debugger download cannot be cancelled |
+| `debug.cancelInstall` | done | desktop/view/files_debug_run.rs | - |
 | `debug.configs` | done | desktop/app/files/debug_run.rs | - |
 | `debug.control` | done | desktop/app/files/debug_run.rs | - |
 | `debug.evaluate` | done | desktop/app/files/debug_run.rs | - |
@@ -372,8 +372,8 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `existingFiles` | done | desktop/app/files.rs | - |
 | `explorer.create` | done | desktop/view/files_menus.rs | - |
 | `explorer.list` | done | desktop/view/files_explorer_tree.rs | - |
-| `explorer.move` | partly | desktop/view/files_menus.rs | Move works through a dialog; files cannot be dragged onto another folder |
-| `fileAgainstBase` | partly | desktop/app/files/scm.rs | The editor has no changes view against main and a deleted file cannot be opened from it; changes against main are only in the review |
+| `explorer.move` | done | desktop/view/files_explorer_tree.rs | - |
+| `fileAgainstBase` | done | desktop/app/files/scm.rs | - |
 | `fileImage` | done | desktop/view/files_preview.rs | - |
 | `filesWorkspaces` | done | desktop/view/files_explorer_workspaces.rs | - |
 | `hover` | done | desktop/app/files/navigation.rs | - |
@@ -385,7 +385,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `http.saveFile` | done | desktop/app/http_body_file.rs | - |
 | `localHistory.list` | done | desktop/view/files_timeline.rs | - |
 | `localHistory.read` | done | desktop/app/files/local_history.rs | - |
-| `localHistory.snapshot` | partly | desktop/app/files/local_history.rs | Kept on save and restore, but merging an editor conflict does not keep the two sides in Local History |
+| `localHistory.snapshot` | done | desktop/app/files/scm.rs | - |
 | `lsp.cancel` | done | desktop/app/files/assist_lsp.rs | - |
 | `lsp.change` | done | desktop/app/files/assist_lsp.rs | - |
 | `lsp.close` | done | desktop/app/files/assist_lsp.rs | - |
@@ -400,7 +400,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 | `mcp.openFile` | done | desktop/view/mcp_details.rs | - |
 | `onFilesChanged` | done | desktop/app/files.rs | - |
 | `onFilesWatchFailed` | done | desktop/app/files.rs | - |
-| `openFile` | partly | desktop/app/files.rs | Ctrl+click on a terminal path always opens it in Files; no way from the terminal to open it in the default app, VS Code or copy its path |
+| `openFile` | partly | desktop/app/files/term_paths.rs | Terminal paths outside the project folder are not links |
 | `openFileInBrowser` | done | desktop/view/files_menus.rs | - |
 | `openFileInVsCode` | done | desktop/view/files_menus.rs | - |
 | `pathForFile` | done | desktop/app/files.rs | - |
@@ -503,7 +503,7 @@ Status: `done` (a person can reach it and it does all of it), `partly` (the note
 
 | Feature | Status | Native code | Note |
 |---|---|---|---|
-| `remoteAccess` | partly | desktop/view/settings/remote.rs | No way to set the email that Cloudflare sends a one-time PIN to before the link opens |
+| `remoteAccess` | done | desktop/view/settings/remote/limits.rs | - |
 
 ## CLI (milestone 5)
 

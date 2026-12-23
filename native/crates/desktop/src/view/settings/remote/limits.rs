@@ -152,16 +152,91 @@ pub(super) fn alerts<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     card(look, "Phone alerts and limits", rows)
 }
 
+pub(super) fn pin_email<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let saved = app.settings.remote_pin_email.clone();
+    let locked = app.remote_access_enabled;
+    let state = &app.remote_email;
+    let press = |kind, label, message: RemoteUiMsg| -> Element<'a, Msg> {
+        ui::btn(look, kind, label)
+            .size(ui::Size::Sm)
+            .on_press_maybe((!locked).then_some(Msg::Remote(message)))
+            .into()
+    };
+    let control = if state.draft.is_some() || saved.is_empty() {
+        let typed = state.draft.clone().unwrap_or_default();
+        let mut field = ui::field(look, "you@example.com", &typed);
+        if !locked {
+            field = field
+                .on_input(|text| Msg::Remote(RemoteUiMsg::EmailDraft(text)))
+                .on_submit(Msg::Remote(RemoteUiMsg::SaveEmail));
+        }
+        let mut control = row![field, press(Kind::Primary, "Save", RemoteUiMsg::SaveEmail)];
+        if !saved.is_empty() {
+            control = control.push(press(Kind::Ghost, "Cancel", RemoteUiMsg::CancelEmail));
+        }
+        control
+    } else {
+        row![
+            iced::widget::container(ui::line(
+                look,
+                Role::Body,
+                Ink::Text,
+                ui::shorten(&saved, 36)
+            ))
+            .width(iced::Length::Fill)
+            .clip(true),
+            press(Kind::Ghost, "Change", RemoteUiMsg::ChangeEmail),
+            press(Kind::Ghost, "Remove", RemoteUiMsg::AskRemoveEmail),
+        ]
+    };
+    let mut rows = vec![
+        muted(
+            look,
+            "Cloudflare emails a one-time PIN to this address before anyone can open the link.",
+        ),
+        control
+            .spacing(ui::tokens::SP2)
+            .align_y(Vertical::Center)
+            .into(),
+    ];
+    if locked {
+        rows.push(muted(look, "Turn Remote Access off to change it."));
+    }
+    if state.error {
+        rows.push(
+            ui::tc(
+                look,
+                Role::Secondary,
+                Ink::Danger,
+                "Enter a full address such as you@example.com.",
+            )
+            .into(),
+        );
+    }
+    card(look, "Cloudflare PIN email (optional)", rows)
+}
+
 /// The question before a phone may allow edits to CI and config files, or before installing.
 fn question<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
-    let (title, body, label, yes) = if app.remote_confirm_config {
+    let saved = &app.settings.remote_pin_email;
+    let (title, body, label, yes) = if app.remote_email.removing {
+        (
+            "Remove the PIN email?",
+            column![muted(
+                look,
+                format!("Cloudflare will stop emailing a PIN to {saved}. Anyone with the link will only need a pairing code.")
+            )],
+            format!("Remove {}", ui::shorten(saved, 28)),
+            Msg::Remote(RemoteUiMsg::RemoveEmail),
+        )
+    } else if app.remote_confirm_config {
         (
             "Let phones allow edits to CI and config files?",
             column![muted(
                 look,
                 "A paired phone will be able to allow changes to build pipelines and configuration files. Such a change can run commands later, on this computer or on a build server."
             )],
-            "Allow config edits from phones",
+            "Allow config edits from phones".to_owned(),
             Msg::Remote(RemoteUiMsg::ConfigEdits(true)),
         )
     } else if app.remote_install.asking {
@@ -174,7 +249,7 @@ fn question<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
                 ),
                 ui::tc(look, Role::Mono, Ink::Text, crate::remote_install::command_line())
             ],
-            "Install cloudflared",
+            "Install cloudflared".to_owned(),
             Msg::Remote(RemoteUiMsg::Install),
         )
     } else {
@@ -190,7 +265,10 @@ fn question<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
         look,
         title,
         body.spacing(ui::tokens::SP2).into(),
-        vec![cancel, act(look, Kind::Primary, label, yes)],
+        vec![
+            cancel,
+            ui::btn(look, Kind::Primary, label).on_press(yes).into(),
+        ],
     );
     Some(ui::dialog_layer(look, frame))
 }

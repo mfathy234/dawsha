@@ -30,7 +30,7 @@ pub enum RemotePhase {
 }
 
 /// The other actions of the Remote access page.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteUiMsg {
     /// Ask before letting phones do something that changes this computer.
     Ask(RemotePermission),
@@ -58,6 +58,18 @@ pub enum RemoteUiMsg {
     Test,
     /// Open a new tunnel.
     Reconnect,
+    /// Type a new PIN email in place of the saved one.
+    ChangeEmail,
+    /// What is typed in the PIN email box.
+    EmailDraft(String),
+    /// Keep the typed address.
+    SaveEmail,
+    /// Leave the saved address as it was.
+    CancelEmail,
+    /// Ask before removing the PIN email.
+    AskRemoveEmail,
+    /// Remove it.
+    RemoveEmail,
 }
 
 /// Everything remote access does on one tick.
@@ -248,6 +260,27 @@ pub(super) fn set_auto_reconnect(app: &mut App, enabled: bool) {
     }
 }
 
+/// The PIN email row while it is being changed.
+#[derive(Debug, Default)]
+pub struct PinEmail {
+    pub draft: Option<String>,
+    pub error: bool,
+    /// The question before the address is removed is open.
+    pub removing: bool,
+}
+
+fn set_pin_email(app: &mut App, email: String) {
+    app.remote_email = PinEmail::default();
+    // A tunnel that is open keeps the gate it was opened with.
+    if app.remote_access_enabled {
+        return;
+    }
+    change_settings(app, |settings| settings.remote_pin_email = email.clone());
+    if app.remote_command_sender.is_some() {
+        command(app, RemoteCommand::SetPinEmail(email));
+    }
+}
+
 pub(super) fn create_code(app: &mut App) {
     if app.remote_command_sender.is_some() {
         command(app, RemoteCommand::CreatePairingCode);
@@ -302,6 +335,7 @@ pub(super) fn update(app: &mut App, message: RemoteUiMsg) -> Task<Msg> {
     match message {
         RemoteUiMsg::Ask(permission) => app.remote_confirm_permission = Some(permission),
         RemoteUiMsg::CancelAsk => {
+            app.remote_email.removing = false;
             app.remote_confirm_permission = None;
             app.remote_confirm_config = false;
             app.remote_install.asking = false;
@@ -332,6 +366,27 @@ pub(super) fn update(app: &mut App, message: RemoteUiMsg) -> Task<Msg> {
         RemoteUiMsg::Test => {
             command(app, RemoteCommand::CheckHealth);
         }
+        RemoteUiMsg::ChangeEmail => {
+            app.remote_email.draft = Some(app.settings.remote_pin_email.clone());
+        }
+        RemoteUiMsg::EmailDraft(text) => app.remote_email.draft = Some(text),
+        RemoteUiMsg::SaveEmail => {
+            let email = app
+                .remote_email
+                .draft
+                .as_deref()
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if crate::tunnel::valid_email(&email) {
+                set_pin_email(app, email);
+            } else {
+                app.remote_email.error = true;
+            }
+        }
+        RemoteUiMsg::CancelEmail => app.remote_email = PinEmail::default(),
+        RemoteUiMsg::AskRemoveEmail => app.remote_email.removing = true,
+        RemoteUiMsg::RemoveEmail => set_pin_email(app, String::new()),
         RemoteUiMsg::Reconnect => {
             cancel_setup(app);
             if command(app, RemoteCommand::Stop) {

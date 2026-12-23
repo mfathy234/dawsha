@@ -94,6 +94,8 @@ pub enum TurnMsg {
     ClearRun(SessionId),
 }
 
+const PREPARE_WAIT: Duration = Duration::from_millis(2500);
+
 fn msg(message: TurnMsg) -> Msg {
     Msg::Turn(message)
 }
@@ -122,19 +124,31 @@ fn now_ms() -> u64 {
     u64::try_from(crate::services::now_millis()).unwrap_or(0)
 }
 
-/// Takes the snapshot of the folder before the composer's text is sent, then presses Enter.
-pub(super) fn snapshot_then_submit(app: &App, session: SessionId, kind: Kind) -> Task<Msg> {
-    let (Some(folder), Some(id)) = (folder_of(app, session), agent_id(app, session)) else {
+/// Takes the snapshot of the folder before a sent message gets its Enter. A command makes no reply to undo, so it
+/// takes none. A slow repository never holds the message for long.
+pub(super) fn snapshot_then_submit(
+    app: &App,
+    session: SessionId,
+    kind: Kind,
+    text: &str,
+) -> Task<Msg> {
+    let tracked = !text.trim_start().starts_with(['/', '!']);
+    let (true, Some(folder), Some(id)) = (tracked, folder_of(app, session), agent_id(app, session))
+    else {
         return submit_later(session, kind);
     };
     let store = Arc::clone(&app.turns.store);
     let taken = Task::perform(
         async move {
-            store
-                .lock()
-                .map_err(|_| "The snapshot store is not available.".to_string())?
-                .prepare_checkpoint(&folder, &id)
-                .map(|_| ())
+            let (done, wait) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let result = store
+                    .lock()
+                    .map_err(|_| "The snapshot store is not available.".to_string())
+                    .and_then(|mut store| store.prepare_checkpoint(&folder, &id).map(|_| ()));
+                let _ = done.send(result);
+            });
+            wait.recv_timeout(PREPARE_WAIT).unwrap_or(Ok(()))
         },
         |result| msg(TurnMsg::Snapshot(result)),
     );

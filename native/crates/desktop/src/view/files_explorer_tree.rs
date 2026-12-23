@@ -189,7 +189,10 @@ pub(super) fn tree(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             },
         );
     }
-    ui::scroll(look, column(items).width(Length::Fill))
+    // Leaving the tree lets go of the folder a carried row would land in.
+    iced::widget::mouse_area(ui::scroll(look, column(items).width(Length::Fill)))
+        .on_exit(act(FilesMsg::Shell(ShellMsg::TreeHover(None))))
+        .into()
 }
 
 fn tree_row(
@@ -251,9 +254,15 @@ fn tree_row(
             trailing,
             selected,
             on_press: act(message),
-            on_right_press: Some(act(FilesMsg::RowMenu(path, row_data.folder))),
+            on_right_press: Some(act(FilesMsg::RowMenu(path.clone(), row_data.folder))),
         },
     );
+    let row = ui::drag::drag(row)
+        .source(
+            act(FilesMsg::Shell(ShellMsg::TreeDrag(path))),
+            act(FilesMsg::DragEnd),
+        )
+        .through(0.0);
     iced::widget::mouse_area(row)
         .on_enter(act(FilesMsg::Shell(ShellMsg::TreeHover(Some(into)))))
         .into()
