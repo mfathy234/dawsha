@@ -21,8 +21,10 @@ pub struct HttpState {
     pub history: Vec<Value>,
     /// Search text for visible history entries.
     pub history_search: String,
-    /// Selected history entry index in the filtered list.
-    pub history_selected: Option<usize>,
+    /// The id of the call picked on the History page.
+    pub history_selected: Option<String>,
+    /// The console, past calls and long bodies.
+    pub results: super::results::Results,
     /// Request row whose action menu is open.
     pub request_menu: Option<String>,
     /// Electron-compatible workspace data.

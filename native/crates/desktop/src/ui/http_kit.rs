@@ -538,3 +538,24 @@ pub fn scroll_both<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -
         .height(Length::Fill)
         .into()
 }
+
+/// [`scroll_both`] that reports how far down it is, for bodies that build only the lines in view.
+pub fn scroll_both_watched<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    on_scroll: impl Fn(f32) -> M + 'a,
+) -> Element<'a, M> {
+    use iced::widget::scrollable::{Direction, Scrollable, Scrollbar};
+    let look = *look;
+    let bar = Scrollbar::new().width(6).scroller_width(6).spacing(4);
+    Scrollable::new(content)
+        .direction(Direction::Both {
+            vertical: bar,
+            horizontal: bar,
+        })
+        .on_scroll(move |viewport| on_scroll(viewport.absolute_offset().y))
+        .style(move |theme, status| super::layout::scroll_style(&look, theme, status))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}

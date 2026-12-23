@@ -35,6 +35,8 @@ pub struct Quick {
     /// A pasted body that is not raw text; it is sent as it came.
     pub kept_body: Option<String>,
     cancel: Option<Arc<AtomicBool>>,
+    /// When the running send began.
+    pub started: Option<std::time::Instant>,
     seq: u64,
     /// The project what is typed here belongs to.
     project: Option<Option<String>>,
@@ -379,6 +381,7 @@ fn send(app: &mut crate::app::App, session: SessionId) -> Task<crate::app::Msg> 
     let signal = Arc::clone(&cancel);
     app.http.quick.seq = app.http.quick.seq.wrapping_add(1);
     app.http.quick.cancel = Some(cancel);
+    app.http.quick.started = Some(std::time::Instant::now());
     app.http.quick.say("", false);
     let seq = app.http.quick.seq;
     let pane = session.0.to_string();
@@ -538,15 +541,14 @@ fn open_elsewhere(app: &mut crate::app::App, id: &str) -> Task<crate::app::Msg> 
 }
 
 pub(super) fn open_call(app: &mut crate::app::App, id: &str) -> Task<crate::app::Msg> {
-    let Some(at) = app
+    let Some(entry) = app
         .http
         .history
         .iter()
-        .position(|entry| entry["id"].as_str() == Some(id))
+        .find(|entry| entry["id"].as_str() == Some(id))
     else {
         return open_elsewhere(app, id);
     };
-    let entry = &app.http.history[at];
     let of = |key: &str| entry[key].as_str().map(str::to_owned);
     let saved_request = of("collectionId")
         .zip(of("requestId"))
@@ -564,12 +566,12 @@ pub(super) fn open_call(app: &mut crate::app::App, id: &str) -> Task<crate::app:
             super::update(app, HttpMsg::SelectRequestInCollection(collection, request))
         }
         None => {
-            // The History page counts in its filtered list, so the filters are cleared first.
+            // The filters are cleared, so the call is in the list.
             app.http.history_search.clear();
             app.http.history_status.clear();
             app.http.history_method.clear();
             app.http.history_who.clear();
-            super::update(app, HttpMsg::SelectHistory(at))
+            super::update(app, HttpMsg::SelectHistory(id.to_owned()))
         }
     };
     Task::batch([shown, opened])

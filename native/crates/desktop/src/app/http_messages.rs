@@ -12,7 +12,9 @@ pub enum HttpMsg {
     /// Updates the history filter.
     HistorySearch(String),
     /// Selects a visible history entry.
-    SelectHistory(usize),
+    SelectHistory(String),
+    /// The console, past calls and long bodies.
+    Results(crate::app::http::results::ResultMsg),
     /// Copies the collection with this id.
     DuplicateCollectionId(String),
     /// Opens delete confirmation for the collection with this id.
