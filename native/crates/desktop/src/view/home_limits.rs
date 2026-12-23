@@ -77,7 +77,8 @@ pub(super) fn limits_column(
                     "No agents are installed.",
                 )
             ]
-            .spacing(ui::tokens::SP3),
+            .spacing(ui::tokens::SP3)
+            .height(Length::Fill),
         ));
     } else if items.is_empty() {
         items.push(account_card(

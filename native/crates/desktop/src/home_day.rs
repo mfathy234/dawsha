@@ -226,6 +226,9 @@ fn pad(value: u32) -> String {
     format!("{value:02}")
 }
 
+/// How near the current time an hour is left out, in percent: closer, the time would cover it on a narrow card.
+const CHIP_ROOM: f64 = 12.0;
+
 /// Hour labels every two or four hours, plus the current time; hour labels that would touch the current time go.
 pub fn axis_labels(axis: DayAxis, now: i64, day_start: i64) -> Vec<AxisLabel> {
     let span = axis.to - axis.from;
@@ -243,7 +246,7 @@ pub fn axis_labels(axis: DayAxis, now: i64, day_start: i64) -> Vec<AxisLabel> {
     let now_percent = axis_percent(now, day_start, axis);
     let mut kept: Vec<AxisLabel> = labels
         .into_iter()
-        .filter(|label| (label.percent - now_percent).abs() > 9.0)
+        .filter(|label| (label.percent - now_percent).abs() > CHIP_ROOM)
         .collect();
     let clock = clock_text(now);
     kept.push(AxisLabel {
