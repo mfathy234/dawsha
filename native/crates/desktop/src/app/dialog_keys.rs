@@ -32,6 +32,19 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
             return Some(super::start_new::key(app, key, *modifiers));
         }
     }
+    // The pane menu moves its own mark; Tab still walks its rows.
+    let tab = matches!(
+        event,
+        keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Tab),
+            ..
+        }
+    );
+    if !tab {
+        if let Some(task) = super::pane_menu::key(app, event) {
+            return Some(task);
+        }
+    }
     if let Some(to) = super::focus_keys::step(event) {
         return Some(crate::ui::focus_nav::go(to));
     }

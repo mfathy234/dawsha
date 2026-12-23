@@ -278,9 +278,10 @@ fn one_layer(layers: Vec<Element<'_, Msg>>) -> Element<'_, Msg> {
         .into()
 }
 
-/// A notice in the bottom corner: Pip moves up over it.
-fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Element<'a, Msg> {
-    crate::ui::notice_mark(&app.notice_reach, toast)
+/// A notice in the bottom corner: Pip moves up over it. It waits while a menu is open, which it would cover.
+fn notice<'a>(app: &App, toast: Element<'a, Msg>) -> Option<Element<'a, Msg>> {
+    let menu = app.sidebar.menu.is_some() || app.show_view_menu || app.show_more || app.show_new;
+    (!menu).then(|| crate::ui::notice_mark(&app.notice_reach, toast))
 }
 
 /// Whether Pip may put a card over the page.
@@ -297,7 +298,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.extend(pip_over::layers(app, p));
     }
     if app.layout == Layout::Home && !app.show_settings {
-        layers.extend(home::undo_toast(app, p).map(|toast| notice(app, toast)));
+        layers.extend(home::undo_toast(app, p).and_then(|toast| notice(app, toast)));
     }
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers.push(dialog);
@@ -379,7 +380,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         Some(banner) => layers.push(banner),
         None => {
             if let Some(toast) = agent_control::opened_toast(app, p) {
-                layers.push(notice(app, toast));
+                layers.extend(notice(app, toast));
             }
         }
     }
@@ -387,10 +388,10 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(picture);
     }
     if let Some(toast) = status_toast(app, p) {
-        layers.push(notice(app, toast));
+        layers.extend(notice(app, toast));
     }
     if let Some(toast) = limit_notice_toast(app, p) {
-        layers.push(notice(app, toast));
+        layers.extend(notice(app, toast));
     }
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, app.settings.full_access, now, p) {
@@ -401,7 +402,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     if app.layout == Layout::Delivery {
         if let Some(toast) = work::toast(app, p) {
-            layers.push(notice(app, toast));
+            layers.extend(notice(app, toast));
         }
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
@@ -529,9 +530,9 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(layer);
     }
     if let Some(toast) = nudge_toast(app, p) {
-        layers.push(notice(app, toast));
+        layers.extend(notice(app, toast));
     }
-    layers.extend(reopen_toast(app, p).map(|toast| notice(app, toast)));
+    layers.extend(reopen_toast(app, p).and_then(|toast| notice(app, toast)));
     if app.restore.skipped {
         layers.push(restore::skipped_notice(p));
     }
