@@ -31,6 +31,7 @@ pub(crate) mod chat_memory;
 mod chat_panes;
 mod chat_queue;
 pub(crate) mod chat_reader;
+pub mod chat_select;
 mod chat_switch;
 pub mod chat_view;
 pub mod cleanup_nudge;
@@ -67,6 +68,7 @@ pub mod git_status;
 mod home;
 mod home_arrange;
 mod home_cards;
+pub mod html_view;
 pub mod http;
 mod http_editor;
 pub mod http_json;
@@ -116,6 +118,7 @@ pub mod project_care;
 pub mod quiet;
 mod recordings;
 mod remote;
+pub mod resume_closed;
 pub mod resume_picker;
 mod unseen_done;
 pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
@@ -148,7 +151,7 @@ mod sessions_geometry;
 pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
-mod sidebar_data;
+pub(crate) mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
@@ -867,6 +870,7 @@ pub struct App {
     pub files: crate::files_ui::FilesState,
     /// The built-in browser. One page for the window, whatever project Files shows.
     pub browser: crate::browser_ui::BrowserUiState,
+    pub html: html_view::HtmlView,
     /// Starts external file actions; tests can replace this with a recording launcher.
     pub file_launcher: Arc<dyn crate::file_actions::ProgramLauncher>,
     /// Per-user local history store; tests replace it with a temp-folder store.
@@ -1224,6 +1228,8 @@ pub enum Msg {
     Files(crate::files_ui::FilesMsg),
     /// A control or an event of the built-in browser.
     Browser(crate::browser_ui::BrowserMsg),
+    /// The HTML preview of Files and of an HTTP response.
+    Html(html_view::HtmlMsg),
     /// Opens a verified terminal or chat file reference in the Files layout.
     FileLinkClick(String, crate::file_links::FileRef),
     /// A background file-link probe completed for one project row.
@@ -1774,7 +1780,7 @@ pub enum Msg {
     /// A file dropped onto the Chat window.
     ChatDropImage(std::path::PathBuf),
     /// An image was read from the system clipboard for the Chat composer.
-    ChatClipboardImage(Result<Option<std::path::PathBuf>, String>),
+    ChatClipboardImage(Result<Vec<std::path::PathBuf>, String>),
     /// Copy, open, save or reveal one image in the active chat transcript.
     ChatImageAction(SessionId, usize, usize, crate::chat::ChatImageAction),
     /// Open an image from the active chat message in the large view.
@@ -2067,6 +2073,12 @@ impl App {
             bottom_panel_open: settings.files_panel_open,
             explorer_width: settings.files_explorer_width,
             inspector_width: settings.files_inspector_width,
+            inspector_hidden: settings.files_inspector_hidden,
+            show_ignored: settings.files_show_ignored,
+            shell: crate::files_shell::ShellState {
+                explorer_hidden: settings.files_explorer_hidden,
+                ..Default::default()
+            },
             ..crate::files_ui::FilesState::default()
         };
         let locations = Locations::from_env();
@@ -2270,6 +2282,7 @@ impl App {
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
             browser: Default::default(),
+            html: Default::default(),
             file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
             local_history: Arc::new(dawsha_files::HistoryStore::new(
                 dawsha_supervisor::paths::data_dir().join("local-history"),
@@ -2566,6 +2579,7 @@ impl App {
             }
             self.link = None;
             self.agents.host.lock().panes.clear();
+            drawer::lost(self);
             self.status = "Lost the connection to the session supervisor. Reopen the window to reconnect; sessions keep running.".into();
         }
         if self.unsent.len() >= UNSENT_CAP {
@@ -2749,13 +2763,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
-    let task = Task::batch([task, load, taskbar::sync(app), page]);
+    let preview = html_view::sync(app);
+    let task = Task::batch([task, load, taskbar::sync(app), page, preview]);
     Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
 
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Browser(message) => return browser::update(app, message),
+        Msg::Html(message) => return html_view::update(app, message),
         Msg::Tabs(message) => return tabs::update(app, message),
         Msg::Carry(message) => return carry::update(app, message),
         Msg::Gutter(message) => return gutters::update(app, message),

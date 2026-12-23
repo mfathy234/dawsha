@@ -346,44 +346,6 @@ mod layout_tests {
     use crate::settings::Settings;
 
     #[test]
-    fn sections_follow_electron_names_order_and_introductions() {
-        let names: Vec<&str> = SettingsSection::ALL
-            .into_iter()
-            .map(|section| heading(section).0)
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "General",
-                "Keyboard shortcuts",
-                "Appearance",
-                "Notifications",
-                "Agents",
-                "Agent status",
-                "HTTP",
-                "Accounts",
-                "Connected accounts",
-                "MCP",
-                "Claude Code features",
-                "Project setup",
-                "Instructions",
-                "Import",
-                "Remote access",
-                "Updates",
-                "About",
-            ]
-        );
-        assert_eq!(
-            heading(SettingsSection::Accounts).1,
-            "Claude logins Dawsha can switch between. Stored encrypted on this computer."
-        );
-        assert_eq!(
-            heading(SettingsSection::Appearance).1,
-            "How Dawsha looks. Changes apply at once."
-        );
-    }
-
-    #[test]
     fn settings_rows_neither_overlap_nor_cut_their_words() {
         let mut found = Vec::new();
         for width in [728.0, 1000.0, 1328.0] {

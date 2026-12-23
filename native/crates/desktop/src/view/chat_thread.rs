@@ -9,12 +9,14 @@ mod summary;
 mod tool;
 
 use super::chat_turns;
+use crate::app::chat_select::msg as select;
 use crate::app::chat_view::comments::CommentMsg;
 use crate::app::chat_view::{row_id, thread_id, turns_by_row, watchable, ChatViewMsg};
 use crate::app::{App, Msg};
 use crate::chat::{Row as ThreadRow, RowKind};
 use crate::chat_thread::{day_label, entries, worked, Entry};
 use crate::turn_cards::TurnSummary;
+use crate::ui::select_text::Selecting;
 use crate::ui::{self, chat_rows, Ink, Look, Role};
 use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
@@ -74,6 +76,8 @@ struct Draw<'a> {
     dim_from: Option<usize>,
     /// Several agents took turns in this chat, so each reply names its own.
     relay: bool,
+    /// Numbers the row's text blocks as they are drawn.
+    selecting: Selecting,
 }
 
 pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
@@ -90,7 +94,7 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             chat_rows::column(lines)
         ]
         .align_y(Alignment::End);
-        ui::layout::scroll_listed(&look, thread_id(session), body, |viewport| {
+        let list = ui::layout::scroll_listed(&look, thread_id(session), body, |viewport| {
             let below = viewport.content_bounds().height
                 - viewport.absolute_offset().y
                 - viewport.bounds().height;
@@ -98,11 +102,16 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 fraction: viewport.relative_offset().y,
                 near: below < crate::chat_view_state::NEAR_BOTTOM,
             })
-        })
+        });
+        let holds = app.chat.view.select.focused;
+        ui::select_area::select_area(list, thread_id(session), holds, select)
     });
     let mut layers = stack![under].width(Length::Fill).height(Length::Fill);
     if app.chat.view.scrolled_up {
         layers = layers.push(chat_rows::latest_pill(&look, msg(ChatViewMsg::Latest)));
+    }
+    if let Some(menu) = overlay::copy_menu(app, &look) {
+        layers = layers.push(menu);
     }
     if let Some(bar) = overlay::find_bar(app, &look) {
         layers = layers.push(bar);
@@ -119,6 +128,7 @@ impl<'a> Draw<'a> {
         let folder = session.and_then(|session| session_folder(app, session));
         let working = session.is_some_and(|s| crate::app::chat_view::working(app, s));
         Self {
+            selecting: Selecting::new(app.chat.view.select.range(), &look),
             worked: worked(&turns, working),
             cards: cards_by_row(app),
             watchable: watchable(app),
@@ -228,6 +238,7 @@ impl<'a> Draw<'a> {
             return Space::new().into();
         };
         let turn = self.turns.get(place).copied().flatten();
+        self.selecting.row(place);
         let mut body = Column::new().spacing(ui::tokens::SP3).width(Length::Fill);
         let mark = self.mark();
         if let Some(mark) = mark.filter(|_| self.dim_from == Some(place)) {

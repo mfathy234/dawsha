@@ -4,7 +4,7 @@ use super::saved_prompts::SavedMsg;
 use super::{position, App, Msg};
 use crate::chat::{composer_bytes, suggestions};
 use crate::chat_compose::{
-    completion_token, ranked, walk_files, ChatMenu, Complete, Row, RowAction, TokenKind,
+    completion_token, list_files, ranked, ChatMenu, Complete, Listing, Row, RowAction, TokenKind,
     CLAUDE_EFFORTS,
 };
 use crate::pane::Kind;
@@ -13,6 +13,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::widget::text_editor::{Action, Edit};
 use iced::Task;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// A key the message box treats its own way.
@@ -34,7 +35,7 @@ pub enum ComposeMsg {
     Key(BoxKey),
     Stop,
     Pick(usize),
-    Files(String, Arc<Vec<String>>),
+    Files(String, Arc<Listing>),
     Menu(Option<ChatMenu>),
     Model(&'static str),
     Effort(&'static str),
@@ -199,14 +200,20 @@ pub(super) fn complete(app: &mut App) -> Task<Msg> {
     let text = app.chat.compose.editor.text();
     let Some(token) = completion_token(&text, app.chat.compose.caret()) else {
         app.chat.compose.complete = None;
+        app.chat.compose.listed_at = None;
         return Task::none();
     };
+    let mut refresh = Task::none();
     let rows = match token.kind {
         TokenKind::Command => command_rows(app, &token.query),
-        TokenKind::File => match files_of(app) {
-            Ok(files) => ranked(&files, &token.query),
-            Err(task) => return task,
-        },
+        TokenKind::File => {
+            let (listing, task) = files_of(app, token.start);
+            let Some(listing) = listing else {
+                return task;
+            };
+            refresh = task;
+            ranked(&listing, &token.query, &recent_files(app))
+        }
     };
     let same = app
         .chat
@@ -220,33 +227,57 @@ pub(super) fn complete(app: &mut App) -> Task<Msg> {
         rows,
         selected,
     });
-    Task::none()
+    refresh
 }
 
-fn files_of(app: &mut App) -> Result<Arc<Vec<String>>, Task<Msg>> {
-    let folder = app
-        .chat
+/// The listing held for the session's folder, and a fresh read when the box has just opened.
+fn files_of(app: &mut App, at: usize) -> (Option<Arc<Listing>>, Task<Msg>) {
+    let Some(folder) = session_folder(app) else {
+        return (None, Task::none());
+    };
+    let compose = &mut app.chat.compose;
+    let held = compose
+        .files
+        .as_ref()
+        .filter(|(of, _)| *of == folder)
+        .map(|(_, listing)| Arc::clone(listing));
+    let fresh = held.is_some() && compose.listed_at == Some(at);
+    if fresh || compose.files_loading {
+        return (held, Task::none());
+    }
+    compose.files_loading = true;
+    compose.listed_at = Some(at);
+    let read = Task::perform(
+        async move {
+            let listing = Arc::new(list_files(&folder));
+            (folder, listing)
+        },
+        |(folder, listing)| Msg::Compose(ComposeMsg::Files(folder, listing)),
+    );
+    (held, read)
+}
+
+fn session_folder(app: &App) -> Option<String> {
+    app.chat
         .active_session()
         .and_then(|session| position(app, session))
         .and_then(|at| app.panes[at].launch.as_ref())
         .map(|launch| launch.cwd.clone())
-        .ok_or_else(Task::none)?;
-    if let Some((of, files)) = &app.chat.compose.files {
-        if *of == folder {
-            return Ok(Arc::clone(files));
-        }
-    }
-    if app.chat.compose.files_loading {
-        return Err(Task::none());
-    }
-    app.chat.compose.files_loading = true;
-    Err(Task::perform(
-        async move {
-            let files = Arc::new(walk_files(&folder));
-            (folder, files)
-        },
-        |(folder, files)| Msg::Compose(ComposeMsg::Files(folder, files)),
-    ))
+}
+
+/// The files this session's log shows it read or wrote, relative to its folder.
+fn recent_files(app: &App) -> HashSet<String> {
+    let Some(folder) = session_folder(app) else {
+        return HashSet::new();
+    };
+    app.panel
+        .session
+        .inventory
+        .files
+        .iter()
+        .filter_map(|file| file.path.strip_prefix(folder.as_str()))
+        .map(|path| path.trim_start_matches(['/', '\\']).replace('\\', "/"))
+        .collect()
 }
 
 fn command_rows(app: &App, query: &str) -> Vec<Row> {

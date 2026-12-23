@@ -106,8 +106,16 @@ pub(super) fn pointer(app: &mut App, slot: CodeSlot, event: Event) -> Task<Msg> 
         Event::Hover { offset } => {
             let held = field(&app.http, slot);
             let over = variable_at(held, offset).and_then(|(name, start)| {
-                let (at, row) = held.view.point_of(held.editor.buffer(), start)?;
-                Some((name, CardAt::Editor { slot, at, row }))
+                let caret = held.view.caret_at(held.editor.buffer(), start)?;
+                let at = iced::Point::new(caret.x, caret.top);
+                Some((
+                    name,
+                    CardAt::Editor {
+                        slot,
+                        at,
+                        row: caret.line,
+                    },
+                ))
             });
             return hover(&mut app.http, over);
         }

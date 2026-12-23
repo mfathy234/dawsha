@@ -2,19 +2,13 @@
 
 use super::super::{App, Msg};
 use crate::files_ui::FilesMsg;
-use dawsha_debug::breakpoints::BreakpointStore;
 use dawsha_debug::configs::{config_list, remove_config, save_config};
-use dawsha_debug::model::{CustomConfigInput, SourceBreakpoint};
+use dawsha_debug::model::CustomConfigInput;
 use iced::Task;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
-}
-
-fn breakpoint_file() -> PathBuf {
-    dawsha_supervisor::paths::data_dir().join("debug-breakpoints.json")
 }
 
 /// Reads detected configurations and saved breakpoints away from the window thread.
@@ -26,8 +20,10 @@ pub(super) fn read(folder: String, runtime: Arc<super::debug_runtime::DebugRunti
             let (configs, warnings) = config_list(&folder, selected.as_deref())
                 .map_err(|error| error.to_string())
                 .map(|list| (list.configs, list.warnings))?;
-            let store = BreakpointStore::new(breakpoint_file());
-            let saved = store.get(&folder).map_err(|error| error.to_string())?;
+            let saved = runtime
+                .sessions
+                .saved(&folder)
+                .map_err(|error| error.to_string())?;
             Ok((
                 configs,
                 warnings,
@@ -66,6 +62,8 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                         app.files.debug.warnings = warnings;
                         app.files.debug.toolchains = toolchains;
                         app.files.debug.breakpoints = breakpoints;
+                        app.files.debug.asked = true;
+                        app.files.debug.loaded = true;
                         app.files.debug.exceptions = if exceptions.is_empty() {
                             dawsha_debug::model::default_exception_filters()
                         } else {
@@ -177,8 +175,13 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             Some(Task::none())
         }
         FilesMsg::DebugSave => Some(save(app)),
-        FilesMsg::DebugToggleBreakpoint(file, line) => Some(toggle_breakpoint(app, file, line)),
-        FilesMsg::DebugRemoveBreakpoint(file, line) => Some(remove_breakpoint(app, file, line)),
+        FilesMsg::DebugToggleBreakpoint(file, line) => {
+            Some(super::breakpoints::toggle(app, file, line))
+        }
+        FilesMsg::DebugRemoveBreakpoint(file, line) => {
+            Some(super::breakpoints::remove(app, file, line))
+        }
+        FilesMsg::Breakpoint(message) => Some(super::breakpoints::update(app, message)),
         FilesMsg::DebugChanged(folder, result) => {
             if folder.is_empty() {
                 if let Err(error) = result {
@@ -239,56 +242,4 @@ fn save(app: &mut App) -> Task<Msg> {
         },
         move |result| wrap(FilesMsg::DebugChanged(key.clone(), result)),
     )
-}
-
-fn write_breakpoints(folder: String, file: String, items: Vec<SourceBreakpoint>) -> Task<Msg> {
-    let key = folder.clone();
-    Task::perform(
-        async move {
-            let store = BreakpointStore::new(breakpoint_file());
-            store.set_file(&folder, &file, items)?;
-            store.flush();
-            Ok(())
-        },
-        move |result: Result<(), dawsha_debug::ServiceError>| {
-            wrap(FilesMsg::DebugChanged(
-                key.clone(),
-                result.map_err(|e| e.to_string()),
-            ))
-        },
-    )
-}
-
-fn toggle_breakpoint(app: &mut App, file: String, line: usize) -> Task<Msg> {
-    let state = &mut app.files.debug;
-    state.toggle_breakpoint(&file, line);
-    let items = state
-        .breakpoints
-        .iter()
-        .find(|(path, _)| path == &file)
-        .map(|(_, list)| list.clone())
-        .unwrap_or_default();
-    app.files
-        .folder
-        .clone()
-        .map_or_else(Task::none, |folder| write_breakpoints(folder, file, items))
-}
-
-fn remove_breakpoint(app: &mut App, file: String, line: usize) -> Task<Msg> {
-    let state = &mut app.files.debug;
-    let mut items = state
-        .breakpoints
-        .iter()
-        .find(|(path, _)| path == &file)
-        .map(|(_, list)| list.clone())
-        .unwrap_or_default();
-    items.retain(|item| item.line != line);
-    state.breakpoints.retain(|(path, _)| path != &file);
-    if !items.is_empty() {
-        state.breakpoints.push((file.clone(), items.clone()));
-    }
-    app.files
-        .folder
-        .clone()
-        .map_or_else(Task::none, |folder| write_breakpoints(folder, file, items))
 }

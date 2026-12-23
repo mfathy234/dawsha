@@ -25,6 +25,9 @@ pub(super) struct Options {
     pub wrap: bool,
 }
 
+#[path = "files_assist.rs"]
+mod assist;
+
 fn editor_msg(message: EditorMsg) -> Msg {
     Msg::Files(FilesMsg::Editor(message))
 }
@@ -74,7 +77,11 @@ pub(super) fn surface<'a>(
             right: 18.0,
             ..iced::Padding::ZERO
         });
-    stack![Element::from(editor), corner].into()
+    let mut layers = stack![Element::from(editor), corner];
+    if let Some(assist) = assist::layer(state, path, document, &look) {
+        layers = layers.push(assist);
+    }
+    layers.into()
 }
 
 fn gear<'a>(state: &FilesState, look: &Look, options: Options) -> Element<'a, Msg> {
@@ -254,6 +261,16 @@ pub(super) fn popup(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
                 act(MenuAction::References),
             ),
             item("Rename Symbol\u{2026}", Some("F2"), act(MenuAction::Rename)),
+            item(
+                "Quick Fix\u{2026}",
+                Some("Ctrl+."),
+                act(MenuAction::QuickFix).filter(|_| writable),
+            ),
+            item(
+                "Format Document",
+                Some("Shift+Alt+F"),
+                act(MenuAction::Format).filter(|_| writable),
+            ),
             ui::menu_separator(look),
             item(
                 "Ask an agent about this\u{2026}",

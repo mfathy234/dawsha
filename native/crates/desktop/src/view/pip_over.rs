@@ -10,21 +10,32 @@ use iced::{Element, Length, Padding};
 const MENU_WIDTH: f32 = 230.0;
 const MENU_HEIGHT: f32 = 300.0;
 const INTRO_WIDTH: f32 = 270.0;
+/// Two lines and the buttons.
+const INTRO_HEIGHT: f32 = 104.0;
 
 fn send(message: PipMsg) -> Msg {
     Msg::Pip(message)
 }
 
+/// Pip's first words, one step at a time.
+pub(super) fn intro_card(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let step = intro_step(app)?;
+    Some(intro(app, &Look::new(p), step))
+}
+
+fn intro_step(app: &App) -> Option<usize> {
+    app.pip_ui
+        .intro
+        .filter(|_| !app.dialog_open() && !app.show_new)
+}
+
+pub(super) fn intro_room(app: &App) -> Option<iced::Rectangle> {
+    intro_step(app).map(|_| card_room(app, INTRO_WIDTH, INTRO_HEIGHT))
+}
+
 pub(super) fn layers(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
     let mut layers = Vec::new();
     let look = Look::new(p);
-    if let Some(step) = app
-        .pip_ui
-        .intro
-        .filter(|_| !app.dialog_open() && !app.show_new)
-    {
-        layers.push(intro(app, &look, step));
-    }
     if app.pip_ui.drag.is_some() {
         layers.push(
             mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
@@ -99,8 +110,13 @@ fn menu(app: &App, look: &Look, at: iced::Point) -> Element<'static, Msg> {
     )
 }
 
-/// A card over Pip, kept inside the window.
-pub(super) fn over_pip<'a>(app: &App, card: Element<'a, Msg>, width: f32) -> Element<'a, Msg> {
+/// Where a card over Pip goes: its distance from the right edge, and from the top or the bottom edge.
+enum Spot {
+    Under(f32, f32),
+    Above(f32, f32),
+}
+
+fn spot(app: &App, width: f32) -> Spot {
     let size = app.settings.pip.size.pixels();
     let (left, mut top) = crate::app::pip_place(app, std::time::Instant::now());
     let mut height = size;
@@ -111,27 +127,50 @@ pub(super) fn over_pip<'a>(app: &App, card: Element<'a, Msg>, width: f32) -> Ele
     let right = (app.window.width - (left + size))
         .min(app.window.width - width - 8.0)
         .max(8.0);
-    let placed = container(card).width(Length::Fill).height(Length::Fill);
     // Near the top of the window the card goes under Pip instead.
     if top < app.window.height / 2.0 {
-        return placed
+        Spot::Under(right, top + height + SP2)
+    } else {
+        Spot::Above(right, (app.window.height - top + SP2).max(8.0))
+    }
+}
+
+/// The room a card of about this size takes, with a little air around it.
+pub(super) fn card_room(app: &App, width: f32, height: f32) -> iced::Rectangle {
+    let (right, top) = match spot(app, width) {
+        Spot::Under(right, top) => (right, top),
+        Spot::Above(right, bottom) => (right, app.window.height - bottom - height),
+    };
+    iced::Rectangle {
+        x: app.window.width - right - width - SP2,
+        y: top - SP2,
+        width: width + 2.0 * SP2,
+        height: height + 2.0 * SP2,
+    }
+}
+
+/// A card over Pip, kept inside the window.
+pub(super) fn over_pip<'a>(app: &App, card: Element<'a, Msg>, width: f32) -> Element<'a, Msg> {
+    let placed = container(card).width(Length::Fill).height(Length::Fill);
+    match spot(app, width) {
+        Spot::Under(right, top) => placed
             .padding(Padding {
                 right,
-                top: top + height + SP2,
+                top,
                 ..Padding::ZERO
             })
             .align_right(Length::Fill)
-            .into();
+            .into(),
+        Spot::Above(right, bottom) => placed
+            .padding(Padding {
+                right,
+                bottom,
+                ..Padding::ZERO
+            })
+            .align_right(Length::Fill)
+            .align_bottom(Length::Fill)
+            .into(),
     }
-    placed
-        .padding(Padding {
-            right,
-            bottom: (app.window.height - top + SP2).max(8.0),
-            ..Padding::ZERO
-        })
-        .align_right(Length::Fill)
-        .align_bottom(Length::Fill)
-        .into()
 }
 
 fn intro(app: &App, look: &Look, step: usize) -> Element<'static, Msg> {

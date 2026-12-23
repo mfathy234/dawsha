@@ -22,10 +22,9 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
             .position_of(document.editor.selections().primary().head)
     });
     let left: Element<'_, Msg> = if let Some(position) = caret {
-        ui::tc(
+        ui::btn(
             &look,
-            Role::Label,
-            ui::Ink::Text2,
+            Kind::Ghost,
             format!(
                 "Ln {}, Col {} · {}",
                 position.line + 1,
@@ -33,6 +32,14 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
                 active.map_or("Text", |document| language_name(document.language))
             ),
         )
+        .size(Size::Xs)
+        .on_press(Msg::Files(FilesMsg::Shell(
+            crate::files_shell::ShellMsg::FinderOpen(
+                crate::files_shell::FinderMode::Goto,
+                crate::files_shell::FinderTab::All,
+                ":".to_string(),
+            ),
+        )))
         .into()
     } else {
         ui::empty_line(&look, "")

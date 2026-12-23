@@ -286,6 +286,27 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
     content
 }
 
+/// Whether a menu or a dialog of the HTTP screen is open.
+pub(super) fn covered(state: &crate::app::http::HttpState) -> bool {
+    state.menu.is_some()
+        || state.request_menu.is_some()
+        || state.variable_card.is_some()
+        || state.discard_confirmation.is_some()
+        || state.delete_request.is_some()
+        || state.confirm_clear_cookies
+        || state.delete_folder.is_some()
+        || state.curl_prompt.is_some()
+        || state.naming.is_some()
+        || state.save_as.is_some()
+        || state.disk_state.ask.is_some()
+        || state.trust_ask.is_some()
+        || state.confirm_clear_history
+        || state.delete_variable.is_some()
+        || state.delete_cookie.is_some()
+        || state.delete_collection.is_some()
+        || state.delete_environment.is_some()
+}
+
 fn curl_dialog<'a>(look: &Look, content: Element<'a, Msg>, command: &str) -> Element<'a, Msg> {
     let cancel = Msg::Http(HttpMsg::CurlPrompt(None));
     let valid = crate::app::http::is_curl(command);

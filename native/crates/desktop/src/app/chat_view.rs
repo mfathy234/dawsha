@@ -23,6 +23,7 @@ pub mod watches;
 #[derive(Debug, Clone)]
 pub enum ChatViewMsg {
     Copy(String),
+    Select(crate::chat_select::SelectMsg),
     Toggle(String),
     Scrolled { fraction: f32, near: bool },
     Latest,
@@ -71,6 +72,7 @@ pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
             app.status = "Copied".into();
             return iced::clipboard::write(text);
         }
+        ChatViewMsg::Select(message) => return super::chat_select::update(app, message),
         ChatViewMsg::Toggle(key) => app.chat.view.toggle(key),
         ChatViewMsg::Scrolled { fraction, near } => {
             app.chat.view.scrolled_up = !near;

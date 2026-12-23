@@ -24,6 +24,47 @@ pub(super) fn update(app: &mut crate::app::App, message: FilesMsg) -> Option<Tas
             }
         }
         FilesMsg::TestingCoverage(enabled) => app.files.testing.coverage = enabled,
+        FilesMsg::TestingFilter(filter) => {
+            app.files.editor_focus = false;
+            app.files.testing.filter = filter;
+        }
+        FilesMsg::TestingRow(key) => return Some(press_row(app, key)),
+        FilesMsg::TestingRunMany(ids) => return Some(testing_run(&mut app.files, Some(ids))),
+        FilesMsg::TestingRerunOnSave(on) => {
+            crate::app::prefs::change_settings(app, |settings| {
+                settings.files_tests_rerun = on;
+            });
+        }
+        FilesMsg::TestingSaved(path) => {
+            if !app.settings.files_tests_rerun {
+                return Some(Task::none());
+            }
+            app.files.testing.saved.push(path);
+            app.files.testing.save_turn += 1;
+            let turn = app.files.testing.save_turn;
+            return Some(Task::perform(
+                async { tokio::time::sleep(RERUN_DELAY).await },
+                move |()| wrap(FilesMsg::TestingRerunDue(turn)),
+            ));
+        }
+        FilesMsg::TestingRerunDue(turn) => {
+            let testing = &mut app.files.testing;
+            if turn != testing.save_turn || testing.running || testing.saved.is_empty() {
+                return Some(Task::none());
+            }
+            let saved = std::mem::take(&mut testing.saved);
+            let ids = testing.ids_in_files(&saved);
+            if !ids.is_empty() {
+                return Some(testing_run(&mut app.files, Some(ids)));
+            }
+            let source = saved
+                .iter()
+                .any(|path| dawsha_debug::run_service::is_source_file(path));
+            if testing.has_run && source {
+                let last = testing.last_run.clone();
+                return Some(testing_run(&mut app.files, last));
+            }
+        }
         FilesMsg::TestingDiscovered(result) => {
             app.files.testing.discovering = false;
             match result {
@@ -55,6 +96,37 @@ pub(super) fn update(app: &mut crate::app::App, message: FilesMsg) -> Option<Tas
         _ => return None,
     }
     Some(Task::none())
+}
+
+/// A second press on a test within this opens it.
+const DOUBLE_PRESS: std::time::Duration = std::time::Duration::from_millis(400);
+const RERUN_DELAY: std::time::Duration = std::time::Duration::from_millis(800);
+
+fn press_row(app: &mut crate::app::App, key: String) -> Task<Msg> {
+    let testing = &mut app.files.testing;
+    let test = testing.tests.iter().find(|test| test.id == key).cloned();
+    let again = testing
+        .pressed
+        .as_ref()
+        .is_some_and(|(held, at)| *held == key && at.elapsed() < DOUBLE_PRESS);
+    testing.pressed = Some((key.clone(), std::time::Instant::now()));
+    testing.selected.clone_from(&key);
+    let Some(test) = test else {
+        if !testing.collapsed.remove(&key) {
+            testing.collapsed.insert(key);
+        }
+        return Task::none();
+    };
+    if again {
+        let line = test.line.and_then(|line| usize::try_from(line).ok());
+        return test.file.map_or_else(Task::none, |file| {
+            Task::done(wrap(FilesMsg::Open(file, line)))
+        });
+    }
+    if testing.running {
+        return Task::none();
+    }
+    testing_run(&mut app.files, Some(vec![key]))
 }
 
 pub(super) fn profiler_refresh(state: &mut FilesState) -> Task<Msg> {
@@ -262,6 +334,16 @@ pub(super) fn testing_run(state: &mut FilesState, ids: Option<Vec<String>>) -> T
     }
     let run_id = format!("native-{}", crate::services_ui::now_millis());
     let scope = ids.clone().map_or(TestScope::All, TestScope::Ids);
+    let running: Vec<String> = ids.clone().unwrap_or_else(|| {
+        state
+            .testing
+            .tests
+            .iter()
+            .map(|test| test.id.clone())
+            .collect()
+    });
+    state.testing.last_run.clone_from(&ids);
+    state.testing.has_run = true;
     let tests = ids.map_or_else(
         || state.testing.tests.clone(),
         |selected| {
@@ -285,7 +367,8 @@ pub(super) fn testing_run(state: &mut FilesState, ids: Option<Vec<String>>) -> T
     let service = state.testing.service();
     state.testing.running = true;
     state.testing.run_id = Some(run_id.clone());
-    state.testing.results.clear();
+    state.testing.results.retain(|id, _| !running.contains(id));
+    state.testing.pending = running.into_iter().collect();
     state.testing.message = Some("Running the tests".to_owned());
     Task::perform(async move { service.run(request) }, move |result| {
         let done = result.err().map(|error| dawsha_testing::model::RunDone {

@@ -5,6 +5,20 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_PASTE: AtomicU64 = AtomicU64::new(1);
 
+/// The most copied files attached by one paste.
+const FILES_MAX: usize = 20;
+
+/// The files copied in Explorer, by path, else the clipboard's image saved as a file.
+pub fn copied_or_image() -> Result<Vec<PathBuf>, String> {
+    let copied = arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.get().file_list())
+        .unwrap_or_default();
+    if copied.is_empty() {
+        return Ok(save_clipboard_image()?.into_iter().collect());
+    }
+    Ok(copied.into_iter().take(FILES_MAX).collect())
+}
+
 /// Reads and saves the clipboard image, returning `None` when the clipboard has no image.
 pub fn save_clipboard_image() -> Result<Option<PathBuf>, String> {
     let mut clipboard = arboard::Clipboard::new()

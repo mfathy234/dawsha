@@ -27,12 +27,8 @@ pub struct FileRow<'a, M> {
 
 /// The name and quiet folder, each cut with "…" to what `width` has room for.
 fn words<'a, M: 'a>(look: &Look, name: &str, folder: &str, width: f32) -> Element<'a, M> {
-    let room = if folder.is_empty() {
-        width
-    } else {
-        width * 0.6
-    };
-    let name = fit_width(name, room, Role::Body, None);
+    // The name wins: the folder is cut first, and dropped when nothing is left for it.
+    let name = fit_width(name, width, Role::Body, None);
     let rest = width - text_width(&name, Role::Body, None) - SP2;
     let mut words = row![line(look, Role::Body, Ink::Text, name)]
         .spacing(SP2)

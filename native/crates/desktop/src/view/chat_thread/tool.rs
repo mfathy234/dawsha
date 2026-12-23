@@ -197,16 +197,7 @@ fn detail(draw: &Draw<'_>, row: &ThreadRow, call: &ToolCall) -> Element<'static,
         let body = message::formatted(draw, place, (REPLY, true), &row.text, &doc);
         return chat_rows::thread_block(look, body);
     }
-    let output = if call.output.is_empty() {
-        "No output."
-    } else {
-        &call.output
-    };
-    let text = if call.verb == "Ran" && !call.id.starts_with("cmd:") {
-        format!("$ {}\n\n{output}", call.target)
-    } else {
-        output.to_string()
-    };
-    let words = ui::tc(look, Role::MonoSm, Ink::Text2, text);
+    let text = crate::chat_thread::printed(call);
+    let words = ui::select_text::code(look, text, draw.selecting.take());
     chat_rows::thread_block(look, ui::scroll_fit(look, words, OUTPUT_HEIGHT))
 }

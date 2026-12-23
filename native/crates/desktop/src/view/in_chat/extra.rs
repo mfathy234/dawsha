@@ -1,11 +1,10 @@
-//! The Commands and Dev ports cards, the row menus and the "Continue in a new session" dialog.
+//! The Commands card, the row menus and the dialogs.
 
 use super::{card, clock, empty};
 use crate::app::in_chat::CONTINUE_ID;
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Ink, Kind, Lead, Look, Role, Tone};
-use dawsha_services::dev_port_actions::visible_ports;
 use iced::widget::{column, container, Column};
 use iced::{Element, Length};
 
@@ -40,7 +39,7 @@ pub(super) fn commands_card(look: &Look, state: &SessionState) -> Element<'stati
             .lead(Lead::Icon(icons::TERMINAL))
             .meta(clock(run.at_ms))
             .on_press(chat(InChatMsg::Menu(vec![(
-                "Copy command",
+                "Copy command".into(),
                 RowAction::Copy(run.text.clone()),
             )])));
         if !run.description.is_empty() {
@@ -73,66 +72,21 @@ pub(super) fn commands_card(look: &Look, state: &SessionState) -> Element<'stati
     card(look, state, ChatCard::Commands, count, false, content)
 }
 
-/// The dev servers the focused session holds.
-pub(super) fn ports_card(app: &App, look: &Look) -> Element<'static, Msg> {
-    let session = app
-        .panes
-        .get(app.focused)
-        .map(|pane| pane.snapshot.session.0.to_string());
-    let ports: Vec<_> = app.services.ports.as_ref().map_or_else(Vec::new, |found| {
-        visible_ports(&found.ports, false)
-            .into_iter()
-            .filter(|port| port.tab_id.is_some() && port.tab_id == session)
-            .collect()
-    });
-    let mut content = Column::new().spacing(ui::tokens::SP1);
-    if ports.is_empty() {
-        content = content
-            .push(empty(look, "No dev servers running in this session."))
-            .push(empty(
-                look,
-                "A server you start here shows up with its address.",
-            ));
+fn entry<'a>(look: &Look, label: &str, action: &RowAction) -> Element<'a, Msg> {
+    let press =
+        (!matches!(action, RowAction::Nothing)).then(|| chat(InChatMsg::Do(action.clone())));
+    match action {
+        RowAction::Separator => ui::menu_separator(look),
+        RowAction::StopPort(..) => ui::menu_danger(look, label, press),
+        _ => ui::menu_item(look, Lead::None, label, None, false, press),
     }
-    let count = if ports.is_empty() {
-        String::new()
-    } else {
-        ports.len().to_string()
-    };
-    for port in ports {
-        let scheme = if port.https { "https" } else { "http" };
-        let url = format!("{scheme}://localhost:{}", port.port);
-        content = content.push(
-            ui::list_row(look, format!("localhost:{}", port.port))
-                .lead(Lead::Icon(icons::PLUG))
-                .secondary(port.name.clone())
-                .on_press(Msg::OpenExternal(url)),
-        );
-    }
-    card(
-        look,
-        &app.panel.session,
-        ChatCard::Ports,
-        count,
-        false,
-        content,
-    )
 }
 
 fn menu<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
     let (entries, at) = app.panel.session.ui.menu.as_ref()?;
     let items: Vec<Element<'a, Msg>> = entries
         .iter()
-        .map(|(label, action)| {
-            ui::menu_item(
-                look,
-                Lead::None,
-                *label,
-                None,
-                false,
-                Some(chat(InChatMsg::Do(action.clone()))),
-            )
-        })
+        .map(|(label, action)| entry(look, label, action))
         .collect();
     let tall = 34.0 * items.len() as f32 + 8.0;
     let x = at.x.min(app.window.width - MENU - ui::tokens::SP2).max(0.0);
@@ -182,6 +136,29 @@ fn dialog<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
     Some(ui::dialog::dialog_layer(look, frame))
 }
 
+fn stop_port<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
+    let Some(crate::services_ui::Ask::StopPort {
+        title,
+        body,
+        confirm,
+        ..
+    }) = app.panel.session.ui.stop.as_ref()
+    else {
+        return None;
+    };
+    let text = ui::tc(look, Role::Secondary, Ink::Text2, body.clone());
+    let actions = vec![
+        ui::btn(look, Kind::Ghost, "Cancel")
+            .on_press(chat(InChatMsg::StopNo))
+            .into(),
+        ui::btn(look, Kind::Danger, confirm.clone())
+            .on_press(chat(InChatMsg::StopYes))
+            .into(),
+    ];
+    let frame = ui::dialog_frame(look, title, text.into(), actions);
+    Some(ui::dialog::dialog_layer(look, frame))
+}
+
 fn replace_export<'a>(app: &App, look: &Look) -> Option<Element<'a, Msg>> {
     let (_, name) = app.panel.usage.replace.as_ref()?;
     let body = ui::confirm(
@@ -201,6 +178,7 @@ pub(in crate::view) fn layers<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, 
     menu(app, look)
         .into_iter()
         .chain(dialog(app, look))
+        .chain(stop_port(app, look))
         .chain(replace_export(app, look))
         .collect()
 }

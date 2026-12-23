@@ -133,6 +133,7 @@ pub(super) fn formatted(
         copy: &copy,
         diagram: &picture,
         marks: &marks,
+        select: Some(&draw.selecting),
     };
     chat_text::blocks(&ctx, doc)
 }
@@ -331,12 +332,12 @@ fn notice(
         Some(dawsha_chat::NoticeKind::Error) => Ink::Danger,
         _ => Ink::Text2,
     };
-    let line = ui::tc(look, Role::Body, ink, row_.text.clone());
+    let line = ui::select_text::line(look, ink, row_.text.clone(), draw.selecting.take());
     let Some(detail) = turn
         .map(|turn| turn.detail.as_str())
         .filter(|d| !d.is_empty())
     else {
-        return line.into();
+        return line;
     };
     let session = row_.session.map_or(0, |session| session.0);
     let key = format!("n:{session}:{place}");

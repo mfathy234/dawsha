@@ -4,11 +4,11 @@ use super::{card, clock, empty, now_ms};
 use crate::app::Msg;
 use crate::panel::{ChatCard, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Ink, Lead, Look, Tone};
-use dawsha_agents::inventory::{is_artifact_url, ArtifactEntry, PullRequest};
+use dawsha_agents::inventory::{is_artifact_url, ArtifactEntry, PullRequest, SkillUse};
 use iced::widget::{row, Column};
 use iced::Element;
 
-pub(super) fn skills_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
+pub(super) fn skills_card(look: &Look, state: &SessionState, root: &str) -> Element<'static, Msg> {
     let skills = &state.inventory.skills;
     let mut content = Column::new();
     if skills.is_empty() {
@@ -16,9 +16,9 @@ pub(super) fn skills_card(look: &Look, state: &SessionState) -> Element<'static,
     } else {
         let mut chips = row![].spacing(ui::tokens::SP2);
         for skill in skills {
-            let label = format!("{} ×{}", skill.name, skill.uses);
-            let copy = RowAction::Copy(skill.name.clone());
-            let menu = Msg::InChat(InChatMsg::Menu(vec![("Copy skill name", copy)]));
+            let slash = if skill.typed { "/" } else { "" };
+            let label = format!("{slash}{} ×{}", ui::fit_text(&skill.name, 26), skill.uses);
+            let menu = Msg::InChat(InChatMsg::Menu(skill_entries(skill, root)));
             chips = chips.push(ui::chip(look, Tone::Neutral, label).on_press(menu));
         }
         content = content.push(
@@ -33,14 +33,33 @@ pub(super) fn skills_card(look: &Look, state: &SessionState) -> Element<'static,
     card(look, state, ChatCard::Skills, count, false, content)
 }
 
-pub(super) fn artifacts_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
+fn skill_entries(skill: &SkillUse, root: &str) -> Vec<(String, RowAction)> {
+    let mut entries = Vec::new();
+    if let Some(inside) = super::inside(root, &skill.path) {
+        let open = RowAction::OpenInFiles(root.to_owned(), inside);
+        entries.push(("Open in Files".into(), open));
+    }
+    if !skill.path.is_empty() {
+        let copy = RowAction::Copy(skill.path.clone());
+        entries.push(("Copy SKILL.md path".into(), copy));
+    }
+    let copy = RowAction::Copy(skill.name.clone());
+    entries.push(("Copy skill name".into(), copy));
+    entries
+}
+
+pub(super) fn artifacts_card(
+    look: &Look,
+    state: &SessionState,
+    root: &str,
+) -> Element<'static, Msg> {
     let artifacts = &state.inventory.artifacts;
     let mut content = Column::new().spacing(ui::tokens::SP1);
     if artifacts.is_empty() {
         content = content.push(empty(look, "No artifacts published yet."));
     }
     for artifact in artifacts {
-        content = content.push(artifact_row(look, state, artifact));
+        content = content.push(artifact_row(look, state, artifact, root));
     }
     let count = if artifacts.is_empty() {
         String::new()
@@ -52,7 +71,7 @@ pub(super) fn artifacts_card(look: &Look, state: &SessionState) -> Element<'stat
 }
 
 /// The three dots at the end of a row that already opens on press.
-fn more(look: &Look, entries: Vec<(&'static str, RowAction)>) -> Element<'static, Msg> {
+fn more(look: &Look, entries: Vec<(String, RowAction)>) -> Element<'static, Msg> {
     ui::icon_btn(
         look,
         icons::MORE,
@@ -67,6 +86,7 @@ fn artifact_row(
     look: &Look,
     state: &SessionState,
     artifact: &ArtifactEntry,
+    root: &str,
 ) -> Element<'static, Msg> {
     let name = dawsha_timeline::timeline::basename(&artifact.file);
     let title = [artifact.title.as_str(), name, "Artifact"]
@@ -93,11 +113,19 @@ fn artifact_row(
     if state.ui.is_fresh(&format!("artifact:{}", artifact.key)) {
         row = row.trailing(super::live_dot(look));
     }
-    if !artifact.deleted && is_artifact_url(&artifact.url) {
+    let mut entries = Vec::new();
+    let link = !artifact.deleted && is_artifact_url(&artifact.url);
+    if link {
         let copy = RowAction::Copy(artifact.url.clone());
-        row = row
-            .on_press(Msg::OpenExternal(artifact.url.clone()))
-            .trailing(more(look, vec![("Copy link", copy)]));
+        entries.push(("Copy link".into(), copy));
+        row = row.on_press(Msg::OpenExternal(artifact.url.clone()));
+    }
+    if let Some(inside) = super::inside(root, &artifact.file) {
+        let open = RowAction::OpenInFiles(root.to_owned(), inside);
+        entries.push(("Open file in Files".into(), open));
+    }
+    if !entries.is_empty() {
+        row = row.trailing(more(look, entries));
     }
     row.into()
 }
@@ -219,7 +247,7 @@ fn pull_row(look: &Look, state: &SessionState, pull: &PullRequest) -> Element<'s
     if crate::external::is_web_url(&pull.url) {
         row = row.on_press(Msg::OpenExternal(pull.url.clone()));
         let copy = RowAction::Copy(pull.url.clone());
-        row = row.trailing(more(look, vec![("Copy link", copy)]));
+        row = row.trailing(more(look, vec![("Copy link".into(), copy)]));
     }
     row.into()
 }

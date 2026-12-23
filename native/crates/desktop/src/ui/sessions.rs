@@ -237,7 +237,12 @@ pub fn side_card<'a, M: Clone + 'a>(
             .align_y(iced::alignment::Vertical::Center),
         tabs,
         super::card::seam(look),
-        container(super::scroll(look, container(body).padding(SP4))).height(Length::Fill),
+        container(super::layout::named_scroll(
+            look,
+            super::SIDE_SCROLL,
+            container(body).padding(SP4)
+        ))
+        .height(Length::Fill),
     ];
     container(col)
         .width(Length::Fill)

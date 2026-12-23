@@ -1,0 +1,11 @@
+mod agents;
+mod common;
+mod folder_checks;
+mod jobs;
+mod pane_token;
+mod recording;
+mod server;
+mod session;
+mod shell_integration;
+mod shell_integration_live;
+mod test_home;

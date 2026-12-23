@@ -41,6 +41,7 @@ pub(super) fn view<'a>(state: &'a FilesState, path: &str, look: &Look) -> Option
             Vec::new(),
         ),
         Content::Markdown(parts) => markdown(page, parts, look),
+        Content::Html => super::html_view::files(look, path),
         Content::Diagram => match page.diagrams.first() {
             Some(diagram) => files_preview_diagram::view(look, diagram, 0, false),
             None => loading(look),
@@ -155,6 +156,7 @@ fn markdown<'a>(page: &'a Page, parts: &'a [Part], look: &Look) -> Element<'a, M
         copy: &copy,
         diagram: &drawing,
         marks: &marks,
+        select: None,
     };
     let mut body = Column::new().spacing(ui::tokens::SP3);
     for part in parts {

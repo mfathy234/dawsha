@@ -23,26 +23,36 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
         ));
     }
     if let Some(rename) = &state.nav_rename {
-        let mut body = column![
-            ui::t(
-                &look,
-                Role::CardTitle,
-                format!("Rename {}", rename.old_name)
-            ),
-            ui::field(&look, "New name", &rename.new_name)
-                .on_input(|value| Msg::Files(FilesMsg::NavigationRenameName(value))),
-            row![
-                ui::btn(&look, Kind::Default, "Preview")
-                    .on_press(Msg::Files(FilesMsg::NavigationRenamePreview)),
-                ui::btn(&look, Kind::Default, "Apply")
-                    .on_press(Msg::Files(FilesMsg::NavigationRenameApply)),
-                ui::btn(&look, Kind::Ghost, "Cancel")
-                    .on_press(Msg::Files(FilesMsg::NavigationRenameCancel)),
-            ]
-            .spacing(ui::tokens::SP2)
-            .wrap(),
-        ]
-        .spacing(ui::tokens::SP3);
+        let edit = |label, message: FilesMsg| {
+            ui::btn(&look, Kind::Default, label).on_press(Msg::Files(message))
+        };
+        let apply = edit("Apply", FilesMsg::NavigationRenameApply);
+        let cancel = ui::btn(&look, Kind::Ghost, "Cancel")
+            .on_press(Msg::Files(FilesMsg::NavigationRenameCancel));
+        let mut body = column![].spacing(ui::tokens::SP3);
+        body = match &rename.title {
+            Some(title) => body
+                .push(ui::t(&look, Role::CardTitle, title.clone()))
+                .push(row![apply, cancel].spacing(ui::tokens::SP2)),
+            None => body
+                .push(ui::t(
+                    &look,
+                    Role::CardTitle,
+                    format!("Rename {}", rename.old_name),
+                ))
+                .push(
+                    ui::field(&look, "New name", &rename.new_name)
+                        .on_input(|value| Msg::Files(FilesMsg::NavigationRenameName(value))),
+                )
+                .push(
+                    row![
+                        edit("Preview", FilesMsg::NavigationRenamePreview),
+                        apply,
+                        cancel
+                    ]
+                    .spacing(ui::tokens::SP2),
+                ),
+        };
         if let Some(error) = &rename.error {
             body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
         }
@@ -79,6 +89,7 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
                 }
             }
         }
+        let body = iced::widget::container(ui::scroll(&look, body)).max_height(420.0);
         return Some(ui::card(&look, body).width(Length::Fill).into());
     }
     if let Some(panel) = &state.nav_panel {

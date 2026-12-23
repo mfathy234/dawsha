@@ -22,6 +22,7 @@ pub(super) fn start_symbol_rename(state: &mut FilesState) {
         return;
     };
     state.nav_rename = Some(nav_rename::RenamePreview {
+        title: None,
         old_name: name.clone(),
         new_name: name,
         files: None,
@@ -207,9 +208,14 @@ pub(super) fn apply_symbol_rename(state: &mut FilesState) -> Task<Msg> {
             document.editor = editor;
         }
     }
-    state.nav_rename = None;
-    state.notice =
-        Some("Rename applied. Open files show the edits as unsaved changes.".to_string());
+    let done = state
+        .nav_rename
+        .take()
+        .and_then(|rename| rename.title)
+        .map_or("Rename", |_| "Quick fix");
+    state.notice = Some(format!(
+        "{done} applied. Open files show the edits as unsaved changes."
+    ));
     state.changed.store(true, Ordering::SeqCst);
     Task::none()
 }

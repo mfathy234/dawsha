@@ -16,9 +16,10 @@ const DEPTH: u32 = 3;
 pub type CodexCache = HashMap<PathBuf, (u64, SystemTime, StatusInfo)>;
 
 /// The newest model and the share of the context window in use.
-pub fn info_from_tail(tail: &str) -> (Option<String>, Option<f64>) {
+pub fn info_from_tail(tail: &str) -> (Option<String>, Option<f64>, Option<u64>) {
     let mut model = None;
     let mut percent = None;
+    let mut size = None;
     for record in tail
         .lines()
         .filter(|line| line.contains("turn_context") || line.contains("token_count"))
@@ -43,10 +44,11 @@ pub fn info_from_tail(tail: &str) -> (Option<String>, Option<f64>) {
                 .filter(|window| *window > 0.0);
             if let (Some(used), Some(window)) = (used, window) {
                 percent = Some((used / window * 100.0).round().min(100.0));
+                size = Some(window as u64);
             }
         }
     }
-    (model, percent)
+    (model, percent, size)
 }
 
 /// The readings of the Codex sessions `ids` under `home`.
@@ -66,7 +68,7 @@ pub fn read(home: &Path, ids: &[String], cache: &mut CodexCache) -> Vec<StatusIn
         }
         let id = codex::rollout_id(path.file_name()?.to_str()?)?;
         let tail = read_range(&path, size.saturating_sub(TAIL_BYTES), TAIL_BYTES).ok()?;
-        let (model, context_percent) = info_from_tail(&tail);
+        let (model, context_percent, context_window) = info_from_tail(&tail);
         let received_at = modified
             .duration_since(SystemTime::UNIX_EPOCH)
             .ok()
@@ -79,6 +81,7 @@ pub fn read(home: &Path, ids: &[String], cache: &mut CodexCache) -> Vec<StatusIn
             cwd: None,
             cost_usd: None,
             context_percent,
+            context_window,
             rate_limits: Vec::new(),
             received_at,
         };
