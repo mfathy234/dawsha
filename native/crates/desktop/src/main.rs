@@ -93,6 +93,12 @@ fn boot() -> (App, Task<Msg>) {
             starts.push(Msg::UseFolder(folder));
         }
     }
+    if settings.home_layout.opens_at_start(
+        !settings.recent_folders.is_empty(),
+        std::env::var("DAWSHA_HOME_ON_START").ok().as_deref(),
+    ) {
+        starts.push(Msg::SetLayout(dawsha_desktop::app::Layout::Home));
+    }
     // DAWSHA_NATIVE_LAYOUT=home|missions|services|delivery|chat|focus|grid|files opens that layout at start.
     if let Some(layout) = std::env::var("DAWSHA_NATIVE_LAYOUT")
         .ok()

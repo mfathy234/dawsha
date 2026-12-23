@@ -29,6 +29,7 @@ mod companion;
 pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
+pub(crate) mod pip_life;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
@@ -43,6 +44,7 @@ mod folders;
 mod git_inventory;
 pub mod git_status;
 mod home;
+mod home_arrange;
 pub mod http;
 mod http_editor;
 pub mod http_json;
@@ -729,6 +731,8 @@ pub struct App {
     pub companion: Companion,
     /// Whether Windows asks for reduced motion, which keeps Pip still.
     pub reduced_motion: bool,
+    /// Pip's walk, note and events.
+    pub pip_life: crate::pip_life::PipLife,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     dragging: bool,
@@ -1762,6 +1766,8 @@ pub enum Msg {
     HomePrLoaded(crate::home_pr_load::PrLoad),
     /// Customize, the day's filter and Pip's card on Home.
     HomeBoard(HomeBoardMsg),
+    /// A button on Pip's note.
+    PipNote(crate::pip_life::PipAct),
 }
 
 impl App {
@@ -1966,6 +1972,7 @@ impl App {
             show_mini_menu: false,
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
+            pip_life: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,
@@ -2694,6 +2701,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
+        Msg::PipNote(act) => return pip_life::act(app, act),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::AccountsUpdated(request_id, result) => {
             let follow_up = self::account_switch::accounts_answer(app, request_id, result);
@@ -3609,6 +3617,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if let Some(task) = settings_screen::key(app, &event) {
                 return task;
+            }
+            if app.layout == Layout::Home && !app.show_settings {
+                if let Some(task) = home_arrange::key(app, &event) {
+                    return task;
+                }
             }
             if app.layout == Layout::Http {
                 if let Some(task) = http::key(app, &event) {

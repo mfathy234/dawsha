@@ -139,6 +139,9 @@ fn confirm_merge(app: &mut App) -> Task<Msg> {
 
 fn merged(app: &mut App, result: Result<String, String>) {
     app.delivery.merging = false;
+    if result.is_ok() {
+        super::pip_life::happened(app, crate::pip_life::PipEvent::Merged { number: None });
+    }
     app.delivery.notice = Some(match result {
         Ok(message) => message,
         Err(error) => error,

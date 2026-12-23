@@ -4,11 +4,13 @@ pub mod agent_processes;
 pub mod listening_tcp;
 pub mod presence;
 pub mod process_tree;
+pub mod sound;
 pub mod taskbar;
 
 pub use listening_tcp::{listening_tcp, ListeningTcp};
 pub use presence::{PresenceFacts, PresenceSource, SystemPresenceSource};
 pub use process_tree::{is_running, process_exists, process_tree, TreeProcess};
+pub use sound::play_wav;
 pub use taskbar::{SystemTaskbar, TaskbarController, TaskbarProgress, TaskbarSink, TaskbarState};
 
 /// The only process details needed to link a running Claude or Codex worker to a session.

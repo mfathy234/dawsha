@@ -1,0 +1,342 @@
+//! Keeps Pip's walk, note and events in step with the panes, and carries out the buttons on its note.
+
+use super::companion::count;
+use super::{update, App, Layout, Msg};
+use crate::companion_prefs::minute_of_day;
+use crate::home_needs::{quick_replies, QuickReply};
+use crate::mini::Pill;
+use crate::pane::{Kind, STATUS_TAIL_ROWS};
+use crate::pip_life::{
+    walk_spot, wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LOOK_EVERY,
+    NUDGE_FOR, RECAP_AWAY,
+};
+use crate::pip_stats::Stat;
+use iced::Task;
+use std::time::Instant;
+
+fn quiet(app: &App) -> bool {
+    app.settings.pip.quiet_at(minute_of_day())
+}
+
+fn play(app: &App, sound: Sound) {
+    if app.settings.companion && app.settings.pip.sound && !quiet(app) {
+        dawsha_winsafe::play_wav(wav(sound));
+    }
+}
+
+/// Logs what happened and, for a merge, a mission or a handover, cheers it.
+pub(super) fn happened(app: &mut App, event: PipEvent) {
+    let now = Instant::now();
+    let cheer = event.cheer();
+    app.pip_life.log(now, event);
+    let Some(words) = cheer else {
+        return;
+    };
+    if !app.settings.companion || !app.settings.pip.celebrates || quiet(app) {
+        return;
+    }
+    app.companion.hop();
+    app.pip_life.say(Note {
+        kind: NoteKind::Cheer,
+        title: None,
+        lines: vec![words],
+        actions: Vec::new(),
+        until: Some(now + CHEER_FOR),
+    });
+    count(app, Stat::Cheer);
+    play(app, Sound::Done);
+}
+
+pub(super) fn tick(app: &mut App, pills: &[Pill], now: Instant) {
+    app.pip_life.expire(now);
+    sessions(app, pills, now);
+    away(app, now);
+    if !app.settings.companion {
+        app.pip_life.note = None;
+        app.pip_life.walk = None;
+        return;
+    }
+    if app
+        .pip_life
+        .looked
+        .is_some_and(|at| now.saturating_duration_since(at) < LOOK_EVERY)
+    {
+        return;
+    }
+    app.pip_life.looked = Some(now);
+    ask(app, now);
+    nudge(app, now);
+}
+
+/// Notes which sessions started to wait, stopped waiting and finished.
+fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
+    let mut working = std::collections::HashSet::new();
+    let mut waiting = std::collections::HashSet::new();
+    let mut finished = Vec::new();
+    let mut began = false;
+    for (pane, pill) in app.panes.iter().zip(pills) {
+        let session = pane.snapshot.session.0;
+        match pill {
+            Pill::Working => {
+                working.insert(session);
+            }
+            Pill::NeedsYou => {
+                waiting.insert(session);
+                app.pip_life.need_since.entry(session).or_insert_with(|| {
+                    began = true;
+                    (now, pane.name.clone())
+                });
+            }
+            Pill::Idle | Pill::Ended => {
+                if app.pip_life.working.contains(&session) {
+                    finished.push(pane.name.clone());
+                }
+            }
+        }
+    }
+    let over: Vec<u64> = app
+        .pip_life
+        .need_since
+        .keys()
+        .copied()
+        .filter(|session| !waiting.contains(session))
+        .collect();
+    for session in over {
+        if let Some((since, name)) = app.pip_life.need_since.remove(&session) {
+            app.pip_life.log(
+                now,
+                PipEvent::Waited {
+                    name,
+                    session,
+                    time: now.saturating_duration_since(since),
+                },
+            );
+        }
+    }
+    app.pip_life.working = working;
+    let done = !finished.is_empty();
+    for name in finished {
+        happened(app, PipEvent::Finished { name });
+    }
+    if app.settings.pip.reacts {
+        if began {
+            play(app, Sound::Needs);
+        } else if done {
+            play(app, Sound::Done);
+        }
+    }
+}
+
+/// The recap when the person comes back after a while.
+fn away(app: &mut App, now: Instant) {
+    let present = app.window_focused && app.window_visible;
+    if !present {
+        app.pip_life.away_since.get_or_insert(now);
+        return;
+    }
+    let Some(since) = app.pip_life.away_since.take() else {
+        return;
+    };
+    let gone = now.saturating_duration_since(since);
+    if !app.settings.companion || !app.settings.pip.recap || quiet(app) || gone < RECAP_AWAY {
+        return;
+    }
+    let waiting: Vec<_> = app
+        .pip_life
+        .need_since
+        .iter()
+        .map(|(session, (from, name))| {
+            (*session, name.clone(), now.saturating_duration_since(*from))
+        })
+        .collect();
+    if let Some(note) = app.pip_life.recap(since, gone, &waiting, now) {
+        if app.pip_life.say(note) {
+            app.companion.hop();
+        }
+    }
+}
+
+/// Pip's own corner: the bottom right of the panes.
+pub(crate) fn corner(app: &App) -> (f32, f32) {
+    let size = app.settings.pip.size.pixels();
+    let panel = if app.panel.open {
+        crate::theme::PANEL_WIDTH
+    } else {
+        0.0
+    };
+    (
+        app.window.width - 16.0 - panel - size,
+        app.window.height - 16.0 - crate::view::footer_room(app) - size,
+    )
+}
+
+/// Where Pip should stand to ask for `session`: at the bottom of its pane, when that pane is on screen.
+fn spot(app: &App, session: u64) -> Option<(f32, f32)> {
+    if !crate::view::pip_floats(app.layout) {
+        return None;
+    }
+    let (_, rect) = app.visible().into_iter().find(|(index, _)| {
+        app.panes
+            .get(*index)
+            .is_some_and(|pane| pane.snapshot.session.0 == session)
+    })?;
+    let left = app.sidebar_width() + crate::theme::GAP;
+    let top = crate::theme::TOP_BAR + crate::theme::GAP;
+    walk_spot(
+        (left + rect.x, top + rect.y, rect.w, rect.h),
+        (app.window.width, app.window.height),
+        app.settings.pip.size.pixels(),
+    )
+}
+
+/// Sends Pip to `to`, or home for None, from wherever it is now.
+fn walk_to(app: &mut App, to: Option<(f32, f32)>, now: Instant) {
+    let still = app.reduced_motion || !app.window_visible;
+    let here = app
+        .pip_life
+        .walk
+        .map_or_else(|| corner(app), |walk| walk.at(now, still));
+    let target = to.unwrap_or_else(|| corner(app));
+    match app.pip_life.walk {
+        None if to.is_none() => {}
+        Some(walk) if walk.home && to.is_none() => {
+            if !walk.moving(now) || still {
+                app.pip_life.walk = None;
+            }
+        }
+        Some(walk) if walk.to == target && walk.home == to.is_none() => {}
+        _ => {
+            app.pip_life.walk = Some(Walk {
+                from: here,
+                to: target,
+                since: now,
+                home: to.is_none(),
+            });
+        }
+    }
+}
+
+/// The question of the session that waits longest, with Pip walking to it.
+fn ask(app: &mut App, now: Instant) {
+    let waiting = app
+        .pip_life
+        .need_since
+        .iter()
+        .min_by_key(|(_, (since, _))| *since)
+        .map(|(session, (_, name))| (*session, name.clone()));
+    if app.pip_life.answered != waiting.as_ref().map(|(session, _)| *session) {
+        app.pip_life.answered = None;
+    }
+    let prefs = &app.settings.pip;
+    // The question stays until it is answered, so it shows only where Pip floats and never covers another page.
+    let asking = waiting.filter(|_| {
+        prefs.walks
+            && prefs.reacts
+            && crate::view::pip_floats(app.layout)
+            && app.pip_life.answered.is_none()
+    });
+    let Some((session, name)) = asking else {
+        app.pip_life.hush(NoteKind::Ask);
+        walk_to(app, None, now);
+        return;
+    };
+    let Some(pane) = app.panes.iter().find(|p| p.snapshot.session.0 == session) else {
+        return;
+    };
+    let lines = pane.reading_lines();
+    let tail = lines[lines.len().saturating_sub(STATUS_TAIL_ROWS)..].join("\n");
+    let prompt = crate::home_needs::prompt_line(&tail);
+    let mut actions = Vec::new();
+    if quick_replies(&tail).contains(&QuickReply::Allow) {
+        let screen = crate::inbox_page::question(&tail).screen;
+        actions.push(("Allow".to_string(), PipAct::Allow(session, screen)));
+    }
+    actions.push(("Open".to_string(), PipAct::Open(session)));
+    app.pip_life.say(Note {
+        kind: NoteKind::Ask,
+        title: Some(format!("{} needs you", crate::ui::joined(&name))),
+        lines: vec![prompt],
+        actions,
+        until: None,
+    });
+    walk_to(app, spot(app, session), now);
+}
+
+/// Near Claude's 5-hour limit, in a chat that other agents already share, Pip suggests Codex.
+fn nudge(app: &mut App, now: Instant) {
+    let prefs = &app.settings.pip;
+    if !prefs.nudges || !prefs.reacts || quiet(app) || app.chat.stretches.len() < 2 {
+        return;
+    }
+    let (Some(active), Some(Kind::Claude)) = (app.chat.active_session(), app.chat.active_kind())
+    else {
+        return;
+    };
+    let percent = app
+        .panel
+        .accounts
+        .view
+        .as_ref()
+        .and_then(|view| view.rows.iter().find(|row| row.active))
+        .and_then(|row| row.limits.iter().find(|bar| bar.label.contains('5')))
+        .map(|bar| bar.percent);
+    let other = app
+        .panes
+        .iter()
+        .find(|pane| pane.kind == Kind::Codex && !pane.ended())
+        .map(|pane| pane.snapshot.session.0);
+    let (Some(percent), Some(other)) = (percent, other) else {
+        return;
+    };
+    if !app.pip_life.nudge_due(active.0, percent) {
+        return;
+    }
+    let shown = app.pip_life.say(Note {
+        kind: NoteKind::Nudge,
+        title: None,
+        lines: vec![format!(
+            "Claude is at {percent:.0}% of its 5-hour limit. Switch this relay to Codex?"
+        )],
+        actions: vec![
+            ("Switch".to_string(), PipAct::Switch(other)),
+            ("Not now".to_string(), PipAct::Dismiss),
+        ],
+        until: Some(now + NUDGE_FOR),
+    });
+    if shown {
+        app.pip_life.nudged.insert(active.0);
+    }
+}
+
+/// A button on Pip's note was pressed.
+pub(super) fn act(app: &mut App, act: PipAct) -> Task<Msg> {
+    app.pip_life.note = None;
+    match act {
+        PipAct::Dismiss => Task::none(),
+        PipAct::Allow(session, screen) => {
+            app.pip_life.answered = Some(session);
+            update(
+                app,
+                Msg::Page(super::pages::PageMsg::Inbox(
+                    super::pages::InboxMsg::Answer(session, screen, QuickReply::Allow),
+                )),
+            )
+        }
+        PipAct::Open(session) => {
+            app.pip_life.answered = Some(session);
+            match app
+                .panes
+                .iter()
+                .position(|pane| pane.snapshot.session.0 == session)
+            {
+                Some(index) => super::home::home_open(app, index),
+                None => Task::none(),
+            }
+        }
+        PipAct::Switch(to) => {
+            let shown = update(app, Msg::SetLayout(Layout::Chat));
+            let switch = update(app, Msg::ChatSwitch(dawsha_core::ids::SessionId(to)));
+            Task::batch([shown, switch])
+        }
+    }
+}

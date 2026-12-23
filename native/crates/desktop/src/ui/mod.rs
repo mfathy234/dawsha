@@ -182,7 +182,7 @@ pub use states::{
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{
-    clamp_lines, fill_line, fit_text, fit_width, line, ltr, sample, t, tc, text_width, Role,
+    clamp_lines, fill_line, fit_text, fit_width, joined, line, ltr, sample, t, tc, text_width, Role,
 };
 pub use watch::{on_escape, on_release_anywhere};
 pub use well::{area, json_area, Ground};

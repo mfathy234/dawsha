@@ -102,6 +102,7 @@ mod pane_head;
 mod pane_words;
 mod panel;
 mod pip_dialog;
+mod pip_note;
 mod pr_watch;
 mod recordings;
 mod replay;
@@ -118,6 +119,7 @@ mod services_perf_parts;
 mod services_ports;
 mod services_runs;
 mod services_table;
+mod services_toolbar;
 mod session;
 mod sessions;
 pub(crate) mod settings;
@@ -188,6 +190,16 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
     if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
         layers = layers.push(companion_layer(app));
+    }
+    if app.settings.companion && !replaying && !app.show_settings {
+        if let Some(note) = pip_note::layer(app, p) {
+            layers = layers.push(note);
+        }
+    }
+    if app.layout == Layout::Home && !app.show_settings {
+        if let Some(toast) = home::undo_toast(app, p) {
+            layers = layers.push(toast);
+        }
     }
     if let Some(dialog) = project_settings_dialog(app, p) {
         layers = layers.push(dialog);
@@ -339,7 +351,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.instructions.confirm_overwrite {
         if let Some(name) = app.instructions.editing {
             let look = crate::ui::Look::new(p);
-            layers = layers.push(crate::ui::confirm(
+            let question = crate::ui::confirm(
                 &look,
                 crate::ui::Verb::Overwrite,
                 "file",
@@ -347,13 +359,14 @@ fn main_view(app: &App) -> Element<'_, Msg> {
                 "will replace the version on disk with your edits.",
                 Msg::ConfirmOverwriteInstruction,
                 Msg::CancelOverwriteInstruction,
-            ));
+            );
+            layers = layers.push(crate::ui::dialog_layer(&look, question));
         }
     }
     if app.instructions.confirm_discard {
         if let Some(name) = app.instructions.editing {
             let look = crate::ui::Look::new(p);
-            layers = layers.push(crate::ui::confirm(
+            let question = crate::ui::confirm(
                 &look,
                 crate::ui::Verb::Discard,
                 "edits",
@@ -361,7 +374,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
                 "will be lost.",
                 Msg::ConfirmDiscardInstruction,
                 Msg::CancelDiscardInstruction,
-            ));
+            );
+            layers = layers.push(crate::ui::dialog_layer(&look, question));
         }
     }
     if app.layout == Layout::Files {
@@ -583,7 +597,7 @@ pub fn pip_floats(layout: Layout) -> bool {
 const PIP_GAP: f32 = 16.0;
 
 /// The height Pip keeps clear while a pane on screen has a footer.
-fn footer_room(app: &App) -> f32 {
+pub(crate) fn footer_room(app: &App) -> f32 {
     let footed = app.visible().iter().any(|(index, _)| {
         app.panes
             .get(*index)
@@ -596,12 +610,28 @@ fn footer_room(app: &App) -> f32 {
     }
 }
 
-/// Pip, in the bottom-right corner over the panes.
+/// Pip, in the bottom-right corner over the panes, or walking to the one that waits.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let picture = pip(
         pip_for(app, std::time::Instant::now()),
         app.settings.pip.size.pixels(),
     );
+    let now = std::time::Instant::now();
+    let walked = app
+        .pip_life
+        .walk
+        .map(|walk| walk.at(now, app.reduced_motion));
+    if let Some((left, top)) = walked {
+        return container(picture)
+            .padding(Padding {
+                left,
+                top,
+                ..Padding::ZERO
+            })
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
+    }
     container(picture)
         .padding(Padding {
             // Pip stays over the terminals, not over the side panel.

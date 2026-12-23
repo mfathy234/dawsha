@@ -86,7 +86,8 @@ fn section<'a>(
             .align_y(Alignment::Center),
         );
     }
-    block
+    // The rows of accounts have this room for their hover ground, so the heads and bars keep the same edge.
+    block.padding(Padding::from([0.0, SP2]))
 }
 
 /// The short reading of one saved account: "5h 62% · Wk 30%".
@@ -198,11 +199,7 @@ fn switcher<'a>(app: &App, look: &Look, view: &AccountsView) -> Element<'a, Msg>
         .as_ref()
         .filter(|_| !view.live_saved && !view.pending_add);
     let first: Element<'a, Msg> = match save {
-        Some(email) => ghost(
-            format!("Save {}", ui::fit_text(email, 24)),
-            Msg::SaveAccount,
-        )
-        .into(),
+        Some(_) => ghost("Save this login".to_string(), Msg::SaveAccount).into(),
         None => ui::btn(look, Kind::Ghost, "Add account")
             .size(Size::Sm)
             .on_press_maybe((ready && !view.pending_add).then(|| then(Msg::AskAddAccount(None))))
@@ -211,15 +208,26 @@ fn switcher<'a>(app: &App, look: &Look, view: &AccountsView) -> Element<'a, Msg>
     let manage = ui::btn(look, Kind::Ghost, "Manage…")
         .size(Size::Sm)
         .on_press(then(Msg::ManageAccounts));
-    list.push(row![first, Space::new().width(Length::Fill), manage])
-        .into()
+    list = list.push(row![first, Space::new().width(Length::Fill), manage]);
+    if let Some(email) = save {
+        // The whole address, so that it is clear which login is saved.
+        list = list.push(
+            container(
+                ui::tc(look, Role::Caption, Ink::Text3, email.clone())
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            )
+            .padding(Padding::from([0.0, SP2])),
+        );
+    }
+    list.into()
 }
 
 /// The popover, over everything; a press outside it closes it.
 pub(super) fn limits_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let now = now_millis();
-    let mut body = column![ui::t(&look, Role::CardTitle, "Limits by agent")].spacing(SP4);
+    let title = container(ui::t(&look, Role::CardTitle, "Limits by agent"));
+    let mut body = column![title.padding(Padding::from([0.0, SP2]))].spacing(SP4);
     if let Some(view) = app.panel.accounts.view.as_ref().filter(|v| v.available) {
         let active = view.rows.iter().find(|row| row.active);
         let windows = active.map_or_else(Vec::new, |row| {
@@ -234,7 +242,11 @@ pub(super) fn limits_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         });
         let age = active.and_then(|row| row.age.clone()).unwrap_or_default();
         body = body.push(
-            section(app, &look, Agent::Claude, age, windows).push(switcher(app, &look, view)),
+            column![
+                section(app, &look, Agent::Claude, age, windows),
+                switcher(app, &look, view)
+            ]
+            .spacing(SP2),
         );
     }
     if let Some(known) = app.other_limits.known.as_ref() {

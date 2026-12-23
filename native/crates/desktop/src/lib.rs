@@ -89,6 +89,7 @@ pub mod pane_secrets;
 pub mod pane_session;
 pub mod panel;
 pub mod path_utils;
+pub mod pip_life;
 pub mod pip_stats;
 pub mod pr_tidy;
 pub mod pr_watch;

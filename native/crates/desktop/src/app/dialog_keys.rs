@@ -73,8 +73,8 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.show_limits {
         return Some(Msg::ToggleLimits);
     }
-    if app.home.board.ask_reset {
-        return Some(Msg::HomeBoard(super::HomeBoardMsg::CancelReset));
+    if app.home.board.ask.is_some() {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::CancelAsk));
     }
     if app.home.board.pip_dialog.is_some() {
         return Some(Msg::HomeBoard(super::HomeBoardMsg::ClosePip));

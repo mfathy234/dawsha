@@ -1,6 +1,7 @@
 //! The containers on this computer and the environment variable names.
 
 use super::services::{act, note, view_act};
+use super::services_table::SIDE;
 use super::services_table::{cell, filled, head_word, table, ROW_HEIGHT};
 use crate::app::{App, Msg};
 use crate::services_pages::{env_keys, env_page_count, env_slice};
@@ -74,13 +75,13 @@ pub(super) fn containers<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
             &look,
             line,
             ROW_HEIGHT,
-            18.0,
+            SIDE,
             selected,
             Some(follow),
         ))
         .push(ui::seam(&look))
     });
-    table(&look, head.into(), 18.0, rows)
+    table(&look, head.into(), SIDE, rows)
 }
 
 /// Variable names against each `.env` file; values are never read into the screen.
@@ -155,8 +156,8 @@ pub(super) fn environments<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
                     })
                 })
                 .spacing(ui::tokens::SP4);
-            rows.push(ui::table_row(&look, line, 44.0, 18.0, false, None))
+            rows.push(ui::table_row(&look, line, 44.0, SIDE, false, None))
                 .push(ui::seam(&look))
         });
-    page.push(table(&look, head.into(), 18.0, rows)).into()
+    page.push(table(&look, head.into(), SIDE, rows)).into()
 }
