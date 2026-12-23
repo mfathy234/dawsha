@@ -93,6 +93,7 @@ pub mod reveal;
 pub mod review;
 pub mod review_page;
 pub mod rings;
+pub mod rows_window;
 pub mod seek;
 pub mod segmented;
 pub mod select;

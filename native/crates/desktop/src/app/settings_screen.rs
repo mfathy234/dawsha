@@ -212,6 +212,7 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::UpdateChannel(channel) => return super::update::set_channel(app, channel),
         SettingsMsg::CliOnPath(on) => match crate::cli_path::set(on) {
             Ok(state) => {
+                app.checks.cli += 1;
                 app.cli_on_path = Some(state);
                 app.settings_screen.error = None;
             }
@@ -293,7 +294,8 @@ fn nudge(value: u8, up: bool) -> u8 {
 /// Reads what the open section shows.
 pub(super) fn entered(app: &mut App) -> Task<Msg> {
     app.settings_screen.typed = TypedRows::default();
-    match app.settings_section {
+    let checks = super::folders::section_checks(app);
+    let read = match app.settings_section {
         SettingsSection::Accounts => {
             super::panel::accounts_read(app);
             Task::none()
@@ -304,7 +306,8 @@ pub(super) fn entered(app: &mut App) -> Task<Msg> {
         // The trusted environments are shown by name, and Clear acts on the open workspace.
         SettingsSection::Http => super::http::update(app, super::http::HttpMsg::Load),
         _ => Task::none(),
-    }
+    };
+    Task::batch([checks, read])
 }
 
 /// Opens the data folder in the file explorer.

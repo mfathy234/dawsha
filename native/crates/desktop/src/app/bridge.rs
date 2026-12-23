@@ -12,6 +12,7 @@ pub(super) fn ask_bridge(app: &mut App, action: crate::bridge::BridgeAction) {
         if let Some(at) = crate::bridge::locations() {
             let preview = dawsha_status::bridge_preview(&at);
             if let Some(error) = preview.error {
+                app.checks.bridge += 1;
                 app.bridge = Some(dawsha_status::bridge_status(&at));
                 app.status = error;
                 return;
@@ -67,5 +68,6 @@ pub(super) fn confirm_bridge(app: &mut App) {
         dawsha_status::BridgeResult::Ok { note } => note.unwrap_or_default(),
         dawsha_status::BridgeResult::Err { error } => error,
     };
+    app.checks.bridge += 1;
     app.bridge = Some(dawsha_status::bridge_status(&at));
 }

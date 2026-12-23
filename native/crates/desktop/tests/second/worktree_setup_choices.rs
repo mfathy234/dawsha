@@ -1,7 +1,7 @@
 //! Settings and failure choices for a new worktree setup.
 
 use dawsha_core::message::Message;
-use dawsha_desktop::app::{update, App, Msg};
+use dawsha_desktop::app::{update, App, Msg, SettingsSection};
 use dawsha_desktop::settings::Settings;
 use dawsha_desktop::worktree_setup::SetupRun;
 use dawsha_workspace::create_setup_command;
@@ -81,5 +81,26 @@ fn start_anyway_removes_failed_setup_and_starts_agent_with_queued_prompt() {
             .first()
             .map(|prompt| prompt.text.as_str()),
         Some("continue after setup")
+    );
+}
+
+#[test]
+fn saving_before_the_local_file_patterns_arrived_keeps_the_file() {
+    let root = temp_repo("unread");
+    fs::write(root.join(".worktreeinclude"), ".env").expect("include file should be written");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.settings.folder = Some(root.to_string_lossy().into_owned());
+    app.show_settings = true;
+    // The read is asked for but not run, so the box is still empty.
+    let _read = update(
+        &mut app,
+        Msg::SettingsSectionChanged(SettingsSection::ProjectSetup),
+    );
+
+    let _ = update(&mut app, Msg::SaveWorktreeInclude);
+
+    assert_eq!(
+        fs::read_to_string(root.join(".worktreeinclude")).expect("include file should stay"),
+        ".env"
     );
 }

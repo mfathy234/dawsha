@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::home::{group_cards, CardState, SessionCard};
-use crate::home_peek::preview_lines;
+use crate::home_peek::{preview_lines, reading_tail, READ_ROWS};
 use crate::ui::{self, Ink, Look, Role};
 use iced::widget::{column, row, Column};
 
@@ -82,9 +82,9 @@ fn peek_lines(app: &App, card: &SessionCard, state: CardState) -> Vec<String> {
     if state != CardState::Working {
         return Vec::new();
     }
-    app.panes
-        .get(card.pane)
-        .map_or_else(Vec::new, |pane| preview_lines(&pane.reading_lines()))
+    app.panes.get(card.pane).map_or_else(Vec::new, |pane| {
+        preview_lines(&reading_tail(pane, READ_ROWS))
+    })
 }
 
 fn session_button(

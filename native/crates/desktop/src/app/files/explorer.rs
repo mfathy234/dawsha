@@ -263,10 +263,12 @@ pub(super) fn listed(
     state.loading = false;
     match result {
         Ok(listing) => {
+            state.forget_tree();
             state.listing = Some(listing);
             state.error = None;
         }
         Err(error) => {
+            state.forget_tree();
             state.listing = None;
             state.error = Some(error);
         }

@@ -944,6 +944,8 @@ pub struct App {
     pub setup_commands: Vec<dawsha_workspace::DetectedCommand>,
     /// Why the folder's worktree setup could not be read, shown in Settings only.
     pub setup_note: String,
+    /// The reads Settings runs beside the window.
+    checks: folders::SettingsChecks,
     /// Cache of the main Git checkout for local-file setup reads and saves.
     pub setup_checkouts: dawsha_workspace::MainCheckouts,
     /// Prompts waiting for the agent of a new worktree to start.
@@ -1375,6 +1377,8 @@ pub enum Msg {
     OpenDataFolder,
     /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
     SettingsScroll(f32),
+    /// An answer of a read Settings ran beside the window.
+    SettingsChecked(folders::Checked),
     /// Open or close one searchable font picker.
     FontMenu(crate::ui::fonts::FontSlot),
     /// Update the open font picker's search query.
@@ -2381,6 +2385,7 @@ impl App {
             setup_patterns_editor,
             setup_commands: Vec::new(),
             setup_note: String::new(),
+            checks: folders::SettingsChecks::default(),
             setup_checkouts: dawsha_workspace::MainCheckouts::new(),
             pending_prompts: Vec::new(),
             main_window: None,
@@ -4430,8 +4435,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             app.show_folders = false;
             if app.show_settings {
-                self::folders::refresh_setup(app);
-                app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
+                let setup = self::folders::refresh_setup(app);
+                let bridge = self::folders::read_bridge(app);
                 let mcp = mcp_show(app);
                 let connected = connected_accounts::open(app);
                 let instructions = crate::instruction_files::load(app);
@@ -4445,8 +4450,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
-                    app.cli_on_path = crate::cli_path::read();
                     return Task::batch([
+                        setup,
+                        bridge,
                         startup_read(),
                         fonts,
                         mcp,
@@ -4457,8 +4463,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                         connected,
                     ]);
                 }
-                app.cli_on_path = crate::cli_path::read();
                 return Task::batch([
+                    setup,
+                    bridge,
                     startup_read(),
                     mcp,
                     instructions,
@@ -4807,9 +4814,16 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetupCommandEdit(action) => {
             app.setup_command_editor.perform(action);
         }
-        Msg::SetupPatternsEdit(action) => app.setup_patterns_editor.perform(action),
+        Msg::SetupPatternsEdit(action) => {
+            if !(app.checks.reading_setup() && action.is_edit()) {
+                app.setup_patterns_editor.perform(action);
+            }
+        }
+        Msg::SettingsChecked(answer) => self::folders::checked(app, answer),
         Msg::SaveWorktreeInclude => {
-            if let Some(folder) = app.settings.folder.clone() {
+            if app.checks.reading_setup() {
+                app.status = "The project's local files are still being read.".to_string();
+            } else if let Some(folder) = app.settings.folder.clone() {
                 let patterns = app.setup_patterns_editor.text();
                 match dawsha_workspace::save_worktree_setup(
                     &mut app.setup_checkouts,

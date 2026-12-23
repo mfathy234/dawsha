@@ -2,10 +2,12 @@
 //! its results, and the explorer dialogs. Pure, so the changes are tested without a window; the reads and writes that
 //! feed them are in `app::files`.
 
+mod indexes;
 mod profiler;
 mod scm_panel;
 mod side_tools;
 mod testing;
+pub use indexes::{ExplorerList, GitMarks, Indexes, ListsAt};
 pub use profiler::{
     HotSort, ProfilerConfirm, ProfilerState, ProfilerTab, ProfilerWork, COUNTER_POINTS,
 };
@@ -18,7 +20,6 @@ pub use testing::{Node as TestNode, Status as TestStatus, TestingState};
 
 use crate::app::files::editor::EditorDocument;
 use crate::files_load::{DiskSeen, DiskStamp, SaveFailure, Saved, ViewFile};
-use crate::files_tree::{tree_rows, TreeRow};
 use dawsha_files::{EntryKind, ExplorerListing, ProjectWatch, SearchRequest, SearchResult};
 use std::collections::HashSet;
 use std::sync::atomic::AtomicBool;
@@ -204,6 +205,10 @@ pub struct FilesState {
     pub error: Option<String>,
     /// The folders the user expanded.
     pub open_folders: HashSet<String>,
+    /// What the explorer works out once and reuses.
+    pub indexes: Indexes,
+    /// Where the explorer's lists are scrolled to.
+    pub lists_at: ListsAt,
     /// The row the user last clicked.
     pub selected: Option<String>,
     /// Text used to filter the visible project tree.
@@ -1062,6 +1067,8 @@ impl FilesState {
     /// Copies what belongs to the window, not to a project.
     fn hand_window_to(&mut self, next: &mut Self) {
         next.show_ignored = self.show_ignored;
+        // The scroll areas stay where they are when the project changes.
+        next.lists_at = self.lists_at;
         next.mode = self.mode;
         next.bottom_panel = self.bottom_panel;
         next.bottom_panel_open = self.bottom_panel_open;
@@ -1119,19 +1126,6 @@ impl FilesState {
     pub fn toggle_ignored(&mut self) -> bool {
         self.show_ignored = !self.show_ignored;
         self.show_ignored
-    }
-
-    /// The explorer's rows for the listing as it is now.
-    pub fn tree_rows(&self) -> Vec<TreeRow> {
-        match &self.listing {
-            Some(listing) => tree_rows(
-                &listing.files,
-                &listing.ignored,
-                self.show_ignored,
-                &self.open_folders,
-            ),
-            None => Vec::new(),
-        }
     }
 
     /// Opens a file in a tab: the existing tab is brought to the front, or a new one is added while it loads.
