@@ -116,6 +116,7 @@ mod pr_watch;
 pub(crate) mod presets;
 mod recordings;
 mod replay;
+mod restore;
 mod rewind;
 mod saved_prompts;
 mod scheduled;
@@ -427,6 +428,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     if let Some(toast) = nudge_toast(app, p) {
         layers.push(toast);
+    }
+    if app.restore.skipped {
+        layers.push(restore::skipped_notice(p));
     }
     for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
         layers.push(layer);
@@ -921,6 +925,9 @@ fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
 
 /// A pane's live terminal with its mouse input, used by the pane and by the board's peek.
 fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
+    if let Some(folder) = pane.missing.as_deref() {
+        return restore::missing_folder(pane.snapshot.session, i, folder, p);
+    }
     let focused = i == app.focused;
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))

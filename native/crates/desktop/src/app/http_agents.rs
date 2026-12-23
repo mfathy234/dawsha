@@ -186,8 +186,13 @@ pub(crate) fn update(app: &mut App, message: HttpAgentMsg) -> Task<Msg> {
             app.http_agents.hub.answer(id, false);
         }
         HttpAgentMsg::Remember(id, on) => app.http_agents.remember = on.then_some(id),
-        HttpAgentMsg::Ready(Ok(entry)) => app.http_agents.entry = Some(entry),
-        HttpAgentMsg::Ready(Err(why)) => app.status = why,
+        HttpAgentMsg::Ready(result) => {
+            app.restore.http_settled = true;
+            match result {
+                Ok(entry) => app.http_agents.entry = Some(entry),
+                Err(why) => app.status = why,
+            }
+        }
     }
     tick(app)
 }

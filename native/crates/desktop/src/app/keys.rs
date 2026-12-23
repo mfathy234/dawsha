@@ -319,7 +319,9 @@ fn copy_selection(app: &mut App) -> Task<Msg> {
 pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
     // An ended pane takes no input: Enter or Escape dismisses it, other keys do nothing.
     if app.panes.get(app.focused).is_some_and(Pane::ended) {
-        if bytes == b"\r" || bytes == b"\x1b" {
+        // A pane waiting for its folder closes only by its Close button.
+        let waiting = app.panes[app.focused].missing.is_some();
+        if !waiting && (bytes == b"\r" || bytes == b"\x1b") {
             remove_pane(app, app.focused);
         }
         return Task::none();

@@ -63,7 +63,11 @@ mod item_start;
 mod keys;
 mod launch;
 mod layout_snapshots;
+mod restore;
 pub use layout_snapshots::{snapshot_name, when};
+pub use restore::{
+    load as load_saved_panes, Phase as RestorePhase, RestoreMsg, State as RestoreState,
+};
 pub mod layouts;
 pub mod live_info;
 mod mcp;
@@ -547,6 +551,12 @@ pub struct App {
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
     pub panes: Vec<Pane>,
+    /// The saved panes being brought back and written.
+    pub restore: RestoreState,
+    /// What a second start of Dawsha asked this window to do.
+    pub handover: Option<std::sync::mpsc::Receiver<Vec<crate::single::Ask>>>,
+    /// The folders the taskbar jump list was last written with; None where no jump list is kept.
+    pub jump_folders: Option<Vec<String>>,
     /// Git status cached for pane folders; views only read this background result.
     pub pane_git_status: HashMap<String, PaneGitStatus>,
     /// Repository roots discovered by the pane status workers, keyed by pane folder.
@@ -1008,6 +1018,10 @@ impl SettingsSection {
 /// What can happen in the window.
 #[derive(Debug, Clone)]
 pub enum Msg {
+    Restore(RestoreMsg),
+    Handover(Vec<crate::single::Ask>),
+    /// Whether the main window turned out to be minimised after it lost focus.
+    MainMinimized(bool),
     /// A command sent by the local CLI, with a one-shot reply channel.
     CliRequest(
         dawsha_cli::Request,
@@ -1245,6 +1259,8 @@ pub enum Msg {
     SetDevopsRefresh(u64),
     FontSize(f32),
     SetConfirmClose(bool),
+    SetMiniOnMinimize(bool),
+    SetKeepMissingFolders(bool),
     /// A change to the selected folder's multiline setup command editor.
     SetupCommandEdit(text_editor::Action),
     /// A change to the selected folder's local files include editor.
@@ -1975,6 +1991,9 @@ impl App {
             link,
             status,
             panes: Vec::new(),
+            restore: Default::default(),
+            handover: None,
+            jump_folders: None,
             pane_git_status: HashMap::new(),
             pane_git_roots: HashMap::new(),
             pane_git_due: None,
@@ -2377,6 +2396,9 @@ impl App {
     }
 
     fn send(&mut self, message: Message) {
+        if restore::for_placeholder(&message) {
+            return;
+        }
         // Text an agent types counts too, so a tidy-up never ends a session under a half-typed message.
         let typed = match &message {
             Message::Input { session, bytes } => Some((*session, bytes.as_slice())),
@@ -2405,7 +2427,7 @@ impl App {
 /// Asks before quitting when something would be lost or stopped.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
     app.restart_after_quit = false;
-    if !leaving::must_ask(app) {
+    if !leaving::must_ask_to_quit(app) {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
@@ -2713,6 +2735,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             return files_tick(app);
         }
         Msg::Automation(message) => return automation::update(app, message),
+        Msg::Restore(message) => return restore::update(app, message),
+        Msg::Handover(asks) => return windows::handover(app, asks),
+        Msg::MainMinimized(minimized) => return windows::minimized(app, minimized),
         Msg::Tick => {
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.advance(std::time::Instant::now());
@@ -2736,6 +2761,16 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(http::agents::tick(app));
             cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
+            cli_tasks.push(restore::tick(app, std::time::Instant::now()));
+            windows::refresh_jump_list(app);
+            if let Some(asks) = app
+                .handover
+                .as_ref()
+                .map(|receiver| receiver.try_iter().flatten().collect::<Vec<_>>())
+                .filter(|asks| !asks.is_empty())
+            {
+                cli_tasks.push(Task::done(Msg::Handover(asks)));
+            }
             cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
@@ -4359,6 +4394,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
         }
         Msg::SetConfirmClose(on) => change_settings(app, |s| s.confirm_close = on),
+        Msg::SetMiniOnMinimize(on) => change_settings(app, |s| s.mini_on_minimize = on),
+        Msg::SetKeepMissingFolders(on) => {
+            change_settings(app, |s| s.agent_status.keep_missing_folders = on);
+        }
         Msg::SetupCommandEdit(action) => {
             app.setup_command_editor.perform(action);
         }

@@ -229,6 +229,13 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
     let s = &app.settings;
     let mut items = vec![closing(app, look)];
     items.extend(startup(app, look));
+    items.push(toggle(
+        look,
+        "Mini window",
+        Some("Show the Mini window when Dawsha is minimized. A small window that follows your sessions.".into()),
+        s.mini_on_minimize,
+        Some(Msg::SetMiniOnMinimize(!s.mini_on_minimize)),
+    ));
     items.push(behaviour::plantuml(app, look));
     items.push(palette_shortcut(app, look));
     items.push(toggle(
