@@ -179,9 +179,19 @@ pub(super) fn cleanup_ask(ask: &CleanupAsk, p: Palette) -> Element<'static, Msg>
 
 /// Names every folder that will be deleted; one folder is named on the button too.
 fn removal_dialog(look: &Look, copy: &wt::RemovalCopy) -> Element<'static, Msg> {
-    let mut folders = Column::new().spacing(ui::tokens::SP1);
+    let mut folders = Column::new().spacing(ui::tokens::SP2).width(Length::Fill);
     for folder in &copy.folders {
-        folders = folders.push(ui::tc(look, Role::Mono, Ink::Text, folder.clone()));
+        // The names are what tells them apart; the folder they are in is usually the same.
+        let name = wt::folder_name(folder);
+        let parent = folder
+            .trim_end_matches(['\\', '/'])
+            .strip_suffix(name.as_str())
+            .unwrap_or_default()
+            .to_string();
+        folders = folders.push(column![
+            ui::tc(look, Role::Mono, Ink::Text, name),
+            ui::tc(look, Role::Secondary, Ink::Text3, parent),
+        ]);
     }
     let listed = ui::scroll_fit(look, folders, 220.0);
     let body = column![

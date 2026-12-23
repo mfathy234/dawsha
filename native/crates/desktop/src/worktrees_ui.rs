@@ -239,11 +239,26 @@ pub struct RemovalCopy {
     pub folders: Vec<String>,
 }
 
+/// Names the branches that go with the folders, when the person ticked that.
+fn lost_branches(plan: &CleanupPlan) -> String {
+    let branches: Vec<&str> = plan
+        .items
+        .iter()
+        .filter(|item| item.delete_branch)
+        .map(|item| item.branch.as_str())
+        .collect();
+    match branches.as_slice() {
+        [] => String::new(),
+        [only] => format!(" The branch {only} is deleted too."),
+        many => format!(" These branches are deleted too: {}.", many.join(", ")),
+    }
+}
+
 /// The copy of the removal confirm for a plan.
 pub fn removal_copy(plan: &CleanupPlan) -> RemovalCopy {
     RemovalCopy {
         title: confirm_removal_title(plan.items.len()),
-        body: confirm_removal_body(plan).to_string(),
+        body: format!("{}{}", confirm_removal_body(plan), lost_branches(plan)),
         button: remove_label(plan.items.len()),
         folders: plan.folders.clone(),
     }
