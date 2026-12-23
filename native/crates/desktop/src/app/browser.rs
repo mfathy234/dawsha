@@ -110,6 +110,9 @@ pub(super) fn update(app: &mut App, message: BrowserMsg) -> Task<Msg> {
         }
         BrowserMsg::Escape => return escape(app),
         BrowserMsg::Event(id, event) => {
+            if id >= super::html_view::FIRST_ID {
+                return super::html_view::event(app, id, event);
+            }
             if id == app.browser.request && app.browser.open {
                 return page_event(app, event);
             }

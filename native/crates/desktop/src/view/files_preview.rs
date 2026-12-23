@@ -41,6 +41,7 @@ pub(super) fn view<'a>(state: &'a FilesState, path: &str, look: &Look) -> Option
             Vec::new(),
         ),
         Content::Markdown(parts) => markdown(page, parts, look),
+        Content::Html => super::html_view::files(look, path),
         Content::Diagram => match page.diagrams.first() {
             Some(diagram) => files_preview_diagram::view(look, diagram, 0, false),
             None => loading(look),

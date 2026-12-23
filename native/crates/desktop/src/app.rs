@@ -64,6 +64,7 @@ pub mod git_status;
 mod home;
 mod home_arrange;
 mod home_cards;
+pub mod html_view;
 pub mod http;
 mod http_editor;
 pub mod http_json;
@@ -864,6 +865,7 @@ pub struct App {
     pub files: crate::files_ui::FilesState,
     /// The built-in browser. One page for the window, whatever project Files shows.
     pub browser: crate::browser_ui::BrowserUiState,
+    pub html: html_view::HtmlView,
     /// Starts external file actions; tests can replace this with a recording launcher.
     pub file_launcher: Arc<dyn crate::file_actions::ProgramLauncher>,
     /// Per-user local history store; tests replace it with a temp-folder store.
@@ -1221,6 +1223,8 @@ pub enum Msg {
     Files(crate::files_ui::FilesMsg),
     /// A control or an event of the built-in browser.
     Browser(crate::browser_ui::BrowserMsg),
+    /// The HTML preview of Files and of an HTTP response.
+    Html(html_view::HtmlMsg),
     /// Opens a verified terminal or chat file reference in the Files layout.
     FileLinkClick(String, crate::file_links::FileRef),
     /// A background file-link probe completed for one project row.
@@ -2261,6 +2265,7 @@ impl App {
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
             browser: Default::default(),
+            html: Default::default(),
             file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
             local_history: Arc::new(dawsha_files::HistoryStore::new(
                 dawsha_supervisor::paths::data_dir().join("local-history"),
@@ -2729,12 +2734,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
-    Task::batch([task, load, taskbar::sync(app), page])
+    let preview = html_view::sync(app);
+    Task::batch([task, load, taskbar::sync(app), page, preview])
 }
 
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Browser(message) => return browser::update(app, message),
+        Msg::Html(message) => return html_view::update(app, message),
         Msg::Tabs(message) => return tabs::update(app, message),
         Msg::Carry(message) => return carry::update(app, message),
         Msg::Gutter(message) => return gutters::update(app, message),

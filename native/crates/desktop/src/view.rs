@@ -79,6 +79,7 @@ mod home_pr;
 mod home_scheduled;
 mod home_tokens;
 mod home_upnext;
+mod html_view;
 mod http;
 mod http_approval;
 mod http_drawers;
@@ -556,16 +557,34 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
 /// Whether the Files screen is in front with its Browser tab open and nothing drawn over it. The browser's native page
 /// is above everything iced draws, so it shows only then. An overlay added here or in the Files screen counts.
 pub(crate) fn browser_in_front(app: &App) -> bool {
-    let p = crate::theme::palette_of(&app.settings);
     app.layout == Layout::Files
-        && !app.show_settings
-        && app.recording_replay.is_none()
         && app.files.bottom_panel_open
         && app.files.bottom_panel == crate::files_ui::FilesBottomPanel::Browser
         && app.browser.menu.is_none()
         && !files_view::overlaid(app)
+        && window_clear(app)
+}
+
+/// Whether nothing of the window itself is drawn over the page area.
+fn window_clear(app: &App) -> bool {
+    let p = crate::theme::palette_of(&app.settings);
+    !app.show_settings
+        && app.recording_replay.is_none()
         && !(app.panel.open && app.panel.accounts.account_menu.is_some())
         && overlays(app, p).is_empty()
+}
+
+/// Whether nothing is drawn over the HTML preview's room.
+pub(crate) fn preview_in_front(app: &App) -> bool {
+    let screen_clear = match app.layout {
+        Layout::Files => {
+            let p = crate::theme::palette_of(&app.settings);
+            !files_view::overlaid(app) && files_nav::overlay(&app.files, p).is_none()
+        }
+        Layout::Http => !http::covered(&app.http),
+        _ => false,
+    };
+    screen_clear && window_clear(app)
 }
 
 fn main_view(app: &App) -> Element<'_, Msg> {

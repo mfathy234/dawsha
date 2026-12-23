@@ -5,14 +5,16 @@
 use std::rc::Rc;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Controller4, ICoreWebView2Settings4, ICoreWebView2_14, ICoreWebView2_18,
-    COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL, COREWEBVIEW2_WEB_ERROR_STATUS,
+    ICoreWebView2_2, COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL,
+    COREWEBVIEW2_WEB_ERROR_STATUS, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
 };
 use webview2_com::{
     take_pwstr, CallDevToolsProtocolMethodCompletedHandler,
     DevToolsProtocolEventReceivedEventHandler, FocusChangedEventHandler,
     HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler,
+    NewWindowRequestedEventHandler, ServerCertificateErrorDetectedEventHandler,
+    SourceChangedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
@@ -62,8 +64,19 @@ pub fn guard_page(
     allow: fn(&str, bool) -> bool,
     report: Report,
 ) -> Result<(), String> {
-    // SAFETY: COM calls on live interfaces owned by the caller, on the thread that created them. Every out pointer
-    // is a local, and strings WebView2 allocates are released by `take_pwstr`.
+    lock_settings(webview, controller)?;
+    guard_navigation(webview, allow, &report)?;
+    guard_outside(webview, &report)?;
+    watch_address(webview, controller, report)
+}
+
+/// No page messages, host objects, context menu, saved passwords or dropped files.
+#[allow(unsafe_code)]
+fn lock_settings(
+    webview: &ICoreWebView2,
+    controller: &ICoreWebView2Controller,
+) -> Result<(), String> {
+    // SAFETY: COM calls on live interfaces owned by the caller, on the thread that created them.
     unsafe {
         let settings = webview.Settings().map_err(failed)?;
         settings.SetIsWebMessageEnabled(false).map_err(failed)?;
@@ -78,11 +91,8 @@ pub fn guard_page(
         controller
             .cast::<ICoreWebView2Controller4>()
             .and_then(|controller| controller.SetAllowExternalDrop(false))
-            .map_err(failed)?;
+            .map_err(failed)
     }
-    guard_navigation(webview, allow, &report)?;
-    guard_outside(webview, &report)?;
-    watch_address(webview, controller, report)
 }
 
 #[allow(unsafe_code)]
@@ -285,4 +295,160 @@ pub fn on_devtools_event(
             .and_then(|receiver| receiver.add_DevToolsProtocolEventReceived(&received, &mut token))
     }
     .map_err(|error| error.to_string())
+}
+
+/// What a preview of untrusted HTML asks of the window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PreviewSignal {
+    /// The person clicked a link that would leave the preview.
+    Link(String),
+    /// The preview took the keyboard.
+    Focused,
+}
+
+/// Locks down a view that shows untrusted HTML, before it loads any: no scripts, no frames, no navigation away from
+/// what `stays` accepts, no new windows, and every request `loads` refuses is answered here and never leaves. Every step
+/// must succeed, otherwise the view must not be used.
+#[allow(unsafe_code)]
+pub fn guard_preview(
+    webview: &ICoreWebView2,
+    controller: &ICoreWebView2Controller,
+    stays: fn(&str) -> bool,
+    loads: fn(&str) -> bool,
+    report: Rc<dyn Fn(PreviewSignal)>,
+) -> Result<(), String> {
+    lock_settings(webview, controller)?;
+    // SAFETY: COM calls on the live interface, on the thread that created it.
+    unsafe {
+        let settings = webview.Settings().map_err(failed)?;
+        settings.SetIsScriptEnabled(false).map_err(failed)?;
+        settings.SetAreDevToolsEnabled(false).map_err(failed)?;
+        settings.SetIsStatusBarEnabled(false).map_err(failed)?;
+    }
+    guard_outside(webview, &(Rc::new(|_| {}) as Report))?;
+    guard_links(webview, stays, &report)?;
+    guard_requests(webview, loads)?;
+    let focus = FocusChangedEventHandler::create(Box::new(move |_, _| {
+        report(PreviewSignal::Focused);
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: the handler is owned by WebView2 from here on; `token` is a local out pointer.
+    unsafe { controller.add_GotFocus(&focus, &mut token).map_err(failed) }
+}
+
+#[allow(unsafe_code)]
+fn guard_links(
+    webview: &ICoreWebView2,
+    stays: fn(&str) -> bool,
+    report: &Rc<dyn Fn(PreviewSignal)>,
+) -> Result<(), String> {
+    let sink = Rc::clone(report);
+    let leaving = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let mut uri = PWSTR::null();
+        let (mut clicked, mut redirected) = (BOOL::default(), BOOL::default());
+        // SAFETY: `args` is live for this callback and every out pointer is a local.
+        unsafe {
+            args.Uri(&mut uri)?;
+            args.IsUserInitiated(&mut clicked)?;
+            args.IsRedirected(&mut redirected)?;
+        }
+        let url = take_pwstr(uri);
+        if !stays(&url) {
+            // SAFETY: the same live `args`.
+            unsafe { args.SetCancel(true)? };
+            // A page that sends itself away (a meta refresh) is no click and opens nothing.
+            if clicked.as_bool() && !redirected.as_bool() {
+                sink(PreviewSignal::Link(url));
+            }
+        }
+        Ok(())
+    }));
+    let frames = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            // SAFETY: `args` is live for this callback.
+            unsafe { args.SetCancel(true)? };
+        }
+        Ok(())
+    }));
+    let sink = Rc::clone(report);
+    let windows = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let mut uri = PWSTR::null();
+        let mut clicked = BOOL::default();
+        // SAFETY: `args` is live for this callback and every out pointer is a local.
+        unsafe {
+            args.SetHandled(true)?;
+            args.Uri(&mut uri)?;
+            args.IsUserInitiated(&mut clicked)?;
+        }
+        let url = take_pwstr(uri);
+        if clicked.as_bool() {
+            sink(PreviewSignal::Link(url));
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: the handlers are owned by WebView2 from here on; `token` is a local out pointer.
+    unsafe {
+        webview
+            .add_NavigationStarting(&leaving, &mut token)
+            .map_err(failed)?;
+        webview
+            .add_FrameNavigationStarting(&frames, &mut token)
+            .map_err(failed)?;
+        webview
+            .add_NewWindowRequested(&windows, &mut token)
+            .map_err(failed)
+    }
+}
+
+#[allow(unsafe_code)]
+fn guard_requests(webview: &ICoreWebView2, loads: fn(&str) -> bool) -> Result<(), String> {
+    // SAFETY: a query on the live view.
+    let environment = unsafe {
+        webview
+            .cast::<ICoreWebView2_2>()
+            .and_then(|webview| webview.Environment())
+            .map_err(failed)?
+    };
+    let blocked = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        let mut uri = PWSTR::null();
+        // SAFETY: `args` is live for this callback and `uri` is a local out pointer.
+        unsafe { args.Request()?.Uri(&mut uri)? };
+        if !loads(&take_pwstr(uri)) {
+            // SAFETY: the environment and `args` are live; a response without a body needs no stream.
+            unsafe {
+                let refusal = environment.CreateWebResourceResponse(
+                    None,
+                    403,
+                    &HSTRING::from("Blocked"),
+                    &HSTRING::new(),
+                )?;
+                args.SetResponse(&refusal)?;
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: the filter's text outlives the call; the handler is owned by WebView2 from here on.
+    unsafe {
+        webview
+            .AddWebResourceRequestedFilter(
+                &HSTRING::from("*"),
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+            )
+            .map_err(failed)?;
+        webview
+            .add_WebResourceRequested(&blocked, &mut token)
+            .map_err(failed)
+    }
 }

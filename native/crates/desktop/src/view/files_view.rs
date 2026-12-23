@@ -337,7 +337,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
 /// Preview | Source, for the files that have both.
 fn preview_switch<'a>(state: &FilesState, path: &str, look: &Look) -> Element<'a, Msg> {
     let shown = match preview::file_kind(path) {
-        Some(FileKind::Markdown | FileKind::Svg) => "Preview",
+        Some(FileKind::Markdown | FileKind::Svg | FileKind::Html) => "Preview",
         Some(FileKind::PlantUml | FileKind::Mermaid) => "Diagram",
         Some(FileKind::Raster) | None => return Space::new().into(),
     };

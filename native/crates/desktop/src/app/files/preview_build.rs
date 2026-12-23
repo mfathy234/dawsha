@@ -39,6 +39,8 @@ pub enum Content {
     #[default]
     Loading,
     Markdown(Vec<Part>),
+    /// An HTML page, shown by the web view.
+    Html,
     /// The one diagram of a diagram file.
     Diagram,
     Svg(svg::Handle, usize),
@@ -89,6 +91,7 @@ pub fn build(root: &str, path: &str, text: &str) -> Built {
     }
     match kind {
         FileKind::Markdown => markdown(root, path, text),
+        FileKind::Html => only(Content::Html),
         FileKind::Svg => only(match safe_picture(text.as_bytes().to_vec()) {
             Some(handle) => Content::Svg(handle, text.len()),
             None => Content::Failed(
