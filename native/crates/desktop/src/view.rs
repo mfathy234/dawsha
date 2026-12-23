@@ -537,6 +537,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
     if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
         layers = layers.push(companion_layer(app));
+        if !app.pip_life.fx.particles.is_empty() {
+            layers = layers.push(companion_effects(app));
+        }
     }
     layers = overlays(app, p)
         .into_iter()
@@ -728,6 +731,21 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
         .align_x(iced::alignment::Horizontal::Right)
         .align_y(iced::alignment::Vertical::Bottom)
         .into()
+}
+
+/// What flies above Pip, from where Pip stands now.
+fn companion_effects(app: &App) -> Element<'_, Msg> {
+    let now = std::time::Instant::now();
+    let (x, y) = app.pip_life.walk.map_or_else(
+        || crate::app::pip_life::corner(app),
+        |walk| walk.at(now, app.reduced_motion),
+    );
+    crate::ui::pip_fx::effects(
+        app.pip_life.fx.particles.clone(),
+        iced::Point::new(x, y),
+        app.settings.pip.size.pixels(),
+        now,
+    )
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {

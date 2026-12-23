@@ -13,6 +13,8 @@ use std::time::Instant;
 pub struct LiveInfo {
     /// The newest reading per agent session id.
     pub statuses: HashMap<String, StatusInfo>,
+    /// Codex rollouts already read.
+    pub codex_cache: crate::codex_status::CodexCache,
     /// Parsed status files, so an unchanged one is not read again.
     pub cache: HashMap<PathBuf, CachedStatus>,
     /// True while the status folder is being read.

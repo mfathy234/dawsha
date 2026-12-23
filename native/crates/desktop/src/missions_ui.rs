@@ -104,6 +104,8 @@ pub struct MissionsState {
     pub busy: bool,
     /// The earliest moment the list is read again.
     pub next_refresh: Option<Instant>,
+    /// How many ended workers have been read about.
+    pub finished_seen: u64,
     /// The New mission form, while it is open.
     pub wizard: Option<WizardState>,
     /// The command waiting for the person to confirm.

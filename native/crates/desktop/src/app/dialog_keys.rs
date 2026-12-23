@@ -28,6 +28,13 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
     })
 }
 
+impl App {
+    /// Whether a dialog is in front, so Escape is for it and nothing behind it.
+    pub fn dialog_open(&self) -> bool {
+        dismiss_message(self).is_some()
+    }
+}
+
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.settings_screen.typed.ask.is_some() {

@@ -2785,6 +2785,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             setup_tick(app);
             compare::tick(app);
             turns::name_tried(app);
+            turns::restore_mark(app);
             cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
             let clock = chrono::Utc::now().timestamp_millis();

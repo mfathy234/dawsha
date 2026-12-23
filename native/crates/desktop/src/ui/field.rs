@@ -376,6 +376,40 @@ pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
     editor(look, content, placeholder, on_action, height, Role::Mono)
 }
 
+/// A `text_box` that Ctrl+Enter sends.
+pub fn send_box<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    on_send: M,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, line_px, font) = Role::Body.metrics();
+    text_editor(content)
+        .on_action(on_action)
+        .font(font)
+        .size(size)
+        .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
+        .height(Length::Fixed(height))
+        .padding(Padding::from([10.0, SP3]))
+        .key_binding(move |press| {
+            let send = matches!(press.status, text_editor::Status::Focused { .. })
+                && press.modifiers.command()
+                && matches!(
+                    press.key.as_ref(),
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
+                );
+            if send {
+                Some(text_editor::Binding::Custom(on_send.clone()))
+            } else {
+                text_editor::Binding::from_key_press(press)
+            }
+        })
+        .style(move |_, status| area_style(&look, status))
+        .into()
+}
+
 /// A message to write: the same well in the interface font, with an id so it can take the keyboard.
 pub fn message_box<'a, M: Clone + 'a>(
     look: &Look,

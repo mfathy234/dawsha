@@ -7,7 +7,7 @@ use dawsha_recordings::format::{recording_id, RecordingMeta};
 use dawsha_recordings::limits::{clean, plan, Limits};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DAY: i64 = 86_400_000;
 
@@ -36,7 +36,14 @@ fn record(root: &Path, terminal: &str, started: i64, ended: bool) -> (String, Pa
     let cast = root.join(format!("{id}.cast"));
     std::fs::create_dir_all(cast.parent().unwrap()).unwrap();
     std::fs::write(&cast, "{\"version\":2,\"width\":80,\"height\":24}\n").unwrap();
-    std::fs::write(root.join(format!("{id}.json")), meta.to_json()).unwrap();
+    let sidecar = root.join(format!("{id}.json"));
+    std::fs::write(&sidecar, meta.to_json()).unwrap();
+    // The age of a recording is when its files were last written.
+    let written = UNIX_EPOCH + Duration::from_millis(u64::try_from(started).unwrap());
+    for file in [&cast, &sidecar] {
+        let open = std::fs::File::options().write(true).open(file).unwrap();
+        open.set_modified(written).unwrap();
+    }
     (id, cast)
 }
 

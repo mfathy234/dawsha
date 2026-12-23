@@ -22,8 +22,8 @@ const EVERY: Duration = Duration::from_secs(3);
 const DEBOUNCE: Duration = Duration::from_millis(250);
 /// The most state changes kept for one session.
 const STATE_CHANGES: usize = 500;
-/// The newest events drawn; older ones are reached by searching.
-pub const SHOWN: usize = 300;
+/// The newest events drawn; "Show earlier events" adds this many again.
+pub const SHOWN: usize = 500;
 
 #[derive(Debug, Default)]
 pub struct Timeline {
@@ -33,6 +33,8 @@ pub struct Timeline {
     /// The pane the events were read for.
     session: Option<u64>,
     pub loaded_at: Option<Instant>,
+    /// How many times "Show earlier events" was pressed.
+    pub earlier: usize,
     /// The log that was read and its size then, so an unchanged one is not read again.
     read: Option<LogMark>,
     loading: bool,
@@ -115,7 +117,16 @@ impl Filter {
 impl Timeline {
     /// The events the filter keeps, oldest first.
     pub fn shown(&self) -> Vec<TimelineEvent> {
-        dawsha_timeline::timeline::filter_events(&self.events, self.filter.kinds())
+        let changes: Vec<TimelineEvent> = self
+            .session
+            .filter(|_| self.past.is_none())
+            .and_then(|session| self.states.get(&session))
+            .into_iter()
+            .flatten()
+            .map(|&(at, state)| TimelineEvent::new(at, TimelineKind::State, state.label()))
+            .collect();
+        let merged = dawsha_timeline::timeline::merge_timeline(&self.events, &changes);
+        dawsha_timeline::timeline::filter_events(&merged, self.filter.kinds())
     }
 
     /// The match the arrows stand on, as an index into `shown`.
@@ -157,6 +168,10 @@ pub enum TimelineMsg {
     Scope(bool),
     /// Moves to the next match, or the one before.
     Step(bool),
+    /// Enter in the search box: the next match, or with Shift the one before.
+    Submit,
+    /// Lists older events too.
+    Earlier,
     Insights,
     AgentMenu(bool),
     Agent(Option<Agent>),
@@ -224,6 +239,7 @@ fn read(app: &mut App) -> Task<Msg> {
         app.panel.timeline.read = None;
         app.panel.timeline.session = session;
         app.panel.timeline.match_at = 0;
+        app.panel.timeline.earlier = 0;
     }
     let request = app
         .panes
@@ -383,6 +399,7 @@ fn open_result(app: &mut App, group: usize, hit: Option<usize>) -> Task<Msg> {
     state.read = None;
     state.loaded_at = None;
     state.match_at = 0;
+    state.earlier = 0;
     state.past = None;
     match open {
         Some(index) => {
@@ -410,6 +427,7 @@ fn leave_past(app: &mut App) {
     state.events.clear();
     state.read = None;
     state.loaded_at = None;
+    state.earlier = 0;
 }
 
 /// Opens the changes of the session's folder on the edited file.
@@ -604,6 +622,11 @@ pub(super) fn update(app: &mut App, message: TimelineMsg) -> Task<Msg> {
             state.match_at = step_match(count, at, forward).unwrap_or(0);
             return reveal_match(app);
         }
+        TimelineMsg::Submit => {
+            let forward = !app.modifiers.shift();
+            return update(app, TimelineMsg::Step(forward));
+        }
+        TimelineMsg::Earlier => app.panel.timeline.earlier += 1,
         TimelineMsg::Insights => {
             app.panel.timeline.insights_closed = !app.panel.timeline.insights_closed;
         }

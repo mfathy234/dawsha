@@ -11,13 +11,55 @@ use dawsha_system::CloseBehavior;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A compared pair whose sides are worktrees.
+/// A rewind still offered for Redo, kept by the agent's own session id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedMark {
+    pub agent_session: String,
+    pub message: String,
+    pub at: Option<i64>,
+    pub paths: Vec<String>,
+    pub before_undo: Option<String>,
+}
+
+impl SavedMark {
+    fn parse(value: &Value) -> Option<Self> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        Some(Self {
+            agent_session: text("agentSession")?,
+            message: text("message")?,
+            at: value.get("at").and_then(Value::as_i64),
+            paths: value
+                .get("paths")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|path| dawsha_core::local_path::is_local(std::path::Path::new(path)))
+                .map(str::to_string)
+                .collect(),
+            before_undo: text("beforeUndo"),
+        })
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "agentSession": self.agent_session,
+            "message": self.message,
+            "at": self.at,
+            "paths": self.paths,
+            "beforeUndo": self.before_undo,
+        })
+    }
+}
+
+/// A compared pair that outlives the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedCompare {
     pub short: String,
     pub repo: String,
     pub project: String,
     pub prompt: String,
+    /// For a pair sharing one folder, each side's session number and start; None for worktrees.
+    pub panes: Option<[(u64, u64); 2]>,
 }
 
 impl SavedCompare {
@@ -28,6 +70,13 @@ impl SavedCompare {
             repo: text("repo")?,
             project: text("project")?,
             prompt: text("prompt")?,
+            panes: value.get("panes").and_then(|panes| {
+                let side = |at: usize| {
+                    let side = panes.get(at)?;
+                    Some((side.get(0)?.as_u64()?, side.get(1)?.as_u64()?))
+                };
+                Some([side(0)?, side(1)?])
+            }),
         };
         (dawsha_workspace::is_short_id(&saved.short)
             && dawsha_core::local_path::is_local(std::path::Path::new(&saved.repo)))
@@ -40,6 +89,7 @@ impl SavedCompare {
             "repo": self.repo,
             "project": self.project,
             "prompt": self.prompt,
+            "panes": self.panes,
         })
     }
 }
@@ -312,6 +362,7 @@ pub struct Settings {
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
     pub compares: Vec<SavedCompare>,
+    pub rewind_mark: Option<SavedMark>,
     /// The leftover-worktree count each project was last offered a cleanup at.
     pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
@@ -445,6 +496,7 @@ impl Default for Settings {
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
+            rewind_mark: None,
             cleanup_offered: BTreeMap::new(),
             sidebar: Default::default(),
             tasks: Vec::new(),
@@ -976,6 +1028,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("nativeCompares must be an array".into()),
         }
     }
+    if let Some(v) = obj.get("nativeRewindMark") {
+        settings.rewind_mark = SavedMark::parse(v);
+    }
     if let Some(entries) = obj.get("worktreeCleanupOffered").and_then(Value::as_object) {
         settings.cleanup_offered = entries
             .iter()
@@ -1212,6 +1267,7 @@ pub fn to_json(settings: &Settings) -> String {
         "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),
+        "nativeRewindMark": settings.rewind_mark.as_ref().map(SavedMark::to_value),
         "worktreeCleanupOffered": settings.cleanup_offered,
         "devops": {
             "refreshMinutes": settings.devops_refresh_minutes,
