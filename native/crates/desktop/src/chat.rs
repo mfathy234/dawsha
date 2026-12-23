@@ -340,6 +340,7 @@ impl ChatState {
         prepared: Vec<PreparedChatImage>,
         image_start: usize,
     ) {
+        self.loading = false;
         if self.active_session() != Some(session) {
             return;
         }
