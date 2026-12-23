@@ -85,12 +85,16 @@ fn of<'a>(app: &'a mut App, path: &str) -> Option<&'a mut MergeDialog> {
 }
 
 fn open(app: &mut App, session: u64) -> Task<Msg> {
-    let Some(path) = app
+    let pane = app
         .panes
         .iter()
-        .find(|pane| pane.snapshot.session.0 == session)
-        .and_then(pane_worktree)
-    else {
+        .find(|pane| pane.snapshot.session.0 == session);
+    // The commit message starts as what the session is about, when it has a name of its own.
+    let named = pane
+        .filter(|pane| pane.mine.name.is_some() || pane.topic.is_some())
+        .map(|pane| pane.name.clone())
+        .unwrap_or_default();
+    let Some(path) = pane.and_then(pane_worktree) else {
         app.status = "This session is not running in a worktree Dawsha made.".into();
         return Task::none();
     };
@@ -98,7 +102,7 @@ fn open(app: &mut App, session: u64) -> Task<Msg> {
     app.merge = Some(MergeDialog {
         path: path.clone(),
         overview: None,
-        message: String::new(),
+        message: named,
         busy: true,
         error: None,
         done: None,
