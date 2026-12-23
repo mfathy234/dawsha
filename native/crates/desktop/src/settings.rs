@@ -11,13 +11,55 @@ use dawsha_system::CloseBehavior;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// A compared pair whose sides are worktrees.
+/// A rewind still offered for Redo, kept by the agent's own session id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedMark {
+    pub agent_session: String,
+    pub message: String,
+    pub at: Option<i64>,
+    pub paths: Vec<String>,
+    pub before_undo: Option<String>,
+}
+
+impl SavedMark {
+    fn parse(value: &Value) -> Option<Self> {
+        let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+        Some(Self {
+            agent_session: text("agentSession")?,
+            message: text("message")?,
+            at: value.get("at").and_then(Value::as_i64),
+            paths: value
+                .get("paths")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|path| dawsha_core::local_path::is_local(std::path::Path::new(path)))
+                .map(str::to_string)
+                .collect(),
+            before_undo: text("beforeUndo"),
+        })
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "agentSession": self.agent_session,
+            "message": self.message,
+            "at": self.at,
+            "paths": self.paths,
+            "beforeUndo": self.before_undo,
+        })
+    }
+}
+
+/// A compared pair that outlives the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedCompare {
     pub short: String,
     pub repo: String,
     pub project: String,
     pub prompt: String,
+    /// For a pair sharing one folder, each side's session number and start; None for worktrees.
+    pub panes: Option<[(u64, u64); 2]>,
 }
 
 impl SavedCompare {
@@ -28,6 +70,13 @@ impl SavedCompare {
             repo: text("repo")?,
             project: text("project")?,
             prompt: text("prompt")?,
+            panes: value.get("panes").and_then(|panes| {
+                let side = |at: usize| {
+                    let side = panes.get(at)?;
+                    Some((side.get(0)?.as_u64()?, side.get(1)?.as_u64()?))
+                };
+                Some([side(0)?, side(1)?])
+            }),
         };
         (dawsha_workspace::is_short_id(&saved.short)
             && dawsha_core::local_path::is_local(std::path::Path::new(&saved.repo)))
@@ -40,6 +89,7 @@ impl SavedCompare {
             "repo": self.repo,
             "project": self.project,
             "prompt": self.prompt,
+            "panes": self.panes,
         })
     }
 }
@@ -230,6 +280,10 @@ pub struct Settings {
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
+    /// Whether the remote tunnel retries after an unexpected disconnect.
+    pub remote_auto_reconnect: bool,
+    /// Phone permissions and alerts.
+    pub remote: crate::remote_settings::RemoteSettings,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
     /// Whether system and background ports are listed with the dev ports.
@@ -288,6 +342,10 @@ pub struct Settings {
     pub terminal_text: crate::settings_terminal::TerminalText,
     /// Electron's warm tone: neutral greys in place of blue greys.
     pub warm_tone: bool,
+    /// Electron's pane style and frame.
+    pub appearance: crate::appearance::Appearance,
+    /// The smaller Settings rows.
+    pub more: crate::settings_more::More,
     /// Whether installed builds look for new versions by themselves.
     pub auto_update_check: bool,
     /// The newest version whose release notes were offered.
@@ -304,6 +362,7 @@ pub struct Settings {
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
     pub compares: Vec<SavedCompare>,
+    pub rewind_mark: Option<SavedMark>,
     /// The leftover-worktree count each project was last offered a cleanup at.
     pub cleanup_offered: BTreeMap<String, u64>,
     /// The projects and how the sidebar was left.
@@ -396,6 +455,8 @@ impl Default for Settings {
             color_sessions_by_tag: true,
             clipboard_history: true,
             record_sessions: false,
+            remote_auto_reconnect: true,
+            remote: Default::default(),
             companion: true,
             pip: Default::default(),
             show_all_ports: false,
@@ -426,6 +487,8 @@ impl Default for Settings {
             presets: Vec::new(),
             terminal_text: Default::default(),
             warm_tone: false,
+            appearance: Default::default(),
+            more: Default::default(),
             auto_update_check: true,
             last_seen_version: None,
             agent_status: AgentStatus::default(),
@@ -433,6 +496,7 @@ impl Default for Settings {
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
+            rewind_mark: None,
             cleanup_offered: BTreeMap::new(),
             sidebar: Default::default(),
             tasks: Vec::new(),
@@ -680,6 +744,17 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("remoteAccess") {
+        settings.remote = crate::remote_settings::parse(v, &mut warnings);
+    }
+
+    if let Some(v) = obj.get("remoteAccessAutoReconnect") {
+        match v.as_bool() {
+            Some(enabled) => settings.remote_auto_reconnect = enabled,
+            None => warnings.push("remoteAccessAutoReconnect must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("recentFolders") {
         match v.as_array() {
             Some(items) => {
@@ -916,6 +991,8 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     (settings.full_access, settings.presets) = crate::settings_start::parse(obj);
     settings.terminal_text = crate::settings_terminal::parse(obj);
     settings.warm_tone = crate::theme::tone::parse(obj);
+    settings.appearance = crate::appearance::parse(obj);
+    settings.more = crate::settings_more::parse(obj);
     (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
     if let Some(v) = obj.get("agentStatus") {
         match v.as_object() {
@@ -950,6 +1027,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
             None => warnings.push("nativeCompares must be an array".into()),
         }
+    }
+    if let Some(v) = obj.get("nativeRewindMark") {
+        settings.rewind_mark = SavedMark::parse(v);
     }
     if let Some(entries) = obj.get("worktreeCleanupOffered").and_then(Value::as_object) {
         settings.cleanup_offered = entries
@@ -1157,6 +1237,8 @@ pub fn to_json(settings: &Settings) -> String {
         "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
+        "remoteAccessAutoReconnect": settings.remote_auto_reconnect,
+        "remoteAccess": settings.remote.to_json(),
         "companionEnabled": settings.companion,
         "companion": settings.pip.to_value(),
         "showAllPorts": settings.show_all_ports,
@@ -1185,6 +1267,7 @@ pub fn to_json(settings: &Settings) -> String {
         "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),
+        "nativeRewindMark": settings.rewind_mark.as_ref().map(SavedMark::to_value),
         "worktreeCleanupOffered": settings.cleanup_offered,
         "devops": {
             "refreshMinutes": settings.devops_refresh_minutes,
@@ -1209,13 +1292,14 @@ pub fn to_json(settings: &Settings) -> String {
             settings.last_seen_version.as_deref(),
             object,
         );
-        crate::theme::tone::write(settings.warm_tone, object);
+        crate::appearance::write(settings.appearance, settings.warm_tone, object);
         crate::settings_terminal::write(settings.terminal_text, object);
         crate::settings_start::write(settings.full_access, &settings.presets, object);
         settings.care.write(object);
         crate::project_tasks::write(&settings.tasks, object);
         settings.automation.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
+        crate::settings_more::write(&settings.more, object);
         settings.ticket_notes.write(object);
     }
 

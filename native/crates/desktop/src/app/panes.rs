@@ -24,14 +24,19 @@ pub(super) fn resize_all(app: &mut App) {
         .filter_map(|(i, rect)| app.panes.get(i).map(|pane| (pane, rect)))
         .filter(|(pane, _)| !pane.ended())
         .filter_map(|(pane, rect)| {
-            let (cols, rows) = if app.live.footers.contains(&pane.snapshot.session) {
-                app.cells_for(Rect {
-                    h: (rect.h - PANE_FOOT).max(1.0),
-                    ..rect
-                })
+            let session = pane.snapshot.session;
+            let chrome = super::quiet::chrome(app, session);
+            let foot = if app.live.footers.contains(&session) {
+                PANE_FOOT
             } else {
-                app.cells_for(rect)
+                0.0
             };
+            let drawn = super::drawer::height(app, session, rect.h);
+            let (cols, rows) = app.cells_for(Rect {
+                w: (rect.w - 2.0 * chrome.margin).max(1.0),
+                h: (rect.h - foot - chrome.extra_height() - drawn).max(1.0),
+                ..rect
+            });
             let changed = (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows);
             changed.then_some(Message::Resize {
                 session: pane.snapshot.session,
@@ -42,6 +47,20 @@ pub(super) fn resize_all(app: &mut App) {
         .collect();
     for message in changes {
         app.send(message);
+    }
+    for (i, rect) in app.visible() {
+        let Some(owner) = app.panes.get(i).map(|pane| pane.snapshot.session) else {
+            continue;
+        };
+        let drawn = super::drawer::height(app, owner, rect.h);
+        if drawn > 0.0 {
+            let screen = drawn - super::drawer::GRIP - super::drawer::HEAD;
+            let (cols, rows) = app.cells_for(Rect {
+                h: (screen + crate::theme::PANE_HEADER).max(1.0),
+                ..rect
+            });
+            super::drawer::resize(app, owner, cols, rows);
+        }
     }
 }
 
@@ -71,6 +90,9 @@ pub(super) fn confirm_close(app: &mut App) {
 pub(super) fn remove_pane(app: &mut App, i: usize) {
     if i < app.panes.len() {
         super::care::forget(app, i);
+        let session = app.panes[i].snapshot.session;
+        app.term.pictures.remove(&session);
+        app.term.cache.remove(&session);
         app.panes.remove(i);
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
         name_panes(&mut app.panes);

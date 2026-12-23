@@ -53,7 +53,12 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .map(|s| s.project.clone());
     let mut tiles = column![].spacing(10).align_x(Alignment::Center);
     let mut before = None;
-    let mut y = ui::tokens::TOP_BAR + 60.0;
+    let framed = app.settings.appearance.framed();
+    let mut y = if framed {
+        super::frame::RAIL_TOP
+    } else {
+        ui::tokens::TOP_BAR + 60.0
+    };
     for (group, project) in ordered(&data) {
         if group == 2 && before.is_some_and(|b| b < 2) {
             tiles = tiles.push(divider(look));
@@ -83,22 +88,36 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     }
     let tool =
         |icon, tip, message| ui::icon_btn(look, icon, tip, IconSize::Lg, false, Some(message));
-    let content = column![
-        Space::new().height(Length::Fixed(ui::tokens::SP2)),
-        tool(
+    let mut content = column![Space::new().height(Length::Fixed(ui::tokens::SP2))]
+        .spacing(ui::tokens::SP1)
+        .width(Length::Fill)
+        .align_x(Alignment::Center);
+    if framed {
+        content = content.push(super::frame::rail_top(app, look));
+    } else {
+        content = content.push(tool(
             icons::EXPAND,
             "Expand sidebar",
-            Msg::Sidebar(SidebarMsg::Collapse)
-        ),
-        divider(look),
-        container(ui::scroll(look, container(tiles).center_x(Length::Fill))).height(Length::Fill),
-        divider(look),
-        tool(icons::PLUS, "Add project", Msg::PickFolder),
-        Space::new().height(Length::Fixed(ui::tokens::SP1)),
-    ]
-    .spacing(ui::tokens::SP1)
-    .width(Length::Fill)
-    .align_x(Alignment::Center);
+            Msg::Sidebar(SidebarMsg::Collapse),
+        ));
+    }
+    content = content
+        .push(divider(look))
+        .push(
+            container(ui::scroll(look, container(tiles).center_x(Length::Fill)))
+                .height(Length::Fill),
+        )
+        .push(divider(look))
+        .push(tool(icons::PLUS, "Add project", Msg::PickFolder));
+    if framed {
+        content = content.push(tool(icons::SETTINGS, "Settings", Msg::ToggleSettings));
+        content = content.push(tool(
+            icons::EXPAND,
+            "Expand sidebar",
+            Msg::Sidebar(SidebarMsg::Collapse),
+        ));
+    }
+    content = content.push(Space::new().height(Length::Fixed(ui::tokens::SP1)));
     ui::frame::column_surface(look, crate::theme::RAIL, content)
 }
 

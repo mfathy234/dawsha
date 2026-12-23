@@ -5,11 +5,54 @@
 use crate::session::SpawnSpec;
 use dawsha_core::ids::SessionId;
 use dawsha_core::recording::RecordingEntry;
+use dawsha_recordings::limits::Limits;
 use dawsha_recordings::{Clock, Recorder, RecordingStart, RecordingStore, Size, SystemClock};
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const LIMITS_EVERY: Duration = Duration::from_secs(30);
+const SWEEP_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The clean-up of old recordings: at start, once a day and when the person changes a limit.
+#[derive(Default)]
+pub struct Sweep {
+    read_at: Option<Instant>,
+    ran: Option<(Instant, Limits)>,
+}
+
+impl Sweep {
+    /// Reads the chosen limits now and then, and cleans up off the session loop when due.
+    pub fn tick(&mut self, folder: &Path, recorder: &Recorder) {
+        if self.read_at.is_some_and(|at| at.elapsed() < LIMITS_EVERY) {
+            return;
+        }
+        self.read_at = Some(Instant::now());
+        let limits = Limits::read_from(&crate::paths::data_dir().join("settings.json"));
+        let due = self
+            .ran
+            .is_none_or(|(at, ran)| ran != limits || at.elapsed() >= SWEEP_EVERY);
+        if !due {
+            return;
+        }
+        self.ran = Some((Instant::now(), limits));
+        if !limits.any() {
+            return;
+        }
+        let folder = folder.to_path_buf();
+        let live = recorder.active_ids();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|d| i64::try_from(d.as_millis()).ok())
+            .unwrap_or(0);
+        std::thread::spawn(move || {
+            dawsha_recordings::limits::clean(&folder, now, limits, &live);
+        });
+    }
+}
 
 /// The Electron recordings folder, so the native app lists the same files as Electron does.
 pub fn default_folder() -> PathBuf {

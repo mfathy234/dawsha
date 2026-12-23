@@ -281,15 +281,20 @@ fn restored(app: &mut App, done: RestoreAsk, result: Result<RestoreOutcome, Stri
                     }
                 );
             }
-            app.turns.rewind.mark = Some(crate::turns_state::Mark {
+            let mark = crate::turns_state::Mark {
                 session: done.session,
                 message,
                 at,
                 paths: done.paths,
                 before_undo: outcome.before_undo,
-            });
+            };
+            keep_mark(app, Some(&mark));
+            app.turns.rewind.mark = Some(mark);
         }
-        Then::Redo => app.turns.rewind.mark = None,
+        Then::Redo => {
+            keep_mark(app, None);
+            app.turns.rewind.mark = None;
+        }
         Then::Undo => {
             let skip = if skipped == 0 {
                 String::new()
@@ -306,12 +311,57 @@ fn restored(app: &mut App, done: RestoreAsk, result: Result<RestoreOutcome, Stri
         }
         Then::UndoRedo => {}
         Then::Send(text) => {
+            keep_mark(app, None);
             app.turns.rewind.mark = None;
             app.turns.rewind.edit = None;
             return resend(app, done.session, text);
         }
     }
     Task::none()
+}
+
+/// Saves the offered Redo, so closing the window does not lose it.
+fn keep_mark(app: &mut App, mark: Option<&crate::turns_state::Mark>) {
+    let saved = mark.and_then(|mark| {
+        Some(crate::settings::SavedMark {
+            agent_session: agent_id(app, mark.session)?,
+            message: mark.message.clone(),
+            at: mark.at,
+            paths: mark.paths.clone(),
+            before_undo: mark.before_undo.clone(),
+        })
+    });
+    super::super::change_settings(app, |s| s.rewind_mark = saved);
+}
+
+/// Offers the saved Redo again once its agent session is on screen.
+pub(in crate::app) fn restore_mark(app: &mut App) {
+    let open = |session: SessionId| app.panes.iter().any(|p| p.snapshot.session == session);
+    if app
+        .turns
+        .rewind
+        .mark
+        .as_ref()
+        .is_some_and(|m| open(m.session))
+    {
+        return;
+    }
+    let Some(saved) = app.settings.rewind_mark.as_ref() else {
+        return;
+    };
+    let found = app
+        .panes
+        .iter()
+        .find(|pane| pane.agent_session.as_ref() == Some(&saved.agent_session));
+    if let Some(pane) = found {
+        app.turns.rewind.mark = Some(crate::turns_state::Mark {
+            session: pane.snapshot.session,
+            message: saved.message.clone(),
+            at: saved.at,
+            paths: saved.paths.clone(),
+            before_undo: saved.before_undo.clone(),
+        });
+    }
 }
 
 /// Sends the edited text the way the composer does, leaving what is typed there.

@@ -62,7 +62,13 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if let Some(session) = hovered_for_rename(app, event) {
         return super::care::update(app, super::care::CareMsg::Rename(session));
     }
+    if super::drawer::is_toggle(event) && terminal_shown(app) {
+        return super::drawer::update(app, super::drawer::DrawerMsg::Toggle(app.focused));
+    }
     if let Some(task) = super::db::key(app, event) {
+        return task;
+    }
+    if let Some(task) = super::term_keys::key(app, event) {
         return task;
     }
     if let Some(task) = shortcut(app, event) {
@@ -85,6 +91,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return task;
     }
     if app.layout == Layout::Chat {
+        if let Some(task) = chat_key(app, event) {
+            return task;
+        }
         if is_paste(event) {
             return super::chat::paste_image();
         }
@@ -112,9 +121,34 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     Task::none()
 }
 
+/// Ctrl+F finds in the chat; Esc closes find, and otherwise stops a working agent.
+fn chat_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    use super::chat_view::{self, ChatViewMsg};
+    let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
+        return None;
+    };
+    let message = match key {
+        Key::Character(c)
+            if c.eq_ignore_ascii_case("f") && modifiers.control() && !modifiers.shift() =>
+        {
+            ChatViewMsg::FindOpen
+        }
+        Key::Named(Named::F3) if app.chat.view.find.is_some() => {
+            ChatViewMsg::FindStep(if modifiers.shift() { -1 } else { 1 })
+        }
+        Key::Named(Named::Enter) if app.chat.view.find.is_some() && modifiers.shift() => {
+            ChatViewMsg::FindStep(-1)
+        }
+        Key::Named(Named::Escape) if app.chat.view.find.is_some() => ChatViewMsg::FindClose,
+        Key::Named(Named::Escape) => return Some(chat_view::interrupt(app)),
+        _ => return None,
+    };
+    Some(chat_view::update(app, message))
+}
+
 /// Whether a terminal is on the screen; only then may a key no field used go to it. Anywhere else
 /// Enter could answer an agent's question the user does not see.
-fn terminal_shown(app: &App) -> bool {
+pub(super) fn terminal_shown(app: &App) -> bool {
     matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
         && !app.show_settings
         && app.recording_replay.is_none()
@@ -275,7 +309,7 @@ fn copy_selection(app: &mut App) -> Task<Msg> {
     let Some(selection) = pane.selection.take() else {
         return Task::none();
     };
-    let text = selection.text(&pane.reading_lines());
+    let text = pane.selected_text(selection);
     if text.is_empty() {
         return Task::none();
     }
@@ -290,11 +324,13 @@ pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
         }
         return Task::none();
     }
-    if let Some(pane) = app.panes.get(app.focused) {
-        app.send(Message::Input {
-            session: pane.snapshot.session,
-            bytes,
-        });
+    if let Some(session) = super::drawer::input_target(app) {
+        app.send(Message::Input { session, bytes });
+        return Task::none();
+    }
+    if let Some(session) = app.panes.get(app.focused).map(|p| p.snapshot.session) {
+        super::when_done::typed(app, session, &bytes);
+        app.send(Message::Input { session, bytes });
     }
     Task::none()
 }

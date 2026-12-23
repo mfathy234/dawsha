@@ -120,6 +120,20 @@ pub fn cached_segments<'a>(
         .map(|(_, segments, _)| segments.as_slice())
 }
 
+/// The file a text names at its start. Nothing is looked at here; opening it checks the path.
+pub fn first_ref(text: &str) -> Option<FileRef> {
+    let line = text.trim().lines().next()?;
+    let (start, end) = tokens(line).into_iter().next()?;
+    let (path, at, column) = split_location(line.get(start..end)?)?;
+    // Stricter than a link's test: a word that only ends in a colon offers nothing to open.
+    let named = path.contains(['/', '\\']) || Path::new(path).extension().is_some();
+    (start == 0 && named).then(|| FileRef {
+        path: path.replace('\\', "/"),
+        line: at,
+        column,
+    })
+}
+
 /// Whether a terminal link should be underlined in the current input state.
 pub fn link_should_underline(
     control: bool,

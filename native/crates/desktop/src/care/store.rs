@@ -3,6 +3,7 @@
 //! The values are kept as read, so what cannot be understood stays in the file.
 
 use super::{clean_name, Mine, Note, Snooze, SnoozeKind, Tag, NOTE_MAX};
+use crate::when_done::{read_rule, rule_json};
 use serde_json::{json, Map, Value};
 
 const KEYS: [&str; 4] = ["workspace", "keptSessions", "spendLimits", "spendWarned"];
@@ -65,6 +66,7 @@ fn read_mine(pane: &Value) -> Mine {
         starred: pane.get("starred") == Some(&Value::Bool(true)),
         note: care.and_then(|c| c.get("note")).and_then(read_note),
         snooze: care.and_then(|c| c.get("snooze")).and_then(read_snooze),
+        rule: care.and_then(|c| c.get("rule")).and_then(read_rule),
     }
 }
 
@@ -145,12 +147,14 @@ fn write_pane(pane: &mut Map<String, Value>, mine: &Mine) {
         };
         json!({ "kind": kind, "until": s.until, "label": s.label })
     });
-    if note.is_none() && snooze.is_none() && !pane.contains_key("care") {
+    let rule = mine.rule.as_ref().map(rule_json);
+    if note.is_none() && snooze.is_none() && rule.is_none() && !pane.contains_key("care") {
         return;
     }
     if let Some(care) = object_in(pane, "care") {
         put(care, "note", note, old.note.is_some());
         put(care, "snooze", snooze, old.snooze.is_some());
+        put(care, "rule", rule, old.rule.is_some());
         if care.is_empty() {
             pane.remove("care");
         }
@@ -373,6 +377,7 @@ fn check(raw: &Map<String, Value>, warnings: &mut Vec<String>) {
                         || tab.and_then(|t| t.get("name")).is_some() && mine.name.is_none()
                         || care.and_then(|c| c.get("note")).is_some() && mine.note.is_none()
                         || care.and_then(|c| c.get("snooze")).is_some() && mine.snooze.is_none()
+                        || care.and_then(|c| c.get("rule")).is_some() && mine.rule.is_none()
                 });
                 if bad {
                     warn("Part of workspace");

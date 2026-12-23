@@ -1,10 +1,13 @@
 //! When each command of the table can run, and the messages that run it.
 
+use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::term_tools::TermMsg;
 use crate::app::tools::{ToolPage, ToolsMsg};
+use crate::app::when_done::RuleMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::delivery_ui::DeliveryMsg;
 use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
@@ -12,6 +15,7 @@ use crate::frame::model::State;
 use crate::panel::PanelTab;
 use crate::sessions_prefs::GridStyle;
 use crate::updates::{UpdateMode, UpdateStatus};
+use dawsha_core::ids::SessionId;
 use dawsha_lsp::nav_client::NavQuery;
 use dawsha_lsp::nav_extras::CallDirection;
 
@@ -56,7 +60,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
     }
     match id {
         "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
-        | "pane.close" => has_pane,
+        | "pane.close" | "session.when-done" => has_pane,
         "pane.next-attention" => next_attention(app).is_some(),
         "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
             folder(app).is_some()
@@ -85,6 +89,11 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
                 )
         }
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
+        _ if id.starts_with("terminal.") => {
+            matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
+                && app.panes.get(app.focused).is_some()
+                && (id != "terminal.reading" || app.panes[app.focused].kind.agent().is_some())
+        }
         _ => true,
     }
 }
@@ -108,6 +117,15 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
             .unwrap_or_default()
     };
     match id {
+        // Over the terminal while one is shown, else over the chat.
+        "terminal.reading" if app.layout == Layout::Chat => {
+            vec![Msg::ChatView(ChatViewMsg::SummaryOpen)]
+        }
+        "terminal.reading" => vec![Msg::Term(TermMsg::ToggleSummary)],
+        "terminal.reading-fold" => vec![Msg::Term(TermMsg::ToggleReading)],
+        "terminal.outline" => vec![Msg::Term(TermMsg::ToggleOutline)],
+        "terminal.previous-block" => vec![Msg::Term(TermMsg::JumpBlock(-1))],
+        "terminal.next-block" => vec![Msg::Term(TermMsg::JumpBlock(1))],
         "pane.maximize" if app.layout == Layout::Focus => {
             vec![Msg::Sidebar(SidebarMsg::Restore)]
         }
@@ -194,6 +212,9 @@ pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
             crate::app::session_timeline::TimelineMsg::Open,
         )],
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
+        "session.when-done" => session(app)
+            .map(|id| vec![Msg::WhenDone(RuleMsg::Open(SessionId(id)))])
+            .unwrap_or_default(),
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
         "layout.restore-earlier" => vec![Msg::Layouts(LayoutMsg::RestoreEarlier)],
         "layout.save" => vec![Msg::Layouts(LayoutMsg::Save)],

@@ -4,7 +4,7 @@ use super::Palette;
 use crate::settings::{Settings, Theme};
 use crate::ui::look::mix;
 use iced::Color;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 const WARM_HUE: f32 = 60.0;
 const MIN_TEXT_CONTRAST: f32 = 4.5;
@@ -98,9 +98,4 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> bool {
         .and_then(|v| v.get("tone"))
         .and_then(Value::as_str)
         == Some("warm")
-}
-
-pub(crate) fn write(warm: bool, obj: &mut Map<String, Value>) {
-    let tone = if warm { "warm" } else { "cool" };
-    obj.insert("appearance".into(), json!({ "tone": tone }));
 }

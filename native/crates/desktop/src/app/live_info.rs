@@ -2,6 +2,7 @@
 
 use super::panes::resize_all;
 use super::{App, Layout, Msg};
+use crate::codex_status::CodexCache;
 use crate::layout::Rect;
 use crate::live_info::{foot, Fit, Foot};
 use crate::pane::Pane;
@@ -19,6 +20,7 @@ const READ_EVERY: Duration = Duration::from_secs(2);
 pub struct StatusRead {
     infos: Vec<StatusInfo>,
     cache: HashMap<PathBuf, CachedStatus>,
+    codex_cache: CodexCache,
 }
 
 /// The footer of one pane, from what the window holds now.
@@ -60,7 +62,9 @@ pub(super) fn footers(app: &App, visible: &[(usize, Rect)]) -> HashSet<SessionId
             continue;
         };
         let session = pane.snapshot.session;
-        if !peek && pane_foot(app, pane).is_some_and(|foot| foot.shows(fit(app, rect.w))) {
+        let ruled = app.rule_line(*index).is_some();
+        if !peek && (ruled || pane_foot(app, pane).is_some_and(|foot| foot.shows(fit(app, rect.w))))
+        {
             footers.insert(session);
         } else {
             footers.remove(&session);
@@ -84,19 +88,43 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         .panes
         .iter()
         .any(|pane| pane.kind == crate::pane::Kind::Claude);
-    let Some(dir) = app.agent_settings.user_data.as_ref() else {
-        return Task::none();
-    };
-    if !claude || app.live.reading {
+    let dir = app
+        .agent_settings
+        .user_data
+        .as_ref()
+        .filter(|_| claude)
+        .map(|data| data.join("status"));
+    let codex: Vec<String> = app
+        .panes
+        .iter()
+        .filter(|pane| pane.kind == crate::pane::Kind::Codex)
+        .filter_map(|pane| pane.agent_session.clone())
+        .collect();
+    let home = app
+        .locations
+        .sessions
+        .as_ref()
+        .map(|homes| homes.codex.clone())
+        .filter(|_| !codex.is_empty());
+    if (dir.is_none() && home.is_none()) || app.live.reading {
         return Task::none();
     }
-    let dir = dir.join("status");
     let mut cache = app.live.cache.clone();
+    let mut codex_cache = app.live.codex_cache.clone();
     app.live.reading = true;
     Task::perform(
         async move {
-            let infos = dawsha_status::read_status_dir(&dir, &mut cache, SystemTime::now());
-            StatusRead { infos, cache }
+            let mut infos = dir.map_or_else(Vec::new, |dir| {
+                dawsha_status::read_status_dir(&dir, &mut cache, SystemTime::now())
+            });
+            if let Some(home) = home {
+                infos.extend(crate::codex_status::read(&home, &codex, &mut codex_cache));
+            }
+            StatusRead {
+                infos,
+                cache,
+                codex_cache,
+            }
         },
         Msg::LiveStatusRead,
     )
@@ -106,6 +134,7 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
 pub(super) fn read(app: &mut App, read: StatusRead) {
     app.live.reading = false;
     app.live.cache = read.cache;
+    app.live.codex_cache = read.codex_cache;
     let mut statuses: HashMap<String, StatusInfo> = HashMap::new();
     for info in read.infos {
         let newer = statuses

@@ -1,6 +1,7 @@
 //! Settings > Appearance: theme, accent, layout, companion, sessions, fonts and the background picture.
 
 use super::{action, choice, line, subhead, toggle, Block, Item, Keys};
+use super::{app_style, behaviour};
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::sessions_prefs::GridStyle;
@@ -45,8 +46,7 @@ fn inner_width(app: &App) -> f32 {
     page.min(640.0) - 2.0 * ui::tokens::SP4
 }
 
-fn theme_grid(app: &App, look: &Look) -> Element<'static, Msg> {
-    let inner = inner_width(app);
+pub(super) fn theme_grid(app: &App, look: &Look, inner: f32) -> Element<'static, Msg> {
     let count = if inner >= THREE_CARDS { 3 } else { 2 };
     let card = (inner - GRID_GAP * (count as f32 - 1.0)) / count as f32;
     let mut grid = Column::new().spacing(GRID_GAP);
@@ -85,7 +85,7 @@ fn theme_block<'a>(app: &App, look: &Look) -> Item<'a> {
     let step = |to: usize| Some(Msg::SetTheme(Theme::ALL[to % Theme::ALL.len()]));
     let face = column![
         ui::subhead(look, "Theme", vec![reset.into()]),
-        container(theme_grid(app, look)).padding([0.0, ui::tokens::SP4])
+        container(theme_grid(app, look, inner_width(app))).padding([0.0, ui::tokens::SP4])
     ]
     .spacing(ui::tokens::SP2)
     .padding(iced::Padding {
@@ -222,7 +222,11 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let s = &app.settings;
     let prefs = &s.sessions;
     let mut items = vec![
+        app_style::desktop_card(app, look),
+        behaviour::theme_button(look),
         theme_block(app, look),
+        app_style::panes_row(app, look),
+        app_style::frame_row(app, look),
         choice(
             look,
             "Tone",

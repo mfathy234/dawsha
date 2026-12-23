@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-mod checks;
+pub(super) mod checks;
 mod commit;
 mod diff;
 mod rewind;
@@ -42,6 +42,7 @@ pub use commit::CommitRead;
 use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
+pub(in crate::app) use rewind::restore_mark;
 pub use rewind::{Preview, RewindMsg, Row};
 pub(super) use try_again::tick as name_tried;
 pub use try_again::TryMade;
@@ -207,7 +208,12 @@ pub(super) fn read(app: &mut App) -> Task<Msg> {
     Task::batch(tasks)
 }
 
-fn store_snapshot(app: &App, session: SessionId, message: String, seen_after: u64) -> Task<Msg> {
+pub(super) fn store_snapshot(
+    app: &App,
+    session: SessionId,
+    message: String,
+    seen_after: u64,
+) -> Task<Msg> {
     let (Some(folder), Some(id)) = (folder_of(app, session), agent_id(app, session)) else {
         return Task::none();
     };
@@ -222,6 +228,15 @@ fn store_snapshot(app: &App, session: SessionId, message: String, seen_after: u6
         },
         |result| msg(TurnMsg::Snapshot(result)),
     )
+}
+
+/// The restore points kept for these messages.
+pub(super) fn checkpoint_refs(
+    folder: &str,
+    session: &str,
+    ids: &[String],
+) -> std::collections::BTreeMap<String, String> {
+    dawsha_turns::checkpoint_store::list_checkpoints(folder, session, ids)
 }
 
 /// Types a message into an agent and presses Enter; false when the agent cannot take one.

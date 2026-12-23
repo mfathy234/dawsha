@@ -111,7 +111,7 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
                 .as_ref()
                 .filter(|draft| app.files.scm.selected.as_ref() != Some(&draft.path))
                 .map(|draft| draft.path.clone());
-            app.files.scm.panel.editing = draft;
+            app.files.scm.panel.editing = draft.map(typed_back);
             if let Some(path) = elsewhere {
                 return scm_panel::update(app, ScmUi::Open(path));
             }
@@ -122,7 +122,7 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
             }
         }
         ScmUi::CommentSave => save(app),
-        ScmUi::CommentCancel => app.files.scm.panel.editing = None,
+        ScmUi::CommentCancel => cancel(app),
         ScmUi::CommentDelete(id) => ask_delete(app, id),
         ScmUi::CommentDeleteConfirm(yes) => {
             if let Some((id, _)) = app.files.scm.panel.pending_delete.take().filter(|_| yes) {
@@ -172,7 +172,7 @@ fn keep_editing(app: &mut App) {
     {
         save(app);
     } else {
-        app.files.scm.panel.editing = None;
+        cancel(app);
     }
 }
 
@@ -185,6 +185,66 @@ pub fn settle(app: &mut App) {
     if left {
         keep_editing(app);
     }
+    reopen(app);
+}
+
+/// The comment as its box shows it: with the words that were still being typed.
+fn typed_back(mut draft: ReviewDraft) -> ReviewDraft {
+    if let Some(typed) = draft.typed.take() {
+        draft.text = typed;
+    }
+    draft
+}
+
+/// Opens the box again on a half-typed comment of the file shown.
+fn reopen(app: &mut App) {
+    if app.files.scm.panel.editing.is_some() {
+        return;
+    }
+    let Some(path) = app.files.scm.selected.as_ref() else {
+        return;
+    };
+    let found = app.settings.review_drafts.iter().find(|draft| {
+        draft.typed.is_some()
+            && draft.status == DraftStatus::Open
+            && &draft.path == path
+            && same_folder(Some(&draft.folder), app.files.folder.as_deref())
+    });
+    app.files.scm.panel.editing = found.cloned().map(typed_back);
+}
+
+/// Saves the words in the open box beside the comments, without making them a comment.
+pub fn keep_typed(app: &mut App) {
+    let Some(open) = app.files.scm.panel.editing.clone() else {
+        return;
+    };
+    if open.text.trim().is_empty() {
+        cancel(app);
+        return;
+    }
+    store(app, |drafts| {
+        match drafts.iter_mut().find(|old| old.id == open.id) {
+            Some(old) => old.typed = (old.text != open.text).then(|| open.text.clone()),
+            None => drafts.push(ReviewDraft {
+                typed: Some(open.text.clone()),
+                text: String::new(),
+                ..open.clone()
+            }),
+        }
+    });
+}
+
+/// Closes the box and forgets what was typed in it; a comment never saved goes with it.
+fn cancel(app: &mut App) {
+    let Some(open) = app.files.scm.panel.editing.take() else {
+        return;
+    };
+    store(app, |drafts| {
+        for draft in drafts.iter_mut().filter(|draft| draft.id == open.id) {
+            draft.typed = None;
+        }
+        drafts.retain(|draft| draft.id != open.id || !draft.text.trim().is_empty());
+    });
 }
 
 fn add(app: &mut App, path: String, line: usize) {
@@ -210,6 +270,7 @@ fn add(app: &mut App, path: String, line: usize) {
         hash: review_drafts::line_hash(text),
         snippet: review_drafts::snippet_at(&lines, line, &added),
         text: String::new(),
+        typed: None,
         status: DraftStatus::Open,
         created_at,
         sent_at: None,

@@ -1,6 +1,7 @@
 //! Saved Claude accounts and the signed-in agents, as the side panel lists them.
 
 use super::account_card::{account_card, CardState};
+use super::stops::Stops;
 use crate::accounts_view::AccountsView;
 use crate::agent_accounts::{AccountKind, AgentAccount};
 use crate::app::{App, Msg};
@@ -79,7 +80,13 @@ fn account_list(view: &AccountsView, state: &CardState<'_>, look: Look) -> Eleme
         ));
     }
     for index in 0..view.rows.len() {
-        list = list.push(account_card(&view.rows, index, state, look));
+        list = list.push(account_card(
+            &view.rows,
+            index,
+            state,
+            look,
+            &Stops::new(None),
+        ));
     }
     list = list.push(add_control(view.pending_add, state.busy, look));
     if !view.rows.is_empty() {

@@ -108,7 +108,7 @@ fn head(
         collection["id"].as_str().unwrap_or(""),
         folder.unwrap_or("")
     );
-    let picker = ui::picker(look, scopes, &selected, |value| {
+    let picker = ui::compact_picker(look, scopes, &selected, |value| {
         let (collection, folder) = value.split_once('\n').unwrap_or((&value, ""));
         Msg::Http(HttpMsg::RunnerScope(
             collection.to_owned(),
@@ -246,10 +246,10 @@ fn settings(state: &HttpState, look: &Look, order: &[String]) -> Element<'static
     let chosen = active_environment(state)
         .and_then(|item| item["id"].as_str())
         .unwrap_or("");
-    let environment = ui::picker(look, environments, chosen, |id| {
+    let environment = ui::compact_picker(look, environments, chosen, |id| {
         Msg::Http(HttpMsg::SetEnvironment((!id.is_empty()).then_some(id)))
     });
-    let failure = ui::picker(
+    let failure = ui::compact_picker(
         look,
         vec![
             Choice::new("continue", "Keep going"),

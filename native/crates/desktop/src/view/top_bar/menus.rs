@@ -15,10 +15,14 @@ pub(in crate::view) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     responsive(move |size| {
         ui::popup_layer(
             ui::menu(&look, crate::view::sessions::WIDTH, view_items(app, &look)),
-            Anchor::At(
-                super::plan::plan(app, size.width).view_menu_x(),
-                TOP_BAR - SP1,
-            ),
+            if app.settings.appearance.framed() {
+                Anchor::At(app.sidebar_width() + SP4, crate::theme::FRAME_BAR - SP1)
+            } else {
+                Anchor::At(
+                    super::plan::plan(app, size.width).view_menu_x(),
+                    TOP_BAR - SP1,
+                )
+            },
             Msg::ToggleViewMenu,
         )
     })
@@ -143,7 +147,12 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
     ));
     ui::popup_layer(
         ui::menu(&look, 280.0, items),
-        Anchor::TopEnd(ui::tokens::SP4),
+        // Under the sidebar's New session row in the Sidebar frame.
+        if app.settings.appearance.framed() {
+            Anchor::At(ui::tokens::SP2, 84.0)
+        } else {
+            Anchor::TopEnd(ui::tokens::SP4)
+        },
         Msg::ToggleNew,
     )
 }
@@ -173,11 +182,43 @@ pub(in crate::view) fn status_toast(app: &App, p: Palette) -> Option<Element<'_,
     } else {
         app.status.clone()
     };
+    let severity = if failed_setup.is_some() {
+        Severity::Error
+    } else {
+        tone(&message)
+    };
     Some(ui::toast(
         &look,
-        Severity::Error,
+        severity,
         message,
         actions,
         Msg::DismissStatus,
     ))
+}
+
+/// How a status reads: something that was done is not shown as an error, and something only partly
+/// done is a warning. Everything else stays an error.
+fn tone(message: &str) -> Severity {
+    const DONE: [&str; 9] = [
+        "Opened ",
+        "Sent ",
+        "Added ",
+        "Starting ",
+        "Removed ",
+        "Closed ",
+        "Recording title saved",
+        "Dawsha will merge ",
+        "The queue has finished",
+    ];
+    let done = DONE.iter().any(|start| message.starts_with(start))
+        || message.ends_with(" is back.")
+        || message.ends_with(" are back.")
+        || message.contains(" snoozed: ");
+    if !done {
+        Severity::Error
+    } else if message.contains("Not opened:") || message.contains(", but ") {
+        Severity::Warning
+    } else {
+        Severity::Info
+    }
 }

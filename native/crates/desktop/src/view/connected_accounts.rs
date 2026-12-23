@@ -1,5 +1,6 @@
 //! Connected GitHub and Azure DevOps accounts, secret token controls and Board visibility.
 
+use super::stops::Stops;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::connected_accounts_ui::{
@@ -11,6 +12,7 @@ use dawsha_devops::model::{AccountStatus, ProviderKind};
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 
+const TOKEN_FIELD: &str = "connected-token";
 const REFRESH_MINUTES: [u64; 4] = [1, 5, 10, 15];
 
 fn interval(minutes: u64) -> String {
@@ -55,7 +57,12 @@ fn title_of(account: &AccountStatus) -> String {
 }
 
 /// One account: who it is and how it stands, its one action, and the rest behind a menu.
-fn account_row(app: &App, look: &Look, account: &AccountStatus) -> Element<'static, Msg> {
+fn account_row(
+    app: &App,
+    look: &Look,
+    account: &AccountStatus,
+    stops: &Stops,
+) -> Element<'static, Msg> {
     let state = &app.connected_accounts;
     let idle = !state.busy;
     let (main, more) = account_actions(account);
@@ -75,35 +82,34 @@ fn account_row(app: &App, look: &Look, account: &AccountStatus) -> Element<'stat
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
     if let Some(action) = main {
-        head = head.push(
-            ui::btn(look, Kind::Default, action.label()).on_press_maybe(
-                (idle || action == AccountAction::CopyCommand)
-                    .then(|| message(action_message(action, account))),
-            ),
-        );
+        let press = (idle || action == AccountAction::CopyCommand)
+            .then(|| message(action_message(action, account)));
+        let button = ui::btn(look, Kind::Default, action.label()).on_press_maybe(press.clone());
+        head = head.push(stops.stop(look, button, press));
     }
     let listed = state
         .menu_for
         .as_ref()
         .is_some_and(|open| same_account(open, account));
     if !more.is_empty() {
-        head = head.push(ui::icon_btn(
+        let press = Some(message(CMsg::ToggleMenu(account.clone())));
+        let button = ui::icon_btn(
             look,
             ui::icons::MORE,
             "More actions",
             ui::IconSize::Md,
             listed,
-            Some(message(CMsg::ToggleMenu(account.clone()))),
-        ));
+            press.clone(),
+        );
+        head = head.push(stops.stop(look, button, press));
     }
     let mut content = column![head].spacing(ui::tokens::SP2);
     if listed {
         let mut rest = row![Space::new().width(Length::Fill)].spacing(ui::tokens::SP2);
         for action in more {
-            rest = rest.push(
-                ui::btn(look, Kind::Ghost, action.label())
-                    .on_press_maybe(idle.then(|| message(action_message(action, account)))),
-            );
+            let press = idle.then(|| message(action_message(action, account)));
+            let button = ui::btn(look, Kind::Ghost, action.label()).on_press_maybe(press.clone());
+            rest = rest.push(stops.stop(look, button, press));
         }
         content = content.push(rest);
     }
@@ -112,22 +118,36 @@ fn account_row(app: &App, look: &Look, account: &AccountStatus) -> Element<'stat
         .as_ref()
         .is_some_and(|target| same_account(target, account))
     {
+        let field = ui::field(
+            look,
+            "Personal access token",
+            state.token_draft.expose().to_string(),
+        )
+        .id(iced::widget::Id::new(TOKEN_FIELD))
+        .secure()
+        .on_input(|text| message(CMsg::TokenChanged(text.into())))
+        .on_submit(message(CMsg::SaveToken));
+        let save = idle.then(|| message(CMsg::SaveToken));
+        let cancel = idle.then(|| message(CMsg::CancelToken));
         content = content
-            .push(
-                ui::field(
-                    look,
-                    "Personal access token",
-                    state.token_draft.expose().to_string(),
-                )
-                .secure()
-                .on_input(|text| message(CMsg::TokenChanged(text.into()))),
-            )
+            .push(stops.stop(
+                look,
+                field,
+                Some(Msg::SettingsScreen(SettingsMsg::FocusId(TOKEN_FIELD))),
+            ))
             .push(
                 row![
-                    ui::btn(look, Kind::Primary, "Check and save token")
-                        .on_press_maybe(idle.then(|| message(CMsg::SaveToken))),
-                    ui::btn(look, Kind::Default, "Cancel")
-                        .on_press_maybe(idle.then(|| message(CMsg::CancelToken))),
+                    stops.stop(
+                        look,
+                        ui::btn(look, Kind::Primary, "Check and save token")
+                            .on_press_maybe(save.clone()),
+                        save,
+                    ),
+                    stops.stop(
+                        look,
+                        ui::btn(look, Kind::Default, "Cancel").on_press_maybe(cancel.clone()),
+                        cancel,
+                    ),
                 ]
                 .spacing(ui::tokens::SP2),
             );
@@ -148,8 +168,14 @@ fn inset(content: impl Into<Element<'static, Msg>>) -> Element<'static, Msg> {
 
 /// The Connected accounts section rendered inside the Settings page.
 pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
+    stopped_section(app, p, &Stops::new(None))
+}
+
+/// [`section`] with its keyboard stops.
+pub(super) fn stopped_section(app: &App, p: Palette, stops: &Stops) -> Element<'static, Msg> {
     let look = Look::new(p);
     let state = &app.connected_accounts;
+    let press = (!state.busy).then(|| message(CMsg::Refresh));
     let check = ui::btn(
         &look,
         Kind::Ghost,
@@ -160,7 +186,8 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
         },
     )
     .size(ui::Size::Sm)
-    .on_press_maybe((!state.busy).then(|| message(CMsg::Refresh)));
+    .on_press_maybe(press.clone());
+    let check = stops.stop(&look, check, press);
     let mut body = column![inset(ui::t(
         &look,
         Role::Secondary,
@@ -184,7 +211,7 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
     }
     if let Some(snapshot) = state.snapshot.as_ref() {
         for account in &snapshot.accounts {
-            body = body.push(account_row(app, &look, account));
+            body = body.push(account_row(app, &look, account, stops));
         }
         body = body.push(
             iced::widget::container(ui::group_header(&look, "Projects on the Board", vec![]))
@@ -208,12 +235,19 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
                         .clone()
                         .unwrap_or_else(|| "No supported remote".into()),
                 ),
-                ui::toggle(&look, visible, move |show| {
-                    message(CMsg::ShowProject {
-                        id: project_id.clone(),
-                        show,
-                    })
-                }),
+                stops.stop(
+                    &look,
+                    ui::toggle(&look, visible, move |show| {
+                        message(CMsg::ShowProject {
+                            id: project_id.clone(),
+                            show,
+                        })
+                    }),
+                    Some(message(CMsg::ShowProject {
+                        id: project.id.clone(),
+                        show: !visible,
+                    })),
+                ),
             ));
         }
     } else if state.busy {
@@ -249,13 +283,23 @@ pub fn section(app: &App, p: Palette) -> Element<'static, Msg> {
         &look,
         "Refresh",
         Some("Background refresh is read-only. Dawsha asks before posting a review, commenting, resolving a thread or rerunning a pipeline.".into()),
-        ui::dropdown(
-            trigger,
-            menu,
-            Msg::SettingsScreen(SettingsMsg::RefreshMenu(false)),
+        stops.stop(
+            &look,
+            ui::dropdown(
+                trigger,
+                menu,
+                Msg::SettingsScreen(SettingsMsg::RefreshMenu(false)),
+            ),
+            // With the keyboard, Enter takes the next interval.
+            Some(Msg::SettingsScreen(SettingsMsg::Refresh(
+                REFRESH_MINUTES[REFRESH_MINUTES
+                    .iter()
+                    .position(|each| *each == minutes)
+                    .map_or(0, |at| (at + 1) % REFRESH_MINUTES.len())],
+            ))),
         ),
     ));
-    let panel = ui::card_rows(&look, "Accounts", vec![check.into()], body);
+    let panel = ui::card_rows(&look, "Accounts", vec![check], body);
     if let Some(account) = state.remove_account.as_ref() {
         let confirm = ui::confirm(
             &look,

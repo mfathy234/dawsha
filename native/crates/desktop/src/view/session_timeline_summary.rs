@@ -60,20 +60,18 @@ pub(super) fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if let Some(cost) = cost(app) {
         parts.push(format!("${cost:.2}"));
     }
-    let mut line = row![
+    let line = row![
         ui::line(look, Role::Secondary, Ink::Text3, parts.join(" · ")),
         Space::new().width(Length::Fill),
     ]
     .align_y(Alignment::Center);
-    if app.panel.timeline.past.is_none() {
-        line = line.push(
-            ui::btn(look, Kind::Primary, "Replay")
-                .icon(icons::REPLAY)
-                .size(Size::Sm)
-                .on_press(send(TimelineMsg::Replay)),
-        );
-    }
-    line.into()
+    line.push(
+        ui::btn(look, Kind::Primary, "Replay")
+            .icon(icons::REPLAY)
+            .size(Size::Sm)
+            .on_press(send(TimelineMsg::Replay)),
+    )
+    .into()
 }
 
 /// The bar of the time spent in each state, with its legend.

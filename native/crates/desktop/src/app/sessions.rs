@@ -263,6 +263,7 @@ fn send_reply(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.sessions.reply.clear();
+    super::when_done::typed(app, session, &bytes);
     app.send(Message::Input { session, bytes });
     super::chat::submit_later(session, kind)
 }

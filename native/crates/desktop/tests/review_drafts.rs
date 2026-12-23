@@ -2,7 +2,7 @@
 
 use dawsha_desktop::app::files::review::settle;
 use dawsha_desktop::app::App;
-use dawsha_desktop::review_drafts::parse;
+use dawsha_desktop::review_drafts::{parse, sendable, to_json};
 use dawsha_desktop::settings::Settings;
 use serde_json::json;
 
@@ -38,4 +38,16 @@ fn a_typed_comment_is_saved_when_another_file_is_shown() {
     assert!(app.files.scm.panel.editing.is_none());
     assert_eq!(app.settings.review_drafts.len(), 1);
     assert_eq!(app.settings.review_drafts[0].id, "typed");
+}
+
+#[test]
+fn words_still_in_the_box_at_close_are_saved_and_never_sent() {
+    let mut row = draft("typed", "src/a.ts");
+    row["text"] = json!("");
+    row["typed"] = json!("half a thought");
+
+    let drafts = parse(Some(&json!([row])));
+
+    assert!(sendable(&drafts, r"C:\work\acme").is_empty());
+    assert_eq!(to_json(&drafts)[0]["typed"], "half a thought");
 }

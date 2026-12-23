@@ -213,10 +213,9 @@ fn search(app: &App, look: &Look, width: f32) -> Element<'static, Msg> {
     .align_x(Horizontal::Right)
     .align_y(Vertical::Center)
     .padding(Padding::ZERO.right(ui::tokens::SP1));
-    ui::on_escape(
-        container(stack![field, clear]).width(Length::Fixed(width)),
-        act(Wm::ClearSearch),
-    )
+    container(stack![field, clear])
+        .width(Length::Fixed(width))
+        .into()
 }
 
 fn filters(app: &App, look: &Look, search_width: f32) -> Element<'static, Msg> {
@@ -228,7 +227,8 @@ fn filters(app: &App, look: &Look, search_width: f32) -> Element<'static, Msg> {
         let name = ui::fit_width(&option.project, room, Role::Body, None);
         ui::Choice::new(option.project_id, format!("{name}{count}"))
     }));
-    row![
+    let clears = !app.work.search.is_empty() && app.work.edit.is_none() && !app.dialog_open();
+    let line = row![
         search(app, look, search_width),
         ui::select_field(
             look,
@@ -239,8 +239,8 @@ fn filters(app: &App, look: &Look, search_width: f32) -> Element<'static, Msg> {
         ),
     ]
     .spacing(ui::tokens::SP3)
-    .align_y(Vertical::Center)
-    .into()
+    .align_y(Vertical::Center);
+    ui::watch::escape_in_order(line, clears.then(|| act(Wm::ClearSearch)))
 }
 
 /// The page tabs at the start and the filters at the end, on one line while both fit.

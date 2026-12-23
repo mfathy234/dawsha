@@ -76,10 +76,48 @@ fn clean(text: String) -> String {
                 .find(&format!("</{tag}>"))
                 .map(|offset| start + offset + tag.len() + 3)
                 .unwrap_or(value.len());
-            value.replace_range(start..end, " ");
+            cut(&mut value, start, end);
         }
     }
-    value.split_whitespace().collect::<Vec<_>>().join(" ")
+    // Line breaks stay: paragraphs, lists, tables and fences are read from them.
+    value
+        .replace("\r\n", "\n")
+        .trim_matches(['\n', '\r'])
+        .trim_end()
+        .to_string()
+}
+
+/// Takes a tagged block out, leaving one space where it stood inside a line.
+fn cut(value: &mut String, start: usize, end: usize) {
+    let head = value[..start].trim_end_matches([' ', '\t']).len();
+    let tail = value.len() - value[end..].trim_start_matches([' ', '\t']).len();
+    let inside = head > 0
+        && tail < value.len()
+        && !value[..head].ends_with('\n')
+        && !value[tail..].starts_with(['\n', '\r']);
+    value.replace_range(head..tail, if inside { " " } else { "" });
+}
+
+/// The words of the quiet row where the person stopped the agent.
+pub const INTERRUPTED: &str = "Stopped";
+/// The words of the quiet row where the agent summed up the conversation so far.
+pub const COMPACTED: &str = "Conversation compacted";
+
+fn notice(out: &mut Vec<Turn>, text: &str, detail: String) {
+    out.push(Turn {
+        role: "notice".into(),
+        text: text.into(),
+        detail,
+        ..Turn::default()
+    });
+}
+
+/// The summary a compaction left belongs to its row, which the boundary record may have written already.
+fn compacted(out: &mut Vec<Turn>, summary: &str) {
+    match out.last_mut().filter(|turn| turn.text == COMPACTED) {
+        Some(row) => row.detail = summary.trim().to_string(),
+        None => notice(out, COMPACTED, summary.trim().to_string()),
+    }
 }
 
 fn push(out: &mut Vec<Turn>, role: &str, text: String) {
@@ -177,14 +215,18 @@ fn claude_record(record: &Value, out: &mut Vec<Turn>) {
         let text = content_text(content);
         let images = inline_images(content);
         let before = out.len();
-        if !text.trim().starts_with('<') && !text.trim().starts_with("[Request interrupted") {
+        if record.get("isCompactSummary").and_then(Value::as_bool) == Some(true) {
+            compacted(out, &text);
+        } else if text.trim().starts_with("[Request interrupted") {
+            notice(out, INTERRUPTED, String::new());
+        } else if !text.trim().starts_with('<') {
             push_with_images(out, "user", text.trim().into(), images);
         } else if !images.is_empty() {
             push_with_images(out, "user", String::new(), images);
         }
         if let (Some(id), Some(turn)) = (
             record.get("uuid").and_then(Value::as_str),
-            out.get_mut(before),
+            out.get_mut(before).filter(|turn| turn.role == "user"),
         ) {
             turn.id = id.into();
         }
@@ -195,12 +237,19 @@ fn claude_record(record: &Value, out: &mut Vec<Turn>) {
                     let output = content_text(part.get("content").unwrap_or(&Value::Null));
                     let id = part.get("tool_use_id").and_then(Value::as_str);
                     let failed = part.get("is_error").and_then(Value::as_bool) == Some(true);
+                    tools::answered(out, id, record.get("toolUseResult"));
                     if !tools::result(out, id, &output, failed) {
                         push(out, "tool", output);
                     }
                 }
             }
         }
+    } else if kind == "system"
+        && record.get("subtype").and_then(Value::as_str) == Some("compact_boundary")
+    {
+        let before = out.len();
+        notice(out, COMPACTED, String::new());
+        stamp(out, before, record);
     } else if kind == "assistant" {
         let before = out.len();
         if let Some(parts) = content.as_array() {

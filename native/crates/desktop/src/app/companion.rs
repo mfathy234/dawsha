@@ -30,6 +30,13 @@ pub(super) fn companion_tick(app: &mut App) {
         return;
     }
     if was_working && working == 0 && needs == 0 {
+        if !app
+            .settings
+            .pip
+            .quiet_at(crate::companion_prefs::minute_of_day())
+        {
+            pip_life::burst(app, 3, true);
+        }
         count(app, Stat::Cheer);
     }
     if app.companion.asleep && !slept {
@@ -39,6 +46,7 @@ pub(super) fn companion_tick(app: &mut App) {
 
 /// Pip was petted.
 pub(super) fn pet_counted(app: &mut App) {
+    pip_life::burst(app, 3, false);
     count(app, Stat::Pet);
 }
 
