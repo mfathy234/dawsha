@@ -17,10 +17,11 @@ mod files_scm_diff;
 mod files_scm_review;
 #[path = "files_scm_rows.rs"]
 mod files_scm_rows;
+pub(super) use files_scm_rows::{counts_of, letter};
 
 pub(super) use files_scm_dialogs::{scm_dialog, switch_dialog};
 pub(super) use files_scm_diff::changes;
-use files_scm_rows::{counts, counts_of, letter, letter_ink, rows};
+use files_scm_rows::{counts, letter_ink, rows};
 
 fn scm(message: ScmUi) -> Msg {
     Msg::Files(FilesMsg::Scm(message))

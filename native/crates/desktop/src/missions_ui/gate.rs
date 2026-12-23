@@ -15,6 +15,7 @@ pub enum MissionAction {
     Pause,
     Resume,
     Stop,
+    Abort,
     Retry,
     Recover,
     Handoff(usize),
@@ -96,6 +97,7 @@ pub fn ask_for(m: &MissionView, action: MissionAction, index: usize) -> Option<A
         )),
         MissionAction::Start => Some(start_ask(m, &mission)),
         MissionAction::Stop => stop_ask(m, index),
+        MissionAction::Abort => abort_ask(m),
         MissionAction::Retry => retry_ask(m, index),
         MissionAction::Recover => recover_ask(m, index),
         MissionAction::Handoff(worker) => handoff_ask(m, index, worker),
@@ -156,6 +158,24 @@ fn stop_ask(m: &MissionView, index: usize) -> Option<Ask> {
     })
 }
 
+/// The title of this question is the mission's name: the confirmation words its own heading and button around it.
+fn abort_ask(m: &MissionView) -> Option<Ask> {
+    if !matches!(m.status.as_str(), "running" | "paused") {
+        return None;
+    }
+    let mission = m.plan.title.lines().next().unwrap_or_default().to_string();
+    Some(Ask {
+        mission_id: m.id.clone(),
+        revision: m.revision,
+        effect: Effect::Command(Command::Abort),
+        body: "is ended for good. Running workers are stopped and nothing more starts. Worktrees, branches and finished work stay.".into(),
+        label: crate::ui::confirm_label(crate::ui::Verb::Abort, &mission),
+        title: mission,
+        danger: true,
+        commands: Vec::new(),
+    })
+}
+
 fn retry_ask(m: &MissionView, index: usize) -> Option<Ask> {
     let task = m.plan.tasks.get(index)?;
     if m.tasks.get(index)?.state != "failed" {
@@ -194,7 +214,7 @@ fn handoff_ask(m: &MissionView, index: usize, worker: usize) -> Option<Ask> {
     let task = m.plan.tasks.get(index)?;
     let member = m.plan.workers.get(worker)?;
     let state = m.tasks.get(index)?;
-    if state.state == "done" || state.active || m.status == "draft" {
+    if state.state == "done" || state.active || matches!(m.status.as_str(), "draft" | "aborted") {
         return None;
     }
     let name = task_name(m, index);

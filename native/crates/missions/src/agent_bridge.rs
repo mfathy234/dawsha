@@ -261,7 +261,11 @@ fn blocked_reason(m: &MissionView, index: usize) -> Option<String> {
     if m.status == "draft" {
         return Some("Waiting for approval in Dawsha.".into());
     }
-    (m.status == "paused").then(|| "The mission is paused.".to_string())
+    match m.status.as_str() {
+        "paused" => Some("The mission is paused.".to_string()),
+        "aborted" => Some("The mission was aborted.".to_string()),
+        _ => None,
+    }
 }
 
 fn detail(m: &MissionView) -> Value {

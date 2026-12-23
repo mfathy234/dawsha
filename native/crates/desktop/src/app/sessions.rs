@@ -34,6 +34,8 @@ pub struct SessionsState {
     pub agent: String,
     /// The reviewed sessions "Close all" is asking about.
     pub closing: Vec<u64>,
+    /// The session whose Changes tab lists every file.
+    pub all_changes: Option<u64>,
     /// The Done card being dragged.
     pub drag: Option<u64>,
     /// Whether the pointer is over the Reviewed column.
@@ -96,6 +98,10 @@ pub enum SessionsMsg {
     Drop,
     /// Show a Side panel tab.
     Tab(SideTab),
+    /// List every changed file of a session in the Changes tab.
+    AllChanges(u64),
+    /// Show a changed file's diff in Files: the session's folder and the path in its repository.
+    ChangedFile(String, String),
     /// Open or fold the Side panel.
     PanelOpen(bool),
     /// The pointer pressed the panel's edge.
@@ -399,6 +405,14 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             }
         }
         SessionsMsg::Tab(tab) => return show_side(app, tab),
+        SessionsMsg::AllChanges(session) => app.sessions.all_changes = Some(session),
+        SessionsMsg::ChangedFile(folder, path) => {
+            app.files.set_folder(Some(folder));
+            app.files.mode = crate::files_ui::FilesMode::SourceControl;
+            let shown = super::update(app, Msg::SetLayout(Layout::Files));
+            let diff = super::files::files_update(app, crate::files_ui::FilesMsg::ScmSelect(path));
+            return Task::batch([shown, diff]);
+        }
         SessionsMsg::PanelOpen(open) => {
             // Folded only for want of room: the other panel makes way.
             if open && app.panel.open && !app.side_shown(app.sessions_room()) {

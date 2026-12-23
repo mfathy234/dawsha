@@ -199,7 +199,7 @@ pub fn pill_tab<'a, M: Clone + 'a>(
     }
 }
 
-/// An open request's tab: rounded on top; the open one is the pane's colour.
+/// An open request's tab: rounded on top; the open one on the soft fill the other tab strips use.
 pub fn request_tab<'a, M: Clone + 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
@@ -229,7 +229,7 @@ pub fn request_tab<'a, M: Clone + 'a>(
         Color::TRANSPARENT,
     );
     if selected {
-        opened(look.p.surface, radius, tab)
+        opened(look.tab_fill, radius, tab)
     } else {
         tab.into()
     }

@@ -258,6 +258,9 @@ fn listed(lead: f32, widths: &[f32], chosen: Option<usize>, more: f32, width: f3
 
 /// The primary action of a mission: retry what failed, else approve, pause or resume.
 fn primary<'a>(m: &MissionView, look: &Look) -> Option<Element<'a, Msg>> {
+    if m.status == "aborted" {
+        return None;
+    }
     let failed = m.tasks.iter().position(|t| t.state == "failed");
     let (label, action, index) = match failed {
         Some(i) => (
@@ -281,7 +284,7 @@ fn primary<'a>(m: &MissionView, look: &Look) -> Option<Element<'a, Msg>> {
 
 fn header<'a>(m: &MissionView, look: &Look, compact: bool) -> Element<'a, Msg> {
     let mut actions = Vec::new();
-    if m.status != "running" && !m.tasks.iter().any(|t| t.active) {
+    if !matches!(m.status.as_str(), "running" | "aborted") && !m.tasks.iter().any(|t| t.active) {
         actions.push(parts::round(
             look,
             parts::Press::OnDark,
@@ -291,6 +294,13 @@ fn header<'a>(m: &MissionView, look: &Look, compact: bool) -> Element<'a, Msg> {
         ));
     }
     actions.extend(primary(m, look));
+    if matches!(m.status.as_str(), "running" | "paused") {
+        actions.push(
+            ui::btn(look, ui::Kind::Danger, "Abort mission")
+                .on_press(Msg::AskMission(MissionAction::Abort, 0))
+                .into(),
+        );
+    }
     let bars = board::milestones(m)
         .iter()
         .map(|group| bar(group, look))
@@ -319,6 +329,8 @@ fn status_line<'a>(m: &MissionView, look: &Look) -> Element<'a, Msg> {
             "{n} {} at a time once started",
             plural(n, "worker", "workers")
         )
+    } else if m.status == "aborted" {
+        "no more work starts".to_owned()
     } else {
         format!("{active} {} running", plural(active, "worker", "workers"))
     };

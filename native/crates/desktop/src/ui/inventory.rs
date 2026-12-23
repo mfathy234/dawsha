@@ -216,20 +216,3 @@ pub fn stat_grid<'a, M: Clone + 'a>(
     }
     grid.into()
 }
-
-/// Puts `content` at the end of a card-coloured strip `width` wide, hiding what lies under it.
-pub fn cover<'a, M: 'a>(
-    look: &Look,
-    content: impl Into<Element<'a, M>>,
-    width: f32,
-) -> Element<'a, M> {
-    let fill = look.p.raised;
-    container(content)
-        .width(Length::Fixed(width))
-        .align_right(Length::Fixed(width))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            ..container::Style::default()
-        })
-        .into()
-}
