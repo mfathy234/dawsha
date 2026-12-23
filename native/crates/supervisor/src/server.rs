@@ -2,7 +2,9 @@
 //! A newer window revokes the older one; sessions keep running while no window is connected.
 
 use crate::folder_checks::FolderChecks;
-use crate::pane_env::{control_environment, new_pane_token, pane_environment, Launch};
+use crate::pane_env::{
+    control_environment, ground_environment, new_pane_token, pane_environment, Launch,
+};
 use crate::recording;
 use crate::session::{Session, SpawnSpec};
 use dawsha_core::conn::Conn;
@@ -595,6 +597,7 @@ impl Supervisor {
         let id = self.ids.0.next_id();
         let token = new_pane_token();
         let mut env = pane_environment(id);
+        env.extend(self.colors.map(|(_, ground)| ground_environment(ground)));
         match &token {
             Some(token) => {
                 let own = std::env::current_exe().ok();

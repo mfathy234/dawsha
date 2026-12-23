@@ -70,3 +70,12 @@ pub struct Launch {
     pub started_at: u64,
     pub cwd: String,
 }
+
+/// Says whether the terminal is dark or light. Windows' console keeps the answer to a program that asks for the
+/// ground colour, so agents read it from here to pick colours that can be seen.
+pub fn ground_environment(ground: u32) -> (String, String) {
+    let [_, r, g, b] = ground.to_be_bytes().map(u32::from);
+    let light = r * 299 + g * 587 + b * 114 > 128_000;
+    let value = if light { "0;15" } else { "15;0" };
+    ("COLORFGBG".into(), value.into())
+}
