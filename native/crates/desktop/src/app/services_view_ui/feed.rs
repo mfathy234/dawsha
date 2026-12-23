@@ -46,7 +46,7 @@ pub fn attached(app: &App, port: &DevPort) -> bool {
     app.services
         .service_log
         .as_ref()
-        .is_some_and(|log| log.pid == port.pid && log.port == port.port)
+        .is_some_and(|log| log.pid == port.pid)
 }
 
 /// Whether the Pause button applies to what is followed.

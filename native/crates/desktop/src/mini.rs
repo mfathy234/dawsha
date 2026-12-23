@@ -89,6 +89,7 @@ pub fn rows(panes: &[Pane]) -> Vec<Row> {
     let mut rows: Vec<Row> = panes
         .iter()
         .enumerate()
+        .filter(|(_, p)| p.mine.snooze.is_none())
         .map(|(pane, p)| Row {
             pane,
             title: p.name.clone(),

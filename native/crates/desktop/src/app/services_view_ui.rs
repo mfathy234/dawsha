@@ -335,7 +335,9 @@ pub(super) fn update(app: &mut App, message: ViewMsg) -> Task<Msg> {
             notice(app, "Copied the address.", false);
             return iced::clipboard::write(url);
         }
-        ViewMsg::ShowAllPorts(all) => app.services.view.all_ports = all,
+        ViewMsg::ShowAllPorts(all) => {
+            crate::app::prefs::change_settings(app, |settings| settings.show_all_ports = all);
+        }
         ViewMsg::PerfFilter(filter) => app.services.view.filter = filter,
         ViewMsg::PerfStatus(filter) => app.services.view.status_filter = filter,
         ViewMsg::Http {

@@ -397,6 +397,24 @@ pub fn scroll_fit<'a, M: 'a>(
     .into()
 }
 
+/// [`scroll_fit`] with an id, so it can be scrolled from code.
+pub fn scroll_fit_named<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(
+        scrollable(content)
+            .id(iced::widget::Id::new(id))
+            .direction(thin())
+            .style(move |theme, status| scroll_style(&look, theme, status)),
+    )
+    .max_height(height)
+    .into()
+}
+
 /// [`scroll_watched`] with an id, so the list can also be scrolled from code.
 pub fn scroll_listed<'a, M: 'a>(
     look: &Look,

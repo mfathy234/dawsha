@@ -1,6 +1,7 @@
 //! The project sidebar: the find field, the projects with their sessions and the foot, or the rail
 //! when folded. Built only from the design system.
 
+mod broadcast;
 mod care_dialogs;
 mod care_rows;
 mod menus;

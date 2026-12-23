@@ -231,6 +231,12 @@ pub struct Settings {
     pub record_sessions: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
+    /// Whether system and background ports are listed with the dev ports.
+    pub show_all_ports: bool,
+    /// The Board's tab and filters.
+    pub board_filters: crate::team_board_saved::BoardFilters,
+    /// How Pip looks and behaves.
+    pub pip: crate::companion_prefs::PipPrefs,
     /// Home's cards: which show, their order and sizes.
     pub home_layout: crate::home_layout::HomeLayout,
     /// Pip's counters for today and its streak.
@@ -374,6 +380,9 @@ impl Default for Settings {
             clipboard_history: true,
             record_sessions: false,
             companion: true,
+            pip: Default::default(),
+            show_all_ports: false,
+            board_filters: Default::default(),
             home_layout: Default::default(),
             pip_stats: Default::default(),
             mini_bounds: None,
@@ -697,6 +706,15 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
 
     if let Some(v) = obj.get("homeLayout") {
         settings.home_layout = crate::home_layout::HomeLayout::from_value(v);
+    }
+    if let Some(v) = obj.get("showAllPorts") {
+        settings.show_all_ports = v.as_bool().unwrap_or(false);
+    }
+    if let Some(v) = obj.get("boardFilters") {
+        settings.board_filters = crate::team_board_saved::BoardFilters::from_value(v);
+    }
+    if let Some(v) = obj.get("companion") {
+        settings.pip = crate::companion_prefs::PipPrefs::from_value(v);
     }
     if let Some(v) = obj.get("pipStats") {
         settings.pip_stats = crate::pip_stats::PipStats::from_value(v);
@@ -1108,6 +1126,9 @@ pub fn to_json(settings: &Settings) -> String {
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
+        "companion": settings.pip.to_value(),
+        "showAllPorts": settings.show_all_ports,
+        "boardFilters": settings.board_filters.to_value(),
         "homeLayout": settings.home_layout.to_value(),
         "pipStats": settings.pip_stats.to_value(),
         "miniBounds": settings.mini_bounds.map(|b| json!({

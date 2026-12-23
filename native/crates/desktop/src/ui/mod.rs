@@ -58,10 +58,12 @@ pub mod pane_split;
 pub mod picker;
 pub mod pieces;
 pub mod pip;
+pub mod pip_wear;
 pub mod placed;
 pub mod popover;
 pub mod press;
 pub mod project_icon;
+pub mod resize_grip;
 pub mod reveal;
 pub mod review;
 pub mod review_page;
@@ -125,8 +127,8 @@ pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
-    check, check_maybe, code_editor, code_editor_with_placeholder, field, text_box, toggle,
-    toggle_maybe,
+    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
+    field, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
@@ -136,8 +138,8 @@ pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_head, page_header,
-    page_scroll, scroll, scroll_fit, scroll_sized, scroll_watched, section, settings_scroll,
-    side_panel, sidebar, top_bar, view_switch, View,
+    page_scroll, scroll, scroll_fit, scroll_fit_named, scroll_sized, scroll_watched, section,
+    settings_scroll, side_panel, sidebar, top_bar, view_switch, View,
 };
 pub use list::{
     data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,
@@ -149,7 +151,10 @@ pub use markdown::{
     image_full_handle, image_in_thread, image_preview, image_thumbnail, image_thumbnail_handle,
     linked_text, markdown_table, markdown_text, svg_preview,
 };
-pub use menu::{menu, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor};
+pub use menu::{
+    menu, menu_danger, menu_group, menu_item, menu_item_at, menu_row, menu_separator, popup_layer,
+    toast, Anchor,
+};
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;

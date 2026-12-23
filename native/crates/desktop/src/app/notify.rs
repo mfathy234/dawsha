@@ -36,7 +36,9 @@ pub(super) fn needs_scan(app: &mut App) -> Task<Msg> {
     let completed = done_notices(app);
     let mut alerts = Vec::new();
     let mut done = Vec::new();
-    for (index, pane) in app.panes.iter().enumerate() {
+    // A snoozed session is quiet until it wakes; one that needs the owner wakes first.
+    let awake = app.panes.iter().enumerate();
+    for (index, pane) in awake.filter(|(_, pane)| pane.mine.snooze.is_none()) {
         let waiting = pane.activity == Some(RuleState::Blocked);
         if completed.contains(&pane.snapshot.session) {
             done.push(DoneAlert {
@@ -87,8 +89,8 @@ pub fn done_notices(app: &mut App) -> Vec<SessionId> {
                 pane.activity == Some(RuleState::Working),
                 pane.activity == Some(RuleState::Blocked),
             );
-            (completed && (!app.window_focused || index != app.focused))
-                .then_some(pane.snapshot.session)
+            let seen = app.window_focused && index == app.focused;
+            (completed && !seen && pane.mine.snooze.is_none()).then_some(pane.snapshot.session)
         })
         .collect()
 }

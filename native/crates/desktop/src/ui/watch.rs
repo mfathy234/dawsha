@@ -18,6 +18,18 @@ pub fn on_escape<'a, M: Clone + 'a>(
     })
 }
 
+/// [`on_escape`] that stays in place without a message, so the content keeps its state.
+pub fn on_escape_maybe<'a, M: Clone + 'a>(
+    content: impl Into<Element<'a, M>>,
+    message: Option<M>,
+) -> Element<'a, M> {
+    Element::new(Watch {
+        content: content.into(),
+        escape: message,
+        release: None,
+    })
+}
+
 /// Sends `message` when the pointer is released, wherever it is. Content hears the release first.
 /// With no message it only passes events on, so it can stay in place and keep the content's state.
 pub fn on_release_anywhere<'a, M: Clone + 'a>(

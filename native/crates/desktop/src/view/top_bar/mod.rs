@@ -5,7 +5,6 @@ mod limits;
 mod menus;
 mod plan;
 
-pub(super) use limits::popover as limits_menu;
 pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
@@ -180,7 +179,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         utilities.push(
             ui::btn(&look, Kind::Ghost, name)
                 .size(Size::Sm)
-                .on_press(Msg::OpenAccountSwitcher)
+                .on_press(Msg::ToggleLimits)
                 .into(),
         );
     }

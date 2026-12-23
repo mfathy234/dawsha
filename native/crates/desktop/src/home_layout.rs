@@ -44,7 +44,7 @@ const fn info(
 }
 
 /// Every card this window draws.
-pub const WIDGETS: [WidgetInfo; 13] = [
+pub const WIDGETS: [WidgetInfo; 14] = [
     info("welcome", "Welcome", "Your greeting, what is happening now, today’s progress, limits and the one thing that needs you.", (7, 4), (6, 4), Some((6, 4))),
     info("pip", "Pip", "Pip, big: what it is doing with your sessions, and its day of cheers, pets and naps.", (5, 4), (4, 4), Some((6, 5))),
     info("limits", "Agent limits", "One card per installed agent with how much of its limit is used and when it resets.", (3, 5), (2, 3), Some((6, 3))),
@@ -57,6 +57,7 @@ pub const WIDGETS: [WidgetInfo; 13] = [
     info("recap", "What I worked on", "Today’s sessions and commits.", (6, 6), (3, 3), None),
     info("week", "This week", "How this week compares to the last.", (4, 5), (3, 3), None),
     info("usage", "Usage", "Spend and tokens over the last 7 days.", (6, 5), (3, 3), None),
+    info("scheduled", "Scheduled", "Upcoming scheduled runs and the prompt queue.", (3, 5), (2, 3), None),
     info("ports", "Dev ports", "The dev servers listening on this computer and who started them.", (4, 5), (3, 3), None),
 ];
 
@@ -197,6 +198,21 @@ impl HomeLayout {
                 let item = next.widgets.remove(from);
                 next.widgets.insert(to, item);
             }
+        }
+        next
+    }
+
+    /// With the card `id` at `w` by `h`, kept inside its smallest size and the grid.
+    pub fn resized(&self, id: &str, w: i32, h: i32) -> Self {
+        let mut next = self.clone();
+        let Some(info) = widget_info(id) else {
+            return next;
+        };
+        let fit =
+            |value: i32, min: u16, max: u16| value.clamp(i32::from(min), i32::from(max)) as u16;
+        if let Some(item) = next.widgets.iter_mut().find(|item| item.id == id) {
+            item.w = fit(w, info.min_w, GRID_COLUMNS);
+            item.h = fit(h, info.min_h, MAX_ROWS);
         }
         next
     }

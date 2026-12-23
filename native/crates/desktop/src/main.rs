@@ -167,6 +167,9 @@ fn subscription(app: &App) -> Subscription<Msg> {
                 iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
                     iced::mouse::Button::Left,
                 )) => Some(Msg::Files(dawsha_desktop::files_ui::FilesMsg::DragEnd)),
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+                    iced::mouse::Button::Left,
+                )) => Some(Msg::Files(dawsha_desktop::files_ui::FilesMsg::TabPress)),
                 _ => None,
             },
         ));

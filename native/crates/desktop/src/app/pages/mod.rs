@@ -27,8 +27,6 @@ pub enum PageMsg {
     Inbox(InboxMsg),
     /// The catch-up dialog's "Open inbox".
     InboxFromCatchUp,
-    /// Open or close the top bar's list of limits by agent.
-    ToggleLimits,
 }
 
 /// What the full pages have loaded and what is open on them.
@@ -39,8 +37,6 @@ pub struct Pages {
     pub tasks: TasksState,
     pub instructions: InstructionsState,
     pub inbox: InboxState,
-    /// Whether the top bar's list of limits by agent is open.
-    pub limits_open: bool,
 }
 
 pub(super) fn update(app: &mut App, message: PageMsg) -> Task<Msg> {
@@ -55,16 +51,12 @@ pub(super) fn update(app: &mut App, message: PageMsg) -> Task<Msg> {
             let shown = super::update(app, Msg::SetLayout(Layout::Inbox));
             Task::batch([dismissed, shown])
         }
-        PageMsg::ToggleLimits => {
-            app.pages.limits_open = !app.pages.limits_open;
-            Task::none()
-        }
     }
 }
 
 /// Starts what a page needs when `layout` is chosen.
 pub(super) fn show(app: &mut App, layout: Layout) -> Option<Task<Msg>> {
-    app.pages.limits_open = false;
+    app.show_limits = false;
     match layout {
         Layout::Usage => Some(usage::read(app)),
         Layout::Inbox => Some(inbox::show(app)),
