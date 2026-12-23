@@ -20,6 +20,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Changed
 
+- **Smoother:** typing, scrolling, moving the pointer and opening Settings or a large folder no longer wait for other work, and menus, messages and panels move gently. **Reduce motion** in Settings, Appearance turns that off.
 - **Go to file** finds a file by part of its name, its capitals or with a typo, and puts the best match first.
 - **Changes** in a session's side panel lists every changed file in the folder. Click one to see what changed.
 - **Mini window:** drag it anywhere and resize it. It opens where you left it.

@@ -521,6 +521,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.scm.busy = false;
             match result {
                 Ok(result) => {
+                    app.files.forget_marks();
                     app.files.scm.status = Some(result.status);
                     app.files.scm.diff = result.diff;
                     // A menu names its change by position, which the new diff may have moved.

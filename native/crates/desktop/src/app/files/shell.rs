@@ -10,7 +10,7 @@ use super::{editor_actions, editor_ops, explorer, scm, wrap};
 use crate::app::{App, Msg};
 use crate::files_shell::{Linked, ReplaceStep, ShellMsg, Split, TreeQuestion};
 use crate::files_tree::{child_path, is_folder};
-use crate::files_ui::{FilesMode, FilesMsg, FilesState};
+use crate::files_ui::{ExplorerList, FilesMode, FilesMsg, FilesState};
 use crate::ui::code_editor::{DocumentView, Event};
 
 const DRAG_DISTANCE: f32 = 6.0;
@@ -98,6 +98,14 @@ pub(super) fn update(app: &mut App, message: ShellMsg) -> Task<Msg> {
         }
         ShellMsg::TreePress(path, folder) => return tree_press(app, path, folder),
         ShellMsg::TreeHover(into) => app.files.shell.drop_into = into,
+        ShellMsg::ListScrolled(list, at) => {
+            let held = &mut app.files.lists_at;
+            match list {
+                ExplorerList::Tree => held.tree = at,
+                ExplorerList::Changes => held.changes = at,
+                ExplorerList::Sessions => held.sessions = at,
+            }
+        }
         ShellMsg::TreeDrag(path) => tree_drag(app, path),
         ShellMsg::AskDeleteMarked => ask_delete(&mut app.files),
         ShellMsg::Answer(false) => app.files.shell.question = None,
@@ -182,7 +190,6 @@ fn visible(state: &FilesState) -> Vec<String> {
 
 fn tree_press(app: &mut App, path: String, folder: bool) -> Task<Msg> {
     let modifiers = app.files.editor_modifiers;
-    let rows = visible(&app.files);
     let selected = app.files.selected.clone();
     if modifiers.control() || modifiers.shift() {
         let state = &mut app.files.shell;
@@ -190,6 +197,8 @@ fn tree_press(app: &mut App, path: String, folder: bool) -> Task<Msg> {
             state.marked.extend(selected.clone());
         }
         if modifiers.shift() {
+            let rows = visible(&app.files);
+            let state = &mut app.files.shell;
             let anchor = state.anchor.clone().or(selected).unwrap_or(path.clone());
             let at = |wanted: &str| rows.iter().position(|row| row == wanted);
             if let (Some(from), Some(to)) = (at(&anchor), at(&path)) {

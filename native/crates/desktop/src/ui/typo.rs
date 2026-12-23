@@ -7,6 +7,8 @@ use iced::alignment::Vertical;
 use iced::widget::text::{Fragment, IntoFragment, LineHeight, Wrapping};
 use iced::widget::{text, Text};
 use iced::{Color, Element, Font, Length, Pixels, Size};
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 /// A text role from the design's type scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,21 +157,56 @@ pub fn fit_text(text: &str, max_chars: usize) -> String {
     format!("{}…", &text[..end])
 }
 
+/// The most measured texts remembered; all are forgotten when there is no room for another.
+const MEASURED_MAX: usize = 4096;
+/// A longer text is measured every time, so what is remembered stays small.
+const MEASURED_LONGEST: usize = 256;
+
+/// The size, line height and font of a measurement: with the text, everything its width depends on.
+type Face = (u32, u32, Font);
+
+#[derive(Default)]
+struct Measured {
+    widths: HashMap<Face, HashMap<String, f32>>,
+    count: usize,
+}
+
+thread_local! {
+    static MEASURED: RefCell<Measured> = RefCell::default();
+}
+
 /// The width of `content` on one line in `role`, measured with the font it is drawn in.
 pub fn text_width(content: &str, role: Role, font: Option<Font>) -> f32 {
     let (size, line, role_font) = role.metrics();
-    <iced::Renderer as TextRenderer>::Paragraph::with_text(iced::advanced::Text {
+    let font = font.unwrap_or_else(|| font_for(content, role_font));
+    let face = (size.to_bits(), line.to_bits(), font);
+    let held = MEASURED.with_borrow(|held| held.widths.get(&face)?.get(content).copied());
+    if let Some(width) = held {
+        return width;
+    }
+    let width = <iced::Renderer as TextRenderer>::Paragraph::with_text(iced::advanced::Text {
         content,
         bounds: Size::INFINITE,
         size: Pixels(size),
         line_height: LineHeight::Absolute(Pixels(line)),
-        font: font.unwrap_or_else(|| font_for(content, role_font)),
+        font,
         align_x: Alignment::Default,
         align_y: Vertical::Top,
         shaping: Shaping::default(),
         wrapping: Wrapping::None,
     })
-    .min_width()
+    .min_width();
+    if content.len() <= MEASURED_LONGEST {
+        MEASURED.with_borrow_mut(|held| {
+            if held.count >= MEASURED_MAX {
+                *held = Measured::default();
+            }
+            held.count += 1;
+            let widths = held.widths.entry(face).or_default();
+            widths.insert(content.to_string(), width);
+        });
+    }
+    width
 }
 
 /// `content` cut with "…" to the longest start that fits in `width` pixels; unchanged when all of it fits.

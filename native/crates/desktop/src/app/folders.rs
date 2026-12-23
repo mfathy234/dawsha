@@ -1,7 +1,8 @@
 //! The folder for new sessions: the system folder picker and the recent folders list.
 
-use super::{change_settings, App, Msg};
+use super::{change_settings, App, Msg, SettingsSection};
 use crate::settings::Settings;
+use dawsha_workspace::SetupInspection;
 use iced::Task;
 
 pub(super) fn pick_folder(start: Option<String>) -> Task<Msg> {
@@ -82,13 +83,13 @@ pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
         tool.reset("");
         tool.open = false;
     }
-    refresh_setup(app);
+    let setup = refresh_setup(app);
     if app.layout == crate::app::Layout::Files || app.files.pending_open.is_some() {
         app.files.set_folder(Some(clean));
         let listing = super::files::files_update(app, crate::files_ui::FilesMsg::Refresh);
-        return listing;
+        return Task::batch([setup, listing]);
     }
-    iced::Task::none()
+    setup
 }
 
 pub(super) fn add_project(app: &mut App, folder: &str, name: Option<&str>) {
@@ -148,40 +149,143 @@ fn project_name_for(names: &std::collections::BTreeMap<String, String>, folder: 
     }
 }
 
-/// Reads the selected folder's local-file rules and setup command suggestions for Settings.
-pub(super) fn refresh_setup(app: &mut App) {
-    let Some(folder) = app.settings.folder.clone() else {
-        app.setup_patterns_editor = iced::widget::text_editor::Content::new();
-        app.setup_commands.clear();
-        app.setup_command_editor = iced::widget::text_editor::Content::new();
-        app.setup_note.clear();
-        return;
+/// The reads Settings runs beside the window, and what makes a late answer stale.
+#[derive(Default)]
+pub struct SettingsChecks {
+    /// Counts setup reads and resets: only the newest read is taken.
+    setup: u64,
+    /// The folder being read now.
+    setup_pending: Option<String>,
+    /// The folder whose setup is on screen.
+    setup_loaded: Option<String>,
+    /// Raised by every other write of `bridge`.
+    pub(super) bridge: u64,
+    /// Raised by every other write of `cli_on_path`.
+    pub(super) cli: u64,
+}
+
+impl SettingsChecks {
+    /// Whether the folder's setup has not arrived yet: its local-files box must be neither edited nor saved.
+    pub(super) fn reading_setup(&self) -> bool {
+        self.setup_pending.is_some()
+    }
+}
+
+/// An answer of one of those reads.
+#[derive(Debug, Clone)]
+pub enum Checked {
+    Setup(u64, String, Result<SetupInspection, String>),
+    Bridge(u64, Option<dawsha_status::BridgeStatus>),
+    CliOnPath(u64, Option<bool>),
+}
+
+/// Forgets what Settings showed of the last folder and reads the new one if its section is open.
+pub(super) fn refresh_setup(app: &mut App) -> Task<Msg> {
+    reset_setup(app);
+    load_setup(app)
+}
+
+fn reset_setup(app: &mut App) {
+    app.checks.setup += 1;
+    app.checks.setup_pending = None;
+    app.checks.setup_loaded = None;
+    app.setup_patterns_editor = iced::widget::text_editor::Content::new();
+    app.setup_commands.clear();
+    app.setup_note.clear();
+    let saved = app.settings.folder.as_ref();
+    let saved = saved.and_then(|folder| app.settings.worktree_setup.get(folder));
+    app.setup_command_editor =
+        iced::widget::text_editor::Content::with_text(saved.map_or("", String::as_str));
+}
+
+/// Reads the folder's local-file rules and setup command suggestions, only while their section shows.
+fn load_setup(app: &mut App) -> Task<Msg> {
+    let shown = app.show_settings && app.settings_section == SettingsSection::ProjectSetup;
+    let Some(folder) = app.settings.folder.clone().filter(|_| shown) else {
+        return Task::none();
     };
-    app.setup_command_editor = iced::widget::text_editor::Content::with_text(
-        app.settings
-            .worktree_setup
-            .get(&folder)
-            .map_or("", String::as_str),
-    );
-    match dawsha_workspace::inspect_worktree_setup(
-        &mut app.setup_checkouts,
-        &folder,
-        std::time::Instant::now(),
-    ) {
-        Ok(found) => {
-            let patterns = if found.exists {
-                found.patterns
-            } else {
-                found.suggestions.join("\n")
-            };
-            app.setup_patterns_editor = iced::widget::text_editor::Content::with_text(&patterns);
-            app.setup_commands = found.commands;
-            app.setup_note.clear();
+    let checks = &app.checks;
+    if checks.setup_loaded.as_ref() == Some(&folder)
+        || checks.setup_pending.as_ref() == Some(&folder)
+    {
+        return Task::none();
+    }
+    if checks.setup_loaded.is_some() || checks.setup_pending.is_some() {
+        reset_setup(app);
+    }
+    app.checks.setup += 1;
+    app.checks.setup_pending = Some(folder.clone());
+    let request = app.checks.setup;
+    let read = folder.clone();
+    crate::work::perform(
+        async move {
+            dawsha_workspace::inspect_worktree_setup(
+                &mut dawsha_workspace::MainCheckouts::new(),
+                &read,
+                std::time::Instant::now(),
+            )
+        },
+        move |result| Msg::SettingsChecked(Checked::Setup(request, folder, result)),
+    )
+}
+
+/// What the section just shown needs read.
+pub(super) fn section_checks(app: &mut App) -> Task<Msg> {
+    if !app.show_settings {
+        return Task::none();
+    }
+    let path = if app.settings_section == SettingsSection::General {
+        app.checks.cli += 1;
+        let request = app.checks.cli;
+        crate::work::perform(async { crate::cli_path::read() }, move |on| {
+            Msg::SettingsChecked(Checked::CliOnPath(request, on))
+        })
+    } else {
+        Task::none()
+    };
+    Task::batch([path, load_setup(app)])
+}
+
+/// Reads whether the status bridge is installed; the pane menu asks too, so it is read on every open.
+pub(super) fn read_bridge(app: &mut App) -> Task<Msg> {
+    app.checks.bridge += 1;
+    let request = app.checks.bridge;
+    crate::work::perform(
+        async { crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at)) },
+        move |status| Msg::SettingsChecked(Checked::Bridge(request, status)),
+    )
+}
+
+/// Takes an answer unless something newer replaced what it was asked about.
+pub(super) fn checked(app: &mut App, answer: Checked) {
+    match answer {
+        Checked::Bridge(request, status) if request == app.checks.bridge => app.bridge = status,
+        Checked::CliOnPath(request, on) if request == app.checks.cli => app.cli_on_path = on,
+        Checked::Setup(request, folder, result)
+            if request == app.checks.setup
+                && app.settings.folder.as_deref() == Some(folder.as_str()) =>
+        {
+            app.checks.setup_pending = None;
+            app.checks.setup_loaded = Some(folder);
+            match result {
+                Ok(found) => {
+                    let patterns = if found.exists {
+                        found.patterns
+                    } else {
+                        found.suggestions.join("\n")
+                    };
+                    app.setup_patterns_editor =
+                        iced::widget::text_editor::Content::with_text(&patterns);
+                    app.setup_commands = found.commands;
+                    app.setup_note.clear();
+                }
+                Err(error) => app.setup_note = error,
+            }
         }
-        Err(error) => {
-            app.setup_patterns_editor = iced::widget::text_editor::Content::new();
-            app.setup_commands.clear();
-            app.setup_note = error;
+        // The folder changed while it was read: the box holds nothing, so it stays unsavable until read again.
+        Checked::Setup(request, ..) if request == app.checks.setup => {
+            app.checks.setup_pending = Some(String::new());
         }
+        _ => {}
     }
 }

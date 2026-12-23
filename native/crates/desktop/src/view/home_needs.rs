@@ -6,7 +6,8 @@ use crate::app::{App, Msg};
 use crate::home::card_state;
 use crate::home::{CardGroups, CardState};
 use crate::home_needs::{needs_items, NeedsItem, NeedsRow, QuickReply};
-use crate::pane::status_tail;
+use crate::home_peek::reading_tail;
+use crate::pane::{status_tail, STATUS_TAIL_ROWS};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use iced::widget::{column, row, Column};
@@ -79,13 +80,19 @@ fn needs_rows(app: &App) -> Vec<NeedsRow> {
         .enumerate()
         .filter(|(_, pane)| pane.kind.agent().is_some() && pane.mine.snooze.is_none())
         .map(|(index, pane)| {
-            let lines = pane.reading_lines();
+            // Only a waiting session's screen is read.
+            let waiting = card_state(pane.activity, pane.ended()) == CardState::Needs;
+            let tail = if waiting {
+                status_tail(&reading_tail(pane, STATUS_TAIL_ROWS))
+            } else {
+                String::new()
+            };
             NeedsRow {
                 pane: index,
                 title: pane.name.clone(),
                 kind: pane.kind,
-                waiting: card_state(pane.activity, pane.ended()) == CardState::Needs,
-                tail: status_tail(&lines),
+                waiting,
+                tail,
             }
         })
         .collect()
