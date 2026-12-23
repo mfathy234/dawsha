@@ -29,6 +29,7 @@ pub mod chat_image_action;
 pub mod chat_log;
 mod chat_log_cache;
 pub mod chat_saved;
+pub mod chat_select;
 pub mod chat_thread;
 pub mod chat_view_state;
 pub mod chats;

@@ -2,12 +2,13 @@
 //! tables. Everything is drawn as text; a link only sends the message the caller gave it.
 
 use super::look::{alpha, Ink, Look};
+use super::select_text::{Selecting, Words};
 use super::{fonts, tokens};
 use crate::chat_thread::matches;
 use dawsha_chat::markdown::{is_web_link, Block, Inline, List};
 use iced::font::{Style, Weight};
-use iced::widget::text::{LineHeight, Span, Wrapping};
-use iced::widget::{column, container, rich_text, row, Column, Space};
+use iced::widget::text::{LineHeight, Span};
+use iced::widget::{column, container, row, Column, Space};
 use iced::{Element, Font, Length, Pixels};
 use std::cell::Cell;
 
@@ -72,6 +73,8 @@ pub struct Ctx<'a, M> {
     /// The picture of a diagram block, when it has one.
     pub diagram: &'a dyn Fn(&str, &str) -> Option<Element<'static, M>>,
     pub marks: &'a Marks,
+    /// Where the row's text can be selected; None draws it as plain words.
+    pub select: Option<&'a Selecting>,
 }
 
 impl<M> Clone for Ctx<'_, M> {
@@ -211,10 +214,7 @@ fn code<M: Clone + 'static>(ctx: &Ctx<'_, M>, text: &str) -> Element<'static, M>
         link: None,
         plain: false,
     };
-    let words = rich_text(spans(ctx, piece))
-        .on_link_click(|message: M| message)
-        .wrapping(Wrapping::WordOrGlyph)
-        .width(Length::Fill);
+    let words = Words::new(spans(ctx, piece), ctx.select.and_then(Selecting::take)).fill();
     let block = container(words)
         .width(Length::Fill)
         .padding([tokens::SP2, tokens::SP3])
@@ -265,9 +265,7 @@ fn paragraph<M: Clone + 'static>(
     }
     let mut out = Vec::new();
     gather(ctx, inline, scale, font, &mut out);
-    let mut words = rich_text(out)
-        .on_link_click(|message: M| message)
-        .wrapping(Wrapping::WordOrGlyph);
+    let mut words = Words::new(out, ctx.select.and_then(Selecting::take));
     // Asking iced for right alignment shifts a one-line Arabic paragraph twice, so the block is moved instead.
     if rtl(inline) {
         let block = container(words);
@@ -278,7 +276,7 @@ fn paragraph<M: Clone + 'static>(
         };
     }
     if ctx.fill {
-        words = words.width(Length::Fill);
+        words = words.fill();
     }
     words.into()
 }

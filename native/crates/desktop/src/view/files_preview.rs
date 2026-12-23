@@ -155,6 +155,7 @@ fn markdown<'a>(page: &'a Page, parts: &'a [Part], look: &Look) -> Element<'a, M
         copy: &copy,
         diagram: &drawing,
         marks: &marks,
+        select: None,
     };
     let mut body = Column::new().spacing(ui::tokens::SP3);
     for part in parts {

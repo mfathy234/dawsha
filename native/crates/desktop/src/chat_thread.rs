@@ -211,6 +211,20 @@ pub fn fold(text: &str) -> (&str, usize) {
     (&text[..cut], ends.count() + 1)
 }
 
+/// What an opened call prints: the command and its output.
+pub fn printed(call: &ToolCall) -> String {
+    let output = if call.output.is_empty() {
+        "No output."
+    } else {
+        &call.output
+    };
+    if call.verb == "Ran" && !call.id.starts_with("cmd:") {
+        format!("$ {}\n\n{output}", call.target)
+    } else {
+        output.to_string()
+    }
+}
+
 /// The text of every run the thread draws for these blocks, in the order it draws them.
 pub fn runs<'a>(blocks: &'a [Block], out: &mut Vec<&'a str>) {
     for block in blocks {

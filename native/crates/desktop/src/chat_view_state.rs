@@ -41,6 +41,7 @@ pub struct ViewState {
     /// The person scrolled up to read; new rows do not move the thread.
     pub scrolled_up: bool,
     pub find: Option<Find>,
+    pub select: crate::chat_select::Select,
     /// Diagrams by darkness and source.
     pub diagrams: HashMap<(bool, String), Diagram>,
     /// The diagram shown large.
