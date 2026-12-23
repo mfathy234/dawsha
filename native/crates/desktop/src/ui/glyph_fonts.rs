@@ -58,7 +58,7 @@ fn is_named(face: &fontdb::FaceInfo, family: &str) -> bool {
 /// The family terminals use when none is chosen in Settings.
 pub fn terminal_family() -> &'static str {
     let mut known = known();
-    *known.terminal.get_or_insert_with(|| {
+    known.terminal.get_or_insert_with(|| {
         with_fonts(|fonts| {
             TERMINAL
                 .into_iter()
