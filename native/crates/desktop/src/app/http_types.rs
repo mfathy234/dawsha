@@ -3,11 +3,12 @@
 use iced::widget::text_editor;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 pub(super) static MACHINE_STATE_LOCK: Mutex<()> = Mutex::new(());
-pub(super) static TAB_PERSIST_VERSION: AtomicU64 = AtomicU64::new(0);
+pub(super) static TAB_PERSIST_VERSIONS: Mutex<std::collections::BTreeMap<std::path::PathBuf, u64>> =
+    Mutex::new(std::collections::BTreeMap::new());
 
 /// State shown by the HTTP workspace.
 #[derive(Default)]
@@ -40,6 +41,8 @@ pub struct HttpState {
     pub confirm_clear_cookies: bool,
     /// Workspace loading has started.
     pub loading: bool,
+    /// The cURL command being typed in the import dialog.
+    pub curl_prompt: Option<String>,
     /// A finished action worth saying in the status bar.
     pub notice: Option<String>,
     /// Workspace load or save error.
@@ -92,8 +95,6 @@ pub struct HttpState {
     pub split_grids: HttpSplitGrids,
     /// Active request editor section.
     pub request_tab: RequestSection,
-    /// How far the request section tabs are scrolled, from 0 to 1.
-    pub section_scroll: f32,
     /// History status filter: empty for any, a first digit, or `failed`.
     pub history_status: String,
     /// History method filter; empty for any.
@@ -172,6 +173,16 @@ pub struct HttpState {
     pub sent_collection_id: Option<String>,
     /// Secret values captured for masking the current history entry.
     pub sent_secrets: Vec<String>,
+    /// Sends left running when the project changed, to be kept where they were made.
+    pub detached_sends: std::collections::HashSet<u64>,
+    /// Collection the runner is on; the selected one when absent.
+    pub runner_collection: Option<String>,
+    /// Folder the runner is limited to.
+    pub runner_folder: Option<String>,
+    /// Run responses are not kept in History.
+    pub runner_skip_responses: bool,
+    /// Variables a run changes are written to the workspace.
+    pub runner_keep_variables: bool,
     /// Collection runner is currently running.
     pub running: bool,
     /// Cancels the collection runner.
@@ -278,6 +289,10 @@ pub enum HttpMenu {
     Workspace,
     /// The History status filter.
     HistoryStatus,
+    /// Request tabs that did not fit.
+    RequestTabs,
+    /// Response tabs that did not fit.
+    ResponseTabs,
     /// The History method filter.
     HistoryMethod,
     /// The History sender filter.
@@ -403,8 +418,6 @@ impl std::fmt::Debug for SendDone {
 pub enum HttpDiscardAction {
     /// Close the named open tab.
     Close(String),
-    /// Leave the current workspace folder.
-    SwitchWorkspace(Option<String>),
 }
 
 /// Request and response arrangement in the HTTP workspace.

@@ -57,6 +57,9 @@ pub mod inventory_service;
 mod item_start;
 mod keys;
 mod launch;
+mod layout_snapshots;
+pub use layout_snapshots::{snapshot_name, when};
+pub mod layouts;
 pub mod live_info;
 mod mcp;
 pub mod merge_back;
@@ -76,7 +79,7 @@ mod pr_watch;
 mod prefs;
 pub mod project_care;
 mod recordings;
-mod resume;
+pub(crate) mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
 pub mod highlights;
@@ -586,6 +589,8 @@ pub struct App {
     pub sidebar: sidebar::SidebarState,
     /// The Sessions layouts: the board, the Side panel and the View menu's popups.
     pub sessions: sessions::SessionsState,
+    /// Layout snapshots and the dialogs of named layouts.
+    pub layouts: self::layouts::LayoutsState,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
     pub clips: clips::ClipsState,
@@ -1245,6 +1250,8 @@ pub enum Msg {
     OpenAccountSwitcher,
     /// A message of the project sidebar.
     Sidebar(sidebar::SidebarMsg),
+    /// A message of layouts and snapshots.
+    Layouts(self::layouts::LayoutMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
     /// A message of the Usage, Projects or Inbox page.
@@ -1898,6 +1905,7 @@ impl App {
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             sessions: sessions::SessionsState::default(),
+            layouts: self::layouts::LayoutsState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
@@ -2385,11 +2393,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
     files::review::settle(app);
     // The HTTP page reads its workspace whichever way it was opened.
-    let load = if app.layout == Layout::Http
-        && app.http.workspace.is_none()
-        && !app.http.loading
-        && app.http.error.is_none()
-    {
+    let load = if http::follows_elsewhere(app) {
         http::update(app, http::HttpMsg::Load)
     } else {
         Task::none()
@@ -2581,6 +2585,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(http::agents::tick(app));
             cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
+            cli_tasks.push(layout_snapshots::tick(app, std::time::Instant::now()));
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
             cli_tasks.push(when_done::tick(app, std::time::Instant::now()));
@@ -2723,6 +2728,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
+        Msg::Layouts(message) => return layouts::update(app, message),
         Msg::Page(message) => return pages::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),

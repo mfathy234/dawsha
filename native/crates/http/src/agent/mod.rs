@@ -114,6 +114,8 @@ pub trait AgentHost: Send + Sync + 'static {
     fn cancel_flag(&self, pane_id: &str) -> Arc<AtomicBool>;
     /// Keeps a masked history entry.
     fn record(&self, project: &str, entry: Value);
+    /// Keeps a finished collection run, already masked, among the past runs.
+    fn record_run(&self, _project: &str, _record: Value) {}
     /// The mock servers of this project.
     fn mocks(&self, project: &str, workspace: &Value) -> Vec<Value>;
     fn set_mock(&self, project: &str, id: &str, start: bool) -> Result<Value, String>;

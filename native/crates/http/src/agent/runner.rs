@@ -1,10 +1,12 @@
 //! `http runner` and `http mock`: a collection run that answers with its id at once, and changes to mock servers.
 
 use super::args::{find_folder, request_paths, Action};
+use super::resolve::workspace_secrets;
 use super::resolve::{rows, text};
-use super::send::{fresh_id, Exchange};
+use super::secrets::literal_secrets;
+use super::send::{fresh_id, now_millis, Exchange};
 use super::{
-    confine, fail, AgentAccess, AgentHost, Approval, Caller, Fail, HttpAgentBridge, Secret,
+    confine, fail, AgentAccess, AgentHost, Approval, Caller, Fail, HttpAgentBridge, Mask, Secret,
     DATA_FILE_MAX,
 };
 use serde_json::{json, Value};
@@ -13,6 +15,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 const RUNS_PER_PANE: usize = 2;
+const STORED_STEPS: usize = 500;
 
 struct Run {
     run_id: String,
@@ -20,6 +23,8 @@ struct Run {
     token: String,
     workspace: Value,
     collection_id: String,
+    collection_name: String,
+    folder_name: Value,
     environment_id: Option<String>,
     requests: Vec<Value>,
     data: Vec<BTreeMap<String, String>>,
@@ -41,6 +46,9 @@ impl<H: AgentHost> HttpAgentBridge<H> {
             .ok_or_else(|| fail("bad_request", "Collection not found. Run dawsha http list."))?;
         let folder = find_folder(collection, &action.target)
             .ok_or_else(|| fail("bad_request", "Folder not found. Run dawsha http list."))?;
+        let folder_name = folder
+            .as_deref()
+            .map_or(Value::Null, |id| collection["folders"][id]["name"].clone());
         let requests = request_paths(collection, folder.as_deref())
             .into_iter()
             .map(|saved| saved.request.clone())
@@ -57,6 +65,8 @@ impl<H: AgentHost> HttpAgentBridge<H> {
             caller: caller.clone(),
             token: secret.token.to_string(),
             collection_id: text(collection, "id").to_string(),
+            collection_name: text(collection, "name").to_string(),
+            folder_name,
             environment_id,
             requests,
             data,
@@ -84,14 +94,18 @@ impl<H: AgentHost> HttpAgentBridge<H> {
         Ok(json!({ "runId": run_id }))
     }
 
-    /// Every step passes the same checks as a single send, and the run stops at the first failure.
+    /// Every step passes the same checks as a single send, the run stops at the first failure, and
+    /// what ran is kept among the past runs under the agent's name. No script runs.
     fn run(&self, run: &Run) {
+        let started = now_millis();
         let secret = Secret {
             id: &run.caller.pane_id,
             token: &run.token,
         };
         let cancelled = self.host.cancel_flag(&run.caller.pane_id);
-        for iteration in 0..run.iterations {
+        let mut steps = Vec::new();
+        let (mut completed, mut failed) = (0_usize, 0_usize);
+        'iterations: for iteration in 0..run.iterations {
             let variables = run
                 .data
                 .get(iteration % run.data.len().max(1))
@@ -99,7 +113,7 @@ impl<H: AgentHost> HttpAgentBridge<H> {
                 .unwrap_or_default();
             for request in &run.requests {
                 if cancelled.load(Ordering::Relaxed) || self.authorize(&secret).is_err() {
-                    return;
+                    break 'iterations;
                 }
                 let exchange = Exchange {
                     workspace: &run.workspace,
@@ -111,11 +125,43 @@ impl<H: AgentHost> HttpAgentBridge<H> {
                     run_id: Some(&run.run_id),
                 };
                 let result = self.exchange(&run.caller, &secret, &exchange);
-                if !result.is_ok_and(|r| r["status"].as_u64().is_some_and(|s| s < 400)) {
-                    return;
+                let mut step = json!({"iteration": iteration + 1, "requestId": request["id"],
+                    "name": request["name"], "method": request["method"], "status": null,
+                    "totalMs": null, "tests": []});
+                let passed = match &result {
+                    Ok(response) => {
+                        step["status"] = response["status"].clone();
+                        step["totalMs"] = response["timing"]["totalMs"].clone();
+                        response["status"].as_u64().is_some_and(|s| s < 400)
+                    }
+                    Err(error) => {
+                        step["error"] = json!(error.message);
+                        false
+                    }
+                };
+                completed += 1;
+                failed += usize::from(!passed);
+                if steps.len() < STORED_STEPS {
+                    steps.push(step);
+                }
+                if !passed {
+                    break 'iterations;
                 }
             }
         }
+        let mut secrets = workspace_secrets(&run.workspace);
+        secrets.extend(run.requests.iter().flat_map(literal_secrets));
+        let record = json!({"runId": run.run_id, "at": started,
+            "collectionId": run.collection_id, "collectionName": run.collection_name,
+            "folderName": run.folder_name, "environmentName": null,
+            "caller": {"kind": "agent", "paneId": run.caller.pane_id,
+                "agent": run.caller.agent, "title": run.caller.agent},
+            "iterations": run.iterations,
+            "progress": {"runId": run.run_id, "done": true,
+                "total": run.iterations.saturating_mul(run.requests.len()),
+                "completed": completed, "passed": 0, "failed": failed, "steps": steps}});
+        self.host
+            .record_run(&run.caller.project, Mask::new(&secrets).value(&record));
     }
 
     pub(super) fn mock(

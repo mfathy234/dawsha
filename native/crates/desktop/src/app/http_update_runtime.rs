@@ -52,6 +52,9 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         }
         HttpMsg::Exchanged(done) => {
             if done.seq != app.http.send_seq || !app.http.sending {
+                if app.http.detached_sends.remove(&done.seq) {
+                    return super::detached::finish_send(app, *done);
+                }
                 return Task::none();
             }
             let SendDone {
@@ -196,6 +199,28 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             Task::none()
         }
         HttpMsg::RunCollection => super::runs::run_collection(app),
+        HttpMsg::RunnerScope(collection, folder) => {
+            app.http.runner_collection = Some(collection);
+            app.http.runner_folder = folder;
+            app.http.runner_order.clear();
+            app.http.runner_skipped.clear();
+            app.http.progress = None;
+            app.http.viewing = None;
+            Task::none()
+        }
+        HttpMsg::RunnerSaveResponses(on) => {
+            app.http.runner_skip_responses = !on;
+            Task::none()
+        }
+        HttpMsg::RunnerKeepVariables(on) => {
+            app.http.runner_keep_variables = on;
+            Task::none()
+        }
+        HttpMsg::RunEffects(effects) => super::detached::keep_effects(app, *effects),
+        HttpMsg::RunKept(owner, entries, cookies) => {
+            super::detached::run_kept(app, owner, entries, cookies);
+            Task::none()
+        }
         message @ (HttpMsg::RunProgress(..)
         | HttpMsg::RunStepDone(..)
         | HttpMsg::RunFinished(..)

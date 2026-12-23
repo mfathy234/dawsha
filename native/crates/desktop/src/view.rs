@@ -73,10 +73,12 @@ mod http_drawers;
 mod http_environments;
 pub mod http_geometry;
 mod http_history;
+mod http_more_tabs;
 mod http_request;
 mod http_request_sections;
 mod http_response;
 mod http_run_results;
+mod http_runner_page;
 mod http_runner_view;
 mod http_side;
 mod http_support;
@@ -85,6 +87,7 @@ mod http_tree;
 mod in_chat;
 #[cfg(test)]
 mod layout_check;
+pub(crate) mod layouts;
 mod limits_menu;
 mod mcp;
 mod mcp_form;
@@ -312,6 +315,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
                 crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Cancel),
             ),
         ));
+    }
+    if let Some(dialog) = layouts::dialog(app, p) {
+        layers.push(dialog);
     }
     if let Some(name) = confirm_name(app) {
         layers.push(confirm_dialog(name, p));

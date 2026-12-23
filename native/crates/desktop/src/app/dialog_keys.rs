@@ -74,6 +74,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }
+    if app.layouts.dialog.is_some() {
+        return Some(Msg::Layouts(super::layouts::LayoutMsg::Close));
+    }
     if app.agent_update.ask.is_some() {
         return Some(Msg::AgentUpdate(
             super::agent_update::AgentUpdateMsg::Cancel,

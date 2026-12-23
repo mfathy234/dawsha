@@ -5,13 +5,7 @@ use super::*;
 /// Applies a request-tab or workspace-switch action.
 pub(super) fn update_tabs(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg> {
     match message {
-        HttpMsg::SwitchWorkspace(folder) => {
-            if has_unsaved_request(&app.http) {
-                app.http.discard_confirmation = Some(HttpDiscardAction::SwitchWorkspace(folder));
-                return Task::none();
-            }
-            Task::batch([persist_tabs(app), switch_workspace(app, folder)])
-        }
+        HttpMsg::SwitchWorkspace(folder) => switch_workspace(app, folder),
         HttpMsg::ActivateRequest(id) => {
             crate::app::http_editor::store_active_tab(&mut app.http);
             if let Some(tab) = app.http.request_tabs.get(&id) {
@@ -54,12 +48,8 @@ pub(super) fn update_tabs(app: &mut crate::app::App, message: HttpMsg) -> Task<c
             let Some(action) = app.http.discard_confirmation.take() else {
                 return Task::none();
             };
-            match action {
-                HttpDiscardAction::Close(id) => {
-                    Task::batch([close_request(app, &id), persist_tabs(app)])
-                }
-                HttpDiscardAction::SwitchWorkspace(folder) => switch_workspace(app, folder),
-            }
+            let HttpDiscardAction::Close(id) = action;
+            Task::batch([close_request(app, &id), persist_tabs(app)])
         }
         HttpMsg::CancelDiscard => {
             app.http.discard_confirmation = None;

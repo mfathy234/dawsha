@@ -70,6 +70,7 @@ pub mod input;
 pub mod instruction_files;
 mod inventory_handoff;
 pub mod layout;
+pub mod layouts;
 pub mod limits_worker;
 pub mod link;
 pub mod live_info;
