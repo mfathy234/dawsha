@@ -15,10 +15,14 @@ pub(in crate::view) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     responsive(move |size| {
         ui::popup_layer(
             ui::menu(&look, crate::view::sessions::WIDTH, view_items(app, &look)),
-            Anchor::At(
-                super::plan::plan(app, size.width).view_menu_x(),
-                TOP_BAR - SP1,
-            ),
+            if app.settings.appearance.framed() {
+                Anchor::At(app.sidebar_width() + SP4, crate::theme::FRAME_BAR - SP1)
+            } else {
+                Anchor::At(
+                    super::plan::plan(app, size.width).view_menu_x(),
+                    TOP_BAR - SP1,
+                )
+            },
             Msg::ToggleViewMenu,
         )
     })
@@ -143,7 +147,12 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
     ));
     ui::popup_layer(
         ui::menu(&look, 280.0, items),
-        Anchor::TopEnd(ui::tokens::SP4),
+        // Under the sidebar's New session row in the Sidebar frame.
+        if app.settings.appearance.framed() {
+            Anchor::At(ui::tokens::SP2, 84.0)
+        } else {
+            Anchor::TopEnd(ui::tokens::SP4)
+        },
         Msg::ToggleNew,
     )
 }

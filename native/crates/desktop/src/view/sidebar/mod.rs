@@ -4,6 +4,7 @@
 mod broadcast;
 mod care_dialogs;
 mod care_rows;
+mod frame;
 mod menus;
 mod rail;
 mod rows;
@@ -115,7 +116,15 @@ pub(super) fn data(app: &App) -> Data {
 
 pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    if app.settings.sidebar.collapsed {
+    let files_rail = app.settings.appearance.framed()
+        && app.layout == crate::app::Layout::Files
+        && !app.show_settings;
+    let collapsed = if files_rail {
+        !app.sidebar.files_expanded
+    } else {
+        app.settings.sidebar.collapsed
+    };
+    if collapsed {
         return rail::rail(app, &look);
     }
     let body = responsive(move |size| rows::list(app, &look, size.height));
@@ -142,7 +151,11 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
         })),
     ]
     .spacing(crate::ui::tokens::SP2);
-    let content = column![
+    let mut content = column![];
+    if app.settings.appearance.framed() {
+        content = content.push(frame::top(app, &look));
+    }
+    let content = content.push(column![
         container(head(app, &look))
             .height(Length::Fixed(HEAD))
             .padding(iced::Padding::from([ui::tokens::SP2, ui::tokens::SP2]))
@@ -153,7 +166,12 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
             .height(Length::Fixed(44.0))
             .padding(iced::Padding::from([0.0, ui::tokens::SP2]))
             .align_y(iced::alignment::Vertical::Center),
-    ];
+    ]);
+    let content = if app.settings.appearance.framed() {
+        content.push(frame::bottom(app, &look))
+    } else {
+        content
+    };
     ui::frame::column_surface(&look, ui::tokens::SIDEBAR, content)
 }
 
@@ -197,9 +215,18 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .into()
 }
 
+/// Where the sidebar's own head starts, under whatever stands above it.
+pub(super) fn list_top(app: &App) -> f32 {
+    if app.settings.appearance.framed() {
+        frame::TOP
+    } else {
+        ui::tokens::TOP_BAR
+    }
+}
+
 /// Where a menu opened from row `at` hangs: just under the row.
-pub(super) fn menu_top(rows: &[Row], at: usize, scroll: f32) -> f32 {
-    ui::tokens::TOP_BAR + HEAD + list::offset_of(rows, at + 1) - scroll
+pub(super) fn menu_top(app: &App, rows: &[Row], at: usize, scroll: f32) -> f32 {
+    list_top(app) + HEAD + list::offset_of(rows, at + 1) - scroll
 }
 
 /// A menu that opens at this height.

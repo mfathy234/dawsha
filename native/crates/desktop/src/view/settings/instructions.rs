@@ -1,12 +1,16 @@
 //! Settings > Instructions: the project's instruction files and their editor.
 
+use crate::app::settings_screen::SettingsMsg;
 use crate::app::{App, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Role};
+use crate::view::stops::Stops;
 use iced::widget::column;
 use iced::Element;
 
-pub(super) fn card<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
+const EDITOR: &str = "instruction-editor";
+
+pub(super) fn card<'a>(app: &'a App, p: Palette, stops: &Stops) -> Element<'a, Msg> {
     let look = ui::Look::new(p);
     let state = &app.instructions;
     let mut rows = column![ui::t(
@@ -47,27 +51,20 @@ pub(super) fn card<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
         );
         let can_edit = entry.is_none_or(|item| item.error.is_none());
         let mut actions: Vec<Element<'static, Msg>> = Vec::new();
+        let mut action = |label: &'static str, press: Msg| {
+            let button = ui::btn(&look, Kind::Default, label).on_press(press.clone());
+            actions.push(stops.stop(&look, button, Some(press)));
+        };
         if can_edit {
-            actions.push(
-                ui::btn(
-                    &look,
-                    Kind::Default,
-                    if entry.is_some_and(|item| item.exists) {
-                        "Edit"
-                    } else {
-                        "Create"
-                    },
-                )
-                .on_press(Msg::EditInstruction(name))
-                .into(),
-            );
+            let label = if entry.is_some_and(|item| item.exists) {
+                "Edit"
+            } else {
+                "Create"
+            };
+            action(label, Msg::EditInstruction(name));
         }
         if entry.is_some_and(|item| item.exists && item.error.is_none()) {
-            actions.push(
-                ui::btn(&look, Kind::Default, "Open file")
-                    .on_press(Msg::OpenInstruction(name))
-                    .into(),
-            );
+            action("Open file", Msg::OpenInstruction(name));
         }
         rows = rows.push(ui::setting_row_flush(
             &look,
@@ -84,22 +81,22 @@ pub(super) fn card<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
             Role::Label,
             format!("Editing {}", name.as_str()),
         ));
-        rows = rows.push(ui::code_editor(
+        let editor =
+            ui::code_editor_with_id(&look, &state.editor, EDITOR, Msg::InstructionEdit, 190.0);
+        rows = rows.push(stops.stop(
             &look,
-            &state.editor,
-            Msg::InstructionEdit,
-            190.0,
+            editor,
+            Some(Msg::SettingsScreen(SettingsMsg::FocusId(EDITOR))),
         ));
-        let mut actions: Vec<Element<'static, Msg>> = vec![
-            ui::btn(&look, Kind::Primary, "Save")
-                .on_press_maybe(
-                    crate::instruction_files::is_dirty(state).then_some(Msg::SaveInstruction),
-                )
-                .into(),
-            ui::btn(&look, Kind::Default, "Close")
-                .on_press(Msg::AskDiscardInstruction)
-                .into(),
-        ];
+        let mut actions: Vec<Element<'static, Msg>> = Vec::new();
+        let save = crate::instruction_files::is_dirty(state).then_some(Msg::SaveInstruction);
+        let button = ui::btn(&look, Kind::Primary, "Save").on_press_maybe(save.clone());
+        actions.push(stops.stop(&look, button, save));
+        let mut action = |kind: Kind, label: &'static str, press: Msg| {
+            let button = ui::btn(&look, kind, label).on_press(press.clone());
+            actions.push(stops.stop(&look, button, Some(press)));
+        };
+        action(Kind::Default, "Close", Msg::AskDiscardInstruction);
         if let Some(message) = &state.conflict {
             rows = rows.push(ui::callout(
                 &look,
@@ -107,15 +104,11 @@ pub(super) fn card<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
                 message.clone(),
                 None,
             ));
-            actions.push(
-                ui::btn(&look, Kind::Default, "Reload")
-                    .on_press(Msg::ReloadInstruction)
-                    .into(),
-            );
-            actions.push(
-                ui::btn(&look, Kind::DangerQuiet, "Overwrite…")
-                    .on_press(Msg::AskOverwriteInstruction)
-                    .into(),
+            action(Kind::Default, "Reload", Msg::ReloadInstruction);
+            action(
+                Kind::DangerQuiet,
+                "Overwrite…",
+                Msg::AskOverwriteInstruction,
             );
         }
         rows = rows.push(

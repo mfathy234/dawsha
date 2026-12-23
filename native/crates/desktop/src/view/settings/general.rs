@@ -1,9 +1,11 @@
 //! Settings > General.
 
-use super::{choice, line, subhead, toggle, Block, Item, Keys};
+use super::behaviour;
+use super::{action, choice, line, subhead, toggle, Block, Item, Keys};
 use crate::app::palette::CommandMsg;
 use crate::app::saved_prompts::SavedMsg;
 use crate::app::settings_screen::SettingsMsg;
+use crate::app::settings_typed::MoreMsg;
 use crate::app::shortcut_settings::{rows, PALETTE_ID};
 use crate::app::{App, Msg};
 use crate::recordings::{link_records, unavailable_note};
@@ -201,6 +203,7 @@ fn recordings<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
+    let [keep, size] = behaviour::limits(app, look);
     vec![
         subhead(look, "Recordings", None),
         toggle(
@@ -210,6 +213,8 @@ fn recordings<'a>(app: &App, look: &Look) -> Vec<Item<'a>> {
             on,
             supported.then_some(Msg::SetRecordSessions(!on)),
         ),
+        keep,
+        size,
         line(
             look,
             "Saved recordings",
@@ -224,6 +229,7 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
     let s = &app.settings;
     let mut items = vec![closing(app, look)];
     items.extend(startup(app, look));
+    items.push(behaviour::plantuml(app, look));
     items.push(palette_shortcut(app, look));
     items.push(toggle(
         look,
@@ -232,6 +238,9 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
         s.sessions.dim_others,
         Some(send(SettingsMsg::DimOthers(!s.sessions.dim_others))),
     ));
+    items.push(behaviour::live_activity(app, look));
+    items.push(behaviour::density(app, look));
+    items.push(behaviour::open_as(app, look));
     items.push(toggle(
         look,
         "Ask before closing",
@@ -246,6 +255,7 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
         s.sidebar.collapsed,
         Some(send(SettingsMsg::SidebarCollapsed(!s.sidebar.collapsed))),
     ));
+    items.push(behaviour::recap(app, look));
     let limit = s.terminal_text.limit_line_length;
     items.push(toggle(
         look,
@@ -264,6 +274,22 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
         Some("Join programming symbols in fonts that support ligatures.".into()),
         ligatures,
         Some(send(SettingsMsg::Ligatures(!ligatures))),
+    ));
+    items.push(behaviour::drawer_height(app, look));
+    let all = s.show_all_ports;
+    items.push(toggle(
+        look,
+        "Dev ports",
+        Some("Show system and background ports".into()),
+        all,
+        Some(send(SettingsMsg::More(MoreMsg::ShowAllPorts(!all)))),
+    ));
+    items.push(action(
+        look,
+        "Getting started",
+        Some("The setup guide: a project folder, your agents and a first session.".into()),
+        "Getting started…",
+        Some(send(SettingsMsg::More(MoreMsg::Guide(Some(None))))),
     ));
     items.extend(saved(app, look));
     items.push(toggle(

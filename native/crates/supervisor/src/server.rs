@@ -138,6 +138,8 @@ struct Supervisor {
     client: Option<(u64, Conn<io::Empty, Half>)>,
     recorder: Recorder,
     recording_folder: PathBuf,
+    /// When the recording limits were last read, and the clean-up last run with which.
+    sweep: recording::Sweep,
 }
 
 struct IdGenHolder(IdGen);
@@ -177,6 +179,7 @@ impl Supervisor {
             client: None,
             recorder: recording::new_recorder(folder.clone()),
             recording_folder: folder,
+            sweep: recording::Sweep::default(),
         }
     }
 
@@ -549,6 +552,7 @@ impl Supervisor {
     }
 
     fn tick(&mut self) {
+        self.sweep.tick(&self.recording_folder, &self.recorder);
         let generation = self.live().unwrap_or(0);
         let mut out = Vec::new();
         let mut ended = Vec::new();

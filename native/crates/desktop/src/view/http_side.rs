@@ -94,8 +94,8 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .into()
 }
 
-/// Electron's "Import" menu: the formats this window reads, then an export per collection.
-fn import_menu<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
+/// Electron's "Import" menu: the formats, then an export per collection.
+pub(super) fn import_menu<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
     let open = state.menu == Some(HttpMenu::Import);
     let popup = open.then(|| {
         let item = |label: String, message: HttpMsg| {
@@ -108,21 +108,29 @@ fn import_menu<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
                 Some(Msg::Http(message)),
             )
         };
-        let mut items = vec![
-            item(
-                "Postman collection (v2.0 / v2.1 JSON)".to_owned(),
-                HttpMsg::ImportFile("postman-collection"),
+        let formats = [
+            (
+                "Postman collection (v2.0 / v2.1 JSON)",
+                "postman-collection",
             ),
-            item(
-                "Postman environment / globals".to_owned(),
-                HttpMsg::ImportFile("postman-environment"),
-            ),
-            item(
-                "Postman data dump (everything)".to_owned(),
-                HttpMsg::ImportFile("postman-dump"),
-            ),
-            item("cURL command file".to_owned(), HttpMsg::ImportCurlFile),
+            ("Postman environment / globals", "postman-environment"),
+            ("Postman data dump (everything)", "postman-dump"),
+            ("cURL command", "curl"),
+            ("OpenAPI 3 / Swagger 2", "openapi"),
+            (".http / .rest files (VS Code REST Client)", "dothttp"),
+            ("Insomnia export", "insomnia"),
+            ("Bruno export", "bruno"),
+            ("HAR file (from the browser)", "har"),
         ];
+        let mut items = vec![ui::menu_group(look, "Import into .dawsha/http")];
+        items.extend(formats.into_iter().map(|(label, format)| {
+            let message = if format == "curl" {
+                HttpMsg::CurlPrompt(Some(String::new()))
+            } else {
+                HttpMsg::ImportFile(format)
+            };
+            item(label.to_owned(), message)
+        }));
         let collections = state
             .workspace
             .as_ref()

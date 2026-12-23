@@ -495,3 +495,29 @@ pub fn reduced_motion() -> bool {
 pub fn reduced_motion() -> bool {
     false
 }
+
+/// Whole seconds since the last key press or pointer move anywhere in this Windows session.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn idle_seconds() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: u32::try_from(std::mem::size_of::<LASTINPUTINFO>()).unwrap_or(0),
+        dwTime: 0,
+    };
+    // SAFETY: the pointer is to a live local whose size field is set as the call requires.
+    let read = unsafe { GetLastInputInfo(&mut last) };
+    if !read.as_bool() {
+        return 0;
+    }
+    // SAFETY: GetTickCount takes no arguments and cannot fail.
+    let now = unsafe { GetTickCount() };
+    u64::from(now.wrapping_sub(last.dwTime) / 1000)
+}
+
+/// Outside Windows there is nothing to read.
+#[cfg(not(windows))]
+pub fn idle_seconds() -> u64 {
+    0
+}

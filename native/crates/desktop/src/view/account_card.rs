@@ -1,5 +1,6 @@
 //! One saved account's card: who it is, how used it is, and what can be done with it.
 
+use super::stops::Stops;
 use crate::accounts_view::{AccountRow, LimitBar};
 use crate::app::{account_name_id, Msg};
 use crate::panel::Confirm;
@@ -37,11 +38,12 @@ pub(super) fn account_card(
     index: usize,
     state: &CardState<'_>,
     look: Look,
+    stops: &Stops,
 ) -> Element<'static, Msg> {
     let Some(account) = rows.get(index) else {
         return Space::new().into();
     };
-    let mut content = column![head(account, state, look)].spacing(ui::tokens::SP2);
+    let mut content = column![head(account, state, look, stops)].spacing(ui::tokens::SP2);
     if let Some(detail) = detail(account) {
         content = content.push(ui::fit_line(&look, Role::Secondary, Ink::Text2, detail));
     }
@@ -57,12 +59,12 @@ pub(super) fn account_card(
     // With no button to show, the menu shares the line of the last reading.
     if account.needs_login || !account.active {
         content = content.push(age);
-        content = content.push(actions(rows, index, state, look));
+        content = content.push(actions(rows, index, state, look, stops));
     } else {
         content = content.push(
             row![
                 container(age).width(Length::Fill),
-                more(rows, index, state, look)
+                more(rows, index, state, look, stops)
             ]
             .spacing(ui::tokens::SP2)
             .align_y(iced::Alignment::Center),
@@ -88,7 +90,12 @@ fn detail(account: &AccountRow) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-fn head(account: &AccountRow, state: &CardState<'_>, look: Look) -> Element<'static, Msg> {
+fn head(
+    account: &AccountRow,
+    state: &CardState<'_>,
+    look: Look,
+    stops: &Stops,
+) -> Element<'static, Msg> {
     let name: Element<'static, Msg> = if state.editing == Some(account.id.as_str()) {
         ui::on_escape(
             ui::field(&look, account.email.clone(), state.draft.to_string())
@@ -117,7 +124,16 @@ fn head(account: &AccountRow, state: &CardState<'_>, look: Look) -> Element<'sta
     } else if !account.enabled {
         head = head.push(ui::chip(&look, Tone::Muted, "Paused"));
     }
-    head.push(enable_switch(account, state.busy, look)).into()
+    let flip = (!state.busy).then(|| {
+        Msg::AccountAction(AccountOp::Update {
+            id: account.id.clone(),
+            label: None,
+            color: None,
+            enabled: Some(!account.enabled),
+        })
+    });
+    head.push(stops.stop(&look, enable_switch(account, state.busy, look), flip))
+        .into()
 }
 
 fn enable_switch(account: &AccountRow, busy: bool, look: Look) -> Element<'static, Msg> {
@@ -150,6 +166,7 @@ fn actions(
     index: usize,
     state: &CardState<'_>,
     look: Look,
+    stops: &Stops,
 ) -> Element<'static, Msg> {
     let Some(account) = rows.get(index) else {
         return Space::new().into();
@@ -159,12 +176,13 @@ fn actions(
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
     if account.needs_login {
+        let press = ready.then(|| Msg::AskAddAccount(Some(account.id.clone())));
         let update = ui::btn(&look, Kind::Default, "Update login…")
             .size(ui::Size::Sm)
-            .on_press_maybe(ready.then(|| Msg::AskAddAccount(Some(account.id.clone()))));
+            .on_press_maybe(press.clone());
         actions = actions.push(ui::tip_on(
             &look,
-            update,
+            stops.stop(&look, update, press),
             "The saved login stopped working. Sign in again to keep using this account.",
         ));
     }
@@ -173,13 +191,13 @@ fn actions(
             op: AccountOp::Switch(account.id.clone()),
             label: account.name.clone(),
         });
-        actions = actions.push(
-            ui::btn(&look, Kind::Default, "Switch")
-                .size(ui::Size::Sm)
-                .on_press_maybe(ready.then_some(switch)),
-        );
+        let press = ready.then_some(switch);
+        let button = ui::btn(&look, Kind::Default, "Switch")
+            .size(ui::Size::Sm)
+            .on_press_maybe(press.clone());
+        actions = actions.push(stops.stop(&look, button, press));
     }
-    actions.push(more(rows, index, state, look)).into()
+    actions.push(more(rows, index, state, look, stops)).into()
 }
 
 /// The "…" button with its menu.
@@ -188,6 +206,7 @@ fn more(
     index: usize,
     state: &CardState<'_>,
     look: Look,
+    stops: &Stops,
 ) -> Element<'static, Msg> {
     let Some(account) = rows.get(index) else {
         return Space::new().into();
@@ -201,16 +220,25 @@ fn more(
         open,
         Some(Msg::AccountMenu((!open).then(|| account.id.clone()))),
     );
-    let menu = open.then(|| card_menu(rows, index, state.busy, look));
+    let toggle = Msg::AccountMenu((!open).then(|| account.id.clone()));
+    let more = stops.stop(&look, more, Some(toggle));
+    let menu = open.then(|| card_menu(rows, index, state.busy, look, stops));
     ui::anchored(more, menu, Msg::AccountMenu(None))
 }
 
-fn card_menu(rows: &[AccountRow], index: usize, busy: bool, look: Look) -> Element<'static, Msg> {
+fn card_menu(
+    rows: &[AccountRow],
+    index: usize,
+    busy: bool,
+    look: Look,
+    stops: &Stops,
+) -> Element<'static, Msg> {
     let Some(account) = rows.get(index) else {
         return Space::new().into();
     };
     let item = |label: &str, message: Option<Msg>| {
-        ui::menu_item(&look, ui::Lead::None, label, None, false, message)
+        let row = ui::menu_item(&look, ui::Lead::None, label, None, false, message.clone());
+        stops.stop(&look, row, message)
     };
     let id = account.id.clone();
     let mut items = vec![
@@ -224,7 +252,8 @@ fn card_menu(rows: &[AccountRow], index: usize, busy: bool, look: Look) -> Eleme
             color: Some(color.to_string()),
             enabled: None,
         });
-        items.push(ui::menu_item(
+        let choice = (!busy).then_some(paint);
+        let row = ui::menu_item(
             &look,
             ui::Lead::Element(ui::swatch(
                 ui::account_tint(&look, color),
@@ -235,8 +264,9 @@ fn card_menu(rows: &[AccountRow], index: usize, busy: bool, look: Look) -> Eleme
             name,
             None,
             account.color == color,
-            (!busy).then_some(paint),
-        ));
+            choice.clone(),
+        );
+        items.push(stops.stop(&look, row, choice));
     }
     let moved = |target: Option<usize>| {
         let target = target.filter(|at| *at < rows.len() && !busy)?;

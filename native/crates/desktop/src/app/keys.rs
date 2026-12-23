@@ -62,6 +62,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if let Some(session) = hovered_for_rename(app, event) {
         return super::care::update(app, super::care::CareMsg::Rename(session));
     }
+    if super::drawer::is_toggle(event) && terminal_shown(app) {
+        return super::drawer::update(app, super::drawer::DrawerMsg::Toggle(app.focused));
+    }
     if let Some(task) = super::db::key(app, event) {
         return task;
     }
@@ -290,11 +293,13 @@ pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
         }
         return Task::none();
     }
-    if let Some(pane) = app.panes.get(app.focused) {
-        app.send(Message::Input {
-            session: pane.snapshot.session,
-            bytes,
-        });
+    if let Some(session) = super::drawer::input_target(app) {
+        app.send(Message::Input { session, bytes });
+        return Task::none();
+    }
+    if let Some(session) = app.panes.get(app.focused).map(|p| p.snapshot.session) {
+        super::when_done::typed(app, session, &bytes);
+        app.send(Message::Input { session, bytes });
     }
     Task::none()
 }

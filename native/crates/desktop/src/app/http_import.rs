@@ -1,8 +1,7 @@
-//! Postman and cURL coming in, collections and response bodies going out.
+//! Imported files and cURL commands coming in, collections and response bodies going out.
 
-use super::http_collections::fresh_id;
 use super::http_persistence::save_workspace;
-use super::{HttpMenu, HttpMsg};
+use super::{for_project, HttpMenu, HttpMsg};
 use crate::app::{App, Msg};
 use iced::widget::text_editor;
 use iced::Task;
@@ -10,39 +9,50 @@ use serde_json::{json, Map, Value};
 
 const IMPORT_MAX: u64 = 20 * 1024 * 1024;
 
-/// Asks for a Postman file and reads it away from the window.
+/// Asks for a file of the chosen format and reads it away from the window.
 pub(super) fn pick(app: &mut App, format: &'static str) -> Task<Msg> {
     app.http.menu = None;
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
                 .set_title("Import HTTP requests")
-                .add_filter("JSON", &["json"])
                 .pick_file()
                 .await
             else {
                 return Ok(None);
             };
             let path = file.path().to_path_buf();
-            std::thread::spawn(move || {
-                let unreadable = |_| "The file could not be read.".to_owned();
-                if std::fs::metadata(&path).map_err(unreadable)?.len() > IMPORT_MAX {
-                    return Err("The file is too large to import.".to_owned());
-                }
-                let text = std::fs::read_to_string(&path).map_err(unreadable)?;
-                let found = dawsha_http::import_postman(format, &text)?;
-                Ok(Some(json!({
-                    "collections": found.collections,
-                    "environments": found.environments,
-                    "globals": found.globals,
-                    "moved": found.moved,
-                })))
-            })
-            .join()
-            .unwrap_or_else(|_| Err("The import worker stopped unexpectedly.".to_owned()))
+            std::thread::spawn(move || read_import(format, &path).map(Some))
+                .join()
+                .unwrap_or_else(|_| Err("The import worker stopped unexpectedly.".to_owned()))
         },
-        |result| Msg::Http(HttpMsg::ImportedFile(result)),
+        move |result| for_project(asked.clone(), HttpMsg::ImportedFile(result)),
     )
+}
+
+/// Reads a picked file: one on this PC, not a link, and not over the limit.
+fn read_import(format: &str, path: &std::path::Path) -> Result<Value, String> {
+    if !dawsha_core::local_path::is_local(path) {
+        return Err("Only files on this PC can be imported.".to_owned());
+    }
+    let unreadable = |_| "The file could not be read.".to_owned();
+    let details = std::fs::symlink_metadata(path).map_err(unreadable)?;
+    if details.file_type().is_symlink() {
+        return Err("A link cannot be imported.".to_owned());
+    }
+    if details.len() > IMPORT_MAX {
+        return Err("The file is too large to import.".to_owned());
+    }
+    let text = std::fs::read_to_string(path).map_err(unreadable)?;
+    let found = dawsha_http::import_file(format, &text)?;
+    Ok(json!({
+        "collections": found.collections,
+        "environments": found.environments,
+        "globals": found.globals,
+        "moved": found.moved,
+        "warnings": found.warnings,
+    }))
 }
 
 /// Gives each imported secret a name of its own, so it cannot take the place of one already saved.
@@ -51,21 +61,28 @@ fn rename_secrets(found: &mut Value) {
         "import_{}_",
         dawsha_http::fresh_import_id().replace('-', "")
     );
-    let mut names = Vec::new();
+    let mut names = std::collections::HashSet::new();
     for row in found["globals"].as_array_mut().into_iter().flatten() {
         if row["type"] == "secret" {
             if let Some(key) = row["key"].as_str().map(str::to_owned) {
                 row["key"] = Value::String(format!("{prefix}{key}"));
-                names.push(key);
+                names.insert(key);
             }
         }
     }
-    let mut collections = found["collections"].to_string();
-    for key in names {
-        collections =
-            collections.replace(&format!("{{{{{key}}}}}"), &format!("{{{{{prefix}{key}}}}}"));
+    let collections = found["collections"].to_string();
+    let mut parts = collections.split("{{");
+    let mut renamed = parts.next().unwrap_or("").to_owned();
+    for part in parts {
+        renamed.push_str("{{");
+        if let Some((name, _)) = part.split_once("}}") {
+            if names.contains(name) {
+                renamed.push_str(&prefix);
+            }
+        }
+        renamed.push_str(part);
     }
-    if let Ok(renamed) = serde_json::from_str(&collections) {
+    if let Ok(renamed) = serde_json::from_str(&renamed) {
         found["collections"] = renamed;
     }
 }
@@ -125,7 +142,10 @@ pub(super) fn imported(app: &mut App, result: Result<Option<Value>, String>) -> 
     if moved > 0 {
         notice.push_str(&format!(" {moved} secrets were stored on this computer."));
     }
-    if scripted {
+    if let Some(warning) = found["warnings"][0].as_str() {
+        notice.push(' ');
+        notice.push_str(warning);
+    } else if scripted {
         notice.push_str(
             " Imported scripts are skipped until this collection is trusted on this machine.",
         );
@@ -155,63 +175,54 @@ fn install(workspace: &mut Value, request: &mut Value, secrets: &Map<String, Val
     }
 }
 
-/// A parsed cURL file becomes a new request of the open collection.
-pub(super) fn imported_curl(app: &mut App, result: Result<Option<Value>, String>) -> Task<Msg> {
-    let mut found = match result {
-        Ok(Some(found)) => found,
-        Ok(None) => return Task::none(),
-        Err(error) => {
-            app.http.error = Some(error);
-            return Task::none();
-        }
-    };
-    let Some(workspace) = app.http.workspace.as_mut() else {
-        app.http.error = Some("Load the HTTP workspace before importing a request.".to_owned());
+/// Opens a draft tab from the command typed in the "Paste a cURL command" dialog.
+pub(super) fn submit_curl(app: &mut App) -> Task<Msg> {
+    let Some(text) = app.http.curl_prompt.clone() else {
         return Task::none();
     };
-    let mut request = found["request"].take();
-    let secrets = found["secrets"].as_object().cloned().unwrap_or_default();
-    install(workspace, &mut request, &secrets);
-    let Some(collections) = workspace["collections"].as_array_mut() else {
-        app.http.error = Some("The HTTP workspace collections are invalid.".to_owned());
-        return Task::none();
-    };
-    let collection_id = if let Some(id) = app.http.collection_id.clone() {
-        id
-    } else {
-        let id = fresh_id("collection");
-        collections.push(json!({"id":id,"name":"Imported requests","auth":{"type":"inherit"},"variables":[],"order":[],"folders":{},"requests":{}}));
-        app.http.collection_id = Some(id.clone());
-        id
-    };
-    let Some(collection) = collections
-        .iter_mut()
-        .find(|item| item["id"] == collection_id.as_str())
-    else {
-        app.http.error = Some("The selected collection was not found.".to_owned());
-        return Task::none();
-    };
-    let request_id = fresh_id("request");
-    request["id"] = Value::String(request_id.clone());
-    if let Err(error) = dawsha_http::save_request(collection, None, request.clone()) {
-        app.http.error = Some(error);
+    if !is_curl(&text) {
         return Task::none();
     }
-    crate::app::http_editor::store_active_tab(&mut app.http);
-    crate::app::http_editor::select_request(&mut app.http, &request_id);
-    app.http.menu = None;
-    app.http.error = None;
-    save_workspace(app)
+    app.http.curl_prompt = None;
+    if app.http.workspace.is_none() {
+        app.http.error = Some("Load the HTTP workspace before importing a request.".to_owned());
+        return Task::none();
+    }
+    app.http.page = super::HttpPage::Collections;
+    let tabs = app.http.open_requests.len();
+    let added = super::http_collections::add_request(app);
+    if app.http.open_requests.len() == tabs {
+        crate::app::http_editor::store_active_tab(&mut app.http);
+        app.http.collection_id = None;
+        crate::app::http_editor::select_first_request(&mut app.http);
+    }
+    let Some(task) = paste(app, &text) else {
+        return added;
+    };
+    if app.http.error.is_none() {
+        let headers = app.http.header_count;
+        app.http.notice = Some(format!(
+            "Imported {} with {headers} headers.",
+            app.http.request_method
+        ));
+    }
+    Task::batch([added, task])
+}
+
+/// Whether the text starts as a cURL command.
+pub(crate) fn is_curl(text: &str) -> bool {
+    let start = text.trim_start();
+    let word = start.split_whitespace().next().unwrap_or("");
+    (word.eq_ignore_ascii_case("curl") || word.eq_ignore_ascii_case("curl.exe"))
+        && start.len() > word.len()
 }
 
 /// A cURL command pasted into the address bar fills the open request.
 pub(super) fn paste(app: &mut App, text: &str) -> Option<Task<Msg>> {
-    let start = text.trim_start();
-    let word = start.split_whitespace().next()?;
-    let curl = word.eq_ignore_ascii_case("curl") || word.eq_ignore_ascii_case("curl.exe");
-    if !curl || start.len() == word.len() {
+    if !is_curl(text) {
         return None;
     }
+    let start = text.trim_start();
     let (mut parsed, secrets) = match dawsha_http::import_curl(start, true) {
         Ok(found) => found,
         Err(error) => {
@@ -266,6 +277,7 @@ pub(super) fn export(app: &mut App, id: &str) -> Task<Msg> {
         return Task::none();
     };
     let secrets = secret_values(workspace);
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
@@ -286,7 +298,7 @@ pub(super) fn export(app: &mut App, id: &str) -> Task<Msg> {
             .join()
             .unwrap_or_else(|_| Err("The export worker stopped unexpectedly.".to_owned()))
         },
-        |result| Msg::Http(HttpMsg::FileSaved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::FileSaved(result)),
     )
 }
 
@@ -336,6 +348,7 @@ pub(super) fn save_body(app: &App) -> Task<Msg> {
     let name = format!("response.{extension}");
     let whole = response["bodyFile"].as_str().map(str::to_owned);
     let text = response["bodyText"].as_str().unwrap_or("").to_owned();
+    let asked = app.http.owner.clone();
     Task::perform(
         async move {
             let Some(file) = rfd::AsyncFileDialog::new()
@@ -362,6 +375,6 @@ pub(super) fn save_body(app: &App) -> Task<Msg> {
             .join()
             .unwrap_or_else(|_| Err("The save worker stopped unexpectedly.".to_owned()))
         },
-        |result| Msg::Http(HttpMsg::FileSaved(result)),
+        move |result| for_project(asked.clone(), HttpMsg::FileSaved(result)),
     )
 }
