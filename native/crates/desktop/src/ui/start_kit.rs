@@ -22,7 +22,7 @@ pub fn choice_card<'a, M: Clone + 'a>(
         .on_press_maybe(on_press)
         .style(move |_, status| {
             let background = if chosen {
-                alpha(look.p.accent, 10.0)
+                look.tab_fill
             } else if status == button::Status::Hovered {
                 look.hover
             } else if flat {
@@ -34,9 +34,7 @@ pub fn choice_card<'a, M: Clone + 'a>(
                 background: Some(Background::Color(background)),
                 text_color: look.p.text,
                 border: Border {
-                    color: if chosen {
-                        alpha(look.p.accent, 55.0)
-                    } else if flat {
+                    color: if chosen || flat {
                         Color::TRANSPARENT
                     } else {
                         look.ring

@@ -38,7 +38,11 @@ fn editor_style(look: &Look, status: text_editor::Status, fill: Color) -> text_e
     text_editor::Style {
         background: Background::Color(fill),
         border: Border {
-            color: if focused { look.focus } else { ring(look) },
+            color: if focused {
+                look.field_focus
+            } else {
+                ring(look)
+            },
             width: 1.0,
             radius: R_TILE.into(),
         },

@@ -72,7 +72,7 @@ pub fn panel_card<'a, M: 'a>(
         .style(move |_| {
             let mut style = card_style(&look);
             if dashed {
-                style.border.color = look.p.accent;
+                style.border.color = look.focus;
             }
             style
         })
@@ -202,7 +202,7 @@ pub fn drag_handle<'a, M: Clone + 'a>(look: &Look, on_start: M, on_drop: M) -> E
 
 /// The outline of the card the keys move and resize.
 pub fn picked_ring<'a, M: 'a>(look: &Look) -> Element<'a, M> {
-    let color = look.p.accent;
+    let color = look.focus;
     container(Space::new())
         .width(Length::Fill)
         .height(Length::Fill)
