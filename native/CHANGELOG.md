@@ -16,7 +16,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Changed
 
-- **Beside Dawsha 1:** Dawsha 2 installs next to it, with its own data folder (`%LOCALAPPDATA%\DawshaNative`) and a Start menu entry named **Dawsha 2**. Remove Dawsha 1 yourself when you no longer need it.
+- **Beside Dawsha 1:** Dawsha 2 installs next to it, with its own data folder (`%LOCALAPPDATA%\DawshaNative`) and a Start menu entry named **Dawsha 2** while Dawsha 1 is there. After an update from Dawsha 1 the first window lists what can be brought over. Once you have brought it over, **Remove Dawsha 1** (also in Settings, Import) runs its uninstaller after asking, keeps its data folder, and this app is then called **Dawsha**.
 - **Permissions:** full access is off for every agent until you turn it on, and turning it on asks first.
 - **Command line:** the command is `dawsha-native`, off until you turn it on in Settings, General. The `dawsha` command of Dawsha 1 is not changed.
 - **Installing an update** ends running sessions; you are asked first, with how many.

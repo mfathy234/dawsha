@@ -74,10 +74,33 @@ fn put_in_place(app: &mut App, staged: &Staged) {
     });
 }
 
+/// The list was not wanted: a first start goes on to the start guide.
+fn start_guide(app: &mut App) -> Task<Msg> {
+    if super::start_flow::first_run(&app.settings, &[]) {
+        return super::update(app, Msg::StartUi(super::start_flow::StartMsg::FirstRun));
+    }
+    Task::none()
+}
+
+fn busy(app: &App) -> bool {
+    matches!(app.data_import, Some(Dialog::Copying | Dialog::Removing(_)))
+}
+
 pub(super) fn update(app: &mut App, msg: ImportMsg) -> Task<Msg> {
     match msg {
-        ImportMsg::Open => return look(app),
+        ImportMsg::Open if !busy(app) => return look(app),
+        ImportMsg::Greet => {
+            app.import_greets = true;
+            return look(app);
+        }
         ImportMsg::Looked(result) if app.data_import == Some(Dialog::Looking) => {
+            let imported = native(app).is_some_and(|native| native.join("backups").exists());
+            let nothing = !matches!(&result, Ok((scan, false)) if !scan.is_empty());
+            if app.import_greets && (nothing || imported) {
+                app.import_greets = false;
+                app.data_import = None;
+                return start_guide(app);
+            }
             app.data_import = Some(match result {
                 Ok((scan, can_undo)) => Dialog::Found {
                     ticked: bringable(&scan),
@@ -105,6 +128,7 @@ pub(super) fn update(app: &mut App, msg: ImportMsg) -> Task<Msg> {
             if ticked.is_empty() {
                 return Task::none();
             }
+            app.import_greets = false;
             app.data_import = Some(Dialog::Copying);
             return crate::work::perform(
                 async move { stage(&scan, &ticked, &native).map(Box::new) },
@@ -137,9 +161,44 @@ pub(super) fn update(app: &mut App, msg: ImportMsg) -> Task<Msg> {
                 Err(error) => Dialog::Failed(error),
             });
         }
-        // A second copy must not start while one is writing the staging folder.
-        ImportMsg::Close if app.data_import != Some(Dialog::Copying) => app.data_import = None,
-        ImportMsg::Close | ImportMsg::Looked(_) | ImportMsg::Copied(_) => {}
+        ImportMsg::AskRemove if !busy(app) => {
+            if let Some(name) = app.old_app.clone() {
+                app.data_import = Some(Dialog::AskRemove(name));
+            }
+        }
+        ImportMsg::Remove => {
+            let Some(Dialog::AskRemove(name)) = app.data_import.clone() else {
+                return Task::none();
+            };
+            app.data_import = Some(Dialog::Removing(name.clone()));
+            return crate::work::perform(async move { crate::old_app::remove(&name) }, |result| {
+                message(ImportMsg::Removed(result))
+            });
+        }
+        ImportMsg::Removed(result) => {
+            let Some(Dialog::Removing(name)) = app.data_import.clone() else {
+                return Task::none();
+            };
+            app.data_import = Some(match result {
+                Ok(note) => {
+                    app.old_app = None;
+                    Dialog::Removed { name, note }
+                }
+                Err(why) => Dialog::NotRemoved(why),
+            });
+        }
+        // A second copy must not start while one is writing the staging folder, and a removal is waited for.
+        ImportMsg::Close if !busy(app) => {
+            app.data_import = None;
+            if std::mem::take(&mut app.import_greets) {
+                return start_guide(app);
+            }
+        }
+        ImportMsg::Open
+        | ImportMsg::AskRemove
+        | ImportMsg::Close
+        | ImportMsg::Looked(_)
+        | ImportMsg::Copied(_) => {}
     }
     Task::none()
 }

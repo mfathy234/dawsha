@@ -94,6 +94,18 @@ pub fn working_set(_pid: u32) -> Option<u64> {
     None
 }
 
+/// The full path of a process's program; None when Windows will not say.
+#[cfg(windows)]
+pub fn process_image(pid: u32) -> Option<std::path::PathBuf> {
+    windows_tree::image(&windows_tree::open(pid)?)
+}
+
+/// Outside Windows nothing is known about a process's program.
+#[cfg(not(windows))]
+pub fn process_image(_pid: u32) -> Option<std::path::PathBuf> {
+    None
+}
+
 /// Whether any process has this pid now. Only Windows saying there is none counts as gone, so a
 /// process that may not be opened still counts as running.
 #[cfg(windows)]
@@ -118,7 +130,8 @@ mod windows_tree {
     };
     use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::{
-        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW,
+        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     use super::TreeProcess;
@@ -141,6 +154,26 @@ mod windows_tree {
         unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
             .ok()
             .map(Handle)
+    }
+
+    /// The path of an open process's program.
+    #[allow(unsafe_code)]
+    pub(super) fn image(handle: &Handle) -> Option<std::path::PathBuf> {
+        use std::os::windows::ffi::OsStringExt;
+        let mut text = vec![0u16; 32_768];
+        let mut length = u32::try_from(text.len()).ok()?;
+        // SAFETY: the call writes at most `length` characters into the live buffer and sets `length` to what it wrote.
+        unsafe {
+            QueryFullProcessImageNameW(
+                handle.0,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(text.as_mut_ptr()),
+                &mut length,
+            )
+        }
+        .ok()?;
+        let length = usize::try_from(length).ok()?;
+        Some(std::ffi::OsString::from_wide(text.get(..length)?).into())
     }
 
     #[allow(unsafe_code)]
