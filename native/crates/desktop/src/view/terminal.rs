@@ -236,7 +236,10 @@ pub(super) fn terminal_snapshot<'a>(
         );
         let folder = links.map(|(_, folder)| folder.to_string());
         let rich = rich_text(spans)
-            .on_link_click(move |file| Msg::FileLinkClick(folder.clone().unwrap_or_default(), file))
+            .on_link_click(move |file| {
+                let folder = folder.clone().unwrap_or_default();
+                Msg::Term(crate::app::term_tools::TermMsg::LinkClick(folder, file))
+            })
             .size(size)
             .line_height(iced::Pixels(cell_h));
         mark(rich.into(), matched)

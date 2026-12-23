@@ -158,14 +158,18 @@ pub(super) fn cleanup_ask(ask: &CleanupAsk, p: Palette) -> Element<'static, Msg>
     let dialog = match ask {
         CleanupAsk::Removal(plan) => removal_dialog(&look, &wt::removal_copy(plan)),
         CleanupAsk::Risks(plan) => match wt::risks_copy(plan) {
-            Some(copy) => ui::confirm(
+            Some(copy) => ui::dialog_frame(
                 &look,
-                ui::Verb::Remove,
-                "worktree",
-                &plan.folders.join(", "),
-                &copy.body,
-                act(Dm::CleanupConfirmRisks),
-                act(Dm::CancelAsk),
+                copy.title,
+                ui::tc(&look, Role::Body, Ink::Text2, copy.body).into(),
+                vec![
+                    ui::btn(&look, Kind::Default, "Cancel")
+                        .on_press(act(Dm::CancelAsk))
+                        .into(),
+                    ui::btn(&look, Kind::Danger, copy.button)
+                        .on_press(act(Dm::CleanupConfirmRisks))
+                        .into(),
+                ],
             ),
             None => ui::empty_line(&look, "No risky worktrees need confirmation."),
         },

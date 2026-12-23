@@ -220,7 +220,7 @@ impl<'a> Page<'a> {
                 empty = false;
                 out = out.push(
                     row![
-                        ui::line(look, Role::Body, Ink::Danger, format!("{name} failed")),
+                        ui::tc(look, Role::Body, Ink::Danger, format!("{name} failed")),
                         ui::btn(look, Kind::Ghost, "Run it again")
                             .size(ui::Size::Sm)
                             .on_press_maybe(
@@ -228,7 +228,8 @@ impl<'a> Page<'a> {
                             ),
                     ]
                     .spacing(ui::tokens::SP2)
-                    .align_y(iced::Alignment::Center),
+                    .align_y(iced::Alignment::Center)
+                    .wrap(),
                 );
             }
         }

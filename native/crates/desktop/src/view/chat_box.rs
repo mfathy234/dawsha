@@ -14,6 +14,10 @@ use iced::widget::{container, row, Column, Row, Space};
 use iced::{Element, Length};
 
 const LIST_HEIGHT: f32 = 240.0;
+const BOX_REST: f32 = 130.0;
+/// The narrowest panes whose box has room for the keys beside the placeholder.
+const HINT_ONE_LINE: f32 = 660.0;
+const HINT_TWO_LINES: f32 = 460.0;
 const THUMB: f32 = 24.0;
 const METER: f32 = 48.0;
 const MENU_WIDTH: f32 = 300.0;
@@ -142,7 +146,7 @@ fn completion(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
             Msg::Compose(ComposeMsg::Pick(index)),
         ));
     }
-    let shown = ui::scroll_fit(look, rows, LIST_HEIGHT);
+    let shown = ui::scroll_fit(look, rows, room(app, LIST_HEIGHT));
     Some(
         ui::card(look, shown)
             .padding(ui::tokens::SP1)
@@ -162,6 +166,15 @@ fn placeholder(app: &App) -> String {
         "Waiting for your answer above.".into()
     } else if screen.menu {
         "Show the terminal to answer the menu.".into()
+    } else if super::chat::pane_size(app).is_some_and(|(width, height)| {
+        width
+            < if super::chat::short_pane(width, height) {
+                HINT_ONE_LINE
+            } else {
+                HINT_TWO_LINES
+            }
+    }) {
+        format!("Message {}", kind.label())
     } else {
         format!(
             "Message {}. Enter to send, Shift+Enter for a new line",
@@ -170,19 +183,25 @@ fn placeholder(app: &App) -> String {
     }
 }
 
+/// `most`, or as much of it as a low pane leaves beside the box's tools and the pane's head.
+fn room(app: &App, most: f32) -> f32 {
+    super::chat::pane_size(app).map_or(most, |(_, height)| (height - BOX_REST).clamp(36.0, most))
+}
+
 fn message_box<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let compose = &app.chat.compose;
     let session = app.chat.active_session().unwrap_or(SessionId(0));
     let enabled = app.chat.active_session().is_some() && !compose.screen.blocked();
     let listing = compose.complete.is_some();
     let (first, last) = (compose.on_first_line(), compose.on_last_line());
+    let short = super::chat::tight(app);
     ui::composer(
         look,
         &compose.editor,
         composer_id(session),
         placeholder(app),
         enabled,
-        EDITOR_MAX,
+        room(app, EDITOR_MAX),
         |action| Msg::Compose(ComposeMsg::Edit(action)),
         move |press| {
             let pasting =
@@ -203,11 +222,12 @@ fn message_box<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             };
             Some(Msg::Compose(ComposeMsg::Key(key)))
         },
-        tools(app, look),
+        tools(app, look, short),
+        short,
     )
 }
 
-fn tools<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+fn tools<'a>(app: &'a App, look: &Look, short: bool) -> Element<'a, Msg> {
     let screen = &app.chat.compose.screen;
     let session = app.chat.active_session();
     let mut bar = row![ui::icon_btn(
@@ -223,7 +243,9 @@ fn tools<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if let Some(picker) = model_picker(app, look) {
         bar = bar.push(picker);
     }
-    bar = bar.push(Space::new().width(Length::Fill));
+    if !short {
+        bar = bar.push(Space::new().width(Length::Fill));
+    }
     if let Some((meter, session)) = context_of(app).zip(session) {
         bar = bar.push(context_meter(app, look, meter, session));
     }

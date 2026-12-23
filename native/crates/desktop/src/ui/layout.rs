@@ -463,6 +463,27 @@ pub fn scroll_listed<'a, M: 'a>(
         .into()
 }
 
+/// [`scroll_listed`] that keeps the bar's room when nothing scrolls, so its content never moves sideways.
+pub fn scroll_gutter<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+    on_scroll: impl Fn(scrollable::Viewport) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    let content = container(content).padding(iced::Padding::ZERO.right(LIST_BAR_ROOM));
+    let bar = scrollable::Scrollbar::new()
+        .width(LIST_BAR)
+        .scroller_width(6);
+    scrollable(content)
+        .id(id)
+        .direction(scrollable::Direction::Vertical(bar))
+        .height(Length::Fill)
+        .on_scroll(on_scroll)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()

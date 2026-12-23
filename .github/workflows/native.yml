@@ -81,7 +81,7 @@ jobs:
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
       - name: Build the preview installer
         shell: pwsh
-        run: pwsh packaging/build.ps1 -Version "0.1.0-ci.${{ github.run_number }}"
+        run: pwsh packaging/build.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: dawsha-native-preview

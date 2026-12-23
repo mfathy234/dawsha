@@ -32,8 +32,13 @@ function agentGroup(item: PillAgent): HTMLElement {
     'span',
     { class: `limits-agent${item.stale ? ' stale' : ''}`, 'data-agent': item.agent },
     agentMark(item.agent),
-    h('span', { class: 'limit-rings' }, ...item.rings.map(ringElement))
+    h('span', { class: 'limit-rings' }, ...item.rings.flatMap((ring) => [ringElement(ring), ringPercent(ring)]))
   )
+}
+
+/** The used share beside its ring, so the numbers are readable without hovering. The ring's title still holds the full sentence. */
+export function ringPercent(spec: RingSpec): HTMLElement {
+  return h('span', { class: `limit-pct stage-${spec.stage}`, 'aria-hidden': 'true' }, `${Math.round(spec.window.percent)}%`)
 }
 
 /** The children of the limits pill for a model: one group per agent with data, or the "no limits reported" state. */

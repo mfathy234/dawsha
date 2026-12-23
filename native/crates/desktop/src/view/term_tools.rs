@@ -2,6 +2,7 @@
 //! menu and the panels.
 
 use super::term_panels::{outline, reading, summary};
+use crate::app::files::term_paths::PathAct;
 use crate::app::term_tools::{self as tools, TermMsg};
 use crate::app::{App, Msg};
 use crate::pane::Pane;
@@ -88,6 +89,13 @@ pub(super) fn over<'a>(
         Some(Open::Menu { at: point, block }) => {
             layers = layers.push(menu(app, pane, *point, *block, &look));
         }
+        Some(Open::Path {
+            at: point,
+            folder,
+            file,
+        }) => {
+            layers = layers.push(path_menu(app, pane, *point, (folder, file), &look));
+        }
         Some(Open::Reading { unfolded }) => {
             if let Some(cache) = cache {
                 layers = layers.push(reading(app, pane, cache, unfolded, &look));
@@ -119,6 +127,50 @@ pub(super) fn over<'a>(
         layers = layers.push(bar);
     }
     layers.into()
+}
+
+/// The choices of a file path under the pointer.
+fn path_menu<'a>(
+    app: &App,
+    pane: &Pane,
+    point: iced::Point,
+    (folder, file): (&str, &crate::file_links::FileRef),
+    look: &Look,
+) -> Element<'a, Msg> {
+    let item = |label: &'a str, hint: Option<&'a str>, act: PathAct| {
+        let chosen = TermMsg::Path(folder.to_string(), file.clone(), act);
+        ui::menu_item(
+            look,
+            Lead::None,
+            label,
+            hint.map(Into::into),
+            false,
+            Some(msg(chosen)),
+        )
+    };
+    let items = vec![
+        item("Open in Files", None, PathAct::Files),
+        item(
+            "Open in Files, new tab",
+            Some("Ctrl+click"),
+            PathAct::NewTab,
+        ),
+        item("Open in VS Code", None, PathAct::Code),
+        ui::menu_separator(look),
+        item("Copy path", None, PathAct::Copy),
+        item("Copy relative path", None, PathAct::CopyRelative),
+    ];
+    let height = items.len() as f32 * 30.0 + 8.0;
+    let room = f32::from(pane.snapshot.rows) * app.pane_cell(pane).1;
+    let x = point
+        .x
+        .min(f32::from(pane.snapshot.cols) * app.pane_cell(pane).0 - MENU_WIDTH);
+    let y = point.y.min(room - height);
+    at(
+        x,
+        y,
+        iced::widget::opaque(ui::menu(look, MENU_WIDTH, items)),
+    )
 }
 
 /// The images whose cells are on screen, each cut to those cells.

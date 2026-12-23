@@ -1,5 +1,6 @@
 //! Confined Files actions and the argument-list interface used to start external programs.
 
+use dawsha_core::local_path::is_local;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
@@ -114,6 +115,11 @@ pub fn run_file_action(
     relative: Option<&str>,
     action: &FileAction,
 ) -> Result<(), String> {
+    // A network or device name is refused from its text, before any file call.
+    let asked = relative.map_or_else(|| root.to_path_buf(), |path| root.join(path));
+    if !is_local(root) || !is_local(&asked) {
+        return Err("Only files on this computer can be opened.".to_string());
+    }
     let root = root
         .canonicalize()
         .map_err(|_| "The project folder could not be found.".to_string())?;
@@ -130,6 +136,9 @@ pub fn run_file_action(
         }
         None => None,
     };
+    if !is_local(&root) || full.as_deref().is_some_and(|path| !is_local(path)) {
+        return Err("Only files on this computer can be opened.".to_string());
+    }
     let root = crate::path_utils::plain_path(&root);
     let full = full.map(|path| crate::path_utils::plain_path(&path));
     let (program, args) = request(&root, full.as_deref(), action)?;
@@ -274,6 +283,7 @@ fn safe_to_open(path: &Path) -> bool {
                 | "markdown"
                 | "json"
                 | "jsonc"
+                | "json5"
                 | "yml"
                 | "yaml"
                 | "toml"
@@ -293,6 +303,10 @@ fn safe_to_open(path: &Path) -> bool {
                 | "jsx"
                 | "css"
                 | "scss"
+                | "sass"
+                | "less"
+                | "mts"
+                | "cts"
                 | "html"
                 | "htm"
                 | "svg"

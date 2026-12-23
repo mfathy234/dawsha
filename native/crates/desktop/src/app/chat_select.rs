@@ -4,7 +4,7 @@ use super::chat_view::{turns_by_row, ChatViewMsg};
 use super::{App, Msg};
 use crate::chat::{Row, RowKind};
 use crate::chat_select::{parts, Part, SelectMsg};
-use crate::chat_thread::{entries, fold, fold_key, Entry};
+use crate::chat_thread::{entries, fold_key, Entry};
 use dawsha_chat::ToolCard;
 use iced::keyboard::{self, key::Named, Key};
 use iced::widget::{operation, Id};
@@ -124,7 +124,7 @@ fn parts_of(app: &App, place: usize, row: &Row) -> Vec<Part> {
             out
         }
         RowKind::User | RowKind::Reply => {
-            let (head, hidden) = fold(&row.text);
+            let (head, hidden) = app.chat.fold(place, &row.text);
             let open = view.open.contains(&fold_key(session, place));
             let shown = if open || hidden == 0 { &row.text } else { head };
             if row.text.is_empty() {

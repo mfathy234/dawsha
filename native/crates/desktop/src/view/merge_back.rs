@@ -48,7 +48,13 @@ pub(super) fn file_line(
                 Ink::Text,
                 format!("\u{200E}{}", ui::fit_text(name, 36))
             ),
-            ui::line(look, Role::MonoSm, Ink::Text3, ui::fit_text(folder, 30)),
+            container(ui::fit_line(
+                look,
+                Role::MonoSm,
+                Ink::Text3,
+                ui::fit_text(folder, 30)
+            ))
+            .width(Length::Fill),
         ]
         .spacing(ui::tokens::SP2)
         .width(Length::Fill),

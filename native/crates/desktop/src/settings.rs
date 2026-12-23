@@ -284,6 +284,8 @@ pub struct Settings {
     pub remote_auto_reconnect: bool,
     /// Phone permissions and alerts.
     pub remote: crate::remote_settings::RemoteSettings,
+    /// Cloudflare emails a one-time PIN to this address before anyone can open the link. Empty for none.
+    pub remote_pin_email: String,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
     /// Whether system and background ports are listed with the dev ports.
@@ -368,6 +370,8 @@ pub struct Settings {
     pub more: crate::settings_more::More,
     /// Whether installed builds look for new versions by themselves.
     pub auto_update_check: bool,
+    /// Which releases the update check offers.
+    pub update_channel: crate::update_check::Channel,
     /// The newest version whose release notes were offered.
     pub last_seen_version: Option<String>,
     /// The "Agents controlling Dawsha" switches.
@@ -477,6 +481,7 @@ impl Default for Settings {
             record_sessions: false,
             remote_auto_reconnect: true,
             remote: Default::default(),
+            remote_pin_email: String::new(),
             companion: true,
             pip: Default::default(),
             show_all_ports: false,
@@ -520,6 +525,7 @@ impl Default for Settings {
             appearance: Default::default(),
             more: Default::default(),
             auto_update_check: true,
+            update_channel: crate::update_check::Channel::Stable,
             last_seen_version: None,
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
@@ -776,6 +782,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
 
     if let Some(v) = obj.get("remoteAccess") {
         settings.remote = crate::remote_settings::parse(v, &mut warnings);
+        settings.remote_pin_email = v["allowedEmail"]
+            .as_str()
+            .filter(|email| email.len() <= 254)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
     }
 
     if let Some(v) = obj.get("remoteAccessAutoReconnect") {
@@ -1057,6 +1069,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     settings.appearance = crate::appearance::parse(obj);
     settings.more = crate::settings_more::parse(obj);
     (settings.auto_update_check, settings.last_seen_version) = crate::whats_new::parse(obj);
+    if obj.get("updateChannel").and_then(Value::as_str) == Some("preview") {
+        settings.update_channel = crate::update_check::Channel::Preview;
+    }
     if let Some(v) = obj.get("agentStatus") {
         match v.as_object() {
             Some(entries) => {
@@ -1245,6 +1260,12 @@ fn parse_bounds(value: &Value) -> Option<MiniBounds> {
     })
 }
 
+fn remote_access_json(settings: &Settings) -> serde_json::Value {
+    let mut saved = settings.remote.to_json();
+    saved["allowedEmail"] = settings.remote_pin_email.clone().into();
+    saved
+}
+
 /// Serializes the `Settings` struct into a pretty-printed JSON string.
 pub fn to_json(settings: &Settings) -> String {
     let pull_requests: Map<String, Value> = settings
@@ -1301,7 +1322,7 @@ pub fn to_json(settings: &Settings) -> String {
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "remoteAccessAutoReconnect": settings.remote_auto_reconnect,
-        "remoteAccess": settings.remote.to_json(),
+        "remoteAccess": remote_access_json(settings),
         "companionEnabled": settings.companion,
         "companion": settings.pip.to_value(),
         "showAllPorts": settings.show_all_ports,
@@ -1365,6 +1386,11 @@ pub fn to_json(settings: &Settings) -> String {
             settings.last_seen_version.as_deref(),
             object,
         );
+        if settings.update_channel == crate::update_check::Channel::Preview {
+            object.insert("updateChannel".into(), "preview".into());
+        } else {
+            object.remove("updateChannel");
+        }
         crate::appearance::write(settings.appearance, settings.warm_tone, object);
         crate::settings_terminal::write(settings.terminal_text, object);
         crate::settings_start::write(settings.full_access, &settings.presets, object);

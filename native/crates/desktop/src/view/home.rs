@@ -39,7 +39,7 @@ const ROWS: [(f32, f32); 2] = [(64.0, 16.0), (52.0, 10.0)];
 
 pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    responsive(move |size| {
+    let page = responsive(move |size| {
         let groups = session_groups(app);
         let width = size.width - 2.0 * ui::tokens::SP6;
         let mut page = column![board_header(app, &groups, width, p)];
@@ -60,8 +60,8 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
         } else {
             page.into()
         }
-    })
-    .into()
+    });
+    ui::seat_clear(&app.pip_seated, page)
 }
 
 /// The cards, each on its cells.
@@ -81,8 +81,23 @@ fn board<'a>(
         cells = filled(cells, columns);
     }
     let cards = cells
-        .into_iter()
-        .map(|(id, cell)| (spot(cell), widget(app, groups, id, cell, pitch, p)))
+        .iter()
+        .map(|&(id, cell)| {
+            // Limit cards side by side with nothing else on their rows are only as high as their words.
+            let natural = id == "limits"
+                && !app.home.board.editing
+                && super::home_limits::side_by_side(cell)
+                && !cells.iter().any(|(other, taken)| {
+                    *other != id
+                        && cell.row < taken.row + taken.rows
+                        && taken.row < cell.row + cell.rows
+                });
+            let card = match natural {
+                true => limits_column(app, cell, true, p),
+                false => widget(app, groups, id, cell, pitch, p),
+            };
+            (spot(cell, natural), card)
+        })
         .collect::<Vec<_>>();
     if cards.is_empty() {
         let look = Look::new(p);
@@ -91,8 +106,9 @@ fn board<'a>(
     placed::grid(columns, row, gap, cards)
 }
 
-fn spot(cell: Cell) -> placed::GridSpot {
+fn spot(cell: Cell, natural: bool) -> placed::GridSpot {
     placed::GridSpot {
+        natural,
         col: cell.col,
         row: cell.row,
         span: cell.span,
@@ -147,7 +163,7 @@ fn widget<'a>(
     let content = match id {
         "welcome" => bare(welcome_card(app, groups, cell, p)),
         "pip" => bare(pip_card(app, groups, p)),
-        "limits" => bare(limits_column(app, cell, p)),
+        "limits" => bare(limits_column(app, cell, false, p)),
         "day" => card(day_tools(app, p), day_body(app, p)),
         "needs" => card(needs_tools(app, p), list(needs_body(app, p))),
         "pr" => card(pr_tools(app, p), list(pr_body(app, p))),

@@ -58,8 +58,29 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                     return Some(Task::batch([outline, marks]));
                 }
             }
-            Err(error) => app.files.set_tab_body(&path, TabBody::Failed(error)),
+            Err(error) => {
+                app.files.set_tab_body(&path, TabBody::Failed(error));
+                // A file deleted on this branch still has its text on main to show.
+                let active = app.files.active_path() == Some(path.as_str());
+                if let Some(folder) = app.files.folder.clone().filter(|_| active) {
+                    let asked = path.clone();
+                    return Some(Task::perform(
+                        async move {
+                            dawsha_workspace::file_against_base(&folder, &asked)
+                                .is_ok_and(|read| read.deleted)
+                        },
+                        move |deleted| Msg::Files(FilesMsg::DeletedRead(path.clone(), deleted)),
+                    ));
+                }
+            }
         },
+        FilesMsg::DeletedRead(path, deleted) => {
+            let shown = app.files.mode == crate::files_ui::FilesMode::Explorer
+                && app.files.active_path() == Some(path.as_str());
+            if deleted && shown {
+                return Some(super::files_update(app, FilesMsg::ShowChanges(path)));
+            }
+        }
         FilesMsg::ReopenEncoding(encoding) => {
             let Some(path) = app.files.active_path().map(str::to_string) else {
                 return Some(Task::none());

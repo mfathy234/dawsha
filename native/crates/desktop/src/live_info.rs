@@ -25,6 +25,12 @@ pub struct LiveInfo {
     pub footers: HashSet<SessionId>,
     /// The sessions already told their context is nearly full; one leaves when it drops again.
     pub context_told: HashSet<SessionId>,
+    /// The memory of each on-screen session's processes, in bytes.
+    pub memory: HashMap<SessionId, f64>,
+    /// When the processes were last read.
+    pub memory_at: Option<Instant>,
+    /// True while the processes are being read.
+    pub memory_reading: bool,
 }
 
 /// The branch chip of a footer.
@@ -45,6 +51,8 @@ pub struct Foot {
     pub context: Option<f64>,
     /// How long the session has run.
     pub elapsed: Option<String>,
+    /// The memory of the session's processes, "240 MB".
+    pub memory: Option<String>,
     /// The session's cost, "$1.20".
     pub cost: Option<String>,
     /// Files changed, lines added and lines removed in the pane's repository.
@@ -62,6 +70,7 @@ impl Foot {
     pub fn shows(&self, fit: Fit) -> bool {
         let worth = self.model.is_some()
             || self.context.is_some()
+            || self.memory.is_some()
             || self.cost.is_some()
             || self.changes.is_some()
             || self.plan.is_some()
@@ -70,6 +79,7 @@ impl Foot {
             && ((self.model.is_some() && fit.model)
                 || self.context.is_some()
                 || (self.elapsed.is_some() && fit.elapsed)
+                || (self.memory.is_some() && fit.memory)
                 || (self.cost.is_some() && fit.cost)
                 || (self.changes.is_some() && fit.changes)
                 || (self.changes.is_some_and(|(files, _, _)| files > 0) && fit.review)
@@ -84,6 +94,7 @@ impl Foot {
 pub struct Fit {
     pub elapsed: bool,
     pub cost: bool,
+    pub memory: bool,
     pub age: bool,
     pub plan: bool,
     pub changes: bool,
@@ -101,6 +112,7 @@ impl Fit {
         Self {
             elapsed: width > 780.0,
             cost: width > 620.0,
+            memory: width > 980.0,
             age: width > 980.0,
             plan: width > 520.0,
             changes: width > 500.0,

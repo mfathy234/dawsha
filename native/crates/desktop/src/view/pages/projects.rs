@@ -12,6 +12,7 @@ use crate::theme::Palette;
 use crate::ui::tokens::{SP1, SP2, SP3, SP5, SP7, SP8};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Size, Tone};
 use iced::alignment::Vertical;
+use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, Column};
 use iced::{Element, Length, Padding};
 
@@ -22,6 +23,16 @@ const ACTIONS: f32 = 205.0;
 const MENU: f32 = 232.0;
 /// Under this content width a row keeps only its name and actions.
 const NARROW: f32 = 620.0;
+/// Under this content width the branch keeps only its own room and the name takes the rest.
+const TIGHT: f32 = 900.0;
+const TIGHT_BRANCH: f32 = 90.0;
+const TIGHT_SESSIONS: f32 = 120.0;
+const TIGHT_ACTIONS: f32 = 185.0;
+/// Under this content width the live and closed counts stand one over the other.
+const SLIM: f32 = 760.0;
+const SLIM_SESSIONS: f32 = 84.0;
+/// The width of one character of a folder path.
+const PATH_CHAR: f32 = 7.2;
 
 fn send(message: ProjectsMsg) -> Msg {
     Msg::Page(PageMsg::Projects(message))
@@ -54,10 +65,10 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
     .into_iter()
     .map(|(tab, label)| ui::tab(label, state.tab == tab, send(ProjectsMsg::Show(tab))))
     .collect();
-    let tabs = ui::framed(&look, container(ui::tabs(&look, false, tabs)).padding(SP1));
+    let tabs = ui::tabs(&look, false, tabs);
     let width = super::content_width(app);
     let content = match state.tab {
-        Tab::Projects => list(app, &look, width < NARROW),
+        Tab::Projects => list(app, &look, width),
         Tab::Tasks => tasks::tab(app, &look, width < NARROW),
         Tab::Instructions => instructions::tab(app, &look),
     };
@@ -113,7 +124,39 @@ fn cell<'a>(content: impl Into<Element<'a, Msg>>, width: Length) -> Element<'a, 
         .into()
 }
 
-fn list(app: &App, look: &Look, narrow: bool) -> Element<'static, Msg> {
+/// The widths of the name and branch columns, and the name's room in characters of a path.
+fn fixed_columns(width: f32) -> (f32, f32) {
+    if width < SLIM {
+        (SLIM_SESSIONS, TIGHT_ACTIONS)
+    } else if width < TIGHT {
+        (TIGHT_SESSIONS, TIGHT_ACTIONS)
+    } else {
+        (SESSIONS, ACTIONS)
+    }
+}
+
+fn columns(width: f32) -> (Length, Length, usize) {
+    let (sessions, actions) = fixed_columns(width);
+    let rest = width - sessions - LAST - actions;
+    let (name, branch, room) = if width < NARROW {
+        (Length::Fill, Length::Shrink, width - actions)
+    } else if width < TIGHT {
+        (
+            Length::Fill,
+            Length::Fixed(TIGHT_BRANCH),
+            rest - TIGHT_BRANCH,
+        )
+    } else {
+        (Length::FillPortion(3), Length::FillPortion(2), rest * 0.6)
+    };
+    let chars = ((room - 2.0 * SP2 - SP3) / PATH_CHAR).max(12.0) as usize;
+    (name, branch, chars.min(46))
+}
+
+fn list(app: &App, look: &Look, width: f32) -> Element<'static, Msg> {
+    let narrow = width < NARROW;
+    let (name_column, branch_column, _) = columns(width);
+    let (sessions_column, actions_column) = fixed_columns(width);
     let rows = listed(app);
     if rows.is_empty() {
         let search = app.pages.projects.search.trim();
@@ -131,11 +174,11 @@ fn list(app: &App, look: &Look, narrow: bool) -> Element<'static, Msg> {
         };
         table = table.push(
             container(row![
-                head("Project", Length::FillPortion(3)),
-                head("Branch", Length::FillPortion(2)),
-                head("Sessions", Length::Fixed(SESSIONS)),
+                head("Project", name_column),
+                head("Branch", branch_column),
+                head("Sessions", Length::Fixed(sessions_column)),
                 head("Last active", Length::Fixed(LAST)),
-                head("", Length::Fixed(ACTIONS)),
+                head("", Length::Fixed(actions_column)),
             ])
             .padding(Padding::from([SP2, 0.0])),
         );
@@ -149,7 +192,7 @@ fn list(app: &App, look: &Look, narrow: bool) -> Element<'static, Msg> {
             .collect();
         table = table.push(ui::seam(look)).push(
             container(project_row(
-                app, look, &project, worktree, &live, now, narrow,
+                app, look, &project, worktree, &live, now, width,
             ))
             .padding(Padding::from([SP3, 0.0])),
         );
@@ -164,22 +207,24 @@ fn project_row(
     worktree: bool,
     live: &[&crate::frame::model::Session],
     now: i64,
-    narrow: bool,
+    width: f32,
 ) -> Element<'static, Msg> {
+    let narrow = width < NARROW;
+    let (name_column, branch_column, path_chars) = columns(width);
+    let (sessions_column, actions_column) = fixed_columns(width);
     let missing = app.sidebar.missing.contains(&project.folder);
     let mut name = row![].spacing(SP2).align_y(Vertical::Center);
     if worktree {
         name = name.push(ui::chip(look, Tone::Muted, "Worktree"));
     }
-    name = name.push(ui::tip_on(
-        look,
-        ui::fill_line(look, Role::Label, Ink::Text, ui::ltr(&project.name)),
-        ui::ltr(&project.name),
-    ));
+    name = name.push(
+        ui::tc(look, Role::Label, Ink::Text, ui::ltr(&project.name))
+            .wrapping(Wrapping::WordOrGlyph),
+    );
     let folder = if project.folder.is_empty() {
         "Home folder".to_string()
     } else {
-        ui::ltr(&middle(&project.folder, 46))
+        ui::ltr(&middle(&project.folder, path_chars))
     };
     let folder = ui::tip_on(
         look,
@@ -199,7 +244,7 @@ fn project_row(
     if narrow {
         return row![
             cell(names, Length::Fill),
-            cell(actions, Length::Fixed(ACTIONS))
+            cell(actions, Length::Fixed(actions_column))
         ]
         .align_y(Vertical::Center)
         .into();
@@ -234,26 +279,31 @@ fn project_row(
     if working > 0 {
         counts = counts.push(ui::chip(look, Tone::Accent, working.to_string()));
     }
-    counts = counts.push(ui::line(
+    let closed = ui::line(
         look,
         Role::Secondary,
         Ink::Text2,
         format!("{closed} closed"),
-    ));
+    );
+    let counts: Element<'static, Msg> = if width < SLIM {
+        column![counts, closed].into()
+    } else {
+        counts.push(closed).into()
+    };
     let last = match (live.is_empty(), last_closed) {
         (false, _) => "Now".to_string(),
         (true, Some(at)) => projects_page::age(at, now),
         (true, None) => "Never".to_string(),
     };
     row![
-        cell(names, Length::FillPortion(3)),
-        cell(branch, Length::FillPortion(2)),
-        cell(counts, Length::Fixed(SESSIONS)),
+        cell(names, name_column),
+        cell(branch, branch_column),
+        cell(counts, Length::Fixed(sessions_column)),
         cell(
             ui::line(look, Role::Secondary, Ink::Text2, last),
             Length::Fixed(LAST)
         ),
-        cell(actions, Length::Fixed(ACTIONS)),
+        cell(actions, Length::Fixed(actions_column)),
     ]
     .align_y(Vertical::Center)
     .into()

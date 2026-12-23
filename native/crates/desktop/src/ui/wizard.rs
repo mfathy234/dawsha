@@ -101,7 +101,7 @@ pub fn steps<'a, M: Clone + 'a>(
             ..Padding::ZERO
         }));
     }
-    list.into()
+    list.wrap().into()
 }
 
 /// The page's head: the title with the steps at its end, or over them when the two do not fit side by side.
@@ -155,7 +155,7 @@ pub fn page<'a, M: 'a>(
         .into()
 }
 
-/// The foot: an optional note over the actions, the first at the start and the rest at the end.
+/// The foot: the first action at the start, the rest at the end, with an optional note beside them.
 pub fn foot<'a, M: 'a>(
     look: &Look,
     width: f32,
@@ -163,20 +163,23 @@ pub fn foot<'a, M: 'a>(
     start: Element<'a, M>,
     end: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let mut actions = row![start, Space::new().width(Length::Fill)]
-        .spacing(10)
-        .align_y(Vertical::Center);
+    let between: Element<'a, M> = match note {
+        Some(note) => container(note)
+            .width(Length::Fill)
+            .max_height(36.0)
+            .align_x(Horizontal::Right)
+            .clip(true)
+            .into(),
+        None => Space::new().width(Length::Fill).into(),
+    };
+    let mut actions = row![start, between].spacing(10).align_y(Vertical::Center);
     for item in end {
         actions = actions.push(item);
-    }
-    let mut content = column![].spacing(SP2);
-    if let Some(note) = note {
-        content = content.push(container(note).max_height(58.0).clip(true));
     }
     let fill = look.p.surface;
     column![
         super::card::seam(look),
-        super::card::region(fill, content.push(actions))
+        super::card::region(fill, actions)
             .width(Length::Fill)
             .padding(Padding::from([SP3, pad(width)]))
     ]

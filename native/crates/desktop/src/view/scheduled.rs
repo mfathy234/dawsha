@@ -105,33 +105,34 @@ pub(super) fn open_pane<'a>(
     ))
 }
 
+/// Under this page width a scheduled run takes its actions to a second line.
+const ROW_NARROWEST: f32 = 640.0;
+
 fn schedule_row<'a>(app: &App, look: &Look, s: &Schedule) -> Element<'a, Msg> {
     let clock = crate::home_clock::pattern();
     let id = s.id.clone();
     let toggle_id = id.clone();
-    let mut head = row![
-        container(one_line(look, Role::CardTitle, Ink::Text, s.name.clone()))
-            .width(Length::FillPortion(3)),
-        container(one_line(
-            look,
-            Role::Secondary,
-            Ink::Text3,
-            format!(
-                "{} · {}",
-                project_name(app, &s.project),
-                agent_label(s.agent)
-            ),
-        ))
-        .width(Length::FillPortion(2)),
-    ]
-    .spacing(SP2)
-    .height(Length::Fixed(H_MD))
-    .align_y(Vertical::Center);
+    let narrow = app.grid_area().w < ROW_NARROWEST;
+    let title = one_line(look, Role::CardTitle, Ink::Text, s.name.clone());
+    let owner = one_line(
+        look,
+        Role::Secondary,
+        Ink::Text3,
+        format!(
+            "{} · {}",
+            project_name(app, &s.project),
+            agent_label(s.agent)
+        ),
+    );
+    let toggle = ui::toggle(look, s.enabled, move |on| {
+        act(Am::Toggle(toggle_id.clone(), on))
+    });
+    let mut actions = row![].spacing(SP2).align_y(Vertical::Center);
     if let Some(open) = open_pane(app, look, s.runs.first().and_then(|r| r.pane.as_ref())) {
-        head = head.push(open);
+        actions = actions.push(open);
     }
     let idle = !app.automation.starting(&s.id);
-    head = head
+    actions = actions
         .push(small(
             look,
             Kind::Ghost,
@@ -139,10 +140,31 @@ fn schedule_row<'a>(app: &App, look: &Look, s: &Schedule) -> Element<'a, Msg> {
             idle.then(|| Am::RunNow(id.clone())),
         ))
         .push(small(look, Kind::Ghost, "Edit", Some(Am::Edit(id.clone()))))
-        .push(small(look, Kind::Ghost, "Delete", Some(Am::AskDelete(id))))
-        .push(ui::toggle(look, s.enabled, move |on| {
-            act(Am::Toggle(toggle_id.clone(), on))
-        }));
+        .push(small(look, Kind::Ghost, "Delete", Some(Am::AskDelete(id))));
+    // In a narrow page the name keeps the first line and the actions take one of their own.
+    let head: Element<'a, Msg> = if narrow {
+        column![
+            row![container(title).width(Length::Fill), toggle]
+                .spacing(SP2)
+                .align_y(Vertical::Center),
+            row![container(owner).width(Length::Fill), actions]
+                .spacing(SP2)
+                .align_y(Vertical::Center),
+        ]
+        .spacing(SP1)
+        .into()
+    } else {
+        row![
+            container(title).width(Length::FillPortion(3)),
+            container(owner).width(Length::FillPortion(2)),
+            actions,
+            toggle,
+        ]
+        .spacing(SP2)
+        .height(Length::Fixed(H_MD))
+        .align_y(Vertical::Center)
+        .into()
+    };
     let next = if s.enabled {
         next_time(s, chrono::Utc::now().timestamp_millis(), &Local)
             .map_or_else(|| "none".to_string(), |at| when_text(at, &Local, clock))

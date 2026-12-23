@@ -95,7 +95,10 @@ pub(super) fn problems(mut element: Element<'_, Msg>, width: f32, height: f32) -
             && text.chars().count() > 1
             // The font picker shows this name in its own, narrower face.
             && text != "Dawsha Arabic"
-            && bounds.width + 1.0 < ui::text_width(text, Role::Caption, None)
+            // Key caps use the narrower code font.
+            && bounds.width + 1.0
+                < ui::text_width(text, Role::Caption, None)
+                    .min(ui::text_width(text, Role::MonoSm, None))
         {
             problems.push(format!("{text:?} is cut: {bounds:?}"));
         }

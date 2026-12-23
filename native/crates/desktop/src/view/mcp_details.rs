@@ -11,7 +11,7 @@ use iced::widget::{column, container, row, Column, Space};
 use iced::{Element, Length};
 
 /// The width of the labels in front of the values.
-const LABEL: f32 = 112.0;
+const LABEL: f32 = 144.0;
 
 pub(super) fn details(
     state: &McpState,

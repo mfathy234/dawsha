@@ -40,6 +40,7 @@ mod search;
 pub mod shell;
 pub mod side_tools;
 mod stale;
+pub mod term_paths;
 mod testing_profiler;
 mod timeline;
 pub mod touches;
@@ -581,6 +582,12 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.notice = Some(
                 result.map_or_else(|error| error, |_| "Opened the selected path.".to_string()),
             );
+            return Task::none();
+        }
+        FilesMsg::PathRan(result) => {
+            if let Err(error) = result {
+                app.status = error;
+            }
             return Task::none();
         }
         other => other,

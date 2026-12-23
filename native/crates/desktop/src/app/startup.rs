@@ -35,7 +35,8 @@ fn startup_task(change: Option<bool>, hidden: Option<bool>) -> Task<Msg> {
             "Windows startup settings could not be read.".into(),
         )));
     };
-    let supported = is_supported(true, &path);
+    // A portable copy never registers anything with Windows.
+    let supported = is_supported(true, &path) && dawsha_core::portable::root().is_none();
     let executable = path.to_string_lossy().into_owned();
     Task::perform(
         async move {

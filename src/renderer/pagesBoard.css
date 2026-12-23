@@ -194,10 +194,9 @@
 .board-card-todo-bar i { height: 6px; border-radius: var(--r-pill); background: var(--stripe); }
 .board-empty { margin: 0 8px 8px; border: 1px dashed var(--line); border-radius: var(--r-tile); background: var(--hatch); }
 .board-peek { border-radius: var(--r-card) 0 0 var(--r-card); }
-.wb-seg { padding: 3px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); }
-.wb-seg-option { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); line-height: 1; }
-.wb-seg-option.on { background: var(--accent); color: var(--on-accent); }
-.wb-search { border-radius: var(--r-pill); }
+.wb-seg { padding: 0; border: 0; background: transparent; }
+.wb-seg-option { justify-content: center; line-height: 1; }
+.wb-seg-option.on { background: var(--accent-soft); color: var(--accent-ink, var(--accent)); }
 
 /* ============ Tools ============ */
 .tools-nav { flex-wrap: nowrap; overflow-x: auto; border: 0; border-radius: 0; background: var(--pane); }
