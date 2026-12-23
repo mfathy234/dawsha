@@ -8,14 +8,16 @@ use std::path::{Path, PathBuf};
 
 /// What an agent is given on joining, in tokens (about four characters each).
 pub const BUDGET_TOKENS: usize = 30_000;
-/// A first join up to this size is typed in as the agent's first message; anything longer is written to a file it reads.
+/// A handover up to this size is typed in with the message; anything longer is written to a file it reads.
 pub const INLINE_MAX: usize = 6_000;
 /// How much of a long reply is kept when the budget is tight.
 pub const REPLY_HEAD_CHARS: usize = 700;
 /// The largest handover transcript written to a relay file, in UTF-8 bytes.
 pub const RELAY_FILE_MAX_BYTES: usize = 2_000_000;
 
-const ENDING: &str = "The user's next message is below.";
+/// How a past command is told, so a small model does not take it for the way to answer.
+const ALREADY_RAN: &str = "this already ran, with a tool:";
+const ENDING: &str = "To change a file or run something, call your own tools. A command written in your answer does nothing, and nothing is done until a tool did it.\nThe user's next message is below.";
 
 /// The handover text and what it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,9 +194,10 @@ pub fn divider_text(model: &str, handover: &Handover) -> String {
     }
 }
 
-/// How a handover reaches the agent: a first join that is short enough is typed in, anything else is a file.
+/// How a handover reaches the agent: one that is short enough is typed in, since a small model may skip a file it is told
+/// to read; anything longer is a file.
 pub fn delivery(handover: &Handover) -> Delivery {
-    if handover.joined && handover.text.chars().count() <= INLINE_MAX {
+    if handover.text.chars().count() <= INLINE_MAX {
         Delivery::Inline
     } else {
         Delivery::File
@@ -308,7 +311,7 @@ fn piece_of(row: &Row) -> Option<Piece> {
         RowKind::Divider | RowKind::Notice => return None,
         RowKind::User => format!("User: {}", row.text.trim()),
         RowKind::Reply => format!("{}: {}", row.who, row.text.trim()),
-        RowKind::Tool => format!("  - {}", row.text.trim()),
+        RowKind::Tool => format!("  ({ALREADY_RAN} {})", row.text.trim()),
     };
     Some(Piece {
         kind: row.kind,

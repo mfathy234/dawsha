@@ -34,6 +34,7 @@ pub mod chat_select;
 pub mod chat_thread;
 pub mod chat_view_state;
 pub mod chats;
+pub mod claude_status;
 pub mod cli;
 pub mod cli_path;
 mod cli_sessions;

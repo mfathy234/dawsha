@@ -148,6 +148,8 @@ pub(super) fn type_in(
     }
     app.chat.error = None;
     follow_agent(app, from, to);
+    // The thread is a new list for the new agent, which starts at its top.
+    app.chat.view.scrolled_up = false;
     crate::app::chat_dock::look(app, chrono::Utc::now().timestamp_millis());
     let Some(bytes) = crate::app::chat::type_message(app, to, &text) else {
         return Task::none();
@@ -164,6 +166,7 @@ pub(super) fn type_in(
         crate::app::turns::snapshot_then_submit(app, to, kind, &text),
         crate::app::chat::read_active(app),
         crate::app::chat::commands_for_active(app),
+        crate::app::chat_view::follow(app),
     ]);
     crate::app::chat_panes::tagged(to, after)
 }

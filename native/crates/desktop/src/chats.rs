@@ -90,6 +90,13 @@ impl Chats {
         taken
     }
 
+    /// The name of the model the chat that has `session` gave it.
+    pub fn model_name_of(&self, session: SessionId) -> Option<String> {
+        self.open
+            .iter()
+            .find_map(|(_, chat)| chat.model_name(session))
+    }
+
     pub fn sessions(&self) -> Vec<SessionId> {
         self.open.iter().map(|(session, _)| *session).collect()
     }

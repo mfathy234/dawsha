@@ -259,6 +259,22 @@ pub(super) fn starting(
         give_back(app, Some(format!("{name} stopped while starting.")));
         return Task::none();
     };
+    // Claude asks once more about the switch the person just made in the picker; any other question is theirs.
+    let set = app.chat.running.get(&session);
+    if since.elapsed() >= SETTLE
+        && set.is_some_and(|has| !has.model.id.is_empty() && has.model.id == to.model.id)
+        && asks_switch(
+            &screen_tail(&pane.reading_lines(), SCREEN_ROWS),
+            &to.model.name,
+        )
+    {
+        app.send(Message::Input {
+            session,
+            bytes: b"\r".to_vec(),
+        });
+        set_stage(app, starting_stage(Some(session)));
+        return Task::none();
+    }
     // A question keeps the message here for as long as it takes to answer.
     if asking(pane) || busy(app) {
         return Task::none();

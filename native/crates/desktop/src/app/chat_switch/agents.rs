@@ -53,6 +53,19 @@ pub(crate) fn chosen(app: &App) -> Choice {
     })
 }
 
+/// Notes which model answered last, before another one takes over, so its replies are headed by it.
+pub(super) fn name_last(app: &mut App) {
+    let Some(last) = app.chat.stretches.last().filter(|s| s.model.is_none()) else {
+        return;
+    };
+    let model = current(app, last.session).model;
+    if !model.name.is_empty() {
+        if let Some(last) = app.chat.stretches.last_mut() {
+            last.model = Some(full_name(&model));
+        }
+    }
+}
+
 pub(super) fn differs(wanted: &Choice, has: &Choice) -> bool {
     must_change(&wanted.model, &has.model)
         || (wanted.effort.is_some() && wanted.effort != has.effort)

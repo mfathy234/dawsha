@@ -288,7 +288,9 @@ pub(super) fn pane_header<'a>(
     let shown = ui::fit_width(&title, room, Role::CardTitle, None);
     // The agent's name takes only what the session's name leaves, so it gives way first.
     let left = room - ui::text_width(&shown, Role::CardTitle, None) - SP2;
-    let agent = short_name(pane.kind);
+    let model = app.chat.model_name_of(pane.snapshot.session);
+    let local = model.as_deref().filter(|_| pane.local);
+    let agent = local.unwrap_or(short_name(pane.kind));
     // A name that already says the agent is not followed by it again; the mark stays.
     let named = pane.kind.agent().is_some() && !pane.name.contains(agent);
     let words = ui::pane_title(&look, focused, shown.clone());

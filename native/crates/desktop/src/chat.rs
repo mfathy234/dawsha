@@ -409,6 +409,12 @@ impl ChatState {
             .collect()
     }
 
+    /// The name of the model `session` was last given by the chat, when the chat gave it one.
+    pub fn model_name(&self, session: SessionId) -> Option<String> {
+        let model = &self.running.get(&session)?.model;
+        (!model.name.is_empty()).then(|| model.name.clone())
+    }
+
     /// The number of user turns in the whole thread.
     pub fn user_turns(&self) -> usize {
         self.rows()

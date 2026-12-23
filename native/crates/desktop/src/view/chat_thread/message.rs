@@ -291,7 +291,7 @@ fn reply(
     if let Some(note) = shortened(draw, turn) {
         body = body.push(note);
     }
-    let body: Element<'static, Msg> = match who(draw, row_) {
+    let body: Element<'static, Msg> = match who(draw, place, row_) {
         Some(who) => column![who, body].spacing(2).into(),
         None => body.into(),
     };
@@ -302,8 +302,15 @@ fn reply(
 }
 
 /// The agent's mark and name over its message, in a chat that several agents share.
-fn who(draw: &Draw<'_>, row_: &ThreadRow) -> Option<Element<'static, Msg>> {
+fn who(draw: &Draw<'_>, place: usize, row_: &ThreadRow) -> Option<Element<'static, Msg>> {
     let session = row_.session.filter(|_| draw.relay)?;
+    let place = place.checked_sub(draw.skipped)?;
+    // A name stands once over a turn, not again after each of its tools.
+    let earlier = draw.rows.get(..place)?.iter().rev();
+    let mut turn = earlier.take_while(|r| matches!(r.kind, RowKind::Reply | RowKind::Tool));
+    if turn.any(|r| r.kind == RowKind::Reply && r.session == row_.session) {
+        return None;
+    }
     let stretches = &draw.app.chat.stretches;
     let kind = stretches.iter().find(|s| s.session == session)?.kind;
     let local = draw.app.chat.running.get(&session);
