@@ -265,7 +265,7 @@ pub fn area<'a, M: Clone + 'a>(
             text_editor::Style {
                 background: Background::Color(look.p.well),
                 border: Border {
-                    color: if focused { look.focus } else { look.seam },
+                    color: if focused { look.field_focus } else { look.seam },
                     width: if focused { 2.0 } else { 1.0 },
                     radius: R_TILE.into(),
                 },

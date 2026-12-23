@@ -93,6 +93,8 @@ impl<'a> Item<'a> {
 pub(super) enum Block<'a> {
     /// Rows in one card.
     Panel(Vec<Item<'a>>),
+    /// Rows in one card under a heading; both go when a search finds none of them.
+    Titled(&'static str, Vec<Item<'a>>),
     /// Anything that stands on its own.
     Free(Element<'a, Msg>),
     /// The keyboard stops of the free parts before it.
@@ -242,7 +244,7 @@ pub fn row_keys(app: &App) -> Vec<Keys> {
     let mut keys = Vec::new();
     for block in blocks(app, p) {
         match block {
-            Block::Panel(items) => keys.extend(
+            Block::Panel(items) | Block::Titled(_, items) => keys.extend(
                 items
                     .into_iter()
                     .filter(|item| found(app, item) && item.keys.any())
@@ -263,10 +265,14 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
     let mut column = column![].spacing(ui::tokens::SP3);
     let mut position = 0;
     for block in blocks(app, p) {
+        let head = match &block {
+            Block::Titled(label, _) => Some(*label),
+            _ => None,
+        };
         match block {
             Block::Free(element) => column = column.push(element),
             Block::Stops(presses) => position += presses.len(),
-            Block::Panel(items) => {
+            Block::Panel(items) | Block::Titled(_, items) => {
                 let mut rows = Vec::new();
                 let shown: Vec<_> = items.into_iter().filter(|item| found(app, item)).collect();
                 let last = shown.len().saturating_sub(1);
@@ -282,7 +288,13 @@ fn body<'a>(app: &'a App, p: Palette) -> Column<'a, Msg> {
                     rows.push(ui::row_mark(&look, item.face, focused, marked, ends));
                 }
                 if !rows.is_empty() {
-                    column = column.push(ui::panel(&look, rows));
+                    let panel = ui::panel(&look, rows);
+                    column = match head {
+                        Some(label) => {
+                            column.push(column![ui::group_header(&look, label, Vec::new()), panel])
+                        }
+                        None => column.push(panel),
+                    };
                 }
             }
         }

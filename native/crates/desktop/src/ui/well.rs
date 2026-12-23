@@ -30,11 +30,7 @@ pub(super) fn ground_color(look: &Look, ground: Ground) -> Color {
 }
 
 pub(super) fn ring(look: &Look) -> Color {
-    if look.light {
-        alpha(look.p.text, 22.0)
-    } else {
-        alpha(Color::WHITE, 24.0)
-    }
+    look.field_ring
 }
 
 fn editor_style(look: &Look, status: text_editor::Status, fill: Color) -> text_editor::Style {
@@ -42,8 +38,12 @@ fn editor_style(look: &Look, status: text_editor::Status, fill: Color) -> text_e
     text_editor::Style {
         background: Background::Color(fill),
         border: Border {
-            color: if focused { look.focus } else { ring(look) },
-            width: if focused { 2.0 } else { 1.0 },
+            color: if focused {
+                look.field_focus
+            } else {
+                ring(look)
+            },
+            width: 1.0,
             radius: R_TILE.into(),
         },
         placeholder: look.p.text3,

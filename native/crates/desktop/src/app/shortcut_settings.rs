@@ -3,7 +3,7 @@
 use super::palette::CommandMsg;
 use super::App;
 use crate::commands::{default_keys, keys_of, DEFS};
-use crate::shortcut_sheet::sheet_group_for;
+use crate::shortcut_sheet::{sheet_group_for, SHEET_GROUPS};
 use crate::shortcuts::{
     bind, find_conflicts, format_shortcut, override_for, parse_shortcut, record_combo,
     reserved_keys, BindingOwner, Conflict, KeyBinding, KeyPress, Recorded,
@@ -13,7 +13,6 @@ use crate::shortcuts::{
 /// The palette's own row.
 pub const PALETTE_ID: &str = "app.palette-shortcut";
 const PALETTE_TITLE: &str = "Open the command palette";
-const ORDER: [&str; 5] = ["General", "Sessions", "Panes", "Terminal", "Views"];
 
 /// A recorded key that something else already has.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +91,7 @@ pub fn rows(app: &App) -> Vec<Row> {
     }));
     rows.sort_by_cached_key(|row| {
         (
-            ORDER.iter().position(|g| *g == row.group),
+            SHEET_GROUPS.iter().position(|g| *g == row.group),
             row.keys.is_empty(),
             row.title.to_lowercase(),
         )

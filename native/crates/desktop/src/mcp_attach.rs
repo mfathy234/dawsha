@@ -1,4 +1,4 @@
-//! Gives a new Claude or Codex pane the `dawsha-missions` and `dawsha-http` MCP servers. No user-level agent config is touched.
+//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan` and `dawsha-checks` MCP servers. No user-level agent config is touched.
 
 use crate::pane::Kind;
 use serde_json::json;
@@ -8,6 +8,10 @@ const NAME: &str = "dawsha-missions";
 const FLAG: &str = "--missions-mcp";
 const HTTP_NAME: &str = "dawsha-http";
 const HTTP_FLAG: &str = "--http-mcp";
+const PLAN_NAME: &str = "dawsha-plan";
+const PLAN_FLAG: &str = "--plan-mcp";
+const CHECKS_NAME: &str = "dawsha-checks";
+const CHECKS_FLAG: &str = "--checks-mcp";
 const PANE_ENV: &str = "['DAWSHA_PANE_ID','DAWSHA_PANE_TOKEN','DAWSHA_NATIVE_CLI_PIPE']";
 
 /// Where the server's program and Claude's config file are, once both are ready.
@@ -20,6 +24,27 @@ pub struct McpEntry {
 /// Writes Claude's config file for the server in `program`. Reads and writes the disk: call it off the window's thread.
 pub fn prepare(folder: &Path, program: PathBuf) -> Result<McpEntry, String> {
     write(folder, program, NAME, FLAG, "missions-mcp", "Missions")
+}
+
+/// [`prepare`] for the plan server and the checks server.
+pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<(McpEntry, McpEntry), String> {
+    let plan = write(
+        folder,
+        program.clone(),
+        PLAN_NAME,
+        PLAN_FLAG,
+        "plan-mcp",
+        "their plan",
+    )?;
+    let checks = write(
+        folder,
+        program,
+        CHECKS_NAME,
+        CHECKS_FLAG,
+        "checks-mcp",
+        "checks",
+    )?;
+    Ok((plan, checks))
 }
 
 /// [`prepare`] for the HTTP workspace tools.
@@ -65,6 +90,16 @@ pub fn args(entry: &McpEntry, kind: Kind) -> Vec<String> {
 /// [`args`] for the HTTP workspace tools.
 pub fn http_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
     start_args(entry, kind, HTTP_NAME, HTTP_FLAG)
+}
+
+/// [`args`] for the plan server.
+pub fn plan_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, PLAN_NAME, PLAN_FLAG)
+}
+
+/// [`args`] for the checks server.
+pub fn checks_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, CHECKS_NAME, CHECKS_FLAG)
 }
 
 fn start_args(entry: &McpEntry, kind: Kind, name: &str, flag: &str) -> Vec<String> {

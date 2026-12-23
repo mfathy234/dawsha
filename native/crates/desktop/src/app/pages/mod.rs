@@ -58,6 +58,7 @@ pub(super) fn update(app: &mut App, message: PageMsg) -> Task<Msg> {
 pub(super) fn show(app: &mut App, layout: Layout) -> Option<Task<Msg>> {
     app.show_limits = false;
     match layout {
+        Layout::Mcp => Some(super::mcp_show(app)),
         Layout::Usage => Some(usage::read(app)),
         Layout::Inbox => Some(inbox::show(app)),
         Layout::Projects => {

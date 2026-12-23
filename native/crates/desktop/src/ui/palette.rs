@@ -216,11 +216,15 @@ pub fn key_button<'a, M: Clone + 'a>(
                 } else if hovered {
                     look.hover
                 } else {
-                    look.p.well
+                    iced::Color::TRANSPARENT
                 })),
                 text_color: look.p.text,
                 border: Border {
-                    color: if recording { look.p.accent } else { look.line },
+                    color: if recording {
+                        look.p.accent
+                    } else {
+                        iced::Color::TRANSPARENT
+                    },
                     width: 1.0,
                     radius: R_CONTROL.into(),
                 },
@@ -228,6 +232,45 @@ pub fn key_button<'a, M: Clone + 'a>(
             }
         })
         .into()
+}
+
+/// A command and what stands at its end. Pressing anywhere on it records new keys.
+pub fn key_row<'a, M: Clone + 'a>(
+    look: &Look,
+    title: &str,
+    end: impl Into<Element<'a, M>>,
+    recording: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    let words = typo::line(&look, Role::Body, Ink::Text, title.to_string());
+    let face = row![container(words).width(Length::Fill).clip(true), end.into()]
+        .spacing(SP3)
+        .height(Length::Fill)
+        .align_y(Vertical::Center);
+    let press = super::press::press(face)
+        .width(Length::Fill)
+        .height(Length::Fixed(H_LG))
+        .padding(Padding::from([0.0, SP3]))
+        .on_press(on_press)
+        .style(move |_, status| {
+            let hovered = matches!(status, iced::widget::button::Status::Hovered);
+            let ground = if recording {
+                Some(look.accent_soft)
+            } else {
+                hovered.then_some(look.hover)
+            };
+            iced::widget::button::Style {
+                background: ground.map(Background::Color),
+                text_color: look.p.text,
+                border: Border {
+                    radius: R_TILE.into(),
+                    ..Border::default()
+                },
+                ..iced::widget::button::Style::default()
+            }
+        });
+    container(press).padding(Padding::from([SP_H, SP1])).into()
 }
 
 /// A list with a fixed id that reports where it is scrolled to.

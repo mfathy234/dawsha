@@ -193,6 +193,9 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
             .iter()
             .filter(|result| result.status == CheckStatus::Failed)
             .count();
+        if key.1 == AGENT_RUN {
+            continue;
+        }
         if failed == 0 {
             app.turns.streak = 0;
             continue;
@@ -204,6 +207,68 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
         }
     }
     Task::batch(tasks)
+}
+
+/// The card of a run the agent asked for itself; its failures are read with the tool, never typed at the agent.
+const AGENT_RUN: &str = "agent-run";
+
+/// Reads the picked checks for a run the session's own agent asked for. The answer goes out once it has started.
+pub(in crate::app) fn agent_checks(
+    app: &App,
+    session: SessionId,
+    reply: &std::sync::mpsc::Sender<dawsha_cli::Reply>,
+) -> Result<Task<Msg>, String> {
+    let folder = folder_of(app, session).ok_or("Checks cannot run in this folder.")?;
+    let config = config_of(app, session).ok_or(
+        "No checks are picked for this project. The person picks them from the project's menu in Dawsha.",
+    )?;
+    if running(app, session) {
+        return Err("Checks are already running. Read them with checks_get.".into());
+    }
+    let ids = config.command_ids.clone();
+    let saved = app.settings.run_commands.clone();
+    let reply = reply.clone();
+    Ok(crate::work::perform(
+        async move { planned(&folder, &saved, &ids) },
+        move |result| {
+            Msg::SessionTools(crate::app::session_tools::SessionToolMsg::Planned(
+                session,
+                result,
+                reply.clone(),
+            ))
+        },
+    ))
+}
+
+fn running(app: &App, session: SessionId) -> bool {
+    app.turns
+        .cards
+        .iter()
+        .filter(|(key, _)| key.0 == session)
+        .filter_map(|(_, card)| card.checks.as_ref())
+        .any(|checks| !finished(checks))
+}
+
+/// Starts the checks an agent asked for, unless its pane is gone or others began meanwhile.
+pub(in crate::app) fn start_agent_checks(
+    app: &mut App,
+    session: SessionId,
+    planned: Vec<PlannedCheck>,
+) -> Result<(), String> {
+    if position(app, session).is_none() {
+        return Err("This session has closed.".into());
+    }
+    if running(app, session) {
+        return Err("Checks are already running. Read them with checks_get.".into());
+    }
+    let run = runner(app).start(&session.0.to_string(), planned)?;
+    let key = (session, AGENT_RUN.to_string());
+    app.turns.latest_checks.insert(session, key.clone());
+    app.turns.cards.entry(key).or_default().checks = Some(Checks {
+        run,
+        ..Checks::default()
+    });
+    Ok(())
 }
 
 pub(super) fn send_failures(app: &mut App, key: &CardKey) -> Task<Msg> {

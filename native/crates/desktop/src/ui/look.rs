@@ -42,6 +42,8 @@ pub struct Look {
     pub press: Color,
     /// Soft neutral fill of chips, tracks and tiles.
     pub fill_neutral: Color,
+    /// The fill behind the open tab.
+    pub tab_fill: Color,
     /// Hairline border.
     pub line: Color,
     /// Stronger border of buttons, fields and overlays.
@@ -56,6 +58,8 @@ pub struct Look {
     pub sel_ring: Color,
     /// The edge of a picker's trigger.
     pub field_ring: Color,
+    /// The edge of a field being typed in.
+    pub field_focus: Color,
     /// The ring of a pane that needs the user.
     pub needs_ring: Color,
     /// Accent used as text.
@@ -131,6 +135,7 @@ impl Look {
             hover: alpha(p.text, if light { 5.0 } else { 7.0 }),
             press: alpha(p.text, if light { 10.0 } else { 12.0 }),
             fill_neutral: alpha(p.text, 8.0),
+            tab_fill: alpha(p.text, if light { 9.0 } else { 11.0 }),
             line: alpha(border, if light { 75.0 } else { 82.0 }),
             line_strong: border,
             ring: wash(6.0, 10.0),
@@ -139,6 +144,7 @@ impl Look {
             sel_ring: wash(12.0, 10.0),
             // The well under a field marks it; the edge only finishes it.
             field_ring: wash(9.0, 14.0),
+            field_focus: wash(26.0, 34.0),
             needs_ring: if light {
                 rgb(0xc2, 0x62, 0x0a)
             } else {
@@ -169,11 +175,8 @@ impl Look {
             anchor_muted: rgb(0x9a, 0xa3, 0xb2),
             anchor_line: alpha(WHITE, 12.0),
             anchor_fill: alpha(WHITE, 5.0),
-            focus: if light {
-                p.accent
-            } else {
-                alpha(p.accent, 70.0)
-            },
+            // Neutral: a green outline reads as decoration, and green belongs to the main buttons.
+            focus: alpha(p.text, if light { 62.0 } else { 55.0 }),
             shadow: if light {
                 rgb(24, 28, 40)
             } else {
@@ -196,6 +199,7 @@ impl Look {
             ring: edge,
             seam: edge,
             field_ring: edge,
+            field_focus: self.p.text,
             sel_ring: edge,
             pane_ring: self.p.text,
             focus: self.p.text,

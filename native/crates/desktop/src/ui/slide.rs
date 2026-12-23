@@ -1,5 +1,5 @@
 //! The selection indicator shared by the view switch, segmented controls and tabs: one pill
-//! (or underline) drawn under a row of items that slides to the chosen item instead of jumping.
+//! (or tab fill) drawn under a row of items that slides to the chosen item instead of jumping.
 
 use super::motion;
 use iced::advanced::layout::{self, Layout};
@@ -22,12 +22,8 @@ pub enum Mark {
         edge: Color,
         radius: f32,
     },
-    /// A bar along the bottom of the chosen item.
-    Underline {
-        color: Color,
-        height: f32,
-        inset: f32,
-    },
+    /// A rounded fill behind the chosen tab, `inset` in from its top and bottom.
+    Tab { fill: Color, inset: f32 },
 }
 
 /// A row of items with a sliding indicator. Build with [`slide`].
@@ -202,11 +198,6 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                 viewport,
             );
         };
-        // A pill sits under the items; an underline sits over them so a filled tab cannot hide it.
-        let over = matches!(self.mark, Mark::Underline { .. });
-        if over {
-            content(renderer);
-        }
         if let Some(r) = at {
             let r = Rectangle {
                 x: r.x + origin.x,
@@ -223,52 +214,30 @@ impl<'a, M: 'a> Widget<M, Theme, Renderer> for Slide<'a, M> {
                         radius: radius.into(),
                     },
                 ),
-                Mark::Underline {
-                    color,
-                    height,
-                    inset,
-                } => (
+                Mark::Tab { fill, inset } => (
                     Rectangle {
-                        x: r.x + inset,
-                        y: r.y + r.height - height,
-                        width: (r.width - inset * 2.0).max(0.0),
-                        height,
+                        y: r.y + inset,
+                        height: (r.height - inset * 2.0).max(0.0),
+                        ..r
                     },
-                    color,
+                    fill,
                     Border {
-                        radius: (height / 2.0).into(),
+                        radius: super::tokens::R_CONTROL.into(),
                         ..Border::default()
                     },
                 ),
             };
-            // Over the items it needs its own layer, or the items' text would still be drawn on top.
-            if over {
-                renderer.with_layer(layout.bounds(), |renderer| {
-                    renderer.fill_quad(
-                        renderer::Quad {
-                            bounds,
-                            border,
-                            shadow: Shadow::default(),
-                            snap: true,
-                        },
-                        Background::Color(fill),
-                    );
-                });
-            } else {
-                renderer.fill_quad(
-                    renderer::Quad {
-                        bounds,
-                        border,
-                        shadow: Shadow::default(),
-                        snap: true,
-                    },
-                    Background::Color(fill),
-                );
-            }
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border,
+                    shadow: Shadow::default(),
+                    snap: true,
+                },
+                Background::Color(fill),
+            );
         }
-        if !over {
-            content(renderer);
-        }
+        content(renderer);
     }
     fn mouse_interaction(
         &self,

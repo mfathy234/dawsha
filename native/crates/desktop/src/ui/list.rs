@@ -467,7 +467,7 @@ pub fn row_mark<'a, M: 'a>(
             background: found.then_some(Background::Color(look.accent_soft)),
             border: Border {
                 color: if focused {
-                    look.p.accent
+                    look.focus
                 } else {
                     Color::TRANSPARENT
                 },

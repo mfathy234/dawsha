@@ -150,6 +150,7 @@ pub(super) fn loaded(
     rows: Vec<(SessionId, Option<Progress>, Vec<crate::chat_log::PlanLine>)>,
 ) -> Task<Msg> {
     app.todo_feed_running = false;
+    let rows = super::session_tools::over_logs(app, rows);
     let previous = std::mem::take(&mut app.todo_feed);
     let next = rows
         .iter()

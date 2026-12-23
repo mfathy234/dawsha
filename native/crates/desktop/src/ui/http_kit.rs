@@ -124,41 +124,22 @@ pub(super) fn face<'a, M: Clone + 'a>(
     })
 }
 
-/// A tab on the surface colour with a two pixel accent line along its bottom edge. The line is
-/// its own layer on top: a fill behind the tab would show as a ring around it.
-pub(super) fn underlined<'a, M: 'a>(
-    look: &Look,
+/// The open tab: `ground` behind its words.
+pub(super) fn opened<'a, M: 'a>(
+    ground: Color,
     radius: Radius,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let tab = container(content)
-        .padding(Padding {
-            bottom: 2.0,
-            ..Padding::ZERO
+    container(content)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(ground)),
+            border: Border {
+                radius,
+                ..Border::default()
+            },
+            ..container::Style::default()
         })
-        .style({
-            let ground = look.p.surface;
-            move |_| container::Style {
-                background: Some(Background::Color(ground)),
-                border: Border {
-                    radius,
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            }
-        });
-    let mark = fill(look.p.accent, 1.0, Space::new())
-        .width(Length::Fill)
-        .height(Length::Fixed(2.0));
-    iced::widget::stack![
-        tab,
-        container(mark)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_y(Vertical::Bottom)
-            .padding(Padding::from([0.0, 4.0]))
-    ]
-    .into()
+        .into()
 }
 
 /// A small count in a neutral pill, as section and response tabs carry it.
@@ -174,7 +155,7 @@ pub fn count_pill<'a, M: 'a>(look: &Look, text: impl Into<String>, ink: Color) -
     .into()
 }
 
-/// A section tab: the open one sits on the surface colour with an accent line under it.
+/// A section tab: the open one sits on a soft fill.
 pub fn pill_tab<'a, M: Clone + 'a>(
     look: &Look,
     leading: Option<Icon>,
@@ -212,18 +193,13 @@ pub fn pill_tab<'a, M: Clone + 'a>(
         Color::TRANSPARENT,
     );
     if selected {
-        underlined(look, radius, tab)
+        opened(look.tab_fill, radius, tab)
     } else {
-        container(tab)
-            .padding(Padding {
-                bottom: 2.0,
-                ..Padding::ZERO
-            })
-            .into()
+        tab.into()
     }
 }
 
-/// An open request's tab: rounded on top; the open one is the pane's colour with an accent line.
+/// An open request's tab: rounded on top; the open one is the pane's colour.
 pub fn request_tab<'a, M: Clone + 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
@@ -253,14 +229,9 @@ pub fn request_tab<'a, M: Clone + 'a>(
         Color::TRANSPARENT,
     );
     if selected {
-        underlined(look, radius, tab)
+        opened(look.p.surface, radius, tab)
     } else {
-        container(tab)
-            .padding(Padding {
-                bottom: 2.0,
-                ..Padding::ZERO
-            })
-            .into()
+        tab.into()
     }
 }
 

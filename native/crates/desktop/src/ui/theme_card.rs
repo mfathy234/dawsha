@@ -86,7 +86,7 @@ pub fn theme_card<'a, M: Clone + 'a>(
             })),
             text_color: look.p.text,
             border: Border {
-                color: if selected { look.p.accent } else { look.ring },
+                color: if selected { look.focus } else { look.ring },
                 width: if selected { 2.0 } else { 1.0 },
                 radius: R_CARD.into(),
             },

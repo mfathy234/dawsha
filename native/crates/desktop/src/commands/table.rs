@@ -165,6 +165,7 @@ pub const DEFS: &[Def] = &[
     def("files.stale", "Show Callers the Agent Did Not Update", "files unupdated stale callers implementations changed find", &[]),
     def("view.agents", "Open Agent tools", "agents install update cli", &[]),
     def("view.missions", "Open Missions", "mission plan tasks workers review", &[]),
+    def("view.mcp", "Open MCP servers", "mcp tools agents plan checks missions http", &[]),
     def("view.skills", "Open Skills", "installed export copy agent", &[]),
     def("view.projects", "Open Projects", "folders", &[]),
     def("view.inbox", "Open inbox", "inbox needs you unread done waiting answer reply sessions", &["Ctrl+I"]),

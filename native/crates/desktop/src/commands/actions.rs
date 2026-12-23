@@ -309,6 +309,7 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.gridTiles" => vec![Msg::Sessions(SessionsMsg::Style(GridStyle::Tiles))],
         "view.grid" if super::is_sessions(app.layout) => layout(app.layout),
         "view.grid" => vec![Msg::Sessions(SessionsMsg::Open)],
+        "view.mcp" => layout(Layout::Mcp),
         "view.skills" => layout(Layout::Skills),
         "view.usage" => layout(Layout::Usage),
         "view.projects" => layout(Layout::Projects),

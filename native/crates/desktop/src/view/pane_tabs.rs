@@ -7,7 +7,7 @@ use crate::app::{App, Msg};
 use crate::theme::{GAP, PANE_HEADER};
 use crate::ui::drag::{drag, Mark};
 use crate::ui::look::alpha;
-use crate::ui::tokens::{SP2, SP3};
+use crate::ui::tokens::{SP2, SP3, SP_H};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role};
 use iced::widget::{column, container, row};
 use iced::{Alignment, Element, Length, Padding, Rectangle};
@@ -87,17 +87,9 @@ fn tab<'a>(app: &'a App, i: usize, active: bool, room: f32, look: &Look) -> Elem
         ));
     }
     let accent = look.p.accent;
-    let under = ui::pane::tab_line(look, active);
-    let body = column![
-        container(face)
-            .height(Length::Fill)
-            .align_y(iced::alignment::Vertical::Center),
-        under
-    ]
-    .width(Length::Shrink);
-    let body = container(body)
+    let body = container(ui::pane::tab_face(look, active, face))
         .height(Length::Fill)
-        .padding(Padding::from([0.0, SP2]));
+        .padding(Padding::from([SP_H, 0.0]));
     let thing = Thing::Tab(session);
     let landing = app.carry.landing() == Some(&thing);
     let held = app.carry.held.as_ref() == Some(&thing);

@@ -233,6 +233,13 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
     crate::ui::ime::host(shown, Msg::ImeCommit)
 }
 
+/// Whether the Sidebar frame's row has anything to say away from the sessions.
+pub(crate) fn frame_row_filled(app: &App) -> bool {
+    app.waiting > 0
+        || crate::updates::show_pill(&app.update)
+        || (app.layout != Layout::Files && !top_bar::limits::usage(app).is_empty())
+}
+
 /// The page, with the Sidebar frame's slim row over it or over its tab row.
 fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, Msg> {
     if !app.settings.appearance.framed() {

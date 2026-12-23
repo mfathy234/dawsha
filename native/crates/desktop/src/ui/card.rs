@@ -271,7 +271,7 @@ pub fn card_button<'a, M: Clone + 'a>(
                 look.p.surface
             };
             let (edge, width) = if selected {
-                (look.p.accent, 2.0)
+                (look.focus, 1.0)
             } else if attention {
                 (alpha(look.p.needs, 45.0), 1.0)
             } else if hovered {
