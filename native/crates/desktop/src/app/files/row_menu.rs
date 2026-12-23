@@ -52,6 +52,8 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
 }
 
 fn close(state: &mut FilesState) {
+    state.shell.tab_menu = None;
+    state.shell.all_tabs = false;
     state.row_menu = None;
     state.location_menu = None;
 }
@@ -65,7 +67,10 @@ fn toggle_location(app: &mut App, menu: LocationMenu) -> Task<Msg> {
     app.files.location_menu = Some(menu);
     app.files.location_at = app.cursor_position;
     match menu {
-        LocationMenu::Project => super::files_update(app, FilesMsg::WorkspacesRefresh),
+        LocationMenu::Project => Task::batch([
+            super::files_update(app, FilesMsg::WorkspacesRefresh),
+            super::shell::load_linked(app),
+        ]),
         LocationMenu::Branch => {
             app.files.scm.branch_name.clear();
             Task::batch([

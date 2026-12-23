@@ -17,7 +17,7 @@ pub(super) fn skills_card(look: &Look, state: &SessionState, root: &str) -> Elem
         let mut chips = row![].spacing(ui::tokens::SP2);
         for skill in skills {
             let slash = if skill.typed { "/" } else { "" };
-            let label = format!("{slash}{} ×{}", skill.name, skill.uses);
+            let label = format!("{slash}{} ×{}", ui::fit_text(&skill.name, 26), skill.uses);
             let menu = Msg::InChat(InChatMsg::Menu(skill_entries(skill, root)));
             chips = chips.push(ui::chip(look, Tone::Neutral, label).on_press(menu));
         }

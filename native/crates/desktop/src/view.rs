@@ -2,7 +2,7 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{Palette, GAP, PANEL_WIDTH, PANE_PAD};
+use crate::theme::{Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
@@ -22,6 +22,7 @@ mod chat_box;
 mod chat_commit;
 mod chat_dock;
 mod chat_head;
+mod chat_permission;
 mod chat_strip;
 mod chat_thread;
 mod chat_turns;
@@ -41,7 +42,9 @@ mod drawer_commands;
 mod files_bottom_panel;
 mod files_browser;
 mod files_debug;
+mod files_editor;
 mod files_explorer;
+mod files_finder;
 mod files_menus;
 mod files_nav;
 mod files_pr_tab;
@@ -55,6 +58,7 @@ mod files_profiler_stage;
 mod files_rail;
 mod files_run_bar;
 mod files_scm;
+mod files_shell;
 mod files_side;
 mod files_side_tools;
 mod files_status_bar;
@@ -66,16 +70,20 @@ mod gallery;
 mod home;
 mod home_board;
 mod home_day;
+mod home_digest;
 mod home_edit;
 mod home_limits;
+mod home_lists;
 mod home_marks;
 mod home_needs;
+mod home_overview;
 mod home_pip;
 mod home_ports;
 mod home_pr;
 mod home_scheduled;
 mod home_tokens;
 mod home_upnext;
+mod html_view;
 mod http;
 mod http_approval;
 mod http_drawers;
@@ -106,6 +114,9 @@ mod mcp_form;
 mod menus;
 mod merge_back;
 pub mod mini;
+mod mini_detail;
+mod mini_rows;
+mod mini_start;
 mod missions;
 mod missions_details;
 mod missions_lanes;
@@ -126,6 +137,7 @@ mod pane_words;
 mod panel;
 mod pip_dialog;
 mod pip_note;
+mod pip_over;
 mod pr_watch;
 pub(crate) mod presets;
 mod recordings;
@@ -152,6 +164,10 @@ mod services_toolbar;
 mod session;
 mod session_timeline;
 mod sessions;
+mod start_guide;
+mod start_new;
+mod start_relay;
+mod start_tour;
 mod stops;
 
 /// The sessions board's cards by column, for the arrow keys.
@@ -187,7 +203,7 @@ mod work_tickets;
 mod worktrees;
 
 use self::clips::{clip_dialog, clips_menu};
-use self::companion::{pip, pip_for};
+use self::companion::floating;
 use self::dialogs::{
     account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
     recordings_all_dialog, update_dialog,
@@ -224,9 +240,12 @@ fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, M
 
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
 fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
+    // The chat's own dialogs belong to the focused pane.
+    app.select_focused_chat();
     let mut layers: Vec<Element<'_, Msg>> = Vec::new();
     let covered = app.recording_replay.is_some() || app.show_settings;
     if app.settings.companion && !covered {
+        layers.extend(pip_over::layers(app, p));
         layers.extend(pip_note::layer(app, p));
     }
     if app.layout == Layout::Home && !app.show_settings {
@@ -256,6 +275,8 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if app.show_new {
         layers.push(new_session_menu(app, p));
     }
+    layers.extend(start_new::layer(app, p));
+    layers.extend(start_relay::layer(app, p));
     if let Some(ask) = app.ask.picking() {
         layers.push(ask_menu::ask_menu(app, ask, p));
     }
@@ -294,7 +315,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         layers.push(dialogs::recording_limit_dialog(plan, p));
     }
     if let Some(starter) = app.settings_screen.typed.guide {
-        layers.push(dialogs::setup_guide(app, starter, p));
+        layers.push(start_guide::setup_guide(app, starter, p));
     }
     if let Some(dialog) = whats_new::dialog(app, p) {
         layers.push(dialog);
@@ -357,11 +378,20 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             &look,
             crate::ui::confirm(
                 &look,
-                crate::ui::Verb::Update,
+                if app.agent_update.installs {
+                    crate::ui::Verb::Install
+                } else {
+                    crate::ui::Verb::Update
+                },
                 if one { "agent" } else { "pair" },
                 &plan.named(),
                 &format!(
-                    "will be updated in a new shell tab. It runs: {}",
+                    "will be {} in a new shell tab. It runs: {}",
+                    if app.agent_update.installs {
+                        "installed"
+                    } else {
+                        "updated"
+                    },
                     plan.commands()
                 ),
                 crate::app::Msg::AgentUpdate(crate::app::AgentUpdateMsg::Confirm),
@@ -372,6 +402,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     if let Some(dialog) = layouts::dialog(app, p) {
         layers.push(dialog);
     }
+    layers.extend(start_tour::layer(app, p));
     if let Some(name) = confirm_name(app) {
         layers.push(confirm_dialog(name, p));
     }
@@ -517,6 +548,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         shortcut_settings::restore_layer(app, p),
         shortcut_sheet::sheet_layer(app, p),
         palette::palette_layer(app, p),
+        files_finder::layer(app, p),
     ]
     .into_iter()
     .flatten()
@@ -533,16 +565,34 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
 /// Whether the Files screen is in front with its Browser tab open and nothing drawn over it. The browser's native page
 /// is above everything iced draws, so it shows only then. An overlay added here or in the Files screen counts.
 pub(crate) fn browser_in_front(app: &App) -> bool {
-    let p = crate::theme::palette_of(&app.settings);
     app.layout == Layout::Files
-        && !app.show_settings
-        && app.recording_replay.is_none()
         && app.files.bottom_panel_open
         && app.files.bottom_panel == crate::files_ui::FilesBottomPanel::Browser
         && app.browser.menu.is_none()
         && !files_view::overlaid(app)
+        && window_clear(app)
+}
+
+/// Whether nothing of the window itself is drawn over the page area.
+fn window_clear(app: &App) -> bool {
+    let p = crate::theme::palette_of(&app.settings);
+    !app.show_settings
+        && app.recording_replay.is_none()
         && !(app.panel.open && app.panel.accounts.account_menu.is_some())
         && overlays(app, p).is_empty()
+}
+
+/// Whether nothing is drawn over the HTML preview's room.
+pub(crate) fn preview_in_front(app: &App) -> bool {
+    let screen_clear = match app.layout {
+        Layout::Files => {
+            let p = crate::theme::palette_of(&app.settings);
+            !files_view::overlaid(app) && files_nav::overlay(&app.files, p).is_none()
+        }
+        Layout::Http => !http::covered(&app.http),
+        _ => false,
+    };
+    screen_clear && window_clear(app)
 }
 
 fn main_view(app: &App) -> Element<'_, Msg> {
@@ -557,6 +607,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     } else {
         row![sidebar(app, p), framed(app, p, grid(app, p))].height(Length::Fill)
     };
+    // The panes left their own chats selected; the panel reads the focused one.
+    app.select_focused_chat();
     if app.panel.open && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
@@ -569,9 +621,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .width(Length::Fill)
         .height(Length::Fill);
     let mut layers = stack![page];
-    // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
-    // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
+    // Pip floats over every page. Pushed first so menus and dialogs sit above it.
+    if app.settings.companion && !replaying && !app.show_settings {
         layers = layers.push(companion_layer(app));
         if !app.pip_life.fx.particles.is_empty() {
             layers = layers.push(companion_effects(app));
@@ -707,13 +758,10 @@ fn unseen_request(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     )
 }
 
-/// Whether Pip floats in the bottom-right corner for this layout.
-pub fn pip_floats(layout: Layout) -> bool {
+/// Whether Pip walks to a waiting pane in this layout: only where the panes are.
+pub fn pip_walks(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus)
 }
-
-/// The room between Pip and the edges of the panes.
-const PIP_GAP: f32 = 16.0;
 
 /// The height Pip keeps clear while a pane on screen has a footer.
 pub(crate) fn footer_room(app: &App) -> f32 {
@@ -729,53 +777,57 @@ pub(crate) fn footer_room(app: &App) -> f32 {
     }
 }
 
-/// Pip, in the bottom-right corner over the panes, or walking to the one that waits.
+/// Pip where it stands: its corner, where it was left, on a walk or in the hand. The focus countdown sits over it.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
-    let picture = pip(
-        pip_for(app, std::time::Instant::now()),
-        app.settings.pip.size.pixels(),
-    );
     let now = std::time::Instant::now();
-    let walked = app
-        .pip_life
-        .walk
-        .map(|walk| walk.at(now, app.reduced_motion));
-    if let Some((left, top)) = walked {
-        return container(picture)
-            .padding(Padding {
-                left,
-                top,
-                ..Padding::ZERO
-            })
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into();
+    let size = app.settings.pip.size.pixels();
+    let (mut left, mut top) = crate::app::pip_place(app, now);
+    let mut body = column![floating(app, (left, top), now)].align_x(iced::Alignment::Center);
+    let until = app.settings.pip.focus_until;
+    if until > 0 {
+        let look = crate::ui::Look::new(crate::theme::palette_of(&app.settings));
+        let left_ms = (until - crate::services::now_millis()).max(0);
+        let share = 1.0 - left_ms as f32 / crate::app::PIP_FOCUS_MS as f32;
+        let chip = column![
+            crate::ui::line(
+                &look,
+                crate::ui::Role::Caption,
+                crate::ui::Ink::Text2,
+                format!("Focus · {}", crate::focus_timer::clock(left_ms))
+            ),
+            crate::ui::bar(
+                &look,
+                Some(share.clamp(0.0, 1.0)),
+                crate::ui::BarSize::Sm,
+                crate::ui::Level::Normal,
+                false
+            ),
+        ]
+        .width(FOCUS_CHIP.0);
+        body = column![chip, body].align_x(iced::Alignment::Center);
+        left = (left - (FOCUS_CHIP.0 - size).max(0.0) / 2.0)
+            .min(app.window.width - FOCUS_CHIP.0 - 8.0)
+            .max(0.0);
+        top = (top - FOCUS_CHIP.1).max(0.0);
     }
-    container(picture)
+    container(body)
         .padding(Padding {
-            // Pip stays over the terminals, not over the side panel.
-            right: if app.panel.open {
-                PANEL_WIDTH + PIP_GAP
-            } else {
-                PIP_GAP
-            },
-            bottom: PIP_GAP + footer_room(app),
-            ..Padding::from(PIP_GAP)
+            left,
+            top,
+            ..Padding::ZERO
         })
         .width(Length::Fill)
         .height(Length::Fill)
-        .align_x(iced::alignment::Horizontal::Right)
-        .align_y(iced::alignment::Vertical::Bottom)
         .into()
 }
+
+/// The focus countdown's width and the height it takes over Pip.
+pub(super) const FOCUS_CHIP: (f32, f32) = (96.0, 26.0);
 
 /// What flies above Pip, from where Pip stands now.
 fn companion_effects(app: &App) -> Element<'_, Msg> {
     let now = std::time::Instant::now();
-    let (x, y) = app.pip_life.walk.map_or_else(
-        || crate::app::pip_life::corner(app),
-        |walk| walk.at(now, app.reduced_motion),
-    );
+    let (x, y) = crate::app::pip_place(app, now);
     crate::ui::pip_fx::effects(
         app.pip_life.fx.particles.clone(),
         iced::Point::new(x, y),
@@ -799,9 +851,6 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.layout == Layout::Files {
         return files_view::files_view(app, p);
-    }
-    if app.layout == Layout::Chat {
-        return chat::chat_view(app, p);
     }
     if app.layout == Layout::Home {
         return home::home_view(app, p);
@@ -1028,6 +1077,12 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
     if let Some(folder) = pane.missing.as_deref() {
         return restore::missing_folder(pane.snapshot.session, i, folder, p);
     }
+    let session = pane.snapshot.session;
+    app.chat.select(Some(session));
+    if app.chat.shown {
+        let shown = chat::pane_chat(app, p);
+        return shown.map(move |message| Msg::FromPane(session, Box::new(message)));
+    }
     let focused = i == app.focused;
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))
@@ -1074,7 +1129,8 @@ fn pane_view<'a>(
     if let Some(drawer) = pane_drawer::view(app, pane, i, rect.height, &look, p) {
         body = column![body, drawer].into();
     }
-    pane_quiet::frame(app, pane, i, focused, rect, &look, header, body)
+    let frame = pane_quiet::frame(app, pane, i, focused, rect, &look, header, body);
+    crate::ui::spotlight::mark("tour-pane", frame)
 }
 
 pub(crate) fn pane_menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {

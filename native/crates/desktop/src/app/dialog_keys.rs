@@ -13,7 +13,25 @@ use iced::Task;
 
 /// Returns the task for a key while a dialog is open, or None when no dialog is open.
 pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
-    let dismiss = dismiss_message(app)?;
+    let skips_intro = app.pip_ui.intro.is_some()
+        && matches!(
+            event,
+            keyboard::Event::KeyPressed {
+                key: Key::Named(Named::Escape),
+                ..
+            }
+        );
+    let Some(dismiss) = dismiss_message(app) else {
+        return skips_intro.then(|| update(app, Msg::Pip(super::PipMsg::IntroSkip)));
+    };
+    if let keyboard::Event::KeyPressed { key, modifiers, .. } = event {
+        if app.start.tour.is_some() && *key != Key::Named(Named::Escape) {
+            return Some(super::start_tour::key(app, key));
+        }
+        if app.start.new.is_some() && *key != Key::Named(Named::Escape) {
+            return Some(super::start_new::key(app, key, *modifiers));
+        }
+    }
     let escape = matches!(
         event,
         keyboard::Event::KeyPressed {
@@ -37,12 +55,28 @@ impl App {
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    use super::start_flow::StartMsg;
+    if app.start.tour.is_some() {
+        let close = super::start_tour::TourMsg::Close;
+        return Some(Msg::StartUi(StartMsg::Tour(close)));
+    }
+    if app.start.new.is_some() {
+        let close = super::start_new::NewMsg::Close;
+        return Some(Msg::StartUi(StartMsg::New(close)));
+    }
+    if app.start.relay.is_some() {
+        let cancel = super::start_relay::RelayMsg::Cancel;
+        return Some(Msg::StartUi(StartMsg::Relay(cancel)));
+    }
+    if app.pip_ui.menu.is_some() {
+        return Some(Msg::Pip(super::PipMsg::CloseMenu));
+    }
     if app.settings_screen.typed.ask.is_some() {
         return Some(Msg::SettingsScreen(
             super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::CancelLimit),
         ));
     }
-    if app.settings_screen.typed.guide.is_some() {
+    if app.settings_screen.typed.guide.is_some() && app.agent_update.ask.is_none() {
         return Some(Msg::SettingsScreen(
             super::settings_screen::SettingsMsg::More(super::settings_typed::MoreMsg::Guide(None)),
         ));
@@ -173,7 +207,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
     }
-    if app.layout == super::Layout::Chat {
+    if app.chat_shown() {
+        if app.chat.confirm_to.is_some() || app.chat.ask_working.is_some() {
+            return Some(Msg::Switch(super::SwitchMsg::Cancel));
+        }
         if app.chat.compose.clearing.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::CancelClear));
         }
@@ -190,8 +227,7 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     } else if rewind.try_again.is_some() {
         Some(super::turns::RewindMsg::TryCancel)
     } else {
-        (rewind.edit.is_some() && app.layout == super::Layout::Chat)
-            .then_some(super::turns::RewindMsg::EditCancel)
+        (rewind.edit.is_some() && app.chat_shown()).then_some(super::turns::RewindMsg::EditCancel)
     };
     if let Some(close) = rewind_close {
         return Some(Msg::Turn(super::turns::TurnMsg::Rewind(close)));

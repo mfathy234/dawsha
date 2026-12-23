@@ -90,6 +90,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if super::drawer::is_toggle(event) && terminal_shown(app) {
         return super::drawer::update(app, super::drawer::DrawerMsg::Toggle(app.focused));
     }
+    if let Some(task) = crate::app::files::shell::key(app, event) {
+        return task;
+    }
     if let Some(task) = super::pane_menu::key(app, event) {
         return task;
     }
@@ -127,12 +130,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
             Msg::Agent(super::AgentMsg::Decide(request, Decision::Deny)),
         );
     }
-    if app.layout == Layout::Chat {
+    if app.chat_shown() {
         if let Some(task) = chat_key(app, event) {
             return task;
         }
         if is_paste(event) {
-            return super::chat::paste_image();
+            return super::chat_box::update(app, super::ComposeMsg::Paste);
         }
         return Task::none();
     }
@@ -209,7 +212,7 @@ pub(crate) fn escape_request(app: &App) -> Option<u64> {
         || app.keyboard.wants_all_keys()
         || app.term.find.is_some()
         || app.term.open.is_some()
-        || (app.layout == Layout::Chat && app.chat.view.find.is_some());
+        || (app.chat_shown() && app.chat.view.find.is_some());
     if elsewhere {
         return None;
     }
@@ -380,6 +383,7 @@ fn shortcut(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         key,
         physical_key,
         modifiers,
+        text,
         ..
     } = event
     else {
@@ -387,6 +391,13 @@ fn shortcut(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     };
     let press = key_press(key, *physical_key, *modifiers)?;
     let editing = app.layout == Layout::Files && app.files.editor_focus;
+    let alt_gr = modifiers.control()
+        && modifiers.alt()
+        && crate::app::files::editor::typed_text(text.as_deref(), *modifiers)
+            .is_some_and(|typed| !typed.chars().all(|c| c.is_ascii_alphabetic()));
+    if editing && alt_gr {
+        return None;
+    }
     let chord = press.ctrl && !press.alt && !press.shift;
     if editing && (app.files.nav_ctrl_k || chord && matches!(press.key.as_str(), "k" | "/")) {
         return None;

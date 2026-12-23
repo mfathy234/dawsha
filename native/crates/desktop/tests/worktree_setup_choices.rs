@@ -70,6 +70,7 @@ fn start_anyway_removes_failed_setup_and_starts_agent_with_queued_prompt() {
     let cwd = "C:\\temp\\dawsha-failed-worktree";
     let mut app = App::new(None, String::new(), Settings::default());
     app.setup_runs.push(SetupRun {
+        opening: Default::default(),
         cwd: cwd.into(),
         index: 0,
         prompt: Some("continue after setup".into()),

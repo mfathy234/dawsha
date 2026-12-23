@@ -73,6 +73,8 @@ pub(super) fn update(app: &mut App, message: ScmUi) -> Task<Msg> {
         ScmUi::CommitPushRun => return commit_run(app, true),
         ScmUi::CommitDone(result) => return commit_done(app, result),
         ScmUi::CommitPushDone(result) => return commit_pushed(app, result),
+        ScmUi::PushAgain => return push_again(app),
+        ScmUi::PushAgainDone(result) => return push_done(app, result),
         ScmUi::CommitText => app.files.scm.panel.commit_text = !app.files.scm.panel.commit_text,
         ScmUi::Touched(touches) => app.files.scm.panel.touches = Some(touches),
         ScmUi::CommitClose => {
@@ -379,6 +381,39 @@ fn commit_pushed(app: &mut App, result: Result<(String, Option<String>), String>
             ])
         }
         Err(error) => commit_done(app, Err(error)),
+    }
+}
+
+fn push_again(app: &mut App) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    match &mut app.files.scm.panel.commit {
+        Some(commit) if !commit.busy => commit.busy = true,
+        _ => return Task::none(),
+    }
+    let result_folder = folder.clone();
+    Task::perform(
+        async move { scm::run_action(&folder, ScmAction::Push, "").map(|_| ()) },
+        move |result| scm::wrap_for(result_folder, FilesMsg::Scm(ScmUi::PushAgainDone(result))),
+    )
+}
+
+fn push_done(app: &mut App, result: Result<(), String>) -> Task<Msg> {
+    match result {
+        Ok(()) => {
+            app.files.scm.panel.commit = None;
+            app.files.scm.notice = Some("Pushed".to_string());
+            let selected = app.files.scm.selected.clone();
+            scm::refresh(app, selected)
+        }
+        Err(error) => {
+            if let Some(commit) = &mut app.files.scm.panel.commit {
+                commit.busy = false;
+                commit.error = Some(format!("The push failed.\n{error}"));
+            }
+            Task::none()
+        }
     }
 }
 

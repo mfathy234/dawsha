@@ -2,6 +2,7 @@
 
 use crate::app::{App, Msg};
 use crate::file_actions::FileAction;
+use crate::files_shell::ShellMsg;
 use crate::files_ui::{FilesMsg, LocationMenu, RowMenu, ScmUi};
 use crate::theme::Palette;
 use crate::ui::{self, Anchor, Lead, Look};
@@ -58,12 +59,24 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     if let Some(menu) = files_scm_menus::view(app, p) {
         return Some(menu);
     }
+    if let Some(menu) = super::files_editor::popup(app, &Look::new(p)) {
+        return Some(menu);
+    }
     let mut items = Items {
         look: Look::new(p),
         items: Vec::new(),
     };
     let mut extra = None;
-    let at = if let Some(menu) = &app.files.row_menu {
+    let mut close = FilesMsg::MenusClose;
+    let at = if let Some((path, at)) = &app.files.shell.tab_menu {
+        tab_menu(app, path, &mut items);
+        close = FilesMsg::Shell(ShellMsg::TabMenuClose);
+        *at
+    } else if app.files.shell.all_tabs {
+        all_tabs(app, &mut items);
+        close = FilesMsg::Shell(ShellMsg::TabMenuClose);
+        iced::Point::new(app.window.width, 110.0)
+    } else if let Some(menu) = &app.files.row_menu {
         row_menu(app, menu, &mut items);
         menu.at
     } else {
@@ -81,11 +94,76 @@ pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let x = at.x.min(app.window.width - WIDTH - 8.0).max(8.0);
     let y = at.y.min(app.window.height - height - 8.0).max(8.0);
     let surface = ui::menu(&items.look, WIDTH, items.items);
-    Some(ui::popup_layer(
-        surface,
-        Anchor::At(x, y),
-        act(FilesMsg::MenusClose),
-    ))
+    Some(ui::popup_layer(surface, Anchor::At(x, y), act(close)))
+}
+
+fn tab_menu(app: &App, path: &str, items: &mut Items<'static>) {
+    let count = app.files.tabs.len();
+    let index = app.files.tabs.iter().position(|tab| tab.path == path);
+    let shell = |message| Some(act(FilesMsg::Shell(message)));
+    let held = path.to_string();
+    items.row(
+        "Open to the side",
+        Some("Ctrl+\\"),
+        false,
+        shell(ShellMsg::OpenSide(held.clone())),
+    );
+    items.row(
+        "Close",
+        Some("Ctrl+W"),
+        false,
+        shell(ShellMsg::TabClose(held.clone())),
+    );
+    items.row(
+        "Close others",
+        None,
+        false,
+        (count > 1).then(|| act(FilesMsg::Shell(ShellMsg::TabsCloseOthers(held.clone())))),
+    );
+    items.row(
+        "Close to the right",
+        None,
+        false,
+        index
+            .is_some_and(|index| index + 1 < count)
+            .then(|| act(FilesMsg::Shell(ShellMsg::TabsCloseRight(held.clone())))),
+    );
+    items.rule();
+    let then = |message: FilesMsg| Some(act(FilesMsg::MenuPick(Box::new(message))));
+    for (label, message) in [
+        ("Copy path", FilesMsg::CopyPath(held.clone(), false)),
+        ("Copy relative path", FilesMsg::CopyPath(held.clone(), true)),
+        (
+            "Reveal in File Explorer",
+            FilesMsg::FileAction(FileAction::Reveal, Some(held.clone())),
+        ),
+        (
+            "Open in VS Code",
+            FilesMsg::FileAction(
+                FileAction::OpenVsCode {
+                    line: None,
+                    column: None,
+                },
+                Some(held.clone()),
+            ),
+        ),
+    ] {
+        items.row(label, None, false, then(message));
+    }
+}
+
+fn all_tabs(app: &App, items: &mut Items<'static>) {
+    items.group(&format!("{} open files", app.files.tabs.len()));
+    for tab in &app.files.tabs {
+        let (folder, name) = tab.path.rsplit_once('/').unwrap_or(("", &tab.path));
+        let folder = ui::dialog::shorten(folder, 20);
+        items.row(
+            &ui::dialog::shorten(name, 24),
+            (!folder.is_empty()).then_some(folder.as_str()),
+            app.files.active_path() == Some(tab.path.as_str()),
+            Some(act(FilesMsg::Shell(ShellMsg::ShowTab(tab.path.clone())))),
+        );
+    }
 }
 
 fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
@@ -104,6 +182,31 @@ fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
             "Open in new tab",
             Some("Ctrl+click"),
             FilesMsg::OpenPinned(path.clone()),
+        );
+    }
+    if !menu.folder {
+        items.entry(
+            "Open to the side",
+            Some("Ctrl+\\"),
+            FilesMsg::Shell(ShellMsg::OpenSide(path.clone())),
+        );
+        items.entry(
+            "Copy as @mention",
+            None,
+            FilesMsg::Shell(ShellMsg::CopyMention(path.clone())),
+        );
+        items.entry(
+            "New session with this file…",
+            None,
+            FilesMsg::Shell(ShellMsg::NewSessionWith(path.clone())),
+        );
+    }
+    let marked = app.files.shell.marked.len();
+    if marked > 1 && app.files.shell.marked.contains(&path) {
+        items.entry(
+            &format!("Delete {marked} items…"),
+            Some("Del"),
+            FilesMsg::Shell(ShellMsg::AskDeleteMarked),
         );
     }
     items.rule();
@@ -219,6 +322,16 @@ fn project_menu(app: &App, items: &mut Items<'static>) {
             app.files.is_folder(&entry.folder),
             message,
         );
+    }
+    if !app.files.shell.linked.is_empty() {
+        items.group("Linked repos");
+        for repo in &app.files.shell.linked {
+            let note = (!repo.known).then_some("Not a project in Dawsha");
+            let open = repo
+                .known
+                .then(|| pick(FilesMsg::Shell(ShellMsg::OpenLinked(repo.folder.clone()))));
+            items.row(&repo.name, note, false, open);
+        }
     }
     items.rule();
     items.entry("Copy path", None, FilesMsg::CopyPath(String::new(), false));

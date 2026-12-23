@@ -112,6 +112,21 @@ pub struct HomeBoard {
     pub day_menu: bool,
 }
 
+/// What the to-do, note and Pick up cards hold.
+#[derive(Default)]
+pub struct HomeCards {
+    pub todo_draft: String,
+    pub todo_project: Option<String>,
+    pub todo_menu: bool,
+    pub note: iced::widget::text_editor::Content,
+    /// The day the note is for.
+    pub note_day: String,
+    /// Past conversations, or None before the first read.
+    pub resume: Option<Vec<crate::app::ResumeEntry>>,
+    pub resume_loading: bool,
+    pub resume_at: Option<Instant>,
+}
+
 /// What Home shows and what it has loaded so far.
 #[derive(Default)]
 pub struct HomeState {
@@ -138,6 +153,10 @@ pub struct HomeState {
     pub icons_error: Option<String>,
     /// Project whose icon controls are open in the Home settings popover.
     pub project_settings: Option<String>,
+    /// Home's focus timer; it runs while any page is shown.
+    pub focus: crate::focus_timer::FocusTimer,
+    /// What the to-do, note and Pick up cards hold.
+    pub cards: HomeCards,
     /// The pull requests read last, or None before the first read finished.
     pub pr: Option<PrLoad>,
     /// Whether a pull request read is running.

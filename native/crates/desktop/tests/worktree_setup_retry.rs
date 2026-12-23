@@ -12,6 +12,7 @@ fn retrying_a_failed_setup_sends_a_new_spawn_message_for_its_worktree() {
     let expected_args = command.args.clone();
     let mut app = App::new(None, String::new(), Settings::default());
     app.setup_runs.push(SetupRun {
+        opening: Default::default(),
         cwd: "C:\\temp\\dawsha-test-worktree".into(),
         index: 0,
         prompt: None,

@@ -6,7 +6,7 @@ use crate::app::Msg;
 use crate::ui::{self, http_buttons, http_kit, Ink, Look, Role};
 use crate::view::http_support::variable_value;
 use iced::alignment::Vertical;
-use iced::widget::{column, container, responsive, row, Space};
+use iced::widget::{column, container, mouse_area, responsive, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
@@ -121,11 +121,13 @@ fn request_tabs<'a>(state: &HttpState, look: &Look, width: f32) -> Element<'a, M
             selected,
             Msg::Http(HttpMsg::ActivateRequest(id.clone())),
         );
-        tabs = tabs.push(ui::hover_area(
+        let tab = ui::hover_area(
             tab,
             Msg::Http(HttpMsg::HoverKeyValue(Some(key))),
             Msg::Http(HttpMsg::HoverKeyValue(None)),
-        ));
+        );
+        tabs = tabs
+            .push(mouse_area(tab).on_middle_press(Msg::Http(HttpMsg::CloseRequest(id.clone()))));
     }
     http_kit::strip(tabs)
 }

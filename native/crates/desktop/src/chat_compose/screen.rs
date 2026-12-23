@@ -1,6 +1,7 @@
 //! What the agent's screen and status line ask of the chat: a question, a menu, an approval or a usage limit.
 
 use super::ask::{Ask, Pick};
+use dawsha_status::prompt::{parse_permission_detail, PermissionOptionKind};
 use dawsha_status::StatusInfo;
 
 /// The last rows of the screen a question is read from.
@@ -19,6 +20,8 @@ pub struct Screen {
     pub working: bool,
     pub ended: bool,
     pub approval: bool,
+    /// The approval being asked for, when it can be read off the screen.
+    pub permission: Option<Permission>,
     pub ask: Option<Ask>,
     /// A menu the chat cannot draw is open in the terminal.
     pub menu: bool,
@@ -35,6 +38,56 @@ impl Screen {
     /// True when the box must not type into the agent.
     pub fn blocked(&self) -> bool {
         self.ended || self.approval || self.ask.is_some() || self.menu
+    }
+}
+
+/// An approval the agent waits for, as its screen shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Permission {
+    pub tool: String,
+    /// The whole prompt, line for line. An answer is only sent while the screen still shows exactly this.
+    pub text: String,
+    /// Enter allows it: the highlighted row is the one that allows once.
+    pub allow: bool,
+    /// The row that allows it from now on.
+    pub always: Option<u32>,
+}
+
+/// The prompt box at the foot of the screen, read for what it asks.
+pub fn permission_of(tail: &str) -> Permission {
+    let lines: Vec<&str> = tail.lines().map(str::trim_end).collect();
+    let asked = lines
+        .iter()
+        .rposition(|line| line.contains('?'))
+        .unwrap_or(0);
+    let top = lines[..asked].iter().rposition(|line| {
+        let line = line.trim();
+        line.starts_with('\u{256d}') || (line.len() > 8 && line.chars().all(|c| c == '\u{2500}'))
+    });
+    let text = lines[top.map_or(0, |at| at + 1)..].join("\n");
+    let detail = parse_permission_detail(tail);
+    let number = |kind| {
+        detail
+            .options
+            .iter()
+            .find(|o| o.kind == kind)
+            .map(|o| o.number)
+    };
+    let highlighted = lines.iter().rev().find_map(|line| {
+        let row = line.trim_start_matches([' ', '\u{2502}', '\u{2503}', '|']);
+        let row = row.strip_prefix(['\u{276f}', '\u{203a}', '>', '\u{25b8}', '\u{25b6}'])?;
+        let digits: String = row
+            .trim_start()
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse::<u32>().ok()
+    });
+    Permission {
+        allow: highlighted.is_none_or(|row| Some(row) == number(PermissionOptionKind::Once)),
+        always: number(PermissionOptionKind::Always).filter(|n| *n < 10),
+        tool: detail.tool,
+        text,
     }
 }
 

@@ -2,6 +2,7 @@
 
 mod address;
 mod pick;
+mod preview;
 mod text;
 
 #[cfg(windows)]
@@ -14,6 +15,7 @@ use std::sync::OnceLock;
 
 pub use address::{is_web_url, navigation_allowed, parse_browser_address, MAX_URL_LENGTH};
 pub use pick::{clip_element, read_picked_element, PageBounds, PickedElement};
+pub use preview::{load_of, AssetReader, Load, PreviewPage};
 pub use text::{
     element_message, errors_message, record_console_error, screenshot_message, MAX_CONSOLE_ERRORS,
 };
@@ -133,6 +135,34 @@ pub fn create<W: wry::raw_window_handle::HasWindowHandle>(
 #[cfg(not(windows))]
 pub fn create<W: ?Sized>(_id: PaneId, _window: &W, _profile: &Path) -> Result<(), String> {
     Err(NO_WEBVIEW.to_string())
+}
+
+/// Creates a hidden, locked-down view of untrusted HTML; [`operate`] moves, shows and closes it. Runs on the window
+/// thread.
+#[cfg(windows)]
+pub fn create_preview<W: wry::raw_window_handle::HasWindowHandle>(
+    id: PaneId,
+    window: &W,
+    profile: &Path,
+    page: PreviewPage,
+) -> Result<(), String> {
+    windows::create_preview(id, window, profile, page)
+}
+
+/// Web views exist only on Windows.
+#[cfg(not(windows))]
+pub fn create_preview<W: ?Sized>(
+    _id: PaneId,
+    _window: &W,
+    _profile: &Path,
+    _page: PreviewPage,
+) -> Result<(), String> {
+    Err(NO_WEBVIEW.to_string())
+}
+
+/// The preview's user data folder, apart from the browser's.
+pub fn preview_directory(data_directory: &Path) -> PathBuf {
+    data_directory.join("dawsha-preview")
 }
 
 /// Runs an operation on the thread that owns the web view.

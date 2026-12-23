@@ -197,6 +197,24 @@ impl Hub {
             .map(|(_, jar)| jar)
     }
 
+    /// What `take_cookies` would give, left in place.
+    pub fn seen_cookies(&self, folder: Option<&str>) -> Option<Vec<Value>> {
+        lock(&self.cookies)
+            .iter()
+            .rev()
+            .find(|(project, _)| folder.is_some_and(|folder| same_folder(folder, project)))
+            .map(|(_, jar)| jar.clone())
+    }
+
+    /// What `take_history` would give, left in place.
+    pub fn seen_history(&self, folder: Option<&str>) -> Vec<Value> {
+        lock(&self.history)
+            .iter()
+            .filter(|(project, _)| folder.is_some_and(|folder| same_folder(folder, project)))
+            .map(|(_, entry)| entry.clone())
+            .collect()
+    }
+
     /// The new entries of the workspace of `folder`; the others are already in their own files.
     pub fn take_history(&self, folder: Option<&str>) -> Vec<Value> {
         std::mem::take(&mut *lock(&self.history))
@@ -214,7 +232,7 @@ pub struct WindowHost {
     pub panes: Host,
 }
 
-fn same_folder(a: &str, b: &str) -> bool {
+pub(in crate::app) fn same_folder(a: &str, b: &str) -> bool {
     let resolved = |path: &str| {
         dawsha_core::local_path::is_local(Path::new(path))
             .then(|| std::fs::canonicalize(path).ok())

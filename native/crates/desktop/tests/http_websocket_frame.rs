@@ -30,9 +30,13 @@ fn websocket_uses_request_header_composer_and_live_log_state() {
         &mut app,
         Msg::Http(HttpMsg::WebSocketMessage("مرحبا".to_owned())),
     );
-    assert_eq!(app.http.ws_message, "مرحبا");
+    assert_eq!(app.http.sockets["request-1"].message, "مرحبا");
 
-    app.http.ws_connection_id = Some("connection-1".to_owned());
+    app.http
+        .sockets
+        .entry("request-1".to_owned())
+        .or_default()
+        .connection = Some("connection-1".to_owned());
     let _task = update(
         &mut app,
         Msg::Http(HttpMsg::WebSocketEvent(json!({
@@ -42,6 +46,6 @@ fn websocket_uses_request_header_composer_and_live_log_state() {
             "text":"مرحبا"
         }))),
     );
-    assert_eq!(app.http.ws_log.len(), 1);
-    assert_eq!(app.http.ws_log[0]["text"], "مرحبا");
+    assert_eq!(app.http.sockets["request-1"].log.len(), 1);
+    assert_eq!(app.http.sockets["request-1"].log[0]["text"], "مرحبا");
 }

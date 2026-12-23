@@ -119,11 +119,7 @@ fn inside(root: &str, path: &str) -> Option<String> {
 fn supported(app: &App) -> bool {
     app.panes
         .get(app.focused)
-        .is_some_and(|pane| match pane.kind {
-            crate::pane::Kind::Claude | crate::pane::Kind::Codex => true,
-            crate::pane::Kind::Antigravity => app.panel.session.inventory.log_found,
-            crate::pane::Kind::Shell => false,
-        })
+        .is_some_and(|pane| pane.kind.agent().is_some())
 }
 
 /// Why the cards are empty, when there is a reason to give.
@@ -132,9 +128,6 @@ fn note(app: &App) -> Option<String> {
     let pane = app.panes.get(app.focused)?;
     let text = match pane.kind {
         crate::pane::Kind::Shell => "Not available for a shell yet.".to_string(),
-        crate::pane::Kind::Antigravity if !state.inventory.log_found => {
-            "Antigravity's log is not read yet.".to_string()
-        }
         _ if pane.agent_session.is_none() => {
             "Waiting for the session to start. It fills in after your first message.".to_string()
         }

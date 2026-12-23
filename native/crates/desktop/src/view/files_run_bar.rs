@@ -24,7 +24,21 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         app.files.debug.picker_open,
         Msg::Files(FilesMsg::DebugPickerToggle),
     );
-    let mut controls = row![picker].spacing(ui::tokens::SP2);
+    let mut controls = row![].spacing(ui::tokens::SP2);
+    if let Some(pane) = app.panes.get(app.focused) {
+        controls = controls.push(
+            ui::btn(
+                &look,
+                ui::Kind::Ghost,
+                format!("Back to {}", ui::dialog::shorten(&pane.name, 28)),
+            )
+            .icon(ui::icons::CHEVRON_LEFT)
+            .on_press(Msg::Files(FilesMsg::Shell(
+                crate::files_shell::ShellMsg::BackToSession(app.focused),
+            ))),
+        );
+    }
+    controls = controls.push(picker);
     let ready = app.files.debug.selected.is_some() && !app.files.debug.starting;
     let hot_ready = app
         .files

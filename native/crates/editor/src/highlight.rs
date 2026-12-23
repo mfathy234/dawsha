@@ -18,7 +18,7 @@ pub struct Span {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Checkpoint {
+pub(crate) struct Checkpoint {
     parse: ParseState,
     highlight: HighlightState,
 }
@@ -95,6 +95,18 @@ impl SyntaxHighlighter {
     /// The styled spans of a line, empty when the line is unknown.
     pub fn spans(&self, line: usize) -> &[Span] {
         self.spans.get(line).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    pub(crate) fn initial(&self) -> Checkpoint {
+        let highlighter = Highlighter::new(&self.theme);
+        Checkpoint {
+            parse: ParseState::new(self.syntax),
+            highlight: HighlightState::new(&highlighter, ScopeStack::new()),
+        }
+    }
+
+    pub(crate) fn line(&self, line: &str, checkpoint: Checkpoint) -> (Vec<Span>, Checkpoint) {
+        self.run_line(line, checkpoint, &Highlighter::new(&self.theme))
     }
 
     fn checkpoint(&self, line: usize, highlighter: &Highlighter) -> Checkpoint {

@@ -5,7 +5,7 @@
 use iced::Task;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::launch::spawn_launcher;
+use super::launch::{spawn_launcher, spawn_opening};
 use super::pr_watch::{insert_into_pane, type_into_pane};
 use super::{App, Msg};
 use crate::pane::Pane;
@@ -13,7 +13,7 @@ use crate::worktree_launch::{
     create_existing_worktree, create_worktree, short_id, start_for, started_text, NO_FOLDER,
 };
 use crate::worktree_picker::{list_branches, BranchMsg, BranchPicker, PickRow};
-use crate::worktree_setup::{command_for, forget_pending, setup_result, SetupRun};
+use crate::worktree_setup::{command_for, forget_pending, setup_result, Opening, SetupRun};
 use dawsha_core::{ids::SessionId, message::Message};
 use dawsha_workspace::{create_setup_command, SetupCommand};
 
@@ -162,9 +162,22 @@ pub(super) fn launch_in_worktree(
     cwd: String,
     prompt: Option<String>,
 ) {
+    let opening = Opening::default();
+    launch_in_worktree_as(app, index, folder, cwd, prompt, opening);
+}
+
+/// [`launch_in_worktree`] opening the way a dialog asked.
+pub(super) fn launch_in_worktree_as(
+    app: &mut App,
+    index: usize,
+    folder: &str,
+    cwd: String,
+    prompt: Option<String>,
+    opening: Opening,
+) {
     let Some(script) = command_for(&app.settings, folder).map(str::to_string) else {
         forget_pending(&cwd);
-        start_agent(app, index, cwd, prompt);
+        start_agent_as(app, index, cwd, prompt, opening);
         return;
     };
     match create_setup_command(&script) {
@@ -174,6 +187,7 @@ pub(super) fn launch_in_worktree(
                 cwd,
                 index,
                 prompt,
+                opening,
                 command,
                 seen: false,
                 failed: false,
@@ -197,8 +211,19 @@ fn spawn_setup(app: &mut App, command: &SetupCommand, cwd: &str) {
 }
 
 pub(super) fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>) {
+    start_agent_as(app, index, cwd, prompt, Opening::default());
+}
+
+/// [`start_agent`] opening the way a dialog asked.
+pub(super) fn start_agent_as(
+    app: &mut App,
+    index: usize,
+    cwd: String,
+    prompt: Option<String>,
+    opening: Opening,
+) {
     let skip = app.panes.iter().map(|p| p.snapshot.session).collect();
-    spawn_launcher(app, index, Vec::new(), cwd.clone());
+    spawn_opening(app, index, cwd.clone(), opening);
     let shell = index == 0;
     if let Some(text) = prompt {
         app.pending_prompts.push(PendingPrompt {
@@ -266,7 +291,7 @@ pub(super) fn setup_tick(app: &mut App) {
                     Some(true) => {
                         forget_pending(&run.cwd);
                         app.status = "The worktree setup finished; starting the agent.".to_string();
-                        start_agent(app, run.index, run.cwd, run.prompt);
+                        start_agent_as(app, run.index, run.cwd, run.prompt, run.opening);
                     }
                     Some(false) => {
                         app.status = "The worktree setup failed; the agent did not start. Its pane shows the output.".to_string();
@@ -323,7 +348,32 @@ pub(super) fn start_anyway(app: &mut App, cwd: &str) {
     let run = app.setup_runs.remove(index);
     forget_pending(&run.cwd);
     app.status = "Starting the agent without completing worktree setup.".to_string();
-    start_agent(app, run.index, run.cwd, run.prompt);
+    start_agent_as(app, run.index, run.cwd, run.prompt, run.opening);
+}
+
+/// How long an agent may show a question before its queued prompt is given up.
+const PROMPT_GIVE_UP: Duration = Duration::from_secs(600);
+
+/// Whether the agent in `pane` shows its input box and asks nothing, so a prompt typed now lands there.
+fn ready_for_text(pane: &Pane) -> bool {
+    if pane.kind.agent().is_none() {
+        return true;
+    }
+    let lines = &pane.snapshot.lines;
+    let used = lines.iter().rposition(|line| !line.trim().is_empty());
+    let end = used.map_or(0, |last| last + 1);
+    let tail = lines[end.saturating_sub(crate::pane::STATUS_TAIL_ROWS)..end].join("\n");
+    let screen = tail.to_lowercase();
+    let asking = [
+        "do you trust",
+        "trust this folder",
+        "enter to confirm",
+        "enter to continue",
+    ];
+    !asking.iter().any(|words| screen.contains(words))
+        && crate::app::pr_watch::refusal_of(pane).is_none()
+        && crate::pane::read_activity(pane, &[]) != Some(dawsha_status::rules::RuleState::Blocked)
+        && crate::agent_control::flows::agent_ready(&tail)
 }
 
 /// Types each queued prompt into its agent once the agent has had time to start, and drops the ones that can no longer go.
@@ -346,7 +396,12 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
                 let session = app.panes[index].snapshot.session;
                 taken.push(session);
                 let seen = *item.seen.get_or_insert(now);
-                if now.duration_since(seen) >= PROMPT_DELAY {
+                let waited = now.duration_since(seen);
+                if waited >= PROMPT_GIVE_UP && !ready_for_text(&app.panes[index]) {
+                    app.status =
+                        "The first message was not typed: the agent never showed its input."
+                            .to_string();
+                } else if waited >= PROMPT_DELAY && ready_for_text(&app.panes[index]) {
                     sent.push((item.cwd.clone(), session));
                     ready.push((index, item.text, item.submit));
                 } else {
@@ -376,4 +431,39 @@ pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
         })
         .collect();
     Task::batch(tasks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pane::Kind;
+    use dawsha_core::snapshot::{Cursor, Snapshot};
+
+    fn showing(lines: &[&str]) -> Pane {
+        let snapshot = Snapshot {
+            session: SessionId(1),
+            generation: 1,
+            seq: 0,
+            cols: 80,
+            rows: 24,
+            lines: lines.iter().map(|line| line.to_string()).collect(),
+            styles: vec![],
+            cursor: Cursor { row: 0, col: 0 },
+        };
+        Pane::new(snapshot, Kind::Claude)
+    }
+
+    #[test]
+    fn a_queued_prompt_waits_while_the_agent_asks_about_trust() {
+        let asking = showing(&[
+            "Do you trust the files in this folder?",
+            "❯ 1. Yes, proceed",
+            "  2. No, exit",
+            "Enter to confirm · Esc to cancel",
+        ]);
+        assert!(!ready_for_text(&asking));
+        assert!(!ready_for_text(&showing(&["Starting…"])));
+        let ready = showing(&["❯ Try \"fix lint errors\"", "  ? for shortcuts"]);
+        assert!(ready_for_text(&ready));
+    }
 }

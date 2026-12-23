@@ -9,6 +9,8 @@ use crate::agent_versions::VersionRow;
 
 /// The reply when nothing is behind.
 pub const UP_TO_DATE: &str = "All installed agents are up to date.";
+const CLAUDE_NATIVE_INSTALL: &str = "irm https://claude.ai/install.ps1 | iex";
+const AGY_BY_HAND: &str = "Install Antigravity from https://antigravity.google/, then check again.";
 const NEEDS_NODE: &str = "Needs Node.js 20+ - install from nodejs.org";
 const TWO_CLAUDES: &str =
     "More than one Claude Code install was found, so Dawsha will not update it. Remove one first.";
@@ -36,7 +38,19 @@ impl Plan {
         self.args
             .split(|word| word == "&")
             .skip(1)
-            .map(|command| command.join(" "))
+            .map(|command| {
+                command
+                    .iter()
+                    .map(|word| {
+                        if word.contains(' ') {
+                            format!("\"{word}\"")
+                        } else {
+                            word.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
             .collect::<Vec<_>>()
             .join("; ")
     }
@@ -124,6 +138,33 @@ pub fn plan(rows: &[VersionRow], claude: &[PathBuf], npm: bool) -> Result<Option
         (true, Some(why)) => Err(why),
         (true, None) => Ok(None),
     }
+}
+
+/// The plan that installs one missing agent, or why Dawsha runs nothing for it.
+pub fn install_plan(name: &'static str, npm: bool) -> Result<Plan, String> {
+    let command: &[&str] = match name {
+        "Claude Code" => &[
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            CLAUDE_NATIVE_INSTALL,
+        ],
+        "Codex CLI" if npm => &["npm", "install", "-g", "@openai/codex@latest"],
+        "Codex CLI" => return Err(NEEDS_NODE.to_string()),
+        "Antigravity CLI" => return Err(AGY_BY_HAND.to_string()),
+        _ => return Err(format!("Dawsha has no installer for {name}.")),
+    };
+    let args = ["echo", "Installing", "the", "agent.", "&"]
+        .iter()
+        .chain(command)
+        .map(|word| word.to_string())
+        .collect();
+    Ok(Plan {
+        names: vec![name],
+        args,
+    })
 }
 
 /// Reads the versions and the installs on this computer. Runs off the window's thread.

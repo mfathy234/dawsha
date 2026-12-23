@@ -1,9 +1,8 @@
 //! N, P and V step through and tick the review's files, and no key edits a file hidden under its diff.
 
-use iced::keyboard::{Key, Modifiers};
+use iced::keyboard::{key::Named, Key, Modifiers};
 use iced::Task;
 
-use super::editor::read_only_edit_key;
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMode, FilesMsg, ScmUi};
 
@@ -58,7 +57,18 @@ pub(super) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Option<Task
             }
         }
     }
-    let saves =
-        modifiers.control() && matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("s"));
-    (shown && !saves && read_only_edit_key(key, modifiers)).then(Task::none)
+    (shown && edits(key, modifiers)).then(Task::none)
+}
+
+/// Whether the key would change the text of the editor under the diff.
+fn edits(key: &Key, modifiers: Modifiers) -> bool {
+    if modifiers.control() && !modifiers.alt() {
+        return matches!(key, Key::Character(value) if matches!(value.to_lowercase().as_str(), "z" | "y" | "x" | "v" | "/"));
+    }
+    match key {
+        Key::Named(Named::Backspace | Named::Delete | Named::Enter | Named::Tab) => true,
+        Key::Named(Named::ArrowUp | Named::ArrowDown) => modifiers.alt(),
+        Key::Character(value) => !modifiers.alt() && !value.chars().all(char::is_control),
+        _ => false,
+    }
 }

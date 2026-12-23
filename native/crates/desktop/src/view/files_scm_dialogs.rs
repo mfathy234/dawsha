@@ -31,14 +31,20 @@ fn commit_date(timestamp: u64) -> String {
 
 /// The Source control dialog that is open, if any.
 pub(in super::super) fn scm_dialog(state: &ScmState, look: &Look) -> Option<Element<'static, Msg>> {
-    if let Some((path, _)) = &state.pending_hunk {
+    if let Some((path, hunk)) = &state.pending_hunk {
+        let [_, _, start, count] = hunk.coordinates;
+        let place = match count {
+            0 => format!("{path}, after line {start}"),
+            1 => format!("{path}, line {start}"),
+            _ => format!("{path}, lines {start}\u{2013}{}", start + count - 1),
+        };
         return Some(ui::dialog_layer(
             look,
             ui::confirm(
                 look,
                 ui::Verb::Discard,
                 "change",
-                path,
+                &place,
                 "This reverts the selected change in the working file.",
                 Msg::Files(FilesMsg::ScmHunkConfirm(true)),
                 Msg::Files(FilesMsg::ScmHunkConfirm(false)),
@@ -187,15 +193,30 @@ fn commit_dialog(look: &Look, state: &ScmState, commit: &CommitDraft) -> Element
         Space::new().width(Length::Fill),
         ui::btn(look, Kind::Ghost, close)
             .on_press_maybe((!commit.busy).then(|| scm(ScmUi::CommitClose))),
-        ui::btn(look, commit_only, commit_label)
-            .on_press_maybe(ready.then(|| scm(ScmUi::CommitRun))),
     ]
     .spacing(ui::tokens::SP2);
-    if upstream {
+    if commit.unpushed {
+        // The commit is made, so all that is left is the push.
+        let label = if commit.busy {
+            "Pushing\u{2026}"
+        } else {
+            "Push again"
+        };
         actions = actions.push(
-            ui::btn(look, Kind::Primary, "Commit and push")
-                .on_press_maybe(ready.then(|| scm(ScmUi::CommitPushRun))),
+            ui::btn(look, Kind::Primary, label)
+                .on_press_maybe((!commit.busy).then(|| scm(ScmUi::PushAgain))),
         );
+    } else {
+        actions = actions.push(
+            ui::btn(look, commit_only, commit_label)
+                .on_press_maybe(ready.then(|| scm(ScmUi::CommitRun))),
+        );
+        if upstream {
+            actions = actions.push(
+                ui::btn(look, Kind::Primary, "Commit and push")
+                    .on_press_maybe(ready.then(|| scm(ScmUi::CommitPushRun))),
+            );
+        }
     }
     body = body.push(actions);
     ui::dialog_card(look, 560.0, body)

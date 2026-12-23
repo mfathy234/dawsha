@@ -1,17 +1,21 @@
 //! The file tabs and the source view around the editor surface.
 
 use crate::app::Msg;
+use crate::files_shell::ShellMsg;
 use crate::files_ui::{FilesMsg, FilesState, TabBody};
 use crate::theme::Palette;
 use crate::ui::{self, IconSize, Look};
-use iced::Element;
+use iced::widget::row;
+use iced::{Element, Length};
+
+/// From this many tabs the list of them all has its own button.
+const MANY_TABS: usize = 6;
 
 /// Draws the selected file with the existing syntax-coloured editor, or its empty state.
 pub(super) fn viewer<'a>(
     state: &'a FilesState,
     p: Palette,
-    dark: bool,
-    font_size: f32,
+    options: super::files_editor::Options,
 ) -> Element<'a, Msg> {
     let look = Look::new(p);
     let Some(tab) = state.active.and_then(|index| state.tabs.get(index)) else {
@@ -38,7 +42,7 @@ pub(super) fn viewer<'a>(
         return preview;
     }
     if let Some(document) = state.editors.get(&tab.path) {
-        return ui::code_editor_view(document, state.editor_focus, dark, font_size);
+        return super::files_editor::surface(state, &tab.path, document, p, options);
     }
     match &tab.body {
         TabBody::Loading => iced::widget::container(ui::loading(&look, "Opening file…"))
@@ -100,9 +104,30 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             .spacing(ui::tokens::SP1)
             .into(),
         );
+        item.on_right = Some(Msg::Files(FilesMsg::Shell(ShellMsg::TabMenu(
+            tab.path.clone(),
+        ))));
         items.push(item);
     }
-    ui::tabs(&look, true, items)
+    let strip = ui::tabs(&look, true, items);
+    if state.tabs.len() < MANY_TABS {
+        return strip;
+    }
+    row![
+        iced::widget::container(strip)
+            .width(Length::Fill)
+            .clip(true),
+        ui::icon_btn(
+            &look,
+            ui::icons::CHEVRON_DOWN,
+            "All open files",
+            IconSize::Sm,
+            state.shell.all_tabs,
+            Some(Msg::Files(FilesMsg::Shell(ShellMsg::AllTabs(true)))),
+        ),
+    ]
+    .align_y(iced::Alignment::Center)
+    .into()
 }
 
 /// A tab says the file name, with its folder only when another tab has the same name.

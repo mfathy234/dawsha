@@ -51,11 +51,11 @@ pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
                     Ink::Text,
                 ),
             };
-            let label = if running && !step.active.is_empty() {
-                step.active.clone()
-            } else {
-                step.label.clone()
-            };
+            let label = step
+                .active
+                .clone()
+                .filter(|_| running)
+                .unwrap_or_else(|| step.label.clone());
             content = content.push(
                 container(
                     row![

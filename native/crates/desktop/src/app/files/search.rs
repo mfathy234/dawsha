@@ -4,6 +4,11 @@ use super::{explorer, App, Msg};
 use crate::files_ui::FilesMsg;
 use iced::Task;
 
+/// Searches again with the form as it is, after files changed.
+pub(super) fn rerun(app: &mut App) -> Task<Msg> {
+    explorer::search(app)
+}
+
 /// Handles find in files messages.
 pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
     match message {

@@ -296,14 +296,10 @@ pub struct FilesState {
     pub find_query: String,
     /// Current editor replacement text.
     pub find_replacement: String,
-    /// Pointer position in the editor viewport, used for click and drag selection.
-    pub editor_pointer: iced::Point,
     /// The offset where an editor mouse drag began.
     pub editor_drag_anchor: Option<usize>,
-    /// The editor's current vertical scroll position, in pixels.
-    pub editor_scroll_offset: f32,
-    /// The editor's sideways scroll position, in pixels.
-    pub editor_scroll_x: f32,
+    /// The editor's menus, find switches and marks.
+    pub editor_ui: crate::app::files::editor_actions::EditorUi,
     /// The explorer row menu, when open.
     pub row_menu: Option<RowMenu>,
     /// The open picker at the top of the explorer.
@@ -314,12 +310,8 @@ pub struct FilesState {
     pub preview_tab: Option<String>,
     /// The last row clicked for a preview, to tell a double click.
     pub preview_click: Option<(String, std::time::Instant)>,
-    /// The editor's visible height, in pixels.
-    pub editor_viewport_height: f32,
     /// Current keyboard modifiers, used because iced mouse-area presses omit them.
     pub editor_modifiers: iced::keyboard::Modifiers,
-    /// Position and time of the previous pointer press, for double and triple clicks.
-    pub editor_last_click: Option<(usize, std::time::Instant, u8)>,
     /// The latest edit time, for splitting undo groups after a typing pause.
     pub last_editor_input: Option<std::time::Instant>,
     pub search: SearchForm,
@@ -413,6 +405,8 @@ pub struct FilesState {
     pub profiler: ProfilerState,
     /// Source control status and controls for this project.
     pub scm: ScmState,
+    /// The finder, tab menus, marked rows and the side editor.
+    pub shell: crate::files_shell::ShellState,
 }
 
 /// One project file written by one or more open sessions.
@@ -1016,6 +1010,8 @@ impl FilesState {
         next.column_drag_start = self.column_drag_start;
         next.inspector_tab = self.inspector_tab;
         next.inspector_hidden = self.inspector_hidden;
+        next.shell.explorer_hidden = self.shell.explorer_hidden;
+        next.shell.follow = self.shell.follow;
         // A half-typed comment travels along, so it can be saved for the checkout it was written in.
         next.scm.panel.editing = self.scm.panel.editing.take();
     }
@@ -1324,6 +1320,8 @@ pub enum LocationMenu {
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// The finder, tabs, tree marks and side editor.
+    Shell(crate::files_shell::ShellMsg),
     /// The preview of a Markdown, picture or diagram tab.
     Preview(crate::app::files::preview::PreviewMsg),
     /// Opens or closes the Changes section.
@@ -1593,16 +1591,8 @@ pub enum FilesMsg {
     FindReplaceAll,
     /// Closes the editor find strip.
     FindClose,
-    /// Moves the pointer within the editor viewport.
-    EditorPointerMoved(iced::Point),
-    /// Starts an editor click or drag selection.
-    EditorPointerPressed,
-    /// Ends an editor drag selection.
-    EditorPointerReleased,
-    /// Updates the editor's scroll offset and visible height.
-    EditorScrolled(f32, f32),
-    /// The editor scrolled: sideways offset, downward offset and visible height.
-    EditorScrolledTo(f32, f32, f32),
+    /// The editor's pointer, menus, find switches and marks.
+    Editor(crate::app::files::editor_actions::EditorMsg),
     /// Opens the menu of an explorer row; true for a folder.
     RowMenu(String, bool),
     /// Closes the explorer's menus.

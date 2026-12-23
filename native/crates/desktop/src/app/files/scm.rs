@@ -6,6 +6,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use dawsha_git::{repo_status, run_git, run_git_input, RepoStatus, QUICK_TIMEOUT};
 use iced::Task;
 
+use super::replace::apply_checked;
+pub use super::replace::apply_preview;
 use crate::app::{App, Msg};
 use crate::files_load::DiskStamp;
 use crate::files_ui::{
@@ -164,8 +166,14 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             );
         }
         FilesMsg::ScmReplacePreviewDone(result) => match result {
-            Ok(preview) => app.files.scm.replace_preview = Some(preview),
-            Err(error) => app.files.scm.notice = Some(error),
+            Ok(preview) if preview.files.is_empty() => {
+                app.files.notice = Some("No matches to replace.".to_string());
+            }
+            Ok(preview) => {
+                app.files.scm.replace_preview = Some(preview);
+                app.files.shell.replace = Some(crate::files_shell::ReplaceStep::Preview);
+            }
+            Err(error) => app.files.notice = Some(error),
         },
         FilesMsg::ScmReplaceAll => {
             let (Some(folder), Some(preview)) = (
@@ -174,10 +182,13 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             ) else {
                 return Task::none();
             };
+            app.files.shell.replace = None;
             app.files.scm.busy = true;
             let result_folder = folder.clone();
+            let unsaved = super::shell::unsaved_paths(&app.files);
+            let history = app.local_history.clone();
             return Task::perform(
-                async move { apply_preview(&folder, preview) },
+                async move { apply_checked(&folder, preview, &unsaved, Some(&history)) },
                 move |result| wrap_for(result_folder, FilesMsg::ScmReplaceDone(result)),
             );
         }
@@ -185,10 +196,14 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.scm.busy = false;
             match result {
                 Ok(count) => {
-                    app.files.scm.notice = Some(format!("Replaced {count} files."));
+                    app.files.notice = Some(format!(
+                        "Changed {count} file{}.",
+                        if count == 1 { "" } else { "s" }
+                    ));
                     app.files.scm.replace_preview = None;
+                    return super::search::rerun(app);
                 }
-                Err(error) => app.files.scm.notice = Some(error),
+                Err(error) => app.files.notice = Some(error),
             }
         }
         FilesMsg::ScmOpenConflict(path) => {
@@ -502,6 +517,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                     app.files.scm.notice = result.notice;
                 }
                 Err(error) => app.files.scm.notice = Some(error),
+            }
+            if let Some(path) = app.files.active_path().map(str::to_string) {
+                if app.files.editors.contains_key(&path) {
+                    return super::editor_actions::refresh(app, path);
+                }
             }
         }
         _ => return Task::none(),
@@ -874,7 +894,7 @@ fn pop_stash(root: &Path) -> Result<String, String> {
         .map_err(|error| format!("{error}\nThe stash was kept so nothing is lost."))
 }
 
-fn hunk_action(
+pub(super) fn hunk_action(
     app: &mut App,
     path: String,
     hunk: crate::files_ui::ScmHunk,
@@ -1199,75 +1219,6 @@ fn hunks(diff: &str) -> Vec<crate::files_ui::ScmHunk> {
 fn parse_range(value: &str) -> Option<(usize, usize)> {
     let (start, count) = value.split_once(',').unwrap_or((value, "1"));
     Some((start.parse().ok()?, count.parse().ok()?))
-}
-
-fn byte_at_utf16(text: &str, units: usize) -> Option<usize> {
-    if units == 0 {
-        return Some(0);
-    }
-    let mut consumed = 0usize;
-    for (byte, character) in text.char_indices() {
-        if consumed == units {
-            return Some(byte);
-        }
-        consumed = consumed.checked_add(character.len_utf16())?;
-        if consumed > units {
-            return None;
-        }
-    }
-    (consumed == units).then_some(text.len())
-}
-
-/// Applies a preview only while every file still has its preview-time modification date.
-pub fn apply_preview(folder: &str, preview: dawsha_files::ReplacePreview) -> Result<usize, String> {
-    let repo_root = dawsha_git::repo_root(folder)
-        .ok_or_else(|| "This folder is not a Git repository.".to_string())?;
-    let _lock = dawsha_workspace::try_lock_repo(&repo_root)
-        .ok_or_else(|| dawsha_workspace::REPO_BUSY.to_string())?;
-    for file in &preview.files {
-        let mut text = file.original.clone();
-        let segments: Vec<&str> = file.original.split_inclusive('\n').collect();
-        let mut edits = file.edits.clone();
-        edits.sort_by(|left, right| {
-            right
-                .line
-                .cmp(&left.line)
-                .then(right.column.cmp(&left.column))
-        });
-        for edit in edits {
-            if edit.line != edit.end_line || edit.line == 0 {
-                return Err(format!("Could not apply replacements in {}.", file.path));
-            }
-            let Some(segment) = segments.get(edit.line - 1).copied() else {
-                return Err(format!("Could not apply replacements in {}.", file.path));
-            };
-            let content = segment
-                .strip_suffix('\n')
-                .unwrap_or(segment)
-                .strip_suffix('\r')
-                .unwrap_or(segment.strip_suffix('\n').unwrap_or(segment));
-            let line_start: usize = segments
-                .iter()
-                .take(edit.line - 1)
-                .map(|line| line.len())
-                .sum();
-            let Some(start) = byte_at_utf16(content, edit.column.saturating_sub(1)) else {
-                return Err(format!("Could not apply replacements in {}.", file.path));
-            };
-            let Some(end) = byte_at_utf16(content, edit.end_column.saturating_sub(1)) else {
-                return Err(format!("Could not apply replacements in {}.", file.path));
-            };
-            let start = line_start + start;
-            let end = line_start + end;
-            if start > end || end > text.len() {
-                return Err(format!("Could not apply replacements in {}.", file.path));
-            }
-            text.replace_range(start..end, &edit.new_text);
-        }
-        dawsha_workspace::write_project_file(folder, &file.path, &text, file.expected_mtime)
-            .map_err(|error| error.message)?;
-    }
-    Ok(preview.files.len())
 }
 
 pub(super) fn refresh(app: &mut App, selected: Option<String>) -> Task<Msg> {

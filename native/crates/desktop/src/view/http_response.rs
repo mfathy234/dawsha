@@ -4,18 +4,22 @@ use super::http_more_tabs::{self, SectionTab};
 use crate::app::http::{HttpMsg, HttpState, ResponseSection};
 use crate::app::Msg;
 use crate::ui::http_kit::{self, Hue};
-use crate::ui::{self, http_buttons, Ink, Kind, Look, Role, Size};
+use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
+
+#[path = "http_response_sending.rs"]
+mod pending;
+use pending::sending;
 
 #[path = "http_response_detail.rs"]
 pub(super) mod detail;
 use detail::{body, filtered_tests, pairs, timing};
 
 #[path = "http_response_diff.rs"]
-mod changes;
+pub(super) mod changes;
 
 /// The colour of an HTTP status.
 pub(super) fn status_hue(status: u64) -> Hue {
@@ -52,7 +56,7 @@ pub(super) fn format_bytes(bytes: u64) -> String {
 /// Builds the response panel for the active request.
 pub(super) fn response_panel<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
     let content = if state.sending {
-        sending(look)
+        sending(state, look)
     } else {
         match &state.response {
             None => empty(look),
@@ -122,31 +126,6 @@ fn meta<'a>(look: &Look, items: Vec<Element<'a, Msg>>) -> Element<'a, Msg> {
         .padding(Padding::from([0.0, ui::tokens::SP3]))
         .align_y(Vertical::Center),
     )
-}
-
-fn sending<'a>(look: &Look) -> Element<'a, Msg> {
-    let line = |width| ui::skeleton(look, Length::Fixed(width), 10.0);
-    column![
-        meta(
-            look,
-            vec![
-                http_kit::hued(look, Hue::Blue, "Sending…"),
-                Space::new().width(Length::Fill).into(),
-                http_buttons::quiet(
-                    look,
-                    None,
-                    "Cancel",
-                    Some("Esc"),
-                    false,
-                    Msg::Http(HttpMsg::CancelSend)
-                ),
-            ]
-        ),
-        column![line(220.0), line(300.0), line(260.0), line(180.0)]
-            .spacing(ui::tokens::SP3)
-            .padding(ui::tokens::SP3),
-    ]
-    .into()
 }
 
 fn failed<'a>(look: &Look, error: &str, hint: &str) -> Element<'a, Msg> {
@@ -220,6 +199,8 @@ struct Answer {
     size: Option<String>,
     example: bool,
     baseline: bool,
+    /// The shown response is the baseline itself.
+    pinned: bool,
 }
 
 /// A narrow panel gives up the status words, then the time and size, so the two actions stay in reach.
@@ -266,21 +247,22 @@ fn answer_bar<'a>(look: &Look, answer: Answer) -> Element<'a, Msg> {
                 HttpMsg::SaveExample,
             ));
         }
-        items.push(if answer.baseline {
-            act(
-                ui::icons::PIN,
+        if answer.baseline {
+            items.push(act(
+                ui::icons::PIN_OFF,
                 "Unpin baseline: stop comparing with the pinned response",
-                true,
+                false,
                 HttpMsg::UnpinBaseline,
-            )
-        } else {
-            act(
+            ));
+        }
+        if !answer.pinned {
+            items.push(act(
                 ui::icons::PIN,
                 "Pin as baseline: compare later responses of this request with this one",
                 false,
                 HttpMsg::PinBaseline,
-            )
-        });
+            ));
+        }
         if below.is_empty() {
             return meta(look, items);
         }
@@ -312,6 +294,7 @@ fn answered<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -> Eleme
             size: response["bodyBytes"].as_u64().map(format_bytes),
             example: state.request_tab_id.is_some(),
             baseline: state.diff.has_baseline,
+            pinned: state.diff.pinned,
         },
     );
     let tests = rows_of(response, "tests");

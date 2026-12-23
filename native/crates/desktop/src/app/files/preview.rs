@@ -36,9 +36,10 @@ pub enum FileKind {
     Mermaid,
     Svg,
     Raster,
+    Html,
 }
 
-/// The files that have a preview. HTML has none: the web view here cannot be shut off from scripts and the network.
+/// The files that have a preview.
 pub fn file_kind(path: &str) -> Option<FileKind> {
     use dawsha_files::PreviewKind;
     Some(match PreviewKind::for_path(path)? {
@@ -47,7 +48,7 @@ pub fn file_kind(path: &str) -> Option<FileKind> {
         PreviewKind::Mermaid => FileKind::Mermaid,
         PreviewKind::Image if path.to_ascii_lowercase().ends_with(".svg") => FileKind::Svg,
         PreviewKind::Image => FileKind::Raster,
-        PreviewKind::Html => return None,
+        PreviewKind::Html => FileKind::Html,
     })
 }
 
@@ -165,7 +166,7 @@ pub fn disk_changed(state: &mut FilesState) {
     for (path, page) in &mut state.previews.pages {
         if matches!(
             file_kind(path),
-            Some(FileKind::Raster | FileKind::Markdown | FileKind::PlantUml)
+            Some(FileKind::Raster | FileKind::Markdown | FileKind::PlantUml | FileKind::Html)
         ) {
             page.stale = true;
         }
@@ -364,15 +365,6 @@ fn wheel(app: &mut App, path: &str, index: usize, delta: mouse::ScrollDelta) -> 
 
 /// Shows the source with the caret on the line an error names.
 fn to_line(app: &mut App, path: &str, line: usize) -> Task<Msg> {
-    app.files.previews.choice.insert(path.to_string(), false);
-    if let Some(document) = app.files.editors.get_mut(path) {
-        let offset = document.editor.buffer().offset_of(dawsha_editor::Position {
-            line: line.saturating_sub(1),
-            column: 0,
-        });
-        document
-            .editor
-            .set_selections(dawsha_editor::Selections::at(offset));
-    }
+    app.files.editor_focus = true;
     super::explorer::open(app, path, Some(line))
 }

@@ -1,6 +1,7 @@
 //! What the In this chat tab remembers between reads: parser state and file offsets per log, so an unchanged session
 //! is not parsed again, asks Git nothing and lists no processes.
 
+mod agy;
 mod helpers;
 mod tail;
 mod workers;
@@ -95,6 +96,7 @@ pub struct ChatReader {
     remotes: HashMap<String, Option<String>>,
     helpers: helpers::HelperCache,
     workers: workers::WorkerCache,
+    antigravity: agy::AgyCache,
 }
 
 fn agent_of(name: &str) -> Option<(AgentKind, LogAgent)> {
@@ -203,6 +205,9 @@ impl ChatReader {
         folder: &str,
         now: Instant,
     ) -> Result<ChatInventory, String> {
+        if agent_name == "agy" {
+            return self.agy_inventory(homes, session_id, folder, now);
+        }
         let Some((agent, path)) = self.session_log(homes, agent_name, session_id, folder)? else {
             return Ok(ChatInventory::default());
         };

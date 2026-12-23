@@ -7,9 +7,13 @@ pub(crate) mod debug_run;
 pub(crate) mod debug_runtime;
 mod disk;
 pub mod editor;
+pub mod editor_actions;
+mod editor_keys;
+pub mod editor_marks;
 mod editor_ops;
 mod editor_tabs;
 mod explorer;
+pub mod finder;
 pub mod git_extras;
 pub mod history;
 mod local_history;
@@ -23,12 +27,14 @@ mod preview_build;
 mod preview_diagram;
 mod profiler;
 mod rename_ops;
+pub mod replace;
 pub mod review;
 mod review_keys;
 mod row_menu;
 pub mod scm;
 pub mod scm_panel;
 mod search;
+pub mod shell;
 pub mod side_tools;
 mod stale;
 mod testing_profiler;
@@ -111,7 +117,7 @@ pub fn go_to_id() -> iced::widget::Id {
 
 /// Inserts the paths of one native drop gesture through the same route as clipboard text.
 pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<Msg> {
-    let chat = app.layout == Layout::Chat;
+    let chat = app.chat_shown();
     let pane_index = if chat {
         app.chat.active_session().and_then(|session| {
             app.panes
@@ -192,7 +198,9 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         Some(folder) => tag_folder_task(task, folder),
         None => task,
     };
-    Task::batch([task, follow_preview(app)])
+    shell::settle_split(&mut app.files);
+    let follow = shell::follow_tick(app);
+    Task::batch([task, follow_preview(app), follow])
 }
 
 fn files_tick_inner(app: &mut App) -> Task<Msg> {
@@ -662,11 +670,17 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
     }
     match message {
         FilesMsg::FocusFileFilter => {
-            app.files.mode = crate::files_ui::FilesMode::Explorer;
-            app.files.go_to_open = true;
-            app.files.go_to_query.clear();
-            explorer::update_go_to_results(&mut app.files);
-            return iced::widget::operation::focus(go_to_id());
+            return finder::open(
+                app,
+                crate::files_shell::FinderMode::Quick,
+                Default::default(),
+                String::new(),
+            );
+        }
+        FilesMsg::Shell(message) => {
+            let task = shell::update(app, message);
+            shell::settle_split(&mut app.files);
+            return task;
         }
         FilesMsg::BottomPanelSelect(tab) => {
             app.files.bottom_panel = tab;
@@ -701,6 +715,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::TabHover(index) => app.files.tab_hover = index,
         FilesMsg::TabPress => app.files.tab_drag = app.files.tab_hover,
         FilesMsg::DragEnd => {
+            shell::drag_end(app);
             drop_tab(&mut app.files);
             let panel_dragged = app.files.bottom_panel_drag_start.take().is_some();
             let column_dragged = app.files.column_drag_start.take().is_some();
@@ -728,7 +743,10 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 crate::files_ui::FilesInspectorTab::Activity => local_history::refresh(app),
             };
         }
-        FilesMsg::InspectorToggle => app.files.inspector_hidden = !app.files.inspector_hidden,
+        FilesMsg::InspectorToggle => {
+            app.files.inspector_hidden = !app.files.inspector_hidden;
+            shell::save(app);
+        }
         FilesMsg::EncodingMenuToggle => {
             app.files.encoding_menu_open = !app.files.encoding_menu_open;
         }
@@ -736,6 +754,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::ProfilerAsk => return super::ask_profiler(app),
         FilesMsg::SetMode(mode) => {
             app.files.path_menu_open = false;
+            app.files.shell.explorer_hidden = false;
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
             if app.files.mode == crate::files_ui::FilesMode::Timelines
                 && mode != crate::files_ui::FilesMode::Timelines

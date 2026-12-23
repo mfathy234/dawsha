@@ -1,50 +1,11 @@
-//! Go to file, diagnostics, and find controls in the Files editor.
+//! Disk notices and diagnostics in the Files editor.
 
 use crate::app::files::editor::DiskNotice;
 use crate::app::Msg;
 use crate::files_ui::{DiagnosticSeverity, FilesMsg, FilesState};
-use crate::ui::{self, IconSize, Ink, Kind, Look, Role, Tone};
+use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use iced::widget::{column, row};
 use iced::{Element, Length};
-
-/// Draws the project file picker.
-pub(super) fn go_to_picker(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    let mut input = ui::field(look, "Search project files", &state.go_to_query)
-        .id(crate::app::files::go_to_id())
-        .search()
-        .on_input(|query| Msg::Files(FilesMsg::GoToQuery(query)));
-    if let Some(first) = state.go_to_results.first() {
-        input = input.on_submit(Msg::Files(FilesMsg::GoToChoose(first.clone())));
-    }
-    let input = ui::on_escape(input, Msg::Files(FilesMsg::GoToClose));
-    let mut rows = column![].spacing(ui::tokens::SP1);
-    for path in &state.go_to_results {
-        rows = rows.push(
-            ui::list_row(look, path.clone())
-                .lead(ui::Lead::Icon(ui::icons::FILE))
-                .compact()
-                .on_press(Msg::Files(FilesMsg::GoToChoose(path.clone()))),
-        );
-    }
-    let results: Element<'static, Msg> = if state.go_to_results.is_empty() {
-        ui::empty_line(look, "No matching files.")
-    } else {
-        iced::widget::container(ui::scroll(look, rows.width(Length::Fill)))
-            .height(Length::Fixed(320.0))
-            .into()
-    };
-    ui::dialog_card(
-        look,
-        540.0,
-        column![
-            ui::t(look, Role::DialogTitle, "Go to file"),
-            input,
-            results,
-            ui::btn(look, Kind::Ghost, "Close").on_press(Msg::Files(FilesMsg::GoToClose)),
-        ]
-        .spacing(ui::tokens::SP3),
-    )
-}
 
 /// Draws a changed or deleted file notice.
 pub(super) fn disk_notice<'a>(state: &FilesState, look: &Look) -> Option<Element<'a, Msg>> {
@@ -149,31 +110,4 @@ pub(super) fn problems(
             .width(Length::Fill)
             .padding([ui::tokens::SP2, ui::tokens::SP3]),
     )
-}
-
-/// Draws find and replace controls for the active editor.
-pub(super) fn find_bar(state: &FilesState, look: &Look) -> Element<'static, Msg> {
-    row![
-        ui::field(look, "Find", &state.find_query)
-            .compact()
-            .on_input(|value| Msg::Files(FilesMsg::FindQuery(value)))
-            .on_submit(Msg::Files(FilesMsg::FindNext)),
-        ui::field(look, "Replace", &state.find_replacement)
-            .compact()
-            .on_input(|value| Msg::Files(FilesMsg::FindReplacement(value))),
-        ui::btn(look, Kind::Default, "Next").on_press(Msg::Files(FilesMsg::FindNext)),
-        ui::btn(look, Kind::Default, "Replace").on_press(Msg::Files(FilesMsg::FindReplace)),
-        ui::btn(look, Kind::Default, "Replace all").on_press(Msg::Files(FilesMsg::FindReplaceAll)),
-        ui::icon_btn(
-            look,
-            ui::icons::CLOSE_SMALL,
-            "Close find",
-            IconSize::Sm,
-            false,
-            Some(Msg::Files(FilesMsg::FindClose))
-        ),
-    ]
-    .spacing(ui::tokens::SP2)
-    .wrap()
-    .into()
 }

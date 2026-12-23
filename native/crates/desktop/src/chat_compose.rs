@@ -16,7 +16,10 @@ pub use complete::{
     completion_token, list_files, ranked, walk_files, Complete, Listing, Row, RowAction, Token,
     TokenKind,
 };
-pub use screen::{detect_terminal_menu, limit_of, screen_tail, Limit, Screen, SCREEN_ROWS};
+pub use screen::{
+    detect_terminal_menu, limit_of, permission_of, screen_tail, Limit, Permission, Screen,
+    SCREEN_ROWS,
+};
 
 use crate::chat_log::PlanLine;
 use dawsha_core::ids::SessionId;
