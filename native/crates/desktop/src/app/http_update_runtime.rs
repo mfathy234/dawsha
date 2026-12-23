@@ -110,6 +110,8 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
                 Ok(response) => response,
                 Err(error) => json!({"error": error}),
             };
+            // A cancelled send goes back to the empty pane.
+            let cancelled = response["error"] == CANCELLED;
             let request = app
                 .http
                 .sent_request
@@ -119,12 +121,16 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             let tab_id = app.http.sent_tab_id.take();
             let collection_id = app.http.sent_collection_id.take();
             let secrets = std::mem::take(&mut app.http.sent_secrets);
+            let shown = (!cancelled).then(|| response.clone());
             if app.http.request_tab_id == tab_id {
-                app.http.response = Some(response.clone());
+                app.http.response = shown;
             } else if let Some(id) = tab_id.as_ref() {
                 if let Some(tab) = app.http.request_tabs.get_mut(id) {
-                    tab.response = Some(response.clone());
+                    tab.response = shown;
                 }
+            }
+            if !cancelled {
+                super::results::log_send(&mut app.http, &response, request.as_ref(), &secrets);
             }
             if let Some(request) = request {
                 let request_id = request_id
@@ -148,28 +154,22 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             if app.http.sending {
                 // The answer of the dropped send is ignored when it arrives.
                 app.http.send_seq = app.http.send_seq.wrapping_add(1);
-                return update_runtime(app, HttpMsg::Sent(Err("Request cancelled.".to_owned())));
+                return update_runtime(app, HttpMsg::Sent(Err(CANCELLED.to_owned())));
             }
             Task::none()
         }
         HttpMsg::RunnerIterations(value) => {
-            match value.parse::<usize>() {
-                Ok(value) if (1..=10_000).contains(&value) => {
-                    app.http.runner_iterations = Some(value);
-                    app.http.error = None;
-                }
-                _ => app.http.error = Some("Iterations must be a number from 1 to 10000.".into()),
+            if let Ok(number) = value.trim().parse::<usize>() {
+                app.http.runner_iterations = Some(number.clamp(1, 10_000));
             }
+            app.http.results.iterations = Some(value);
             Task::none()
         }
         HttpMsg::RunnerDelay(value) => {
-            match value.parse::<u64>() {
-                Ok(value) if value <= 3_600_000 => {
-                    app.http.runner_delay_ms = value;
-                    app.http.error = None;
-                }
-                _ => app.http.error = Some("Delay must be a number from 0 to 3600000.".into()),
+            if let Ok(number) = value.trim().parse::<u64>() {
+                app.http.runner_delay_ms = number.min(3_600_000);
             }
+            app.http.results.delay = Some(value);
             Task::none()
         }
         HttpMsg::RunnerStopOnFailure(value) => {
@@ -198,7 +198,11 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
             }
             Task::none()
         }
-        HttpMsg::RunCollection => super::runs::run_collection(app),
+        HttpMsg::RunCollection => {
+            app.http.results.iterations = None;
+            app.http.results.delay = None;
+            super::runs::run_collection(app)
+        }
         HttpMsg::RunnerScope(collection, folder) => {
             app.http.runner_collection = Some(collection);
             app.http.runner_folder = folder;
@@ -425,6 +429,8 @@ pub(super) fn update_runtime(app: &mut crate::app::App, message: HttpMsg) -> Tas
         _ => Task::none(),
     }
 }
+
+const CANCELLED: &str = "Request cancelled.";
 
 pub(super) const KEPT_RESPONSES: usize = 100;
 const KEPT_BODY_CHARS: usize = 200_000;

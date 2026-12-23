@@ -194,8 +194,12 @@ pub(super) fn bulk_params(params: &[Value]) -> String {
 
 #[path = "http_agents.rs"]
 pub mod agents;
+#[path = "http_body_file.rs"]
+pub mod body_file;
 #[path = "http_tabs.rs"]
 mod http_tabs;
+#[path = "http_results.rs"]
+pub mod results;
 use http_tabs::*;
 
 /// Addresses a background answer to the project that asked for it.

@@ -146,6 +146,7 @@ pub(crate) fn pane_gone(app: &mut App, session: SessionId) {
 pub(crate) fn tick(app: &mut App) -> Task<Msg> {
     sync(app);
     let owner = app.http.owner.clone();
+    let mut added = false;
     for entry in app.http_agents.hub.take_history(owner.as_deref()) {
         if !app
             .http
@@ -154,7 +155,11 @@ pub(crate) fn tick(app: &mut App) -> Task<Msg> {
             .any(|old: &Value| old["id"] == entry["id"])
         {
             app.http.history.insert(0, entry);
+            added = true;
         }
+    }
+    if added {
+        crate::app::http_view_data::refresh(&mut app.http);
     }
     if let Some(jar) = app.http_agents.hub.take_cookies(owner.as_deref()) {
         app.http.cookies = jar;

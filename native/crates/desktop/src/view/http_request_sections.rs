@@ -80,7 +80,7 @@ pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<
             RequestSection::Body => request_body::body(state, &look, size.height),
             RequestSection::Scripts => scripts_section(state, &look, size.height),
             RequestSection::Settings => scrolled(&look, request_forms::settings(state, &look)),
-            RequestSection::History => history_section(state, &look),
+            RequestSection::History => super::http_history::request_history(state, &look),
         }
     })
     .into();
@@ -205,62 +205,4 @@ fn scripts_section<'a>(state: &'a HttpState, look: &Look, height: f32) -> Elemen
     ))
     .padding(Padding::from([ui::tokens::SP_H, ui::tokens::SP3]));
     column![http_kit::ruled(look, bar), scrolled(look, editor), note].into()
-}
-
-fn history_section<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
-    let mut rows = column![].spacing(ui::tokens::SP_H);
-    let mut found = false;
-    for (index, entry) in state.history.iter().enumerate() {
-        if entry["requestId"].as_str() != state.request_id.as_deref() || state.request_is_new {
-            continue;
-        }
-        found = true;
-        let status = entry["status"].as_u64();
-        let (color, label) = match status {
-            Some(code) => (super::http_response::status_hue(code), code.to_string()),
-            None => (http_kit::Hue::Red, "failed".to_owned()),
-        };
-        let content = row![
-            container(http_kit::method_word(
-                look,
-                entry["method"].as_str().unwrap_or("GET")
-            ))
-            .width(Length::Fixed(36.0)),
-            container(http_kit::hued(look, color, label)).width(Length::Fixed(44.0)),
-            http_kit::elided(
-                look,
-                Role::MonoSm,
-                Ink::Text2,
-                None,
-                entry["url"].as_str().unwrap_or("")
-            ),
-            ui::line(
-                look,
-                Role::MonoSm,
-                Ink::Text3,
-                entry["totalMs"]
-                    .as_f64()
-                    .map_or_else(String::new, super::http_response::format_ms)
-            ),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center);
-        rows = rows.push(http_kit::tree_row(
-            look,
-            content,
-            false,
-            ui::tokens::SP2,
-            Msg::Http(HttpMsg::SelectHistory(index)),
-        ));
-    }
-    if !found {
-        return container(ui::empty(
-            look,
-            "No runs yet",
-            "Every time this request is sent, it is listed here with its status and time.",
-            Vec::new(),
-        ))
-        .into();
-    }
-    scrolled(look, container(rows).padding(ui::tokens::SP2).into())
 }

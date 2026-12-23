@@ -1,14 +1,21 @@
 //! The History page: past calls by day, their filters and the kept response of the open one.
 
+use crate::app::http::results::{fits, selected_call};
 use crate::app::http::{HttpMenu, HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_buttons, http_kit, Ink, Kind, Look, Role, Size};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
-use super::http_response::{detail, format_bytes, format_ms, status_hue};
+#[path = "http_history_detail.rs"]
+mod call_detail;
+pub(super) use call_detail::request_history;
+use call_detail::{open_call, run_row};
+
+/// Narrower than this and the list stands above the open call.
+const STACK_BELOW: f32 = 1040.0;
 
 const STATUSES: [(&str, &str); 6] = [
     ("", "Any status"),
@@ -24,45 +31,7 @@ const WHO: [(&str, &str); 4] = [
     ("agent", "Agents"),
     ("runner", "Runner"),
 ];
-const TABS: [&str; 4] = ["Body", "Headers", "Tests", "Request as sent"];
-
-fn who(entry: &Value) -> &'static str {
-    if entry["runId"].is_string() {
-        "runner"
-    } else if entry["caller"]["kind"] == "agent" {
-        "agent"
-    } else {
-        "you"
-    }
-}
-
-fn shown(state: &HttpState, entry: &Value) -> bool {
-    let status = entry["status"].as_u64();
-    let status_fits = match state.history_status.as_str() {
-        "" => true,
-        "failed" => status.is_none_or(|code| code >= 400),
-        class => status.is_some_and(|code| (code / 100).to_string() == class),
-    };
-    let method = entry["method"].as_str().unwrap_or("");
-    if !status_fits
-        || (!state.history_method.is_empty() && method != state.history_method)
-        || (!state.history_who.is_empty() && who(entry) != state.history_who)
-    {
-        return false;
-    }
-    let needle = state.history_search.trim().to_lowercase();
-    needle.is_empty()
-        || format!(
-            "{method} {} {} {}",
-            entry["url"].as_str().unwrap_or(""),
-            status.map_or_else(|| "err".to_owned(), |code| code.to_string()),
-            who(entry),
-        )
-        .to_lowercase()
-        .contains(&needle)
-}
-
-fn local(entry: &Value) -> Option<chrono::DateTime<chrono::Local>> {
+pub(super) fn local(entry: &Value) -> Option<chrono::DateTime<chrono::Local>> {
     let at = entry["at"].as_i64()?;
     chrono::DateTime::from_timestamp_millis(at).map(|time| time.with_timezone(&chrono::Local))
 }
@@ -124,17 +93,12 @@ fn filter<'a>(
 
 /// Builds the history list and the selected call's detail.
 pub(super) fn history_page<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
-    let visible: Vec<(usize, &Value)> = state
+    let visible: Vec<&Value> = state
         .history
         .iter()
-        .enumerate()
-        .filter(|(_, entry)| shown(state, entry))
+        .filter(|entry| fits(state, entry))
         .collect();
-    let selected = state
-        .history_selected
-        .and_then(|index| visible.iter().find(|item| item.0 == index))
-        .or_else(|| visible.first())
-        .copied();
+    let selected = selected_call(state);
     let count = format!(
         "{} of {} calls · kept on this computer",
         visible.len(),
@@ -207,13 +171,7 @@ pub(super) fn history_page<'a>(state: &'a HttpState, look: &Look) -> Element<'a,
     .spacing(ui::tokens::SP2)
     .align_y(Vertical::Center);
     let body: Element<'a, Msg> = match selected {
-        Some((index, entry)) => row![
-            container(list(look, &visible, index)).width(Length::FillPortion(2)),
-            ui::card::seam_v(look),
-            container(open_call(state, look, entry)).width(Length::FillPortion(3)),
-        ]
-        .height(Length::Fill)
-        .into(),
+        Some(entry) => panes(state, look, visible, entry),
         None => ui::page_fixed(ui::empty(
             look,
             "No call to show",
@@ -240,10 +198,49 @@ pub(super) fn history_page<'a>(state: &'a HttpState, look: &Look) -> Element<'a,
     .into()
 }
 
-fn list<'a>(look: &Look, visible: &[(usize, &Value)], open: usize) -> Element<'a, Msg> {
+/// The list beside the open call, or above it where the page is narrow.
+fn panes<'a>(
+    state: &'a HttpState,
+    look: &Look,
+    visible: Vec<&'a Value>,
+    open: &'a Value,
+) -> Element<'a, Msg> {
+    let look = *look;
+    responsive(move |room| {
+        let look = &look;
+        let well = |content: Element<'a, Msg>| {
+            http_kit::fill(look.p.well, ui::tokens::R_CONTROL, content)
+                .width(Length::Fill)
+                .height(Length::Fill)
+        };
+        let calls = well(list(look, &visible, open));
+        let call = well(open_call(state, look, open));
+        let both: Element<'a, Msg> = if room.width < STACK_BELOW {
+            column![
+                calls.height(Length::FillPortion(36)),
+                call.height(Length::FillPortion(64))
+            ]
+            .spacing(14)
+            .into()
+        } else {
+            row![
+                calls.width(Length::FillPortion(2)),
+                call.width(Length::FillPortion(3))
+            ]
+            .spacing(14)
+            .into()
+        };
+        container(both)
+            .padding([ui::tokens::SP3, ui::tokens::SP3])
+            .into()
+    })
+    .into()
+}
+
+fn list<'a>(look: &Look, visible: &[&Value], open: &Value) -> Element<'a, Msg> {
     let mut rows = column![];
     let mut heading = String::new();
-    for (index, entry) in visible {
+    for entry in visible {
         let date = day(entry);
         if date != heading {
             rows = rows.push(
@@ -257,36 +254,14 @@ fn list<'a>(look: &Look, visible: &[(usize, &Value)], open: usize) -> Element<'a
             );
             heading = date;
         }
-        let status = entry["status"].as_u64();
-        let time = local(entry).map_or_else(String::new, |time| time.format("%H:%M").to_string());
-        let content = row![
-            ui::line(look, Role::MonoSm, Ink::Text3, time),
-            container(http_kit::method_word(
-                look,
-                entry["method"].as_str().unwrap_or("GET")
-            ))
-            .width(Length::Fixed(36.0)),
-            http_kit::elided(
-                look,
-                Role::MonoSm,
-                Ink::Text,
-                None,
-                entry["url"].as_str().unwrap_or("")
-            ),
-            http_kit::hued(
-                look,
-                status.map_or(http_kit::Hue::Red, status_hue),
-                status.map_or_else(|| "err".to_owned(), |code| code.to_string())
-            ),
-        ]
-        .spacing(ui::tokens::SP2)
-        .align_y(Vertical::Center);
-        rows = rows.push(http_kit::tree_row(
+        let id = entry["id"].as_str().unwrap_or("").to_owned();
+        rows = rows.push(run_row(
             look,
-            content,
-            *index == open,
-            ui::tokens::SP2,
-            Msg::Http(HttpMsg::SelectHistory(*index)),
+            entry,
+            entry["id"] == open["id"],
+            true,
+            false,
+            Msg::Http(HttpMsg::SelectHistory(id)),
         ));
     }
     ui::scroll_sized(
@@ -295,106 +270,4 @@ fn list<'a>(look: &Look, visible: &[(usize, &Value)], open: usize) -> Element<'a
         Length::Fill,
         Length::Fill,
     )
-}
-
-fn open_call<'a>(state: &'a HttpState, look: &Look, entry: &Value) -> Element<'a, Msg> {
-    let response = &entry["response"];
-    let status = entry["status"].as_u64();
-    let mut meta =
-        vec![status.map_or_else(|| "Request failed".to_owned(), |code| code.to_string())];
-    if let Some(ms) = entry["totalMs"].as_f64() {
-        meta.push(format_ms(ms));
-    }
-    if let Some(bytes) = entry["bodyBytes"].as_u64() {
-        meta.push(format_bytes(bytes));
-    }
-    let url = format!(
-        "{} {}",
-        entry["method"].as_str().unwrap_or("GET"),
-        entry["url"].as_str().unwrap_or("")
-    );
-    let mut tabs = row![].spacing(ui::tokens::SP_H);
-    for (index, label) in TABS.into_iter().enumerate() {
-        tabs = tabs.push(http_kit::pill_tab(
-            look,
-            None,
-            Some(label.to_owned()),
-            None,
-            state.history_tab == index,
-            Msg::Http(HttpMsg::HistoryTab(index)),
-        ));
-    }
-    let note = |text: &'static str| -> Element<'a, Msg> {
-        container(ui::t(look, Role::Secondary, text))
-            .padding(ui::tokens::SP3)
-            .into()
-    };
-    let text = |content: String| -> Element<'a, Msg> {
-        ui::scroll_sized(
-            look,
-            container(
-                ui::tc(look, Role::MonoSm, Ink::Text, content)
-                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-            )
-            .padding(ui::tokens::SP3),
-            Length::Fill,
-            Length::Fill,
-        )
-    };
-    let rows = |key: &str| response[key].as_array().cloned().unwrap_or_default();
-    let content: Element<'a, Msg> = if response.is_null() {
-        note("No response was kept for this call.")
-    } else if let Some(error) = response["error"].as_str() {
-        text(error.to_owned())
-    } else {
-        match state.history_tab {
-            0 => match response["bodyText"].as_str() {
-                Some("") => note("The response had no body."),
-                Some(body) => text(body.to_owned()),
-                None => note("The body was not kept."),
-            },
-            1 => detail::pairs(look, &rows("headers"), ["key", "value"], "No headers."),
-            2 => detail::test_rows(look, &rows("tests")),
-            _ => {
-                let sent = &response["sent"];
-                let mut lines = format!(
-                    "{} {}\n",
-                    sent["method"].as_str().unwrap_or(""),
-                    sent["url"].as_str().unwrap_or("")
-                );
-                for header in sent["headers"].as_array().into_iter().flatten() {
-                    lines.push_str(&format!(
-                        "{}: {}\n",
-                        header["key"].as_str().unwrap_or(""),
-                        header["value"].as_str().unwrap_or("")
-                    ));
-                }
-                if let Some(body) = sent["bodyPreview"].as_str() {
-                    lines.push('\n');
-                    lines.push_str(body);
-                }
-                text(lines)
-            }
-        }
-    };
-    column![
-        container(
-            column![
-                ui::line(look, Role::Label, Ink::Text, meta.join(" · ")),
-                http_kit::elided(look, Role::MonoSm, Ink::Text2, None, url),
-                row![tabs, Space::new().width(Length::Fill)],
-            ]
-            .spacing(ui::tokens::SP2)
-        )
-        .padding(Padding {
-            top: ui::tokens::SP3,
-            left: ui::tokens::SP3,
-            right: ui::tokens::SP3,
-            bottom: 0.0,
-        }),
-        ui::card::seam(look),
-        content,
-    ]
-    .height(Length::Fill)
-    .into()
 }

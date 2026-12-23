@@ -4,6 +4,10 @@ use super::*;
 
 /// Handles an HTTP screen action.
 pub fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg> {
+    if let Some(offset) = super::results::only_scrolls(&message) {
+        app.http.results.scroll = offset;
+        return Task::none();
+    }
     let task = dispatch(app, message);
     crate::app::http_view_data::refresh(&mut app.http);
     task
@@ -36,7 +40,10 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             };
             Task::none()
         }
+        HttpMsg::Results(message) => super::results::update(app, message),
         HttpMsg::Navigate(page) => {
+            app.http.results.iterations = None;
+            app.http.results.delay = None;
             app.http.page = page;
             app.http.env_reveal = false;
             super::env_page::flush(app)
@@ -81,8 +88,9 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             app.http.history_selected = None;
             persist_history(app)
         }
-        HttpMsg::SelectHistory(index) => {
-            app.http.history_selected = Some(index);
+        HttpMsg::SelectHistory(id) => {
+            app.http.history_selected = Some(id);
+            app.http.results.compare = None;
             app.http.page = HttpPage::History;
             Task::none()
         }

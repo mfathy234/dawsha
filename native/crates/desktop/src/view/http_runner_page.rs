@@ -1,6 +1,7 @@
 //! The collection runner: the page head, the run order, the run settings and the results, placed as
 //! Electron places them.
 
+use crate::app::http::results::ResultMsg;
 use crate::app::http::{runs::runner_scope, HttpMsg, HttpPage, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_kit, Choice, Ink, Kind, Look, Role, Size};
@@ -306,17 +307,31 @@ fn settings(state: &HttpState, look: &Look, order: &[String]) -> Element<'static
             ui::field(
                 look,
                 "Iterations",
-                state.runner_iterations.unwrap_or(1).to_string()
+                state
+                    .results
+                    .iterations
+                    .clone()
+                    .unwrap_or_else(|| state.runner_iterations.unwrap_or(1).to_string())
             )
             .compact()
-            .on_input(|value| Msg::Http(HttpMsg::RunnerIterations(value))),
+            .on_input(|value| Msg::Http(HttpMsg::RunnerIterations(value)))
+            .on_submit(Msg::Http(HttpMsg::Results(ResultMsg::RunnerCommit))),
         ),
         form_row(
             look,
             "Delay (ms)",
-            ui::field(look, "Delay (ms)", state.runner_delay_ms.to_string())
-                .compact()
-                .on_input(|value| Msg::Http(HttpMsg::RunnerDelay(value))),
+            ui::field(
+                look,
+                "Delay (ms)",
+                state
+                    .results
+                    .delay
+                    .clone()
+                    .unwrap_or_else(|| state.runner_delay_ms.to_string())
+            )
+            .compact()
+            .on_input(|value| Msg::Http(HttpMsg::RunnerDelay(value)))
+            .on_submit(Msg::Http(HttpMsg::Results(ResultMsg::RunnerCommit))),
         ),
         form_row(look, "Data file", data),
         form_row(look, "On failure", failure),

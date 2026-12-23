@@ -155,12 +155,23 @@ fn line<'a>(app: &'a App, pane: &Pane, look: &Look) -> Element<'a, Msg> {
     }
     let hint: Element<'a, Msg> = if state.sending() {
         row![
-            ui::tc(look, Role::Secondary, Ink::Accent, "Sending…"),
+            ui::line(look, Role::Secondary, Ink::Text, "Sending…")
+                .color(ui::http_kit::hue(look, ui::http_kit::Hue::Blue)),
+            ui::line(
+                look,
+                Role::MonoSm,
+                Ink::Text2,
+                format!(
+                    "{:.1} s",
+                    state.started.map_or(0.0, |at| at.elapsed().as_secs_f64())
+                )
+            ),
             Space::new().width(Length::Fill),
             ui::btn(look, Kind::Ghost, "Cancel")
                 .size(Size::Sm)
                 .on_press(send(QuickMsg::Cancel)),
         ]
+        .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center)
         .into()
     } else {
