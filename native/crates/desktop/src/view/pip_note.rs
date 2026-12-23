@@ -1,22 +1,29 @@
 //! What Pip is saying: a small card over Pip, or in the bottom corner where Pip has a card of its own.
 
 use crate::app::{App, Msg};
+use crate::pip_life::Note;
 use crate::theme::Palette;
 use crate::ui::{self, tokens::*, Ink, Kind, Look, Role};
 use iced::widget::{column, container, Row};
 use iced::{Element, Padding};
 
-const WIDTH: f32 = 270.0;
+pub(super) const WIDTH: f32 = 270.0;
 
 pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let note = app.pip_life.note.as_ref()?;
     let look = Look::new(p);
+    let card = card(&look, note, WIDTH);
+    Some(super::pip_over::over_pip(app, card, WIDTH))
+}
+
+/// The note's card: its title, its lines and its answers. Home's Pip card shows the same one.
+pub(super) fn card(look: &Look, note: &Note, width: f32) -> Element<'static, Msg> {
     let mut body = column![].spacing(SP2);
     if let Some(title) = &note.title {
-        body = body.push(ui::t(&look, Role::CardTitle, title.clone()));
+        body = body.push(ui::t(look, Role::CardTitle, title.clone()));
     }
     for line in &note.lines {
-        body = body.push(ui::tc(&look, Role::Secondary, Ink::Text2, line.clone()));
+        body = body.push(ui::tc(look, Role::Secondary, Ink::Text2, line.clone()));
     }
     if !note.actions.is_empty() {
         let buttons = note.actions.iter().enumerate().fold(
@@ -28,7 +35,7 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
                     Kind::Default
                 };
                 list.push(
-                    ui::btn(&look, kind, ui::fit_text(label, 22))
+                    ui::btn(look, kind, ui::fit_text(label, 22))
                         .size(ui::Size::Sm)
                         .on_press(Msg::PipNote(act.clone())),
                 )
@@ -36,12 +43,11 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
         );
         body = body.push(buttons.wrap());
     }
-    let card = ui::menu(
-        &look,
-        WIDTH,
+    ui::menu(
+        look,
+        width,
         vec![container(body).padding(Padding::from([SP2, SP3])).into()],
-    );
-    Some(super::pip_over::over_pip(app, card, WIDTH))
+    )
 }
 
 /// The room the note takes, counting two lines of text for each of its lines.

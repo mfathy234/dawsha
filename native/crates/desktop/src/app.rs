@@ -921,6 +921,8 @@ pub struct App {
     pub pip_life: crate::pip_life::PipLife,
     /// Pip in the hand, its menu, nap and introduction.
     pub pip_ui: PipUi,
+    /// Set while Home draws Pip's card in view, so the floating Pip stays away.
+    pub pip_seated: std::rc::Rc<std::cell::Cell<bool>>,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     pub(crate) dragging: bool,
@@ -2310,6 +2312,7 @@ impl App {
             reduced_motion: dawsha_winsafe::reduced_motion(),
             pip_life: Default::default(),
             pip_ui: Default::default(),
+            pip_seated: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,

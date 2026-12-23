@@ -17,6 +17,9 @@ use super::mini_start::start_form;
 
 /// Pip's size in the Mini window's header, in pixels.
 const PIP_SIZE: f32 = 28.0;
+/// The room the counter and a chip take around their words, with the gap before each.
+const COUNT_ROOM: f32 = 20.0;
+const CHIP_ROOM: f32 = 28.0;
 /// How many other sessions the detail header offers.
 const TILES_MAX: usize = 4;
 /// Where a row's title starts, so Review lines up under it.
@@ -83,7 +86,12 @@ fn header(
         .spacing(ui::tokens::SP1)
         .align_y(iced::Alignment::Center);
     let in_form = app.mini.start.is_some();
-    if in_form || selected.is_some() {
+    let face = app
+        .settings
+        .companion
+        .then(|| pip_for(app, std::time::Instant::now()));
+    let listing = !in_form && selected.is_none();
+    if !listing {
         line = line.push(icon(
             ui::icons::CHEVRON_LEFT,
             "Back to all sessions",
@@ -93,18 +101,12 @@ fn header(
         if in_form {
             line = line.push(ui::t(look, Role::SectionTitle, "New session"));
         }
-    } else {
-        line = line.push(ui::t(look, Role::SectionTitle, "Sessions"));
-        line = line.push(ui::counter(look, Tone::Muted, rows.len().to_string()));
-        let needs = rows.iter().filter(|row| row.pill == Pill::NeedsYou).count();
-        if needs > 0 {
-            line = line.push(
-                ui::chip(look, Tone::Needs, format!("{needs} needs you")).size(ui::ChipSize::Sm),
-            );
+        if let Some(face) = face {
+            line = line.push(pip(face, PIP_SIZE));
         }
-    }
-    if app.settings.companion {
-        line = line.push(pip(pip_for(app, std::time::Instant::now()), PIP_SIZE));
+    } else {
+        let needs = rows.iter().filter(|row| row.pill == Pill::NeedsYou).count();
+        line = line.push(list_name(look, rows.len(), needs, face));
     }
     if selected.is_some() {
         for row in rows
@@ -126,7 +128,9 @@ fn header(
             ));
         }
     }
-    line = line.push(Space::new().width(Length::Fill));
+    if !listing {
+        line = line.push(Space::new().width(Length::Fill));
+    }
     if let Some(pane) = selected.and_then(|session| {
         app.panes
             .iter()
@@ -184,39 +188,75 @@ fn header(
     .into()
 }
 
+/// The list's title and counts. In a narrow window Pip leaves first, then the "needs you" chip, so the buttons stay.
+fn list_name(
+    look: &Look,
+    count: usize,
+    needs: usize,
+    face: Option<crate::ui::pip::Pip>,
+) -> Element<'static, Msg> {
+    let look = *look;
+    iced::widget::responsive(move |size| {
+        let words = format!("{needs} needs you");
+        let mut room = size.width
+            - ui::text_width("Sessions", Role::SectionTitle, None)
+            - ui::text_width(&count.to_string(), Role::Caption, None)
+            - COUNT_ROOM;
+        let mut line = row![
+            ui::t(&look, Role::SectionTitle, "Sessions"),
+            ui::counter(&look, Tone::Muted, count.to_string())
+        ]
+        .spacing(ui::tokens::SP1)
+        .align_y(iced::Alignment::Center);
+        if needs > 0 {
+            room -= ui::text_width(&words, Role::Caption, None) + CHIP_ROOM;
+            if room >= 0.0 {
+                line = line.push(ui::chip(&look, Tone::Needs, words).size(ui::ChipSize::Sm));
+            }
+        }
+        if let Some(face) = face.clone().filter(|_| room >= PIP_SIZE) {
+            line = line.push(pip(face, PIP_SIZE));
+        }
+        line.into()
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
 fn options(app: &App, look: &Look, hidden: usize) -> Element<'static, Msg> {
-    ui::popup_layer(
-        ui::menu(
+    let mut entries = vec![
+        ui::menu_group(look, "Window options"),
+        ui::menu_item(
             look,
-            220.0,
-            vec![
-                ui::menu_group(look, "Window options"),
-                ui::menu_item(
-                    look,
-                    ui::Lead::None,
-                    "Compact view",
-                    None,
-                    app.settings.mini_compact,
-                    Some(Msg::MiniToggleCompact),
-                ),
-                ui::menu_item(
-                    look,
-                    ui::Lead::None,
-                    "Show idle sessions",
-                    None,
-                    app.settings.mini_idle_open,
-                    Some(Msg::MiniToggleIdle),
-                ),
-                ui::menu_item(
-                    look,
-                    ui::Lead::None,
-                    format!("Show {hidden} hidden sessions"),
-                    None,
-                    false,
-                    (hidden > 0).then_some(Msg::MiniUnhide),
-                ),
-            ],
+            ui::Lead::None,
+            "Compact view",
+            None,
+            app.settings.mini_compact,
+            Some(Msg::MiniToggleCompact),
         ),
+        ui::menu_item(
+            look,
+            ui::Lead::None,
+            "Show idle sessions",
+            None,
+            app.settings.mini_idle_open,
+            Some(Msg::MiniToggleIdle),
+        ),
+    ];
+    // Nothing to show again, so no entry for it.
+    if hidden > 0 {
+        let noun = if hidden == 1 { "session" } else { "sessions" };
+        entries.push(ui::menu_item(
+            look,
+            ui::Lead::None,
+            format!("Show {hidden} hidden {noun}"),
+            None,
+            false,
+            Some(Msg::MiniUnhide),
+        ));
+    }
+    ui::popup_layer(
+        ui::menu(look, 220.0, entries),
         ui::Anchor::TopEnd(ui::tokens::SP2),
         Msg::MiniToggleMenu,
     )
@@ -225,11 +265,14 @@ fn options(app: &App, look: &Look, hidden: usize) -> Element<'static, Msg> {
 fn session_list(app: &App, look: &Look, rows: Vec<Row>, hidden: usize) -> Element<'static, Msg> {
     let mut list: Column<'static, Msg> = Column::new().spacing(2);
     if rows.is_empty() {
-        list = list.push(ui::empty_line(look, "No sessions open")).push(
-            ui::btn(look, ui::Kind::Primary, "New session")
-                .icon(ui::icons::PLUS)
-                .on_press(Msg::MiniNew),
-        );
+        list = list
+            .push(ui::empty_line(look, "No sessions open"))
+            .push(Space::new().height(ui::tokens::SP3))
+            .push(
+                ui::btn(look, ui::Kind::Primary, "New session")
+                    .icon(ui::icons::PLUS)
+                    .on_press(Msg::MiniNew),
+            );
     }
     for row in rows {
         let pane = app.panes.get(row.pane);
@@ -281,6 +324,7 @@ fn session_row(
         .light()
         .lead(Lead::Element(agent_mark(look, session.kind, theme)))
         .trailing(ui::chip(look, tone, session.pill.label()).size(ui::ChipSize::Sm));
+    let mut below = None;
     if let (Some(prompt), Some(session_id)) = (prompt, session_id) {
         let answers = row![
             ui::btn(look, ui::Kind::Primary, "Allow")
@@ -298,9 +342,8 @@ fn session_row(
                     prompt: Some(prompt),
                 })),
         ]
-        .spacing(ui::tokens::SP1)
-        .wrap();
-        row = row.trailing(answers);
+        .spacing(ui::tokens::SP1);
+        below = Some(Element::from(answers));
     } else if session.pill != Pill::NeedsYou {
         let hide = ui::icon_btn(
             look,
@@ -333,18 +376,21 @@ fn session_row(
     }
     let review =
         session_id.filter(|_| session.kind.agent().is_some() && session.pill != Pill::NeedsYou);
-    let Some(session_id) = review else {
+    if let Some(session_id) = review {
+        below = Some(
+            ui::btn(look, ui::Kind::Ghost, "Review")
+                .size(ui::Size::Sm)
+                .on_press(Msg::MiniReview(SessionId(session_id)))
+                .into(),
+        );
+    }
+    let Some(below) = below else {
         return row.into();
     };
     column![
         row,
-        iced::widget::container(
-            ui::btn(look, ui::Kind::Default, "Review")
-                .size(ui::Size::Sm)
-                .on_press(Msg::MiniReview(SessionId(session_id)))
-        )
-        .padding(iced::Padding {
-            left: REVIEW_INSET,
+        iced::widget::container(below).padding(iced::Padding {
+            left: REVIEW_INSET - ui::tokens::SP3 + 2.0,
             ..iced::Padding::ZERO
         })
     ]

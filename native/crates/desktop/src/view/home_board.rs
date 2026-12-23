@@ -61,6 +61,7 @@ pub(super) fn board_header(
         greeting(now.hour()),
         now.format("%A, %B %-d").to_string(),
         trailing,
+        width < 720.0,
     )
 }
 
@@ -154,11 +155,19 @@ pub(super) fn welcome_card(
             .spacing(ui::tokens::SP2)
             .into()
         };
+        // The pill gives up words before "Go there" loses any.
+        let button = ui::text_width("Go there", Role::Label, None) + 2.0 * ui::tokens::SP3;
+        let room = size.width - 2.0 * ui::tokens::SP5 - button - ui::tokens::SP3 - 40.0;
         let bottom: Element<'static, Msg> = match &needs {
             Some((pane, title)) => row![
                 dash::glow_pill(
                     &look,
-                    format!("Needs you: {}", ui::joined(&ui::fit_text(title, 48))),
+                    ui::fit_width(
+                        &format!("Needs you: {}", ui::joined(&ui::fit_text(title, 48))),
+                        room,
+                        Role::Caption,
+                        None
+                    ),
                     Some(p.needs),
                     true
                 ),

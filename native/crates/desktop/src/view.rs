@@ -224,6 +224,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
     if Some(window) == app.mini_window {
         return mini_window(app);
     }
+    app.pip_seated.set(false);
     main_view(app)
 }
 
@@ -245,7 +246,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     let mut layers = Vec::new();
     if pip_talks(app) {
         layers.extend(pip_over::intro_card(app, p));
-        layers.extend(pip_note::layer(app, p));
+        layers.extend(
+            pip_note::layer(app, p).map(|note| crate::ui::seat_give_way(&app.pip_seated, note)),
+        );
     }
     layers.extend(covering(app, p));
     layers
@@ -682,9 +685,15 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let mut layers = stack![page];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
     if app.settings.companion && !replaying && !app.show_settings {
-        layers = layers.push(companion_layer(app));
+        layers = layers.push(crate::ui::seat_give_way(
+            &app.pip_seated,
+            companion_layer(app),
+        ));
         if !app.pip_life.fx.particles.is_empty() {
-            layers = layers.push(companion_effects(app));
+            layers = layers.push(crate::ui::seat_give_way(
+                &app.pip_seated,
+                companion_effects(app),
+            ));
         }
     }
     layers = overlays(app, p)
@@ -862,7 +871,11 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
                 false
             ),
         ]
-        .width(FOCUS_CHIP.0);
+        .spacing(crate::ui::tokens::SP1)
+        .padding([crate::ui::tokens::SP1, crate::ui::tokens::SP2]);
+        let chip = iced::widget::container(crate::ui::float(&look, chip.into()))
+            .width(FOCUS_CHIP.0)
+            .height(FOCUS_CHIP.1);
         body = column![chip, body].align_x(iced::Alignment::Center);
         left = (left - (FOCUS_CHIP.0 - size).max(0.0) / 2.0)
             .min(app.window.width - FOCUS_CHIP.0 - 8.0)
@@ -881,7 +894,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 /// The focus countdown's width and the height it takes over Pip.
-pub(super) const FOCUS_CHIP: (f32, f32) = (96.0, 26.0);
+pub(super) const FOCUS_CHIP: (f32, f32) = (124.0, 48.0);
 
 /// What flies above Pip, from where Pip stands now.
 fn companion_effects(app: &App) -> Element<'_, Msg> {

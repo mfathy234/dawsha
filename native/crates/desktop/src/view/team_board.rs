@@ -16,12 +16,14 @@ const BOARD_WIDTH: f32 = 1080.0;
 const SKELETON_ROWS: usize = 6;
 /// The widest a session's name stands on the way back to it.
 const BACK_NAME: f32 = 140.0;
+/// Under this width the way back has no room for the session's name; its tip still says it.
+const BACK_NAMED: f32 = 700.0;
 
 pub(super) fn act(message: Bm) -> Msg {
     Msg::TeamBoard(message)
 }
 
-fn header(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static, Msg> {
+fn header(app: &App, model: &TeamBoardViewModel, look: &Look, width: f32) -> Element<'static, Msg> {
     let read = app.team_board.data.is_some();
     let tab = |label, count: usize, tab: BoardTab| {
         (
@@ -43,7 +45,7 @@ fn header(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static
         ui::line(look, Role::SectionTitle, Ink::Text, "Board"),
         tabs,
         Space::new().width(Length::Fill),
-        back_to_session(app, look),
+        back_to_session(app, look, width < BACK_NAMED),
         ui::btn(
             look,
             Kind::Ghost,
@@ -61,12 +63,17 @@ fn header(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static
 }
 
 /// The way back to the session the person came from, while there is one.
-fn back_to_session(app: &App, look: &Look) -> Element<'static, Msg> {
+fn back_to_session(app: &App, look: &Look, short: bool) -> Element<'static, Msg> {
     let Some(pane) = app.panes.get(app.focused) else {
         return Space::new().into();
     };
     let name = ui::fit_width(&pane.name, BACK_NAME, Role::Label, None);
-    let button = ui::btn(look, Kind::Default, format!("Back to {name}"))
+    let words = if short {
+        "Back".to_string()
+    } else {
+        format!("Back to {name}")
+    };
+    let button = ui::btn(look, Kind::Default, words)
         .icon(ui::icons::CHEVRON_LEFT)
         .size(ui::Size::Sm)
         .on_press(Msg::HomeOpen(app.focused));
@@ -195,7 +202,7 @@ fn page(app: &App, palette: Palette, width: f32) -> Element<'static, Msg> {
     let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
     let inner = width.min(BOARD_WIDTH) - 2.0 * ui::tokens::SP6;
     let mut content = column![
-        header(app, &model, &look),
+        header(app, &model, &look, width),
         ui::seam(&look),
         column_of(toolbar(app, &look, inner), ui::tokens::SP3, 0.0),
     ];

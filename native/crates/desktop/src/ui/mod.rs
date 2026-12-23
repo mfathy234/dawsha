@@ -70,6 +70,7 @@ pub mod picker;
 pub mod pieces;
 pub mod pip;
 pub mod pip_fx;
+mod pip_seat;
 pub mod pip_wear;
 pub mod placed;
 pub mod popover;
@@ -190,6 +191,7 @@ pub use pieces::{
     band, choice, flag, flat_card, framed, list_button, marked, mono_block, pill, surface_card,
     well_card, ChoiceStyle, Tint,
 };
+pub use pip_seat::{seat_clear, seat_give_way, seat_mark, seat_take};
 pub use popover::{anchored, anchored_start};
 pub use project_icon::project_icon;
 pub use review::{
