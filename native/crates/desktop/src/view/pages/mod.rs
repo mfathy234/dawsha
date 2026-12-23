@@ -1,7 +1,8 @@
-//! The full pages reached from the top bar, the sidebar and the palette: Skills, Usage, Projects and Inbox.
+//! The full pages reached from the top bar, the sidebar and the palette: Skills, MCP, Usage, Projects and Inbox.
 
 mod inbox;
 mod instructions;
+mod mcp;
 mod projects;
 mod skills;
 mod tasks;
@@ -32,6 +33,7 @@ pub(super) fn dialogs(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
 /// The page `app.layout` stands for, or None when the layout is not one of these pages.
 pub(super) fn page_view(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     match app.layout {
+        Layout::Mcp => Some(mcp::page(app, p)),
         Layout::Skills => Some(skills::page(app, p)),
         Layout::Usage => Some(usage::page(app, p)),
         Layout::Projects => Some(projects::page(app, p)),

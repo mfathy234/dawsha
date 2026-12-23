@@ -223,6 +223,25 @@ impl Accent {
     }
 }
 
+/// The tools an agent has on its own session. They act on that session alone, and the checks are only the ones the person
+/// picked, so both start on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionToolAccess {
+    /// The plan and the person's to-dos.
+    pub plan: bool,
+    /// The project's checks.
+    pub checks: bool,
+}
+
+impl Default for SessionToolAccess {
+    fn default() -> Self {
+        Self {
+            plan: true,
+            checks: true,
+        }
+    }
+}
+
 /// Application configuration settings.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -380,6 +399,8 @@ pub struct Settings {
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
     pub mission_agent_access: bool,
+    /// Whether agents may use the plan and checks tools of their own session.
+    pub session_tools: SessionToolAccess,
     /// Electron's `http`: what agents may do with the HTTP workspace.
     pub http: dawsha_http::agent::AgentSettings,
     /// Review comments on changed lines (Electron's `reviewDrafts`).
@@ -532,6 +553,7 @@ impl Default for Settings {
             last_seen_version: None,
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
+            session_tools: SessionToolAccess::default(),
             http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
@@ -1093,6 +1115,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("agentStatus must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("sessionAgentTools") {
+        // Anything but a plain "true" in a damaged entry reads as off.
+        settings.session_tools = SessionToolAccess {
+            plan: v["plan"].as_bool() == Some(true),
+            checks: v["checks"].as_bool() == Some(true),
+        };
+    }
     if let Some(v) = obj.get("missionAgentAccess") {
         match v.as_bool() {
             Some(b) => settings.mission_agent_access = b,
@@ -1363,6 +1392,7 @@ pub fn to_json(settings: &Settings) -> String {
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
+        "sessionAgentTools": { "plan": settings.session_tools.plan, "checks": settings.session_tools.checks },
         "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),

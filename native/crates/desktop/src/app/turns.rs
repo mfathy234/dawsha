@@ -36,6 +36,7 @@ mod try_again;
 
 use checks::checks_read;
 pub(super) use checks::tick;
+pub(super) use checks::{agent_checks, start_agent_checks};
 pub use checks::{finished, rerun_key};
 use checks::{pick, pick_read, pick_save, pick_toggle, plan_checks, send_failures, stop_watched};
 pub use commit::CommitRead;

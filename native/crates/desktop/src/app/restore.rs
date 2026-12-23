@@ -235,6 +235,8 @@ fn begin(app: &mut App, wanted: Vec<(usize, SavedPane)>) -> Task<Msg> {
 fn tools_ready(app: &App) -> bool {
     (!app.settings.mission_agent_access || app.restore.mcp_settled)
         && (app.settings.http.access == AgentAccess::Off || app.restore.http_settled)
+        && (!(app.settings.session_tools.plan || app.settings.session_tools.checks)
+            || app.session_tools.settled)
 }
 
 /// Starts the waiting panes once the tools are settled, or without them after a few seconds, so they

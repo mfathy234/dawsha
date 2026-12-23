@@ -1,0 +1,184 @@
+//! The MCP page: the servers Dawsha gives the agents it starts, each with its switch and its tools, then the agents' own.
+
+use crate::app::session_tools::SessionToolMsg;
+use crate::app::settings_screen::{HttpSetting, SettingsMsg};
+use crate::app::AgentMsg;
+use crate::app::{App, Msg};
+use crate::theme::Palette;
+use crate::ui::tokens::{SP1, SP2, SP3, SP4, SP5, SP7, SP8};
+use crate::ui::{self, icons, Ink, Look, Role, Tone};
+use crate::view::{mcp, stops::Stops};
+use dawsha_http::agent::AgentAccess;
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, Column};
+use iced::{Element, Length, Padding};
+
+const LIST: f32 = 1050.0;
+
+/// One of Dawsha's own servers.
+struct Own {
+    icon: icons::Icon,
+    title: &'static str,
+    name: &'static str,
+    about: &'static str,
+    tools: &'static [&'static str],
+}
+
+const MISSIONS: Own = Own {
+    icon: icons::NAV_MISSIONS,
+    title: "Missions",
+    name: "dawsha-missions",
+    about: "List missions, read how one is going, and save a new one as a draft for you to start.",
+    tools: &["missions_list", "missions_status", "missions_draft"],
+};
+const HTTP: Own = Own {
+    icon: icons::NAV_HTTP,
+    title: "HTTP",
+    name: "dawsha-http",
+    about: "Send and run your saved requests and collections, and start a mock server.",
+    tools: &[
+        "http_list",
+        "http_envs",
+        "http_run_request",
+        "http_send",
+        "http_last_response",
+        "http_run_collection",
+        "http_mock",
+    ],
+};
+const PLAN: Own = Own {
+    icon: icons::TOOL_TODO,
+    title: "Plan and to-dos",
+    name: "dawsha-plan",
+    about: "Keep the Plan tab of its own session, and add to or tick your to-dos on Home.",
+    tools: &[
+        "plan_get",
+        "plan_set",
+        "plan_step",
+        "todos_list",
+        "todos_add",
+        "todos_check",
+    ],
+};
+const CHECKS: Own = Own {
+    icon: icons::CHECK,
+    title: "Checks",
+    name: "dawsha-checks",
+    about: "Run the checks you picked for its project and read the results. It cannot run anything else.",
+    tools: &["checks_get", "checks_run"],
+};
+
+pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    let head = ui::page_head(
+        &look,
+        "MCP",
+        "The tools your agents can use inside Dawsha, and the servers they bring themselves.",
+        Vec::new(),
+    );
+    let own = column![
+        section(&look, "From Dawsha", "Claude Code and Codex sessions get these when they start. Turning one off stops it at once."),
+        column![
+            card(&look, &MISSIONS, missions_switch(app, &look)),
+            card(&look, &HTTP, http_access(app, &look)),
+            card(&look, &PLAN, plan_switch(app, &look)),
+            card(&look, &CHECKS, checks_switch(app, &look)),
+        ]
+        .spacing(SP2)
+    ]
+    .spacing(SP3);
+    let stops = Stops::new(None);
+    let others = column![
+        section(
+            &look,
+            "From your agents",
+            "Read from the settings of Claude Code and Codex."
+        ),
+        mcp::mcp_body(app, p, &stops)
+    ]
+    .spacing(SP3);
+    let body = container(column![own, others].spacing(SP7))
+        .max_width(LIST + 2.0 * SP7)
+        .padding(Padding {
+            top: SP5,
+            right: SP7,
+            bottom: SP8,
+            left: SP7,
+        });
+    ui::scroll(&look, column![head, body])
+}
+
+fn section(look: &Look, title: &'static str, hint: &'static str) -> Column<'static, Msg> {
+    column![
+        ui::tc(look, Role::DialogTitle, Ink::Text, title),
+        ui::tc(look, Role::Secondary, Ink::Text2, hint)
+    ]
+    .spacing(SP1)
+}
+
+fn missions_switch(app: &App, look: &Look) -> Element<'static, Msg> {
+    ui::toggle(look, app.settings.mission_agent_access, |on| {
+        Msg::Agent(AgentMsg::MissionAccess(on))
+    })
+}
+
+fn plan_switch(app: &App, look: &Look) -> Element<'static, Msg> {
+    ui::toggle(look, app.settings.session_tools.plan, |on| {
+        Msg::SessionTools(SessionToolMsg::PlanAccess(on))
+    })
+}
+
+fn checks_switch(app: &App, look: &Look) -> Element<'static, Msg> {
+    ui::toggle(look, app.settings.session_tools.checks, |on| {
+        Msg::SessionTools(SessionToolMsg::ChecksAccess(on))
+    })
+}
+
+fn http_access(app: &App, look: &Look) -> Element<'static, Msg> {
+    let current = app.settings.http.access;
+    let items = [
+        (AgentAccess::Off, "Off"),
+        (AgentAccess::AskWrites, "Ask for writes"),
+        (AgentAccess::AskAll, "Always ask"),
+        (AgentAccess::NeverAsk, "Never ask"),
+    ]
+    .into_iter()
+    .map(|(access, label)| {
+        let choose = Msg::SettingsScreen(SettingsMsg::Http(HttpSetting::Access(access)));
+        ui::segment(label, access == current, choose)
+    })
+    .collect();
+    ui::segmented(look, ui::SegStyle::Quiet, true, items)
+}
+
+fn card(look: &Look, own: &Own, access: Element<'static, Msg>) -> Element<'static, Msg> {
+    let name = row![
+        ui::tc(look, Role::CardTitle, Ink::Text, own.title),
+        ui::tc(look, Role::Mono, Ink::Text3, own.name),
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    let tools = own
+        .tools
+        .iter()
+        .fold(row![].spacing(SP1), |line, tool| {
+            line.push(ui::chip(look, Tone::Neutral, *tool))
+        })
+        .wrap()
+        .vertical_spacing(SP1);
+    let words = column![
+        name,
+        ui::tc(look, Role::Body, Ink::Text2, own.about),
+        container(tools).padding(Padding::ZERO.top(SP1)),
+    ]
+    .spacing(SP1)
+    .width(Length::Fill);
+    ui::flat_card(
+        look,
+        row![ui::icon(own.icon, look.p.text2), words, access]
+            .spacing(SP4)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .into()
+}

@@ -11,11 +11,11 @@ use iced::widget::{column, container, row, Space};
 use iced::{Alignment, Element, Length, Padding};
 
 const HEAD_ROW: f32 = 36.0;
-const VIEWS: f32 = 10.0;
+const VIEWS: f32 = 11.0;
 /// The height of the frame's head in the open sidebar.
 pub(super) const TOP: f32 = SP2 + HEAD_ROW + NEW_PILL + 1.0 + (VIEWS + 1.0) * (NAV_ROW + 1.0) + SP1;
 /// Where the rail's project tiles start under the frame's marks.
-pub(super) const RAIL_TOP: f32 = SP2 + 5.0 * (H_LG + SP1) + 10.0 * (NAV_ROW + 1.0) + SP2;
+pub(super) const RAIL_TOP: f32 = SP2 + 5.0 * (H_LG + SP1) + VIEWS * (NAV_ROW + 1.0) + SP2;
 
 fn main_press() -> Msg {
     Msg::StartUi(crate::app::start_flow::StartMsg::New(

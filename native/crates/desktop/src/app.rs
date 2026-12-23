@@ -154,6 +154,7 @@ pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
 mod leaving;
+pub mod session_tools;
 pub mod sessions;
 mod sessions_geometry;
 pub mod shortcut_settings;
@@ -477,6 +478,8 @@ pub enum Layout {
     Panel,
     /// The installed skills and agent definitions.
     Skills,
+    /// The MCP servers agents can use: Dawsha's and their own.
+    Mcp,
     /// Token use, cost and limits over time.
     Usage,
     /// The folders sessions run in, their tasks and their instruction files.
@@ -505,6 +508,7 @@ impl Layout {
             "gallery" => Some(Layout::Gallery),
             "databases" => Some(Layout::Databases),
             "skills" => Some(Layout::Skills),
+            "mcp" => Some(Layout::Mcp),
             "usage" => Some(Layout::Usage),
             "projects" => Some(Layout::Projects),
             "inbox" => Some(Layout::Inbox),
@@ -907,6 +911,8 @@ pub struct App {
     pub http: http::HttpState,
     /// Agent requests to the HTTP workspace and their approvals.
     pub http_agents: http::agents::HttpAgents,
+    /// The plan and checks servers, and the plans agents set.
+    pub session_tools: session_tools::SessionTools,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -1309,6 +1315,7 @@ pub enum Msg {
     Http(http::HttpMsg),
     /// The approval prompt of agent HTTP requests.
     HttpAgents(http::agents::HttpAgentMsg),
+    SessionTools(session_tools::SessionToolMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -2348,6 +2355,7 @@ impl App {
             )),
             http: http::HttpState::default(),
             http_agents: Default::default(),
+            session_tools: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -2596,6 +2604,7 @@ impl App {
             | Layout::Gallery
             | Layout::Databases
             | Layout::Skills
+            | Layout::Mcp
             | Layout::Usage
             | Layout::Projects
             | Layout::Inbox => Vec::new(),
@@ -2907,6 +2916,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelAskAgent => ask::cancel(app),
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
+        Msg::SessionTools(message) => return session_tools::update(app, message),
         Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
             return crate::cli::sessions_read(app, reply, resume, found);

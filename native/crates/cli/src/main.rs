@@ -4,18 +4,15 @@ use std::io::IsTerminal;
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
-    if matches!(
-        args.first().map(String::as_str),
-        Some("--missions-mcp" | "missions-mcp")
-    ) {
-        run_mcp(false);
-        return;
-    }
-    if matches!(
-        args.first().map(String::as_str),
-        Some("--http-mcp" | "http-mcp")
-    ) {
-        run_mcp(true);
+    let server = match args.first().map(String::as_str) {
+        Some("--missions-mcp" | "missions-mcp") => Some(McpServer::Missions),
+        Some("--http-mcp" | "http-mcp") => Some(McpServer::Http),
+        Some("--plan-mcp") => Some(McpServer::Plan),
+        Some("--checks-mcp") => Some(McpServer::Checks),
+        _ => None,
+    };
+    if let Some(server) = server {
+        run_mcp(server);
         return;
     }
     let cwd = std::env::current_dir()
@@ -54,7 +51,15 @@ fn pane_credential() -> Option<dawsha_cli::PaneCredential> {
     Some(dawsha_cli::PaneCredential { id, token })
 }
 
-fn run_mcp(http: bool) {
+/// The MCP servers this program can be.
+enum McpServer {
+    Missions,
+    Http,
+    Plan,
+    Checks,
+}
+
+fn run_mcp(server: McpServer) {
     let cwd = std::env::current_dir()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
@@ -71,10 +76,12 @@ fn run_mcp(http: bool) {
         dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request)
             .map_err(|_| "Dawsha is not running.".to_string())
     };
-    let result = if http {
-        dawsha_cli::http_mcp::serve_stdio(stdin.lock(), stdout.lock(), send)
-    } else {
-        dawsha_cli::missions_mcp::serve_stdio(stdin.lock(), stdout.lock(), send)
+    let (input, output) = (stdin.lock(), stdout.lock());
+    let result = match server {
+        McpServer::Missions => dawsha_cli::missions_mcp::serve_stdio(input, output, send),
+        McpServer::Http => dawsha_cli::http_mcp::serve_stdio(input, output, send),
+        McpServer::Plan => dawsha_cli::session_mcp::serve_plan(input, output, send),
+        McpServer::Checks => dawsha_cli::session_mcp::serve_checks(input, output, send),
     };
     if result.is_err() {
         std::process::exit(1);
@@ -92,7 +99,7 @@ fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {
     match dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request) {
         Ok(reply) => reply,
         // An agent's command acts on the app that started its pane, so it never opens a new one.
-        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions" | "http")) => {
+        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions" | "http" | "plan" | "checks")) => {
             dawsha_cli::Reply {
                 ok: false,
                 exit: 1,
