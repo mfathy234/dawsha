@@ -1,7 +1,7 @@
 //! The prompt queue of one project.
 
 use super::scheduled::{
-    act, agent_select, flat, list, note, one_line, open_pane, padded, project_select, small,
+    act, agent_select, edge, flat, list, note, one_line, open_pane, padded, project_select, small,
 };
 use crate::app::automation::{queue_project, AutomationMsg as Am};
 use crate::app::{App, Msg};
@@ -55,27 +55,32 @@ fn task_row<'a>(app: &App, look: &Look, task: &Task, first: bool, last: bool) ->
             Some(Am::Retry(id.clone())),
         ));
     }
-    head = head
-        .push(small(
-            look,
-            Kind::Ghost,
-            "Up",
-            (movable && !first).then(|| Am::Move(id.clone(), true)),
-        ))
-        .push(small(
-            look,
-            Kind::Ghost,
-            "Down",
-            (movable && !last).then(|| Am::Move(id.clone(), false)),
-        ))
-        .push(small(
-            look,
-            Kind::Ghost,
-            "Remove",
-            (task.state != TaskState::Running).then_some(Am::AskRemove(id)),
-        ));
+    // Only what can be done now: a running or finished task has no place in the order.
+    if movable && !(first && last) {
+        head = head
+            .push(small(
+                look,
+                Kind::Ghost,
+                "Up",
+                (!first).then(|| Am::Move(id.clone(), true)),
+            ))
+            .push(small(
+                look,
+                Kind::Ghost,
+                "Down",
+                (!last).then(|| Am::Move(id.clone(), false)),
+            ));
+    }
+    if task.state != TaskState::Running {
+        head = head.push(small(look, Kind::Ghost, "Remove", Some(Am::AskRemove(id))));
+    }
     let agent = task.agent.unwrap_or(app.settings.automation.agent);
-    let prompt = format!("{} · {}", agent_label(agent), flat(&task.prompt));
+    let asked = flat(&task.prompt);
+    let prompt = if asked == task.name {
+        agent_label(agent).to_string()
+    } else {
+        format!("{} · {asked}", agent_label(agent))
+    };
     let detail: Element<'a, Msg> = match &task.error {
         Some(error) => {
             let error = flat(error);
@@ -180,7 +185,7 @@ pub(super) fn queue_card<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     ui::card_rows(
         look,
         "Task queue",
-        vec![select],
+        vec![edge(select)],
         column![
             padded(controls(app, look, &project, waiting)),
             body,

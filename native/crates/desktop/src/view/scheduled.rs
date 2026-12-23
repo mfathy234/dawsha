@@ -198,12 +198,27 @@ fn schedule_row<'a>(app: &App, look: &Look, s: &Schedule) -> Element<'a, Msg> {
     padded(
         column![
             head,
-            one_line(look, Role::Secondary, Ink::Text2, flat(&s.prompt)),
+            (flat(&s.prompt) != s.name).then(|| one_line(
+                look,
+                Role::Secondary,
+                Ink::Text2,
+                flat(&s.prompt)
+            )),
             one_line(look, Role::Secondary, Ink::Text3, when),
             one_line(look, Role::Secondary, ink, last),
         ]
         .spacing(SP1),
     )
+}
+
+/// A control at the end of a card's title row, in line with the controls of the rows under it.
+pub(super) fn edge<'a>(control: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
+    container(control)
+        .padding(Padding {
+            right: SP2,
+            ..Padding::ZERO
+        })
+        .into()
 }
 
 fn scheduled_card<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
@@ -235,7 +250,7 @@ fn scheduled_card<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     ui::card_rows(
         look,
         "Scheduled",
-        vec![add],
+        vec![edge(add)],
         column![body, note(look, "Runs only while Dawsha is open.")],
     )
     .width(Length::Fill)
