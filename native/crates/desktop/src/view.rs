@@ -879,16 +879,21 @@ pub fn pip_walks(layout: Layout) -> bool {
 
 /// The height Pip keeps clear while a pane on screen has a footer.
 pub(crate) fn footer_room(app: &App) -> f32 {
-    let footed = app.visible().iter().any(|(index, _)| {
-        app.panes
-            .get(*index)
-            .is_some_and(|pane| app.live.footers.contains(&pane.snapshot.session))
-    });
-    if footed {
-        crate::theme::PANE_FOOT
-    } else {
-        0.0
+    let mut room: f32 = 0.0;
+    for (index, _) in app.visible() {
+        let Some(pane) = app.panes.get(index) else {
+            continue;
+        };
+        let session = pane.snapshot.session;
+        let foot = if app.live.footers.contains(&session) {
+            crate::theme::PANE_FOOT
+        } else {
+            0.0
+        };
+        // The row with Review and Commit under the terminal.
+        room = room.max(foot + crate::app::quiet::chrome(app, session).reply);
     }
+    room
 }
 
 /// Pip where it stands: its corner, where it was left, on a walk or in the hand. The focus countdown sits over it.
