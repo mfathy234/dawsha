@@ -66,6 +66,7 @@ fn boot() -> (App, Task<Msg>) {
             }
         });
     });
+    let resumed = dawsha_desktop::app::resume_data_import(&dawsha_supervisor::paths::data_dir());
     let (settings, warnings) = load_settings();
     let (link, mut status) = match Link::open() {
         Ok(link) => (Some(link), String::new()),
@@ -77,6 +78,9 @@ fn boot() -> (App, Task<Msg>) {
             .map(|w| format!("settings.json: {w}."))
             .collect::<Vec<_>>()
             .join(" ");
+    }
+    if let Some(resumed) = resumed.filter(|_| status.is_empty()) {
+        status = resumed;
     }
     #[cfg(windows)]
     let tray_ready = match dawsha_desktop::tray::install() {
@@ -148,6 +152,9 @@ fn boot() -> (App, Task<Msg>) {
             Box::<dawsha_desktop::tunnel::CloudflaredTunnel>::default(),
             app.remote_permissions.clone(),
         );
+    let _ = remote_command_sender.send(dawsha_desktop::remote_service::RemoteCommand::SetPinEmail(
+        app.settings.remote_pin_email.clone(),
+    ));
     if remote_command_sender
         .send(
             dawsha_desktop::remote_service::RemoteCommand::SetAutoReconnect(

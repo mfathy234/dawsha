@@ -66,6 +66,7 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
             None => ui::line(look, Role::Secondary, Ink::Text3, "Not set").into(),
         }
     };
+    let keys = item.keys.first().map(format_shortcut).unwrap_or_default();
     let record = send(CommandMsg::Record(item.id.clone()));
     let reset = item
         .overridden
@@ -80,6 +81,7 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
     }
     control = control.push(ui::palette::key_button(
         look,
+        &keys,
         shown,
         recording,
         record.clone(),
@@ -108,7 +110,6 @@ fn command_row<'a>(app: &App, look: &Look, item: Row) -> ShortcutRow<'a> {
             left: ui::tokens::SP4,
         }));
     }
-    let keys = item.keys.first().map(format_shortcut).unwrap_or_default();
     ShortcutRow {
         words: format!("{} {} {keys}", item.group, item.title),
         face: content.into(),

@@ -1,41 +1,139 @@
 //! The Chat view: the active agent's thread between its head line and the message box.
 
 use super::chat_thread;
-use crate::app::{App, Msg};
+use crate::app::{App, Layout, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, chat_rows, Kind, Look};
-use iced::widget::{column, container, responsive, Row, Space};
+use dawsha_core::ids::SessionId;
+use iced::widget::{column, container, responsive, row, Row, Space};
 use iced::{Element, Length, Size};
 
+/// The widest the chat's thread and message box get.
+const COLUMN: f32 = 720.0;
+const SHORT_PANE: f32 = 320.0;
+/// The width of the background work beside the plan in a low pane.
+const THIN_WORK: f32 = 136.0;
+const ONE_LINE_PANE: f32 = 440.0;
 const LARGE_WIDTH: f32 = 900.0;
 const LARGE_HEIGHT: f32 = 560.0;
 
 /// One pane's chat, in place of its terminal.
 pub(super) fn pane_chat(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body = column![].spacing(ui::tokens::SP2);
+    let (gap, edge) = if tight(app) {
+        (ui::tokens::SP1, 0.0)
+    } else {
+        (ui::tokens::SP2, ui::tokens::SP2)
+    };
+    let low = low(app);
+    // Everything over the box shares what the box leaves, so the box is always whole.
+    let mut over = column![].spacing(gap).height(Length::Fill).clip(true);
     if let Some(error) = &app.chat.error {
         let error = ui::callout(&look, ui::Severity::Error, error.clone(), None);
-        body = body.push(chat_rows::column_beside_bar(error));
+        over = over.push(chat_rows::column_beside_bar(error));
     }
-    if let Some(plan) = super::chat_dock::plan(app, &look) {
-        body = body.push(chat_rows::column_beside_bar(plan));
+    let plan = super::chat_dock::plan(app, &look, low);
+    let strip = super::chat_strip::strip(app, &look, low && plan.is_some());
+    let (plan, strip) = match (plan, strip) {
+        (Some(plan), Some(strip)) if low => {
+            let one = row![
+                container(plan).width(Length::Fill),
+                container(strip).width(Length::Fixed(THIN_WORK)),
+            ]
+            .spacing(ui::tokens::SP2);
+            (None, Some(one.into()))
+        }
+        pair => pair,
+    };
+    if let Some(plan) = plan {
+        over = over.push(chat_rows::column_beside_bar(plan));
     }
-    body = body
-        .push(chat_thread::thread(app, &look))
-        .push(chat_rows::column_beside_bar(super::chat_dock::cards(
-            app, &look,
-        )))
-        .push(chat_rows::column_beside_bar(super::chat_strip::strip(
-            app, &look,
-        )))
-        .push(chat_rows::column_beside_bar(super::chat_box::area(
-            app, &look,
-        )));
+    over = over.push(chat_thread::thread(app, &look));
+    let cards = super::chat_dock::cards(app, &look);
+    // A low pane scrolls its cards, so a question and its buttons can always be reached.
+    let cards = if low {
+        ui::scroll_fit(&look, cards, app.window.height)
+    } else {
+        cards
+    };
+    over = over.push(chat_rows::column_beside_bar(cards));
+    if let Some(strip) = strip {
+        over = over.push(chat_rows::column_beside_bar(strip));
+    }
+    let area = super::chat_box::area(app, &look);
+    let body = column![over, chat_rows::column_beside_bar(area)].spacing(gap);
     container(body)
-        .padding([ui::tokens::SP2, 0.0])
+        .padding(iced::Padding::ZERO.top(edge).bottom(ui::tokens::SP2))
         .height(Length::Fill)
         .into()
+}
+
+/// The width and height of the chat's pane.
+pub(super) fn pane_size(app: &App) -> Option<(f32, f32)> {
+    let session = app.chat.active_session()?;
+    app.visible().into_iter().find_map(|(index, rect)| {
+        let pane = app.panes.get(index)?;
+        (pane.snapshot.session == session).then_some((rect.w, rect.h))
+    })
+}
+
+/// Whether the chat on screen is in a pane so low that everything round the thread is drawn tighter.
+pub(super) fn tight(app: &App) -> bool {
+    pane_size(app).is_some_and(|(width, height)| short_pane(width, height))
+}
+
+/// A stacked pane so low that a two line box would leave no thread, and wide enough for one line.
+pub(super) fn short_pane(width: f32, height: f32) -> bool {
+    height < SHORT_PANE && width >= ONE_LINE_PANE
+}
+
+/// Whether the chat on screen is in a pane too low for the plan and background work to have a row each.
+pub(super) fn low(app: &App) -> bool {
+    pane_size(app).is_some_and(|(_, height)| height < SHORT_PANE)
+}
+
+/// The bottom right pane, when it shows a chat that reaches under Pip's corner.
+fn under_pip(app: &App) -> Option<(SessionId, crate::layout::Rect)> {
+    let (index, rect) = app.visible().into_iter().max_by(|(_, a), (_, b)| {
+        (a.y + a.h)
+            .total_cmp(&(b.y + b.h))
+            .then((a.x + a.w).total_cmp(&(b.x + b.w)))
+    })?;
+    let session = app.panes.get(index)?.snapshot.session;
+    let beside = (rect.w - COLUMN) / 2.0;
+    let reaches = beside < app.settings.pip.size.pixels() + 16.0;
+    (reaches && app.chat.shown(session)).then_some((session, rect))
+}
+
+/// The height of the message box under Pip's corner.
+pub(crate) fn under_corner(app: &App) -> f32 {
+    match under_pip(app) {
+        Some((_, rect)) if short_pane(rect.w, rect.h) => 64.0,
+        Some(_) => 96.0,
+        None => 0.0,
+    }
+}
+
+/// Whether a card or a row of the chat stands where Pip would, so Pip is not drawn.
+pub(crate) fn hides_pip(app: &App) -> bool {
+    let corner =
+        matches!(app.layout, Layout::Grid | Layout::Focus) && app.settings.pip.spot.is_none();
+    let Some((session, rect)) = under_pip(app).filter(|_| corner) else {
+        return false;
+    };
+    let Some(chat) = app.chat.of(session) else {
+        return false;
+    };
+    let compose = &chat.compose;
+    let screen = &compose.screen;
+    let card = screen.permission.is_some()
+        || screen.ask.is_some()
+        || screen.approval
+        || screen.menu
+        || screen.limit.is_some()
+        || compose.pending.iter().any(|item| item.session == session);
+    let rows = !compose.plan.is_empty() || !compose.background.is_empty();
+    card || (rect.h < SHORT_PANE && rows)
 }
 
 /// The large picture over the whole window, while one is open.

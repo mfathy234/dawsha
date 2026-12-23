@@ -37,7 +37,7 @@ fn actions_width(period_name: &str) -> f32 {
     periods + step + word("Copy summary", 28.0) + word("Refresh", 28.0) + 3.0 * ui::tokens::SP2
 }
 
-fn header_actions(app: &App, look: &Look) -> Element<'static, Msg> {
+fn header_actions(app: &App, look: &Look, width: f32) -> Element<'static, Msg> {
     let work = &app.work;
     let periods = [
         ("Today", WorkPeriod::Today),
@@ -82,16 +82,25 @@ fn header_actions(app: &App, look: &Look) -> Element<'static, Msg> {
     .spacing(ui::tokens::SP1)
     .align_y(Vertical::Center);
     let copy = (!work.loading && work.read.is_some()).then(|| act(Wm::CopySummary));
-    row![
+    let period = row![
         ui::segmented(look, SegStyle::Underline, false, periods),
         stepper,
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(Vertical::Center);
+    let buttons = row![
         ui::btn(look, Kind::Ghost, "Copy summary").on_press_maybe(copy),
         ui::btn(look, Kind::Ghost, "Refresh")
             .on_press_maybe((!work.loading).then(|| act(Wm::Refresh))),
     ]
-    .spacing(ui::tokens::SP2)
-    .align_y(Vertical::Center)
-    .into()
+    .spacing(ui::tokens::SP2);
+    if width < actions_width(&work.period_name()) {
+        return column![period, buttons].spacing(ui::tokens::SP2).into();
+    }
+    row![period, buttons]
+        .spacing(ui::tokens::SP2)
+        .align_y(Vertical::Center)
+        .into()
 }
 
 /// Title and subtitle at the start, the period controls at the end; on a narrow page they take a line of their own.
@@ -106,7 +115,7 @@ fn header<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 &look,
                 "Work",
                 Some(subtitle),
-                vec![header_actions(app, &look)],
+                vec![header_actions(app, &look, f32::INFINITY)],
             );
         }
         column![
@@ -116,7 +125,7 @@ fn header<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                         ui::tc(&look, Role::PageTitle, Ink::Text, "Work"),
                         ui::tc(&look, Role::Secondary, Ink::Text3, subtitle),
                     ],
-                    header_actions(app, &look),
+                    header_actions(app, &look, size.width - 2.0 * ui::tokens::SP6),
                 ]
                 .spacing(ui::tokens::SP3)
             )

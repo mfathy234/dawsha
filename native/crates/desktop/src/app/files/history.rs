@@ -40,6 +40,8 @@ pub struct FileCommitDetails {
     pub author: String,
     /// Commit author timestamp.
     pub authored_at: u64,
+    /// Who committed it and when, when that is not the author.
+    pub committer: Option<(String, u64)>,
     /// Parent commit ids.
     pub parents: Vec<String>,
     /// Subject and body.
@@ -56,6 +58,8 @@ pub struct FileCommitDetails {
     pub added: u64,
     /// Lines removed across the commit.
     pub removed: u64,
+    /// The file whose diff and content are held.
+    pub shown: String,
     /// Full text content when it is valid UTF-8 and no larger than 1 MB.
     pub text: Option<String>,
     /// Bounded commit diff for this file.
@@ -71,6 +75,8 @@ pub struct FileCommitDetails {
 pub struct CommitFileChange {
     /// Repository relative path at this commit.
     pub path: String,
+    /// A, M or D: added, changed or removed by this commit.
+    pub status: char,
     /// Added lines, or none for binary data.
     pub added: Option<u64>,
     /// Removed lines, or none for binary data.
@@ -151,14 +157,14 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
         &[
             "show",
             "--no-patch",
-            "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%P%x1f%s%x1f%b",
+            "--format=%H%x1f%an%x1f%ae%x1f%at%x1f%P%x1f%cn%x1f%ce%x1f%ct%x1f%s%x1f%b",
             hash,
         ],
         QUICK_TIMEOUT,
     )?;
     let meta_text = String::from_utf8_lossy(&meta.stdout);
     let fields: Vec<&str> = meta_text.trim_end_matches('\n').split('\u{1f}').collect();
-    if fields.len() < 7 {
+    if fields.len() < 10 {
         return Err("Could not read this commit's details.".to_string());
     }
     let refs = run_git(
@@ -191,7 +197,28 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
         ],
         QUICK_TIMEOUT,
     )?;
-    let files = parse_stats(&String::from_utf8_lossy(&stats.stdout));
+    let mut files = parse_stats(&String::from_utf8_lossy(&stats.stdout));
+    let states = run_git(
+        root_path,
+        &[
+            "diff-tree",
+            "--root",
+            "--no-commit-id",
+            "--name-status",
+            "--no-renames",
+            "-r",
+            "-z",
+            hash,
+        ],
+        QUICK_TIMEOUT,
+    )?;
+    let states = String::from_utf8_lossy(&states.stdout).into_owned();
+    let mut pairs = states.split('\0');
+    while let (Some(state), Some(name)) = (pairs.next(), pairs.next()) {
+        if let Some(file) = files.iter_mut().find(|file| file.path == name) {
+            file.status = state.chars().next().unwrap_or('M');
+        }
+    }
     let files_changed = files.len();
     let added = files
         .iter()
@@ -201,39 +228,7 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
         .iter()
         .filter_map(|file| file.removed)
         .fold(0_u64, u64::saturating_add);
-    let (diff, truncated) = git_text_bounded(
-        root_path,
-        &[
-            "show",
-            "--no-color",
-            "--format=",
-            "--no-ext-diff",
-            "--unified=3",
-            hash,
-            "--",
-            &path,
-        ],
-        MAX_DIFF_BYTES,
-    )?;
-    let spec = format!("{hash}:{path}");
-    let tree = run_git(
-        root_path,
-        &["ls-tree", "-z", hash, "--", &path],
-        QUICK_TIMEOUT,
-    )?;
-    let text = if tree.stdout.is_empty() {
-        None
-    } else {
-        let output = run_git(root_path, &["show", &spec], QUICK_TIMEOUT)?;
-        if output.stdout.len() > 1024 * 1024 || output.stdout.contains(&0) {
-            None
-        } else {
-            Some(
-                String::from_utf8(output.stdout)
-                    .map_err(|_| "This file is not valid UTF-8.".to_string())?,
-            )
-        }
-    };
+    let part = commit_part(root_path, hash, &path, MAX_DIFF_BYTES)?;
     let authored_at = fields[3]
         .parse()
         .map_err(|_| "Could not read this commit's date.".to_string())?;
@@ -242,10 +237,14 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
         author: format!("{} <{}>", fields[1], fields[2]),
         authored_at,
         parents: fields[4].split_whitespace().map(str::to_string).collect(),
-        message: if fields[6].trim().is_empty() {
-            fields[5].to_string()
+        committer: (fields[5] != fields[1] || fields[6] != fields[2]).then(|| {
+            let committer = format!("{} <{}>", fields[5], fields[6]);
+            (committer, fields[7].parse().unwrap_or(authored_at))
+        }),
+        message: if fields[9].trim().is_empty() {
+            fields[8].to_string()
         } else {
-            format!("{}\n\n{}", fields[5], fields[6].trim())
+            format!("{}\n\n{}", fields[8], fields[9].trim())
         },
         branches: lines(&String::from_utf8_lossy(&branches.stdout)),
         refs: lines(&String::from_utf8_lossy(&refs.stdout)),
@@ -253,6 +252,71 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
         files,
         added,
         removed,
+        shown: path,
+        text: part.text,
+        binary: part.binary,
+        diff: part.diff,
+        truncated: part.truncated,
+    })
+}
+
+/// One file of a commit: its diff and its content there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitPart {
+    pub text: Option<String>,
+    pub diff: String,
+    pub truncated: bool,
+    pub binary: bool,
+}
+
+/// Reads another file of the commit on show. Only Git objects are read, so a file that is gone today still opens.
+/// `whole` asks for the diff without the usual limit.
+pub fn commit_file(
+    folder: &str,
+    hash: &str,
+    path: &str,
+    whole: bool,
+) -> Result<CommitPart, String> {
+    validate_hash(hash)?;
+    validate_path(path)?;
+    let root =
+        repo_root(folder).ok_or_else(|| "This folder is not a Git repository.".to_string())?;
+    let limit = if whole {
+        MAX_DIFF_BYTES.saturating_mul(16)
+    } else {
+        MAX_DIFF_BYTES
+    };
+    commit_part(Path::new(&root), hash, path, limit)
+}
+
+fn commit_part(root: &Path, hash: &str, path: &str, limit: usize) -> Result<CommitPart, String> {
+    let (diff, truncated) = git_text_bounded(
+        root,
+        &[
+            "show",
+            "--no-color",
+            "--format=",
+            "--no-ext-diff",
+            "--unified=3",
+            hash,
+            "--",
+            path,
+        ],
+        limit,
+    )?;
+    let tree = run_git(root, &["ls-tree", "-z", hash, "--", path], QUICK_TIMEOUT)?;
+    let text = if tree.stdout.is_empty() {
+        None
+    } else {
+        let spec = format!("{hash}:{path}");
+        let output = run_git(root, &["show", &spec], QUICK_TIMEOUT)?;
+        if output.stdout.len() > 1024 * 1024 || output.stdout.contains(&0) {
+            None
+        } else {
+            String::from_utf8(output.stdout).ok()
+        }
+    };
+    Ok(CommitPart {
         text,
         binary: diff.contains("Binary files ") || diff.contains("GIT binary patch"),
         diff,
@@ -393,6 +457,7 @@ fn parse_stats(value: &str) -> Vec<CommitFileChange> {
             path = renamed;
         }
         files.push(CommitFileChange {
+            status: 'M',
             path: path.to_string(),
             added: insertions.parse::<u64>().ok(),
             removed: deletions.parse::<u64>().ok(),

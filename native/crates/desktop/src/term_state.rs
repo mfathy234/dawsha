@@ -63,6 +63,12 @@ pub enum Open {
         query: String,
         index: usize,
     },
+    /// The menu of a file path under the pointer.
+    Path {
+        at: iced::Point,
+        folder: String,
+        file: crate::file_links::FileRef,
+    },
     Menu {
         at: iced::Point,
         block: Option<usize>,

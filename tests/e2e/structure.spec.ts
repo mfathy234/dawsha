@@ -164,9 +164,12 @@ for (const [mode, themeId] of THEMES) {
       expect(await idle.evaluate((el) => getComputedStyle(el).boxShadow)).not.toContain('rgba(255, 255, 255, 0.24)')
 
       // 1.16.5: the focused pane header is the dark anchor (a gradient), the others stay plain.
-      const headerFill = (pane: Locator) => pane.locator('.pane-header').evaluate((el) => getComputedStyle(el).backgroundImage)
-      expect(await headerFill(focused)).toContain('gradient')
-      expect(await headerFill(idle)).toBe('none')
+      // 1.16.6: the focused header is one flat fill, no gradient; an idle header has no fill of its own.
+      const headerFill = (pane: Locator) => pane.locator('.pane-header').evaluate((el) => ({ image: getComputedStyle(el).backgroundImage, color: getComputedStyle(el).backgroundColor }))
+      const focusedFill = await headerFill(focused)
+      expect(focusedFill.image).toBe('none')
+      expect(focusedFill.color).not.toBe('rgba(0, 0, 0, 0)')
+      expect((await headerFill(idle)).image).toBe('none')
       expect(await focused.locator('.pane-title').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('600')
       expect(await idle.locator('.pane-title').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('500')
       expect(await focused.locator('.pane-title').evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')

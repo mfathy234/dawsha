@@ -43,6 +43,7 @@ pub mod commands;
 pub mod companion;
 pub mod companion_prefs;
 pub mod connected_accounts_ui;
+pub mod data_import;
 pub mod delivery_detail;
 pub mod delivery_load;
 pub mod delivery_review;

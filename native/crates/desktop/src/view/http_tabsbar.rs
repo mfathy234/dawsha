@@ -290,22 +290,20 @@ fn quick_look<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         let row_of = |variable: &Value| -> Element<'a, Msg> {
             container(
                 row![
-                    container(ui::line(
+                    container(ui::fit_line(
                         look,
                         Role::MonoSm,
                         Ink::Text3,
                         variable["key"].as_str().unwrap_or("").to_owned()
                     ))
-                    .width(Length::Fixed(100.0))
-                    .clip(true),
-                    container(ui::line(
+                    .width(Length::Fixed(120.0)),
+                    container(ui::fit_line(
                         look,
                         Role::MonoSm,
                         Ink::Text,
                         shown_value(variable)
                     ))
-                    .width(Length::Fill)
-                    .clip(true),
+                    .width(Length::Fill),
                 ]
                 .spacing(ui::tokens::SP2),
             )

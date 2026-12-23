@@ -11,13 +11,18 @@ const ZOOM_MOD = navigator.platform.toLowerCase().includes('mac') ? 'Cmd' : 'Ctr
 const BOARD_KEY_HINT = formatShortcut(bind('Ctrl+Shift+B'))
 
 /** The Sessions tools in the top bar: the Grid | Board | Side panel switch and a View menu holding counts, Layouts, dimming and text size. */
+/** A layout button's face: its icon, then its word, which the compact bar hides (the button keeps its aria-label). */
+function layoutLabel(svg: string, text: string): Node[] {
+  return [h('span', { class: 'layout-icon', 'aria-hidden': 'true' }, icon(svg)), h('span', { class: 'layout-label' }, text)]
+}
+
 export class ViewMenu {
   /** The whole group (separator, switch, View button); shown on the Sessions page only. */
   readonly el: HTMLElement
   readonly viewButton: HTMLButtonElement
-  private readonly gridMode = h('button', { class: 'btn ghost', type: 'button', id: 'layout-grid', title: 'Show sessions as a grid', onClick: () => setSessionsLayout('grid') }, 'Grid')
-  private readonly boardMode = h('button', { class: 'btn ghost', type: 'button', id: 'layout-board', title: `Show sessions as a board (${BOARD_KEY_HINT})`, onClick: () => setSessionsLayout('board') }, 'Board')
-  private readonly panelMode = h('button', { class: 'btn ghost', type: 'button', id: 'layout-panel', title: 'Show one session with its changes, plan and checks beside it', onClick: () => setSessionsLayout('panel') }, 'Side panel')
+  private readonly gridMode = h('button', { class: 'btn ghost', type: 'button', id: 'layout-grid', 'aria-label': 'Grid', title: 'Show sessions as a grid', onClick: () => setSessionsLayout('grid') }, ...layoutLabel(ICONS.layoutGrid, 'Grid'))
+  private readonly boardMode = h('button', { class: 'btn ghost', type: 'button', id: 'layout-board', 'aria-label': 'Board', title: `Show sessions as a board (${BOARD_KEY_HINT})`, onClick: () => setSessionsLayout('board') }, ...layoutLabel(ICONS.layoutBoard, 'Board'))
+  private readonly panelMode = h('button', { class: 'btn ghost', type: 'button', id: 'layout-panel', 'aria-label': 'Side panel', title: 'Show one session with its changes, plan and checks beside it', onClick: () => setSessionsLayout('panel') }, ...layoutLabel(ICONS.panelRight, 'Side panel'))
   private readonly counts = h('div', { class: 'view-menu-counts', id: 'view-menu-counts', role: 'presentation' })
   private readonly layoutsStyle = h('span', { class: 'view-menu-value' })
   private readonly layoutsItem = h('button', { class: 'menu-item view-menu-item', type: 'button', role: 'menuitem', id: 'layouts-button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onClick: () => this.openLayouts() }, 'Layouts…', this.layoutsStyle)
@@ -37,8 +42,8 @@ export class ViewMenu {
   private open = false
 
   constructor() {
-    this.viewButton = h('button', { class: 'btn ghost view-button', type: 'button', id: 'view-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: () => this.toggle() },
-      'View',
+    this.viewButton = h('button', { class: 'btn ghost view-button', type: 'button', id: 'view-button', 'aria-label': 'View', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: () => this.toggle() },
+      h('span', { class: 'view-label' }, 'View'),
       h('span', { class: 'view-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevronDown))
     )
     this.menu.addEventListener('keydown', (event) => this.onKey(event))

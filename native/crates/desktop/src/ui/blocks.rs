@@ -65,6 +65,32 @@ pub fn swatch<'a, M: 'a>(color: Color, width: f32, height: f32, radius: f32) -> 
         .into()
 }
 
+/// A round colour `side` wide; the chosen one stands in a ring with a gap round it.
+pub fn ringed<'a, M: 'a>(
+    look: &Look,
+    dot: Element<'a, M>,
+    side: f32,
+    chosen: bool,
+) -> Element<'a, M> {
+    const GAP: f32 = 3.0;
+    let ring = if chosen {
+        look.p.text
+    } else {
+        Color::TRANSPARENT
+    };
+    container(dot)
+        .padding(GAP)
+        .style(move |_| container::Style {
+            border: Border {
+                color: ring,
+                width: 2.0,
+                radius: (side / 2.0 + GAP).into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A round colour to pick, `side` wide; the chosen one has an accent ring.
 pub fn color_dot<'a, M: Clone + 'a>(
     look: &Look,
@@ -179,7 +205,12 @@ pub fn reply_card<'a, M: 'a>(
     look: &Look,
     content: impl Into<iced::Element<'a, M>>,
 ) -> container::Container<'a, M> {
-    filled(look.p.raised, super::tokens::R_CARD, content)
+    let fill = if look.light {
+        look.fill_neutral
+    } else {
+        look.p.raised
+    };
+    filled(fill, super::tokens::R_CARD, content)
 }
 
 fn filled<'a, M: 'a>(

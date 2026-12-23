@@ -84,13 +84,13 @@ pub(super) fn question<'a>(
     let (verb, kind, text) = match ask {
         DiskAsk::Load => (
             ui::Verb::Discard,
-            "edits",
+            "edit",
             "will be dropped, with every other unsaved edit, and the files on disk are shown.",
         ),
         DiskAsk::Overwrite if state.disk_state.held => (
             ui::Verb::Overwrite,
-            "files",
-            "replace the HTTP workspace on disk. What was changed or added there since is lost.",
+            "workspace",
+            "on disk will be replaced with yours. What was changed or added there since is lost.",
         ),
         DiskAsk::Overwrite => (
             ui::Verb::Overwrite,

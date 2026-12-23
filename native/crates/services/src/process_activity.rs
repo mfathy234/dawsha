@@ -3,6 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::error::ServiceResult;
+use crate::local_command::{LocalCommands, SystemCommands};
 use crate::numeric::trunc_to_i64;
 use crate::patterns::{ELAPSED_TIME_RE, PS_ELAPSED_ROW_RE};
 use crate::process_sample::TableRow;
@@ -54,6 +55,36 @@ pub fn records_from_table(rows: &[TableRow]) -> Vec<ProcessRecord> {
             memory_bytes: row.memory_bytes,
         })
         .collect()
+}
+
+/// Milliseconds between the Windows epoch (1601) and the Unix one.
+const EPOCH_GAP_MS: i64 = 11_644_473_600_000;
+
+/// The machine's processes for the memory reading. No command line and no environment is read.
+pub fn read_memory_records() -> ServiceResult<Vec<ProcessRecord>> {
+    if cfg!(windows) {
+        let entries = dawsha_winsafe::process_tree::process_snapshot().unwrap_or_default();
+        return Ok(entries
+            .into_iter()
+            .map(|entry| ProcessRecord {
+                pid: entry.pid,
+                parent_pid: Some(entry.parent_pid),
+                name: entry.image,
+                started_at: entry
+                    .created
+                    .and_then(|ticks| i64::try_from(ticks / 10_000).ok())
+                    .map(|ms| ms - EPOCH_GAP_MS),
+                memory_bytes: dawsha_winsafe::process_tree::working_set(entry.pid)
+                    .map_or(0.0, |bytes| bytes as f64),
+            })
+            .collect());
+    }
+    let args = ["-axo", "pid=,ppid=,etime=,rss=,comm="].map(String::from);
+    let output = SystemCommands.run("ps", &args)?;
+    Ok(parse_posix_processes(
+        &output,
+        crate::process_table::now_millis(),
+    ))
 }
 
 /// `[[dd-]hh:]mm:ss[.fraction]` as milliseconds, or `None` when minutes or seconds are out of range.

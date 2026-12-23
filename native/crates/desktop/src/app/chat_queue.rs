@@ -94,9 +94,14 @@ pub(super) fn release(app: &mut App, now: Instant, now_ms: i64) -> Task<Msg> {
         } else if super::chat::type_message(app, session, &text).is_some() {
             app.chat.compose.pending.remove(index);
             if codex {
-                app.chat.view.confirm = Some(Confirm::new(session, text));
+                app.chat.view.confirm = Some(Confirm::new(session, text.clone()));
             }
-            tasks.push(super::chat::submit_later(session, app.panes[at].kind));
+            tasks.push(super::turns::snapshot_then_submit(
+                app,
+                session,
+                app.panes[at].kind,
+                &text,
+            ));
         }
     }
     Task::batch(tasks)

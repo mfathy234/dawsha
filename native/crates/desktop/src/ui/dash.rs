@@ -77,10 +77,28 @@ pub fn plain_card<'a, M: 'a>(
     framed: bool,
     content: impl Into<Element<'a, M>>,
 ) -> Element<'a, M> {
+    card_of(look, framed, Length::Fill, content.into())
+}
+
+/// [`plain_card`] as high as its content.
+pub fn fit_card<'a, M: 'a>(
+    look: &Look,
+    framed: bool,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    card_of(look, framed, Length::Shrink, content.into())
+}
+
+fn card_of<'a, M: 'a>(
+    look: &Look,
+    framed: bool,
+    height: Length,
+    content: Element<'a, M>,
+) -> Element<'a, M> {
     let look = *look;
     container(content)
         .width(Length::Fill)
-        .height(Length::Fill)
+        .height(height)
         .padding(Padding::from([SP3, SP4]))
         .align_y(Vertical::Center)
         .clip(true)
@@ -254,18 +272,28 @@ pub fn page_header<'a, M: 'a>(
     title: &'static str,
     date: String,
     trailing: Vec<Element<'a, M>>,
+    stacked: bool,
 ) -> Element<'a, M> {
     let words = column![
         line(look, Role::Display, Ink::Text, title),
         line(look, Role::Secondary, Ink::Text2, date)
     ]
     .spacing(SP1);
-    let mut head = row![container(words).width(Length::Fill)]
-        .spacing(SP2)
-        .align_y(Vertical::Center);
-    for item in trailing {
-        head = head.push(item);
-    }
+    // A narrow page puts what follows the greeting on a line of its own.
+    let head: Element<'a, M> = if stacked {
+        let tools = trailing
+            .into_iter()
+            .fold(row![].spacing(SP2), |line, item| line.push(item))
+            .align_y(Vertical::Center);
+        column![words, tools].spacing(SP3).into()
+    } else {
+        let line = row![container(words).width(Length::Fill)].spacing(SP2);
+        trailing
+            .into_iter()
+            .fold(line, |line, item| line.push(item))
+            .align_y(Vertical::Center)
+            .into()
+    };
     let ground = look.p.bg;
     let wash = Linear::new(Degrees(100.0))
         .add_stop(0.0, mix(look.p.accent, ground, 9.0))
@@ -277,7 +305,7 @@ pub fn page_header<'a, M: 'a>(
         container(head)
             .padding(Padding::from([0.0, SP6]))
             .width(Length::Fill)
-            .height(Length::Fixed(96.0))
+            .height(Length::Fixed(if stacked { 124.0 } else { 96.0 }))
             .align_y(Vertical::Center)
             .style(move |_| container::Style {
                 background: Some(Background::Gradient(Gradient::Linear(wash))),

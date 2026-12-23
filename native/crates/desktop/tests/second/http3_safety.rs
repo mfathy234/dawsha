@@ -87,3 +87,33 @@ fn typing_after_a_press_on_the_card_gives_the_keyboard_back() {
     app.http_agents.hub.close_all();
     assert!(!asked.join().unwrap());
 }
+
+#[test]
+fn a_short_secret_never_shows_in_the_code_snippet_unless_asked_for() {
+    let mut app = app();
+    app.http.workspace = Some(json!({
+        "globals": [{"key": "pin", "type": "secret", "currentValue": "zq7", "enabled": true}],
+        "collections": [{"id": "c", "requests": {"r": {
+            "id": "r", "name": "List", "method": "GET", "url": "https://example.test/{{pin}}",
+            "params": [{"key": "k", "value": "{{pin}}", "enabled": true}],
+            "headers": [{"key": "X-Pin", "value": "{{pin}}", "enabled": true}],
+            "pathVariables": [], "body": {"type": "none"}, "settings": {},
+            "auth": {"type": "basic", "username": "u", "password": "xw9"}}}}]
+    }));
+    app.http.collection_id = Some("c".to_owned());
+    app.http.code_open = true;
+    let _ = update(&mut app, Msg::Http(HttpMsg::SelectRequest("r".to_owned())));
+    for language in ["curl", "fetch", "python", "csharp", "http"] {
+        app.http.code_language = language.to_owned();
+        app.http.include_secrets = true;
+        let _ = update(&mut app, Msg::Http(HttpMsg::ToggleIncludeSecrets));
+        let code = &app.http.code_text;
+        assert!(code.contains("example.test"), "{language}: {code}");
+        // dTp4dzk= is u:xw9 as basic authorization writes it.
+        for secret in ["zq7", "xw9", "dTp4dzk="] {
+            assert!(!code.contains(secret), "{language} shows {secret}: {code}");
+        }
+    }
+    let _ = update(&mut app, Msg::Http(HttpMsg::ToggleIncludeSecrets));
+    assert!(app.http.code_text.contains("zq7"));
+}

@@ -82,6 +82,18 @@ pub fn is_running(_process: &TreeProcess) -> bool {
     false
 }
 
+/// The memory a process holds in RAM now, in bytes. None when it cannot be inspected.
+#[cfg(windows)]
+pub fn working_set(pid: u32) -> Option<u64> {
+    windows_tree::working_set(&windows_tree::open(pid)?)
+}
+
+/// Outside Windows no process memory is read here.
+#[cfg(not(windows))]
+pub fn working_set(_pid: u32) -> Option<u64> {
+    None
+}
+
 /// Whether any process has this pid now. Only Windows saying there is none counts as gone, so a
 /// process that may not be opened still counts as running.
 #[cfg(windows)]
@@ -104,6 +116,7 @@ mod windows_tree {
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
     };
+    use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::{
         GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
@@ -151,6 +164,20 @@ mod windows_tree {
         unsafe { GetProcessTimes(handle.0, &mut created, &mut exited, &mut kernel, &mut user) }
             .ok()?;
         Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+
+    /// The working set of an open process, in bytes.
+    #[allow(unsafe_code)]
+    pub(super) fn working_set(handle: &Handle) -> Option<u64> {
+        let size = u32::try_from(size_of::<PROCESS_MEMORY_COUNTERS>()).ok()?;
+        let mut counters = PROCESS_MEMORY_COUNTERS {
+            cb: size,
+            ..Default::default()
+        };
+        // SAFETY: the call writes at most `size` bytes into the live local passed by pointer, on an open handle.
+        let read = unsafe { K32GetProcessMemoryInfo(handle.0, &mut counters, size) };
+        read.as_bool()
+            .then(|| u64::try_from(counters.WorkingSetSize).unwrap_or(u64::MAX))
     }
 
     /// Whether an open process has not exited yet.

@@ -6,6 +6,8 @@ use crate::theme::{Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+pub(crate) use chat::under_corner as chat_under_corner;
+
 /// The height of a compared pair's header and footer, as the released app's.
 pub(crate) const COMPARE_HEAD: f32 = 40.0;
 pub(crate) const COMPARE_FOOT: f32 = 48.0;
@@ -37,6 +39,7 @@ mod delivery_review;
 mod delivery_review_body;
 mod delivery_review_diff;
 mod dialogs;
+mod dialogs_import;
 mod dialogs_transfer;
 mod drawer_commands;
 mod files_bottom_panel;
@@ -224,6 +227,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
     if Some(window) == app.mini_window {
         return mini_window(app);
     }
+    app.pip_seated.set(false);
     main_view(app)
 }
 
@@ -245,7 +249,9 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     let mut layers = Vec::new();
     if pip_talks(app) {
         layers.extend(pip_over::intro_card(app, p));
-        layers.extend(pip_note::layer(app, p));
+        layers.extend(
+            pip_note::layer(app, p).map(|note| crate::ui::seat_give_way(&app.pip_seated, note)),
+        );
     }
     layers.extend(covering(app, p));
     layers
@@ -424,7 +430,7 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     layers.extend(dialogs::close_tabs_dialog(app, p));
     if let Some(action) = app.confirm_bridge {
-        layers.push(bridge_dialog(action, p));
+        layers.push(bridge_dialog(action, app.bridge_previous.as_deref(), p));
     }
     if let Some(confirm) = &app.panel.accounts.confirm {
         layers.push(account_dialog(
@@ -467,9 +473,9 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
             let question = crate::ui::confirm(
                 &look,
                 crate::ui::Verb::Discard,
-                "edits",
+                "draft",
                 name.as_str(),
-                "will be lost.",
+                "has unsaved changes. Leaving now discards them.",
                 Msg::ConfirmDiscardInstruction,
                 Msg::CancelDiscardInstruction,
             );
@@ -562,6 +568,9 @@ fn covering(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
     }
     if let Some(preview) = &app.settings_import {
         layers.push(dialogs_transfer::settings_import_dialog(preview, p));
+    }
+    if let Some(dialog) = &app.data_import {
+        layers.push(dialogs_import::data_import_dialog(dialog, p));
     }
     if let Some(catch_up) = &app.catch_up {
         layers.push(dialogs::catch_up_dialog(catch_up, p));
@@ -690,10 +699,18 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .height(Length::Fill);
     let mut layers = stack![page];
     // Pip floats over every page. Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && !app.show_settings {
-        layers = layers.push(companion_layer(app));
+    // The connection form and a low chat's cards reach into Pip's corner.
+    let in_the_way = app.db.connection_dialog_open || chat::hides_pip(app);
+    if app.settings.companion && !replaying && !app.show_settings && !in_the_way {
+        layers = layers.push(crate::ui::seat_give_way(
+            &app.pip_seated,
+            companion_layer(app),
+        ));
         if !app.pip_life.fx.particles.is_empty() {
-            layers = layers.push(companion_effects(app));
+            layers = layers.push(crate::ui::seat_give_way(
+                &app.pip_seated,
+                companion_effects(app),
+            ));
         }
     }
     layers = overlays(app, p)
@@ -871,7 +888,11 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
                 false
             ),
         ]
-        .width(FOCUS_CHIP.0);
+        .spacing(crate::ui::tokens::SP1)
+        .padding([crate::ui::tokens::SP1, crate::ui::tokens::SP2]);
+        let chip = iced::widget::container(crate::ui::float(&look, chip.into()))
+            .width(FOCUS_CHIP.0)
+            .height(FOCUS_CHIP.1);
         body = column![chip, body].align_x(iced::Alignment::Center);
         left = (left - (FOCUS_CHIP.0 - size).max(0.0) / 2.0)
             .min(app.window.width - FOCUS_CHIP.0 - 8.0)
@@ -890,7 +911,7 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 /// The focus countdown's width and the height it takes over Pip.
-pub(super) const FOCUS_CHIP: (f32, f32) = (96.0, 26.0);
+pub(super) const FOCUS_CHIP: (f32, f32) = (124.0, 48.0);
 
 /// What flies above Pip, from where Pip stands now.
 fn companion_effects(app: &App) -> Element<'_, Msg> {

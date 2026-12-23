@@ -293,6 +293,20 @@ pub(in crate::view) fn request_history<'a>(state: &'a HttpState, look: &Look) ->
         .into();
     };
     let look_copy = *look;
+    responsive(move |room| runs_and_call(state, look_copy, picked, room.height)).into()
+}
+
+/// Shorter than this, the list and the open call scroll together instead of running over.
+const SHORT: f32 = 330.0;
+
+/// The runs above the open one.
+fn runs_and_call<'a>(
+    state: &'a HttpState,
+    look_copy: Look,
+    picked: &'a Value,
+    height: f32,
+) -> Element<'a, Msg> {
+    let look = &look_copy;
     let list = responsive(move |room| {
         let look = &look_copy;
         let mut rows = column![].spacing(ui::tokens::SP_H);
@@ -314,10 +328,20 @@ pub(in crate::view) fn request_history<'a>(state: &'a HttpState, look: &Look) ->
             Length::Fill,
         )
     });
-    column![
-        container(list).height(Length::FillPortion(34)),
+    let short = height < SHORT;
+    let (list_height, call_height) = if short {
+        (Length::Fixed(96.0), Length::Fixed(SHORT - 96.0))
+    } else {
+        (Length::FillPortion(34), Length::FillPortion(66))
+    };
+    let both = column![
+        container(list).height(list_height),
         ui::card::seam(look),
-        container(open_call(state, look, picked)).height(Length::FillPortion(66)),
-    ]
-    .into()
+        container(open_call(state, look, picked)).height(call_height),
+    ];
+    if short {
+        ui::scroll(look, both)
+    } else {
+        both.into()
+    }
 }

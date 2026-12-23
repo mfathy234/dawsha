@@ -111,6 +111,8 @@ pub enum HttpMsg {
     SectionEdit(text_editor::Action),
     /// Replaces structured request section values from a form control.
     SetSectionData(String),
+    /// Picks the GraphQL editor shown where only one fits: the variables or the query.
+    ShowGraphqlVariables(bool),
     /// Shows the text of one authorization secret, or hides it again.
     RevealSecret(String),
     /// Toggles query parameters between table and bulk formats.

@@ -31,6 +31,8 @@ pub enum RemoteCommand {
     Stop,
     /// Stops the server and exits its worker thread.
     Shutdown,
+    /// Sets the address Cloudflare emails a PIN to, for tunnels opened from now on.
+    SetPinEmail(String),
     /// Creates a one-time code while the server is running.
     CreatePairingCode,
     /// Replaces the permissions for paired devices.

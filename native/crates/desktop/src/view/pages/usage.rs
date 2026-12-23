@@ -19,6 +19,10 @@ pub(super) const NARROW: f32 = 900.0;
 const PLOT: f32 = 150.0;
 const AXIS: f32 = 44.0;
 const TILE: f32 = 98.0;
+/// The room a tile's note takes when it needs a second line.
+const NOTE_LINE: f32 = 16.0;
+/// Under this content width the legend goes under the chart's title.
+const LEGEND_UNDER: f32 = 640.0;
 
 fn send(message: UsageMsg) -> Msg {
     Msg::Page(PageMsg::Usage(message))
@@ -60,8 +64,8 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
         Some(reports) => {
             let shown = usage_page::shown_agents(&reports.shown);
             body = body
-                .push(tiles(&look, reports, width < NARROW))
-                .push(chart(app, &look, reports, &shown))
+                .push(tiles(&look, reports, width))
+                .push(chart(app, &look, reports, &shown, width < LEGEND_UNDER))
                 .push(usage_tables::limits(app, &look, &reports.shown))
                 .push(usage_tables::tables(
                     app,
@@ -104,26 +108,31 @@ fn head_tools(state: &UsageState, look: &Look) -> Vec<Element<'static, Msg>> {
     ]
 }
 
-fn tile(look: &Look, tile: Tile) -> Element<'static, Msg> {
+fn tile(look: &Look, tile: Tile, height: f32) -> Element<'static, Msg> {
     let mut words = column![
         ui::tc(look, Role::Secondary, Ink::Text2, tile.label),
         ui::line(look, Role::Display, Ink::Text, tile.value),
     ]
     .spacing(2);
     if let Some(note) = tile.note {
-        words = words.push(ui::fill_line(look, Role::Secondary, Ink::Text2, note));
+        words = words.push(ui::tc(look, Role::Secondary, Ink::Text2, note));
     }
     ui::card(look, words)
         .width(Length::Fill)
-        .height(Length::Fixed(TILE))
+        .height(Length::Fixed(height))
         .into()
 }
 
-fn tiles(look: &Look, reports: &Reports, narrow: bool) -> Element<'static, Msg> {
-    let mut all = usage_page::tiles(reports)
-        .into_iter()
-        .map(|found| tile(look, found));
-    let per_row = if narrow { 2 } else { 4 };
+fn tiles(look: &Look, reports: &Reports, width: f32) -> Element<'static, Msg> {
+    let found = usage_page::tiles(reports);
+    let per_row = if width < NARROW { 2 } else { 4 };
+    let inside = (width - (per_row - 1) as f32 * SP4) / per_row as f32 - 2.0 * SP4;
+    let wraps = found
+        .iter()
+        .filter_map(|tile| tile.note.as_ref())
+        .any(|note| ui::text_width(note, Role::Secondary, None) > inside);
+    let height = if wraps { TILE + NOTE_LINE } else { TILE };
+    let mut all = found.into_iter().map(|found| tile(look, found, height));
     let mut rows = column![].spacing(SP4);
     loop {
         let next: Vec<_> = all.by_ref().take(per_row).collect();
@@ -134,7 +143,13 @@ fn tiles(look: &Look, reports: &Reports, narrow: bool) -> Element<'static, Msg> 
     }
 }
 
-fn chart(app: &App, look: &Look, reports: &Reports, shown: &[UsageAgent]) -> Element<'static, Msg> {
+fn chart(
+    app: &App,
+    look: &Look,
+    reports: &Reports,
+    shown: &[UsageAgent],
+    narrow: bool,
+) -> Element<'static, Msg> {
     let report = &reports.shown;
     let metric = app.pages.usage.metric;
     let what = if metric == Metric::Tokens {
@@ -152,7 +167,7 @@ fn chart(app: &App, look: &Look, reports: &Reports, shown: &[UsageAgent]) -> Ele
             .map(|(value, label)| ui::segment(label, metric == value, send(UsageMsg::Chart(value))))
             .collect(),
     );
-    let mut head = row![
+    let title = row![
         ui::line(
             look,
             Role::CardTitle,
@@ -160,10 +175,10 @@ fn chart(app: &App, look: &Look, reports: &Reports, shown: &[UsageAgent]) -> Ele
             format!("{what} per {per}")
         ),
         pick,
-        Space::new().width(Length::Fill),
     ]
     .spacing(SP3)
     .align_y(Vertical::Center);
+    let mut legend = row![].spacing(SP3).align_y(Vertical::Center);
     let used = |agent: &&UsageAgent| {
         report
             .by_agent
@@ -171,7 +186,7 @@ fn chart(app: &App, look: &Look, reports: &Reports, shown: &[UsageAgent]) -> Ele
             .any(|row| row.agent == **agent && (row.tokens > 0.0 || row.cost_usd.is_some()))
     };
     for agent in shown.iter().filter(used) {
-        head = head.push(
+        legend = legend.push(
             ui::chip(look, Tone::Neutral, agent.label()).dot_of(ui::agent_color(
                 look,
                 app.settings.theme,
@@ -179,6 +194,14 @@ fn chart(app: &App, look: &Look, reports: &Reports, shown: &[UsageAgent]) -> Ele
             )),
         );
     }
+    let head: Element<'static, Msg> = if narrow {
+        column![title, legend.wrap()].spacing(SP3).into()
+    } else {
+        row![title, Space::new().width(Length::Fill), legend]
+            .spacing(SP3)
+            .align_y(Vertical::Center)
+            .into()
+    };
     let empty = match metric {
         Metric::Cost if !report.has_cost => Some(
             "No cost was reported in this range. Claude Code only shares cost through Show live session info.",

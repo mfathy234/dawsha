@@ -5,7 +5,11 @@
 .topbar-limits .limits-agent-name { font-weight: var(--w-medium); }
 .topbar-limits .limits-none { color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-12); }
 .topbar-limits .agent-mark { width: 16px; height: 16px; }
-.limit-rings { display: inline-flex; align-items: center; gap: 3px; }
+.limit-rings { display: inline-flex; align-items: center; gap: 4px; }
+.limit-pct { margin-inline-end: 4px; color: var(--text); font-size: var(--fs-12); font-weight: var(--w-medium); font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.limit-pct:last-child { margin-inline-end: 0; }
+.limit-pct.stage-warn { color: var(--needs-ink, var(--busy)); }
+.limit-pct.stage-danger { color: var(--danger); }
 .limit-ring { --ring: var(--accent); display: inline-flex; flex: none; line-height: 0; }
 .limit-ring.stage-warn { --ring: var(--busy); }
 .limit-ring.stage-danger { --ring: var(--danger); }
@@ -97,7 +101,12 @@
 .topbar.tight .layout-switch .btn { padding: 0 var(--s-2); }
 .topbar.tight .topbar-limits { gap: var(--s-1); padding: 0 var(--s-1); }
 .topbar.tight .topbar-limits .limits-agent-name { display: none; }
-.topbar.tighter .topbar-limits { display: none; }
+/* The usage numbers are the last thing to go: before them, the account name, the agent letters and the View word give way. */
+.topbar.tighter .account-button-name, .topbar.tighter .account-button-chevron, .topbar.tighter .topbar-limits .agent-mark { display: none; }
+.topbar.tighter .account-button { padding: 0 3px; }
+.topbar.tighter .view-button .view-label { display: none; }
+.topbar.tightest .topbar-limits { display: none; }
 @media (max-width: 900px) {
-  .topbar-limits { display: none; }
+  .topbar-limits .agent-mark { display: none; }
+  .topbar .view-button .view-label { display: none; }
 }
