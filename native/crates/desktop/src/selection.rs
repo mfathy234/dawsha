@@ -92,11 +92,11 @@ impl Selection {
             .map(|(row, line)| {
                 let first = if row == start.row { start.col } else { 0 };
                 let last = if row == end.row { end.col } else { usize::MAX };
-                let piece: String = line
-                    .chars()
+                let piece: String = crate::arabic_rows::glyphs(line)
+                    .into_iter()
                     .enumerate()
                     .filter(|(c, _)| (first..=last).contains(c))
-                    .map(|(_, ch)| ch)
+                    .map(|(_, glyph)| glyph)
                     .collect();
                 piece.trim_end_matches(' ').to_string()
             })

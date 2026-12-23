@@ -35,6 +35,8 @@ pub struct ReviewDraft {
     pub hash: String,
     pub snippet: Vec<String>,
     pub text: String,
+    /// Words still in the box when the window closed. Never sent; the box opens with them again.
+    pub typed: Option<String>,
     pub status: DraftStatus,
     pub created_at: u64,
     pub sent_at: Option<u64>,
@@ -196,7 +198,10 @@ fn one(value: &Value) -> Option<ReviewDraft> {
     let path = text("path").filter(|path| relative(path))?;
     let line = usize::try_from(number("line")?).ok()?;
     let body: String = text("text")?.chars().take(MAX_TEXT).collect();
-    if one_line(&body).is_empty() {
+    let typed: Option<String> = text("typed")
+        .map(|typed| typed.chars().take(MAX_TEXT).collect::<String>())
+        .filter(|typed| !one_line(typed).is_empty());
+    if one_line(&body).is_empty() && typed.is_none() {
         return None;
     }
     Some(ReviewDraft {
@@ -223,6 +228,7 @@ fn one(value: &Value) -> Option<ReviewDraft> {
             })
             .unwrap_or_default(),
         text: body,
+        typed,
         status: match text("status") {
             Some("sent") => DraftStatus::Sent,
             Some("dismissed") => DraftStatus::Dismissed,
@@ -253,7 +259,13 @@ pub fn parse(value: Option<&Value>) -> Vec<ReviewDraft> {
 pub fn to_json(drafts: &[ReviewDraft]) -> Vec<Value> {
     drafts
         .iter()
-        .filter(|draft| !one_line(&draft.text).is_empty())
+        .filter(|draft| {
+            !one_line(&draft.text).is_empty()
+                || draft
+                    .typed
+                    .as_deref()
+                    .is_some_and(|t| !one_line(t).is_empty())
+        })
         .map(|draft| {
             let mut row = json!({
                 "id": draft.id,
@@ -272,6 +284,9 @@ pub fn to_json(drafts: &[ReviewDraft]) -> Vec<Value> {
             });
             if let Some(pane) = &draft.pane_id {
                 row["paneId"] = json!(pane);
+            }
+            if let Some(typed) = &draft.typed {
+                row["typed"] = json!(typed);
             }
             if let Some(end) = draft.end_line {
                 row["endLine"] = json!(end);

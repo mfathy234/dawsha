@@ -270,3 +270,148 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
         );
     }
 }
+
+/// A closed picker that keeps its own width while its list opens `menu_width` wide.
+pub(crate) fn wide_menu<'a, M: 'a>(
+    closed: impl Into<Element<'a, M>>,
+    menu_width: f32,
+) -> Element<'a, M> {
+    Element::new(WideMenu {
+        closed: closed.into(),
+        menu_width,
+        wide: layout::Node::default(),
+    })
+}
+
+struct WideMenu<'a, M> {
+    closed: Element<'a, M>,
+    menu_width: f32,
+    /// The closed picker's bounds widened, which the list takes its width from.
+    wide: layout::Node,
+}
+
+impl<M> Widget<M, Theme, Renderer> for WideMenu<'_, M> {
+    fn size(&self) -> Size<Length> {
+        self.closed.as_widget().size()
+    }
+
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::stateless()
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.closed)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.closed));
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let node = self
+            .closed
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits);
+        let size = node.size();
+        self.wide = layout::Node::new(Size::new(self.menu_width.max(size.width), size.height));
+        node
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        self.closed
+            .as_widget_mut()
+            .operate(&mut tree.children[0], layout, renderer, operation);
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        self.closed.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.closed.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.closed.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        let bounds = layout.bounds();
+        // The list takes its width and place from the layout it is given.
+        let at = Layout::with_offset(Vector::new(bounds.x, bounds.y), &self.wide);
+        self.closed.as_widget_mut().overlay(
+            &mut tree.children[0],
+            at,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}

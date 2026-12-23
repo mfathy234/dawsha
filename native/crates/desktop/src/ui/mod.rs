@@ -13,6 +13,9 @@ pub mod board_tabs;
 pub mod button;
 pub mod card;
 pub mod chart;
+pub mod chat_rows;
+mod chat_table;
+pub mod chat_text;
 pub mod chip;
 pub mod code_layout;
 pub mod code_view;
@@ -60,6 +63,7 @@ pub mod pane_split;
 pub mod picker;
 pub mod pieces;
 pub mod pip;
+pub mod pip_fx;
 pub mod pip_wear;
 pub mod placed;
 pub mod popover;
@@ -89,6 +93,7 @@ pub mod switch;
 pub mod table;
 pub mod tabs;
 pub mod tags;
+pub mod term_parts;
 pub mod theme_card;
 pub mod tokens;
 pub mod tree;
@@ -165,7 +170,7 @@ pub use menu::{
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;
-pub use picker::{picker, select_field, Choice};
+pub use picker::{compact_picker, picker, select_field, Choice};
 pub use pieces::{
     band, choice, flag, flat_card, framed, list_button, marked, mono_block, pill, surface_card,
     well_card, ChoiceStyle, Tint,
@@ -189,6 +194,9 @@ pub use states::{
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
+pub use term_parts::{
+    term_card, term_cover, term_flash, term_images, term_mark, term_pop, term_strip, ImagePiece,
+};
 pub use typo::{
     clamp_lines, fill_line, fit_text, fit_width, isolate, joined, line, ltr, sample, t, tc,
     text_width, Role,

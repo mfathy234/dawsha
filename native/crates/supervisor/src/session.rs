@@ -293,6 +293,11 @@ impl Session {
         })
     }
 
+    /// Makes the next [`Session::take_links`] report them even if unchanged.
+    pub fn forget_links(&mut self) {
+        self.last_links.clear();
+    }
+
     /// The screen's hyperlinks when they differ from the ones last taken.
     pub fn take_links(&mut self) -> Option<Vec<dawsha_core::snapshot::LinkRun>> {
         let links = self.screen.links();
@@ -304,6 +309,23 @@ impl Session {
 
     pub fn lines(&self) -> Vec<String> {
         self.screen.lines()
+    }
+
+    /// See [`Screen::set_images`].
+    pub fn set_images(&mut self, cell_pixels: Option<(u16, u16)>) {
+        self.screen.set_images(cell_pixels);
+    }
+
+    pub fn take_new_pictures(&mut self) -> Vec<(u32, dawsha_core::message::Picture)> {
+        self.screen.take_new_pictures()
+    }
+
+    pub fn pictures(&self) -> impl Iterator<Item = &(u32, dawsha_core::message::Picture)> {
+        self.screen.pictures()
+    }
+
+    pub fn history(&self) -> (Vec<dawsha_core::message::HistoryRow>, u32, u32) {
+        self.screen.history()
     }
 
     /// Takes shell and terminal events found in PTY output.

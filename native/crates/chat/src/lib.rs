@@ -2,6 +2,7 @@
 
 pub mod commands;
 pub mod images;
+pub mod markdown;
 pub mod todo;
 mod tools;
 pub mod transcript;
@@ -15,10 +16,12 @@ pub struct Turn {
     pub at: Option<i64>,
     /// The call behind a tool row, when the log names one.
     pub tool: Option<Box<ToolCall>>,
-    /// Role of the writer: user, assistant, or tool.
+    /// Role of the writer: user, assistant, tool, or notice for a quiet row the app words itself.
     pub role: String,
     /// Visible text for this turn.
     pub text: String,
+    /// Text kept folded under a notice, such as the summary a compaction left.
+    pub detail: String,
     /// Inline image bytes recorded with this turn, bounded to supported image formats and sizes.
     pub image_data: Vec<std::sync::Arc<[u8]>>,
     /// Image files named by agent log events; the desktop checks these paths before reading.
@@ -50,6 +53,26 @@ pub struct ToolCall {
     pub failed: bool,
     /// The log holds the call's result.
     pub done: bool,
+    /// A checklist, a plan or chosen answers, shown under the call's row.
+    pub card: Option<ToolCard>,
+}
+
+/// What a call shows under its row without being opened or as its opened body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolCard {
+    /// A TodoWrite list: each task and its state.
+    Todos(Vec<(String, TodoState)>),
+    /// The plan an ExitPlanMode call proposes, as Markdown.
+    Plan(String),
+    /// The questions of an AskUserQuestion call and what was chosen.
+    Answers(Vec<(String, String)>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TodoState {
+    Pending,
+    Active,
+    Done,
 }
 
 /// How a call changed its file.

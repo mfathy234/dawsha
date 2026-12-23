@@ -6,6 +6,9 @@ use super::typo::Role;
 use iced::widget::{container, overlay::menu, pick_list, stack};
 use iced::{Background, Border, Element, Length, Padding, Pixels};
 
+/// The widest a compact picker or its list gets.
+const MENU_MAX: f32 = 320.0;
+
 /// One choice: the value sent and the words shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
@@ -35,6 +38,17 @@ pub fn picker<'a, M: Clone + 'a>(
     selected: &str,
     on_pick: impl Fn(String) -> M + 'a,
 ) -> Element<'a, M> {
+    sized(look, choices, selected, Length::Shrink, on_pick)
+}
+
+fn sized<'a, M: Clone + 'a>(
+    look: &Look,
+    choices: Vec<Choice>,
+    selected: &str,
+    width: impl Into<Length>,
+    on_pick: impl Fn(String) -> M + 'a,
+) -> Element<'a, M> {
+    let width = width.into();
     let look = *look;
     let (size, line, font) = Role::Body.metrics();
     let current = choices.iter().find(|item| item.value == selected).cloned();
@@ -42,7 +56,7 @@ pub fn picker<'a, M: Clone + 'a>(
     let list = pick_list(choices, current, move |choice: Choice| {
         on_pick(choice.value)
     })
-    .width(Length::Shrink)
+    .width(width)
     .handle(pick_list::Handle::None)
     .padding(Padding {
         top: (H_MD - line) / 2.0,
@@ -88,7 +102,30 @@ pub fn picker<'a, M: Clone + 'a>(
             right: SP3,
             ..Padding::ZERO
         });
-    stack![list, chevron].into()
+    stack![list, chevron].width(width).into()
+}
+
+/// [`picker`] as wide as the words of the choice it shows, not of its longest one. The list still opens wide
+/// enough to read every choice.
+pub fn compact_picker<'a, M: Clone + 'a>(
+    look: &Look,
+    choices: Vec<Choice>,
+    selected: &str,
+    on_pick: impl Fn(String) -> M + 'a,
+) -> Element<'a, M> {
+    let words =
+        |label: &str| super::text_width(label, Role::Body, None).ceil() + SP3 * 2.0 + ICON_SM + SP1;
+    let longest = choices
+        .iter()
+        .map(|choice| words(&choice.label))
+        .fold(0.0, f32::max)
+        .min(MENU_MAX);
+    let shown = choices
+        .iter()
+        .find(|item| item.value == selected)
+        .map_or(0.0, |item| words(&item.label))
+        .min(MENU_MAX);
+    super::dropdown::wide_menu(sized(look, choices, selected, shown, on_pick), longest)
 }
 
 /// The boxed form of [`picker`]: a well with an edge, `width` wide and 30 px high, the chevron at its end.

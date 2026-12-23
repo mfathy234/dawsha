@@ -42,6 +42,7 @@ pub use commit::CommitRead;
 use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
+pub(in crate::app) use rewind::restore_mark;
 pub use rewind::{Preview, RewindMsg, Row};
 pub(super) use try_again::tick as name_tried;
 pub use try_again::TryMade;

@@ -200,7 +200,7 @@ fn commit_box<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Option<Element<'
         false,
         Some(quiet_msg(QuietMsg::Close)),
     );
-    let card = chat_turns::card(app, look, key, summary, folder);
+    let card = chat_turns::card(app, look, key, summary, folder, None);
     let body = column![
         row![Space::new().width(Length::Fill), close],
         ui::scroll(look, card)

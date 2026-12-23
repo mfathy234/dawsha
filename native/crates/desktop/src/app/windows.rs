@@ -442,6 +442,7 @@ pub(super) fn quit(app: &mut App) -> Task<Msg> {
     super::drawer::close_all(app);
     // A closing window answers every waiting agent request with Deny.
     app.http_agents.hub.close_all();
+    super::files::review::keep_typed(app);
     let store = app.local_history.clone();
     let mut records = app.local_history_queue.clone();
     if let Some(current) = app.local_history_current.clone() {

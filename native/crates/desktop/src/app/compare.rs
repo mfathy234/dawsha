@@ -247,6 +247,7 @@ fn begin(app: &mut App, sides: Option<[CompareSide; 2]>) {
             repo: project.folder.clone(),
             project: project.name.clone(),
             prompt: prompt.clone(),
+            panes: None,
         };
         super::change_settings(app, |s| {
             s.compares.retain(|c| c.short != saved.short);
@@ -275,7 +276,12 @@ pub(super) fn tick(app: &mut App) {
         .filter(|saved| !app.compare.pairs.iter().any(|p| p.short == saved.short))
         .cloned()
         .collect();
+    let mut changed = false;
     for saved in saved {
+        if let Some(panes) = saved.panes {
+            changed |= restore_shared(app, saved, panes);
+            continue;
+        }
         let sides = compare_sides(&saved.repo, &saved.short);
         let present = app.panes.iter().any(|pane| {
             sides
@@ -301,7 +307,7 @@ pub(super) fn tick(app: &mut App) {
         .iter()
         .flat_map(|pair| pair.sessions.into_iter().flatten())
         .collect();
-    let mut changed = false;
+    let mut matched: Vec<String> = Vec::new();
     for pair in &mut app.compare.pairs {
         for slot in 0..2 {
             let alive = pair.sessions[slot]
@@ -325,16 +331,86 @@ pub(super) fn tick(app: &mut App) {
                 pair.sessions[slot] = Some(pane.snapshot.session);
                 taken.push(pane.snapshot.session);
                 changed = true;
+                if pair.sides.is_none() {
+                    matched.push(pair.short.clone());
+                }
             }
         }
     }
+    save_shared(app, &matched);
     if changed {
         super::panes::resize_all(app);
     }
 }
 
-/// A pair whose two panes sit side by side: the positions in `shown` of side A and side B.
-fn beside(app: &App, pair: &Pair, shown: &[(usize, Rect)]) -> Option<[usize; 2]> {
+/// Remembers which two sessions a pair sharing its folder is made of.
+fn save_shared(app: &mut App, shorts: &[String]) {
+    let side = |session: Option<SessionId>| {
+        let pane = app.panes.get(pane_of(app, session)?)?;
+        Some((session?.0, pane.launch.as_ref()?.started_at))
+    };
+    let found: Vec<SavedCompare> = app
+        .compare
+        .pairs
+        .iter()
+        .filter(|pair| shorts.contains(&pair.short))
+        .filter_map(|pair| {
+            Some(SavedCompare {
+                short: pair.short.clone(),
+                repo: pair.repo.clone(),
+                project: pair.project.clone(),
+                prompt: pair.prompt.clone(),
+                panes: Some([side(pair.sessions[0])?, side(pair.sessions[1])?]),
+            })
+        })
+        .filter(|saved| !app.settings.compares.contains(saved))
+        .collect();
+    for saved in found {
+        super::change_settings(app, |s| {
+            s.compares.retain(|c| c.short != saved.short);
+            s.compares.push(saved);
+        });
+    }
+}
+
+/// Brings back a shared pair once both of its sessions are on screen again.
+fn restore_shared(app: &mut App, saved: SavedCompare, panes: [(u64, u64); 2]) -> bool {
+    let find = |(session, started): (u64, u64)| {
+        app.panes.iter().find(|pane| {
+            pane.snapshot.session.0 == session
+                && pane
+                    .launch
+                    .as_ref()
+                    .is_some_and(|launch| launch.started_at == started)
+        })
+    };
+    let (Some(a), Some(b)) = (find(panes[0]), find(panes[1])) else {
+        return false;
+    };
+    let sessions = [a.snapshot.session, b.snapshot.session];
+    let agents = [a.kind, b.kind];
+    let skip = app
+        .panes
+        .iter()
+        .map(|pane| pane.snapshot.session)
+        .filter(|session| !sessions.contains(session))
+        .collect();
+    app.compare.pairs.push(Pair {
+        short: saved.short,
+        prompt: saved.prompt,
+        project: saved.project,
+        repo: saved.repo,
+        sides: None,
+        agents: Some(agents),
+        sessions: sessions.map(Some),
+        skip,
+    });
+    true
+}
+
+/// A pair whose two panes touch: the positions in `shown` of side A and side B, and whether
+/// one sits above the other.
+fn beside(app: &App, pair: &Pair, shown: &[(usize, Rect)]) -> Option<([usize; 2], bool)> {
     let at = |slot: usize| {
         let session = pair.sessions[slot]?;
         shown
@@ -343,35 +419,54 @@ fn beside(app: &App, pair: &Pair, shown: &[(usize, Rect)]) -> Option<[usize; 2]>
     };
     let (a, b) = (at(0)?, at(1)?);
     let (one, two) = (shown[a].1, shown[b].1);
+    // Nothing but the gap between them: another pane in between would be covered.
+    let reach = GAP + 2.0 * SP3 + 1.0;
     let (left, right) = if one.x < two.x {
         (one, two)
     } else {
         (two, one)
     };
-    // Nothing but the gap between them: another pane in between would be covered.
-    let gap = right.x - left.x - left.w;
-    (left.y == right.y && left.h == right.h && gap <= GAP + 2.0 * SP3 + 1.0).then_some([a, b])
+    if left.y == right.y && left.h == right.h && right.x - left.x - left.w <= reach {
+        return Some(([a, b], false));
+    }
+    let (top, bottom) = if one.y < two.y {
+        (one, two)
+    } else {
+        (two, one)
+    };
+    (top.x == bottom.x && top.w == bottom.w && bottom.y - top.y - top.h <= reach)
+        .then_some(([a, b], true))
 }
 
-/// Makes room around side-by-side pairs for their header and footer, side A on the left.
+/// Makes room around touching pairs for their header and footer, side A first.
 pub(super) fn arrange(app: &App, shown: &mut [(usize, Rect)]) {
     for pair in &app.compare.pairs {
-        let Some([a, b]) = beside(app, pair, shown) else {
+        let Some(([a, b], stacked)) = beside(app, pair, shown) else {
             continue;
         };
-        if shown[a].1.x > shown[b].1.x {
-            let held = shown[a].1;
-            shown[a].1 = shown[b].1;
-            shown[b].1 = held;
+        let (one, two) = (shown[a].1, shown[b].1);
+        if (stacked && one.y > two.y) || (!stacked && one.x > two.x) {
+            shown[a].1 = two;
+            shown[b].1 = one;
         }
-        for at in [a, b] {
-            let rect = &mut shown[at].1;
-            rect.y += HEAD + SP3;
-            rect.h = (rect.h - HEAD - FOOT - 2.0 * SP3).max(1.0);
+        if stacked {
+            shown[a].1.y += HEAD + SP3;
+            shown[a].1.h = (shown[a].1.h - HEAD - SP3).max(1.0);
+            shown[b].1.h = (shown[b].1.h - FOOT - SP3).max(1.0);
+            for at in [a, b] {
+                shown[at].1.x += SP3;
+                shown[at].1.w -= 2.0 * SP3;
+            }
+        } else {
+            for at in [a, b] {
+                let rect = &mut shown[at].1;
+                rect.y += HEAD + SP3;
+                rect.h = (rect.h - HEAD - FOOT - 2.0 * SP3).max(1.0);
+            }
+            shown[a].1.x += SP3;
+            shown[a].1.w -= SP3;
+            shown[b].1.w -= SP3;
         }
-        shown[a].1.x += SP3;
-        shown[a].1.w -= SP3;
-        shown[b].1.w -= SP3;
     }
 }
 
@@ -385,13 +480,13 @@ pub fn groups(app: &App) -> Vec<(&Pair, Rect)> {
         .pairs
         .iter()
         .filter_map(|pair| {
-            let [a, b] = beside(app, pair, &shown)?;
+            let ([a, b], _) = beside(app, pair, &shown)?;
             let (a, b) = (shown[a].1, shown[b].1);
             let area = Rect {
                 x: a.x - SP3,
                 y: a.y - HEAD - SP3,
                 w: b.x + b.w - a.x + 2.0 * SP3,
-                h: a.h + HEAD + FOOT + 2.0 * SP3,
+                h: b.y + b.h - a.y + HEAD + FOOT + 2.0 * SP3,
             };
             Some((pair, area))
         })

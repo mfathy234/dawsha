@@ -28,6 +28,13 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
     })
 }
 
+impl App {
+    /// Whether a dialog is in front, so Escape is for it and nothing behind it.
+    pub fn dialog_open(&self) -> bool {
+        dismiss_message(self).is_some()
+    }
+}
+
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.settings_screen.typed.ask.is_some() {
@@ -85,6 +92,17 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if app.highlights.ask.is_some() {
         return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
+    }
+    if app.chat.view.delete_comment.is_some() {
+        use super::chat_view::{comments::CommentMsg, ChatViewMsg};
+        let keep = CommentMsg::DeleteAnswer(false);
+        return Some(Msg::ChatView(ChatViewMsg::Comment(keep)));
+    }
+    if app.chat.view.summary.is_some() {
+        return Some(Msg::ChatView(super::chat_view::ChatViewMsg::SummaryClose));
+    }
+    if app.chat.view.large_diagram.is_some() {
+        return Some(Msg::ChatView(super::chat_view::ChatViewMsg::DiagramClose));
     }
     if app.whats_new.is_some() {
         return Some(Msg::WhatsNew(None));

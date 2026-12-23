@@ -67,7 +67,7 @@ fn cli_rejects_a_missing_start_folder_without_changing_the_window() {
 }
 
 #[test]
-fn cli_lists_projects_from_the_window_settings_and_says_saved_layouts_are_not_available() {
+fn cli_lists_projects_from_the_window_settings_and_says_there_are_no_saved_layouts() {
     let first = temp_root().join(format!("dawsha-cli-list-a-{}", std::process::id()));
     let second = temp_root().join(format!("dawsha-cli-list-b-{}", std::process::id()));
     std::fs::create_dir_all(&first).expect("first folder");
@@ -89,7 +89,7 @@ fn cli_lists_projects_from_the_window_settings_and_says_saved_layouts_are_not_av
     assert!(listed.out.contains(&second.to_string_lossy().to_string()));
     assert_eq!(
         run(&mut app, &["layouts"]).out,
-        "Saved layouts are not available in this version."
+        "No saved layouts. Use Layouts in the top bar to save one."
     );
     let _ = std::fs::remove_dir_all(first);
     let _ = std::fs::remove_dir_all(second);
@@ -214,16 +214,11 @@ fn cli_sessions_and_resume_last_do_not_read_transcripts_on_the_window_thread() {
 }
 
 #[test]
-fn cli_says_saved_layouts_are_not_available() {
+fn cli_refuses_a_layout_that_was_never_saved() {
     let mut app = App::new(None, String::new(), Settings::default());
-    for args in [&["layouts"][..], &["open", "Morning"][..]] {
-        let reply = run(&mut app, args);
-        assert!(!reply.ok);
-        assert_eq!(
-            reply.out,
-            "Saved layouts are not available in this version."
-        );
-    }
+    let reply = run(&mut app, &["open", "Morning"]);
+    assert!(!reply.ok);
+    assert_eq!(reply.out, "No layout named 'Morning'. Run dawsha layouts.");
 }
 
 #[test]

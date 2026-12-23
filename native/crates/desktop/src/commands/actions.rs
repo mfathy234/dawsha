@@ -1,9 +1,11 @@
 //! When each command of the table can run, and the messages that run it.
 
+use crate::app::chat_view::ChatViewMsg;
 use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::layouts::LayoutMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::term_tools::TermMsg;
 use crate::app::tools::{ToolPage, ToolsMsg};
 use crate::app::when_done::RuleMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
@@ -87,6 +89,11 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
                 )
         }
         "project.cleanup-worktrees" => app.settings.folder.is_some(),
+        _ if id.starts_with("terminal.") => {
+            matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
+                && app.panes.get(app.focused).is_some()
+                && (id != "terminal.reading" || app.panes[app.focused].kind.agent().is_some())
+        }
         _ => true,
     }
 }
@@ -110,6 +117,15 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
             .unwrap_or_default()
     };
     match id {
+        // Over the terminal while one is shown, else over the chat.
+        "terminal.reading" if app.layout == Layout::Chat => {
+            vec![Msg::ChatView(ChatViewMsg::SummaryOpen)]
+        }
+        "terminal.reading" => vec![Msg::Term(TermMsg::ToggleSummary)],
+        "terminal.reading-fold" => vec![Msg::Term(TermMsg::ToggleReading)],
+        "terminal.outline" => vec![Msg::Term(TermMsg::ToggleOutline)],
+        "terminal.previous-block" => vec![Msg::Term(TermMsg::JumpBlock(-1))],
+        "terminal.next-block" => vec![Msg::Term(TermMsg::JumpBlock(1))],
         "pane.maximize" if app.layout == Layout::Focus => {
             vec![Msg::Sidebar(SidebarMsg::Restore)]
         }

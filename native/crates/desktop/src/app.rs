@@ -25,6 +25,7 @@ pub mod browser;
 pub mod care;
 pub mod chat;
 pub(crate) mod chat_reader;
+pub mod chat_view;
 pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
@@ -32,6 +33,9 @@ pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
 pub(crate) mod pip_life;
+pub mod term_decode;
+mod term_keys;
+pub mod term_tools;
 pub use db::{
     explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
     DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
@@ -557,6 +561,8 @@ pub struct App {
     pub files_choice: Option<(Option<SessionId>, String)>,
     /// Last cursor position, used for window-level drag gestures.
     pub cursor_position: iced::Point,
+    /// The terminal tools: history, what is open over a terminal and images.
+    pub term: crate::term_state::State,
     pub settings: Settings,
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
@@ -818,7 +824,7 @@ pub struct App {
     pub pip_life: crate::pip_life::PipLife,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
-    dragging: bool,
+    pub(crate) dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
     /// The last focus state from the native window event, preserved across idle-away transitions.
@@ -1256,6 +1262,7 @@ pub enum Msg {
     SetLayout(Layout),
     /// A control or editor action in the Tools workspace.
     Tools(tools::ToolsMsg),
+    Term(term_tools::TermMsg),
     Clips(clips::ClipsMsg),
     Notes(clips::NotesMsg),
     SetClipboardHistory(bool),
@@ -1625,6 +1632,8 @@ pub enum Msg {
     ChatPaste(String),
     /// The Chat thread scrolled to a different image window.
     ChatScrolled(f32),
+    /// What the person does in the chat thread.
+    ChatView(chat_view::ChatViewMsg),
     /// Open the file picker for a Chat image attachment.
     ChatPickImage,
     /// A file dropped onto the Chat window.
@@ -1974,6 +1983,7 @@ impl App {
             window: Size::new(1280.0, 800.0),
             files_choice: None,
             cursor_position: iced::Point::ORIGIN,
+            term: Default::default(),
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
@@ -2775,6 +2785,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             setup_tick(app);
             compare::tick(app);
             turns::name_tried(app);
+            turns::restore_mark(app);
             cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
             let clock = chrono::Utc::now().timestamp_millis();
@@ -3453,6 +3464,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPaste(text) => app.chat.draft = text,
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
+        Msg::ChatView(message) => return chat_view::update(app, message),
         Msg::ChatPickImage => return chat::pick_image(app),
         Msg::ChatDropImage(path) => return chat::attach_path(app, path),
         Msg::ChatClipboardImage(result) => return chat::clipboard_image(app, result),
@@ -4126,6 +4138,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Tools(message) => return tools::update(app, message),
+        Msg::Term(message) => return term_tools::update(app, message),
         Msg::Clips(message) => return clips::update(app, message),
         Msg::Notes(message) => return clips::update_notes(app, message),
         Msg::SetClipboardHistory(on) => change_settings(app, |s| s.clipboard_history = on),

@@ -24,6 +24,18 @@ fn play(app: &App, sound: Sound) {
     }
 }
 
+/// Hearts, and confetti with them for a celebration. Nothing flies with reduced motion.
+pub(super) fn burst(app: &mut App, hearts: u32, confetti: bool) {
+    if app.reduced_motion || !app.settings.companion {
+        return;
+    }
+    let now = Instant::now();
+    if confetti {
+        app.pip_life.fx.confetti(now);
+    }
+    app.pip_life.fx.hearts(hearts, now);
+}
+
 /// Logs what happened and, for a merge, a mission or a handover, cheers it.
 pub(super) fn happened(app: &mut App, event: PipEvent) {
     let now = Instant::now();
@@ -36,6 +48,7 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
         return;
     }
     app.companion.hop();
+    burst(app, 4, true);
     app.pip_life.say(Note {
         kind: NoteKind::Cheer,
         title: None,

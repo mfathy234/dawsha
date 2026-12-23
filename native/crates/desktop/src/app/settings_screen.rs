@@ -156,6 +156,10 @@ pub enum SettingsMsg {
     DesktopStyle(bool),
     /// Whether a full-screen terminal stops at 120 columns.
     LimitLines(bool),
+    /// Whether inline images are shown in the terminal.
+    Images(bool),
+    /// Whether the Reading view opens on scrolling far back.
+    ReadingOnScroll(bool),
     /// Whether programming symbols join in the terminal.
     Ligatures(bool),
     /// Whether tag words take their tag's colour.
@@ -225,6 +229,13 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::LimitLines(on) => {
             super::change_settings(app, |s| s.terminal_text.limit_line_length = on);
             super::panes::resize_all(app);
+        }
+        SettingsMsg::Images(on) => {
+            super::change_settings(app, |s| s.terminal_text.images = on);
+            super::term_tools::sync(app);
+        }
+        SettingsMsg::ReadingOnScroll(on) => {
+            super::change_settings(app, |s| s.terminal_text.reading_on_scroll = on)
         }
         SettingsMsg::Ligatures(on) => {
             super::change_settings(app, |s| s.terminal_text.ligatures = on)
