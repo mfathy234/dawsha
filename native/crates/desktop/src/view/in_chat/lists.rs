@@ -19,7 +19,9 @@ pub(super) fn skills_card(look: &Look, state: &SessionState, root: &str) -> Elem
             let slash = if skill.typed { "/" } else { "" };
             let label = format!("{slash}{} ×{}", ui::fit_text(&skill.name, 26), skill.uses);
             let menu = Msg::InChat(InChatMsg::Menu(skill_entries(skill, root)));
-            chips = chips.push(ui::chip(look, Tone::Neutral, label).on_press(menu));
+            let moved = state.ui.moved(&format!("skill:{}", skill.name));
+            let chip = ui::chip(look, Tone::Neutral, label).on_press(menu);
+            chips = chips.push(ui::live::arrived(look, chip, moved));
         }
         content = content.push(
             iced::widget::container(chips.wrap()).padding([ui::tokens::SP1, ui::tokens::SP3]),
@@ -110,9 +112,6 @@ fn artifact_row(
         .lead(Lead::Icon(icons::LAYOUT))
         .dense(state.ui.compact)
         .secondary(meta);
-    if state.ui.is_fresh(&format!("artifact:{}", artifact.key)) {
-        row = row.trailing(super::live_dot(look));
-    }
     let mut entries = Vec::new();
     let link = !artifact.deleted && is_artifact_url(&artifact.url);
     if link {
@@ -127,7 +126,7 @@ fn artifact_row(
     if !entries.is_empty() {
         row = row.trailing(more(look, entries));
     }
-    row.into()
+    super::live_row(look, state, &format!("artifact:{}", artifact.key), row)
 }
 
 pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
@@ -211,7 +210,6 @@ fn pull_row(look: &Look, state: &SessionState, pull: &PullRequest) -> Element<'s
         _ => (icons::PR_OPEN, Ink::Text3),
     };
     let compact = state.ui.compact;
-    let fresh = state.ui.is_fresh(&format!("pull:{}", pull.url));
     let parts = pull_parts(&pull.url);
     let named = parts.as_ref().map_or_else(
         || pull.url.clone(),
@@ -226,12 +224,12 @@ fn pull_row(look: &Look, state: &SessionState, pull: &PullRequest) -> Element<'s
         .as_ref()
         .map_or_else(String::new, |(host, _, _)| format!("{host} "));
     meta.push_str(&named);
-    let state = if pull.state == "seen" {
+    let word = if pull.state == "seen" {
         "read"
     } else {
         pull.state.as_str()
     };
-    meta.push_str(&format!(" · {state} {}", ago(pull.last_at_ms)));
+    meta.push_str(&format!(" · {word} {}", ago(pull.last_at_ms)));
     let mut row = ui::list_row(look, title)
         .lead(ui::Lead::Element(ui::icon_ink(
             look,
@@ -241,13 +239,10 @@ fn pull_row(look: &Look, state: &SessionState, pull: &PullRequest) -> Element<'s
         )))
         .dense(compact)
         .secondary(meta.trim_end().to_string());
-    if fresh {
-        row = row.trailing(super::live_dot(look));
-    }
     if crate::external::is_web_url(&pull.url) {
         row = row.on_press(Msg::OpenExternal(pull.url.clone()));
         let copy = RowAction::Copy(pull.url.clone());
         row = row.trailing(more(look, vec![("Copy link".into(), copy)]));
     }
-    row.into()
+    super::live_row(look, state, &format!("pull:{}", pull.url), row)
 }

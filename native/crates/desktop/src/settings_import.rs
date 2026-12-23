@@ -128,7 +128,7 @@ pub(crate) fn plan(
             "projects" | "layouts" | "savedPrompts" => {}
             "theme" if value.is_object() => {
                 object.insert("theme".into(), text(value, "id").into());
-                object.insert("accent".into(), text(value, "accent").into());
+                object.insert("themeAccent".into(), text(value, "accent").into());
             }
             "companion" => {
                 if let Some(on) = value.get("enabled").and_then(Value::as_bool) {
@@ -143,6 +143,15 @@ pub(crate) fn plan(
                 object.insert(key.clone(), value.clone());
             }
         }
+    }
+    // The released app keeps Ember with the appearance; it paints over the theme's swatch.
+    if let Some(accent) = data
+        .get("appearance")
+        .map(|appearance| text(appearance, "accent"))
+        .filter(|accent| !accent.is_empty())
+    {
+        let accent = if accent == "ember" { "ember" } else { "" };
+        object.insert("accent".into(), accent.into());
     }
     if let Some(info) = data.get("sessionInfo") {
         for (from, to) in [

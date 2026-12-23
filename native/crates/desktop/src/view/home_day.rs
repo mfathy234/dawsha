@@ -1,7 +1,7 @@
 //! The Your day card on Home: today's sessions as bars across the hours of the day, one lane per run of sessions that
 //! do not overlap, with the footer's counts and the legend.
 
-use crate::app::{App, HomeBoardMsg, Msg};
+use crate::app::{App, HomeBoardMsg, HomeCardMsg, Msg};
 use crate::home::card_state;
 use crate::home::CardState;
 use crate::home_day::{
@@ -96,23 +96,26 @@ pub(super) fn day_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP2);
     if let Some(error) = &app.home.day_error {
-        body = body.push(ui::fill_line(
+        body = body.push(ui::card_failed(
             &look,
-            Role::Secondary,
-            Ink::Danger,
             error.clone(),
+            Msg::HomeCard(HomeCardMsg::Reload),
         ));
     }
     if sessions.is_empty() {
-        let message = if app.home.recap.is_none() && app.home.day_error.is_none() {
-            "Reading today’s sessions…".to_string()
-        } else {
-            agent.map_or_else(
-                || "No sessions yet today.".to_string(),
-                |_| format!("No {} sessions today.", agent_words(agent)),
-            )
-        };
-        body = body.push(ui::empty_line(&look, message));
+        if app.home.day_error.is_none() {
+            body = body.push(if app.home.recap.is_none() {
+                ui::card_loading(&look, ui::Shape::Lines)
+            } else {
+                ui::empty_line(
+                    &look,
+                    agent.map_or_else(
+                        || "No sessions yet today.".to_string(),
+                        |_| format!("No {} sessions today.", agent_words(agent)),
+                    ),
+                )
+            });
+        }
     } else {
         body = body.push(timeline(sessions, now, start, app.settings.theme, p));
     }

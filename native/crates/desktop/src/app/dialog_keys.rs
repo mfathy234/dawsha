@@ -239,10 +239,7 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if let Some(close) = rewind_close {
         return Some(Msg::Turn(super::turns::TurnMsg::Rewind(close)));
     }
-    if app.panel.open
-        && app.panel.tab == crate::panel::PanelTab::Accounts
-        && app.panel.accounts.account_menu.is_some()
-    {
+    if app.show_settings && app.panel.accounts.account_menu.is_some() {
         return Some(Msg::AccountMenu(None));
     }
     if files.scm.conflict.is_some() {

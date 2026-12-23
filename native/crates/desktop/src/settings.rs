@@ -237,6 +237,8 @@ pub struct Settings {
     pub theme: Theme,
     /// Optional accent override applied to the selected theme.
     pub accent: Accent,
+    /// The accent swatch picked in the released app; empty keeps the theme's own.
+    pub theme_accent: String,
     pub confirm_close: bool,
     /// The folder new sessions start in; None is the supervisor's own folder.
     pub folder: Option<String>,
@@ -457,6 +459,7 @@ impl Default for Settings {
             arabic_font: None,
             theme: Theme::GridDark,
             accent: Accent::Emerald,
+            theme_accent: String::new(),
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
@@ -663,6 +666,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         match v.as_str() {
             Some(value) => settings.accent = Accent::from_id(value),
             None => warnings.push("Accent must be a string".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("themeAccent") {
+        match v.as_str() {
+            Some(value) => settings.theme_accent = crate::theme::swatch_id(value).to_string(),
+            None => warnings.push("themeAccent must be a string".into()),
         }
     }
 
@@ -1293,6 +1303,7 @@ pub fn to_json(settings: &Settings) -> String {
         "arabicFont": settings.arabic_font,
         "theme": settings.theme.id(),
         "accent": settings.accent.id(),
+        "themeAccent": settings.theme_accent,
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,

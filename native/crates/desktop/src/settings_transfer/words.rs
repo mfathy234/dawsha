@@ -81,6 +81,7 @@ fn setting_label(key: &str) -> &str {
         "arabicFont" => "Arabic font",
         "theme" => "Theme",
         "accent" => "Accent colour",
+        "themeAccent" => "Accent swatch",
         "confirmClose" => "Confirm before closing sessions",
         "notifyNeeds" => "Notifications for sessions that need you",
         "notificationSound" => "Notification sound",

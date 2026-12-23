@@ -7,6 +7,9 @@ const PICKABLE: [&str; 6] = ["png", "svg", "ico", "jpg", "jpeg", "webp"];
 
 /// The detected project icon as a short project-relative path.
 pub fn detected_icon_label(folder: &str) -> Result<Option<String>, String> {
+    if !is_local(folder) {
+        return Ok(None);
+    }
     let root = std::fs::canonicalize(folder)
         .map_err(|_| "Could not read the project folder.".to_string())?;
     let found = find_icon(&root)?;
@@ -21,6 +24,9 @@ pub fn detected_icon_label(folder: &str) -> Result<Option<String>, String> {
 
 /// Detects a project icon and returns its plain, confined path for rendering.
 pub fn detected_icon_path(folder: &str) -> Result<Option<String>, String> {
+    if !is_local(folder) {
+        return Ok(None);
+    }
     let root = std::fs::canonicalize(folder)
         .map_err(|_| "Could not read the project folder.".to_string())?;
     let Some(found) = find_icon(&root)? else {
@@ -38,6 +44,9 @@ pub fn detected_icon_path(folder: &str) -> Result<Option<String>, String> {
 
 /// Resolves the saved project icon when valid, otherwise the icon detected in that project.
 pub fn resolved_icon_path(folder: &str, selected: Option<&str>) -> Option<String> {
+    if !is_local(folder) {
+        return None;
+    }
     if let Some(path) = selected {
         if let Ok(path) = validate_project_icon(folder, path) {
             return Some(path);
@@ -59,6 +68,11 @@ pub fn validate_project_icon(folder: &str, path: &str) -> Result<String, String>
     Ok(dawsha_services::run_paths::plain_path(picked)
         .to_string_lossy()
         .into_owned())
+}
+
+/// A network share is never looked into, so finding icons never contacts another computer.
+fn is_local(folder: &str) -> bool {
+    dawsha_core::local_path::is_local(Path::new(folder))
 }
 
 fn find_icon(root: &Path) -> Result<Option<PathBuf>, String> {
@@ -84,15 +98,10 @@ fn find_icon(root: &Path) -> Result<Option<PathBuf>, String> {
     let Ok(entries) = std::fs::read_dir(&source) else {
         return Ok(None);
     };
-    for entry in entries.take(40) {
-        let entry = entry.map_err(|_| "Could not read the project icon folder.".to_string())?;
-        if !entry
-            .file_type()
-            .map_err(|_| "Could not inspect the project icon folder.".to_string())?
-            .is_dir()
-        {
-            continue;
-        }
+    let folders = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+    for entry in folders.take(40) {
         if let Some(icon) = first_file(
             root,
             &format!("src/{}", entry.file_name().to_string_lossy()),

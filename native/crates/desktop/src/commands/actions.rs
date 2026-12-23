@@ -24,7 +24,6 @@ use crate::delivery_ui::DeliveryMsg;
 use crate::files_shell::{FinderMode, FinderTab, ShellMsg};
 use crate::files_ui::{FilesMode, FilesMsg, ScmAction, ScmQuickAction};
 use crate::frame::model::State;
-use crate::panel::PanelTab;
 use crate::sessions_prefs::GridStyle;
 use crate::updates::{UpdateMode, UpdateStatus};
 use dawsha_core::ids::SessionId;
@@ -254,7 +253,8 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "pane.vscode" => folder_action(PaneFolder::VsCode),
         "pane.explorer" => folder_action(PaneFolder::Explorer),
         "pane.terminal" => folder_action(PaneFolder::Terminal),
-        "pane.inventory" | "pane.details" => on(SidebarMsg::PaneInfo),
+        "pane.inventory" => on(SidebarMsg::PaneInventory),
+        "pane.details" => on(SidebarMsg::PaneInfo),
         "pane.close" => match app.panes.get(app.focused) {
             Some(pane) => vec![Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))],
             None => Vec::new(),
@@ -289,7 +289,6 @@ fn files_messages(id: &str) -> Vec<Msg> {
 
 fn view_messages(app: &App, id: &str) -> Vec<Msg> {
     let layout = |layout| vec![Msg::SetLayout(layout)];
-    let panel = |tab| vec![Msg::Sidebar(SidebarMsg::ShowPanel(tab))];
     let settings = || (!app.show_settings).then_some(Msg::ToggleSettings);
     match id {
         "view.sidebar" => vec![Msg::Sidebar(SidebarMsg::Collapse)],
@@ -315,8 +314,10 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
         "view.projects" => layout(Layout::Projects),
         "view.inbox" if app.layout == Layout::Inbox => layout(Layout::Grid),
         "view.inbox" => layout(Layout::Inbox),
-        "view.session-panel" if app.panel.open => vec![Msg::TogglePanel],
-        "view.session-panel" => panel(PanelTab::Session),
+        "view.session-panel" if app.side_tab_on_screen().is_some() => vec![Msg::TogglePanel],
+        "view.session-panel" => vec![Msg::Sessions(SessionsMsg::Tab(
+            app.settings.sessions.panel_tab,
+        ))],
         "view.settings" => settings().into_iter().collect(),
         "app.theme" => settings()
             .into_iter()

@@ -264,9 +264,6 @@ fn file_row(
         ("Add to prompt".into(), RowAction::AddToPrompt(typed)),
         ("Copy path".into(), RowAction::Copy(file.path.clone())),
     ];
-    if state.ui.is_fresh(&format!("file:{}", file.path)) {
-        row = row.trailing(super::live_dot(look));
-    }
     row = row.trailing(ui::chip(look, tone, mark).size(ui::ChipSize::Sm));
     if let Some(open) = &open {
         row = row.trailing(ui::icon_btn(
@@ -290,5 +287,7 @@ fn file_row(
     let press = show
         .or(open)
         .map_or_else(|| menu.clone(), |action| Msg::InChat(InChatMsg::Do(action)));
-    ui::context_area(row.on_press(press), move |_, _| menu.clone()).into()
+    let key = format!("file:{}", file.path);
+    let row = super::live_row(look, state, &key, row.on_press(press));
+    ui::context_area(row, move |_, _| menu.clone()).into()
 }

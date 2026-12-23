@@ -1,6 +1,6 @@
 //! The Tokens today card on Home: today's total, the spend and a column for each hour.
 
-use crate::app::{App, Msg};
+use crate::app::{App, HomeCardMsg, Msg};
 use crate::theme::Palette;
 use crate::ui::{self, dash, Ink, Look, Role};
 use chrono::{Local, Timelike};
@@ -21,14 +21,17 @@ pub(super) fn tokens_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP2);
     if let Some(error) = &app.home.usage_error {
-        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
+        body = body.push(ui::card_failed(
+            &look,
+            error.clone(),
+            Msg::HomeCard(HomeCardMsg::Reload),
+        ));
     }
     let Some(usage) = &app.home.usage else {
-        return if app.home.usage_error.is_none() {
-            body.push(ui::empty_line(&look, "Reading usage…")).into()
-        } else {
-            body.into()
-        };
+        if app.home.usage_error.is_none() {
+            body = body.push(ui::card_loading(&look, ui::Shape::Chart(CHART_HEIGHT)));
+        }
+        return body.into();
     };
     let total: f64 = usage.hourly.iter().sum();
     if total <= 0.0 {

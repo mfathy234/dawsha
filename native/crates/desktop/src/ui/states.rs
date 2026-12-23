@@ -84,21 +84,6 @@ pub fn loading<'a, M: 'a>(look: &Look, label: impl Into<String>) -> Element<'a, 
     .into()
 }
 
-/// A placeholder bar the size of the text it stands for.
-pub fn skeleton<'a, M: 'a>(look: &Look, width: Length, height: f32) -> Element<'a, M> {
-    let fill = look.fill_neutral;
-    container(Space::new().width(width).height(Length::Fixed(height)))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                radius: R_BADGE.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
-}
-
 /// A pane or card that failed: what happened, the detail in a mono well, and what to do.
 pub fn error_block<'a, M: 'a>(
     look: &Look,

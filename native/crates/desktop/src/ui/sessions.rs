@@ -259,7 +259,7 @@ pub fn side_card<'a, M: Clone + 'a>(
         container(super::layout::named_scroll(
             look,
             super::SIDE_SCROLL,
-            container(body).padding(SP4)
+            container(body).padding(SP3)
         ))
         .height(Length::Fill),
     ];

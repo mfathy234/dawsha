@@ -79,6 +79,7 @@ mod http_editor;
 pub mod http_json;
 mod http_run;
 pub mod http_view_data;
+mod icons;
 pub mod in_chat;
 pub mod inventory_service;
 mod item_start;
@@ -245,7 +246,7 @@ use self::pane_sessions::{scan_sessions, sessions_found};
 use self::panel::{
     accounts_act, accounts_tick, ask_account, cancel_account, confirm_account,
     confirm_account_tabs, limit_warnings_planned, other_limits_tick, select_tab,
-    toggle as toggle_panel, usage_loaded, usage_read,
+    toggle as toggle_panel, usage_loaded,
 };
 use self::panes::{ask_close, confirm_close, resize_all};
 use self::pointer::{hover, press, select_word, wheel};
@@ -259,7 +260,7 @@ pub use self::resume::ResumeEntry;
 use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
 use self::session::{
-    inventory_loaded, inventory_read, session_loaded, session_read, workers_loaded, workers_read,
+    inventory_loaded, inventory_read, session_loaded, workers_loaded, workers_read,
 };
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
@@ -303,7 +304,7 @@ use crate::settings::{Accent, Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::startup::StartupState;
-use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, RAIL, SIDEBAR, TOP_BAR};
+use crate::theme::{GAP, PANE_HEADER, PANE_PAD, RAIL, SIDEBAR, TOP_BAR};
 use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
@@ -2007,6 +2008,8 @@ pub enum Msg {
     ConfirmDeleteAllRecordings,
     /// Home's data was read (or failed to read).
     HomeLoaded(Box<HomeLoad>),
+    /// The pictures of projects not looked at before.
+    IconsRead(std::collections::HashMap<String, Option<String>>),
     /// Opens the picker for one recent project's icon.
     PickProjectIcon(String),
     /// Opens the project's Home settings.
@@ -2468,8 +2471,7 @@ impl App {
 
     /// The width the sessions and the Side panel share.
     pub fn sessions_room(&self) -> f32 {
-        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
-        self.window.width - self.sidebar_width() - panel - 2.0 * GAP
+        self.window.width - self.sidebar_width() - self.drawer_span() - 2.0 * GAP
     }
 
     /// The area the pane grid fills, inside the window.
@@ -2518,12 +2520,12 @@ impl App {
 
     fn sidebar_crowds(&self) -> bool {
         const TERMINAL_MIN: f32 = 420.0;
-        if !sessions::is_sessions(self.layout) || !(self.panel.open || self.layout == Layout::Panel)
+        if !sessions::is_sessions(self.layout)
+            || !(self.drawer_shown() || self.layout == Layout::Panel)
         {
             return false;
         }
-        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
-        let room = self.window.width - SIDEBAR - panel - 2.0 * GAP;
+        let room = self.window.width - SIDEBAR - self.drawer_span() - 2.0 * GAP;
         room - self.beside_width(room) < TERMINAL_MIN
     }
 
@@ -2871,7 +2873,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     } else {
         Task::none()
     };
-    let task = Task::batch([task, load, taskbar::sync(app), page, preview, keys]);
+    let pictures = icons::follow(app);
+    let task = Task::batch([
+        task,
+        load,
+        taskbar::sync(app),
+        page,
+        preview,
+        keys,
+        pictures,
+    ]);
     Task::batch([moved, chat_panes::settle(app, routed, task)])
 }
 
@@ -3134,11 +3145,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(session_timeline::tick(app, now));
             cli_tasks.push(pages::tick(app));
             let mut refreshes = Vec::new();
-            if app.panel.usage_due(now) {
-                refreshes.push(usage_read(app));
-            } else if app.panel.session_due(now) {
-                refreshes.push(session_read(app));
-            }
             if app.panel.workers_due(now) {
                 refreshes.push(workers_read(app));
             }
@@ -3216,7 +3222,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::PaneSessions(found) => return sessions_found(app, found),
         Msg::OpsRead { generation, result } => return ops::loaded(app, generation, result),
         Msg::TogglePanel => return toggle_panel(app),
-        Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
+        Msg::OpenAccountSwitcher => return update(app, Msg::ManageAccounts),
         Msg::PaneMenu(msg) => return pane_menu::update(app, msg),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
@@ -3225,6 +3231,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
+        Msg::IconsRead(found) => icons::read(app, found),
         Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
         Msg::OpenProjectSettings(folder) => {
             if app.settings.recent_folders.contains(&folder) {

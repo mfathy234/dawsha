@@ -495,6 +495,7 @@ pub fn note_box<'a, M: Clone + 'a>(
     text_editor(content)
         .placeholder(placeholder)
         .on_action(on_action)
+        .size(13)
         .height(Length::Fixed(height))
         .padding(Padding::from([10.0, SP3]))
         .style(move |_, status| area_style(&look, status))

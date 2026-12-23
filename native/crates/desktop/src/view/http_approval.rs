@@ -35,11 +35,9 @@ fn mono(look: &Look, content: String, height: f32) -> Element<'static, Msg> {
 
 /// True while the Side panel's HTTP tab of the asking session is open, which asks in place.
 fn asked_in_side_panel(app: &App, pending: &Pending) -> bool {
-    app.layout == crate::app::Layout::Panel
-        && app.side_shown(app.sessions_room())
+    app.side_tab_on_screen() == Some(crate::sessions_prefs::SideTab::Http)
         && !app.show_settings
         && app.recording_replay.is_none()
-        && app.settings.sessions.panel_tab == crate::sessions_prefs::SideTab::Http
         && app
             .panes
             .get(app.focused)

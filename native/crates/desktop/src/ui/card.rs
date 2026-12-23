@@ -112,6 +112,18 @@ pub fn card<'a, M: 'a>(
         .style(move |_| own_card_style(&look))
 }
 
+/// A [`card`] that stands on another card, so it is filled one step lighter.
+pub fn card_raised<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let look = *look;
+    card(&look, content).style(move |_| container::Style {
+        background: Some(look.p.raised.into()),
+        ..card_style(&look)
+    })
+}
+
 /// A card with a head: its title, then trailing chips or ghost tools.
 pub fn card_headed<'a, M: 'a>(
     look: &Look,

@@ -185,7 +185,7 @@ pub(super) fn prs_tools(p: Palette) -> Vec<Element<'static, Msg>> {
 pub(super) fn prs_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let Some(load) = &app.home.pr else {
-        return ui::empty_line(&look, "Loading pull requests…");
+        return ui::card_loading(&look, ui::Shape::Lines);
     };
     let mut rows = load
         .listed
@@ -198,11 +198,10 @@ pub(super) fn prs_body(app: &App, p: Palette) -> Element<'static, Msg> {
         .collect::<Vec<_>>();
     rows.sort_by_key(|(lane, _)| *lane);
     if rows.is_empty() {
-        let words = load.error.clone();
-        return ui::empty_line(
-            &look,
-            words.unwrap_or_else(|| "No open pull requests.".to_string()),
-        );
+        return match &load.error {
+            Some(error) => ui::card_failed(&look, error.clone(), send(HomeCardMsg::RetryPrs)),
+            None => ui::empty_line(&look, "No open pull requests."),
+        };
     }
     let mut counts = row![].spacing(ui::tokens::SP2);
     for (at, name) in LANES.iter().enumerate() {
@@ -242,7 +241,7 @@ pub(super) fn resume_tools(p: Palette) -> Vec<Element<'static, Msg>> {
 pub(super) fn resume_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let Some(past) = &app.home.cards.resume else {
-        return ui::empty_line(&look, "Reading past conversations…");
+        return ui::card_loading(&look, ui::Shape::Lines);
     };
     if past.is_empty() {
         return ui::empty_line(&look, "No past conversations yet.");

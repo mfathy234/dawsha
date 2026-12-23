@@ -1,6 +1,7 @@
 //! What the Home cards do: the to-dos, the day's note and its copies, the focus timer and picking up a conversation.
 
-use super::home::home_read;
+use super::home::{home_read, pr_read};
+use super::panel::accounts_refresh;
 use super::prefs::change_settings;
 use super::resume::{scan, ResumeEntry};
 use super::{update, App, Msg};
@@ -34,6 +35,10 @@ pub enum HomeCardMsg {
     FocusSkip,
     ResumeLoaded(Vec<ResumeEntry>),
     Reload,
+    /// Read the pull requests again after a failed read.
+    RetryPrs,
+    /// Ask the accounts for their limits again after a failed ask.
+    RetryLimits,
     /// Open the New session menu for this project.
     StartIn(String),
     /// Open Resume narrowed to this project.
@@ -92,6 +97,11 @@ pub(super) fn update_cards(app: &mut App, message: HomeCardMsg) -> Task<Msg> {
             app.home.cards.resume = Some(entries);
         }
         HomeCardMsg::Reload => return home_read(app),
+        HomeCardMsg::RetryPrs => {
+            app.home.pr_gate = Default::default();
+            return pr_read(app);
+        }
+        HomeCardMsg::RetryLimits => accounts_refresh(app, true),
         HomeCardMsg::StartIn(folder) => {
             change_settings(app, |settings| settings.folder = Some(folder));
             return update(app, Msg::ToggleNew);

@@ -219,9 +219,7 @@ fn switch_workspace(app: &mut super::App, folder: Option<String>) -> Task<super:
 /// Whether the page or the side tab must read again: nothing is read yet, or another project was
 /// chosen in the sidebar.
 pub(super) fn follows_elsewhere(app: &super::App) -> bool {
-    let panel = app.layout == super::Layout::Panel
-        && app.settings.sessions.panel_open
-        && app.settings.sessions.panel_tab == crate::sessions_prefs::SideTab::Http;
+    let panel = app.side_tab_on_screen() == Some(crate::sessions_prefs::SideTab::Http);
     if app.layout != super::Layout::Http && !panel {
         return false;
     }

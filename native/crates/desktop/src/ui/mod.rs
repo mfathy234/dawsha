@@ -3,6 +3,7 @@
 //! so the whole app follows one design and a change here reaches every screen.
 //! The spec is `docs/native/design-system.md`.
 
+pub mod account_pill;
 pub mod backdrop;
 pub mod bar;
 pub mod blocks;
@@ -59,6 +60,7 @@ pub mod inventory;
 pub mod key_card;
 pub mod layout;
 pub mod list;
+pub mod live;
 pub mod look;
 pub mod markdown;
 pub mod marks;
@@ -71,6 +73,7 @@ pub mod overlay;
 pub mod palette;
 pub mod pane;
 pub mod pane_split;
+mod pending;
 pub mod picker;
 pub mod pieces;
 pub mod pip;
@@ -124,6 +127,7 @@ pub mod well;
 pub mod wipe;
 pub mod wizard;
 
+pub use account_pill::account_pill;
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
 pub use blocks::{
@@ -146,8 +150,8 @@ pub use button::{
     Kind, Size,
 };
 pub use card::{
-    anchor, card, card_button, card_headed, card_rows, filled, floating_card, region, seam, seam_v,
-    slab, speech, tile, Tile,
+    anchor, card, card_button, card_headed, card_raised, card_rows, filled, floating_card, region,
+    seam, seam_v, slab, speech, tile, Tile,
 };
 pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, method_chip, tinted, ChipSize, Tone};
@@ -173,8 +177,9 @@ pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, named_scroll, page, page_fixed, page_head,
-    page_header, page_scroll, scroll, scroll_fit, scroll_fit_named, scroll_sized, scroll_watched,
-    section, settings_scroll, side_panel, sidebar, top_bar, view_switch, View, SIDE_SCROLL,
+    page_header, page_scroll, scroll, scroll_bare, scroll_fit, scroll_fit_named, scroll_sized,
+    scroll_watched, section, settings_scroll, side_panel, sidebar, top_bar, view_switch, View,
+    SIDE_SCROLL,
 };
 pub use list::{
     data_cell, data_cell_aligned, fit_line, group_header, head_cell, list_row, menu_tab,
@@ -194,6 +199,7 @@ pub use menu::{
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;
+pub use pending::{card_failed, card_loading, skeleton, Shape};
 pub use picker::{compact_picker, picker, select_field, Choice};
 pub use pieces::{
     band, choice, flag, flat_card, framed, list_button, marked, mono_block, pill, surface_card,
@@ -201,7 +207,7 @@ pub use pieces::{
 };
 pub use pip_seat::{seat_clear, seat_give_way, seat_mark, seat_take};
 pub use popover::{anchored, anchored_start};
-pub use project_icon::project_icon;
+pub use project_icon::{project_icon, project_icon_faded};
 pub use review::{
     diff_line, diff_pair, diff_side, draft_box, surface_band, thread_card, Code, Comment, DiffMark,
     Half,
@@ -215,7 +221,7 @@ pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use stacked::{legend as stacked_legend, stacked_chart, StackBar};
 pub use states::{
     callout, callout_stacked, empty, empty_line, empty_page, error_block, error_block_flush,
-    loading, skeleton, Severity,
+    loading, Severity,
 };
 pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{file_tabs, panel_tabs, pill_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};

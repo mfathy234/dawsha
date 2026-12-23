@@ -10,6 +10,8 @@ use iced::widget::{column, container, mouse_area, responsive, row, Column, Row, 
 use iced::{Element, Length, Padding};
 
 const PROJECTS_MAX: usize = 8;
+/// The width of the bar that stands for a number not read yet.
+const PENDING_WIDTH: f32 = 56.0;
 
 fn send(message: HomeCardMsg) -> Msg {
     Msg::HomeCard(message)
@@ -17,39 +19,34 @@ fn send(message: HomeCardMsg) -> Msg {
 
 fn stat(
     look: &Look,
-    value: String,
+    value: Option<String>,
     label: &'static str,
     ink: Ink,
     note: Option<String>,
     open: Layout,
 ) -> Element<'static, Msg> {
     let look = *look;
-    // The tiles share the card by what each has to say, so a long number takes room from a short one.
-    let widest = label
-        .split(' ')
-        .map(|word| ui::text_width(word, Role::Secondary, None))
-        .chain(
-            note.iter()
-                .map(|note| ui::text_width(note, Role::Caption, None)),
-        )
-        .fold(ui::text_width(&value, Role::PageTitle, None), f32::max);
-    let weight = (widest + 2.0 * ui::tokens::SP2) as u16;
     // A narrow tile puts what follows the number on a line of its own, so neither is cut.
     let face = responsive(move |size| {
+        let number = value.clone().unwrap_or_default();
         // A long number steps down a size before it is cut.
-        let role = if ui::text_width(&value, Role::PageTitle, None) > size.width {
+        let role = if ui::text_width(&number, Role::PageTitle, None) > size.width {
             Role::CardTitle
         } else {
             Role::PageTitle
         };
-        let mut figure = row![ui::line(&look, role, ink, value.clone())]
+        let figure: Element<'static, Msg> = match &value {
+            Some(value) => ui::line(&look, role, ink, value.clone()).into(),
+            None => ui::skeleton(&look, Length::Fixed(PENDING_WIDTH), 20.0),
+        };
+        let mut figure = row![figure]
             .spacing(ui::tokens::SP1)
             .align_y(iced::Alignment::Center);
         let mut face = column![].spacing(2).width(Length::Fill);
         let small = |note: &String| ui::line(&look, Role::Caption, Ink::Text3, note.clone());
         // A note with no room beside its number goes under it.
         let narrow = note.as_ref().is_some_and(|note| {
-            ui::text_width(&value, role, None)
+            ui::text_width(&number, role, None)
                 + ui::text_width(note, Role::Caption, None)
                 + ui::tokens::SP2
                 > size.width
@@ -79,9 +76,30 @@ fn stat(
             .radius(ui::tokens::R_CONTROL)
             .press(move || vec![Msg::SetLayout(open)]),
     )
-    .width(Length::FillPortion(weight))
+    .width(Length::Fill)
     .height(Length::Fill)
     .into()
+}
+
+/// The brief says a failed read in its head: its tiles have no room for a sentence.
+pub(super) fn brief_tools(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
+    let look = Look::new(p);
+    if app.home.recap_error.is_none() {
+        return Vec::new();
+    }
+    vec![
+        ui::line(
+            &look,
+            Role::Secondary,
+            Ink::Danger,
+            "Could not read today’s work.",
+        )
+        .into(),
+        ui::btn(&look, Kind::Ghost, "Retry")
+            .size(ui::Size::Sm)
+            .on_press(send(HomeCardMsg::Reload))
+            .into(),
+    ]
 }
 
 pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
@@ -108,10 +126,12 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         })
     });
     let none = || "—".to_string();
+    let pending = app.home.recap.is_none() && app.home.recap_error.is_none();
+    let read = |value: String| (!pending).then_some(value);
     let stats: Vec<Element<'static, Msg>> = vec![
         stat(
             &look,
-            facts.needs.to_string(),
+            Some(facts.needs.to_string()),
             "Need you",
             if facts.needs > 0 {
                 Ink::Needs
@@ -123,7 +143,7 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         ),
         stat(
             &look,
-            facts.working.to_string(),
+            Some(facts.working.to_string()),
             "Working",
             Ink::Working,
             None,
@@ -131,7 +151,7 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         ),
         stat(
             &look,
-            done.to_string(),
+            Some(done.to_string()),
             "Done, unseen",
             Ink::Done,
             None,
@@ -139,11 +159,11 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         ),
         stat(
             &look,
-            if facts.total_ms > 0 {
+            read(if facts.total_ms > 0 {
                 span_text(facts.total_ms)
             } else {
                 none()
-            },
+            }),
             "Time today",
             Ink::Text,
             trend,
@@ -151,9 +171,11 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         ),
         stat(
             &look,
-            facts
-                .cost_usd
-                .map_or_else(none, |cost| format!("${cost:.2}")),
+            read(
+                facts
+                    .cost_usd
+                    .map_or_else(none, |cost| format!("${cost:.2}")),
+            ),
             "Spend today",
             Ink::Text,
             None,
@@ -161,11 +183,11 @@ pub(super) fn brief_body(app: &App, p: Palette) -> Element<'static, Msg> {
         ),
         stat(
             &look,
-            if facts.files > 0 {
+            read(if facts.files > 0 {
                 (facts.added + facts.removed).to_string()
             } else {
                 none()
-            },
+            }),
             "Lines committed",
             Ink::Text,
             (facts.files > 0).then(|| format!("+{} −{}", facts.added, facts.removed)),
@@ -332,7 +354,10 @@ pub(super) fn projects_body(app: &App, p: Palette) -> Element<'static, Msg> {
         );
         let name = name_of(folder);
         let row = ui::list_row(&look, name.clone())
-            .lead(ui::Lead::Element(ui::avatar(&look, &name)))
+            .lead(ui::Lead::Element(
+                super::sidebar::picture(app, folder, ui::tokens::H_SM)
+                    .unwrap_or_else(|| ui::avatar(&look, &name)),
+            ))
             .secondary(meta.join(" · "))
             .trailing(ui::icon_btn(
                 &look,

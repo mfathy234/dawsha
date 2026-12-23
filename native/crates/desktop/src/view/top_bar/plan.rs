@@ -12,7 +12,7 @@ const ICONS_UNDER: f32 = 1100.0;
 const WORDS_UNDER: f32 = 1600.0;
 /// Under this width New session is its icon.
 const LONG_NEW_UNDER: f32 = 1280.0;
-/// Up to this width the rings have no agent marks and View no word.
+/// Up to this width View has no word.
 const BARE_UP_TO: f32 = 900.0;
 
 const NEEDS: f32 = 104.0;
@@ -36,9 +36,10 @@ pub(super) struct Plan {
     pub words: bool,
     pub title: bool,
     pub long_new: bool,
+    /// The account button has its name.
     pub account: bool,
-    /// The agent marks beside the rings.
-    pub marks: bool,
+    /// What stands beside each agent's mark.
+    pub limits: limits::Parts,
     pub view_button: bool,
     pub view_word: bool,
     pub rings: bool,
@@ -47,11 +48,6 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    /// One small ring per agent instead of each window's lettered ring.
-    pub(super) fn compact(&self) -> bool {
-        self.icons || !self.long_new
-    }
-
     /// Where the View menu hangs: under its button.
     pub(super) fn view_menu_x(&self) -> f32 {
         SP4 + logo_width(self.title) + SP2 + self.nav + SP2 + layouts_width(self.words) + SP1
@@ -101,16 +97,17 @@ fn need(app: &App, plan: &Plan) -> f32 {
         };
     }
     if plan.rings {
-        sum += limits::width(&limits::usage(app), plan.compact(), plan.marks) + SP1;
+        sum += limits::width(&limits::usage(app), plan.limits) + SP1;
     }
-    if let Some(name) = limits::account(app).filter(|_| plan.account) {
-        sum += ui::text_width(&name, Role::Label, None) + 2.0 * SP3 + SP1;
+    if let Some(face) = limits::face(app) {
+        sum += limits::face_width(&face, plan.account) + SP1;
     }
     sum
 }
 
 /// Decides what fits. In order: the layouts' words, the views' words, the words of New session,
-/// the account name with the agent marks, the View word and, as a last resort, the limits.
+/// the account name, the View word, the update's words, the usage numbers and the second ring.
+/// The agents' marks and one ring each always stay.
 pub(super) fn plan(app: &App, width: f32) -> Plan {
     let words: f32 = VIEWS.iter().map(|(label, ..)| view_width(label)).sum();
     let current = VIEWS
@@ -124,8 +121,11 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
         words: width >= WORDS_UNDER,
         title: width > 1720.0,
         long_new: width >= LONG_NEW_UNDER,
-        account: limits::account(app).is_some(),
-        marks: width > BARE_UP_TO,
+        account: true,
+        limits: limits::Parts {
+            percent: true,
+            both: true,
+        },
         view_button: is_sessions(app.layout),
         view_word: width > BARE_UP_TO,
         rings: !limits::usage(app).is_empty(),
@@ -135,21 +135,19 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
     if plan.icons {
         plan.nav = as_icons;
     }
-    let steps: [fn(&mut Plan, f32); 8] = [
+    let steps: [fn(&mut Plan, f32); 9] = [
         |plan, _| plan.words = false,
         |plan, as_icons| {
             plan.icons = true;
             plan.nav = as_icons;
         },
         |plan, _| plan.long_new = false,
-        |plan, _| {
-            plan.account = false;
-            plan.marks = false;
-        },
+        |plan, _| plan.account = false,
         |plan, _| plan.view_word = false,
         |plan, _| plan.update = Update::Short,
         |plan, _| plan.update = Update::Icon,
-        |plan, _| plan.rings = false,
+        |plan, _| plan.limits.percent = false,
+        |plan, _| plan.limits.both = false,
     ];
     for step in steps {
         if need(app, &plan) <= width {

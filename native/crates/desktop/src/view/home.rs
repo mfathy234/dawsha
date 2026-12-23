@@ -18,7 +18,7 @@ use super::home_edit::{edit_bar, handle, remove_tool};
 use super::home_limits::limits_column;
 use super::home_lists::{prs_body, prs_tools, resume_body, resume_tools, todo_body, todo_tools};
 use super::home_needs::{needs_body, needs_tools};
-use super::home_overview::{actions_body, brief_body, focus_body, projects_body};
+use super::home_overview::{actions_body, brief_body, brief_tools, focus_body, projects_body};
 use super::home_pip::pip_card;
 use super::home_ports::ports_body;
 use super::home_pr::{pr_body, pr_tools};
@@ -32,7 +32,7 @@ mod recap;
 mod sessions;
 
 use self::recap::{recap_body, usage_body, week_body};
-use self::sessions::{session_groups, sessions_body};
+use self::sessions::{session_groups, sessions_body, sessions_tools};
 
 /// The height of a grid row and the gap between cells, comfortable then compact.
 const ROWS: [(f32, f32); 2] = [(64.0, 16.0), (52.0, 10.0)];
@@ -116,6 +116,22 @@ fn spot(cell: Cell, natural: bool) -> placed::GridSpot {
     }
 }
 
+/// Whether the card already shows an answer and another read for it is running.
+fn refreshing(app: &App, id: &str) -> bool {
+    let home = &app.home;
+    let accounts = &app.panel.accounts;
+    match id {
+        "day" | "summary" | "brief" | "recap" => home.loading && home.recap.is_some(),
+        "week" => home.loading && home.reports.is_some(),
+        "tokens" | "usage" => home.loading && home.usage.is_some(),
+        "pr" | "prs" => home.pr_loading && home.pr.is_some(),
+        "resume" => home.cards.resume_loading && home.cards.resume.is_some(),
+        "upnext" => accounts.busy && accounts.view.is_some(),
+        "ports" => app.services.ports_busy && app.services.ports.is_some(),
+        _ => false,
+    }
+}
+
 /// One card, with its handle and remove button while Home is customized.
 fn widget<'a>(
     app: &'a App,
@@ -147,6 +163,8 @@ fn widget<'a>(
         let lead = editing.then(|| handle(id, p));
         if editing {
             tools = vec![remove_tool(id, who, p)];
+        } else if refreshing(app, id) {
+            tools.insert(0, ui::spinner::spinner(&look));
         }
         dash::panel_card(&look, lead, title, tools, body, editing)
     };
@@ -171,11 +189,11 @@ fn widget<'a>(
         "upnext" => card(upnext_tools(app, p), list(upnext_body(app, p))),
         "scheduled" => card(scheduled_tools(p), list(scheduled_body(app, p))),
         "tokens" => card(Vec::new(), list(tokens_body(app, p))),
-        "sessions" => card(Vec::new(), list(sessions_body(app, groups, p))),
+        "sessions" => card(sessions_tools(p), list(sessions_body(app, groups, p))),
         "recap" => card(Vec::new(), list(recap_body(app, p))),
         "week" => card(Vec::new(), list(week_body(app, p))),
         "usage" => card(Vec::new(), list(usage_body(app, p))),
-        "brief" => card(Vec::new(), brief_body(app, p)),
+        "brief" => card(brief_tools(app, p), brief_body(app, p)),
         "summary" => card(summary_tools(p), list(summary_body(app, p))),
         "focus" => card(Vec::new(), list(focus_body(app, p))),
         "projects" => card(Vec::new(), list(projects_body(app, p))),

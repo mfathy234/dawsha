@@ -2,7 +2,7 @@
 //! started each one.
 
 use crate::app::{App, Msg};
-use crate::services_ui::now_millis;
+use crate::services_ui::{now_millis, Msg as ServicesMsg};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Look, Role};
 use dawsha_services::dev_port_actions::{format_uptime, visible_ports};
@@ -17,24 +17,31 @@ const PORT_WIDTH: f32 = 72.0;
 
 pub(super) fn ports_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let body: Column<'static, Msg> = match (&app.services.ports, &app.services.ports_error) {
-        (_, Some(error)) => column![ui::tc(&look, Role::Secondary, Ink::Danger, error.clone())],
-        (None, None) => column![ui::empty_line(&look, "Reading ports…")],
-        (Some(snapshot), None) => {
-            let ports = visible_ports(&snapshot.ports, false);
-            if ports.is_empty() {
-                column![ui::empty_line(&look, "No dev servers running.")]
-            } else {
-                ports
-                    .iter()
-                    .take(LIST_MAX)
-                    .fold(Column::new().spacing(ui::tokens::SP2), |list, port| {
-                        list.push(port_row(&look, port))
-                    })
-            }
+    let mut body = Column::new().spacing(ui::tokens::SP2);
+    if let Some(error) = &app.services.ports_error {
+        body = body.push(ui::card_failed(
+            &look,
+            error.clone(),
+            Msg::Services(ServicesMsg::Refresh),
+        ));
+    }
+    let Some(snapshot) = &app.services.ports else {
+        if app.services.ports_error.is_none() {
+            body = body.push(ui::card_loading(&look, ui::Shape::Lines));
         }
+        return body.into();
     };
-    body.into()
+    let ports = visible_ports(&snapshot.ports, false);
+    if ports.is_empty() {
+        return body
+            .push(ui::empty_line(&look, "No dev servers running."))
+            .into();
+    }
+    ports
+        .iter()
+        .take(LIST_MAX)
+        .fold(body, |list, port| list.push(port_row(&look, port)))
+        .into()
 }
 
 fn port_row(look: &Look, port: &DevPort) -> Element<'static, Msg> {

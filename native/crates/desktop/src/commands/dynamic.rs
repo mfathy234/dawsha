@@ -9,7 +9,7 @@ use crate::app::tabs::TabsMsg;
 use crate::app::turns::TurnMsg;
 use crate::app::{App, Msg};
 use crate::pane::Kind;
-use crate::panel::{Confirm, PanelTab};
+use crate::panel::Confirm;
 use crate::services::AccountOp;
 
 const AGENTS: [(Kind, &str, &str, usize); 3] = [
@@ -152,7 +152,7 @@ fn accounts(app: &App) -> Vec<Command> {
         "account.manage".into(),
         "Manage Claude accounts".into(),
         "Actions",
-        Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Accounts)),
+        Msg::ManageAccounts,
     );
     manage.keywords = Some("claude accounts settings switch login".into());
     manage.search_only = true;

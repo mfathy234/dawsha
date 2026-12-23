@@ -2,8 +2,11 @@
 
 const BAR_PX: f32 = 96.0;
 const TILE_COUNT: usize = 3;
+const WEEK_PX: f32 = 110.0;
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-use crate::app::{App, Msg};
+use crate::app::{App, HomeCardMsg, Msg};
 use crate::home::{bar_heights, changes_text, span_text};
 use crate::home_data::HomeUsage;
 use crate::theme::Palette;
@@ -12,18 +15,22 @@ use chrono::{Local, Timelike};
 use dawsha_agents::scan::Agent;
 use dawsha_recap::work_dashboard::{active_ms, WorkReport};
 use dawsha_recap::work_recap::{RecapRow, TodayRecap};
-use iced::widget::{column, Column, Row};
+use iced::widget::{column, row, Column, Row};
 use iced::{Element, Length};
 
 pub(super) fn recap_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if let Some(error) = &app.home.recap_error {
-        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
+        body = body.push(ui::card_failed(
+            &look,
+            error.clone(),
+            Msg::HomeCard(HomeCardMsg::Reload),
+        ));
     }
     match &app.home.recap {
         None if app.home.recap_error.is_none() => {
-            body = body.push(ui::empty_line(&look, "Reading today’s sessions…"))
+            body = body.push(ui::card_loading(&look, ui::Shape::Lines))
         }
         None => {}
         Some(recap) => body = body.push(recap_rows(recap, p)),
@@ -47,36 +54,100 @@ pub(super) fn recap_body(app: &App, p: Palette) -> Element<'static, Msg> {
     body.into()
 }
 
-/// The weekly work card: active time this week compared with last week at the same point.
+/// The weekly work card: active time this week, the streak and the hours of each day.
 pub(super) fn week_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
-    let body = match &app.home.reports {
-        Some(reports) => {
-            let now = crate::services::now_millis();
-            let elapsed = now.saturating_sub(reports[1].start);
-            let current = period_total(&reports[1], reports[1].start, now);
-            let previous = period_total(
-                &reports[2],
-                reports[2].start,
-                reports[2].start.saturating_add(elapsed),
-            );
-            let mut days = Column::new().spacing(ui::tokens::SP2).push(ui::tc(
-                &look,
-                Role::SectionTitle,
-                Ink::Text,
-                format!("{} this week", crate::home::span_text(current)),
-            ));
-            days = days.push(ui::tc(
-                &look,
-                Role::Secondary,
-                Ink::Text2,
-                compare_text("Against last week at this point", current, previous),
-            ));
-            days
+    let mut body = Column::new().spacing(ui::tokens::SP3);
+    if app.home.reports_error.is_some() {
+        body = body.push(ui::card_failed(
+            &look,
+            "Could not read this week.",
+            Msg::HomeCard(HomeCardMsg::Reload),
+        ));
+    }
+    let Some(reports) = &app.home.reports else {
+        if app.home.reports_error.is_none() {
+            body = body.push(ui::card_loading(&look, ui::Shape::Chart(WEEK_PX)));
         }
-        None => Column::new().push(ui::empty_line(&look, "Reading this week…")),
+        return body.into();
     };
-    body.into()
+    let now = crate::services::now_millis();
+    let start = reports[1].start;
+    let current = period_total(&reports[1], start, now);
+    let previous = period_total(
+        &reports[2],
+        reports[2].start,
+        reports[2].start.saturating_add(now.saturating_sub(start)),
+    );
+    let (daily, today) = daily_totals(&reports[1], now);
+    let worked = daily.iter().filter(|ms| **ms > 0).count() as i64;
+    let mut figure = row![
+        ui::t(&look, Role::PageTitle, span_text(current)),
+        ui::tc(&look, Role::Secondary, Ink::Text3, "this week"),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    if previous > 0 {
+        let change = current.saturating_sub(previous).saturating_mul(100) / previous;
+        figure = figure.push(ui::tc(
+            &look,
+            Role::Secondary,
+            if change >= 0 { Ink::Done } else { Ink::Text3 },
+            format!("{}{change}%", if change >= 0 { "+" } else { "" }),
+        ));
+    }
+    let average = match worked {
+        0 => "—".to_string(),
+        days => span_text(current / days),
+    };
+    let fact = |value: String, label: &'static str| {
+        row![
+            ui::t(&look, Role::Label, value),
+            ui::tc(&look, Role::Secondary, Ink::Text3, label),
+        ]
+        .align_y(iced::Alignment::Center)
+    };
+    let facts = row![
+        fact(average, " avg/day"),
+        fact(streak(&daily, today).to_string(), "-day streak"),
+    ]
+    .spacing(ui::tokens::SP4);
+    let most = daily.iter().copied().max().unwrap_or(0).max(1);
+    let columns = daily
+        .iter()
+        .zip(WEEKDAYS)
+        .enumerate()
+        .map(|(at, (ms, label))| dash::ChartColumn {
+            share: *ms as f32 / most as f32,
+            label: label.to_string(),
+            current: at == today,
+        })
+        .collect();
+    body.push(row![figure, facts].spacing(ui::tokens::SP4).wrap())
+        .push(dash::column_chart(&look, columns, WEEK_PX))
+        .into()
+}
+
+/// The active time of each day of the report's week, and which of them is today.
+fn daily_totals(report: &WorkReport, now: i64) -> ([i64; 7], usize) {
+    let day = |at: i64| crate::home_day::day_start(report.start + at * DAY_MS + DAY_MS / 2);
+    let mut daily = [0; 7];
+    let mut today = 0;
+    for (at, total) in daily.iter_mut().enumerate() {
+        let from = day(at as i64);
+        let to = day(at as i64 + 1).min(now);
+        if from <= now {
+            today = at;
+            *total = period_total(report, from, to);
+        }
+    }
+    (daily, today)
+}
+
+/// The days worked in a row up to today, not broken by a today with nothing yet.
+fn streak(daily: &[i64; 7], today: usize) -> usize {
+    let end = if daily[today] > 0 { today + 1 } else { today };
+    daily[..end].iter().rev().take_while(|ms| **ms > 0).count()
 }
 
 fn period_total(report: &WorkReport, start: i64, end: i64) -> i64 {
@@ -150,11 +221,15 @@ pub(super) fn usage_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let mut body = Column::new().spacing(ui::tokens::SP3);
     if let Some(error) = &app.home.usage_error {
-        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
+        body = body.push(ui::card_failed(
+            &look,
+            error.clone(),
+            Msg::HomeCard(HomeCardMsg::Reload),
+        ));
     }
     match &app.home.usage {
         None if app.home.usage_error.is_none() => {
-            body = body.push(ui::empty_line(&look, "Reading usage…"))
+            body = body.push(ui::card_loading(&look, ui::Shape::Chart(BAR_PX)))
         }
         None => {}
         Some(usage) => body = usage_rows(body, usage, p),

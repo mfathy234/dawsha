@@ -143,6 +143,10 @@ pub enum SidebarMsg {
     Maximize(u64),
     /// A pane header's "In this chat": the side panel on this session.
     PaneInfo(u64),
+    /// Show what a pane's chat used.
+    PaneInventory(u64),
+    /// The pane header's button: shows what the chat used, or closes the panel that shows it.
+    ToggleInventory(u64),
     /// Fold the sidebar to the rail, or open it.
     Collapse,
     /// Open the side panel on this tab.

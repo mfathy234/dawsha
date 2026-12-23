@@ -186,6 +186,7 @@ pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
         SettingsMsg::ResetTheme => super::change_settings(app, |s| {
             s.theme = Theme::GridDark;
             s.accent = Accent::Emerald;
+            s.theme_accent.clear();
         }),
         SettingsMsg::OpenLayout(layout) => {
             super::change_settings(app, |s| s.sessions.layout = layout)

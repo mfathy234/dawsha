@@ -12,7 +12,7 @@ use crate::frame::model::{status_line, State};
 use crate::frame::project::{Project, Sort};
 use crate::theme::Palette;
 use crate::ui::{self, Anchor, Ink, Lead, Look, Role};
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, row};
 use iced::{Alignment, Element, Length};
 
 /// Wide enough for the longest entry, "Remove … from Dawsha…".
@@ -68,12 +68,12 @@ fn popup<'a>(app: &'a App, look: &Look, menu: &Menu) -> Element<'a, Msg> {
         Menu::Flyout(id, top) => (
             app.sidebar_width() + ui::tokens::SP1,
             *top,
-            260.0,
+            280.0,
             flyout_items(app, look, &data, id),
         ),
     };
     // Kept inside the window, so the last row's menu opens upwards.
-    let tall = 34.0 * items.len() as f32 + 8.0;
+    let tall = 34.0 * items.len() as f32 + 24.0;
     let top = top.min(app.window.height - tall - ui::tokens::SP2).max(0.0);
     let close = Msg::Sidebar(SidebarMsg::Menu(menu.clone()));
     ui::popup_layer(ui::menu(look, width, items), Anchor::At(x, top), close)
@@ -115,26 +115,9 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
         return Vec::new();
     };
     let there = !data.missing.contains(id);
-    let start = |i: usize| {
-        (there && app.link.is_some()).then(|| Msg::Sidebar(SidebarMsg::Start(id.to_string(), i)))
-    };
     let ready = |msg: SidebarMsg| there.then(|| Msg::Sidebar(msg));
-    let mut items: Vec<Element<'a, Msg>> = LAUNCHERS
-        .iter()
-        .enumerate()
-        .skip(1)
-        .map(|(i, (kind, _, _))| {
-            let mark = super::super::home_marks::agent_mark(look, *kind, app.settings.theme);
-            ui::menu_item(
-                look,
-                Lead::Element(mark),
-                format!("{} session", kind.label()),
-                None,
-                false,
-                start(i),
-            )
-        })
-        .collect();
+    let mut items = start_items(app, look, data, project);
+    items.push(ui::menu_separator(look));
     items.push(item(
         look,
         format!(
@@ -148,7 +131,6 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
         "Open in Files",
         ready(SidebarMsg::Files(id.to_string())),
     ));
-    items.push(item(look, "Open terminal here", start(0)));
     let project_act = |msg: ProjectMsg| send(SidebarMsg::Project(msg));
     let limit = if app.settings.care.limit(id).is_some() {
         "Change spending limit…"
@@ -274,16 +256,23 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
     let Some(project) = data.projects.iter().find(|p| p.id == id) else {
         return Vec::new();
     };
-    let mut head = row![container(ui::menu_group(
+    let mut head = column![ui::frame::cut_line(
         look,
-        ui::fit_text(&project.name, 28)
-    ))]
-    .align_y(Alignment::Center);
+        Role::Label,
+        Ink::Text,
+        project.name.clone()
+    )];
     if let Some(branch) = branch_of(app, &project.folder) {
-        head = head
-            .push(Space::new().width(Length::Fill))
-            .push(ui::menu_group(look, ui::fit_text(branch, 18)));
+        head = head.push(ui::frame::cut_line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            branch.to_string(),
+        ));
     }
+    let head = container(head)
+        .width(Length::Fill)
+        .padding([ui::tokens::SP2, 10.0]);
     let mut items: Vec<Element<'a, Msg>> = vec![head.into()];
     let own: Vec<_> = data.sessions.iter().filter(|s| s.project == id).collect();
     if own.is_empty() {
@@ -304,11 +293,7 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
         ));
     }
     items.push(ui::menu_separator(look));
-    let launcher = default_launcher(project);
-    let start = (!data.missing.contains(id) && app.link.is_some())
-        .then(|| Msg::Sidebar(SidebarMsg::Start(id.to_string(), launcher)));
-    let agent = LAUNCHERS[launcher].0.label();
-    items.push(item(look, format!("New {agent} session"), start));
+    items.extend(start_items(app, look, data, project));
     if data.missing.contains(id) {
         items.push(item(
             look,
@@ -340,8 +325,39 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
     items
 }
 
+/// One row for each agent that can be started, the project's own first, then a plain shell.
+fn start_items<'a>(
+    app: &App,
+    look: &Look,
+    data: &Data,
+    project: &Project,
+) -> Vec<Element<'a, Msg>> {
+    let there = !data.missing.contains(&project.id) && app.link.is_some();
+    let start = |i: usize| there.then(|| Msg::Sidebar(SidebarMsg::Start(project.id.clone(), i)));
+    let installed = crate::home_limits::installed();
+    let own = default_launcher(project);
+    let mut agents: Vec<usize> = (1..LAUNCHERS.len())
+        .filter(|&i| installed.is_none_or(|names| names.contains(&LAUNCHERS[i].0.label())))
+        .collect();
+    agents.sort_by_key(|&i| i != own);
+    agents
+        .into_iter()
+        .chain([0])
+        .map(|i| {
+            let kind = LAUNCHERS[i].0;
+            let label = if i == 0 {
+                "New shell".to_string()
+            } else {
+                format!("New {} session", kind.label())
+            };
+            let mark = super::super::home_marks::agent_mark(look, kind, app.settings.theme);
+            ui::menu_item(look, Lead::Element(mark), label, None, false, start(i))
+        })
+        .collect()
+}
+
 /// The launcher of the project's agent; Claude Code when none is saved.
-fn default_launcher(project: &Project) -> usize {
+pub(super) fn default_launcher(project: &Project) -> usize {
     let saved = project.extra.get("defaultAgent").and_then(|v| v.as_str());
     LAUNCHERS
         .iter()

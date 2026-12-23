@@ -5,11 +5,12 @@ use crate::files_ui::{FilesMsg, ScmAction, ScmBranch, ScmMenu, ScmQuickAction, S
 use crate::theme::Palette;
 use crate::ui::{self, Anchor, Ink, Lead, Look, Role};
 use crate::worktree_picker::branch_name_problem;
-use iced::widget::{column, container};
-use iced::{Element, Length};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, Space};
+use iced::{Element, Length, Padding};
 
 const WIDTH: f32 = 290.0;
-const ROW: f32 = 34.0;
+const ROW: f32 = 32.0;
 /// Branch lists longer than this scroll.
 const LIST: f32 = 272.0;
 
@@ -54,17 +55,37 @@ fn ago(stamp: u64, now: u64) -> Option<String> {
     })
 }
 
+/// A branch and how long ago it was committed to; the current one is filled and ticked.
 fn branch_row<'a>(look: &Look, branch: &ScmBranch, now: u64) -> Element<'a, Msg> {
-    let message =
-        (!branch.current).then(|| pick(FilesMsg::ScmQuick(ScmQuickAction::Switch(branch.clone()))));
-    ui::menu_item(
-        look,
-        Lead::None,
+    let message = if branch.current {
+        act(FilesMsg::MenusClose)
+    } else {
+        pick(FilesMsg::ScmQuick(ScmQuickAction::Switch(branch.clone())))
+    };
+    let look = *look;
+    let current = branch.current;
+    let name = container(ui::fit_line(
+        &look,
+        Role::Body,
+        Ink::Text,
         format!("\u{200E}{}", branch.name),
-        ago(branch.date, now),
-        branch.current,
-        message.or_else(|| Some(act(FilesMsg::MenusClose))),
-    )
+    ))
+    .width(Length::Fill)
+    .clip(true);
+    let mut content = row![name]
+        .spacing(ui::tokens::SP2)
+        .align_y(Vertical::Center);
+    if let Some(words) = ago(branch.date, now) {
+        content = content.push(ui::line(&look, Role::Secondary, Ink::Text3, words));
+    }
+    content = content.push(if current {
+        ui::icon_sized(ui::icons::CHECK, ui::tokens::ICON_SM, look.p.text2)
+    } else {
+        Space::new()
+            .width(Length::Fixed(ui::tokens::ICON_SM))
+            .into()
+    });
+    ui::menu::menu_face(&look, content, ROW, current, message)
 }
 
 /// The find-or-create field, recent and remote branches, New branch and the repository actions.
@@ -149,7 +170,7 @@ pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>,
         scm.branch_name.clone(),
     )
     .id(crate::files_ui::branch_field_id())
-    .compact()
+    .height(ROW)
     .on_input(|value| act(FilesMsg::ScmBranchName(value)));
     if let Some(message) = first {
         field = field.on_submit(message);
@@ -166,6 +187,12 @@ pub(super) fn branch_menu<'a>(app: &App, look: &Look) -> (Vec<Element<'a, Msg>>,
         .status
         .as_ref()
         .is_some_and(|status| status.info.upstream.is_some());
+    let field = container(field).padding(Padding {
+        top: ui::tokens::SP1,
+        right: ui::tokens::SP1,
+        bottom: ui::tokens::SP1 + ui::tokens::SP_H,
+        left: ui::tokens::SP1,
+    });
     let items = vec![
         field.into(),
         rows,

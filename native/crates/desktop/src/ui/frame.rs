@@ -192,7 +192,17 @@ pub fn project_tile<'a, M: 'a>(
     quiet: bool,
 ) -> Element<'a, M> {
     if let Some(path) = icon {
-        return super::project_icon(path, 20.0);
+        let (raised, ring) = (look.p.raised, look.line);
+        return container(super::project_icon(path, 14.0))
+            .center_x(Length::Fixed(20.0))
+            .center_y(Length::Fixed(20.0))
+            .style(move |_| {
+                let mut style = filled(raised, R_BADGE);
+                style.border.color = ring;
+                style.border.width = 1.0;
+                style
+            })
+            .into();
     }
     let tone = rgb(color);
     let (tint, ink) = if look.light {
@@ -235,6 +245,10 @@ pub struct RailTile {
     pub selected: bool,
     /// How many sessions wait for the user.
     pub needs: usize,
+    /// A session finished and was not looked at.
+    pub unread: bool,
+    /// The pointer is on it.
+    pub hovered: bool,
 }
 
 /// A 40 px project tile of the folded sidebar.
@@ -252,8 +266,17 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
         .font(super::fonts::ui_semi())
         .color(ink);
     let selected = tile.selected;
+    let faded = if tile.open || selected || tile.hovered {
+        if tile.open {
+            1.0
+        } else {
+            0.85
+        }
+    } else {
+        0.55
+    };
     let inside: Element<'a, M> = match tile.icon.as_deref() {
-        Some(path) => super::project_icon(path, 24.0),
+        Some(path) => super::project_icon_faded(path, 24.0, faded),
         None => letters.into(),
     };
     let face = super::press::press(container(inside).center(Length::Fill))
@@ -278,7 +301,15 @@ pub fn rail_tile<'a, M: Clone + 'a>(look: &Look, tile: RailTile, on_press: M) ->
                 ..iced::widget::button::Style::default()
             }
         });
-    let mark_height = if selected { 32.0 } else { 0.0 };
+    let mark_height = if selected {
+        32.0
+    } else if tile.hovered {
+        20.0
+    } else if tile.unread {
+        8.0
+    } else {
+        0.0
+    };
     let pill = container(
         Space::new()
             .width(Length::Fixed(4.0))

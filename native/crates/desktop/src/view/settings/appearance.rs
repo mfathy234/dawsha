@@ -74,7 +74,9 @@ pub(super) fn theme_grid(app: &App, look: &Look, inner: f32) -> Element<'static,
 }
 
 fn theme_block<'a>(app: &App, look: &Look) -> Item<'a> {
-    let changed = app.settings.theme != Theme::GridDark || app.settings.accent != Accent::Emerald;
+    let changed = app.settings.theme != Theme::GridDark
+        || app.settings.accent != Accent::Emerald
+        || !app.settings.theme_accent.is_empty();
     let reset = ui::btn(look, Kind::Ghost, "Reset")
         .size(ui::Size::Sm)
         .on_press_maybe(changed.then(|| send(SettingsMsg::ResetTheme)));

@@ -44,6 +44,10 @@ pub(super) fn upnext_body(app: &App, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let now = now_millis();
     let slots = slots(app, now);
+    let accounts = &app.panel.accounts;
+    if slots.is_empty() && accounts.busy && accounts.view.is_none() {
+        return ui::card_loading(&look, ui::Shape::Lines);
+    }
     if slots.is_empty() {
         return ui::empty_line(&look, "No scheduled runs or limit resets.");
     }

@@ -254,7 +254,7 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
     );
     push(keyed(app, timeline, "session.timeline"));
     if pane.kind.agent().is_some() {
-        let chat = Msg::Sidebar(SidebarMsg::PaneInfo(session));
+        let chat = Msg::Sidebar(SidebarMsg::PaneInventory(session));
         let chat = item("In this chat", icons::INVENTORY, chat);
         push(keyed(app, chat, "pane.inventory"));
     }

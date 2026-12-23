@@ -21,7 +21,11 @@ pub(in crate::view) fn rings_room(app: &App) -> f32 {
     let rings = if all.is_empty() {
         0.0
     } else {
-        limits::width(&all, true, false) + SP3
+        let parts = limits::Parts {
+            percent: false,
+            both: false,
+        };
+        limits::width(&all, parts) + SP3
     };
     rings + H_MD + SP3
 }
@@ -65,9 +69,11 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     }
     let usage = limits::usage(app);
     if !usage.is_empty() && app.layout != Layout::Files {
-        let compact = tabs || width < 760.0;
-        let marks = !tabs && width >= 640.0;
-        bar = bar.push(limits::rings(app, &look, usage, compact, marks));
+        let parts = limits::Parts {
+            percent: !tabs && width >= 760.0,
+            both: !tabs && width >= 640.0,
+        };
+        bar = bar.push(limits::rings(app, &look, usage, parts));
     }
     if has_panel_toggle(app) {
         bar = bar.push(ui::icon_btn(

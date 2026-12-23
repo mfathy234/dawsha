@@ -52,8 +52,27 @@ pub(super) fn icon_of<'a>(app: &'a App, folder: &str) -> Option<&'a str> {
     if app.settings.sidebar.projects.iter().any(|p| initials(&p)) {
         return None;
     }
-    let recent = recent_of(app, folder)?;
-    app.home.icon_paths.get(recent)?.as_deref()
+    let found = app
+        .home
+        .icon_paths
+        .get(folder)
+        .or_else(|| app.home.icon_paths.get(recent_of(app, folder)?))?;
+    found.as_deref()
+}
+
+/// The project's picture at `size`, where a list would otherwise draw a folder.
+pub(in crate::view) fn picture<'a, M: 'a>(
+    app: &App,
+    folder: &str,
+    size: f32,
+) -> Option<iced::Element<'a, M>> {
+    icon_of(app, folder).map(|path| ui::project_icon(path, size))
+}
+
+/// [`picture`] as the lead of a row, or the folder icon.
+pub(in crate::view) fn folder_lead<'a, M: 'a>(app: &App, folder: &str) -> ui::Lead<'a, M> {
+    picture(app, folder, ui::tokens::ICON_MD)
+        .map_or(ui::Lead::Icon(icons::FOLDER), ui::Lead::Element)
 }
 
 /// Groups the projects and sessions into rows.

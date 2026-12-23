@@ -12,7 +12,7 @@ mod todo;
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, SessionState};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
+use crate::ui::{self, icons, Ink, Look, Role};
 use iced::widget::{column, container, mouse_area, row, Column, Space};
 use iced::{Alignment, Element, Length, Padding};
 
@@ -20,9 +20,9 @@ use iced::{Alignment, Element, Length, Padding};
 pub(in crate::view) fn in_chat_body(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.panel.session;
-    let mut body = Column::new().spacing(ui::tokens::SP3);
-    if let Some(note) = note(app) {
-        body = body.push(ui::empty_line(&look, note));
+    let mut body = Column::new().spacing(ui::tokens::SP2);
+    if let Some(text) = note(app) {
+        body = body.push(boxed_note(&look, text));
     }
     if let Some(hint) = stuck(app) {
         body = body.push(ui::empty_line(&look, hint));
@@ -37,22 +37,24 @@ pub(in crate::view) fn in_chat_body(app: &App, p: Palette, width: f32) -> Elemen
         return body.into();
     }
     if state.inventory.truncated {
-        body = body.push(ui::empty_line(
+        body = body.push(boxed_note(
             &look,
-            "This log is very long, so only its newest part is counted.",
+            "This log is very long, so only its newest part is counted.".to_string(),
         ));
     }
     let helpers = helpers::helpers(state);
-    let across = if width - 2.0 * ui::tokens::SP4 >= THREE_ACROSS {
-        3
-    } else {
-        2
+    let across = match width - 2.0 * ui::tokens::SP3 {
+        room if room >= FOUR_ACROSS => 4,
+        room if room >= THREE_ACROSS => 3,
+        _ => 2,
     };
     body = body.push(tiles::tiles(app, &look, helpers.running, across));
-    body = body.push(cards(app, &look, helpers).spacing(ui::tokens::SP1));
+    let narrow = width - 2.0 * ui::tokens::SP3 < THREE_ACROSS;
+    body = body.push(cards(app, &look, helpers, narrow));
     body = body.push(
         ui::btn(&look, ui::Kind::Default, "Continue in a new session")
             .size(ui::Size::Sm)
+            .fill()
             .on_press(Msg::InChat(InChatMsg::Continue)),
     );
     let dragging = state.ui.drag.is_some();
@@ -61,7 +63,12 @@ pub(in crate::view) fn in_chat_body(app: &App, p: Palette, width: f32) -> Elemen
 }
 
 /// The cards in the order the person keeps them.
-fn cards<'a>(app: &'a App, look: &Look, helpers: helpers::Helpers) -> Column<'a, Msg> {
+fn cards<'a>(
+    app: &'a App,
+    look: &Look,
+    helpers: helpers::Helpers,
+    narrow: bool,
+) -> Column<'a, Msg> {
     let state = &app.panel.session;
     let folder = folder(app);
     let order = &app.settings.sessions.chat_order;
@@ -72,7 +79,7 @@ fn cards<'a>(app: &'a App, look: &Look, helpers: helpers::Helpers) -> Column<'a,
     for kind in order {
         let next = match kind {
             ChatCard::Todo => Some(todo::todo_card(app, look)),
-            ChatCard::Connectors => Some(connectors::connectors_card(look, state)),
+            ChatCard::Connectors => Some(connectors::connectors_card(look, state, narrow)),
             ChatCard::Files => Some(files::files_card(look, state, folder)),
             ChatCard::Commands => Some(extra::commands_card(look, state)),
             ChatCard::Skills => Some(lists::skills_card(look, state, folder)),
@@ -170,7 +177,11 @@ fn section(kind: ChatCard) -> (&'static str, icons::Icon, Ink) {
     }
 }
 
-const THREE_ACROSS: f32 = 360.0;
+const THREE_ACROSS: f32 = 340.0;
+const FOUR_ACROSS: f32 = 520.0;
+const HEAD: f32 = 44.0;
+const HEAD_COMPACT: f32 = 38.0;
+const HEAD_LEFT: f32 = 20.0;
 const COUNT_COVER: f32 = 48.0;
 const CHEVRON_ROOM: f32 = 32.0;
 
@@ -185,13 +196,14 @@ fn card(
 ) -> Element<'static, Msg> {
     let (title, icon, ink) = section(kind);
     let folded = state.ui.folded.contains(&kind);
-    let mut head = ui::list_row(look, title)
-        .lead(Lead::Element(ui::inventory::section_mark(
-            look, icon, ink, false,
-        )))
-        .on_press(Msg::InChat(InChatMsg::Fold(kind)));
+    let mut head = row![
+        ui::inventory::section_mark(look, icon, ink, false),
+        container(ui::line(look, Role::Label, Ink::Text, title)).width(Length::Fill),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(Alignment::Center);
     if warn && folded {
-        head = head.trailing(ui::icon_ink(
+        head = head.push(ui::icon_ink(
             look,
             icons::CIRCLE_ALERT,
             ui::tokens::ICON_SM,
@@ -199,9 +211,9 @@ fn card(
         ));
     }
     if !count.is_empty() {
-        head = head.trailing(ui::counter(look, Tone::Neutral, count));
+        head = head.push(ui::inventory::count_chip(look, count));
     }
-    head = head.trailing(ui::icon_ink(
+    head = head.push(ui::icon_ink(
         look,
         if folded {
             icons::CHEVRON_RIGHT
@@ -211,13 +223,27 @@ fn card(
         ui::tokens::ICON_SM,
         Ink::Text3,
     ));
+    let tall = if state.ui.compact { HEAD_COMPACT } else { HEAD };
+    let head = ui::inventory::card_head(
+        look,
+        head,
+        tall,
+        HEAD_LEFT,
+        Msg::InChat(InChatMsg::Fold(kind)),
+    );
     let head = iced::widget::hover(head, card_tools(look, kind));
-    let mut body = column![head].spacing(ui::tokens::SP1);
+    let mut body = column![head];
     if !folded {
-        body = body.push(content);
+        let inset = Padding {
+            top: 0.0,
+            right: ui::tokens::SP2,
+            bottom: ui::tokens::SP2,
+            left: ui::tokens::SP2,
+        };
+        body = body.push(container(content).padding(inset));
     }
-    ui::card(look, body)
-        .padding(ui::tokens::SP2)
+    ui::card_raised(look, body)
+        .padding(0)
         .width(Length::Fill)
         .into()
 }
@@ -248,9 +274,27 @@ fn card_tools(look: &Look, kind: ChatCard) -> Element<'static, Msg> {
         .into()
 }
 
-/// The dot on a row the agent has just touched.
-fn live_dot(look: &Look) -> Element<'static, Msg> {
-    ui::icon_sized(icons::CIRCLE, ui::tokens::SP2, look.accent_ink)
+/// A row that slides in or glows when the agent has just added or touched it, with its live dot.
+fn live_row(
+    look: &Look,
+    state: &SessionState,
+    key: &str,
+    row: ui::list::ListRow<'static, Msg>,
+) -> Element<'static, Msg> {
+    let moved = state.ui.moved(key);
+    let row = match moved {
+        Some((at, _)) => row.trailing(ui::live::ping(look, at)),
+        None => row,
+    };
+    ui::live::arrived(look, row, moved)
+}
+
+/// The sentence above the tiles, on a card of its own.
+fn boxed_note(look: &Look, text: String) -> Element<'static, Msg> {
+    ui::card_raised(look, ui::tc(look, Role::Secondary, Ink::Text2, text))
+        .padding(ui::tokens::SP3)
+        .width(Length::Fill)
+        .into()
 }
 
 /// A card's sentence when it has nothing to list.
