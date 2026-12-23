@@ -1,6 +1,8 @@
 //! Data helpers for chat transcripts, slash commands, to-do state, and images.
 
+pub mod bounds;
 pub mod commands;
+pub mod diff;
 pub mod images;
 pub mod markdown;
 pub mod todo;
@@ -28,6 +30,8 @@ pub struct Turn {
     pub image_paths: Vec<std::path::PathBuf>,
     /// Readable reasons a named image could not be shown.
     pub image_errors: Vec<String>,
+    /// The message was longer than the thread keeps.
+    pub truncated: bool,
 }
 
 /// What one tool call did.
@@ -49,6 +53,8 @@ pub struct ToolCall {
     pub change: Option<Change>,
     /// What the call printed, cut to a few thousand characters.
     pub output: String,
+    /// The lines an edit changed.
+    pub diff: Option<diff::ToolDiff>,
     /// The log says the call failed.
     pub failed: bool,
     /// The log holds the call's result.

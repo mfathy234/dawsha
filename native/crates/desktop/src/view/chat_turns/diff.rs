@@ -42,6 +42,22 @@ pub(super) fn view(
     } else {
         rows.len().min(DIFF_FOLD)
     };
+    let body = column![
+        container(lines(app, look, at, rows, shown)).padding([ui::tokens::SP1, 0.0]),
+        diff_foot(look, key, path, (rows, shown, changed_since), folder),
+    ];
+    ui::inset(look, ui::InsetFill::Well, body)
+        .width(Length::Fill)
+        .into()
+}
+
+fn lines(
+    app: &App,
+    look: &Look,
+    at: &At<'_>,
+    rows: &[DiffRow],
+    shown: usize,
+) -> Element<'static, Msg> {
     let digits = rows
         .iter()
         .flat_map(|row| [row.old, row.new])
@@ -53,20 +69,12 @@ pub(super) fn view(
         let line = diff_line(look, item, digits);
         lines = lines.push(comments::line(app, look, at, rows, index, line));
     }
-    let lines: Element<'static, Msg> = if rows.is_empty() {
-        container(ui::empty_line(look, "No text changes to show."))
+    if rows.is_empty() {
+        return container(ui::empty_line(look, "No text changes to show."))
             .padding([ui::tokens::SP1, ui::tokens::SP3])
-            .into()
-    } else {
-        lines.into()
-    };
-    let body = column![
-        container(lines).padding([ui::tokens::SP1, 0.0]),
-        diff_foot(look, key, path, (rows, shown, changed_since), folder),
-    ];
-    ui::inset(look, ui::InsetFill::Well, body)
-        .width(Length::Fill)
-        .into()
+            .into();
+    }
+    lines.into()
 }
 
 fn diff_foot(
@@ -119,25 +127,36 @@ fn diff_foot(
 }
 
 fn diff_line(look: &Look, item: &DiffRow, digits: usize) -> Element<'static, Msg> {
-    let words = |ink, text: String| ui::line(look, Role::MonoSm, ink, text);
-    if item.kind == RowKind::Hunk {
-        return ui::tint_row(None, words(Ink::Text3, item.text.clone()));
-    }
     let number = |value: Option<u64>| {
         let value = value.map_or_else(String::new, |n| n.to_string());
         format!("{value:>digits$}")
     };
-    let (mark, sign, text, color) = match item.kind {
+    let numbers = [number(item.old), number(item.new)];
+    marked_line(look, item.kind, &numbers, item.text.clone())
+}
+
+/// One line of a change: its numbers, its mark and its words, tinted when it was added or removed.
+pub(in crate::view) fn marked_line(
+    look: &Look,
+    kind: RowKind,
+    numbers: &[String],
+    text: String,
+) -> Element<'static, Msg> {
+    let words = |ink, text: String| ui::line(look, Role::MonoSm, ink, text);
+    if kind == RowKind::Hunk {
+        return ui::tint_row(None, words(Ink::Text3, text));
+    }
+    let (mark, sign, ink, color) = match kind {
         RowKind::Add => ("+", Ink::Done, Ink::Text, Some(look.p.done)),
         RowKind::Del => ("−", Ink::Danger, Ink::Text, Some(look.p.err)),
         _ => (" ", Ink::Text3, Ink::Text2, None),
     };
-    let line = row![
-        words(Ink::Text3, number(item.old)),
-        words(Ink::Text3, number(item.new)),
-        words(sign, mark.to_string()),
-        words(text, item.text.clone()),
-    ]
-    .spacing(ui::tokens::SP2);
+    let mut line = iced::widget::Row::new().spacing(ui::tokens::SP2);
+    for number in numbers {
+        line = line.push(words(Ink::Text3, number.clone()));
+    }
+    let line = line
+        .push(words(sign, mark.to_string()))
+        .push(words(ink, text));
     ui::tint_row(color, line)
 }

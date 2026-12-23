@@ -6,32 +6,33 @@ use crate::app::{composer_id, App, Msg};
 use crate::chat::{fuzzy_score, suggestions};
 use crate::saved_prompts::{one_line, text_to_save};
 use crate::theme::Palette;
-use crate::ui::{self, icons, IconSize, Kind, Look, Role, Tone};
+use crate::ui::{self, chat_rows, icons, IconSize, Kind, Look, Role, Tone};
 use iced::alignment::Alignment;
 use iced::widget::{column, container, responsive, row, Column, Row, Space};
 use iced::{Element, Length, Size};
 
 /// How many slash-command suggestions the list shows.
 const SUGGESTION_ROWS: usize = 8;
-/// The widest the thread and composer grow.
-const THREAD_WIDTH: f32 = 720.0;
 const LARGE_WIDTH: f32 = 900.0;
 const LARGE_HEIGHT: f32 = 560.0;
 
 /// The whole Chat view, in place of the pane grid.
 pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body = column![agent_bar(app, &look)]
-        .spacing(ui::tokens::SP3)
-        .max_width(THREAD_WIDTH);
+    let mut body =
+        column![chat_rows::column_beside_bar(agent_bar(app, &look))].spacing(ui::tokens::SP3);
     if let Some(error) = &app.chat.error {
-        body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+        let error = ui::callout(&look, ui::Severity::Error, error.clone(), None);
+        body = body.push(chat_rows::column_beside_bar(error));
     }
     body = body
         .push(chat_thread::thread(app, &look))
-        .push(suggestion_list(app, &look))
-        .push(composer(app, &look));
-    ui::page_fixed(container(body).center_x(Length::Fill))
+        .push(chat_rows::column_beside_bar(suggestion_list(app, &look)))
+        .push(chat_rows::column_beside_bar(composer(app, &look)));
+    container(body)
+        .padding([ui::tokens::SP5, 0.0])
+        .height(Length::Fill)
+        .into()
 }
 
 /// The large picture over the whole window, while one is open.
