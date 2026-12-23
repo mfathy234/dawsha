@@ -4,13 +4,56 @@ use crate::app::http::{HttpLayout, HttpMenu, HttpMsg, HttpState};
 use crate::app::Msg;
 use crate::ui::{self, http_buttons, http_field, Ink, Look, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
 /// Draws `Collection / Folder / name`, the save and layout controls, and the address line.
-pub(super) fn request_area<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
-    column![crumbs(state, look), address_line(state, look)].into()
+pub(super) fn request_area<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
+    let look = *look;
+    responsive(move |size| {
+        let send = Send::fit(state, size.width);
+        column![
+            crumbs(state, &look, send != Send::Hinted, size.width),
+            address_line(state, &look, send)
+        ]
+        .into()
+    })
+    .height(Length::Shrink)
+    .into()
+}
+
+/// The address keeps at least this much, about 24 characters.
+const ADDRESS_MIN: f32 = 230.0;
+
+/// What the address line gives up so that the address stays readable.
+#[derive(Clone, Copy, PartialEq)]
+enum Send {
+    Hinted,
+    Plain,
+    Above,
+}
+
+impl Send {
+    fn fit(state: &HttpState, width: f32) -> Self {
+        let method = ui::text_width(method_label(state), Role::Label, None) + 64.0;
+        let room = width - 2.0 * ui::tokens::SP3 - method - 12.0;
+        if room - 124.0 >= ADDRESS_MIN {
+            Self::Hinted
+        } else if room - 72.0 >= ADDRESS_MIN {
+            Self::Plain
+        } else {
+            Self::Above
+        }
+    }
+}
+
+fn method_label(state: &HttpState) -> &str {
+    match state.request_kind.as_str() {
+        "websocket" => "WebSocket",
+        "graphql" => "GraphQL",
+        _ => state.request_method.as_str(),
+    }
 }
 
 fn folders_of<'a>(
@@ -64,16 +107,19 @@ fn path_of(state: &HttpState) -> String {
     format!("{} /", parts.join(" / "))
 }
 
-fn crumbs<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
+fn crumbs<'a>(state: &HttpState, look: &Look, tight: bool, width: f32) -> Element<'a, Msg> {
     let name_width =
         (ui::text_width(&state.request_name, Role::Label, None) + 24.0).clamp(80.0, 320.0);
+    let folders = ui::fit_width(&path_of(state), 240.0, Role::Secondary, None);
+    // The tab's dot says it too, so the words go when the line has no room for all of them.
+    let controls = if tight { 160.0 } else { 196.0 };
+    let unsaved = ui::text_width(&folders, Role::Secondary, None)
+        + name_width
+        + ui::text_width("· unsaved", Role::Secondary, None)
+        + controls
+        <= width - 36.0;
     let mut path = row![
-        ui::line(
-            look,
-            Role::Secondary,
-            Ink::Text3,
-            ui::fit_width(&path_of(state), 240.0, Role::Secondary, None)
-        ),
+        ui::line(look, Role::Secondary, Ink::Text3, folders),
         container(http_field::cell(
             look,
             "Request name",
@@ -86,7 +132,7 @@ fn crumbs<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
     ]
     .spacing(ui::tokens::SP_H)
     .align_y(Vertical::Center);
-    if state.request_is_dirty {
+    if state.request_is_dirty && unsaved {
         path = path.push(ui::line(look, Role::Secondary, Ink::Text3, "· unsaved"));
     }
     let layout = |icon, tip: &'static str, value: HttpLayout, on: bool| {
@@ -99,15 +145,20 @@ fn crumbs<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
             Some(Msg::Http(HttpMsg::SetLayout(value))),
         )
     };
+    let save = http_buttons::quiet(
+        look,
+        Some(ui::icons::SAVE),
+        "Save",
+        (!tight).then_some("Ctrl S"),
+        false,
+        Msg::Http(HttpMsg::Save),
+    );
     let controls = row![
-        http_buttons::quiet(
-            look,
-            Some(ui::icons::SAVE),
-            "Save",
-            Some("Ctrl S"),
-            false,
-            Msg::Http(HttpMsg::Save),
-        ),
+        if tight {
+            ui::tip_on(look, save, "Save (Ctrl S)")
+        } else {
+            save
+        },
         layout(
             ui::icons::SPLIT_STACK,
             "Response below",
@@ -186,13 +237,9 @@ fn method_menu<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
     ui::menu(look, 190.0, items)
 }
 
-fn address_line<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
+fn address_line<'a>(state: &'a HttpState, look: &Look, send: Send) -> Element<'a, Msg> {
     let socket = state.request_kind == "websocket";
-    let label = match state.request_kind.as_str() {
-        "websocket" => "WebSocket",
-        "graphql" => "GraphQL",
-        _ => state.request_method.as_str(),
-    };
+    let label = method_label(state);
     let method = ui::hung_menu(
         http_buttons::method_button(
             look,
@@ -223,22 +270,32 @@ fn address_line<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         Role::Mono,
         14.0,
     );
-    let mut line = row![method, address].spacing(6).align_y(Vertical::Center);
-    if state.sending {
-        line = line.push(http_buttons::send_button(
-            look,
-            "Cancel",
-            "Esc",
-            Msg::Http(HttpMsg::CancelSend),
-        ));
-    } else if !socket {
-        line = line.push(http_buttons::send_button(
-            look,
-            "Send",
-            "Ctrl ⏎",
-            Msg::Http(HttpMsg::Send),
-        ));
-    }
+    let pill = |label, key: &'static str, message| {
+        let plain = send != Send::Hinted;
+        let button = http_buttons::send_button(look, label, if plain { "" } else { key }, message);
+        if plain {
+            ui::tip_on(look, button, format!("{label} ({key})"))
+        } else {
+            button
+        }
+    };
+    let go = if state.sending {
+        Some(pill("Cancel", "Esc", Msg::Http(HttpMsg::CancelSend)))
+    } else {
+        (!socket).then(|| pill("Send", "Ctrl ⏎", Msg::Http(HttpMsg::Send)))
+    };
+    let line: Element<'a, Msg> = if send == Send::Above && go.is_some() {
+        let first = row![method, Space::new().width(Length::Fill)]
+            .push(go)
+            .align_y(Vertical::Center);
+        column![first, address].spacing(6).into()
+    } else {
+        row![method, address]
+            .push(go)
+            .spacing(6)
+            .align_y(Vertical::Center)
+            .into()
+    };
     container(
         column![line]
             .push(super::http_variables::chips(state, look))

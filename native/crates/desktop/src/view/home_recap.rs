@@ -1,19 +1,18 @@
 //! Work recap and usage cards shown on the Home board.
 
 const BAR_PX: f32 = 96.0;
-const BAR_WIDTH: f32 = 6.0;
 const TILE_COUNT: usize = 3;
 
 use crate::app::{App, Msg};
 use crate::home::{bar_heights, changes_text, span_text};
 use crate::home_data::HomeUsage;
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Look, Role, Tile};
+use crate::ui::{self, dash, Ink, Look, Role, Tile};
 use chrono::{Local, Timelike};
 use dawsha_agents::scan::Agent;
 use dawsha_recap::work_dashboard::{active_ms, WorkReport};
 use dawsha_recap::work_recap::{RecapRow, TodayRecap};
-use iced::widget::{column, Column, Row, Space};
+use iced::widget::{column, Column, Row};
 use iced::{Element, Length};
 
 pub(super) fn recap_body(app: &App, p: Palette) -> Element<'static, Msg> {
@@ -200,22 +199,20 @@ fn week_line(usage: &HomeUsage, p: Palette) -> Element<'static, Msg> {
     ui::tc(&Look::new(p), Role::Secondary, Ink::Text2, value).into()
 }
 
-/// One bar per hour of today, drawn from the bottom; the current hour is in the accent color.
+/// One column per hour of today across the card; the current hour is in the accent color.
 fn hourly_chart(values: &[f64], current: usize, p: Palette) -> Element<'static, Msg> {
-    let heights = bar_heights(values, BAR_PX);
-    let bars = heights
-        .iter()
+    let columns = bar_heights(values, 1.0)
+        .into_iter()
         .enumerate()
-        .map(|(hour, height)| -> Element<'static, Msg> {
-            let tone = if hour == current { p.accent } else { p.working };
-            column![
-                Space::new().height(Length::Fixed(BAR_PX - height)),
-                ui::swatch(tone, BAR_WIDTH, *height, 2.0),
-            ]
-            .into()
-        });
-    Row::with_children(bars)
-        .spacing(2)
-        .align_y(iced::Alignment::End)
-        .into()
+        .map(|(hour, share)| dash::ChartColumn {
+            share,
+            label: if hour % 3 == 0 {
+                format!("{hour:02}")
+            } else {
+                String::new()
+            },
+            current: hour == current,
+        })
+        .collect();
+    dash::column_chart(&Look::new(p), columns, BAR_PX)
 }

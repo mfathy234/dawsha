@@ -933,6 +933,8 @@ pub struct App {
     pub pip_life: crate::pip_life::PipLife,
     /// Pip in the hand, its menu, nap and introduction.
     pub pip_ui: PipUi,
+    /// Set while Home draws Pip's card in view, so the floating Pip stays away.
+    pub pip_seated: std::rc::Rc<std::cell::Cell<bool>>,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     pub(crate) dragging: bool,
@@ -2011,6 +2013,8 @@ pub enum Msg {
     MissionLog(String),
     /// Show this tab under the mission's header.
     SetMissionTab(MissionTab),
+    /// Show every mission in the row above the board, or only its first two lines.
+    ListAllMissions(bool),
     /// Open the New mission form.
     NewMission,
     /// Close the New mission form without saving.
@@ -2330,6 +2334,7 @@ impl App {
             reduced_motion: dawsha_winsafe::reduced_motion(),
             pip_life: Default::default(),
             pip_ui: Default::default(),
+            pip_seated: Default::default(),
             hover: None,
             dragging: false,
             window_focused: true,
@@ -4064,6 +4069,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MissionNextWorker(index) => app.missions.next_worker = index,
         Msg::MissionLog(key) => missions::toggle_log(app, key),
         Msg::SetMissionTab(tab) => set_tab(app, tab),
+        Msg::ListAllMissions(all) => app.missions.all_listed = all,
         Msg::NewMission => missions_wizard::open(app),
         Msg::CancelNewMission => missions_wizard::cancel(app),
         Msg::MissionGoal(action) => missions_wizard::edit_source(app, action),

@@ -5,7 +5,7 @@ use crate::app::chat_view::ChatViewMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::Msg;
 use crate::chat::{Row as ThreadRow, RowKind};
-use crate::chat_thread::{fold, fold_key, time_label};
+use crate::chat_thread::{fold_key, time_label};
 use crate::file_links::{cached_segments, FileRef};
 use crate::ui::chat_text::{self, Ctx, Marks, Scale, PLAIN, REPLY};
 use crate::ui::{self, chat_rows, Ink, Kind, Role};
@@ -78,7 +78,7 @@ fn words(
     let view = &draw.app.chat.view;
     let session = row.session.map_or(0, |session| session.0);
     let key = fold_key(session, place);
-    let (head, hidden) = fold(text);
+    let (head, hidden) = draw.app.chat.fold(place, text);
     let open = view.open.contains(&key);
     let doc = view.doc(if open || hidden == 0 { text } else { head });
     let body = formatted(draw, place, (scale, fill), &row.text, &doc);
@@ -88,7 +88,8 @@ fn words(
     let label = if open {
         "Show less".to_string()
     } else {
-        format!("Show {hidden} more lines")
+        let lines = if hidden == 1 { "line" } else { "lines" };
+        format!("Show {hidden} more {lines}")
     };
     let toggle = chat_rows::text_link(&draw.look, label, msg(ChatViewMsg::Toggle(key)));
     column![body, toggle].spacing(ui::tokens::SP1).into()

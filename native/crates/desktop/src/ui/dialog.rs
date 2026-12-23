@@ -6,7 +6,7 @@ use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{tc, Role};
 use iced::alignment::Horizontal;
-use iced::widget::{column, container, mouse_area, opaque, rich_text, row, span, stack, Space};
+use iced::widget::{column, container, mouse_area, opaque, rich_text, row, span, stack};
 use iced::{Element, Length};
 
 /// The action a confirmation asks about.
@@ -196,7 +196,7 @@ pub fn dialog_frame<'a, M: 'a>(
     actions: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
     let look = *look;
-    let mut buttons = row![Space::new().width(Length::Fill)].spacing(SP2);
+    let mut buttons = row![].spacing(SP2);
     for action in actions {
         buttons = buttons.push(action);
     }
@@ -204,7 +204,7 @@ pub fn dialog_frame<'a, M: 'a>(
         column![
             tc(&look, Role::DialogTitle, Ink::Text, title.into()),
             body,
-            buttons
+            container(buttons.wrap().align_x(Horizontal::Right)).align_right(Length::Fill)
         ]
         .spacing(SP3),
     )

@@ -31,17 +31,25 @@ pub(super) fn one_line(look: &Look, role: Role, ink: Ink, text: String) -> Eleme
 
 /// Below this width the session button says less, so the votes keep their room.
 const NARROW: f32 = 760.0;
+/// Below this width the actions take a line under the way back.
+const STACKED: f32 = 840.0;
+const NARROW_FILES_WIDTH: f32 = 230.0;
 
-fn head_row(pane: &DetailPane, look: &Look, narrow: bool, session: bool) -> Element<'static, Msg> {
+fn head_row(pane: &DetailPane, look: &Look, width: f32, session: bool) -> Element<'static, Msg> {
+    let narrow = width < NARROW;
+    let stacked = width < STACKED;
     let back = if pane.from_board { "Board" } else { "Reviews" };
-    let mut bar = row![
-        ui::btn(look, Kind::Ghost, back)
-            .icon(ui::icons::CHEVRON_LEFT)
-            .on_press(delivery(Dm::CloseDetail)),
-        Space::new().width(Length::Fill),
-    ]
-    .spacing(ui::tokens::SP1)
-    .align_y(iced::Alignment::Center);
+    let way_back = ui::btn(look, Kind::Ghost, back)
+        .icon(ui::icons::CHEVRON_LEFT)
+        .on_press(delivery(Dm::CloseDetail));
+    let (above, mut bar) = if stacked {
+        (Some(way_back), row![])
+    } else {
+        (None, row![way_back, Space::new().width(Length::Fill)])
+    };
+    bar = bar
+        .spacing(ui::tokens::SP1)
+        .align_y(iced::Alignment::Center);
     if pane.view.is_some() {
         let idle = !pane.action_busy;
         bar = bar
@@ -75,14 +83,19 @@ fn head_row(pane: &DetailPane, look: &Look, narrow: bool, session: bool) -> Elem
             );
         }
     }
-    bar.into()
+    match above {
+        Some(way_back) => column![way_back, bar.wrap()]
+            .spacing(ui::tokens::SP1)
+            .into(),
+        None => bar.into(),
+    }
 }
 
 fn header(
     pane: &DetailPane,
     view: &DetailView,
     look: &Look,
-    narrow: bool,
+    width: f32,
     session: bool,
 ) -> Element<'static, Msg> {
     let place = match pane.provider {
@@ -130,7 +143,7 @@ fn header(
         left: ui::tokens::SP1,
         ..Padding::ZERO
     });
-    container(column![head_row(pane, look, narrow, session), lines].spacing(6))
+    container(column![head_row(pane, look, width, session), lines].spacing(6))
         .padding(Padding {
             top: ui::tokens::SP3,
             right: ui::tokens::SP6,
@@ -142,7 +155,7 @@ fn header(
 
 /// The header's first line alone, where it stands on the loaded page.
 fn top_line(pane: &DetailPane, look: &Look, session: bool) -> Element<'static, Msg> {
-    container(head_row(pane, look, false, session))
+    container(head_row(pane, look, f32::INFINITY, session))
         .padding(Padding {
             top: ui::tokens::SP3,
             right: ui::tokens::SP6,
@@ -166,7 +179,7 @@ fn comments_on(view: &DetailView, path: &str) -> usize {
         .count()
 }
 
-fn files(view: &DetailView, selected: &str, look: &Look) -> Element<'static, Msg> {
+fn files(view: &DetailView, selected: &str, look: &Look, width: f32) -> Element<'static, Msg> {
     let count = view.files.len();
     let title = match count {
         0 => "No files changed".to_string(),
@@ -190,7 +203,7 @@ fn files(view: &DetailView, selected: &str, look: &Look) -> Element<'static, Msg
         ));
     }
     container(ui::scroll(look, list))
-        .width(Length::Fixed(FILES_WIDTH))
+        .width(Length::Fixed(width))
         .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP2]))
         .into()
 }
@@ -224,6 +237,7 @@ fn body<'a>(
     view: &'a DetailView,
     page: &Page<'a>,
     look: Look,
+    narrow: bool,
 ) -> Element<'a, Msg> {
     let main = column![page.conversation(), ui::seam(&look), page.diff()];
     let mut right = column![ui::scroll_named(&look, SCROLL_ID, main)];
@@ -231,7 +245,16 @@ fn body<'a>(
         right = right.push(bar);
     }
     row![
-        files(view, &pane.selected, &look),
+        files(
+            view,
+            &pane.selected,
+            &look,
+            if narrow {
+                NARROW_FILES_WIDTH
+            } else {
+                FILES_WIDTH
+            },
+        ),
         ui::seam_v(&look),
         right.width(Length::Fill),
     ]
@@ -256,11 +279,10 @@ pub(super) fn page<'a>(
             };
             let look = *look;
             responsive(move |size| {
-                let narrow = size.width < NARROW;
                 column![
-                    header(pane, view, &look, narrow, session),
+                    header(pane, view, &look, size.width, session),
                     ui::seam(&look),
-                    body(pane, view, &page, look),
+                    body(pane, view, &page, look, size.width < NARROW),
                 ]
                 .into()
             })

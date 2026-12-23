@@ -275,6 +275,10 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             }
             persist_layout(app)
         }
+        HttpMsg::ShowGraphqlVariables(variables) => {
+            app.http.graphql_variables_shown = variables;
+            Task::none()
+        }
         HttpMsg::ToggleConsole => {
             app.http.console_open = !app.http.console_open;
             Task::none()

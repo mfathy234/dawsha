@@ -100,6 +100,8 @@ pub struct MissionsState {
     pub task: usize,
     /// The tab under the header.
     pub tab: MissionTab,
+    /// Whether the row of missions shows every one, not only the first two lines.
+    pub all_listed: bool,
     /// Whether a read or a save is running.
     pub busy: bool,
     /// The earliest moment the list is read again.

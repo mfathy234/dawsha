@@ -4,7 +4,7 @@ use super::{is_current, is_sessions, limits, LAYOUTS, VIEWS};
 use crate::app::App;
 use crate::ui::tokens::{H_LG, H_MD, SP1, SP2, SP3, SP4, SP_H};
 use crate::ui::{self, Role};
-use crate::updates::show_pill;
+use crate::updates::{pill_label, show_pill};
 
 /// Under this width the views are icons.
 const ICONS_UNDER: f32 = 1100.0;
@@ -16,9 +16,17 @@ const LONG_NEW_UNDER: f32 = 1280.0;
 const BARE_UP_TO: f32 = 900.0;
 
 const NEEDS: f32 = 104.0;
-const UPDATE: f32 = 128.0;
 const NEW_LONG: f32 = 150.0;
 const NEW_SHORT: f32 = 60.0;
+pub(super) const UPDATE_SHORT: &str = "Update";
+
+/// How much of the update button stands on the bar.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Update {
+    Full,
+    Short,
+    Icon,
+}
 
 /// What the bar shows at one width.
 pub(super) struct Plan {
@@ -34,6 +42,7 @@ pub(super) struct Plan {
     pub view_button: bool,
     pub view_word: bool,
     pub rings: bool,
+    pub update: Update,
     nav: f32,
 }
 
@@ -84,7 +93,12 @@ fn need(app: &App, plan: &Plan) -> f32 {
         sum += NEEDS;
     }
     if show_pill(&app.update) {
-        sum += UPDATE;
+        let words = |label: &str| ui::text_width(label, Role::Label, None) + 2.0 * SP3 + SP2;
+        sum += match plan.update {
+            Update::Full => words(&pill_label(&app.update)),
+            Update::Short => words(UPDATE_SHORT),
+            Update::Icon => H_LG + SP2,
+        };
     }
     if plan.rings {
         sum += limits::width(&limits::usage(app), plan.compact(), plan.marks) + SP1;
@@ -115,12 +129,13 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
         view_button: is_sessions(app.layout),
         view_word: width > BARE_UP_TO,
         rings: !limits::usage(app).is_empty(),
+        update: Update::Full,
         nav: words,
     };
     if plan.icons {
         plan.nav = as_icons;
     }
-    let steps: [fn(&mut Plan, f32); 6] = [
+    let steps: [fn(&mut Plan, f32); 8] = [
         |plan, _| plan.words = false,
         |plan, as_icons| {
             plan.icons = true;
@@ -132,6 +147,8 @@ pub(super) fn plan(app: &App, width: f32) -> Plan {
             plan.marks = false;
         },
         |plan, _| plan.view_word = false,
+        |plan, _| plan.update = Update::Short,
+        |plan, _| plan.update = Update::Icon,
         |plan, _| plan.rings = false,
     ];
     for step in steps {

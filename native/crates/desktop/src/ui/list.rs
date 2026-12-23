@@ -288,23 +288,18 @@ pub fn option_row<'a, M: Clone + 'a>(
     on_press: M,
 ) -> Element<'a, M> {
     let look = *look;
-    super::press::press(
-        container(content)
-            .align_y(Vertical::Center)
-            .height(Length::Fill),
-    )
-    .width(Length::Fill)
-    .height(Length::Fixed(super::tokens::H_XL))
-    .padding(Padding::from([0.0, SP3]))
-    .on_press(on_press)
-    .style(move |_, status| {
-        let mut style = row_style(&look, false, false, status);
-        if status == iced::widget::button::Status::Active {
-            style.background = Some(Background::Color(look.p.raised));
-        }
-        style
-    })
-    .into()
+    super::press::press(content)
+        .width(Length::Fill)
+        .padding(Padding::from([(super::tokens::H_XL - 20.0) / 2.0, SP3]))
+        .on_press(on_press)
+        .style(move |_, status| {
+            let mut style = row_style(&look, false, false, status);
+            if status == iced::widget::button::Status::Active {
+                style.background = Some(Background::Color(look.p.raised));
+            }
+            style
+        })
+        .into()
 }
 
 /// A 28 px group header: a medium tertiary label, an optional count and trailing tools.

@@ -3,8 +3,8 @@
 use iced::widget::{column, container, mouse_area, Space};
 use iced::{Element, Length};
 
-/// The room kept under the block for its actions.
-const ROOM: f32 = 24.0;
+/// The room kept under the block: one line of quiet text actions.
+const ROOM: f32 = super::tokens::SP4;
 
 pub fn hover_actions<'a, M: 'a>(
     base: impl Into<Element<'a, M>>,

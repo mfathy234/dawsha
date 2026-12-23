@@ -142,6 +142,8 @@ pub struct DbState {
     pub busy: bool,
     /// The connection dialog's and the screen's message.
     pub status: String,
+    /// The status that reports a failure; the form draws it as an error while it still shows.
+    pub status_error: String,
     /// Whether the local discovery choices are open.
     pub discovery_open: bool,
     /// Local database candidates.
@@ -192,6 +194,7 @@ impl Default for DbState {
             editing_connection: false,
             busy: false,
             status: String::new(),
+            status_error: String::new(),
             discovery_open: false,
             candidates: Vec::new(),
             demo: None,

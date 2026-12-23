@@ -205,7 +205,12 @@ pub fn reply_card<'a, M: 'a>(
     look: &Look,
     content: impl Into<iced::Element<'a, M>>,
 ) -> container::Container<'a, M> {
-    filled(look.p.raised, super::tokens::R_CARD, content)
+    let fill = if look.light {
+        look.fill_neutral
+    } else {
+        look.p.raised
+    };
+    filled(fill, super::tokens::R_CARD, content)
 }
 
 fn filled<'a, M: 'a>(

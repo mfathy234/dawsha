@@ -10,7 +10,7 @@ use iced::{Element, Length, Padding};
 use serde_json::Value;
 
 /// The five section tabs; only the open one says its name.
-pub(super) fn section_tabs<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
+pub(super) fn section_tabs<'a>(state: &HttpState, look: &Look, width: f32) -> Element<'a, Msg> {
     let pages = [
         (HttpPage::Collections, ui::icons::FOLDER, "Collections"),
         (HttpPage::Environments, ui::icons::ENV, "Envs"),
@@ -24,7 +24,9 @@ pub(super) fn section_tabs<'a>(state: &HttpState, look: &Look) -> Element<'a, Ms
         let tab = http_kit::pill_tab(
             look,
             Some(icon),
-            selected.then(|| name.to_owned()),
+            // The open page's name only where all five tabs still fit beside it.
+            (selected && width >= ui::text_width(name, Role::Body, None) + 188.0)
+                .then(|| name.to_owned()),
             None,
             selected,
             Msg::Http(HttpMsg::Navigate(page)),
@@ -39,6 +41,23 @@ pub(super) fn section_tabs<'a>(state: &HttpState, look: &Look) -> Element<'a, Ms
             left: ui::tokens::SP2,
         })
         .into()
+}
+
+/// The column gives way down to 200 px when the page beside it is short of room.
+pub(super) fn column_width(app: &App) -> f32 {
+    let drawer = if app.http.code_open && !drawer_over(app) {
+        super::http_drawers::drawer_width(app)
+    } else {
+        0.0
+    };
+    (app.window.width - app.sidebar_width() - drawer - 480.0).clamp(200.0, ui::tokens::SIDEBAR)
+}
+
+/// Whether the code drawer has to cover the page: beside it, the request would have no room.
+pub(super) fn drawer_over(app: &App) -> bool {
+    let room = app.window.width - app.sidebar_width();
+    let column = (room - 480.0).clamp(200.0, ui::tokens::SIDEBAR);
+    room - column - super::http_drawers::drawer_width(app) < 420.0
 }
 
 /// The collections column: tabs, search, tree and the workspace it belongs to.
@@ -65,7 +84,7 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .id(crate::app::http::tree_ops::search_id())
         .on_input(|value| Msg::Http(HttpMsg::Search(value)));
     let content = column![
-        section_tabs(state, look),
+        section_tabs(state, look, column_width(app)),
         container(head).padding(Padding {
             top: ui::tokens::SP2,
             right: ui::tokens::SP2,
@@ -95,7 +114,7 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         workspace_picker(app, look),
     ];
     http_kit::fill(look.p.chrome, 0.0, content)
-        .width(Length::Fixed(ui::tokens::SIDEBAR))
+        .width(Length::Fixed(column_width(app)))
         .height(Length::Fill)
         .into()
 }

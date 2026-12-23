@@ -202,13 +202,63 @@ pub fn time_label(at: i64) -> Option<String> {
     Some(date.format("%H:%M").to_string())
 }
 
+const FOLD_MIN_HIDDEN: usize = 8;
+const ONE_BLOCK_MAX: usize = 40;
+
 /// The start of a long message and how many lines it hides.
 pub fn fold(text: &str) -> (&str, usize) {
-    let mut ends = text.match_indices('\n').map(|(at, _)| at);
-    let Some(cut) = ends.nth(FOLD_LINES - 1) else {
+    let lines: Vec<&str> = text.split('\n').collect();
+    if lines.len() <= FOLD_LINES {
         return (text, 0);
+    }
+    let keep = match split_block(&lines) {
+        Some((start, _)) if lines[..start].iter().any(|line| !line.trim().is_empty()) => start,
+        Some((_, end)) => end,
+        None => FOLD_LINES,
     };
-    (&text[..cut], ends.count() + 1)
+    if keep + FOLD_MIN_HIDDEN > lines.len() {
+        return (text, 0);
+    }
+    let rest = lines[keep..].join("\n");
+    if lines.len() - keep <= ONE_BLOCK_MAX && dawsha_chat::markdown::parse(&rest).len() < 2 {
+        return (text, 0);
+    }
+    let cut = lines[..keep]
+        .iter()
+        .map(|line| line.len() + 1)
+        .sum::<usize>()
+        - 1;
+    (&text[..cut], lines.len() - keep)
+}
+
+/// The table or diagram the fold would cut in two, as its first line and the line after its last.
+fn split_block(lines: &[&str]) -> Option<(usize, usize)> {
+    let row = |line: &&str| line.trim_start().starts_with('|');
+    let mut fence: Option<(usize, bool)> = None;
+    for (index, line) in lines.iter().enumerate().take(FOLD_LINES) {
+        if let Some(word) = line.trim_start().strip_prefix("```") {
+            fence = match fence {
+                Some(_) => None,
+                None => Some((index, word.trim() == "mermaid")),
+            };
+        }
+    }
+    if let Some((start, diagram)) = fence {
+        let close = lines[FOLD_LINES..]
+            .iter()
+            .position(|line| line.trim_start().starts_with("```"));
+        let end = close.map_or(lines.len(), |at| FOLD_LINES + at + 1);
+        return diagram.then_some((start, end));
+    }
+    if !(row(&lines[FOLD_LINES - 1]) && row(&lines[FOLD_LINES])) {
+        return None;
+    }
+    let before = lines[..FOLD_LINES]
+        .iter()
+        .rev()
+        .take_while(|line| row(line));
+    let after = lines[FOLD_LINES..].iter().take_while(|line| row(line));
+    Some((FOLD_LINES - before.count(), FOLD_LINES + after.count()))
 }
 
 /// What an opened call prints: the command and its output.
