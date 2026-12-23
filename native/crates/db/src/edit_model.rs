@@ -218,7 +218,10 @@ impl EditModel {
     /// The type line under an edit box.
     pub fn hint(&self, column: usize) -> String {
         self.column(column).map_or_else(String::new, |info| {
-            let need = if info.nullable {
+            // SQLite calls a key column nullable, but a row's key is never left empty.
+            let need = if self.info.key.contains(&info.name) {
+                "key"
+            } else if info.nullable {
                 "nullable"
             } else {
                 "required"
