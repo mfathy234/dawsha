@@ -42,6 +42,7 @@ pub mod focus_nav;
 pub mod fonts;
 pub mod frame;
 pub mod frame_icons;
+pub mod glyph_fonts;
 pub mod grid;
 mod grid_scroll;
 pub mod gutter;

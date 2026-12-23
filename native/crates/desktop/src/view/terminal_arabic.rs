@@ -3,6 +3,7 @@
 use super::terminal::{cell_span, Cell, RowStyle};
 use crate::app::Msg;
 use crate::paint::paint;
+use crate::ui::glyph_fonts::settled;
 use dawsha_core::style::Run;
 use iced::widget::rich_text;
 use iced::widget::text::Span;
@@ -147,6 +148,8 @@ impl ArabicRow<'_> {
                 } else {
                     style.font
                 };
+                let look = paint(part.kind.look, style.palette, style.dark);
+                let font = settled(crate::ui::fonts::with_family(look.font, font));
                 cell_span(text, part.kind, None, style.palette, style.dark, font)
             })
             .collect();
