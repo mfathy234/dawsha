@@ -18,6 +18,7 @@ pub(super) fn card(
     let answer = |choice| Msg::Dock(DockMsg::Permit(session, asked.text.clone(), choice));
     let choice = |kind, label: &'static str, press: Option<Msg>| {
         ui::btn(look, kind, label)
+            .consent((session.0, asked.text.as_str()))
             .size(ui::Size::Sm)
             .on_press_maybe(press)
     };

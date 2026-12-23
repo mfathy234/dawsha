@@ -150,7 +150,10 @@ pub(super) fn menu(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
             .height(Length::Fill),
     )
     .on_press(act(PrWatchMsg::CloseMenu));
-    let placed = container(iced::widget::opaque(ui::menu(&look, MENU_WIDTH, items))).padding(at);
+    let placed = container(crate::ui::focus::layer(iced::widget::opaque(ui::menu(
+        &look, MENU_WIDTH, items,
+    ))))
+    .padding(at);
     Some(iced::widget::stack![backdrop, placed].into())
 }
 

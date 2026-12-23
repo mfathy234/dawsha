@@ -216,7 +216,7 @@ fn message_box<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 Named::Enter if !press.modifiers.shift() => BoxKey::Enter,
                 Named::ArrowUp if listing || first => BoxKey::Up,
                 Named::ArrowDown if listing || last => BoxKey::Down,
-                Named::Tab => BoxKey::Tab,
+                Named::Tab if listing || !press.modifiers.shift() => BoxKey::Tab,
                 Named::Escape => BoxKey::Escape,
                 _ => return None,
             };

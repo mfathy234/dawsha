@@ -72,7 +72,8 @@ pub fn seek_markers<'a, M: Clone + 'a>(look: &Look, markers: Vec<SeekMarker<M>>)
     let layers = markers.into_iter().map(|marker| {
         let before = portion(marker.share);
         let color = marker.color;
-        let dot = button(Space::new())
+        let dot = super::press::press(Space::new())
+            .ring(DOT / 2.0)
             .width(DOT)
             .height(DOT)
             .padding(0)

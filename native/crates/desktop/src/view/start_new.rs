@@ -375,17 +375,19 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     .on_press(act(NewMsg::Close));
     let shown = iced::widget::responsive(move |size| {
         let narrow = size.width < 700.0;
-        container(opaque(card(app, &look, dialog, narrow)))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(Padding {
-                top: TOP_BAR,
-                bottom: SP4,
-                left: SP4,
-                right: SP4,
-            })
-            .align_x(Horizontal::Center)
-            .into()
+        container(crate::ui::focus::layer(opaque(card(
+            app, &look, dialog, narrow,
+        ))))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: TOP_BAR,
+            bottom: SP4,
+            left: SP4,
+            right: SP4,
+        })
+        .align_x(Horizontal::Center)
+        .into()
     });
     Some(stack![backdrop, shown].into())
 }

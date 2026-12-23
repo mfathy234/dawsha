@@ -93,6 +93,7 @@ pub fn tree_row<'a, M: Clone + 'a>(look: &Look, item: TreeRow<M>) -> Element<'a,
         .height(Length::Fill)
         .align_y(Vertical::Center),
     )
+    .row()
     .width(Length::Fill)
     .height(Length::Fixed(TREE_ROW))
     .padding(Padding {

@@ -63,7 +63,7 @@ fn tile<'a, M: Clone + 'a>(look: &Look, stat: Stat, on_press: M, height: Length)
     }
     let empty = stat.empty;
     let look = *look;
-    button(container(content).center_y(height))
+    super::press::press(container(content).center_y(height))
         .on_press(on_press)
         .width(Length::Fill)
         .height(height)

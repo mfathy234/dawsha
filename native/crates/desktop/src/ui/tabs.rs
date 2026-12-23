@@ -121,6 +121,7 @@ fn tabs_with_width<'a, M: Clone + 'a>(
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, SP3]));
         let button: Element<'a, M> = super::press::press(face)
+            .inset()
             .height(Length::Fixed(H_XL))
             .width(if equal_width {
                 Length::FillPortion(1)
@@ -246,6 +247,7 @@ fn panel_strip<'a, M: Clone + 'a>(
         };
         let face = container(face).center(Length::Fill);
         let tab: Element<'a, M> = super::press::press(face)
+            .inset()
             .width(Length::FillPortion(1))
             .height(Length::Fixed(PANEL_TAB))
             .padding(0)
@@ -316,6 +318,7 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
         };
         strip = strip.push(
             super::press::press(face)
+                .inset()
                 .height(Length::Fixed(H_LG))
                 .padding(0)
                 .on_press_maybe(item.on_press)

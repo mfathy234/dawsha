@@ -224,11 +224,15 @@ use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
 pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
-    if Some(window) == app.mini_window {
-        return mini_window(app);
-    }
-    app.pip_seated.set(false);
-    main_view(app)
+    let p = crate::theme::palette_of(&app.settings);
+    crate::ui::focus::set_ring(crate::ui::Look::new(p).focus);
+    let shown = if Some(window) == app.mini_window {
+        mini_window(app)
+    } else {
+        app.pip_seated.set(false);
+        main_view(app)
+    };
+    crate::ui::ime::host(shown, Msg::ImeCommit)
 }
 
 /// The page, with the Sidebar frame's slim row over it or over its tab row.
@@ -1175,6 +1179,10 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
     if terminal::hovered_web(app, pane, i).is_some() {
         terminal = terminal.interaction(iced::mouse::Interaction::Pointer);
     }
+    let terminal: Element<'a, Msg> = match app.terminal_caret(i) {
+        Some(at) => crate::ui::ime::caret(terminal, at),
+        None => terminal.into(),
+    };
     let mut body: Element<'a, Msg> = container(terminal)
         .padding(PANE_PAD)
         .width(Length::Fill)

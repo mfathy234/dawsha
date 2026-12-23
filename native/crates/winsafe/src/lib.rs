@@ -498,6 +498,37 @@ pub fn reduced_motion() -> bool {
     false
 }
 
+/// Whether a Windows high contrast theme is on.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn high_contrast() -> bool {
+    use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let size = u32::try_from(std::mem::size_of::<HIGHCONTRASTW>()).unwrap_or(0);
+    let mut state = HIGHCONTRASTW {
+        cbSize: size,
+        ..HIGHCONTRASTW::default()
+    };
+    // SAFETY: SPI_GETHIGHCONTRAST fills the HIGHCONTRASTW we pass, whose size we state.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETHIGHCONTRAST,
+            size,
+            Some((&mut state as *mut HIGHCONTRASTW).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && state.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// Outside Windows there is no setting to read.
+#[cfg(not(windows))]
+pub fn high_contrast() -> bool {
+    false
+}
+
 /// Whole seconds since the last key press or pointer move anywhere in this Windows session.
 #[cfg(windows)]
 #[allow(unsafe_code)]

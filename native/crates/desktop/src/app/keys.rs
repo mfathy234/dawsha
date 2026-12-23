@@ -124,6 +124,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if let Some(task) = super::pages::inbox_key(app, event) {
         return task;
     }
+    if let Some(task) = super::focus_keys::last(app, event) {
+        return task;
+    }
     if let Some(request) = escape_request(app).filter(|_| is_escape(event)) {
         return super::update(
             app,

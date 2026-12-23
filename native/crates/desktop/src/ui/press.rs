@@ -2,7 +2,9 @@
 //! between rest, hover and press instead of switching them in one frame.
 //! Its structure follows iced's own button widget (MIT licence).
 
+use super::focus::{FocusState, Kind};
 use super::motion;
+use super::tokens::R_CONTROL;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::tree::{self, Tree};
 use iced::advanced::widget::{Operation, Widget};
@@ -25,6 +27,12 @@ pub struct Press<'a, M> {
     height: Length,
     padding: Padding,
     style: StyleFn<'a>,
+    kind: Kind,
+    ring: Option<f32>,
+    inset: bool,
+    danger: bool,
+    consent: bool,
+    key: u64,
 }
 
 /// A pressable surface around `content`, drop-in for iced's button.
@@ -36,6 +44,12 @@ pub fn press<'a, M>(content: impl Into<Element<'a, M>>) -> Press<'a, M> {
         height: Length::Shrink,
         padding: Padding::new(5.0),
         style: Box::new(|_, _| Style::default()),
+        kind: Kind::Single,
+        ring: None,
+        inset: false,
+        danger: false,
+        consent: false,
+        key: 0,
     }
 }
 
@@ -70,12 +84,59 @@ impl<'a, M> Press<'a, M> {
         self.style = Box::new(style);
         self
     }
+    /// Takes content's own width and height, as iced's button does.
+    pub fn hug(mut self) -> Self {
+        let size = self.content.as_widget().size_hint();
+        self.width = size.width.fluid();
+        self.height = size.height.fluid();
+        self
+    }
+    /// A row of a list: one Tab stop with its neighbours, the arrows move between them.
+    pub fn row(mut self) -> Self {
+        self.kind = Kind::Row;
+        self
+    }
+    /// A row of a menu: the arrows move between them too.
+    pub fn menu_row(mut self) -> Self {
+        self.kind = Kind::MenuRow;
+        self
+    }
+    /// Draws the focus ring inside the edge, as tabs do.
+    pub fn inset(mut self) -> Self {
+        self.inset = true;
+        self
+    }
+    /// The corner the focus ring follows, when the surface itself draws none.
+    pub fn ring(mut self, radius: f32) -> Self {
+        self.ring = Some(radius);
+        self
+    }
+    /// Destroys something: never the control the keyboard starts on.
+    pub fn danger(mut self, danger: bool) -> Self {
+        self.danger = danger;
+        self
+    }
+    /// Answers a question: the keyboard lets go after pressing it.
+    pub fn consent(mut self) -> Self {
+        self.consent = true;
+        self
+    }
+    /// Names what the control is, so focus does not pass to another one that takes its place.
+    pub fn key(mut self, key: impl std::hash::Hash) -> Self {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.key.hash(&mut hasher);
+        key.hash(&mut hasher);
+        self.key = hasher.finish();
+        self
+    }
 }
 
 struct State {
     pressed: bool,
     hover: Animation<bool>,
     down: Animation<bool>,
+    focus: FocusState,
 }
 
 impl Default for State {
@@ -84,6 +145,7 @@ impl Default for State {
             pressed: false,
             hover: motion::flag(false, motion::HOVER),
             down: motion::flag(false, motion::PRESS),
+            focus: FocusState::default(),
         }
     }
 }
@@ -140,7 +202,10 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        tree::State::new(State {
+            focus: FocusState::new(self.key),
+            ..State::default()
+        })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -148,6 +213,7 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
     }
 
     fn diff(&self, tree: &mut Tree) {
+        tree.state.downcast_mut::<State>().focus.retarget(self.key);
         tree.diff_children(std::slice::from_ref(&self.content));
     }
 
@@ -178,6 +244,10 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
         renderer: &Renderer,
         operation: &mut dyn Operation,
     ) {
+        let focus = &mut tree.state.downcast_mut::<State>().focus;
+        focus.kind = self.kind;
+        focus.danger = self.danger;
+        focus.operate(self.on_press.is_some(), layout.bounds(), operation);
         operation.container(None, layout.bounds());
         operation.traverse(&mut |operation| {
             self.content.as_widget_mut().operate(
@@ -235,6 +305,10 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
                 _ => {}
             }
         }
+        let on_press = &self.on_press;
+        state
+            .focus
+            .update(event, self.consent, shell, || on_press.clone());
         let now = Instant::now();
         let hovered = self.on_press.is_some() && cursor.is_over(bounds);
         let down = hovered && state.pressed;
@@ -307,6 +381,22 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
             layout.children().next().unwrap(),
             cursor,
             viewport,
+        );
+        // A face with no fill of its own has no corner to follow.
+        let bare = self.kind == Kind::Single
+            && !self.inset
+            && style.border.radius == iced::border::Radius::default();
+        let corner = if bare {
+            R_CONTROL.into()
+        } else {
+            style.border.radius
+        };
+        state.focus.draw(
+            renderer,
+            bounds,
+            viewport,
+            self.ring.map_or(corner, Into::into),
+            self.inset || self.kind != Kind::Single,
         );
     }
 

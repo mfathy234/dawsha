@@ -226,8 +226,12 @@ fn needs<'a>(
                 prompt: Some(prompt.clone()),
             })
         };
+        let allow = ui::btn(look, Kind::Primary, "Allow")
+            .consent((session.id, prompt.as_str()))
+            .size(ui::Size::Xs)
+            .on_press(answer(true));
         actions = actions
-            .push(action(look, Kind::Primary, "Allow", answer(true)))
+            .push(allow)
             .push(action(look, Kind::Default, "Deny", answer(false)));
     }
     let open = send(SessionsMsg::Click(session.id));

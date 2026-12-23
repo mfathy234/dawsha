@@ -56,7 +56,8 @@ pub(super) fn search_dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
     let body =
         column![head, ui::seam(&look), ui::scroll(&look, results)].height(Length::Fixed(height));
     let width = DIALOG_WIDTH.min(app.window.width - 2.0 * ui::tokens::SP4);
-    let panel = iced::widget::opaque(ui::palette::panel(&look, width, body));
+    let panel =
+        crate::ui::focus::layer(iced::widget::opaque(ui::palette::panel(&look, width, body)));
     let placed = container(panel)
         .center_x(Length::Fill)
         .height(Length::Fill)

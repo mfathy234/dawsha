@@ -40,6 +40,18 @@ impl DocumentView {
         self.lock().reveal += 1;
     }
 
+    /// The text an input method composed since the last call.
+    pub fn take_composed(&self) -> Option<String> {
+        self.lock().composed.take()
+    }
+
+    pub(super) fn put_composed(&self, text: &str) {
+        self.lock()
+            .composed
+            .get_or_insert_with(String::new)
+            .push_str(text);
+    }
+
     /// The scroll position, sideways and down.
     pub fn scroll(&self) -> (f32, f32) {
         self.lock().scroll

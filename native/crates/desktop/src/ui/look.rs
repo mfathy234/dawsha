@@ -125,7 +125,7 @@ impl Look {
                 alpha(WHITE, dark)
             }
         };
-        Self {
+        let look = Self {
             p,
             light,
             hover: alpha(p.text, if light { 5.0 } else { 7.0 }),
@@ -178,6 +178,27 @@ impl Look {
             } else {
                 rgb(4, 6, 10)
             },
+        };
+        if super::focus::high_contrast() {
+            look.contrasted()
+        } else {
+            look
+        }
+    }
+
+    /// Windows high contrast: every edge and the focus ring in colours that stand out.
+    fn contrasted(self) -> Self {
+        let edge = mix(self.p.text, self.p.surface, 60.0);
+        Self {
+            line: edge,
+            line_strong: edge,
+            ring: edge,
+            seam: edge,
+            field_ring: edge,
+            sel_ring: edge,
+            pane_ring: self.p.text,
+            focus: self.p.text,
+            ..self
         }
     }
 }

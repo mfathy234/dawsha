@@ -157,6 +157,7 @@ pub(super) fn request_for(app: &App, pane: SessionId, p: Palette) -> Option<Elem
     }
     let answer = |kind, label: String, decision| {
         ui::btn(&look, kind, label)
+            .consent(request)
             .size(Size::Sm)
             .on_press(msg(AgentMsg::Decide(request, decision)))
     };

@@ -79,6 +79,7 @@ pub(super) struct State {
     pub(super) stale_rows: bool,
     pub(super) followed: Option<(u64, u64, usize, u64)>,
     pub(super) reveal: u64,
+    pub(super) composed: Option<String>,
     /// The pointer placed the caret, so the view moves only as far as it must.
     pub by_pointer: bool,
     pub(super) marks: Option<(u64, Arc<Marks>)>,

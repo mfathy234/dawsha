@@ -112,7 +112,7 @@ pub(super) fn layer(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     );
     let card = keyed(app, &look, id, card, ui::tokens::R_CARD);
     Some(
-        container(opaque(card))
+        container(crate::ui::focus::layer(opaque(card)))
             .padding(ui::tokens::SP4)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -209,6 +209,7 @@ pub(in crate::view) fn question(
     }
     let answer = |kind, label: &'static str, message: Option<HttpAgentMsg>| {
         ui::btn(look, kind, label)
+            .consent(id)
             .size(Size::Sm)
             .on_press_maybe(message.map(Msg::HttpAgents))
     };

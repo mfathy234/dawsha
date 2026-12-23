@@ -104,7 +104,9 @@ pub fn color_dot<'a, M: Clone + 'a>(
     } else {
         Color::TRANSPARENT
     };
-    iced::widget::button(Space::new())
+    super::press::press(Space::new())
+        .padding(0)
+        .ring(side / 2.0)
         .width(Length::Fixed(side))
         .height(Length::Fixed(side))
         .on_press(on_press)

@@ -222,6 +222,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             app.window_is_focused = true;
             let task = focus_changed(app, true);
             set_reduced(system_reduced_motion());
+            crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
             task
         }
         window::Event::Unfocused => {

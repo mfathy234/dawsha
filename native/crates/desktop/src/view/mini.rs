@@ -119,13 +119,11 @@ fn header(
             .take(TILES_MAX)
         {
             let session = app.panes[row.pane].snapshot.session;
-            line = line.push(ui::tip_on(
-                look,
-                iced::widget::mouse_area(agent_mark(look, row.kind, app.settings.theme))
-                    .on_press(Msg::MiniSelect(Some(session)))
-                    .interaction(iced::mouse::Interaction::Pointer),
-                row.title.clone(),
-            ));
+            let area = iced::widget::mouse_area(agent_mark(look, row.kind, app.settings.theme))
+                .on_press(Msg::MiniSelect(Some(session)))
+                .interaction(iced::mouse::Interaction::Pointer);
+            let tile = ui::focus::stop(area).press(move || vec![Msg::MiniSelect(Some(session))]);
+            line = line.push(ui::tip_on(look, tile, row.title.clone()));
         }
     }
     if !listing {
@@ -328,6 +326,7 @@ fn session_row(
     if let (Some(prompt), Some(session_id)) = (prompt, session_id) {
         let answers = row![
             ui::btn(look, ui::Kind::Primary, "Allow")
+                .consent((session_id, prompt.as_str()))
                 .size(ui::Size::Sm)
                 .on_press(Msg::NotifyActivated(crate::notify_toast::Activation {
                     session: session_id,

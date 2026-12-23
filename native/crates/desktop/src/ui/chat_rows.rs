@@ -96,7 +96,9 @@ fn quiet_row<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .center_y(Length::Fixed(TOOL_HEIGHT))
         .padding([0.0, tokens::SP2]);
-    button(face)
+    super::press::press(face)
+        .row()
+        .ring(tokens::R_CONTROL)
         .padding(0)
         .width(Length::Fill)
         .on_press(on_press)
@@ -123,11 +125,12 @@ pub fn text_action<'a, M: Clone + 'a>(
     on_press: Option<M>,
 ) -> Element<'a, M> {
     let (plain, strong, off) = (look.p.text2, look.p.text, look.p.text3);
-    button(
+    super::press::press(
         iced::widget::text(label)
             .size(tokens::FS1)
             .font(super::fonts::ui()),
     )
+    .hug()
     .padding(0)
     .on_press_maybe(on_press)
     .style(move |_, status| button::Style {
@@ -190,11 +193,12 @@ pub fn checklist<'a, M: 'a>(look: &Look, items: &[(u8, String)]) -> Element<'a, 
 /// The pill over the foot of the thread that goes back to the newest row.
 pub fn latest_pill<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
     let look = *look;
-    let pill = button(
+    let pill = super::press::press(
         iced::widget::text("Jump to latest")
             .size(tokens::FS2)
             .font(super::fonts::ui()),
     )
+    .hug()
     .padding([4.0, tokens::SP4])
     .on_press(on_press)
     .style(move |_, _| button::Style {
@@ -369,7 +373,7 @@ pub fn selection_menu<'a, M: Clone + 'a>(
     );
     let style = super::card::card_style(look);
     let pop = look.p.pop;
-    iced::widget::opaque(
+    super::focus::layer(iced::widget::opaque(
         iced::widget::container(row)
             .width(Length::Fixed(MENU_WIDTH))
             .padding(super::tokens::SP1)
@@ -377,5 +381,5 @@ pub fn selection_menu<'a, M: Clone + 'a>(
                 background: Some(pop.into()),
                 ..style
             }),
-    )
+    ))
 }

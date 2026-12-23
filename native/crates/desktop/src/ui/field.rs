@@ -286,9 +286,11 @@ pub fn check_maybe<'a, M: 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let (size, line_px, font) = Role::Body.metrics();
-    checkbox(checked)
+    let toggle: Option<std::rc::Rc<dyn Fn(bool) -> M + 'a>> = on_toggle.map(std::rc::Rc::from);
+    let by_key = toggle.clone();
+    let mark = checkbox(checked)
         .label(label.into())
-        .on_toggle_maybe(on_toggle)
+        .on_toggle_maybe(toggle.map(|toggle| move |on| toggle(on)))
         .size(14)
         .spacing(SP2)
         .text_size(size)
@@ -319,8 +321,12 @@ pub fn check_maybe<'a, M: 'a>(
                 },
                 text_color: Some(look.p.text),
             }
-        })
-        .into()
+        });
+    let stop = super::focus::stop(mark).radius(4.0);
+    match by_key {
+        Some(toggle) => stop.press(move || vec![toggle(!checked)]).into(),
+        None => stop.into(),
+    }
 }
 
 /// A multi-line code editor in a recessed well, `height` pixels tall, in the mono font.

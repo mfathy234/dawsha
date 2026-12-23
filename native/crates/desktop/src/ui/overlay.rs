@@ -25,7 +25,12 @@ pub fn drop_down<'a, M: Clone + 'a>(
             .height(Length::Fill),
     )
     .on_press(on_close);
-    stack![base.into(), backdrop, placed(opaque(popup), place)].into()
+    stack![
+        base.into(),
+        backdrop,
+        placed(super::focus::layer(opaque(popup)), place)
+    ]
+    .into()
 }
 
 /// `content` over `base` at a point, without catching presses elsewhere.

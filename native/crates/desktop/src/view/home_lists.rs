@@ -166,11 +166,10 @@ fn plans(app: &App, look: &Look, mut body: Column<'static, Msg>) -> Column<'stat
         ]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
-        body = body.push(
-            mouse_area(line)
-                .on_press(Msg::HomeOpen(index))
-                .interaction(iced::mouse::Interaction::Pointer),
-        );
+        let area = mouse_area(line)
+            .on_press(Msg::HomeOpen(index))
+            .interaction(iced::mouse::Interaction::Pointer);
+        body = body.push(ui::focus::stop(area).press(move || vec![Msg::HomeOpen(index)]));
     }
     body
 }

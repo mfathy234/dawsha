@@ -117,7 +117,11 @@ pub(super) fn over<'a>(
                 ));
             }
             let pop = ui::menu(&look, MENU_WIDTH, items);
-            layers = layers.push(at(PANE_PAD, PANE_PAD, iced::widget::opaque(pop)));
+            layers = layers.push(at(
+                PANE_PAD,
+                PANE_PAD,
+                crate::ui::focus::layer(iced::widget::opaque(pop)),
+            ));
         }
         Some(Open::Summary { state, shown }) => {
             layers = layers.push(summary(pane, state, *shown, &look));
@@ -169,7 +173,7 @@ fn path_menu<'a>(
     at(
         x,
         y,
-        iced::widget::opaque(ui::menu(look, MENU_WIDTH, items)),
+        crate::ui::focus::layer(iced::widget::opaque(ui::menu(look, MENU_WIDTH, items))),
     )
 }
 
@@ -411,6 +415,6 @@ fn menu<'a>(
     at(
         x,
         y,
-        iced::widget::opaque(ui::menu(look, MENU_WIDTH, items)),
+        crate::ui::focus::layer(iced::widget::opaque(ui::menu(look, MENU_WIDTH, items))),
     )
 }

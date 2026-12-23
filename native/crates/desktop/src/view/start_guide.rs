@@ -269,10 +269,10 @@ pub(super) fn setup_guide(app: &App, starter: Option<usize>, p: Palette) -> Elem
     ]
     .spacing(SP4);
     let card = ui::dialog_card(&look, WIDTH, body);
-    opaque(
+    crate::ui::focus::layer(opaque(
         cover(&look, ui::scroll_fit(&look, card, 760.0))
             .padding(SP6)
             .align_x(Horizontal::Center)
             .align_y(Vertical::Center),
-    )
+    ))
 }

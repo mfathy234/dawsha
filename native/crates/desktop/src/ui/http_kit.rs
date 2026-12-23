@@ -516,10 +516,15 @@ pub fn drag_row<'a, M: Clone + 'a>(
             right: SP2,
         })
         .align_y(Vertical::Center);
-    iced::widget::mouse_area(face)
+    let (pressed, released) = (on_press.clone(), on_release.clone());
+    let area = iced::widget::mouse_area(face)
         .on_press(on_press)
         .on_release(on_release)
-        .interaction(iced::mouse::Interaction::Pointer)
+        .interaction(iced::mouse::Interaction::Pointer);
+    super::focus::stop(area)
+        .kind(super::focus::Kind::Row)
+        .radius(R_TILE)
+        .press(move || vec![pressed.clone(), released.clone()])
         .into()
 }
 

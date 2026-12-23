@@ -135,6 +135,8 @@ pub enum Event {
     },
     Release,
     Blur,
+    /// An input method composed text; take it with [`DocumentView::take_composed`].
+    Composed,
     Hover {
         offset: usize,
     },

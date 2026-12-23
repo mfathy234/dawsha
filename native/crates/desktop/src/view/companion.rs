@@ -13,7 +13,10 @@ const EYE_REACH: f32 = 3.0;
 
 /// Pip as a widget of `size` pixels square. A click on Pip is `Msg::PetPressed`.
 pub fn pip(pip: Pip, size: f32) -> Element<'static, Msg> {
-    mouse_area(art(pip, size)).on_press(Msg::PetPressed).into()
+    let art = mouse_area(art(pip, size)).on_press(Msg::PetPressed);
+    crate::ui::focus::stop(art)
+        .press(|| vec![Msg::PetPressed])
+        .into()
 }
 
 /// The floating Pip: press to drag it, right-click for its menu; its eyes follow the pointer.
@@ -32,11 +35,13 @@ pub fn floating(app: &App, at: (f32, f32), now: std::time::Instant) -> Element<'
             picture.look = (x / far * reach, y / far * reach);
         }
     }
-    mouse_area(art(picture, size))
+    let art = mouse_area(art(picture, size))
         .on_press(Msg::Pip(PipMsg::Press))
         .on_release(Msg::Pip(PipMsg::Release))
         .on_right_press(Msg::Pip(PipMsg::Menu))
-        .interaction(iced::mouse::Interaction::Grab)
+        .interaction(iced::mouse::Interaction::Grab);
+    crate::ui::focus::stop(art)
+        .press(|| vec![Msg::PetPressed])
         .into()
 }
 

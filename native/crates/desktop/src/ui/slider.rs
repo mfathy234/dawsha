@@ -26,11 +26,19 @@ pub fn slider<'a, M: Clone + 'a>(
     on_release: M,
 ) -> Element<'a, M> {
     let look = *look;
-    let track = iced::widget::slider(range, value, on_change)
+    let change = std::rc::Rc::new(on_change);
+    let by_key = change.clone();
+    let (low, high) = (*range.start(), *range.end());
+    let release = on_release.clone();
+    let track = iced::widget::slider(range, value, move |value| change(value))
         .on_release(on_release)
         .step(1u8)
         .width(Length::Fixed(TRACK_WIDTH))
         .style(move |_, _| track_style(&look));
+    let track = super::focus::stop(track).radius(R_PILL).step(move |by| {
+        let next = value.saturating_add_signed(by).clamp(low, high);
+        vec![by_key(next), release.clone()]
+    });
     row![
         track,
         container(tc(

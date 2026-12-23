@@ -32,6 +32,9 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
             return Some(super::start_new::key(app, key, *modifiers));
         }
     }
+    if let Some(to) = super::focus_keys::step(event) {
+        return Some(crate::ui::focus_nav::go(to));
+    }
     let escape = matches!(
         event,
         keyboard::Event::KeyPressed {

@@ -84,10 +84,14 @@ pub fn board_card<'a, M: Clone + 'a>(
             };
             style
         });
-    mouse_area(face)
+    let (pressed, released) = (on_press.clone(), on_release.clone());
+    let area = mouse_area(face)
         .on_press(on_press)
         .on_release(on_release)
-        .interaction(iced::mouse::Interaction::Pointer)
+        .interaction(iced::mouse::Interaction::Pointer);
+    super::focus::stop(area)
+        .radius(R_TILE)
+        .press(move || vec![pressed.clone(), released.clone()])
         .into()
 }
 
@@ -130,6 +134,7 @@ pub fn strip_tab<'a, M: Clone + 'a>(
             .align_y(iced::alignment::Vertical::Center)
             .clip(true),
     )
+    .row()
     .width(Length::Fill)
     .height(Length::Fill)
     .padding(Padding {
