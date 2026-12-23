@@ -160,6 +160,7 @@ pub fn read_log_with_cache(
     let whole = read_file(agent_name(request.agent), &path, TRANSCRIPT_MAX_BYTES)
         .map_err(|error| format!("The chat log could not be read: {error}"))?;
     let mut turns = part_of(&whole, part);
+    dawsha_chat::bounds::shorten(&mut turns);
     for turn in &mut turns {
         for path in turn.image_paths.drain(..) {
             match read_transcript_image(&path, Path::new(&request.folder)) {

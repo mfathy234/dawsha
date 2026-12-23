@@ -10,6 +10,8 @@ use iced::{Element, Length};
 
 const TOOL_HEIGHT: f32 = 26.0;
 const BUBBLE_WIDTH: f32 = 547.0;
+const COLUMN_WIDTH: f32 = 720.0;
+const MARK_SIDE: f32 = 18.0;
 
 /// What a tool row reads.
 pub struct ToolLine {
@@ -258,4 +260,28 @@ pub fn picture<'a, M: 'a>(handle: iced::widget::svg::Handle, width: f32) -> Elem
         .width(Length::Fixed(width))
         .height(Length::Shrink)
         .into()
+}
+
+/// The thread's column: at most 720 px wide, centred, clear of the pane's edges.
+pub fn column<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(container(content).max_width(COLUMN_WIDTH))
+        .center_x(Length::Fill)
+        .padding([0.0, tokens::SP6])
+        .into()
+}
+
+/// An agent's lettered mark and name, over its message.
+pub fn who<'a, M: 'a>(
+    look: &Look,
+    letter: &'a str,
+    (bg, fg): (iced::Color, iced::Color),
+    name: String,
+) -> Element<'a, M> {
+    row![
+        super::mark(look, letter, bg, fg, MARK_SIDE),
+        super::line(look, Role::Secondary, Ink::Text2, name),
+    ]
+    .spacing(tokens::SP2)
+    .align_y(Alignment::Center)
+    .into()
 }
