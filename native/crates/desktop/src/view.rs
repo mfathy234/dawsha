@@ -43,6 +43,7 @@ mod files_browser;
 mod files_debug;
 mod files_editor;
 mod files_explorer;
+mod files_finder;
 mod files_menus;
 mod files_nav;
 mod files_pr_tab;
@@ -56,6 +57,7 @@ mod files_profiler_stage;
 mod files_rail;
 mod files_run_bar;
 mod files_scm;
+mod files_shell;
 mod files_side;
 mod files_side_tools;
 mod files_status_bar;
@@ -544,6 +546,7 @@ fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
         shortcut_settings::restore_layer(app, p),
         shortcut_sheet::sheet_layer(app, p),
         palette::palette_layer(app, p),
+        files_finder::layer(app, p),
     ]
     .into_iter()
     .flatten()

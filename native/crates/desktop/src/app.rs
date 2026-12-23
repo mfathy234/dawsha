@@ -149,7 +149,7 @@ mod sessions_geometry;
 pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
-mod sidebar_data;
+pub(crate) mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
@@ -2071,6 +2071,12 @@ impl App {
             bottom_panel_open: settings.files_panel_open,
             explorer_width: settings.files_explorer_width,
             inspector_width: settings.files_inspector_width,
+            inspector_hidden: settings.files_inspector_hidden,
+            show_ignored: settings.files_show_ignored,
+            shell: crate::files_shell::ShellState {
+                explorer_hidden: settings.files_explorer_hidden,
+                ..Default::default()
+            },
             ..crate::files_ui::FilesState::default()
         };
         let locations = Locations::from_env();

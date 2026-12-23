@@ -18,7 +18,7 @@ mod files_view_helpers;
 #[path = "files_view_ide.rs"]
 pub(super) mod files_view_ide;
 
-use self::files_view_helpers::{disk_notice, go_to_picker};
+use self::files_view_helpers::disk_notice;
 
 const PATH_MENU_WIDTH: f32 = 200.0;
 
@@ -79,6 +79,21 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 None,
             ));
         }
+        // The explorer says it itself; anywhere else it is said over the file.
+        let explorer_says = !app.files.shell.explorer_hidden
+            && matches!(app.files.mode, FilesMode::Explorer | FilesMode::Debug);
+        if let Some(said) = app.files.notice.clone().filter(|_| !explorer_says) {
+            editor = editor.push(ui::callout(
+                &look,
+                ui::Severity::Info,
+                said,
+                Some(
+                    ui::btn(&look, ui::Kind::Ghost, "Dismiss")
+                        .on_press(Msg::Files(FilesMsg::DismissNotice))
+                        .into(),
+                ),
+            ));
+        }
         if let Some(notice) = disk_notice(&app.files, &look) {
             editor = editor.push(notice);
         }
@@ -88,16 +103,17 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         let diff = (app.files.mode == FilesMode::SourceControl)
             .then(|| files_scm::changes(app, p))
             .flatten();
+        let options = super::files_editor::Options {
+            dark: !app.settings.theme.is_light(),
+            font_size: f32::from(app.settings.files_editor_font_size),
+            wrap: app.settings.files_editor_wrap,
+        };
         let viewer = diff.unwrap_or_else(|| {
-            files_viewer::viewer(
-                &app.files,
-                p,
-                super::files_editor::Options {
-                    dark: !app.settings.theme.is_light(),
-                    font_size: f32::from(app.settings.files_editor_font_size),
-                    wrap: app.settings.files_editor_wrap,
-                },
-            )
+            let main = files_viewer::viewer(&app.files, p, options);
+            match &app.files.shell.split {
+                Some(split) => super::files_shell::split(&app.files, split, main, p, options),
+                None => main,
+            }
         });
         let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {
             iced::widget::stack![viewer, overlay].into()
@@ -134,7 +150,11 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         });
     // Each drag strip takes the colour of the panel it resizes, so only its one pixel seam shows.
     let explorer_splitter = ui::region(p.chrome, explorer_splitter).height(Length::Fill);
-    let mut horizontal = row![rail, ui::seam_v(&look), left, explorer_splitter].push(
+    let mut horizontal = row![rail, ui::seam_v(&look)];
+    if !app.files.shell.explorer_hidden {
+        horizontal = horizontal.push(left).push(explorer_splitter);
+    }
+    let mut horizontal = horizontal.push(
         ui::region(p.surface, right_content)
             .width(Length::Fill)
             .height(Length::Fill),
@@ -183,14 +203,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     screen = super::files_side_tools::with_dialogs(app, &look, screen);
     screen = super::files_profiler_stage::with_confirm(&app.files.profiler, &look, screen);
     screen = super::files_preview::with_confirm(app, &look, screen);
-    if app.files.go_to_open {
-        screen = ui::modal(
-            &look,
-            screen,
-            go_to_picker(&app.files, &look),
-            Msg::Files(FilesMsg::GoToClose),
-        );
-    }
+    screen = super::files_shell::with_questions(&app.files, &look, screen);
     if let Some(id) = &app.files.history.confirm_restore {
         let label = app
             .files
@@ -228,6 +241,10 @@ pub(super) fn overlaid(app: &App) -> bool {
         || (files.path_menu_open && files.active_path().is_some())
         || files_view_ide::has_dialog(files)
         || files.go_to_open
+        || files.shell.replace.is_some()
+        || files.shell.question.is_some()
+        || files.shell.tab_menu.is_some()
+        || files.shell.all_tabs
         || files.history.confirm_restore.is_some()
         || files.tabs_menu.is_some()
         || files.pr_send_menu.is_some()
@@ -363,6 +380,16 @@ fn path_menu(state: &FilesState, look: &Look) -> Element<'static, Msg> {
         look,
         PATH_MENU_WIDTH,
         vec![
+            ui::menu_item(
+                look,
+                ui::Lead::None,
+                "Follow the agent",
+                None,
+                state.shell.follow,
+                Some(Msg::Files(FilesMsg::Shell(
+                    crate::files_shell::ShellMsg::FollowToggle,
+                ))),
+            ),
             ui::menu_item(
                 look,
                 ui::Lead::None,
