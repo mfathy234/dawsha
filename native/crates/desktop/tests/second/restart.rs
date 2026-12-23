@@ -168,7 +168,7 @@ fn only_the_very_shell_a_drawer_had_goes_back_into_it() {
     let Loaded::Saved(read) = restore::load(&file) else {
         panic!("the list was not read");
     };
-    assert_eq!(read.drawers, [drawer.clone()]);
+    assert_eq!(read.drawers, std::slice::from_ref(&drawer));
     let found = |running: &[(u64, u64)]| {
         let running: Vec<_> = running.iter().copied().map(Some).collect();
         restore::drawer_shell(&drawer, &running)
