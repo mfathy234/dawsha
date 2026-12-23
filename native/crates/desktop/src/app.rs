@@ -4339,6 +4339,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::ToggleMini => {
             app.show_view_menu = false;
+            app.show_more = false;
             app.show_mini_menu = false;
             return toggle_mini(app);
         }

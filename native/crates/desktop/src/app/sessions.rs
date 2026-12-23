@@ -439,6 +439,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
         SessionsMsg::Dim => prefs(app, |p| p.dim_others = !p.dim_others),
         SessionsMsg::Layouts => {
             app.show_view_menu = false;
+            app.show_more = false;
             app.sessions.layouts_open = !app.sessions.layouts_open;
         }
         SessionsMsg::Style(style) => {

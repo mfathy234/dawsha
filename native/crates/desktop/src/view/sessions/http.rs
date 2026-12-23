@@ -82,7 +82,7 @@ fn environment<'a>(app: &'a App, workspace: Option<&'a Value>, look: &Look) -> E
         ui::http_buttons::drop_button(
             look,
             Some(icons::ENV),
-            ui::fit_text(name, 11),
+            ui::fit_text(name, 18),
             Length::Shrink,
             send(QuickMsg::EnvMenu(!app.http.quick.env_open)),
         ),
