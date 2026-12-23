@@ -389,14 +389,12 @@ fn mini_review_opens_source_control_for_the_selected_session() {
 
 #[test]
 fn mini_switch_agent_opens_chat_on_the_selected_agent() {
-    use dawsha_desktop::app::Layout;
-
     let mut app = app_with_two_sessions();
     app.panes[1].kind = dawsha_desktop::pane::Kind::Claude;
     let main = window::Id::unique();
     app.main_window = Some(main);
     let _ = update(&mut app, Msg::MiniSwitchAgent(SessionId(2)));
-    assert_eq!(app.layout, Layout::Chat);
+    assert!(app.chat_shown());
     assert_eq!(app.chat.active_session(), Some(SessionId(2)));
     let _view = dawsha_desktop::view::view(&app, main);
 }

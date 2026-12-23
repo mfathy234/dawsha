@@ -93,12 +93,15 @@ pub(super) fn mini_switch_agent(app: &mut App, session: SessionId) -> Task<Msg> 
         app.status = "That agent is no longer available.".into();
         return Task::none();
     };
-    app.focused = index;
-    app.layout = super::Layout::Chat;
-    let chat = if app.chat.active_session().is_some() {
-        super::chat::begin_switch(app, session)
+    let handing = app.chat.of(app
+        .panes
+        .get(app.focused)
+        .map_or(session, |p| p.snapshot.session));
+    let chat = if handing.is_some_and(|chat| chat.shown) && app.focused != index {
+        super::update(app, Msg::Switch(super::SwitchMsg::Pick(session)))
     } else {
-        super::chat::open(app)
+        app.focused = index;
+        super::update(app, Msg::SetLayout(super::Layout::Chat))
     };
     Task::batch([chat, show_main(app.main_window)])
 }
@@ -234,9 +237,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         return Task::none();
     }
     match event {
-        window::Event::FileDropped(path) if app.layout == super::Layout::Chat => {
-            super::chat::attach_path(app, path)
-        }
+        window::Event::FileDropped(path) if app.chat_shown() => super::chat::attach_path(app, path),
         window::Event::CloseRequested => close_main(app, id),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {

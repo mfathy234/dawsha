@@ -1,9 +1,9 @@
 //! The cards above the message box: an agent's question, a menu, an approval, a usage limit and the bell.
 
-use super::{position, App, Layout, Msg};
+use super::{position, App, Msg};
 use crate::chat_compose::{
-    ask_key, detect_terminal_menu, gate, limit_of, plan, read_ask, screen_tail, shows, Ask, Gate,
-    Need, Pick, Question, Screen, Step, RETRY_MS, SCREEN_ROWS,
+    ask_key, detect_terminal_menu, gate, limit_of, permission_of, plan, read_ask, screen_tail,
+    shows, Ask, Gate, Need, Pick, Question, Screen, Step, CONTEXT_NOTE_AT, RETRY_MS, SCREEN_ROWS,
 };
 use crate::pane::Kind;
 use dawsha_core::ids::SessionId;
@@ -19,6 +19,13 @@ const CHECK_EVERY: Duration = Duration::from_millis(400);
 const CHANGED: &str = "The question on screen changed. Nothing was sent.";
 const CHANGED_PART: &str = "The question on screen changed. Nothing more was sent.";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Permit {
+    Allow,
+    Always,
+    Deny,
+}
+
 #[derive(Debug, Clone)]
 pub enum DockMsg {
     /// The question's key as it was drawn, and the chosen row's number, which answers at once.
@@ -31,6 +38,8 @@ pub enum DockMsg {
     /// The keys of an answer still to press, the questions they answer, and whether these came from the screen.
     Steps(SessionId, Arc<Vec<Question>>, bool, Vec<Step>),
     ShowTerminal,
+    /// An answer to the approval whose prompt was drawn.
+    Permit(SessionId, String, Permit),
     SendAtReset(i64),
     NotifyAtReset(i64),
     ToggleWork,
@@ -64,7 +73,8 @@ pub(super) fn update(app: &mut App, message: DockMsg) -> Task<Msg> {
         DockMsg::Steps(session, questions, exact, steps) => {
             return press(app, session, questions, exact, steps)
         }
-        DockMsg::ShowTerminal => return show_terminal(app),
+        DockMsg::ShowTerminal => show_terminal(app),
+        DockMsg::Permit(session, shown, choice) => permit(app, session, &shown, choice),
         DockMsg::SendAtReset(at) => send_at(app, at),
         DockMsg::NotifyAtReset(at) => {
             app.chat.compose.screen.reminder = Some(at);
@@ -82,16 +92,31 @@ pub(super) fn update(app: &mut App, message: DockMsg) -> Task<Msg> {
 }
 
 /// The terminal of the agent the box is on.
-fn show_terminal(app: &mut App) -> Task<Msg> {
-    let at = app
-        .chat
-        .active_session()
-        .and_then(|session| position(app, session));
-    let shown = super::update(app, Msg::SetLayout(Layout::Focus));
-    match at {
-        Some(at) => Task::batch([shown, super::update(app, Msg::Focus(at))]),
-        None => shown,
+fn show_terminal(app: &mut App) {
+    if let Some(session) = app.chat.active_session() {
+        super::chat_panes::show_terminal(app, session);
     }
+}
+
+/// Answers an approval, after reading the screen again: nothing is sent unless it still shows what the card shows.
+fn permit(app: &mut App, session: SessionId, shown: &str, choice: Permit) {
+    let asked = position(app, session)
+        .filter(|at| !app.panes[*at].ended() && super::pr_watch::asks_approval(&app.panes[*at]))
+        .map(|at| permission_of(&tail_of(app, at)))
+        .filter(|now| now.text == shown && app.chat.active_session() == Some(session));
+    let bytes = asked.and_then(|now| match choice {
+        Permit::Allow => now.allow.then(|| b"\r".to_vec()),
+        Permit::Always => now.always.map(|number| number.to_string().into_bytes()),
+        Permit::Deny => Some(b"\x1b".to_vec()),
+    });
+    let answered = app.chat.compose.screen.answered.as_deref() == Some(shown);
+    app.chat.compose.checked_at = None;
+    let Some(bytes) = bytes.filter(|_| !answered) else {
+        app.status = CHANGED.into();
+        return;
+    };
+    app.chat.compose.screen.answered = Some(shown.to_string());
+    app.send(Message::Input { session, bytes });
 }
 
 fn pick_of(app: &mut App, at: usize) -> Option<(&mut Pick, bool)> {
@@ -301,14 +326,23 @@ pub fn look(app: &mut App, now_ms: i64) {
         .as_ref()
         .and_then(|id| app.live.statuses.get(id));
     let limit = limit_of(status, now_ms).filter(|_| !working && !ended);
+    let percent =
+        status.and_then(|status| crate::chat_compose::context_percent(status.context_percent));
+    if percent.is_some_and(|percent| percent < CONTEXT_NOTE_AT) {
+        app.chat.compose.note_dismissed = false;
+    }
+    let permission = (approval && !ended).then(|| permission_of(&tail));
     let screen = &mut app.chat.compose.screen;
-    if screen.ask.as_ref().map(|a| &a.key) != ask.as_ref().map(|a| &a.key) {
+    let same_prompt =
+        screen.permission.as_ref().map(|p| &p.text) == permission.as_ref().map(|p| &p.text);
+    if screen.ask.as_ref().map(|a| &a.key) != ask.as_ref().map(|a| &a.key) || !same_prompt {
         screen.picks.clear();
         screen.answered = None;
     }
     screen.working = working;
     screen.ended = ended;
     screen.approval = approval;
+    screen.permission = permission;
     screen.ask = ask;
     screen.menu = menu;
     screen.limit = limit;

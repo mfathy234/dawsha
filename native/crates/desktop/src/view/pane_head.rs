@@ -170,13 +170,17 @@ pub(super) fn pane_header<'a>(
     }
 
     if fit.switch {
-        let chat = app.layout == Layout::Chat;
+        let chat = app.chat.shown(pane.snapshot.session);
+        let terminal = Msg::FromPane(
+            pane.snapshot.session,
+            Box::new(Msg::Dock(crate::app::DockMsg::ShowTerminal)),
+        );
         let switch = ui::segmented(
             &look,
             SegStyle::Quiet,
             true,
             vec![
-                ui::segment("Terminal", !chat, Msg::Focus(i)),
+                ui::segment("Terminal", !chat, terminal),
                 ui::segment("Chat", chat, send(SidebarMsg::PaneChat(session))),
             ],
         );
@@ -184,6 +188,13 @@ pub(super) fn pane_header<'a>(
             + ui::text_width("Chat", Role::Label, None)
             + 48.0;
         add(switch, width, &mut used);
+        if chat {
+            let owner = pane.snapshot.session;
+            app.chat.select(Some(owner));
+            let menu = super::chat_head::handover(app, &look)
+                .map(move |message| Msg::FromPane(owner, Box::new(message)));
+            add(menu, BUTTON, &mut used);
+        }
     }
     if fit.inventory {
         let on =
@@ -402,7 +413,13 @@ pub(super) fn menu_extras(app: &App, i: usize) -> Vec<(String, Option<Msg>)> {
     let fit = fit(rect.1.w, agent, maximized);
     let mut items = Vec::new();
     if agent && !fit.switch {
-        items.push(("Chat".into(), Some(send(SidebarMsg::PaneChat(session)))));
+        if app.chat.shown(app.panes[i].snapshot.session) {
+            let back = Msg::Dock(crate::app::DockMsg::ShowTerminal);
+            let back = Msg::FromPane(app.panes[i].snapshot.session, Box::new(back));
+            items.push(("Terminal".into(), Some(back)));
+        } else {
+            items.push(("Chat".into(), Some(send(SidebarMsg::PaneChat(session)))));
+        }
     }
     // Listed here too while the header may have had no room to show it.
     if !fit.branch || rect.1.w < 640.0 {

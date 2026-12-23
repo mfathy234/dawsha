@@ -173,7 +173,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.compare.dialog.is_some() {
         return Some(Msg::Compare(super::compare::CompareMsg::Cancel));
     }
-    if app.layout == super::Layout::Chat {
+    if app.chat_shown() {
+        if app.chat.confirm_to.is_some() || app.chat.ask_working.is_some() {
+            return Some(Msg::Switch(super::SwitchMsg::Cancel));
+        }
         if app.chat.compose.clearing.is_some() {
             return Some(Msg::Compose(super::ComposeMsg::CancelClear));
         }
@@ -190,8 +193,7 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     } else if rewind.try_again.is_some() {
         Some(super::turns::RewindMsg::TryCancel)
     } else {
-        (rewind.edit.is_some() && app.layout == super::Layout::Chat)
-            .then_some(super::turns::RewindMsg::EditCancel)
+        (rewind.edit.is_some() && app.chat_shown()).then_some(super::turns::RewindMsg::EditCancel)
     };
     if let Some(close) = rewind_close {
         return Some(Msg::Turn(super::turns::TurnMsg::Rewind(close)));

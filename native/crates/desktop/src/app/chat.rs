@@ -1,37 +1,41 @@
 //! The Chat view's messages: opening it, reading the active agent's log off the window's thread every second, typing the
 //! composer's text into the active agent, and handing the chat over to another agent pane with its catch-up text.
 
+use super::chat_switch::HANDOVER_DIR;
 use super::session::request_for;
 use super::{position, App, Layout, Msg};
 use crate::chat::{composer_bytes, skill_commands, submit_delay, RowKind, SUBMIT};
-use crate::chat_handover::{
-    catch_up_handover, delivery, divider_text, join_handover, pointer_prompt, write_handover,
-    Delivery, Handover,
-};
-use crate::chat_log::{read_log, LogRead};
+use crate::chat_handover::{catch_up_handover, join_handover, Handover};
+use crate::chat_log::LogRead;
 use crate::pane::Kind;
 use crate::services::now_millis;
 use dawsha_chat::commands::list_with_skills;
 use dawsha_core::ids::SessionId;
 use dawsha_core::local_path::is_local;
 use dawsha_core::message::Message;
+use dawsha_status::rules::RuleState;
 use iced::widget::{operation, Id};
 use iced::Task;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// The folder handover files are written to.
-const HANDOVER_DIR: &str = "dawsha-relay";
 const ATTACHMENTS_MAX: usize = 20;
 
-/// The composer's input id, so the window can focus it when the chat opens.
-pub fn composer_id() -> Id {
-    Id::new("chat-composer")
+/// The composer's input id in one pane, so the window can focus it.
+pub fn composer_id(session: SessionId) -> Id {
+    Id::from(format!("chat-composer-{}", session.0))
 }
 
-/// Opens the chat on the focused agent pane (or the first agent pane); with no agent pane, the window goes back to the grid.
+/// Shows the chat in the focused agent pane, or in the first one.
 pub(super) fn open(app: &mut App) -> Task<Msg> {
+    let sessions = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel);
+    let shown = if sessions && !app.show_settings && app.recording_replay.is_none() {
+        Task::none()
+    } else {
+        let back = if sessions { app.layout } else { Layout::Grid };
+        super::update(app, Msg::SetLayout(back))
+    };
     let focused = app
         .panes
         .get(app.focused)
@@ -43,18 +47,22 @@ pub(super) fn open(app: &mut App) -> Task<Msg> {
         .find(|(_, pane)| pane.kind.agent().is_some())
         .map(|(index, pane)| (index, pane.kind));
     let Some((index, kind)) = focused.filter(|(_, kind)| kind.agent().is_some()).or(first) else {
-        app.layout = Layout::Grid;
         app.status = "Start Claude Code, Codex or Antigravity to open the chat.".into();
-        return Task::none();
+        return shown;
     };
     let session = app.panes[index].snapshot.session;
-    app.chat.start(session, kind);
     app.focused = index;
-    Task::batch([
+    let chat = app.chat.ensure(session);
+    chat.start(session, kind);
+    chat.shown = true;
+    app.chat.select(Some(session));
+    let read = Task::batch([
+        super::chat_memory::hydrate(app, session),
         read_active(app),
         commands_for_active(app),
-        operation::focus(composer_id()),
-    ])
+        operation::focus(composer_id(session)),
+    ]);
+    Task::batch([shown, super::chat_panes::tagged(session, read)])
 }
 
 /// Reads the active agent's log, unless a read is already running or nothing takes the composer.
@@ -74,6 +82,7 @@ pub(super) fn read_active(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     let request = request_for(pane);
+    app.chat.read_seq = pane.snapshot.seq;
     app.chat.loading = true;
     let homes = app.locations.sessions.clone();
     let cached_images = app.chat.image_cache(session);
@@ -316,7 +325,7 @@ fn is_picture(path: &Path) -> bool {
 
 /// Checks a dropped or pasted file off the window thread; a picture gets the same checks as the picker.
 pub(super) fn attach_path(app: &mut App, path: PathBuf) -> Task<Msg> {
-    if app.layout != super::Layout::Chat {
+    if !app.chat.shown {
         return Task::none();
     }
     let Some(session) = app.chat.active_session() else {
@@ -509,6 +518,9 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let kind = pane.kind;
+    let waiting = starting(pane);
+    super::chat_dock::look(app, chrono::Utc::now().timestamp_millis());
+    let pane = &app.panes[index];
     if app.chat.compose.screen.blocked() || super::pr_watch::asks_approval(pane) {
         app.status = format!("{} is waiting for an answer. Your text is kept.", pane.name);
         return Task::none();
@@ -529,21 +541,24 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         text.push(' ');
     }
     text.push_str(&app.chat.draft);
-    let Some(bytes) = composer_bytes(&text) else {
+    if composer_bytes(&text).is_none() {
         return Task::none();
-    };
+    }
     let working =
         app.chat.compose.screen.working && !app.chat.draft.trim_start().starts_with(['/', '!']);
-    app.chat.compose.remember(session, &app.chat.draft);
+    let sent = app.chat.draft.clone();
+    app.chat.compose.remember(session, &sent);
     app.chat.set_draft("");
     app.chat.attachments.clear();
     app.chat.error = None;
-    super::when_done::typed(app, session, &bytes);
-    if working {
+    if working || waiting {
         app.chat.compose.queue(session, text, None);
         return Task::none();
     }
-    app.send(Message::Input { session, bytes });
+    let Some(bytes) = type_message(app, session, &text) else {
+        return Task::none();
+    };
+    super::when_done::typed(app, session, &bytes);
     if kind == Kind::Codex {
         app.chat.view.confirm = Some(super::chat_view::confirm::Confirm::new(session, text));
     }
@@ -593,146 +608,6 @@ pub(super) fn submit(app: &mut App, session: SessionId) {
         bytes: SUBMIT.to_vec(),
     });
     super::chat_view::confirm::entered(app, session);
-}
-
-/// Starts handing the chat over to another agent pane: its log is read first, to know which part of it is the new stretch.
-pub(super) fn begin_switch(app: &mut App, to: SessionId) -> Task<Msg> {
-    if app.chat.switching || app.chat.active_session() == Some(to) {
-        return Task::none();
-    }
-    let Some(pane) = app.panes.iter().find(|pane| pane.snapshot.session == to) else {
-        return Task::none();
-    };
-    if pane.kind.agent().is_none() || pane.ended() {
-        app.chat.error = Some(format!(
-            "{} is not an agent that can take the chat.",
-            pane.name
-        ));
-        return Task::none();
-    }
-    let request = request_for(pane);
-    app.chat.compose.menu = None;
-    app.chat.compose.preview = None;
-    app.chat.switching = true;
-    app.chat.switch_request = app.chat.switch_request.saturating_add(1);
-    let switch_request = app.chat.switch_request;
-    let homes = app.locations.sessions.clone();
-    Task::perform(
-        async move { read_log(homes.as_ref(), request, None) },
-        move |result| Msg::ChatSwitched(to, switch_request, result),
-    )
-}
-
-/// The target's log is read: the handover is built and typed in, then the chat moves to that agent.
-pub(super) fn finish_switch(
-    app: &mut App,
-    to: SessionId,
-    request: u64,
-    result: Result<LogRead, String>,
-) -> Task<Msg> {
-    if app.layout != Layout::Chat || !app.chat.switching || app.chat.switch_request != request {
-        return Task::none();
-    }
-    let read = match result {
-        Ok(read) => read,
-        Err(error) => {
-            app.chat.switching = false;
-            app.chat.error = Some(format!("The chat could not be handed over: {error}"));
-            return Task::none();
-        }
-    };
-    let Some(index) = position(app, to) else {
-        app.chat.switching = false;
-        return Task::none();
-    };
-    let kind = app.panes[index].kind;
-    let handover = build_handover(app, to, kind);
-    if delivery(&handover) == Delivery::Inline {
-        return complete_switch(app, to, read, handover.clone(), handover.text.clone(), None);
-    }
-    let name = format!(
-        "handover-{}-{}.md",
-        app.chat.active_session().map_or(0, |session| session.0),
-        now_millis()
-    );
-    let relay = app
-        .chat
-        .relay_id
-        .clone()
-        .unwrap_or_else(|| format!("session-{}", to.0));
-    let folder = std::env::temp_dir().join(HANDOVER_DIR);
-    let text = handover.text.clone();
-    Task::perform(
-        async move { write_handover(&folder, &relay, &name, &text).map_err(|error| error.to_string()) },
-        move |result| Msg::HandoverWritten(to, request, read, handover, result),
-    )
-}
-
-/// The handover file was written; only now switch the chat and send its pointer.
-pub(super) fn handover_written(
-    app: &mut App,
-    to: SessionId,
-    request: u64,
-    read: LogRead,
-    handover: Handover,
-    result: Result<PathBuf, String>,
-) -> Task<Msg> {
-    if app.layout != Layout::Chat || !app.chat.switching || app.chat.switch_request != request {
-        return Task::none();
-    }
-    let path = match result {
-        Ok(path) => path,
-        Err(error) => {
-            app.chat.switching = false;
-            app.chat.error = Some(format!("Could not save the handover transcript: {error}"));
-            return Task::none();
-        }
-    };
-    let text = pointer_prompt(&handover, &path);
-    complete_switch(app, to, read, handover, text, Some(path))
-}
-
-fn complete_switch(
-    app: &mut App,
-    to: SessionId,
-    read: LogRead,
-    handover: Handover,
-    text: String,
-    path: Option<PathBuf>,
-) -> Task<Msg> {
-    let Some(index) = position(app, to) else {
-        app.chat.switching = false;
-        return Task::none();
-    };
-    let kind = app.panes[index].kind;
-    let Some(bytes) = composer_bytes(&text) else {
-        app.chat.switching = false;
-        app.chat.error = Some("The handover transcript is empty.".into());
-        return Task::none();
-    };
-    app.chat.switch(
-        to,
-        kind,
-        read.handovers,
-        divider_text(kind.label(), &handover),
-    );
-    super::pip_life::happened(
-        app,
-        crate::pip_life::PipEvent::Handover {
-            name: "The chat".into(),
-            to: kind.label().into(),
-        },
-    );
-    app.chat.handover_file = path;
-    app.focused = index;
-    app.chat.error = None;
-    app.chat.switching = false;
-    app.send(Message::Input { session: to, bytes });
-    Task::batch([
-        submit_later(to, kind),
-        read_active(app),
-        commands_for_active(app),
-    ])
 }
 
 /// Opens Explorer on the last handover transcript, when one was written.
@@ -786,12 +661,100 @@ pub(super) fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
     }
 }
 
-/// Reads the active agent's log again while the chat is open and its last read is a second old.
-pub(super) fn refresh(app: &mut App, now: Instant) -> Task<Msg> {
-    let watches = super::chat_view::check_watches(app, now_millis());
-    let dock = super::chat_dock::tick(app, now);
-    if app.layout != Layout::Chat || !app.chat.refresh_due(now) {
-        return Task::batch([watches, dock]);
+/// How long an idle agent's log is left alone.
+const IDLE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A log is read every second while its agent writes, and rarely once its screen stands still.
+fn read_due(app: &App, now: Instant) -> bool {
+    if !app.chat.refresh_due(now) {
+        return false;
     }
-    Task::batch([watches, dock, read_active(app)])
+    let pane = app
+        .chat
+        .active_session()
+        .and_then(|session| position(app, session))
+        .map(|at| &app.panes[at]);
+    let moved = pane.is_some_and(|pane| {
+        pane.activity == Some(RuleState::Working) || pane.snapshot.seq != app.chat.read_seq
+    });
+    moved
+        || app
+            .chat
+            .loaded_at
+            .is_none_or(|at| now.duration_since(at) >= IDLE_EVERY)
+}
+
+/// Whether a chat that is not on screen still has something to finish.
+fn unfinished(app: &App, session: SessionId) -> bool {
+    app.chat.of(session).is_some_and(|chat| {
+        !chat.compose.pending.is_empty()
+            || chat.switch_waiting.is_some()
+            || chat.starting.is_some()
+            || chat.view.confirm.is_some()
+            || !chat.view.watched.is_empty()
+    })
+}
+
+/// Looks after every chat on screen. A hidden one reads and lays out nothing unless it has something left to finish.
+pub(super) fn refresh(app: &mut App, now: Instant) -> Task<Msg> {
+    super::chat_memory::tick(app, now);
+    let before = app.chat.selected();
+    let mut tasks = Vec::new();
+    for session in app.chat.sessions() {
+        let on_screen = app.chat_on_screen(session);
+        if !on_screen && !unfinished(app, session) {
+            continue;
+        }
+        app.chat.select(Some(session));
+        let mut own = vec![
+            super::chat_view::check_watches(app, now_millis()),
+            super::chat_dock::tick(app, now),
+            super::chat_switch::tick(app),
+        ];
+        if on_screen {
+            own.push(super::chat_memory::hydrate(app, session));
+            if read_due(app, now) {
+                own.push(read_active(app));
+            }
+        }
+        tasks.push(super::chat_panes::tagged(session, Task::batch(own)));
+    }
+    app.chat.select(before);
+    Task::batch(tasks)
+}
+
+/// Types a message into an agent. Several lines go in as one paste, so they keep their breaks.
+pub(super) fn type_message(app: &mut App, session: SessionId, text: &str) -> Option<Vec<u8>> {
+    let bytes = composer_bytes(text)?;
+    let lines: String = text
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect();
+    let lines = lines.trim();
+    if lines.contains('\n') {
+        app.send(Message::PasteText {
+            session,
+            text: lines.to_string(),
+        });
+    } else {
+        app.send(Message::Input {
+            session,
+            bytes: bytes.clone(),
+        });
+    }
+    Some(bytes)
+}
+
+/// Whether the agent has drawn nothing yet.
+pub(crate) fn starting(pane: &crate::pane::Pane) -> bool {
+    pane.kind.agent().is_some()
+        && pane.activity.is_none()
+        && pane.snapshot.seq == 0
+        && pane
+            .snapshot
+            .lines
+            .iter()
+            .all(|line| line.trim().is_empty())
 }

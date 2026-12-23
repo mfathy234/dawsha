@@ -10,11 +10,10 @@ use iced::{Element, Length, Size};
 const LARGE_WIDTH: f32 = 900.0;
 const LARGE_HEIGHT: f32 = 560.0;
 
-/// The whole Chat view, in place of the pane grid.
-pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
+/// One pane's chat, in place of its terminal.
+pub(super) fn pane_chat(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let head = super::chat_head::bar(app, &look);
-    let mut body = column![chat_rows::column_beside_bar(head)].spacing(ui::tokens::SP3);
+    let mut body = column![].spacing(ui::tokens::SP2);
     if let Some(error) = &app.chat.error {
         let error = ui::callout(&look, ui::Severity::Error, error.clone(), None);
         body = body.push(chat_rows::column_beside_bar(error));
@@ -34,14 +33,14 @@ pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
             app, &look,
         )));
     container(body)
-        .padding([ui::tokens::SP5, 0.0])
+        .padding([ui::tokens::SP2, 0.0])
         .height(Length::Fill)
         .into()
 }
 
 /// The large picture over the whole window, while one is open.
 pub(super) fn lightbox(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
-    if app.layout != crate::app::Layout::Chat {
+    if !app.chat_shown() {
         return None;
     }
     let lightbox = app.chat.lightbox?;

@@ -14,21 +14,57 @@ use iced::alignment::Alignment;
 use iced::widget::{column, container, row, Column, Row, Space};
 use iced::{Element, Length};
 
+const GOT_HEIGHT: f32 = 220.0;
+
 pub(super) fn of(
     draw: &Draw<'_>,
     place: usize,
     row: &ThreadRow,
     turn: Option<&Turn>,
 ) -> Element<'static, Msg> {
-    let look = &draw.look;
     match row.kind {
-        RowKind::Divider => {
-            iced::widget::center_x(ui::t(look, Role::Caption, row.text.clone())).into()
-        }
+        RowKind::Divider => divider(draw, place, row),
         RowKind::Notice => notice(draw, place, row, turn),
         RowKind::User => mine(draw, place, row, turn),
         _ => reply(draw, place, row, turn),
     }
+}
+
+/// Where the chat changed hands, with what the agent was given folded under it.
+fn divider(draw: &Draw<'_>, place: usize, row: &ThreadRow) -> Element<'static, Msg> {
+    let look = &draw.look;
+    let line = ui::t(look, Role::Caption, row.text.clone());
+    let mut before = 0;
+    let stretch = draw.app.chat.stretches.iter().position(|stretch| {
+        let here = before == place && stretch.divider.is_some();
+        before += usize::from(stretch.divider.is_some()) + stretch.turns.len();
+        here
+    });
+    let Some(got) = stretch.and_then(|at| Some((at, draw.app.chat.got.get(&at)?))) else {
+        return iced::widget::center_x(line).into();
+    };
+    let key = format!("got-{}", got.0);
+    let open = draw.app.chat.view.open.contains(&key);
+    let words = if open {
+        "hide what it got"
+    } else {
+        "see what it got"
+    };
+    let toggle = ui::btn(look, Kind::Ghost, words)
+        .size(ui::Size::Sm)
+        .on_press(msg(ChatViewMsg::Toggle(key)));
+    let head = iced::widget::center_x(
+        row![line, toggle]
+            .spacing(ui::tokens::SP2)
+            .align_y(Alignment::Center),
+    );
+    if !open {
+        return head.into();
+    }
+    let text = ui::t(look, Role::MonoSm, got.1.clone());
+    column![head, ui::scroll_fit(look, text, GOT_HEIGHT)]
+        .spacing(ui::tokens::SP2)
+        .into()
 }
 
 /// The message's text as blocks, folded to its start when it is long.

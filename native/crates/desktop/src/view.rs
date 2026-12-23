@@ -22,6 +22,7 @@ mod chat_box;
 mod chat_commit;
 mod chat_dock;
 mod chat_head;
+mod chat_permission;
 mod chat_strip;
 mod chat_thread;
 mod chat_turns;
@@ -222,6 +223,8 @@ fn framed<'a>(app: &'a App, p: Palette, page: Element<'a, Msg>) -> Element<'a, M
 
 /// Everything drawn over the page, bottom first: menus, dialogs, pickers, notices and the palette.
 fn overlays(app: &App, p: Palette) -> Vec<Element<'_, Msg>> {
+    // The chat's own dialogs belong to the focused pane.
+    app.select_focused_chat();
     let mut layers: Vec<Element<'_, Msg>> = Vec::new();
     let covered = app.recording_replay.is_some() || app.show_settings;
     if app.settings.companion && !covered {
@@ -555,6 +558,8 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     } else {
         row![sidebar(app, p), framed(app, p, grid(app, p))].height(Length::Fill)
     };
+    // The panes left their own chats selected; the panel reads the focused one.
+    app.select_focused_chat();
     if app.panel.open && !replaying && !app.show_settings {
         body = body.push(panel(app, p));
     }
@@ -569,7 +574,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let mut layers = stack![page];
     // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && !replaying && !app.show_settings && pip_floats(app.layout) {
+    if app.settings.companion
+        && !replaying
+        && !app.show_settings
+        && pip_floats(app.layout)
+        && !app.chat_shown()
+    {
         layers = layers.push(companion_layer(app));
         if !app.pip_life.fx.particles.is_empty() {
             layers = layers.push(companion_effects(app));
@@ -798,9 +808,6 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Files {
         return files_view::files_view(app, p);
     }
-    if app.layout == Layout::Chat {
-        return chat::chat_view(app, p);
-    }
     if app.layout == Layout::Home {
         return home::home_view(app, p);
     }
@@ -1025,6 +1032,12 @@ fn all_snoozed(app: &App, p: Palette) -> Element<'_, Msg> {
 fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
     if let Some(folder) = pane.missing.as_deref() {
         return restore::missing_folder(pane.snapshot.session, i, folder, p);
+    }
+    let session = pane.snapshot.session;
+    app.chat.select(Some(session));
+    if app.chat.shown {
+        let shown = chat::pane_chat(app, p);
+        return shown.map(move |message| Msg::FromPane(session, Box::new(message)));
     }
     let focused = i == app.focused;
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))

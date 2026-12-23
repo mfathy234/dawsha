@@ -171,18 +171,24 @@ fn placeholder(app: &App) -> String {
 
 fn message_box<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let compose = &app.chat.compose;
+    let session = app.chat.active_session().unwrap_or(SessionId(0));
     let enabled = app.chat.active_session().is_some() && !compose.screen.blocked();
     let listing = compose.complete.is_some();
     let (first, last) = (compose.on_first_line(), compose.on_last_line());
     ui::composer(
         look,
         &compose.editor,
-        composer_id(),
+        composer_id(session),
         placeholder(app),
         enabled,
         EDITOR_MAX,
         |action| Msg::Compose(ComposeMsg::Edit(action)),
         move |press| {
+            let pasting =
+                press.modifiers.command() && press.key.to_latin(press.physical_key) == Some('v');
+            if pasting {
+                return Some(Msg::Compose(ComposeMsg::Paste));
+            }
             let Key::Named(named) = press.key else {
                 return None;
             };
