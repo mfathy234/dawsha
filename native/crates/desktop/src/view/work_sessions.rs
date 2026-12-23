@@ -309,7 +309,7 @@ fn nothing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
     } else if app.work.period == WorkPeriod::Today && app.work.offset == 0 {
         (
             "No work yet today",
-            "Your sessions show up here with their time, changes and cost.".to_string(),
+            "Your sessions show up here with their time and cost.".to_string(),
         )
     } else {
         (

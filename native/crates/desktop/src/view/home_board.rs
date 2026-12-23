@@ -99,6 +99,7 @@ pub(super) fn welcome_card(
     let total = groups.len();
     let done = groups.done.len();
     let summary = (done, total, all_limits(app));
+    let told = total > 0 || summary.2.iter().any(|card| card.lead.is_some());
     let look = Look::new(p);
     let live = if !groups.needs.is_empty() {
         let needs = match groups.needs.len() {
@@ -208,7 +209,8 @@ pub(super) fn welcome_card(
         column![
             head,
             Space::new().height(Length::Fill),
-            stat_box(&look, &summary),
+            // Nothing counted and no limit known: an empty bar says nothing.
+            told.then(|| stat_box(&look, &summary)),
             Space::new().height(Length::Fill),
             bottom
         ]

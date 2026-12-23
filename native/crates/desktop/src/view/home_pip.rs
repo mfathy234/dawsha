@@ -174,22 +174,25 @@ pub(super) fn pip_card(app: &App, groups: &CardGroups, p: Palette) -> Element<'s
                 .padding(18)
                 .into();
         }
-        let mut left = column![head, Space::new().height(Length::Fixed(10.0)),]
+        // With nothing counted yet the bubble takes the counters' place.
+        let bare = stats.cheers + stats.pets + stats.naps == 0 && streak == 0;
+        let mut bubble = Some(bubble);
+        let beside = if roomy { bubble.take() } else { None };
+        let early = if bare { bubble.take() } else { None };
+        let mut left = column![head, Space::new().height(Length::Fixed(10.0))]
             .push(cheers)
             .push(column![
                 Space::new().height(Length::Fixed(ui::tokens::SP2)),
                 tiles,
                 Space::new().height(Length::Fixed(ui::tokens::SP2)),
             ])
+            .push(early)
             .push(Space::new().height(Length::Fill))
             .push(foot);
-        let mut beside = None;
-        if roomy {
-            beside = Some(bubble);
-        } else if size.height >= TALL {
-            left = left
-                .push(Space::new().height(Length::Fixed(ui::tokens::SP2)))
-                .push(bubble);
+        if size.height >= TALL {
+            left = left.push(bubble.map(|bubble| {
+                column![Space::new().height(Length::Fixed(ui::tokens::SP2)), bubble]
+            }));
         }
         let art_size = if roomy { 130.0 } else { 100.0 };
         let left = left

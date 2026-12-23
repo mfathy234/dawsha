@@ -1,7 +1,7 @@
 //! How many rows each Home card takes while it has little to show. Cards with nothing in them give up rows, and the
 //! arrangement with the fewest holes and the least height wins. Pure.
 
-use crate::home_layout::{place, place_sized, Cell, HomeLayout};
+use crate::home_layout::{filled, place, place_sized, Cell, HomeLayout};
 
 /// The most rounds of changing one card at a time.
 const ROUNDS: usize = 12;
@@ -13,23 +13,30 @@ struct Choice {
     at: usize,
 }
 
-/// What an arrangement costs: a hole most, then the page's height, then rows a card does not need.
-fn cost(cells: &[(&'static str, Cell)], columns: u16, choices: &[Choice]) -> u32 {
-    let bottom = cells
-        .iter()
-        .map(|(_, cell)| u32::from(cell.row + cell.rows))
-        .max()
-        .unwrap_or(0);
+/// How many cells above the last row no card covers.
+fn holes(cells: &[(&'static str, Cell)], columns: u16) -> u32 {
     let taken: u32 = cells
         .iter()
         .map(|(_, cell)| u32::from(cell.span) * u32::from(cell.rows))
         .sum();
-    let holes = (bottom * u32::from(columns)).saturating_sub(taken);
+    (bottom(cells) * u32::from(columns)).saturating_sub(taken)
+}
+
+fn bottom(cells: &[(&'static str, Cell)]) -> u32 {
+    cells
+        .iter()
+        .map(|(_, cell)| u32::from(cell.row + cell.rows))
+        .max()
+        .unwrap_or(0)
+}
+
+/// What an arrangement costs: a hole most, then the page's height, then rows a card does not need.
+fn cost(cells: &[(&'static str, Cell)], columns: u16, choices: &[Choice]) -> u32 {
     let spare: u32 = choices
         .iter()
         .map(|choice| u32::from(choice.rows[choice.at] - choice.rows[0]))
         .sum();
-    holes * 8 + bottom * 4 + spare
+    holes(cells, columns) * 8 + bottom(cells) * 4 + spare
 }
 
 /// Places the cards as [`place`] does. `needs` gives, for a card and the rows it was given, the rows it could do
@@ -58,13 +65,20 @@ pub fn fitted(
     if choices.is_empty() {
         return saved;
     }
+    let whole = holes(&saved, columns) == 0;
     let arrange = |choices: &[Choice]| {
-        place_sized(layout, columns, |id| {
+        let cells = place_sized(layout, columns, |id| {
             choices
                 .iter()
                 .find(|choice| choice.id == id)
                 .map(|choice| choice.rows[choice.at])
-        })
+        });
+        // Cards widen into the room given up, unless the person left holes of their own.
+        if whole {
+            filled(cells, columns)
+        } else {
+            cells
+        }
     };
     let mut best = cost(&arrange(&choices), columns, &choices);
     for _ in 0..ROUNDS {
@@ -96,15 +110,6 @@ pub fn fitted(
 mod tests {
     use super::*;
 
-    fn holes(cells: &[(&'static str, Cell)]) -> u32 {
-        let bottom = cells.iter().map(|(_, c)| c.row + c.rows).max().unwrap_or(0);
-        let taken: u32 = cells
-            .iter()
-            .map(|(_, c)| u32::from(c.span) * u32::from(c.rows))
-            .sum();
-        u32::from(bottom) * 12 - taken
-    }
-
     #[test]
     fn quiet_cards_give_up_rows_without_leaving_holes() {
         let layout = HomeLayout::default();
@@ -117,16 +122,13 @@ mod tests {
         });
         let rows = |id: &str| cells.iter().find(|(name, _)| *name == id).unwrap().1.rows;
         assert_eq!((rows("needs"), rows("pr")), (4, 2));
-        assert_eq!(holes(&cells), 0);
+        assert_eq!(holes(&cells, 12), 0);
         // A whole quiet day is a shorter page.
         let quiet = fitted(&layout, 12, |id, _| match id {
             "needs" | "pr" | "upnext" | "tokens" | "limits" => vec![2],
             "day" => vec![4],
             _ => Vec::new(),
         });
-        let bottom = |cells: &[(&'static str, Cell)]| {
-            cells.iter().map(|(_, c)| c.row + c.rows).max().unwrap()
-        };
         assert!(bottom(&quiet) < bottom(&tall));
         assert_eq!(fitted(&layout, 12, |_, _| Vec::new()), tall);
     }
