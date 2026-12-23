@@ -4,7 +4,7 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::turns::TurnMsg;
-use dawsha_desktop::app::{apply, update, App, Msg};
+use dawsha_desktop::app::{apply, update, App, Layout, Msg};
 use dawsha_desktop::settings::Settings;
 use dawsha_supervisor::pane_env::Launch;
 use iced::futures::StreamExt;
@@ -34,6 +34,7 @@ fn app_in(folder: &std::path::Path) -> App {
             cursor: Cursor { row: 0, col: 0 },
         }),
     );
+    let _ = update(&mut app, Msg::SetLayout(Layout::Chat));
     app.panes[0].agent_session = Some("conversation-queued".into());
     app.panes[0].launch = Some(Launch {
         pid: 1,
@@ -54,10 +55,15 @@ fn snapshots(task: iced::Task<Msg>) -> usize {
     runtime.block_on(
         stream
             .filter(|action| {
-                let taken = matches!(
-                    action,
-                    iced_runtime::Action::Output(Msg::Turn(TurnMsg::Snapshot(Ok(()))))
-                );
+                // A chat's own messages come back wrapped with its session.
+                let mut message = match action {
+                    iced_runtime::Action::Output(message) => Some(message),
+                    _ => None,
+                };
+                while let Some(Msg::PaneChat(_, inner)) = message {
+                    message = Some(inner);
+                }
+                let taken = matches!(message, Some(Msg::Turn(TurnMsg::Snapshot(Ok(())))));
                 async move { taken }
             })
             .count(),

@@ -116,6 +116,7 @@ fn palette_shortcut<'a>(app: &App, look: &Look) -> Item<'a> {
     }
     control = control.push(ui::palette::key_button(
         look,
+        binding.as_deref().unwrap_or_default(),
         shown,
         recording,
         record.clone(),
