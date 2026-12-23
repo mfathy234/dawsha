@@ -65,6 +65,7 @@ pub mod focus_timer;
 pub mod font_list;
 pub mod format;
 pub mod frame;
+pub mod graphics;
 pub mod highlights;
 pub mod home;
 pub mod home_clock;
