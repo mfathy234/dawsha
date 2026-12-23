@@ -50,7 +50,7 @@ pub struct Hub {
     /// Mocks agents started, by project folder and mock id.
     mocks: Mutex<HashMap<(String, String), RunningMock>>,
     /// History entries the window has not shown yet.
-    history: Mutex<Vec<Value>>,
+    history: Mutex<Vec<(String, Value)>>,
 }
 
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -109,8 +109,13 @@ impl Hub {
         }
     }
 
-    pub fn take_history(&self) -> Vec<Value> {
+    /// The new entries of the workspace of `folder`; the others are already in their own files.
+    pub fn take_history(&self, folder: Option<&str>) -> Vec<Value> {
         std::mem::take(&mut *lock(&self.history))
+            .into_iter()
+            .filter(|(project, _)| folder.is_some_and(|folder| same_folder(folder, project)))
+            .map(|(_, entry)| entry)
+            .collect()
     }
 }
 
@@ -131,17 +136,17 @@ fn same_folder(a: &str, b: &str) -> bool {
 }
 
 impl WindowHost {
-    fn files(&self) -> (PathBuf, WindowsSecretStore) {
+    fn files(&self, project: &str) -> (PathBuf, WindowsSecretStore) {
         let data = self.hub.facts().data_folder.clone();
         let data = data.unwrap_or_else(dawsha_supervisor::paths::data_dir);
         (
-            data.join("http-machine.json"),
+            dawsha_http::machine_file(&data, Some(project)),
             WindowsSecretStore::new(data.join("secrets")),
         )
     }
 
-    fn machine_state(&self) -> Result<Value, String> {
-        let (machine, store) = self.files();
+    fn machine_state(&self, project: &str) -> Result<Value, String> {
+        let (machine, store) = self.files(project);
         let _writer = machine_state_lock()?;
         dawsha_http::load_machine_state(&machine, &store)
     }
@@ -167,10 +172,11 @@ impl AgentHost for WindowHost {
     }
 
     fn load_workspace(&self, project: &str) -> Result<Value, String> {
-        let (machine, store) = self.files();
+        let (machine, store) = self.files(project);
+        let scoped = dawsha_http::WorkspaceSecrets::new(&store, Some(project));
         let _writer = machine_state_lock()?;
         let root = dawsha_http::workspace_root(Some(project));
-        dawsha_http::load_workspace_with_secrets(&root, &machine, &store, &store)
+        dawsha_http::load_workspace_with_secrets(&root, &machine, &store, &scoped)
     }
 
     fn active_environment(&self, project: &str) -> Option<String> {
@@ -213,19 +219,19 @@ impl AgentHost for WindowHost {
             .clone()
     }
 
-    fn record(&self, _project: &str, entry: Value) {
-        let (machine, store) = self.files();
+    fn record(&self, project: &str, entry: Value) {
+        let (machine, store) = self.files(project);
         if let Ok(_writer) = machine_state_lock() {
             if let Ok(mut state) = dawsha_http::load_machine_state(&machine, &store) {
                 if let Some(history) = state["history"].as_array_mut() {
                     history.insert(0, entry.clone());
-                    history.truncate(dawsha_http::MACHINE_HISTORY_LIMIT);
+                    history.truncate(self.settings().history_limit);
                     // A history that cannot be written must not fail a request already sent.
                     let _ = dawsha_http::save_machine_state(&machine, &state, &store);
                 }
             }
         }
-        lock(&self.hub.history).push(entry);
+        lock(&self.hub.history).push((project.to_owned(), entry));
     }
 
     fn mocks(&self, project: &str, workspace: &Value) -> Vec<Value> {
@@ -249,7 +255,7 @@ impl AgentHost for WindowHost {
                 found.push(row(mock, manager.is_running(&mock.id)));
             }
         }
-        let saved = self.machine_state().unwrap_or_default();
+        let saved = self.machine_state(project).unwrap_or_default();
         for mock in saved["mocks"].as_array().into_iter().flatten() {
             let ours = mock["collectionId"]
                 .as_str()

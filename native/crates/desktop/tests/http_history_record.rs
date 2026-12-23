@@ -48,6 +48,6 @@ fn history_records_sent_request_metadata_not_late_editor_contents() {
     assert_eq!(entry["bodyBytes"], 11);
     assert_eq!(entry["requestId"], "request-1");
     assert!(entry.get("request").is_none());
-    assert!(entry.get("response").is_none());
+    assert!(!entry["response"].to_string().contains("secret-token-123"));
     assert_eq!(app.http.history[1]["id"], "older");
 }

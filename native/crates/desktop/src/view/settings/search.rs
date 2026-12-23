@@ -20,6 +20,10 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
             "Agent status",
             "Recognise activity, and what agents may do with Dawsha.",
         ),
+        SettingsSection::Http => (
+            "HTTP",
+            "Agent access, history and cookies for the HTTP workspace.",
+        ),
         SettingsSection::Accounts => (
             "Accounts",
             "Claude logins Dawsha can switch between. Stored encrypted on this computer.",
@@ -57,6 +61,7 @@ fn index(section: SettingsSection) -> &'static str {
         S::Notifications => "Session info live status line Notifications done or needs you Long shell commands Warn me before a usage limit Catch-up away Sound",
         S::Agents => "Claude Codex Antigravity installed versions update check",
         S::AgentStatus => "Detection rules agent-rules.json Agents controlling Dawsha allowed agents ask before opens pane types skill",
+        S::Http => "Agent access Off Ask for writes Ask for every request Never ask Trusted environments History size Body cap megabytes Clear history Clear cookies",
         S::Accounts => "Claude accounts switch login add save rename colour remove near a limit suggest automatically threshold 5-hour weekly open tabs",
         S::ConnectedAccounts => "GitHub Azure DevOps token projects Board refresh",
         S::Mcp => "MCP servers agent add edit remove",

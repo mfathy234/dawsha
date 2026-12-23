@@ -24,7 +24,11 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         HttpPage::Runner => runner_panel(state, &look),
         HttpPage::Mocks => mock_panel(state, &look),
     };
-    let mut work = column![main];
+    let mut work = column![];
+    if let Some(banner) = disk_view::banner(state, &look) {
+        work = work.push(banner);
+    }
+    work = work.push(main);
     if state.console_open {
         work = work.push(console(state, &look));
     }
@@ -186,6 +190,12 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         );
         return ui::modal(&look, content, dialog, cancel);
     }
+    if let Some(ask) = state.disk_state.ask {
+        return disk_view::question(state, &look, content, ask);
+    }
+    if let Some(ask) = &state.trust_ask {
+        return trust_question(&look, content, ask);
+    }
     if state.confirm_clear_history {
         let name = format!("{} calls", state.history.len());
         return ui::modal(
@@ -270,6 +280,12 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     content
 }
+
+#[path = "http_disk_notice.rs"]
+mod disk_view;
+#[path = "http_trust.rs"]
+mod trust_view;
+use trust_view::trust_question;
 
 #[path = "http_workspace_page.rs"]
 mod workspace_page_view;

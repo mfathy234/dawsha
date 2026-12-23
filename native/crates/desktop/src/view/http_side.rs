@@ -54,9 +54,7 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             false,
             Some(Msg::Http(HttpMsg::AddCollection)),
         ),
-        ui::btn(look, Kind::Ghost, "Import")
-            .size(Size::Sm)
-            .on_press(Msg::Http(HttpMsg::ImportCurlFile)),
+        import_menu(state, look),
     ]
     .spacing(ui::tokens::SP1)
     .align_y(Vertical::Center);
@@ -94,6 +92,61 @@ pub(super) fn side_column<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .width(Length::Fixed(ui::tokens::SIDEBAR))
         .height(Length::Fill)
         .into()
+}
+
+/// Electron's "Import" menu: the formats this window reads, then an export per collection.
+fn import_menu<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
+    let open = state.menu == Some(HttpMenu::Import);
+    let popup = open.then(|| {
+        let item = |label: String, message: HttpMsg| {
+            ui::menu_item(
+                look,
+                ui::Lead::None,
+                label,
+                None,
+                false,
+                Some(Msg::Http(message)),
+            )
+        };
+        let mut items = vec![
+            item(
+                "Postman collection (v2.0 / v2.1 JSON)".to_owned(),
+                HttpMsg::ImportFile("postman-collection"),
+            ),
+            item(
+                "Postman environment / globals".to_owned(),
+                HttpMsg::ImportFile("postman-environment"),
+            ),
+            item(
+                "Postman data dump (everything)".to_owned(),
+                HttpMsg::ImportFile("postman-dump"),
+            ),
+            item("cURL command file".to_owned(), HttpMsg::ImportCurlFile),
+        ];
+        let collections = state
+            .workspace
+            .as_ref()
+            .and_then(|workspace| workspace["collections"].as_array());
+        let mut first = true;
+        for collection in collections.into_iter().flatten() {
+            let Some(id) = collection["id"].as_str() else {
+                continue;
+            };
+            if std::mem::take(&mut first) {
+                items.push(ui::menu_separator(look));
+            }
+            let name = ui::dialog::shorten(collection["name"].as_str().unwrap_or(""), 18);
+            items.push(item(
+                format!("Export {name} as Postman collection…"),
+                HttpMsg::ExportCollection(id.to_owned()),
+            ));
+        }
+        ui::menu(look, 360.0, items)
+    });
+    let anchor = ui::btn(look, Kind::Ghost, "Import")
+        .size(Size::Sm)
+        .on_press(Msg::Http(HttpMsg::ToggleMenu(Some(HttpMenu::Import))));
+    ui::hung_menu(anchor, popup, Msg::Http(HttpMsg::ToggleMenu(None)))
 }
 
 fn folder_name(folder: &str) -> String {

@@ -21,7 +21,7 @@ pub fn confine_file(root: &std::path::Path, candidate: &std::path::Path) -> Resu
 }
 
 pub(super) fn pick_body_file(app: &crate::app::App) -> Task<crate::app::Msg> {
-    let root = dawsha_http::workspace_root(app.settings.folder.as_deref());
+    let root = dawsha_http::workspace_root(app.http.owner.as_deref());
     let tab_id = app.http.request_tab_id.clone().unwrap_or_default();
     Task::perform(
         async move {
@@ -46,7 +46,7 @@ pub(super) fn pick_body_file(app: &crate::app::App) -> Task<crate::app::Msg> {
 }
 
 pub(super) fn pick_form_file(app: &crate::app::App, index: usize) -> Task<crate::app::Msg> {
-    let root = dawsha_http::workspace_root(app.settings.folder.as_deref());
+    let root = dawsha_http::workspace_root(app.http.owner.as_deref());
     let tab_id = app.http.request_tab_id.clone().unwrap_or_default();
     Task::perform(
         async move {

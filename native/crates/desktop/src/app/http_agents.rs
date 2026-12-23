@@ -78,7 +78,7 @@ pub(crate) fn sync(app: &App) {
     {
         let mut facts = hub.facts();
         facts.settings = app.settings.http.clone();
-        facts.window_folder = app.settings.folder.clone();
+        facts.window_folder = app.http.owner.clone();
         facts.window_environment = app
             .http
             .workspace
@@ -148,7 +148,8 @@ pub(crate) fn pane_gone(app: &mut App, session: SessionId) {
 /// Keeps the window and the request threads in step; runs on every tick.
 pub(crate) fn tick(app: &mut App) -> Task<Msg> {
     sync(app);
-    for entry in app.http_agents.hub.take_history() {
+    let owner = app.http.owner.clone();
+    for entry in app.http_agents.hub.take_history(owner.as_deref()) {
         if !app
             .http
             .history

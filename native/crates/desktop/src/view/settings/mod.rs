@@ -7,6 +7,7 @@ mod agents;
 mod appearance;
 mod features;
 mod general;
+mod http;
 mod import;
 mod instructions;
 mod menu;
@@ -185,6 +186,7 @@ fn blocks<'a>(app: &'a App, p: Palette) -> Vec<Block<'a>> {
         SettingsSection::Notifications => notifications::blocks(app, &look),
         SettingsSection::Agents => agents::blocks(app, &look),
         SettingsSection::AgentStatus => agent_status::blocks(app, &look),
+        SettingsSection::Http => http::blocks(app, &look),
         SettingsSection::Accounts => accounts::blocks(app, &look),
         SettingsSection::ConnectedAccounts => {
             vec![Block::Free(super::connected_accounts::section(app, p))]
@@ -294,6 +296,7 @@ pub(super) fn settings_page(app: &App, p: Palette) -> Element<'_, Msg> {
         Some(slot) => iced::widget::stack![page, appearance::font_popup(app, &look, slot)].into(),
         None => page.into(),
     };
+    let page = http::questions(app, &look, page);
     ui::region(p.bg, page)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -326,6 +329,7 @@ mod layout_tests {
                 "Notifications",
                 "Agents",
                 "Agent status",
+                "HTTP",
                 "Accounts",
                 "Connected accounts",
                 "MCP",

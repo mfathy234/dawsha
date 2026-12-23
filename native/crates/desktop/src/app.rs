@@ -824,6 +824,8 @@ pub enum SettingsSection {
     Agents,
     /// Detection rules and what agents in panes may do with Dawsha.
     AgentStatus,
+    /// Agent access, history and cookies of the HTTP workspace.
+    Http,
     /// Saved Claude accounts and switching preferences.
     Accounts,
     /// GitHub and Azure DevOps sign-ins and the projects on the Board.
@@ -846,13 +848,14 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Sections in the order used by the Settings navigator: Electron's, with the native ones before Import.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::General,
         Self::Shortcuts,
         Self::Appearance,
         Self::Notifications,
         Self::Agents,
         Self::AgentStatus,
+        Self::Http,
         Self::Accounts,
         Self::ConnectedAccounts,
         Self::Mcp,
@@ -2462,6 +2465,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             cli_tasks.push(http::agents::tick(app));
+            cli_tasks.push(http::disk::tick(app));
             let supervisor = drain(app);
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));
@@ -2655,6 +2659,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.settings_screen.focus = None;
             app.settings_screen.error = None;
             app.settings_screen.refresh_menu = false;
+            app.settings_screen.http = Default::default();
             app.font_menu = None;
             return settings_screen::entered(app);
         }

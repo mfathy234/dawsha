@@ -72,6 +72,7 @@ mod http_history;
 mod http_request;
 mod http_request_sections;
 mod http_response;
+mod http_run_results;
 mod http_runner_view;
 mod http_side;
 mod http_support;

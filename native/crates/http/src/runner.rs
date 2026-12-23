@@ -27,6 +27,10 @@ pub struct RunProgress {
     pub total: usize,
     /// Stored request results, capped at 500 entries.
     pub steps: Vec<RunStep>,
+    /// Passed tests of every finished request.
+    pub passed: usize,
+    /// Failed tests and failed requests of every finished request.
+    pub failed: usize,
     /// Whether the run has stopped.
     pub done: bool,
 }
@@ -122,6 +126,7 @@ where
     let total = options.iterations.saturating_mul(ids.len());
     let mut steps = Vec::new();
     let mut completed = 0;
+    let (mut passed_count, mut failed_count) = (0, 0);
     let mut last_emit = Instant::now();
     let requests = collection
         .get("requests")
@@ -161,6 +166,8 @@ where
                         .and_then(Value::as_u64)
                         .and_then(|value| u16::try_from(value).ok()),
                     error: None,
+                    total_ms: response["timing"]["totalMs"].as_f64(),
+                    tests: response["tests"].as_array().cloned().unwrap_or_default(),
                 },
                 Err(error) => RunStep {
                     iteration: iteration + 1,
@@ -169,9 +176,14 @@ where
                     method,
                     status: None,
                     error: Some(error),
+                    total_ms: None,
+                    tests: Vec::new(),
                 },
             };
-            let failed = step.error.is_some() || step.status.is_some_and(|status| status >= 400);
+            let tally = step.tally();
+            let failed = tally.1 > 0 || step.status.is_some_and(|status| status >= 400);
+            passed_count += tally.0;
+            failed_count += tally.1;
             completed += 1;
             if steps.len() < 500 {
                 steps.push(step);
@@ -181,6 +193,8 @@ where
                     completed,
                     total,
                     steps: steps.clone(),
+                    passed: passed_count,
+                    failed: failed_count,
                     done: false,
                 });
                 last_emit = Instant::now();
@@ -203,6 +217,8 @@ where
         completed,
         total,
         steps: steps.clone(),
+        passed: passed_count,
+        failed: failed_count,
         done: true,
     });
     Ok(steps)
@@ -270,6 +286,8 @@ pub fn run_collection(
                         .and_then(Value::as_u64)
                         .and_then(|status| u16::try_from(status).ok()),
                     error: None,
+                    total_ms: response["timing"]["totalMs"].as_f64(),
+                    tests: Vec::new(),
                 }),
                 Err(error) => steps.push(RunStep {
                     iteration,
@@ -278,6 +296,8 @@ pub fn run_collection(
                     method,
                     status: None,
                     error: Some(error),
+                    total_ms: None,
+                    tests: Vec::new(),
                 }),
             }
         }
@@ -300,6 +320,24 @@ pub struct RunStep {
     pub status: Option<u16>,
     /// Error text when the send failed.
     pub error: Option<String>,
+    /// Time the request took, when it answered.
+    pub total_ms: Option<f64>,
+    /// The test results its scripts reported.
+    pub tests: Vec<Value>,
+}
+
+impl RunStep {
+    /// Passed tests, and failed tests or a failed request.
+    pub fn tally(&self) -> (usize, usize) {
+        let passed = self
+            .tests
+            .iter()
+            .filter(|test| test["passed"].as_bool() == Some(true))
+            .count();
+        let broken = self.error.is_some()
+            || (self.tests.is_empty() && self.status.is_some_and(|s| s >= 400));
+        (passed, self.tests.len() - passed + usize::from(broken))
+    }
 }
 
 /// Returns request ids in collection order, recursively visiting the selected folder.

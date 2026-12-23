@@ -8,6 +8,8 @@ use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 use serde_json::Value;
 
+#[path = "http_request_auth.rs"]
+mod request_auth;
 #[path = "http_request_body.rs"]
 mod request_body;
 #[path = "http_request_forms.rs"]
@@ -90,10 +92,9 @@ pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<
             RequestSection::Headers => {
                 scrolled(&look, request_headers::headers(state, &look, size.width))
             }
-            RequestSection::Authorization => scrolled(
-                &look,
-                request_forms::authorization(state, &look, size.width),
-            ),
+            RequestSection::Authorization => {
+                scrolled(&look, request_auth::authorization(state, &look, size.width))
+            }
             RequestSection::Body => request_body::body(state, &look, size.height),
             RequestSection::Scripts => scripts_section(state, &look, size.height),
             RequestSection::Settings => scrolled(&look, request_forms::settings(state, &look)),

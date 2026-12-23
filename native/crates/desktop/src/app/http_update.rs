@@ -16,7 +16,26 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
     ) {
         app.http.notice = None;
     }
+    if matches!(
+        message,
+        HttpMsg::Navigate(_)
+            | HttpMsg::SetRequestSection(_)
+            | HttpMsg::ActivateRequest(_)
+            | HttpMsg::SelectRequest(_)
+            | HttpMsg::SelectRequestInCollection(..)
+    ) {
+        app.http.revealed = None;
+    }
     match message {
+        HttpMsg::RevealSecret(key) => {
+            let next = Some((app.http.request_tab_id.clone(), key));
+            app.http.revealed = if app.http.revealed == next {
+                None
+            } else {
+                next
+            };
+            Task::none()
+        }
         HttpMsg::Navigate(page) => {
             app.http.page = page;
             app.http.env_reveal = false;
@@ -99,8 +118,23 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             });
             Task::none()
         }
-        HttpMsg::ImportCurlFile => import_curl_file(app),
-        HttpMsg::ImportedCurl(result) => import_curl_result(app, result),
+        HttpMsg::ImportCurlFile => {
+            app.http.menu = None;
+            import_curl_file(app)
+        }
+        HttpMsg::ImportFile(format) => super::import::pick(app, format),
+        HttpMsg::ImportedFile(result) => super::import::imported(app, result),
+        HttpMsg::ExportCollection(id) => super::import::export(app, &id),
+        HttpMsg::SaveBody => super::import::save_body(app),
+        HttpMsg::FileSaved(result) => {
+            match result {
+                Ok(Some(notice)) => app.http.notice = Some(notice),
+                Ok(None) => {}
+                Err(error) => app.http.error = Some(error),
+            }
+            Task::none()
+        }
+        HttpMsg::ImportedCurl(result) => super::import::imported_curl(app, result),
         HttpMsg::HistorySaved(result) => {
             if let Err(error) = result {
                 app.http.error = Some(error);
@@ -145,7 +179,10 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         {
             super::http_update_tabs::update_tabs(app, other)
         }
-        HttpMsg::SetRequestUrl(value) => update_request_field(app, "url", value),
+        HttpMsg::SetRequestUrl(value) => match super::import::paste(app, &value) {
+            Some(task) => task,
+            None => update_request_field(app, "url", value),
+        },
         HttpMsg::SetRequestName(value) => update_request_field(app, "name", value),
         HttpMsg::SetRequestMethod(value) => update_request_field(app, "method", value),
         HttpMsg::HoverKeyValue(row) => {
@@ -265,6 +302,13 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         }
         HttpMsg::Load => load(app),
         HttpMsg::Loaded(result) => {
+            // An answer for a workspace that is no longer shown is dropped.
+            if result
+                .as_ref()
+                .is_ok_and(|loaded| loaded.0["projectDir"].as_str() != app.http.owner.as_deref())
+            {
+                return Task::none();
+            }
             app.http.loading = false;
             match result {
                 Ok((workspace, cookies, history, layout, code_open, tabs)) => {
@@ -399,6 +443,16 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             persist_tabs(app)
         }
         HttpMsg::Save => {
+            // Saving over a request that changed on disk is a question first.
+            if app
+                .http
+                .request_tab_id
+                .as_ref()
+                .is_some_and(|id| app.http.disk_state.conflicts.contains(id))
+            {
+                app.http.disk_state.ask = Some(DiskAsk::Overwrite);
+                return Task::none();
+            }
             if crate::app::http_editor::split_url_query(&mut app.http) {
                 crate::app::http_editor::select_section(&mut app.http);
             }
@@ -411,6 +465,8 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
                 // The delete did not reach the disk, so the window shows what is still there.
                 if let Some(before) = before {
                     app.http.workspace = Some(*before);
+                } else {
+                    app.http.disk_state.held = true;
                 }
             } else {
                 app.http.error = None;
