@@ -63,8 +63,8 @@ jobs:
         shell: pwsh
         run: |
           $dist = "native/target/dist"
-          $home2 = "$env:LOCALAPPDATA\Programs\DawshaNative"
-          $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Dawsha 2.lnk"
+          $home2 = "$env:LOCALAPPDATA\Programs\NativeDawsha"
+          $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Dawsha.lnk"
           Start-Process "$dist/Dawsha-Setup-$env:VERSION.exe" -ArgumentList '--updated', '/S' -Wait
           foreach ($file in "$home2\dawsha-native.exe", "$home2\dawsha-supervisor.exe", "$home2\Uninstall.exe", $shortcut) {
             if (-not (Test-Path $file)) { throw "missing after the installation: $file" }
