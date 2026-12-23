@@ -183,8 +183,12 @@ pub fn safe_svg(bytes: &[u8]) -> bool {
     text.contains("<svg")
         && !text.contains("<!DOCTYPE")
         && !text.contains("<!ENTITY")
+        && !text.contains(":image")
         && text.split("<image").skip(1).all(|tag| {
             let tag = tag.split('>').next().unwrap_or_default();
+            if tag.matches("href").count() != tag.matches("href=").count() {
+                return false;
+            }
             tag.split("href=").skip(1).all(|value| {
                 value
                     .get(1..)

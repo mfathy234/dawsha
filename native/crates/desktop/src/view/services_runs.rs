@@ -2,10 +2,11 @@
 //! "Add command", the run's output and the dependency check.
 
 use super::services::{act, view_act};
+use super::services_toolbar::toolbar;
 use crate::app::{App, Msg};
 use crate::services_ui::{self as service, Msg as ServicesMsg, ServicesState};
 use crate::services_view::ViewMsg;
-use crate::ui::{self, Choice, Ink, Kind, Look, Role, Size};
+use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use dawsha_services::run_processes::{RunSnapshot, RunStatus};
 use iced::widget::{column, container, row, text, Column};
 use iced::{Element, Length};
@@ -68,22 +69,24 @@ pub(super) fn run_panel<'a>(app: &'a App, look: Look, height: f32) -> Element<'a
         None => ("No runs yet".to_string(), Ink::Text2),
     };
     panel = panel.push(ui::tc(&look, Role::Body, ink, status));
-    let output = run.map_or("", |run| run.output.as_str());
-    let log = ui::scroll_fit(
-        &look,
-        container(
-            ui::t(&look, Role::MonoSm, tail(output))
-                .wrapping(text::Wrapping::WordOrGlyph)
-                .width(Length::Fill),
-        )
-        .padding(ui::tokens::SP2),
-        240.0,
-    );
-    panel = panel.push(ui::card::region(look.p.well, log).width(Length::Fill));
+    if let Some(run) = run {
+        let log = ui::scroll_fit(
+            &look,
+            container(
+                ui::t(&look, Role::MonoSm, tail(&run.output))
+                    .wrapping(text::Wrapping::WordOrGlyph)
+                    .width(Length::Fill),
+            )
+            .padding(ui::tokens::SP2),
+            240.0,
+        );
+        panel = panel.push(ui::card::region(look.p.well, log).width(Length::Fill));
+    }
     if state.view.deps_open {
         panel = panel.push(dependencies(state, look));
     }
-    let body = ui::scroll_fit(&look, container(panel).padding(ui::tokens::SP3), height);
+    let padded = container(panel).padding([ui::tokens::SP3, super::services_table::SIDE]);
+    let body = ui::scroll_fit(&look, padded, height);
     column![
         ui::card::region(look.p.chrome, body).width(Length::Fill),
         ui::seam(&look)
@@ -128,114 +131,6 @@ fn message(state: &ServicesState) -> Option<String> {
     }
     lines.extend(found.warnings.iter().cloned());
     (!lines.is_empty()).then(|| lines.join("\n"))
-}
-
-fn tool<'a>(look: &Look, label: &'static str, message: Option<Msg>) -> Element<'a, Msg> {
-    ui::btn(look, Kind::Default, label)
-        .size(Size::Sm)
-        .on_press_maybe(message)
-        .into()
-}
-
-fn toolbar<'a>(app: &'a App, look: Look, run: Option<&'a RunSnapshot>) -> Element<'a, Msg> {
-    let state = &app.services;
-    let commands = state
-        .discovered
-        .as_ref()
-        .map_or(&[][..], |found| found.commands.as_slice());
-    let picker = ui::select_field(
-        &look,
-        commands
-            .iter()
-            .map(|command| {
-                Choice::new(
-                    command.id.clone(),
-                    ui::fit_width(&command.name, 190.0, Role::Body, None),
-                )
-            })
-            .collect(),
-        state.selected.as_deref().unwrap_or_default(),
-        240.0,
-        |id| act(ServicesMsg::Select(id)),
-    );
-    let command = state.selected_command();
-    let ready = command.is_some() && !state.busy && !state.discovering;
-    let active = run.filter(|run| run.status.is_active());
-    let managers = [
-        ("", "Detect package manager"),
-        ("npm", "npm"),
-        ("pnpm", "pnpm"),
-        ("yarn", "yarn"),
-        ("bun", "bun"),
-    ];
-    let manager = ui::select_field(
-        &look,
-        managers
-            .iter()
-            .map(|(value, label)| Choice::new(*value, *label))
-            .collect(),
-        &state.view.manager,
-        200.0,
-        |value| view_act(ViewMsg::Manager(value)),
-    );
-    let has_folder = state.folder.is_some();
-    let mut bar = row![picker]
-        .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center);
-    bar = bar
-        .push(tool(
-            &look,
-            "Run",
-            command
-                .filter(|_| ready)
-                .map(|command| act(ServicesMsg::Start(command.id.clone()))),
-        ))
-        .push(tool(
-            &look,
-            "Restart",
-            run.filter(|_| !state.busy)
-                .map(|run| act(ServicesMsg::Restart(run.command_id.clone()))),
-        ))
-        .push(tool(
-            &look,
-            "Stop",
-            active
-                .filter(|_| !state.busy)
-                .map(|run| act(ServicesMsg::Stop(run.id.clone()))),
-        ))
-        .push(tool(
-            &look,
-            "Edit command",
-            ready.then(|| view_act(ViewMsg::EditCommand)),
-        ))
-        .push(tool(
-            &look,
-            "Add command",
-            has_folder.then(|| view_act(ViewMsg::AddCommand)),
-        ))
-        .push(tool(
-            &look,
-            "Choose solution/project",
-            has_folder.then(|| act(ServicesMsg::ChooseConfig)),
-        ))
-        .push(tool(
-            &look,
-            "Refresh",
-            has_folder.then(|| view_act(ViewMsg::RefreshRuns)),
-        ))
-        .push(manager);
-    if state
-        .discovered
-        .as_ref()
-        .is_some_and(|found| !found.projects.is_empty())
-    {
-        bar = bar.push(tool(
-            &look,
-            "Dependencies",
-            Some(view_act(ViewMsg::ToggleDeps)),
-        ));
-    }
-    bar.wrap().into()
 }
 
 fn editor<'a>(state: &'a ServicesState, look: Look) -> Element<'a, Msg> {

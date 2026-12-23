@@ -158,7 +158,7 @@ pub(super) fn welcome_card(
             Some((pane, title)) => row![
                 dash::glow_pill(
                     &look,
-                    format!("Needs you: {}", ui::fit_text(title, 48)),
+                    format!("Needs you: {}", ui::joined(&ui::fit_text(title, 48))),
                     Some(p.needs),
                     true
                 ),
@@ -187,7 +187,7 @@ pub(super) fn welcome_card(
         .padding([ui::tokens::SP4, ui::tokens::SP5])
         .into()
     });
-    dash::glow_card(&look, body)
+    dash::glow_card(&look, !app.home.board.editing, body)
 }
 
 /// Today's sessions beside the limits' leading window.
@@ -243,7 +243,7 @@ fn stat_box(
                             look,
                             Role::Secondary,
                             Ink::AnchorMuted,
-                            format!("{name} {}", lead.label),
+                            format!("{} {}", ui::joined(name), lead.label),
                         ))
                         .width(Length::Fill),
                         ui::line(

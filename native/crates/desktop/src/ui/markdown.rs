@@ -162,6 +162,19 @@ pub fn image_thumbnail_handle<'a, M: 'a>(look: &Look, handle: image::Handle) -> 
         .into()
 }
 
+/// A picture fitted into a room of this size, with nothing drawn round it.
+pub fn image_preview_sized<'a, M: 'a>(
+    handle: image::Handle,
+    width: f32,
+    height: f32,
+) -> Element<'a, M> {
+    image(handle)
+        .content_fit(ContentFit::Contain)
+        .width(Length::Fixed(width))
+        .height(Length::Fixed(height))
+        .into()
+}
+
 /// A picture as wide as the thread allows, keeping its shape, in a card.
 pub fn image_in_thread<'a, M: 'a>(look: &Look, handle: image::Handle) -> Element<'a, M> {
     let look = *look;

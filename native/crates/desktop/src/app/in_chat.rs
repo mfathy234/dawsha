@@ -108,6 +108,15 @@ fn moved(order: &[ChatCard], card: ChatCard, step: isize) -> Vec<ChatCard> {
     next
 }
 
+/// The order with `card` standing where `over` stands now.
+fn dropped(order: &[ChatCard], card: ChatCard, over: ChatCard) -> Vec<ChatCard> {
+    let place = |wanted: ChatCard| order.iter().position(|each| *each == wanted);
+    match (place(card), place(over)) {
+        (Some(from), Some(to)) => moved(order, card, to as isize - from as isize),
+        _ => order.to_vec(),
+    }
+}
+
 pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
     let menu = app.panel.session.ui.menu.take();
     match message {
@@ -139,6 +148,22 @@ pub(super) fn update(app: &mut App, message: InChatMsg) -> Task<Msg> {
         InChatMsg::ResetOrder => {
             super::change_settings(app, |s| s.sessions.chat_order = ChatCard::ALL.to_vec());
         }
+        InChatMsg::DragStart(card) => app.panel.session.ui.drag = Some((card, card)),
+        InChatMsg::DragOver(card) => {
+            if let Some((_, over)) = app.panel.session.ui.drag.as_mut() {
+                *over = card;
+            }
+        }
+        InChatMsg::Drop => {
+            if let Some((card, over)) = app.panel.session.ui.drag.take() {
+                let current = &app.settings.sessions.chat_order;
+                let order = dropped(current, card, over);
+                if order != *current {
+                    super::change_settings(app, |s| s.sessions.chat_order = order);
+                }
+            }
+        }
+        InChatMsg::DragCancel => app.panel.session.ui.drag = None,
         InChatMsg::Continue => return open_continue(app),
         InChatMsg::ContinueEdit(action) => {
             if let Some(next) = app.panel.session.ui.next.as_mut() {

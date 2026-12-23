@@ -16,6 +16,7 @@ mod instructions;
 mod menu;
 mod notifications;
 mod project_setup;
+mod remote;
 mod search;
 mod shortcuts;
 mod updates;
@@ -30,6 +31,13 @@ use search::heading;
 
 pub(super) use behaviour::theme_picker;
 pub use highlights::dialog as highlight_dialog;
+
+/// The question Remote access is asking, while its page is open.
+pub(super) fn remote_dialog(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    (app.settings_section == SettingsSection::RemoteAccess)
+        .then(|| remote::dialog(app, &Look::new(p)))
+        .flatten()
+}
 pub use search::first_match;
 
 /// The widest the page's column runs.
@@ -216,6 +224,7 @@ fn blocks<'a>(app: &'a App, p: Palette) -> Vec<Block<'a>> {
         SettingsSection::Import => import::blocks(&look),
         SettingsSection::Updates => updates::blocks(app, &look),
         SettingsSection::About => about::blocks(&look),
+        SettingsSection::RemoteAccess => vec![Block::Free(remote::section(app, &look))],
     }
 }
 
@@ -359,6 +368,7 @@ mod layout_tests {
                 "Project setup",
                 "Instructions",
                 "Import",
+                "Remote access",
                 "Updates",
                 "About",
             ]

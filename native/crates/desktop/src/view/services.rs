@@ -33,7 +33,7 @@ pub(super) fn view_act(message: ViewMsg) -> Msg {
 /// A sentence in place of a page's content.
 pub(super) fn note<'a>(look: &Look, text: impl Into<String>) -> Element<'a, Msg> {
     container(ui::tc(look, Role::Body, Ink::Text2, text.into()))
-        .padding(ui::tokens::SP5)
+        .padding([ui::tokens::SP5, ui::tokens::SP4])
         .width(Length::Fill)
         .into()
 }
@@ -200,13 +200,17 @@ fn project_tools(app: &App, look: Look) -> (f32, Element<'_, Msg>) {
             })
             .collect()
     } else {
-        vec![Choice::new("", "No project")]
+        vec![Choice::new("", "No projects")]
     };
     let shown = app.services.folder.as_deref().unwrap_or_default();
     let selected = projects
         .iter()
         .find(|(folder, _)| crate::recent::same(folder, shown))
         .map_or("", |(folder, _)| folder.as_str());
+    let mut choices = choices;
+    if has && selected.is_empty() {
+        choices.insert(0, Choice::new("", "Choose a project"));
+    }
     let picker = ui::select_field(&look, choices, selected, PROJECT_WIDTH, |folder| {
         view_act(ViewMsg::PickProject(folder))
     });

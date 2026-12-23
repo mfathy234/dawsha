@@ -1,6 +1,7 @@
 //! Settings > Agent status: the detection rules and what agents may do with Dawsha.
 
-use super::{line, subhead, Block, Keys};
+use super::{action, line, subhead, toggle, Block, Keys};
+use crate::app::layouts::LayoutMsg;
 use crate::app::{App, Msg};
 use crate::ui::{self, Look};
 use iced::widget::row;
@@ -58,8 +59,30 @@ fn rules<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     blocks
 }
 
+fn layout<'a>(app: &App, look: &Look) -> Block<'a> {
+    let on = app.settings.agent_status.layout_snapshots;
+    Block::Panel(vec![
+        subhead(look, "Your layout", None),
+        toggle(
+            look,
+            "Keep layout snapshots",
+            Some("Dawsha saves your layout as you work, so a crash or a wrong close can be undone. The last 48 are kept, one every 15 minutes at most.".into()),
+            on,
+            Some(Msg::Layouts(LayoutMsg::Snapshots(!on))),
+        ),
+        action(
+            look,
+            "Earlier layouts",
+            Some("Opens the sessions of a saved time beside the ones open now.".into()),
+            "Restore an earlier layout…",
+            Some(Msg::Layouts(LayoutMsg::RestoreEarlier)),
+        ),
+    ])
+}
+
 pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let mut blocks = rules(app, look);
+    blocks.push(layout(app, look));
     blocks.push(Block::Panel(crate::view::agent_control::settings_rows(
         app, look,
     )));

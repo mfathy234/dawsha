@@ -12,12 +12,15 @@ pub(super) fn project_of(app: &App, session: SessionId) -> Option<String> {
         .filter(|project| !project.is_empty())
 }
 
-pub(super) fn config_of(app: &App, session: SessionId) -> Option<&TurnChecksConfig> {
+pub(in crate::app) fn config_of(app: &App, session: SessionId) -> Option<&TurnChecksConfig> {
     app.settings.turn_checks.get(&project_of(app, session)?)
 }
 
 /// The folder's commands as they run today: the detected ones, with the person's own taking over their ids.
-pub(super) fn commands_of(folder: &str, saved: &[RunOverride]) -> Result<Vec<RunCommand>, String> {
+pub(in crate::app) fn commands_of(
+    folder: &str,
+    saved: &[RunOverride],
+) -> Result<Vec<RunCommand>, String> {
     let detected = discover_run_commands(Path::new(folder), &DiscoveryOptions::default())
         .map_err(|error| error.to_string())?;
     let mut all = detected.commands;
@@ -47,7 +50,7 @@ pub(super) fn commands_of(folder: &str, saved: &[RunOverride]) -> Result<Vec<Run
     Ok(all)
 }
 
-pub(super) fn planned(
+pub(in crate::app) fn planned(
     folder: &str,
     saved: &[RunOverride],
     ids: &[String],
@@ -93,21 +96,22 @@ pub(super) fn plan_checks(app: &mut App, key: CardKey) -> Task<Msg> {
     )
 }
 
+pub(in crate::app) fn new_runner() -> Runner {
+    let (sender, updates) = std::sync::mpsc::channel::<CheckRunUpdate>();
+    let sender = Mutex::new(sender);
+    Runner {
+        runner: Arc::new(TurnChecksRunner::new(Arc::new(move |update| {
+            if let Ok(sender) = sender.lock() {
+                // The window has closed when nothing receives.
+                let _ = sender.send(update);
+            }
+        }))),
+        updates,
+    }
+}
+
 pub(super) fn runner(app: &mut App) -> Arc<TurnChecksRunner> {
-    let runner = app.turns.runner.get_or_insert_with(|| {
-        let (sender, updates) = std::sync::mpsc::channel::<CheckRunUpdate>();
-        let sender = Mutex::new(sender);
-        Runner {
-            runner: Arc::new(TurnChecksRunner::new(Arc::new(move |update| {
-                if let Ok(sender) = sender.lock() {
-                    // The window has closed when nothing receives.
-                    let _ = sender.send(update);
-                }
-            }))),
-            updates,
-        }
-    });
-    Arc::clone(&runner.runner)
+    Arc::clone(&app.turns.runner.get_or_insert_with(new_runner).runner)
 }
 
 pub(super) fn stop_watched(app: &mut App) {
@@ -136,6 +140,23 @@ pub(super) fn checks_read(
         Err(error) => app.status = error,
     }
     Task::none()
+}
+
+/// The reply whose checks "Run again" runs: the session's latest one, when its project has checks chosen and its
+/// log is the one being read.
+pub fn rerun_key(app: &App, session: SessionId) -> Option<CardKey> {
+    if app.turns.watched.session != Some(session) {
+        return None;
+    }
+    config_of(app, session)?;
+    let part = app
+        .chat
+        .stretches
+        .last()
+        .filter(|s| s.session == session)?
+        .part;
+    let last = app.turns.summaries.get(&(session, part))?.last()?;
+    Some((session, last.key.clone()))
 }
 
 /// True when every check of a run has passed or failed.

@@ -94,17 +94,14 @@ pub(super) fn layer<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
     .width(Length::Fill);
     let body = column![
         ui::line(look, Role::Secondary, Ink::Text2, "Message"),
-        iced::widget::text_editor(&dialog.message)
-            .id(MESSAGE_ID)
-            .on_action(|action| msg(BroadcastMsg::Edit(action)))
-            .placeholder("What should they do?")
-            .height(Length::Fixed(MESSAGE_HEIGHT))
-            .size(Role::Body.metrics().0)
-            .font(Role::Body.metrics().2)
-            .style({
-                let look = *look;
-                move |_, status| ui::field_area_style(&look, status)
-            }),
+        ui::message_box(
+            look,
+            &dialog.message,
+            MESSAGE_ID,
+            "What should they do?",
+            |action| msg(BroadcastMsg::Edit(action)),
+            MESSAGE_HEIGHT,
+        ),
         picks,
         container(ui::scroll(look, rows)).height(Length::Fixed(height)),
         ui::tc(

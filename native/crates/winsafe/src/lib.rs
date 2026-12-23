@@ -1,14 +1,19 @@
-//! Safe, narrow access to Windows DPAPI for application encryption keys, the listening TCP table, and process trees.
+//! Safe, narrow access to Windows DPAPI for application encryption keys, the listening TCP table, process trees, and the
+//! web view calls of the built-in browser.
 
 pub mod agent_processes;
 pub mod listening_tcp;
 pub mod presence;
 pub mod process_tree;
+pub mod sound;
 pub mod taskbar;
+#[cfg(all(windows, feature = "webview"))]
+pub mod webview;
 
 pub use listening_tcp::{listening_tcp, ListeningTcp};
 pub use presence::{PresenceFacts, PresenceSource, SystemPresenceSource};
 pub use process_tree::{is_running, process_exists, process_tree, TreeProcess};
+pub use sound::play_wav;
 pub use taskbar::{SystemTaskbar, TaskbarController, TaskbarProgress, TaskbarSink, TaskbarState};
 
 /// The only process details needed to link a running Claude or Codex worker to a session.
@@ -489,4 +494,30 @@ pub fn reduced_motion() -> bool {
 #[cfg(not(windows))]
 pub fn reduced_motion() -> bool {
     false
+}
+
+/// Whole seconds since the last key press or pointer move anywhere in this Windows session.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn idle_seconds() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut last = LASTINPUTINFO {
+        cbSize: u32::try_from(std::mem::size_of::<LASTINPUTINFO>()).unwrap_or(0),
+        dwTime: 0,
+    };
+    // SAFETY: the pointer is to a live local whose size field is set as the call requires.
+    let read = unsafe { GetLastInputInfo(&mut last) };
+    if !read.as_bool() {
+        return 0;
+    }
+    // SAFETY: GetTickCount takes no arguments and cannot fail.
+    let now = unsafe { GetTickCount() };
+    u64::from(now.wrapping_sub(last.dwTime) / 1000)
+}
+
+/// Outside Windows there is nothing to read.
+#[cfg(not(windows))]
+pub fn idle_seconds() -> u64 {
+    0
 }

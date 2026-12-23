@@ -411,6 +411,8 @@ pub struct InChatUi {
     pub menu: Option<(Vec<(&'static str, RowAction)>, iced::Point)>,
     /// The "Continue in a new session" dialog.
     pub next: Option<crate::app::in_chat::Continue>,
+    /// The card being dragged by its grip, and the card the pointer is over.
+    pub drag: Option<(ChatCard, ChatCard)>,
     /// Short rows, from Settings.
     pub compact: bool,
     /// Whether what the agent just touched is marked, from Settings.
@@ -497,6 +499,13 @@ pub enum InChatMsg {
     /// Moves a card this many places.
     Move(ChatCard, isize),
     ResetOrder,
+    /// A card's grip is pressed.
+    DragStart(ChatCard),
+    /// The dragged card is over this one.
+    DragOver(ChatCard),
+    /// The pointer is let go, which moves the dragged card there.
+    Drop,
+    DragCancel,
     Continue,
     ContinueEdit(iced::widget::text_editor::Action),
     ContinueStart,

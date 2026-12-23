@@ -1,16 +1,19 @@
-//! Postman files coming in, and the credentials an import moves into secret variables.
+//! Files of other tools coming in, and the credentials an import moves into secret variables.
 
+use crate::import_formats::{bruno, dot_http, har, insomnia};
+use crate::import_openapi::openapi;
 use crate::sanitize::{
-    move_secret, sanitize_auth, sanitize_json_text, sanitize_pairs, sanitize_request, MovedSecrets,
+    move_secret, sanitize_auth, sanitize_collection, sanitize_json_text, sanitize_pairs,
+    sanitize_request, MovedSecrets,
 };
 use crate::secret_name;
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
-/// What a Postman file holds, ready to join a workspace.
+/// What an imported file holds, ready to join a workspace.
 #[derive(Debug, Default)]
 pub struct Imported {
     /// Collections with their requests.
@@ -21,6 +24,8 @@ pub struct Imported {
     pub globals: Vec<Value>,
     /// How many credentials were taken out.
     pub moved: usize,
+    /// What the person should know about the result.
+    pub warnings: Vec<String>,
 }
 
 /// A fresh id for something imported.
@@ -344,19 +349,70 @@ pub fn import_postman(format: &str, source: &str) -> Result<Imported, String> {
         }
         _ => return Err("Unsupported import format.".into()),
     }
+    Ok(with_secrets(imported, secrets))
+}
+
+/// Adds the secrets the collections refer to as globals.
+fn with_secrets(mut imported: Imported, secrets: MovedSecrets) -> Imported {
     imported.moved = secrets.len();
     let used = serde_json::to_string(&imported.collections).unwrap_or_default();
+    let referenced: HashSet<&str> = used
+        .split("{{")
+        .skip(1)
+        .filter_map(|rest| rest.split_once("}}").map(|(name, _)| name))
+        .collect();
+    let known: HashSet<String> = imported
+        .globals
+        .iter()
+        .filter_map(|row| row["key"].as_str().map(str::to_owned))
+        .collect();
     for (key, value) in secrets {
-        let known = imported
-            .globals
-            .iter()
-            .any(|row| row["key"] == key.as_str());
-        if !known && used.contains(&format!("{{{{{key}}}}}")) {
+        if !known.contains(&key) && referenced.contains(key.as_str()) {
             imported
                 .globals
                 .push(json!({"key":key,"type":"secret","sharedValue":"",
                 "currentValue":value,"enabled":true}));
         }
     }
-    Ok(imported)
+    imported
+}
+
+/// Reads a file of any format in the Import menu.
+pub fn import_file(format: &str, source: &str) -> Result<Imported, String> {
+    let source = source.trim_start_matches('\u{feff}');
+    let document = || {
+        serde_json::from_str::<Value>(source)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| {
+                if format == "openapi" && !source.trim_start().starts_with('{') {
+                    "OpenAPI YAML is not supported: this installation has no YAML parser; \
+                     import JSON instead"
+                        .to_owned()
+                } else {
+                    format!("Invalid {format} JSON.")
+                }
+            })
+    };
+    let mut imported = Imported::default();
+    imported.collections = match format {
+        "openapi" => vec![openapi(&document()?)?],
+        "dothttp" => vec![dot_http(source)?],
+        "insomnia" => insomnia(&document()?)?,
+        "bruno" => {
+            imported.warnings.push(
+                "Bruno import is best effort: advanced tags, tests and collection \
+                 configuration may need adjustment."
+                    .to_owned(),
+            );
+            vec![bruno(source)?]
+        }
+        "har" => vec![har(&document()?)?],
+        _ => return import_postman(format, source),
+    };
+    let mut secrets = MovedSecrets::new();
+    for collection in &mut imported.collections {
+        sanitize_collection(collection, &mut secrets);
+    }
+    Ok(with_secrets(imported, secrets))
 }

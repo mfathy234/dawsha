@@ -41,9 +41,31 @@ pub(super) fn spawn_launcher(
 pub(super) fn spawn_request(
     app: &mut App,
     index: usize,
+    extra: Vec<String>,
+    cwd: String,
+    request: Option<u64>,
+) -> Option<String> {
+    spawn(app, index, extra, cwd, request, None)
+}
+
+/// Starts a launcher at the size a phone asked for.
+pub(super) fn spawn_launcher_sized(
+    app: &mut App,
+    index: usize,
+    extra: Vec<String>,
+    cwd: String,
+    size: Option<(u16, u16)>,
+) -> Option<String> {
+    spawn(app, index, extra, cwd, None, size)
+}
+
+fn spawn(
+    app: &mut App,
+    index: usize,
     mut extra: Vec<String>,
     cwd: String,
     request: Option<u64>,
+    size: Option<(u16, u16)>,
 ) -> Option<String> {
     let (kind, var, default) = LAUNCHERS.get(index).copied()?;
     if app.settings.mission_agent_access {
@@ -72,7 +94,7 @@ pub(super) fn spawn_request(
         }),
         _ => configured.unwrap_or_else(|| default.to_string()),
     };
-    let (cols, rows) = next_size(app);
+    let (cols, rows) = size.unwrap_or_else(|| next_size(app));
     let (program, args) = match kind {
         Kind::Shell => (program, extra),
         // Agents are npm scripts or .cmd files on Windows; cmd.exe finds and runs either.

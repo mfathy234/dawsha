@@ -116,7 +116,6 @@ pub enum ViewMsg {
     ProjectPicked(Option<String>),
     ToggleRuns,
     Manager(String),
-    RefreshRuns,
     AddCommand,
     EditCommand,
     CancelEdit,

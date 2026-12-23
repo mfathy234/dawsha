@@ -258,6 +258,7 @@ fn session_items<'a>(app: &App, look: &Look, data: &Data, id: u64) -> Vec<Elemen
         item(look, pin, act(CareMsg::Pin(id, !mine.starred))),
         item(look, "Add note…", act(CareMsg::Note(id))),
         item(look, "Snooze…", act(CareMsg::Snooze(id))),
+        crate::view::when_done::menu_item(look, id),
         item(
             look,
             "Send to several…",
@@ -387,17 +388,7 @@ fn fly_session<'a>(
     let face = row![mark, container(lines).width(Length::Fill).clip(true)]
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
-    ui::press::press(
-        container(face)
-            .height(Length::Fill)
-            .align_y(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .height(Length::Fixed(ui::tokens::ROW_TALL))
-    .padding(iced::Padding::from([0.0, 10.0]))
-    .on_press(press)
-    .style(move |_, status| ui::menu::item_style(&look, false, status))
-    .into()
+    ui::menu_press(&look, face, press)
 }
 
 fn rename<'a>(look: &Look, name: &str) -> Element<'a, Msg> {

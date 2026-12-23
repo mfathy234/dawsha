@@ -8,12 +8,18 @@ use crate::sessions_prefs::{GridStyle, PANEL_MIN, SESSION_MIN};
 use crate::theme::{GAP, PANE_PAD};
 
 impl App {
+    /// Whether the Side panel is unfolded. It folds to its rail while the other panel leaves no room for both.
+    pub fn side_shown(&self, room: f32) -> bool {
+        self.settings.sessions.panel_open
+            && !(self.panel.open && room < SESSION_MIN + PANEL_MIN + GAP)
+    }
+
     /// How much width the Side panel takes beside the session, its gap included.
     pub fn beside_width(&self, room: f32) -> f32 {
         if self.layout != Layout::Panel {
             return 0.0;
         }
-        if !self.settings.sessions.panel_open {
+        if !self.side_shown(room) {
             return PANEL_RAIL + GAP;
         }
         let most = (room - SESSION_MIN - GAP).max(PANEL_MIN);

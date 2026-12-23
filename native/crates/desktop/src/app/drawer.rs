@@ -10,8 +10,9 @@ use iced::keyboard::{self, key};
 use iced::Task;
 use std::collections::{HashMap, HashSet};
 
-/// Request ids of drawers, apart from every other asker's.
-const REQUESTS: u64 = 1 << 62;
+/// Request ids of drawers, apart from every other asker's: scheduled starts own `1 << 62` and up.
+const REQUESTS: u64 = 1 << 61;
+const REQUESTS_END: u64 = 1 << 62;
 /// The drawer's head.
 pub const HEAD: f32 = 30.0;
 /// The grip over the head.
@@ -198,7 +199,7 @@ fn session_of(message: &Message) -> Option<SessionId> {
 /// Keeps what belongs to a drawer; true when the message was one and the panes must not see it.
 pub(super) fn take(app: &mut App, message: &Message) -> bool {
     if let Message::SpawnAskResult { request, session } = message {
-        if *request < REQUESTS {
+        if !(REQUESTS..REQUESTS_END).contains(request) {
             return false;
         }
         if let Some(owner) = app.drawers.asked.remove(request) {

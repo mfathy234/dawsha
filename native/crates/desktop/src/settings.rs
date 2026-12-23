@@ -230,6 +230,10 @@ pub struct Settings {
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
+    /// Whether the remote tunnel retries after an unexpected disconnect.
+    pub remote_auto_reconnect: bool,
+    /// Phone permissions and alerts.
+    pub remote: crate::remote_settings::RemoteSettings,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
     pub companion: bool,
     /// Whether system and background ports are listed with the dev ports.
@@ -326,6 +330,8 @@ pub struct Settings {
     pub care: crate::care::Store,
     /// The Sessions page: its layout, grid style, dimming and Side panel.
     pub sessions: crate::sessions_prefs::SessionsPrefs,
+    /// The saved named layouts (Electron's `layouts`), kept as they were written.
+    pub layouts: Vec<Value>,
     /// Scheduled runs and the prompt queue.
     pub automation: crate::automation::saved::Automation,
 }
@@ -398,6 +404,8 @@ impl Default for Settings {
             color_sessions_by_tag: true,
             clipboard_history: true,
             record_sessions: false,
+            remote_auto_reconnect: true,
+            remote: Default::default(),
             companion: true,
             pip: Default::default(),
             show_all_ports: false,
@@ -446,6 +454,7 @@ impl Default for Settings {
             background_image: BackgroundImage::default(),
             care: Default::default(),
             sessions: Default::default(),
+            layouts: Vec::new(),
             automation: Default::default(),
         }
     }
@@ -541,6 +550,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
 
     settings.sessions = crate::sessions_prefs::read(obj);
+    settings.layouts = crate::layouts::read_saved(obj.get("layouts"));
     settings.ui_font = optional_font(obj.get("uiFont"));
     settings.code_font = optional_font(obj.get("codeFont"));
     settings.arabic_font = optional_font(obj.get("arabicFont"));
@@ -679,6 +689,17 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         match v.as_bool() {
             Some(b) => settings.record_sessions = b,
             None => warnings.push("recordSessions must be a boolean".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("remoteAccess") {
+        settings.remote = crate::remote_settings::parse(v, &mut warnings);
+    }
+
+    if let Some(v) = obj.get("remoteAccessAutoReconnect") {
+        match v.as_bool() {
+            Some(enabled) => settings.remote_auto_reconnect = enabled,
+            None => warnings.push("remoteAccessAutoReconnect must be a boolean".into()),
         }
     }
 
@@ -1125,6 +1146,7 @@ pub fn to_json(settings: &Settings) -> String {
         .collect();
     let mut val = json!({
         "shell": settings.shell,
+        "layouts": settings.layouts,
         "tidyNotes": settings.tidy_notes,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
@@ -1160,6 +1182,8 @@ pub fn to_json(settings: &Settings) -> String {
         "colorSessionsByTag": settings.color_sessions_by_tag,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
+        "remoteAccessAutoReconnect": settings.remote_auto_reconnect,
+        "remoteAccess": settings.remote.to_json(),
         "companionEnabled": settings.companion,
         "companion": settings.pip.to_value(),
         "showAllPorts": settings.show_all_ports,

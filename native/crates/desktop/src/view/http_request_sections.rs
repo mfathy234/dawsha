@@ -1,5 +1,6 @@
 //! The request's section tabs and the editor of the open section.
 
+use super::http_more_tabs::{self, SectionTab};
 use crate::app::http::{HttpMenu, HttpMsg, HttpState, RequestSection};
 use crate::app::Msg;
 use crate::ui::{self, http_buttons, http_field, http_kit, Ink, Look, Role};
@@ -54,34 +55,15 @@ pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<
         (RequestSection::Settings, "Settings", 0),
         (RequestSection::History, "History", 0),
     ];
-    let mut wide = 0.0;
-    for (_, label, count) in sections {
-        wide += ui::text_width(label, Role::Body, None) + 2.0 * ui::tokens::SP2;
-        if count > 0 {
-            wide += ui::text_width(&count.to_string(), Role::Caption, None) + 16.0;
-        }
-    }
-    let ground = look.p.surface;
-    let strip_look = *look;
-    let selected_tab = state.request_tab;
-    let tabs = move || {
-        let look = &strip_look;
-        let mut tabs = row![];
-        for (section, label, count) in sections {
-            let selected = selected_tab == section;
-            let pill =
-                (count > 0).then(|| http_kit::count_pill(look, count.to_string(), look.p.text2));
-            tabs = tabs.push(http_kit::pill_tab(
-                look,
-                None,
-                Some(label.to_owned()),
-                pill,
-                selected,
-                Msg::Http(HttpMsg::SetRequestSection(section)),
-            ));
-        }
-        tabs.into()
-    };
+    let tabs = sections
+        .into_iter()
+        .map(|(section, label, count)| SectionTab {
+            label,
+            count: (count > 0).then(|| count.to_string()),
+            selected: state.request_tab == section,
+            open: Msg::Http(HttpMsg::SetRequestSection(section)),
+        })
+        .collect();
     let look_copy = *look;
     let body: Element<'a, Msg> = responsive(move |size| {
         let look = look_copy;
@@ -103,13 +85,13 @@ pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<
     })
     .into();
     column![
-        container(http_kit::faded_strip(
-            ground,
-            wide,
-            state.section_scroll,
+        container(http_more_tabs::strip(
+            look,
             tabs,
-            |at| Msg::Http(HttpMsg::SectionScrolled(at)),
+            HttpMenu::RequestTabs,
+            state.menu == Some(HttpMenu::RequestTabs),
         ))
+        .height(Length::Fixed(34.0))
         .padding(Padding {
             bottom: 6.0,
             ..Padding::ZERO

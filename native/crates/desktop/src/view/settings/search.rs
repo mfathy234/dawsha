@@ -46,6 +46,10 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
             "Project instruction files and their editor.",
         ),
         SettingsSection::Import => ("Import", "Bring settings from another Dawsha installation."),
+        SettingsSection::RemoteAccess => (
+            "Remote access",
+            "Reach this Dawsha installation from your own devices.",
+        ),
         SettingsSection::Updates => ("Updates", "Keep Dawsha current."),
         SettingsSection::About => ("About", "Version, links and where your data lives."),
     }
@@ -60,7 +64,7 @@ fn index(section: SettingsSection) -> &'static str {
         S::Appearance => "Theme Accent Emerald Ember Layout when Dawsha opens Grid Board Side panel Companion puppy Pip Sessions grid Calm focus Mission control Large session Font size Interface font Code and terminal font Arabic font Background image dim blur",
         S::Notifications => "Session info live status line Notifications done or needs you Long shell commands Warn me before a usage limit Catch-up away Sound",
         S::Agents => "Claude Codex Antigravity installed versions update check",
-        S::AgentStatus => "Detection rules agent-rules.json Agents controlling Dawsha allowed agents ask before opens pane types skill",
+        S::AgentStatus => "Detection rules agent-rules.json Your layout keep snapshots restore an earlier layout Agents controlling Dawsha allowed agents ask before opens pane types skill",
         S::Http => "Agent access Off Ask for writes Ask for every request Never ask Trusted environments History size Body cap megabytes Clear history Clear cookies",
         S::Accounts => "Claude accounts switch login add save rename colour remove near a limit suggest automatically threshold 5-hour weekly open tabs",
         S::ConnectedAccounts => "GitHub Azure DevOps token projects Board refresh",
@@ -69,6 +73,7 @@ fn index(section: SettingsSection) -> &'static str {
         S::ProjectSetup => "worktree local files setup command",
         S::Instructions => "CLAUDE.md AGENTS.md instruction files",
         S::Import => "Import settings file Export settings preview projects preferences",
+        S::RemoteAccess => "phone tunnel Cloudflare install pairing code QR link devices permissions commands questions messages sessions terminal output notifications alerts",
         S::Updates => "Current version status check now download install",
         S::About => "Version GitHub repository releases license data folder settings file",
     }

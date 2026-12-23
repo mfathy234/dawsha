@@ -14,6 +14,8 @@ use iced::{Alignment, Element, Length, Padding};
 
 /// The View menu's width.
 pub(in crate::view) const WIDTH: f32 = 260.0;
+/// The Layouts popover's width.
+const LAYOUTS_WIDTH: f32 = 460.0;
 
 fn counts(app: &App) -> String {
     let sessions = sidebar::sessions(app);
@@ -137,7 +139,10 @@ fn layouts<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         let hint = ui::tc(look, Role::Caption, Ink::Text3, hint).width(Length::Fill);
         items.push(container(hint).padding(Padding::from([SP2, SP3])).into());
     }
-    ui::menu(look, 340.0, items)
+    let close = send(SessionsMsg::Layouts);
+    items.insert(0, crate::view::layouts::popover_head(app, look, close));
+    items.extend(crate::view::layouts::saved_section(app, look));
+    ui::menu(look, LAYOUTS_WIDTH, items)
 }
 
 /// The popups and dialogs of the Sessions layouts that are open now.

@@ -297,11 +297,9 @@ pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
         app.send(Message::Input { session, bytes });
         return Task::none();
     }
-    if let Some(pane) = app.panes.get(app.focused) {
-        app.send(Message::Input {
-            session: pane.snapshot.session,
-            bytes,
-        });
+    if let Some(session) = app.panes.get(app.focused).map(|p| p.snapshot.session) {
+        super::when_done::typed(app, session, &bytes);
+        app.send(Message::Input { session, bytes });
     }
     Task::none()
 }

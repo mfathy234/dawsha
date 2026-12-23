@@ -479,6 +479,10 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
         app.services.live_requests_next = None;
     }
     match app.services.folder.clone() {
+        // The commands are read with the package manager the person picked.
+        Some(_) if !app.services.discovering && !app.services.view.manager.is_empty() => {
+            super::services_view_ui::rediscover(app)
+        }
         Some(folder) if !app.services.discovering => discover(app, folder),
         _ => Task::none(),
     }

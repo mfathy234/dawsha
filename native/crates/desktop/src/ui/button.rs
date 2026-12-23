@@ -434,6 +434,32 @@ pub fn icon_btn<'a, M: Clone + 'a>(
     tip_on(&look, button, tip)
 }
 
+/// A small [`icon_btn`] whose tooltip opens above it, for a bar with a native web page right under it.
+pub fn icon_btn_above<'a, M: Clone + 'a>(
+    look: &Look,
+    icon: Icon,
+    tip: impl Into<String>,
+    on: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = match (&on_press, on) {
+        (None, _) => look.p.text3,
+        (Some(_), true) => look.accent_ink,
+        (Some(_), false) => look.p.text2,
+    };
+    let face = container(super::icon_sized(icon, ICON_SM, ink))
+        .center_x(Length::Fill)
+        .center_y(Length::Fill);
+    let button = super::press::press(face)
+        .width(Length::Fixed(H_SM))
+        .height(Length::Fixed(H_SM))
+        .padding(0)
+        .on_press_maybe(on_press)
+        .style(move |_, status| icon_style(&look, on, status));
+    tip_placed(&look, button, tip, tooltip::Position::Top)
+}
+
 /// An icon button with a small count badge in its top right corner.
 pub fn icon_btn_badged<'a, M: Clone + 'a>(
     look: &Look,
@@ -541,11 +567,20 @@ pub fn tip_on<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     label: impl Into<String>,
 ) -> Element<'a, M> {
+    tip_placed(look, content, label, tooltip::Position::Bottom)
+}
+
+fn tip_placed<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    label: impl Into<String>,
+    position: tooltip::Position,
+) -> Element<'a, M> {
     let look = *look;
     let bubble = container(line(&look, Role::Secondary, Ink::Text, label.into()))
         .padding(Padding::from([6.0, 8.0]))
         .style(move |_| super::card::overlay_style(&look, 8.0));
-    tooltip(content, bubble, tooltip::Position::Bottom)
+    tooltip(content, bubble, position)
         .gap(6)
         .padding(0)
         .delay(std::time::Duration::from_millis(500))

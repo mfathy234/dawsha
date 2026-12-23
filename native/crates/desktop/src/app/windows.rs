@@ -54,6 +54,7 @@ pub(super) fn mini_send(app: &mut App) -> Task<Msg> {
     app.mini_draft.clear();
     app.mini_composer = None;
     app.status.clear();
+    super::when_done::typed(app, session, &bytes);
     app.send(Message::Input { session, bytes });
     super::chat::submit_later(session, kind)
 }
@@ -138,6 +139,16 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         window::Event::CloseRequested => close_main(app, id),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
+            if app.remote_access_enabled {
+                if let Some(sender) = &app.remote_command_sender {
+                    if sender
+                        .send(crate::remote_service::RemoteCommand::CheckHealth)
+                        .is_err()
+                    {
+                        app.remote_status = "The remote access service is unavailable.".to_owned();
+                    }
+                }
+            }
             if !app.window_visible {
                 app.taskbar.made_anew();
             }
@@ -467,6 +478,9 @@ pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<M
     }
     app.services.runtime.stop_container_log();
     close_engine(app);
+    if let Some(sender) = &app.remote_command_sender {
+        let _ = sender.send(crate::remote_service::RemoteCommand::Shutdown);
+    }
     iced::exit()
 }
 

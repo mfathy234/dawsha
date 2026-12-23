@@ -2,7 +2,8 @@
 
 use super::http_drawers::{code_drawer, console, status_bar};
 use super::http_environments::{environment_page, environment_side};
-use super::http_runner_view::{mock_panel, runner_panel};
+use super::http_runner_page::runner_panel;
+use super::http_runner_view::mock_panel;
 use super::http_side::{section_tabs, side_column};
 use crate::app::http::env_page::EnvMsg;
 use crate::app::http::folders::FolderMsg;
@@ -59,18 +60,8 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     let content: Element<'_, Msg> = content.height(Length::Fill).into();
     if let Some(action) = &state.discard_confirmation {
-        // Name the tab being closed; leaving the workspace names the first unsaved one.
-        let target = match action {
-            HttpDiscardAction::Close(id) => Some(id.as_str()),
-            HttpDiscardAction::SwitchWorkspace(_) if state.request_is_dirty => {
-                state.request_tab_id.as_deref()
-            }
-            HttpDiscardAction::SwitchWorkspace(_) => state
-                .request_tabs
-                .iter()
-                .find(|(_, tab)| tab.dirty)
-                .map(|(id, _)| id.as_str()),
-        };
+        let HttpDiscardAction::Close(id) = action;
+        let target = Some(id.as_str());
         let name = if target == state.request_tab_id.as_deref() {
             state.request_name.clone()
         } else {
@@ -162,6 +153,9 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             ),
             Msg::Http(HttpMsg::Folder(FolderMsg::CancelDelete)),
         );
+    }
+    if let Some(command) = &state.curl_prompt {
+        return curl_dialog(&look, content, command);
     }
     if let Some(naming) = &state.naming {
         let cancel = Msg::Http(HttpMsg::Folder(FolderMsg::Cancel));
@@ -279,6 +273,40 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         );
     }
     content
+}
+
+fn curl_dialog<'a>(look: &Look, content: Element<'a, Msg>, command: &str) -> Element<'a, Msg> {
+    let cancel = Msg::Http(HttpMsg::CurlPrompt(None));
+    let valid = crate::app::http::is_curl(command);
+    let mut input = ui::field(look, "cURL command", command)
+        .label("cURL command")
+        .on_input(|value| Msg::Http(HttpMsg::CurlPrompt(Some(value))))
+        .on_submit(Msg::Http(HttpMsg::SubmitCurl));
+    if !valid && !command.trim().is_empty() {
+        input = input.error(Some("It must start with curl.".to_owned()));
+    }
+    let dialog = ui::dialog_card(
+        look,
+        360.0,
+        iced::widget::column![
+            ui::line(
+                look,
+                ui::Role::SectionTitle,
+                ui::Ink::Text,
+                "Paste a cURL command"
+            ),
+            input,
+            iced::widget::row![
+                iced::widget::Space::new().width(Length::Fill),
+                ui::btn(look, ui::Kind::Ghost, "Cancel").on_press(cancel.clone()),
+                ui::btn(look, ui::Kind::Primary, "Import")
+                    .on_press_maybe(valid.then_some(Msg::Http(HttpMsg::SubmitCurl))),
+            ]
+            .spacing(ui::tokens::SP2),
+        ]
+        .spacing(ui::tokens::SP3),
+    );
+    ui::modal(look, content, dialog, cancel)
 }
 
 #[path = "http_disk_notice.rs"]

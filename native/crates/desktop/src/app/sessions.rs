@@ -263,6 +263,7 @@ fn send_reply(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     app.sessions.reply.clear();
+    super::when_done::typed(app, session, &bytes);
     app.send(Message::Input { session, bytes });
     super::chat::submit_later(session, kind)
 }
@@ -378,6 +379,11 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             return read_side(app, tab);
         }
         SessionsMsg::PanelOpen(open) => {
+            // Folded only for want of room: the other panel makes way.
+            if open && app.panel.open && !app.side_shown(app.sessions_room()) {
+                // Closing reads nothing, so there is no task to keep.
+                let _ = super::panel::toggle(app);
+            }
             prefs(app, |p| p.panel_open = open);
             resize_all(app);
             sync_side(app);

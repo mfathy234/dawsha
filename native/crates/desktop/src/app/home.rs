@@ -2,13 +2,13 @@
 //! `REFRESH_EVERY` (and `PR_REFRESH_EVERY`) while Home shows, typing a quick reply into a waiting session, and opening a
 //! session's pane from its card.
 
+use super::home_arrange::arrange;
 use super::panel::accounts_refresh;
 use super::panes::resize_all;
 use super::prefs::change_settings;
 use super::{update, App, Layout, Msg};
 use crate::companion_prefs::{clock_minutes, PipChange};
 use crate::home_data::{load_home, work_service, HomeLoad};
-use crate::home_layout::HomeLayout;
 use crate::home_pr_load::{load_pull_requests, PrLoad};
 use crate::pane::Kind;
 use crate::services::now_millis;
@@ -26,9 +26,23 @@ pub enum HomeBoardMsg {
     Customize(bool),
     /// Ask before going back to the Board preset.
     Reset,
-    /// Back to the Board preset.
-    ConfirmReset,
-    CancelReset,
+    /// Ask before taking the cards of a preset.
+    Preset(&'static str),
+    /// Yes to the open question.
+    ConfirmAsk,
+    CancelAsk,
+    /// Put back what the last change replaced.
+    Undo,
+    DismissUndo,
+    /// "Open Home at start".
+    OpenOnStart(bool),
+    /// Pick the next or the previous card for the keys, or none.
+    Select(i32),
+    Deselect,
+    /// Move the picked card this many places.
+    Step(i32),
+    /// Make the picked card this many columns and rows larger.
+    Grow(i32, i32),
     /// Comfortable or compact rows.
     Compact(bool),
     /// This card's corner was taken.
@@ -63,72 +77,35 @@ pub enum HomeBoardMsg {
 /// Applies what was done on the board.
 pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Msg> {
     match message {
-        HomeBoardMsg::Customize(on) => {
-            app.home.board.editing = on;
-            app.home.board.dragged = None;
-            app.home.board.resizing = None;
-        }
-        HomeBoardMsg::Reset => app.home.board.ask_reset = true,
-        HomeBoardMsg::CancelReset => app.home.board.ask_reset = false,
-        HomeBoardMsg::ConfirmReset => {
-            app.home.board.ask_reset = false;
-            change_settings(app, |settings| {
-                settings.home_layout = HomeLayout {
-                    open_on_start: settings.home_layout.open_on_start,
-                    ..HomeLayout::default()
-                };
-            });
-        }
         HomeBoardMsg::Compact(compact) => change_settings(app, |settings| {
             settings.home_layout.compact = compact;
         }),
-        HomeBoardMsg::ResizeStart(id) => {
-            app.home.board.resizing = app
-                .settings
-                .home_layout
-                .widgets
-                .iter()
-                .find(|item| item.id == id)
-                .map(|item| (item.id.clone(), item.w, item.h));
-        }
-        HomeBoardMsg::ResizeBy(columns, rows) => {
-            if let Some((id, w, h)) = app.home.board.resizing.clone() {
-                // Shown at once and saved when the corner is let go.
-                app.settings.home_layout = app.settings.home_layout.resized(
-                    &id,
-                    i32::from(w) + columns,
-                    i32::from(h) + rows,
-                );
-            }
-        }
-        HomeBoardMsg::ResizeEnd => {
-            if app.home.board.resizing.take().is_some() {
-                super::prefs::save_now(app);
-            }
-        }
+        HomeBoardMsg::OpenOnStart(on) => change_settings(app, |settings| {
+            settings.home_layout.open_on_start = on;
+        }),
         HomeBoardMsg::ManageSchedules => {
             app.work.mode = crate::work_ui::WorkMode::Scheduled;
             return update(app, Msg::SetLayout(Layout::Delivery));
         }
-        HomeBoardMsg::Add(id) => change_settings(app, |settings| {
-            settings.home_layout = settings.home_layout.with(id);
-        }),
-        HomeBoardMsg::Remove(id) => change_settings(app, |settings| {
-            settings.home_layout = settings.home_layout.without(id);
-        }),
-        HomeBoardMsg::Drag(id) => app.home.board.dragged = Some(id.to_string()),
-        HomeBoardMsg::Over(id) => {
-            if let Some(dragged) = app.home.board.dragged.clone() {
-                // The new order is shown at once and saved when the card is let go.
-                app.settings.home_layout = app.settings.home_layout.moved(&dragged, id);
-            }
-        }
-        HomeBoardMsg::Drop => {
-            let dragged = app.home.board.dragged.take().is_some();
-            if app.home.board.resizing.take().is_some() || dragged {
-                super::prefs::save_now(app);
-            }
-        }
+        message @ (HomeBoardMsg::Customize(_)
+        | HomeBoardMsg::Reset
+        | HomeBoardMsg::Preset(_)
+        | HomeBoardMsg::ConfirmAsk
+        | HomeBoardMsg::CancelAsk
+        | HomeBoardMsg::Undo
+        | HomeBoardMsg::DismissUndo
+        | HomeBoardMsg::Add(_)
+        | HomeBoardMsg::Remove(_)
+        | HomeBoardMsg::ResizeStart(_)
+        | HomeBoardMsg::ResizeBy(..)
+        | HomeBoardMsg::ResizeEnd
+        | HomeBoardMsg::Drag(_)
+        | HomeBoardMsg::Over(_)
+        | HomeBoardMsg::Drop
+        | HomeBoardMsg::Select(_)
+        | HomeBoardMsg::Deselect
+        | HomeBoardMsg::Step(_)
+        | HomeBoardMsg::Grow(..)) => arrange(app, message),
         HomeBoardMsg::DayMenu(open) => app.home.board.day_menu = open,
         HomeBoardMsg::DayAgent(agent) => {
             app.home.board.day_agent = agent;
@@ -238,6 +215,15 @@ pub(super) fn home_tick(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let now = Instant::now();
+    if app
+        .home
+        .board
+        .undo
+        .as_ref()
+        .is_some_and(|undo| now >= undo.until)
+    {
+        app.home.board.undo = None;
+    }
     let reads = if app.home.gate.due(now) {
         home_read(app)
     } else {

@@ -52,6 +52,9 @@ const fn focus(id: &'static str, title: &'static str, keys: &'static [&'static s
 pub const DEFS: &[Def] = &[
     def("session.new", "New session", "", &["Ctrl+N"]),
     def("session.resume", "Resume a session", "", &["Ctrl+Shift+R"]),
+    def("layout.restore-earlier", "Restore an earlier layout", "layout history snapshot restore recover", &[]),
+    def("layout.save", "Save current layout…", "layout workspace panes", &[]),
+    def("layout.manage", "Show saved layouts", "layout rename delete", &[]),
     def(
         "session.broadcast",
         "Send to several sessions…",
@@ -87,6 +90,7 @@ pub const DEFS: &[Def] = &[
     def("pane.inventory", "Show what this chat used", "inventory in this chat connectors mcp calls files read edited created skills todo to-do plan", &["Ctrl+Alt+I"]),
     def("pane.details", "Show pane details", "context limits files", &[]),
     def("pane.close", "Close the pane", "stop session", &[]),
+    def("session.when-done", "When this session is done…", "rule checks tests commit after turn", &[]),
     def("view.sidebar", "Toggle the sidebar", "", &[]),
     grid(def("sidebar.filter", "Filter projects and sessions", "sidebar search find projects", &["Ctrl+Shift+O"])),
     def("view.files", "Open Files", "files tree editor code browse project explorer", &["Ctrl+Shift+E"]),

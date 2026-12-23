@@ -93,6 +93,12 @@ fn boot() -> (App, Task<Msg>) {
             starts.push(Msg::UseFolder(folder));
         }
     }
+    if settings.home_layout.opens_at_start(
+        !settings.recent_folders.is_empty(),
+        std::env::var("DAWSHA_HOME_ON_START").ok().as_deref(),
+    ) {
+        starts.push(Msg::SetLayout(dawsha_desktop::app::Layout::Home));
+    }
     // DAWSHA_NATIVE_LAYOUT=home|missions|services|delivery|chat|focus|grid|files opens that layout at start.
     if let Some(layout) = std::env::var("DAWSHA_NATIVE_LAYOUT")
         .ok()
@@ -109,11 +115,39 @@ fn boot() -> (App, Task<Msg>) {
         ..window::Settings::default()
     });
     let mut app = App::new(link, status, settings);
+    let (remote_bridge, remote_receiver) = dawsha_desktop::remote::RemoteBridge::new();
+    let (remote_command_sender, remote_status_receiver, remote_cancel_generation) =
+        dawsha_desktop::remote_service::spawn_worker_controlled(
+            dawsha_supervisor::paths::data_dir(),
+            remote_bridge.clone(),
+            Box::<dawsha_desktop::tunnel::CloudflaredTunnel>::default(),
+            app.remote_permissions.clone(),
+        );
+    if remote_command_sender
+        .send(
+            dawsha_desktop::remote_service::RemoteCommand::SetAutoReconnect(
+                app.settings.remote_auto_reconnect,
+            ),
+        )
+        .is_err()
+    {
+        app.remote_status = "The remote access service is unavailable.".to_owned();
+    }
+    app.remote_bridge = Some(remote_bridge);
+    app.remote_receiver = Some(remote_receiver);
+    app.remote_command_sender = Some(remote_command_sender);
+    app.remote_status_receiver = Some(remote_status_receiver);
+    app.remote_cancel_generation = Some(remote_cancel_generation);
     app.tray_ready = tray_ready;
     app.window_visible = !start_hidden;
     app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
+    app.layouts.store = Some(std::sync::Arc::new(std::sync::Mutex::new(
+        dawsha_store::layout_snapshots::LayoutSnapshotStore::new(
+            dawsha_supervisor::paths::data_dir().join("layout-snapshots.json"),
+        ),
+    )));
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);
@@ -174,7 +208,30 @@ fn subscription(app: &App) -> Subscription<Msg> {
             },
         ));
     }
+    if app.browser.open || app.browser.opening {
+        parts.push(Subscription::run(browser_events));
+    }
     Subscription::batch(parts)
+}
+
+fn browser_events() -> impl iced::futures::Stream<Item = Msg> {
+    iced::stream::channel(64, async |mut output| {
+        use iced::futures::SinkExt;
+        let mut events = dawsha_browser::event_sender().subscribe();
+        loop {
+            match events.recv().await {
+                Ok((id, event)) => {
+                    let message =
+                        Msg::Browser(dawsha_desktop::browser_ui::BrowserMsg::Event(id, event));
+                    if output.send(message).await.is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    })
 }
 
 fn away_subscription() -> Subscription<Msg> {
@@ -225,7 +282,8 @@ fn keys(app: &App) -> Subscription<Msg> {
     // A focused field keeps Escape to itself; the rename row and the care dialogs must still see it.
     let field = app.sidebar.care.renaming.is_some()
         || app.sidebar.care.dialog.is_some()
-        || app.sidebar.project_care.dialog.is_some();
+        || app.sidebar.project_care.dialog.is_some()
+        || app.when_done.dialog.is_some();
     if app.keyboard.wants_all_keys() || field {
         iced::event::listen_with(|event, _, _| match event {
             iced::Event::Keyboard(event) => Some(Msg::Key(event)),
