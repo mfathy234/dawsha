@@ -1725,9 +1725,9 @@
   "note": ""
  },
  "dawsha add": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha agent-control": {
   "status": "done",
@@ -1735,54 +1735,54 @@
   "note": ""
  },
  "dawsha help": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha layouts": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha ls": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha open": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha open-layout": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha resume": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha sessions": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha start": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha update-agents": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "dawsha version": {
-  "status": "partly",
+  "status": "done",
   "native": "desktop/cli.rs",
-  "note": "Works through dawsha.exe, but the installer does not add it to PATH, so typing dawsha does not find it"
+  "note": "Typed as dawsha-native, once Settings, General puts it on PATH; dawsha stays the released app"
  },
  "http_envs": {
   "status": "done",
