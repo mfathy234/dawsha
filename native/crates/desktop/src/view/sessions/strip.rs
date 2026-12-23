@@ -11,15 +11,15 @@ use crate::ui::{self, icons, IconSize, Ink, Look, Role};
 use iced::widget::{container, row};
 use iced::{Alignment, Element, Length, Padding};
 
-const WIDEST: f32 = 220.0;
+/// Room for a whole name of six short words.
+const WIDEST: f32 = 300.0;
 /// Room for the number, the mark, a state dot and about eight letters of the name.
 const NARROWEST: f32 = 132.0;
 /// The selected tab's least width: it has the close button too.
 const SELECTED: f32 = 160.0;
 const GAP: f32 = 2.0;
-/// The state dot's width, and the plan count's.
+/// The state dot's width.
 const DOT: f32 = 8.0;
-const PLAN: f32 = 30.0;
 /// The room the "+N" button takes.
 const MORE: f32 = 48.0;
 
@@ -106,9 +106,14 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     let plan = app
         .todo_feed
         .get(&pane.snapshot.session)
-        .filter(|todo| todo.total > 0 && room - PLAN >= least)
-        .map(|todo| format!("{}/{}", todo.done, todo.total));
-    room -= plan.as_ref().map_or(0.0, |_| PLAN);
+        .filter(|todo| todo.total > 0)
+        .map(|todo| format!("{}/{}", todo.done, todo.total))
+        .map(|words| {
+            let width = ui::text_width(&words, Role::Caption, None) + ui::tokens::SP1;
+            (words, width)
+        })
+        .filter(|(_, width)| room - width >= least);
+    room -= plan.as_ref().map_or(0.0, |(_, width)| *width);
     let name = ui::fit_width(&pane.name, room.max(16.0), Role::Label, None);
     face = face.push(ui::line(look, Role::Label, ink, name));
     if let Some(word) = word {
@@ -118,7 +123,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
             ui::pane::state_dot(look, state)
         });
     }
-    if let Some(plan) = plan {
+    if let Some((plan, _)) = plan {
         face = face.push(ui::line(look, Role::Caption, Ink::Text3, plan));
     }
     let press = Msg::Focus(i);
