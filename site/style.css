@@ -270,6 +270,10 @@ html.lenis { scroll-behavior: auto; }
 .feat-copy li { font-size: 0.97rem; }
 .feat-wide { margin-top: 88px; }
 .feat-wide .shot { margin-top: 28px; }
+.gains { width: 100%; max-width: 720px; margin-top: 32px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.gains th, .gains td { padding: 12px 16px 12px 0; text-align: start; border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent); }
+.gains td:last-child { color: var(--accent); font-weight: 600; }
+@media (max-width: 640px) { .gains { font-size: 0.9rem; } .gains th, .gains td { padding-inline-end: 10px; } }
 .feat-cols { margin: 32px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; font-size: 0.97rem; }
 .shot-pair { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); gap: 20px; align-items: center; }
 .shot-pair .shot { margin-top: 0; }

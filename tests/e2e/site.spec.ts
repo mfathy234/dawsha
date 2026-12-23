@@ -14,8 +14,7 @@ test('the Arabic page is readable without JavaScript and has Arabic share metada
   await expect(page).toHaveTitle(/دوشة/)
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /دوشة/)
   await expect(page.getByRole('heading', { level: 1 })).toContainText('وكلاء')
-  await expect(page.getByText('استيراد إعدادات سابقة')).toBeVisible()
-  await expect(page.getByText('الوكلاء المثبتون.')).toBeVisible()
+  await expect(page.getByText('النقل من دوشة 1', { exact: true })).toBeVisible()
   await expect(page.locator('#windows-download p')).toContainText('ويندوز')
   await expect(page.locator('.code .c').first()).toContainText('أضف هذا المجلد')
   await expect(page.locator('.hero-shot img')).toHaveJSProperty('complete', true)
@@ -37,7 +36,7 @@ test('the site switches between Arabic RTL and English LTR with translated navig
   await expect(page.locator('nav a[href="#features"]')).toContainText('المميزات')
   await expect(page.locator('.hero [data-main-download]')).toContainText(/حمّل لويندوز/)
   await expect(page.locator('.hero-shot img')).toHaveAttribute('alt', /دوشة/)
-  await expect(page.locator('#cli-h')).toHaveText(/أمر\s*dawsha\s*$/)
+  await expect(page.locator('#cli-h')).toHaveText(/أمر\s*\u2068?dawsha-native\u2069?\s*$/)
   await page.screenshot({ path: 'test-results/site-ar.png' })
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar')
@@ -80,6 +79,17 @@ test('the main download button offers the installer and the version, and the dow
   const link = page.locator('#download [data-dl="portable"]')
   await link.focus()
   await expect(link).toBeFocused()
+})
+
+test('a zip portable build is linked and named as a zip', async ({ page }) => {
+  const base = 'https://github.com/mfathy234/dawsha/releases/download/v2.0.0/'
+  const names = ['Dawsha-Setup-2.0.0.exe', 'Dawsha-Portable-2.0.0.zip']
+  await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', route => route.fulfill({
+    json: { tag_name: 'v2.0.0', assets: names.map(name => ({ name, browser_download_url: base + name })) }
+  }))
+  await page.goto(url)
+  await expect(page.locator('#download [data-dl="portable"]')).toHaveAttribute('href', base + names[1])
+  await expect(page.locator('[data-portable-type]')).toHaveText('.zip')
 })
 
 test('API failure retains working release links', async ({ page }) => {
@@ -125,17 +135,17 @@ test('Arabic has a shareable static URL and explains the release features in bot
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', /دوشة/)
   await expect(page.locator('meta[name="twitter:description"]')).toHaveAttribute('content', /دوشة/)
   await expect(page.getByText('العد التنازلي لتجديد الحدود')).toBeVisible()
-  await expect(page.getByText('استيراد إعدادات سابقة')).toBeVisible()
+  await expect(page.getByText('النقل من دوشة 1', { exact: true })).toBeVisible()
   await expect(page.locator('.fgroup').nth(1).locator('li').filter({ hasText: '\u0627\u0644\u062a\u062d\u0643\u0645 \u0639\u0646 \u0628\u064f\u0639\u062f' })).toBeVisible()
-  await expect(page.getByText('\u0644\u0648\u062d\u0629 \u0645\u0634\u0627\u0631\u064a\u0639 \u0642\u0627\u0628\u0644\u0629 \u0644\u062a\u063a\u064a\u064a\u0631 \u0627\u0644\u062d\u062c\u0645')).toBeVisible()
+  await expect(page.getByText('شريط جانبي قابل للطي')).toBeVisible()
   await expect(page.locator('link[rel="alternate"][hreflang="ar"]')).toHaveAttribute('href', /\/ar\/$/)
 
   await page.getByRole('link', { name: 'English' }).click()
   await expect(page).toHaveURL(url)
   await expect(page.getByText('Reset countdowns', { exact: true })).toBeVisible()
-  await expect(page.getByText('Import existing settings', { exact: true })).toBeVisible()
+  await expect(page.getByText('Bring over from Dawsha 1', { exact: true })).toBeVisible()
   await expect(page.locator('.fgroup').nth(1).locator('li').filter({ hasText: 'Remote Control' })).toBeVisible()
-  await expect(page.getByText('Resizable Projects panel')).toBeVisible()
+  await expect(page.getByText('Foldable sidebar')).toBeVisible()
 })
 
 const countPlays = (): void => {
@@ -181,7 +191,7 @@ test('with reduced motion the demo shows its poster and never starts', async ({ 
   for (const toggle of await page.locator('.demo-toggle').all()) await expect(toggle).toBeHidden()
 })
 
-const releaseRows = ['home', 'board', 'pr-review', 'reading-view', 'inbox', 'shell-drawer', 'review-loop', 'worktree-setup', 'pr-watch', 'tray-mini', 'pins-today', 'mini-detail', 'short-names', 'context-window', 'desktop-style', 'mini-window', 'side-panel', 'rewind-retry', 'reply-checks', 'calmer-sidebar', 'chat-composer', 'undo-reply', 'work-budget', 'redesign', 'grid-styles', 'settings-sections', 'agent-roster', 'agents-crew', 'agent-states', 'lead-maya', 'phone-agents', 'from-1-7-5']
+const releaseRows = ['lighter', 'mcp', 'mishmish', 'switching', 'grid', 'home', 'files', 'missions', 'http', 'databases']
 
 test('the hero is three text elements with a readable crop of the app and no pill or platform row', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -209,50 +219,22 @@ test('the page has no em or en dashes, no uppercase labels and no decorative bad
   }
 })
 
-test('New in 1.16 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
+test('New in 2.0 leads the page with the measured gains, sized lazy screenshots and no run of three splits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(url)
-  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.16')
-  await expect(page.locator('#new-h')).toHaveText('New in 1.16')
-  await expect(page.locator('#new #home h3')).toHaveText('Home: your day on one page')
-  await expect(page.locator('#new #board h3')).toHaveText('The Board: what needs you, in one list')
-  await expect(page.locator('#new #pr-review')).toContainText('side by side')
-  await expect(page.locator('#new #desktop-style h3')).toHaveText('A desktop app style, when you want it')
-  await expect(page.locator('#new #desktop-style')).toContainText('Quiet panes sum up the last reply')
-  await expect(page.locator('#new #mini-window h3')).toHaveText('A Mini window that stays on top')
-  await expect(page.locator('#new #side-panel')).toContainText('Drag the session tabs')
-  await expect(page.locator('#new #rewind-retry h3')).toHaveText('Rewind and try again')
-  await expect(page.locator('#new #rewind-retry')).toContainText('Edit a message you sent and send it again')
-  await expect(page.locator('#new #reply-checks h3')).toHaveText('Know what a reply did')
-  await expect(page.locator('#new #reply-checks')).toContainText('Run your tests after every reply')
-  await expect(page.locator('#new #calmer-sidebar h3')).toHaveText('A calmer sidebar')
-  await expect(page.locator('#new #calmer-sidebar')).toContainText('how full the context is')
-  await expect(page.locator('#new #chat-composer h3')).toHaveText('A chat box that keeps up')
-  await expect(page.locator('#new #undo-reply')).toContainText('Undo this reply puts back only the files that reply changed')
-  await expect(page.locator('#new #work-budget')).toContainText('daily or weekly spending limit')
-  await expect(page.locator('#new #redesign h3').first()).toHaveText('A new look, one style')
-  await expect(page.locator('#new #redesign')).toContainText('Geist and JetBrains Mono')
-  await expect(page.locator('#new #grid-styles')).toContainText('Mission control')
-  await expect(page.locator('#new #redesign')).toContainText('Allow always')
-  await expect(page.locator('#new #agent-roster')).toContainText('Live tab')
-  await expect(page.locator('#new #settings-sections')).toContainText('Desktop')
-  await expect(page.locator('#new #agents-crew h3')).toHaveText('Agents you keep')
-  await expect(page.locator('#new #agents-crew')).toContainText('about 40% cheaper')
-  await expect(page.locator('#new #agent-states')).toContainText('flashes when it needs you')
-  await expect(page.locator('#new #lead-maya h3')).toHaveText('Maya, the Lead')
-  await expect(page.locator('#new #lead-maya')).toContainText('Dawsha enforces her limits')
-  await expect(page.locator('#new #phone-agents')).toContainText('Run agents permission')
-  await expect(page.locator('#new #from-1-7-5')).toContainText('199 MB to 114 MB')
-  await expect(page.locator('#new #from-1-7-5')).toContainText('A Problems tab.')
-  await expect(page.locator('#new')).not.toContainText(/orchestrator|dictat/i)
-  await expect(page.locator('#new img[src*="agents-drawer"], #features img[src*="agents-drawer"]')).toHaveCount(0)
+  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 2.0')
+  await expect(page.locator('#new-h')).toHaveText('New in 2.0')
+  await expect(page.locator('#lighter tbody tr')).toHaveText([/Memory\s*1,040 MiB\s*312 MiB/, /Processor\s*77\.7% of one core\s*22% of one core/, /Download\s*145\.8 MiB\s*25\.1 MiB/, /On disk\s*About 530 MiB\s*92\.7 MiB/])
+  await expect(page.locator('#new #mcp')).toContainText('Checks lets it run the checks you picked')
+  await expect(page.locator('#new #mishmish h3')).toHaveText('Meet Mishmish')
+  await expect(page.locator('#new #switching')).toContainText('Passwords are not copied.')
   const order = await page.locator('#new .wrap > div').evaluateAll((nodes) => nodes.map((n) => n.id))
   expect(order).toEqual(releaseRows)
   const splits = await page.locator('#new .wrap > div').evaluateAll((nodes) => nodes.map((n) => n.classList.contains('feat-row')))
   for (let i = 0; i + 2 < splits.length; i += 1) expect(splits.slice(i, i + 3).every(Boolean)).toBe(false)
   await expect(page.locator('#new li')).not.toHaveCount(0)
   expect(await page.locator('#new li').first().evaluate((el) => getComputedStyle(el).borderInlineStartWidth)).toBe('0px')
-  for (const id of releaseRows) {
+  for (const id of releaseRows.filter((row) => row !== 'lighter')) {
     const images = await page.locator(`#new #${id} img`).all()
     expect(images.length).toBeGreaterThan(0)
     for (const image of images) {
@@ -274,6 +256,7 @@ test('Earlier releases is one compact section that keeps the old release anchors
   await page.goto(url)
   await expect(page.locator('#earlier-h')).toHaveText('Earlier releases')
   await expect(page.locator('#earlier #new-1-7-4, #earlier #new-1-7, #earlier #new-1-6, #earlier #new-1-5, #earlier #new-1-0')).toHaveCount(5)
+  await expect(page.locator('#earlier #new-1-16, #earlier #new-1-11, #earlier #new-1-8')).toHaveCount(3)
   await expect(page.locator('#earlier #new-1-7-4')).toContainText('Search and Review in Files')
   await expect(page.locator('#earlier #new-1-7-4 a')).toHaveAttribute('href', 'https://github.com/mfathy234/dawsha/releases/tag/v1.7.4')
   await expect(page.locator('#earlier #new-1-7')).toContainText('Files view')
@@ -282,10 +265,10 @@ test('Earlier releases is one compact section that keeps the old release anchors
   await expect(page.locator('#earlier #new-1-5')).toContainText('Orchestrator')
   await expect(page.locator('#earlier #new-1-0')).toContainText('sessions board')
   await expect(page.locator('#earlier a[href$="/releases"]')).toHaveCount(1)
-  await expect(page.locator('#earlier a[href*="/releases/tag/"]')).toHaveCount(5)
+  await expect(page.locator('#earlier a[href*="/releases/tag/"]')).toHaveCount(8)
   await expect(page.locator('#earlier img, #earlier video')).toHaveCount(0)
   await expect(page.locator('section[id^="new-1"]')).toHaveCount(0)
-  expect(await page.locator('#earlier').evaluate((el) => el.textContent?.length ?? 0)).toBeLessThan(1800)
+  expect(await page.locator('#earlier').evaluate((el) => el.textContent?.length ?? 0)).toBeLessThan(2800)
   await expect(page.locator('body')).not.toContainText(/snippet/i)
   await expect(page.locator('#features')).not.toContainText(/dictat/i)
 })
@@ -307,25 +290,13 @@ test('the remote section keeps its phone screenshots and says Remote Control is 
   }
 })
 
-test('the Arabic page translates the 1.8 sections, the earlier releases and the demo, and neither page scrolls sideways at 375px', async ({ page }) => {
+test('the Arabic page translates the 2.0 section, the earlier releases and the demo, and neither page scrolls sideways at 375px', async ({ page }) => {
   await page.goto(arabicUrl)
-  await expect(page.locator('#new-h')).toHaveText('الجديد في 1.10.0')
-  await expect(page.locator('#desktop-style h3')).toHaveText('نمط تطبيقات سطح المكتب، متى أردته')
-  await expect(page.locator('#mini-window h3')).toHaveText('نافذة مصغّرة تبقى في المقدمة')
-  await expect(page.locator('#side-panel h3')).toHaveText('جلسة واحدة وتغييراتها بجانبها')
-  await expect(page.locator('#rewind-retry h3')).toHaveText('ارجع وجرّب من جديد')
-  await expect(page.locator('#reply-checks h3')).toHaveText('اعرف ما فعله الرد')
-  await expect(page.locator('#calmer-sidebar h3')).toHaveText('شريط جانبي أهدأ')
-  await expect(page.locator('#chat-composer h3')).toHaveText('صندوق محادثة يواكبك')
-  await expect(page.locator('#undo-reply h3')).toHaveText('اعرف ما غيّره الرد وتراجع عنه')
-  await expect(page.locator('#work-budget h3')).toHaveText('عمل يجري وحده في حدود ميزانيتك')
-  await expect(page.locator('#agents-crew h3')).toHaveText('وكلاء تحتفظ بهم')
-  await expect(page.locator('#agent-states h3')).toHaveText('اعرف من يعمل')
-  await expect(page.locator('#lead-maya h3')).toContainText('القائدة')
-  await expect(page.locator('#lead-maya h3 bdi')).toHaveText('Maya')
-  await expect(page.locator('#phone-agents h3')).toHaveText('الوكلاء والوصول عن بُعد على هاتفك')
-  await expect(page.locator('#from-1-7-5 h3')).toHaveText('من 1.7.5')
-  await expect(page.locator('#agents-crew img').first()).toHaveAttribute('alt', /تبويب الوكلاء/)
+  await expect(page.locator('#new-h')).toHaveText('الجديد في 2.0')
+  await expect(page.locator('#lighter h3')).toHaveText('أخف بكثير')
+  await expect(page.locator('#mishmish h3')).toHaveText('تعرّف على مشمش')
+  await expect(page.locator('#switching')).toContainText('كلمات المرور لا تُنسخ.')
+  await expect(page.locator('#mcp img')).toHaveAttribute('alt', /خوادم/)
   await expect(page.locator('#earlier #new-1-7-4 a')).toContainText('ملاحظات الإصدار 1.7.4')
   await expect(page.locator('#earlier-h')).toHaveText('الإصدارات السابقة')
   await expect(page.locator('#earlier')).toContainText('الخط الزمني للجلسة')
@@ -338,7 +309,7 @@ test('the Arabic page translates the 1.8 sections, the earlier releases and the 
   const english = await page.locator('#new, #earlier, #remote').evaluateAll((nodes) => nodes.map((node) => node.textContent ?? '').join(' '))
   expect(english).not.toMatch(/Sessions board|Approve from your phone|Session timeline|Work dashboard|Earlier releases|beta feature/)
   const names = await page.locator('.works .badges bdi').allTextContents()
-  expect(names).toEqual(['Claude Code', 'Codex CLI'])
+  expect(names).toEqual(['Claude Code', 'Codex CLI', 'Antigravity'])
   expect(await page.locator('.hero .lead').textContent()).toMatch(/⁨Claude Code⁩/)
   for (const address of [url, arabicUrl]) {
     await page.setViewportSize({ width: 375, height: 800 })

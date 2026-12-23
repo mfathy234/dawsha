@@ -1,5 +1,77 @@
 (() => {
   const translations = {
+    "1,040 MiB": "1,040 ميبيبايت",
+    "312 MiB": "312 ميبيبايت",
+    "77.7% of one core": "77.7% من نواة واحدة",
+    "22% of one core": "22% من نواة واحدة",
+    "145.8 MiB": "145.8 ميبيبايت",
+    "25.1 MiB": "25.1 ميبيبايت",
+    "About 530 MiB": "نحو 530 ميبيبايت",
+    "92.7 MiB": "92.7 ميبيبايت",
+    "New in 2.0": "الجديد في 2.0",
+    "Run Claude Code, Codex and Antigravity side by side in large, readable terminals, one session per task. Dawsha 2.0 is rewritten in Rust and much lighter.": "شغّل Claude Code وCodex وAntigravity جنبًا إلى جنب في طرفيات كبيرة وواضحة، جلسة لكل مهمة. أُعيدت كتابة دوشة 2.0 بلغة Rust وصارت أخف بكثير.",
+    "The same Dawsha, rewritten in Rust. It is a native Windows app now, with no browser inside for its interface.": "دوشة نفسها، وقد أُعيدت كتابتها بلغة Rust. صارت الآن تطبيق ويندوز أصليًا، بلا متصفح داخلها لرسم واجهتها.",
+    "Much lighter": "أخف بكثير",
+    "Measured against 1.16.6 on the same PC. Memory and processor were read with nine agents printing at once, counting Dawsha's own processes and not the agents.": "القياس مقارنةً بالإصدار 1.16.6 على الجهاز نفسه. قيست الذاكرة والمعالج وتسعة وكلاء يطبعون معًا، مع احتساب عمليات دوشة وحدها دون الوكلاء.",
+    "Memory": "الذاكرة",
+    "Processor": "المعالج",
+    "On disk": "على القرص",
+    "MCP: Dawsha's servers and yours": "MCP: خوادم دوشة وخوادمك",
+    "One page lists the tools your agents can use inside Dawsha and the servers they bring themselves.": "صفحة واحدة تعرض الأدوات التي يستطيع وكلاؤك استخدامها داخل دوشة، والخوادم التي يأتون بها.",
+    "Plan lets an agent read and update its session's to-dos.": "خادم Plan يتيح للوكيل قراءة مهام جلسته وتحديثها.",
+    "Checks lets it run the checks you picked for the project.": "خادم Checks يتيح له تشغيل الفحوص التي اخترتها للمشروع.",
+    "Turn any Dawsha server off and it stops at once.": "أوقف أي خادم من خوادم دوشة فيتوقف فورًا.",
+    "Meet Mishmish": "تعرّف على مشمش",
+    "A second companion: an apricot cat with coats of its own. Pick Pip or Mishmish in Settings.": "رفيق ثانٍ: قطة مشمشية لها ألوانها الخاصة. اختر Pip أو مشمش من الإعدادات.",
+    "Coming from Dawsha 1": "الانتقال من دوشة 1",
+    "Bring everything over lists your projects, layouts, prompts, preferences, missions and history, and copies what you tick.": "خيار «نقل كل شيء» يعرض مشاريعك وتخطيطاتك وطلباتك وتفضيلاتك ومهماتك وسجلك، وينسخ ما تحدده.",
+    "Dawsha 1's files are only read, and you can undo.": "ملفات دوشة 1 تُقرأ فقط، ويمكنك التراجع.",
+    "Passwords are not copied.": "كلمات المرور لا تُنسخ.",
+    "Dawsha 2 installs beside Dawsha 1. Remove the old one when you no longer need it.": "يُثبَّت دوشة 2 بجانب دوشة 1. أزل القديم حين لا تعود بحاجة إليه.",
+    "A session is named after your first request. A name you type always wins.": "تأخذ الجلسة اسمها من أول طلب لك. والاسم الذي تكتبه أنت له الأولوية دائمًا.",
+    "Every agent in one window": "كل الوكلاء في نافذة واحدة",
+    "Claude Code, Codex, Antigravity and plain shells run in real terminals side by side, or as a chat.": "يعمل Claude Code وCodex وAntigravity والصدفات العادية في طرفيات حقيقية جنبًا إلى جنب، أو على هيئة محادثة.",
+    "A session that needs you gets an amber border and an alert.": "الجلسة التي تحتاجك يظهر لها إطار كهرماني وتنبيه.",
+    "Allow or open it straight from the alert.": "اسمح لها أو افتحها من التنبيه مباشرة.",
+    "Sessions are grouped by project in the sidebar.": "تظهر الجلسات في الشريط الجانبي مجمّعة حسب المشروع.",
+    "Home and the Board": "الرئيسية واللوحة",
+    "Home shows what needs you and what you worked on today. The Board sorts sessions into Needs you, Working, Done and Reviewed.": "تعرض الرئيسية ما يحتاجك وما عملت عليه اليوم. وتصنّف اللوحة الجلسات إلى: تحتاجك، وتعمل، ومنتهية، ومُراجَعة.",
+    "Files: edit, review, debug": "الملفات: تحرير ومراجعة وتصحيح",
+    "Open files ready to edit, read every change before you commit, and run or debug your project.": "افتح الملفات جاهزة للتحرير، واقرأ كل تغيير قبل الإيداع، وشغّل مشروعك أو صحّح أخطاءه.",
+    "Missions": "المهمات",
+    "Turn a plan into tasks with owned files and acceptance tests, then follow the agents that work through them.": "حوّل الخطة إلى مهام لكل منها ملفاتها واختبارات قبولها، ثم تابع الوكلاء الذين ينجزونها.",
+    "HTTP client": "عميل HTTP",
+    "Keep collections and environments per project, send requests, run them in order and start a mock server.": "احفظ المجموعات والبيئات لكل مشروع، وأرسل الطلبات، وشغّلها بالترتيب، وابدأ خادمًا وهميًا.",
+    "Databases": "قواعد البيانات",
+    "Browse tables, run queries and change a cell in place. Changes are held until you save.": "تصفّح الجداول، ونفّذ الاستعلامات، وعدّل الخلية في مكانها. تبقى التغييرات معلّقة حتى تحفظها.",
+    "A code editor with a debugger in Files, Missions, the Databases workspace, Tools, the companion Pip, Antigravity as a third agent and Relay chat.": "محرر شيفرة مع مصحّح في الملفات، والمهمات، ومساحة قواعد البيانات، والأدوات، والرفيق Pip، وAntigravity وكيلًا ثالثًا، ومحادثة Relay.",
+    "Notes for 1.16": "ملاحظات 1.16",
+    "1.11 to 1.15": "من 1.11 إلى 1.15",
+    "Home, the Board for pull requests and stories, pull request review, the HTTP client and Services.": "الرئيسية، ولوحة طلبات السحب والقصص، ومراجعة طلبات السحب، وعميل HTTP، والخدمات.",
+    "Notes for 1.15": "ملاحظات 1.15",
+    "1.8 to 1.10": "من 1.8 إلى 1.10",
+    "A new design, the side panel, the mini window, rewind and retry, and a chat view.": "تصميم جديد، واللوحة الجانبية، والنافذة المصغّرة، والرجوع وإعادة المحاولة، وعرض المحادثة.",
+    "Notes for 1.10": "ملاحظات 1.10",
+    "Side panel.": "اللوحة الجانبية.",
+    "To-dos, changed files and commands for the session beside its terminal.": "مهام الجلسة وملفاتها المتغيرة وأوامرها بجانب طرفيتها.",
+    "Home.": "الرئيسية.",
+    "What needs you, what you did today and your limits, on one page.": "ما يحتاجك وما أنجزته اليوم وحدود استخدامك في صفحة واحدة.",
+    "Find, open, copy and export the skills installed for each agent.": "ابحث عن المهارات المثبتة لكل وكيل وافتحها وانسخها وصدّرها.",
+    "Agents in one grid": "الوكلاء في شبكة واحدة",
+    "Real terminals side by side. Resize, drag, pin or maximize any session, Ctrl+Tab between them.": "طرفيات حقيقية جنبًا إلى جنب. غيّر حجم أي جلسة أو اسحبها أو ثبّتها أو كبّرها، وتنقّل بينها بـ Ctrl+Tab.",
+    "The dawsha-native command": "أمر dawsha-native",
+    "Joined, right-to-left Arabic in every session.": "عربية متصلة الحروف من اليمين إلى اليسار في كل جلسة.",
+    "Bring over from Dawsha 1": "النقل من دوشة 1",
+    "Copy projects, layouts, prompts, preferences, missions and history. You can undo.": "انسخ المشاريع والتخطيطات والطلبات والتفضيلات والمهمات والسجل. ويمكنك التراجع.",
+    "Eleven themes, including card-style light and dark themes, and an optional background image.": "أحد عشر مظهرًا، منها مظاهر بطاقات فاتحة وداكنة، مع صورة خلفية اختيارية.",
+    "Foldable sidebar": "شريط جانبي قابل للطي",
+    "Fold the projects list to a narrow rail when the terminals need the room.": "اطوِ قائمة المشاريع إلى شريط ضيق حين تحتاج الطرفيات إلى المساحة.",
+    "Dawsha tells you about a new version. Installing it ends running sessions, so it asks first.": "يخبرك دوشة بالإصدار الجديد. وتثبيته ينهي الجلسات الجارية، لذلك يسألك أولًا.",
+    "Run the installer, or unzip the portable zip. Sign in once to each agent CLI you use, in any terminal.": "شغّل المثبّت، أو فك ضغط النسخة المحمولة. ثم سجّل الدخول مرة واحدة إلى كل أداة وكيل تستخدمها، من أي طرفية.",
+    "Turn it on in Settings, General. Then open a new terminal and drive Dawsha from where you already work.": "فعّله من الإعدادات، ثم «عام». بعدها افتح طرفية جديدة وتحكّم في دوشة من حيث تعمل.",
+    "Coming from Dawsha 1.16?": "تستخدم دوشة 1.16؟",
+    "Its update button offers 2.0.0. Dawsha 2 installs beside it, with a Start menu entry named Dawsha 2.": "زر التحديث فيه يعرض عليك 2.0.0. ويُثبَّت دوشة 2 بجانبه باسم Dawsha 2 في قائمة ابدأ.",
+    "Windows 10 or 11 (x64). Install the agent CLIs you want to use: Claude Code, Codex CLI and Antigravity. Node.js 20+ is only needed to install Codex from inside Dawsha.": "ويندوز 10 أو 11 (x64). ثبّت أدوات الوكلاء التي تريدها: Claude Code وCodex CLI وAntigravity. ولا تحتاج إلى Node.js 20+ إلا لتثبيت Codex من داخل دوشة.",
     "New in 1.10.0": "الجديد في 1.10.0",
     "1.10.0 ends the terminal flicker, adds a Reading view and an Inbox, and makes shell sessions aware of their commands. Below it are 1.9.0 and earlier releases.": "ينهي 1.10.0 وميض الطرفية، ويضيف عرض القراءة وصندوق الوارد، ويجعل جلسات الصدفة تعرف أوامرها. وتحته 1.9.0 والإصدارات الأقدم.",
     "Read a long session like a page": "اقرأ الجلسة الطويلة كأنها صفحة",
@@ -347,6 +419,22 @@
   };
 
   const attributeTranslations = {
+    "Dawsha with its sidebar on the left and a Claude Code session beside it, in a sample project": "دوشة وشريطها الجانبي على اليسار وبجانبه جلسة Claude Code في مشروع تجريبي",
+    "A short silent tour of Dawsha 2.0: a session asks for permission, agents work side by side, the request is allowed from the alert, a change is reviewed, an HTTP response and a database table are shown, and memory use is compared with 1.16.6": "جولة قصيرة صامتة في دوشة 2.0: جلسة تطلب الإذن، ووكلاء يعملون جنبًا إلى جنب، ثم السماح من التنبيه، ومراجعة تغيير، وعرض استجابة HTTP وجدول قاعدة بيانات، ومقارنة استهلاك الذاكرة بالإصدار 1.16.6",
+    "The MCP page listing the Missions, HTTP, Plan and to-dos, and Checks servers, each with a switch": "صفحة MCP تعرض خوادم المهمات وHTTP وPlan and to-dos وChecks، ولكل منها مفتاح تشغيل",
+    "Mishmish, an apricot cat, telling you that a session needs you": "مشمش، قطة مشمشية، تخبرك أن جلسة تحتاجك",
+    "Settings, Import, with Bring everything over from Dawsha and a Bring over button": "الإعدادات، «استيراد»، وفيها خيار نقل كل شيء من دوشة مع زر النقل",
+    "Four agent sessions side by side, one of them asking to run a build": "أربع جلسات وكلاء جنبًا إلى جنب، إحداها تطلب تشغيل البناء",
+    "The Board with session cards under Needs you, Working, Done to review and Reviewed": "اللوحة وفيها بطاقات الجلسات تحت: تحتاجك، وتعمل، ومنتهية للمراجعة، ومُراجَعة",
+    "A changed TypeScript file with the old and new lines marked": "ملف TypeScript معدَّل وقد ظُلِّلت فيه الأسطر القديمة والجديدة",
+    "The Missions page with a loyalty card mission split into tasks": "صفحة المهمات وفيها مهمة بطاقة الولاء مقسّمة إلى مهام",
+    "A saved request with a 200 OK JSON response": "طلب محفوظ مع استجابة JSON بحالة 200 OK",
+    "A table of sample orders in the Databases workspace": "جدول طلبات تجريبية في مساحة قواعد البيانات",
+    "A session with its to-do list and changed files in a side panel": "جلسة وقائمة مهامها وملفاتها المتغيرة في لوحة جانبية",
+    "Home with the day timeline, the Needs you card and Pip": "الرئيسية وفيها الخط الزمني لليوم وبطاقة «تحتاجك» وPip",
+    "The Usage view with tokens per day and tables by project and by agent": "عرض الاستخدام وفيه الرموز لكل يوم وجداول حسب المشروع والوكيل",
+    "The Skills page listing installed skills with their locations": "صفحة المهارات تعرض المهارات المثبتة ومواقعها",
+    "dawsha-native command examples": "أمثلة على أمر dawsha-native",
     "Dawsha home": "الصفحة الرئيسية لدوشة",
     "The Rewind confirm in chat naming the message and listing three files that go back, two changed files with line counts and one new file that will be deleted": "تأكيد الرجوع في المحادثة يذكر الرسالة ويعرض ثلاثة ملفات ستعود: ملفان تغيّرا مع عدد الأسطر وملف جديد سيُحذف",
     "A reply summary in chat with one file's diff open, a passed build check, a failed test check with its output, and the Send failures to Claude and Commit buttons": "ملخص رد في المحادثة وفروق ملف واحد مفتوحة، وفحص بناء ناجح، وفحص اختبارات فاشل مع مخرجاته، وزرا إرسال الفشل إلى Claude وكوميت",
@@ -382,7 +470,7 @@
     "dawsha command examples": "أمثلة لأوامر دوشة"
   };
 
-  const NAMES = /(Claude Code|Codex CLI|Claude|Codex)/g;
+  const NAMES = /(Claude Code|Codex CLI|Claude|Codex|Antigravity|dawsha-native)/g;
   const isolate = (text) => text.replace(NAMES, '\u2068$1\u2069');
   for (const table of [translations, attributeTranslations]) {
     for (const key of Object.keys(table)) table[key] = isolate(table[key]);
@@ -408,13 +496,13 @@
   const description = document.querySelector('meta[name="description"]');
   const englishDescription = description?.content;
   const arabicTitle = 'دوشة: كل وكلاء البرمجة في نافذة واحدة';
-  const arabicDescription = 'دوشة يجمع Claude Code وCodex و في نافذة واحدة على ويندوز. مجاني، محلي، وبدون حساب.';
+  const arabicDescription = 'دوشة يجمع Claude Code وCodex وAntigravity في نافذة واحدة على ويندوز. تطبيق أصلي ومجاني ومحلي وبدون حساب.';
   const metadata = [
     ['meta[property="og:title"]', arabicTitle],
     ['meta[name="twitter:title"]', arabicTitle],
     ['meta[property="og:description"]', arabicDescription],
     ['meta[name="twitter:description"]', arabicDescription],
-    ['meta[property="og:image:alt"]', 'دوشة تعرض أربع جلسات في شبكة من أربعة مساحات']
+    ['meta[property="og:image:alt"]', 'دوشة تعرض أربع جلسات وكلاء جنبًا إلى جنب']
   ].map(([selector, arabic]) => {
     const element = document.querySelector(selector);
     return element ? { element, english: element.content, arabic } : null;

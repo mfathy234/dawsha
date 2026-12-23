@@ -35,7 +35,7 @@ try {
       if (comments[index]) element.textContent = comments[index]
     })
 
-    const latin = /⁨([^⁩]+)⁩|(Sami · PR 8841|Dawsha Cards|dawsha crew|Ctrl\+[A-Za-z+]+|TypeScript|on dev|PR 8841|Maya|Sami|Tarek|Omar|Hana|Lina|Nour|Yara|Zed|Fable|Opus|Sonnet|Haiku|MCP)/g
+    const latin = /⁨([^⁩]+)⁩|(Sami · PR 8841|Dawsha Cards|dawsha crew|Ctrl\+[A-Za-z+]+|TypeScript|on dev|PR 8841|Maya|Sami|Tarek|Omar|Hana|Lina|Nour|Yara|Zed|Fable|Opus|Sonnet|Haiku|MCP|Dawsha 1|Dawsha 2|Antigravity|Claude Code|Codex|HTTP|Plan|Checks|Relay|Pip|Rust|MiB|TypeScript)/g
     for (const section of document.querySelectorAll('#new, #earlier')) {
       const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT)
       const found = []

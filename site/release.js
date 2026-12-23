@@ -15,12 +15,18 @@
       }
       var urls = {
         setup: find(/setup.*\.exe$/i),
-        portable: find(/portable.*\.exe$/i)
+        portable: find(/portable.*\.(exe|zip)$/i)
       };
       document.querySelectorAll('[data-dl]').forEach(function (a) {
         var url = urls[a.getAttribute('data-dl')];
         if (url && /^https:\/\/github\.com\/mfathy234\/dawsha\/releases\/download\//.test(url)) a.href = url;
       });
+      if (urls.portable) {
+        var type = /\.zip$/i.test(urls.portable) ? '.zip' : '.exe';
+        document.querySelectorAll('[data-portable-type]').forEach(function (el) {
+          el.textContent = type;
+        });
+      }
       if (version) {
         document.querySelectorAll('[data-version-tag]').forEach(function (el) {
           el.textContent = 'v' + version;
