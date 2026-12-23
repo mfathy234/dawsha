@@ -84,10 +84,10 @@ pub(super) fn view<'a>(
     .on_press(Msg::Drawer(DrawerMsg::Focus(i)))
     .on_scroll(move |delta| match (session, delta) {
         (Some(session), iced::mouse::ScrollDelta::Lines { y, .. }) => {
-            Msg::Drawer(DrawerMsg::Wheel(session, (y * 3.0).round() as i32))
+            Msg::Drawer(DrawerMsg::Wheel(session, y * 3.0))
         }
         (Some(session), iced::mouse::ScrollDelta::Pixels { y, .. }) => {
-            Msg::Drawer(DrawerMsg::Wheel(session, (y * 3.0 / lines).round() as i32))
+            Msg::Drawer(DrawerMsg::Wheel(session, y * 3.0 / lines))
         }
         (None, _) => Msg::Drawer(DrawerMsg::Focus(i)),
     });

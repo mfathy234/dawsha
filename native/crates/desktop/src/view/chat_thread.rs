@@ -13,7 +13,7 @@ use crate::app::chat_select::msg as select;
 use crate::app::chat_view::comments::CommentMsg;
 use crate::app::chat_view::{row_id, thread_id, turns_by_row, watchable, ChatViewMsg};
 use crate::app::{App, Msg};
-use crate::chat::{Row as ThreadRow, RowKind};
+use crate::chat::{RowKind, ShownRow as ThreadRow};
 use crate::chat_thread::{day_label, entries, worked, Entry};
 use crate::turn_cards::TurnSummary;
 use crate::ui::select_text::Selecting;
@@ -63,7 +63,7 @@ fn msg(message: ChatViewMsg) -> Msg {
 struct Draw<'a> {
     app: &'a App,
     look: Look,
-    rows: Vec<ThreadRow>,
+    rows: Vec<ThreadRow<'a>>,
     turns: Vec<Option<&'a Turn>>,
     /// How many rows are older than the ones drawn.
     skipped: usize,
@@ -78,6 +78,10 @@ struct Draw<'a> {
     relay: bool,
     /// Numbers the row's text blocks as they are drawn.
     selecting: Selecting,
+    /// The place of the newest reply, which is never folded.
+    newest: Option<usize>,
+    /// The width a message's tables may take.
+    room: f32,
     /// The pane is low: the empty chat's words leave out their wide margin.
     low: bool,
 }
@@ -138,6 +142,9 @@ impl<'a> Draw<'a> {
         let working = session.is_some_and(|s| crate::app::chat_view::working(app, s));
         Self {
             selecting: Selecting::new(app.chat.view.select.range(), &look),
+            newest: app.chat.newest_reply(),
+            // The pane's own edge and the scroll bar take a little of its width.
+            room: chat_rows::column_width(super::chat::width(app) - ui::tokens::SP6),
             worked: worked(&turns, working),
             cards: cards_by_row(app),
             watchable: watchable(app),
@@ -185,6 +192,15 @@ impl<'a> Draw<'a> {
             lines = lines.push(chat_rows::inset(working));
         }
         lines.into()
+    }
+
+    /// A row's text as the thread shows it folded, as `ChatState::fold` answers without looking for the reply again.
+    fn fold<'t>(&self, place: usize, text: &'t str) -> (&'t str, usize) {
+        if self.newest == Some(place) {
+            (text, 0)
+        } else {
+            crate::chat_thread::fold(text)
+        }
     }
 
     /// What was just typed into the agent and is not in its log yet.

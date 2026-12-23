@@ -4,7 +4,7 @@ use super::{diagram, msg, Draw};
 use crate::app::chat_view::ChatViewMsg;
 use crate::app::sessions::SessionsMsg;
 use crate::app::Msg;
-use crate::chat::{Row as ThreadRow, RowKind};
+use crate::chat::{RowKind, ShownRow as ThreadRow};
 use crate::chat_thread::{fold_key, time_label};
 use crate::file_links::{cached_segments, FileRef};
 use crate::ui::chat_text::{self, Ctx, Marks, Scale, PLAIN, REPLY};
@@ -35,7 +35,7 @@ pub(super) fn of(
 /// Where the chat changed hands, with what the agent was given folded under it.
 fn divider(draw: &Draw<'_>, place: usize, row: &ThreadRow) -> Element<'static, Msg> {
     let look = &draw.look;
-    let line = ui::t(look, Role::Caption, row.text.clone());
+    let line = ui::t(look, Role::Caption, row.text.to_string());
     let mut before = 0;
     let stretch = draw.app.chat.stretches.iter().position(|stretch| {
         let here = before == place && stretch.divider.is_some();
@@ -100,10 +100,10 @@ fn words(
     let view = &draw.app.chat.view;
     let session = row.session.map_or(0, |session| session.0);
     let key = fold_key(session, place);
-    let (head, hidden) = draw.app.chat.fold(place, text);
+    let (head, hidden) = draw.fold(place, text);
     let open = view.open.contains(&key);
     let doc = view.doc(if open || hidden == 0 { text } else { head });
-    let body = formatted(draw, place, (scale, fill), &row.text, &doc);
+    let body = formatted(draw, place, (scale, fill), row.text, &doc);
     if hidden == 0 {
         return body;
     }
@@ -150,8 +150,7 @@ pub(super) fn formatted(
         ink: if dim { Ink::Text3 } else { Ink::Text },
         scale,
         fill,
-        // The pane's own edge and the scroll bar take a little of its width.
-        room: chat_rows::column_width(crate::view::chat::width(draw.app) - ui::tokens::SP6),
+        room: draw.room,
         links: &links,
         web: &web,
         local: &|_| None,
@@ -184,7 +183,7 @@ pub(super) fn pictures(draw: &Draw<'_>, row: &ThreadRow) -> Option<Element<'stat
     let look = &draw.look;
     let mut body = Column::new().spacing(ui::tokens::SP2);
     let mut any = false;
-    for error in &row.image_errors {
+    for error in row.image_errors {
         let label = if error.contains("outside") || error.contains("Network") {
             "Image not shown: it is outside this project"
         } else {
@@ -247,7 +246,7 @@ fn mine(
 ) -> Element<'static, Msg> {
     let mut inner = Column::new().spacing(ui::tokens::SP2);
     if !row_.text.is_empty() {
-        inner = inner.push(words(draw, place, row_, (PLAIN, false), &row_.text));
+        inner = inner.push(words(draw, place, row_, (PLAIN, false), row_.text));
     }
     if let Some(found) = pictures(draw, row_) {
         inner = inner.push(found);
@@ -269,7 +268,7 @@ fn mine(
     match turn {
         Some(turn) => ui::hover_actions(
             shown,
-            crate::view::rewind::actions(draw.app, &draw.look, &turn.id, turn.at, &row_.text),
+            crate::view::rewind::actions(draw.app, &draw.look, &turn.id, turn.at, row_.text),
         ),
         None => shown,
     }
@@ -283,7 +282,7 @@ fn reply(
 ) -> Element<'static, Msg> {
     let mut body = Column::new().spacing(ui::tokens::SP2).width(Length::Fill);
     if !row_.text.is_empty() {
-        body = body.push(words(draw, place, row_, (REPLY, true), &row_.text));
+        body = body.push(words(draw, place, row_, (REPLY, true), row_.text));
     }
     if let Some(found) = pictures(draw, row_) {
         body = body.push(found);
@@ -317,7 +316,7 @@ fn who(draw: &Draw<'_>, place: usize, row_: &ThreadRow) -> Option<Element<'stati
     let local = local.is_some_and(|c| c.model.maker == dawsha_models::Maker::Local);
     let maker = crate::model_list::maker_of(kind, local);
     let (letter, bg, fg) = crate::theme::maker_mark(maker, draw.app.settings.theme);
-    let name = row_.who.clone();
+    let name = row_.who.to_string();
     Some(chat_rows::who(&draw.look, letter, (bg, fg), name))
 }
 
@@ -341,7 +340,7 @@ fn with_copy(
         "Copy",
         ui::IconSize::Sm,
         false,
-        Some(msg(ChatViewMsg::Copy(row_.text.clone()))),
+        Some(msg(ChatViewMsg::Copy(row_.text.to_string()))),
     );
     let mut over = column![container(copy).align_right(Length::Fill)].height(Length::Fill);
     if let Some(time) = turn.and_then(|turn| turn.at).and_then(time_label) {
@@ -367,7 +366,7 @@ fn notice(
         Some(dawsha_chat::NoticeKind::Error) => Ink::Danger,
         _ => Ink::Text2,
     };
-    let line = ui::select_text::line(look, ink, row_.text.clone(), draw.selecting.take());
+    let line = ui::select_text::line(look, ink, row_.text.to_string(), draw.selecting.take());
     let Some(detail) = turn
         .map(|turn| turn.detail.as_str())
         .filter(|d| !d.is_empty())

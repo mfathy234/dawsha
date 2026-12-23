@@ -5,7 +5,6 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::{apply, update, App, Layout, Msg, SwitchMsg};
-use dawsha_desktop::chat_compose::asks_switch;
 use dawsha_desktop::chat_saved::{encode, load, Leg, Relay, Saved};
 use dawsha_desktop::model_list::as_set;
 use dawsha_desktop::pane::Kind;
@@ -171,16 +170,17 @@ fn another_model_of_an_agent_that_never_said_its_own_is_not_ignored() {
     assert!(!must_change(&as_set(Maker::Codex), &wanted));
 }
 
-/// Claude asks once more about a switch the person already made; nothing else may be answered for them.
+/// Claude's own `/model` also changes what every new session starts with.
 #[test]
-fn only_the_switch_the_person_picked_is_confirmed_for_them() {
-    let asked = "Switch model?\nYour next response will be slower\n\u{276f} 1. Yes, switch to Haiku 5.5\n  2. No, go back\nenter to confirm \u{b7} esc to cancel";
-    assert!(asks_switch(asked, "Haiku"));
-    assert!(!asks_switch(asked, "Opus"));
-    assert!(!asks_switch(asked, ""));
-    let no_picked = asked
-        .replace("\u{276f} 1.", "1.")
-        .replace("  2.", "\u{276f} 2.");
-    assert!(!asks_switch(&no_picked, "Haiku"));
-    assert!(!asks_switch(&ASKING.join("\n"), "Haiku"));
+fn picking_another_claude_model_never_changes_the_default() {
+    let mut app = chat_of_two();
+    let mut wanted = as_set(Maker::Claude);
+    wanted.id = "haiku".into();
+    wanted.name = "Haiku".into();
+    let _ = update(&mut app, Msg::Switch(SwitchMsg::Choose(wanted)));
+    let _ = update(&mut app, Msg::ChatDraft("lock the card".into()));
+    let _ = update(&mut app, Msg::ChatSend);
+    let _ = update(&mut app, Msg::Tick);
+    assert_eq!(typed(&app, CLAUDE, "/model"), 0);
+    assert_eq!(typed(&app, CLAUDE, "lock the card"), 0);
 }

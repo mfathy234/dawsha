@@ -2838,13 +2838,13 @@ fn chat_link_rows(app: &mut App, session: SessionId, work: &mut LinkWork) {
         .or_insert_with(|| (launch.cwd.clone(), pane.snapshot.seq, Vec::new()));
     let rows = app.chat.of(session).map(|chat| chat.visible_rows());
     for row in rows.into_iter().flatten() {
-        if crate::file_links::has_path_candidate(&row.text)
-            && !app.file_link_cache.contains(&item.0, &row.text)
+        if crate::file_links::has_path_candidate(row.text)
+            && !app.file_link_cache.contains(&item.0, row.text)
             && app
                 .file_link_pending
-                .insert((item.0.clone(), row.text.clone()))
+                .insert((item.0.clone(), row.text.to_string()))
         {
-            item.2.push(row.text);
+            item.2.push(row.text.to_string());
         }
     }
 }

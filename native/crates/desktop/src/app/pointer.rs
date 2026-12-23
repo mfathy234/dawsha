@@ -3,6 +3,7 @@
 use super::App;
 use crate::selection::{word_at, Point, Selection};
 use crate::theme::PANE_PAD;
+use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::mouse::ScrollDelta;
 
@@ -112,7 +113,11 @@ pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
         ScrollDelta::Lines { y, .. } => y * WHEEL_LINES,
         ScrollDelta::Pixels { y, .. } => y / cell_h,
     };
-    let lines = lines.round();
+    let Some(session) = app.panes.get(i).map(|p| p.snapshot.session) else {
+        return;
+    };
+    // The cast cannot overflow: a turn is a few lines.
+    let lines = whole_lines(&mut app.term.wheel_rest, session, lines) as f32;
     if lines != 0.0 {
         app.focused = i.min(app.panes.len().saturating_sub(1));
         // A wheel notch is a few lines; the cast cannot overflow.
@@ -121,6 +126,22 @@ pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
             .flatten();
         scroll_focused(app, lines as i32);
     }
+}
+
+/// The whole lines a turn of the wheel or a touchpad adds up to; what is left over waits for the next movement in the
+/// same pane and direction.
+pub(super) fn whole_lines(
+    rest: &mut Option<(SessionId, f32)>,
+    session: SessionId,
+    lines: f32,
+) -> i32 {
+    let carried = rest
+        .filter(|(of, left)| *of == session && left * lines >= 0.0)
+        .map_or(0.0, |(_, left)| left);
+    let total = carried + lines;
+    let whole = total.trunc();
+    *rest = Some((session, total - whole));
+    whole as i32
 }
 
 /// Scrolls the focused pane; i32::MAX / i32::MIN mean one screen up / down.

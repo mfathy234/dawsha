@@ -3,7 +3,7 @@
 use super::{edit, message, Draw};
 use crate::app::turns::TurnMsg;
 use crate::app::Msg;
-use crate::chat::Row as ThreadRow;
+use crate::chat::ShownRow as ThreadRow;
 use crate::chat_compose::WorkStatus;
 use crate::ui::chat_rows::{self, ToolLine};
 use crate::ui::chat_text::REPLY;
@@ -218,7 +218,7 @@ fn detail(draw: &Draw<'_>, row: &ThreadRow, call: &ToolCall) -> Element<'static,
     if let Some(ToolCard::Plan(plan)) = &call.card {
         let doc = draw.app.chat.view.doc(plan);
         let place = draw.skipped;
-        let body = message::formatted(draw, place, (REPLY, true), &row.text, &doc);
+        let body = message::formatted(draw, place, (REPLY, true), row.text, &doc);
         return chat_rows::thread_block(look, body);
     }
     let text = crate::chat_thread::printed(call);

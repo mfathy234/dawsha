@@ -3,8 +3,8 @@
 
 use super::session::request_for;
 use super::{position, App, Msg};
-use crate::chat::{composer_bytes, ChatAttachment};
-use crate::chat_compose::{asks_switch, detect_terminal_menu, read_ask, screen_tail, SCREEN_ROWS};
+use crate::chat::ChatAttachment;
+use crate::chat_compose::{detect_terminal_menu, read_ask, screen_tail, SCREEN_ROWS};
 use crate::chat_handover::{delivery, divider_text, prompt, write_handover, Delivery, Handover};
 use crate::chat_log::{read_log, LogRead};
 use crate::model_list::{
@@ -222,7 +222,7 @@ fn begin(app: &mut App, to: Choice) -> Task<Msg> {
             return load;
         }
     }
-    if maker != Maker::Claude && changes {
+    if changes {
         restart(app, to, member);
         return Task::none();
     }

@@ -126,28 +126,6 @@ pub fn last_rows(lines: &[String], rows: usize) -> &[String] {
     &lines[end.saturating_sub(rows)..end]
 }
 
-/// Whether Claude asks to confirm the switch to `model`, with Yes picked: Enter then does what the person chose.
-pub fn asks_switch(tail: &str, model: &str) -> bool {
-    let lines: Vec<&str> = tail
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let Some(at) = lines.iter().rposition(|line| *line == "Switch model?") else {
-        return false;
-    };
-    let yes = lines[at..].windows(2).any(|pair| {
-        pair[0]
-            .strip_prefix('\u{276f}')
-            .and_then(|line| line.trim().strip_prefix("1. Yes, switch to "))
-            .is_some_and(|name| !model.is_empty() && name.contains(model))
-            && pair[1] == "2. No, go back"
-    });
-    yes && lines
-        .last()
-        .is_some_and(|line| line.to_lowercase().starts_with("enter to confirm"))
-}
-
 /// True when the screen shows a picker (a model list, a settings screen) the chat has no way to draw.
 pub fn detect_terminal_menu(tail: &str) -> bool {
     let lines: Vec<&str> = tail

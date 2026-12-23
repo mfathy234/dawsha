@@ -8,6 +8,7 @@ use crate::pane::Pane;
 use crate::selection::Point;
 use crate::theme::Palette;
 use crate::ui::glyph_fonts;
+use crate::ui::keyed_rows::{key, keyed_rows};
 use dawsha_core::style::{is_plain, look_at, Look, Run};
 use iced::widget::text::Shaping;
 use iced::widget::text::Span;
@@ -96,7 +97,7 @@ pub(super) fn terminal_snapshot<'a>(
     };
     let (skip, fit) = window.unwrap_or((0, snapshot.lines.len()));
     let shown = snapshot.lines.iter().enumerate().skip(skip).take(fit);
-    let rows = shown.map(|(r, raw)| {
+    let row = |r: usize, raw: &String| -> Element<'a, Msg> {
         let line = crate::pane::display_line(raw, kind.prints_visual_order());
         let file_segments = links.and_then(|(_, folder)| {
             crate::file_links::cached_segments(&app.file_link_cache, folder, &line)
@@ -255,8 +256,8 @@ pub(super) fn terminal_snapshot<'a>(
             .size(size)
             .line_height(iced::Pixels(cell_h));
         mark(rich.into(), matched)
-    });
-    Column::with_children(rows).width(Length::Fill).into()
+    };
+    keyed_rows(cell_h, shown.map(|(r, raw)| (key(raw), row(r, raw))))
 }
 
 /// One logical line of the history, made of the screen rows it wrapped over.

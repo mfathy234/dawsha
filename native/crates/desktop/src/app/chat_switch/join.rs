@@ -99,7 +99,8 @@ pub(super) fn join(app: &mut App, to: Choice, owner: SessionId) {
     spawn(app, &to, extra, cwd, joining);
 }
 
-/// Restarts a member in place on the same conversation with the model wanted.
+/// Restarts a member in place on the same conversation with the model wanted. Claude's own `/model` and `/effort` also
+/// change what every new session starts with, so they are never typed.
 pub(super) fn restart(app: &mut App, to: Choice, member: SessionId) {
     let cwd = match folder(app, member) {
         Ok(cwd) => cwd,
@@ -148,11 +149,7 @@ pub(in crate::app) fn arrived(app: &mut App, session: SessionId, joining: &Joini
         app.chat.select(before);
         return;
     };
-    let kind = kind_of(to.model.maker);
-    // A new Claude not told its model on the command line is told in the box before the message.
-    if kind != Kind::Claude || !start_args(&to.model, None, None).is_empty() {
-        app.chat.running.insert(session, to.clone());
-    }
+    app.chat.running.insert(session, to.clone());
     app.panes[new].local = to.model.maker == Maker::Local;
     if let Some(old) = joining.replace {
         replace(app, old, session);
@@ -240,7 +237,7 @@ pub(in crate::app) fn renamed(app: &mut App, old: SessionId, new: SessionId) {
         .select(selected.map(|held| if held == old { new } else { held }));
 }
 
-/// Types what the agent still needs to be set, then hands over once its box is ready.
+/// Hands over once the agent's box is ready.
 pub(super) fn starting(
     app: &mut App,
     to: Choice,
@@ -259,22 +256,6 @@ pub(super) fn starting(
         give_back(app, Some(format!("{name} stopped while starting.")));
         return Task::none();
     };
-    // Claude asks once more about the switch the person just made in the picker; any other question is theirs.
-    let set = app.chat.running.get(&session);
-    if since.elapsed() >= SETTLE
-        && set.is_some_and(|has| !has.model.id.is_empty() && has.model.id == to.model.id)
-        && asks_switch(
-            &screen_tail(&pane.reading_lines(), SCREEN_ROWS),
-            &to.model.name,
-        )
-    {
-        app.send(Message::Input {
-            session,
-            bytes: b"\r".to_vec(),
-        });
-        set_stage(app, starting_stage(Some(session)));
-        return Task::none();
-    }
     // A question keeps the message here for as long as it takes to answer.
     if asking(pane) || busy(app) {
         return Task::none();
@@ -285,39 +266,5 @@ pub(super) fn starting(
         }
         return Task::none();
     }
-    if to.model.maker == Maker::Claude {
-        if let Some(command) = setting(app, session, &to) {
-            if let Some(bytes) = composer_bytes(&command) {
-                app.send(Message::Input { session, bytes });
-                set_stage(app, starting_stage(Some(session)));
-                return crate::app::chat::submit_later(session, Kind::Claude);
-            }
-        }
-    }
     hand(app, session)
-}
-
-/// The next command that brings a Claude session to `to`, noted as done.
-pub(super) fn setting(app: &mut App, session: SessionId, to: &Choice) -> Option<String> {
-    let has = current(app, session);
-    let model = must_change(&to.model, &has.model).then(|| to.model.id.clone());
-    if let Some(id) = model {
-        let now = Choice {
-            model: to.model.clone(),
-            effort: has.effort,
-        };
-        app.chat.running.insert(session, now);
-        return Some(format!("/model {id}"));
-    }
-    let effort = to
-        .effort
-        .clone()
-        .filter(|e| has.effort.as_ref() != Some(e))?;
-    app.chat.compose.effort.insert(session, effort.clone());
-    let now = Choice {
-        model: has.model,
-        effort: Some(effort.clone()),
-    };
-    app.chat.running.insert(session, now);
-    Some(format!("/effort {effort}"))
 }
