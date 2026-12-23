@@ -155,9 +155,9 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
         ["plan", "get"] => Ok(plan_json(app, session)),
         ["plan", "set", steps] => read_steps(steps).map(|steps| set_plan(app, session, steps)),
         ["plan", "step", number, status] => step(app, session, number, status),
-        ["plan", "todos"] => Ok(todos_json(app)),
+        ["plan", "todos"] => Ok(todos_json(app, &folder)),
         ["plan", "todo-add", text] => add_todo(app, text, &folder),
-        ["plan", "todo-check", id, done] => check_todo(app, id, *done == "true"),
+        ["plan", "todo-check", id, done] => check_todo(app, id, *done == "true", &folder),
         ["checks", "get", output] => Ok(checks_json(app, session, *output == "true")),
         ["checks", "run"] => match turns::agent_checks(app, session, &reply) {
             Ok(task) => return task,
@@ -285,11 +285,19 @@ pub(super) fn over_logs(app: &mut App, rows: Vec<FeedRow>) -> Vec<FeedRow> {
     kept.into_iter().chain(set).collect()
 }
 
-fn todos_json(app: &App) -> Value {
+/// A pane sees the to-dos of its own project and the ones without a project.
+fn is_for(todo: &todos::HomeTodo, folder: &str) -> bool {
+    todo.project
+        .as_deref()
+        .is_none_or(|project| project.eq_ignore_ascii_case(folder))
+}
+
+fn todos_json(app: &App, folder: &str) -> Value {
     let items: Vec<Value> = app
         .settings
         .home_todos
         .iter()
+        .filter(|todo| is_for(todo, folder))
         .map(|todo| {
             json!({ "id": todo.id, "text": todo.text, "done": todo.done, "project": todo.project })
         })
@@ -311,11 +319,15 @@ fn add_todo(app: &mut App, text: &str, folder: &str) -> Result<Value, String> {
         return Err("The to-do list is full. The person can clear finished ones on Home.".into());
     }
     change_settings(app, |settings| settings.home_todos = next);
-    Ok(todos_json(app))
+    Ok(todos_json(app, folder))
 }
 
-fn check_todo(app: &mut App, id: &str, done: bool) -> Result<Value, String> {
-    let held = app.settings.home_todos.iter().find(|todo| todo.id == id);
+fn check_todo(app: &mut App, id: &str, done: bool, folder: &str) -> Result<Value, String> {
+    let held = app
+        .settings
+        .home_todos
+        .iter()
+        .find(|todo| todo.id == id && is_for(todo, folder));
     let was = held
         .map(|todo| todo.done)
         .ok_or("No such to-do. Read them with todos_list.")?;
@@ -324,7 +336,7 @@ fn check_todo(app: &mut App, id: &str, done: bool) -> Result<Value, String> {
             settings.home_todos = todos::toggled(&settings.home_todos, id);
         });
     }
-    Ok(todos_json(app))
+    Ok(todos_json(app, folder))
 }
 
 fn checks_json(app: &App, session: SessionId, output: bool) -> Value {

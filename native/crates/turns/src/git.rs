@@ -34,11 +34,19 @@ pub fn git_with_env(
     literal: bool,
     env: &[(&str, &str)],
 ) -> Outcome {
+    if let Err(message) = dawsha_git::check_local(root) {
+        return Outcome {
+            ok: false,
+            stdout: String::new(),
+            message,
+        };
+    }
     let mut full: Vec<&str> = Vec::new();
     if literal {
         full.push("--literal-pathspecs");
     }
     full.extend(["-c", "core.quotepath=false"]);
+    full.extend(dawsha_git::READ_ONLY_SAFE);
     full.extend(args);
     let mut command = Command::new("git");
     command

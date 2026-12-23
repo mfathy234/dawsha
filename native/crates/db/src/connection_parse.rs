@@ -2,7 +2,7 @@
 use crate::types::Engine;
 
 /// Parsed fields from a pasted connection string.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ParsedConnection {
     /// Server host name or address.
     pub host: String,
@@ -20,6 +20,13 @@ pub struct ParsedConnection {
     pub ssl: bool,
     /// Whether SQL Server integrated authentication was requested.
     pub auth_windows: bool,
+}
+
+/// Never shows what it holds: it has secrets.
+impl std::fmt::Debug for ParsedConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ParsedConnection(..)")
+    }
 }
 
 /// Returns an empty set of parsed fields for connection resolution.

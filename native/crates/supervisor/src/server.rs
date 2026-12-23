@@ -617,7 +617,7 @@ impl Supervisor {
                 };
                 let started = started_message(id, &launch);
                 self.sessions.insert(id, session);
-                if recording::agent_for(&spec.program) == "shell" {
+                if recording::agent_for(&spec) == "shell" {
                     self.shells.insert(id);
                 }
                 self.commands.insert(id, command.clone());

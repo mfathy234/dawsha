@@ -5,7 +5,7 @@ use crate::types::Engine;
 use std::path::{Component, Path, PathBuf};
 
 /// Untrusted connection form accepted from the application boundary.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ConnectionInput {
     /// Display name.
     pub name: String,
@@ -35,8 +35,15 @@ pub struct ConnectionInput {
     pub auth_windows: bool,
 }
 
+/// Never shows what it holds: it has secrets.
+impl std::fmt::Debug for ConnectionInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ConnectionInput(..)")
+    }
+}
+
 /// Driver-ready connection fields.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ResolvedConnection {
     /// Selected engine.
     pub engine: Engine,
@@ -60,6 +67,13 @@ pub struct ResolvedConnection {
     pub connection_string: String,
     /// SQL Server integrated authentication.
     pub auth_windows: bool,
+}
+
+/// Never shows what it holds: it has secrets.
+impl std::fmt::Debug for ResolvedConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ResolvedConnection(..)")
+    }
 }
 
 fn valid_database(name: &str) -> bool {

@@ -6,6 +6,7 @@ pub mod accounts_view;
 pub mod accounts_worker;
 pub mod agent_accounts;
 pub mod agent_control;
+pub mod agent_program;
 pub mod agent_settings;
 pub mod agent_update;
 pub mod agent_versions;

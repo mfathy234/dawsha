@@ -1867,6 +1867,7 @@ dependencies = [
 name = "dawsha-missions"
 version = "2.0.0"
 dependencies = [
+ "dawsha-git",
  "regex",
  "rusqlite",
  "serde",
@@ -2023,6 +2024,7 @@ name = "dawsha-turns"
 version = "2.0.0"
 dependencies = [
  "dawsha-agents",
+ "dawsha-git",
  "regex",
  "serde_json",
  "sha1 0.10.7",

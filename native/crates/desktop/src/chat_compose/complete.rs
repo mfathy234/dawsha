@@ -186,6 +186,7 @@ fn with_folders(mut tracked: Vec<String>, changed: &HashSet<String>) -> Vec<Stri
 }
 
 fn git(folder: &str, args: &[&str]) -> Option<Vec<String>> {
+    dawsha_git::check_local(std::path::Path::new(folder)).ok()?;
     let mut command = Command::new("git");
     command
         .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-C"])

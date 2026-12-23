@@ -57,9 +57,11 @@ fn read_capped<R: Read + Send + 'static>(
 
 /// Runs git in `folder` with the given arguments, a time limit, and a cap on its output (the rest is drained and dropped).
 pub fn run_git_plain(folder: &Path, args: &[&str], timeout: Duration) -> Result<GitRun, String> {
+    dawsha_git::check_local(folder)?;
     let mut command = Command::new("git");
     command
         .args(["-c", "core.quotepath=false"])
+        .args(dawsha_git::READ_ONLY_SAFE)
         .args(args)
         .current_dir(folder)
         .env("GIT_TERMINAL_PROMPT", "0")

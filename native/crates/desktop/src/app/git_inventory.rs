@@ -389,9 +389,11 @@ fn parse_git_entries<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<StatusEntr
 }
 
 fn run_git<const N: usize>(root: &Path, args: [&str; N]) -> Option<String> {
+    dawsha_git::check_local(root).ok()?;
     let mut command = Command::new("git");
     command
         .arg("--no-optional-locks")
+        .args(dawsha_git::READ_ONLY_SAFE)
         .arg("-C")
         .arg(root)
         .args(args)

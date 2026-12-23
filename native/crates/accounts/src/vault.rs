@@ -55,12 +55,19 @@ pub struct PendingAdd {
 }
 
 /// One saved login: the credential text Claude Code keeps, and who it belongs to.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct SavedLogin {
     /// Opaque Claude credential JSON.
     pub credentials: String,
     /// Claude config `oauthAccount` object.
     pub oauth_account: Map<String, Value>,
+}
+
+/// Never shows what it holds: it has secrets.
+impl std::fmt::Debug for SavedLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SavedLogin(..)")
+    }
 }
 
 /// Derives the stable account id: the first 16 hex digits of SHA-256 over the lower-cased email and organization id.

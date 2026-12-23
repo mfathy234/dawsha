@@ -41,6 +41,10 @@ pub fn git_bytes(
     input: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<Vec<u8>, GitError> {
+    dawsha_git::check_local(cwd).map_err(|message| GitError {
+        stderr: message.clone(),
+        message,
+    })?;
     let hooks = format!("core.hooksPath={}", hooks_path());
     let mut command = Command::new("git");
     command

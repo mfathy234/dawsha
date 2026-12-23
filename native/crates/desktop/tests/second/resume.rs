@@ -44,8 +44,8 @@ fn resuming_an_antigravity_session_starts_it_in_the_selected_project() {
     assert!(matches!(
         app.unsent.as_slice(),
         [Message::Spawn { program, args, cwd, .. }]
-            if program == "cmd.exe"
-                && args == &["/k", "agy", "-r", "agy-session-1"]
+            if program == "agy"
+                && args == &["-r", "agy-session-1"]
                 && cwd == &folder
     ));
 }
