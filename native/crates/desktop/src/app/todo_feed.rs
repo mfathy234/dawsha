@@ -142,6 +142,11 @@ fn read(
                 });
             match loaded {
                 Some((progress, plan, cache)) => {
+                    let (progress, plan) =
+                        match tasks_of(homes.as_ref(), &cache.request).filter(|t| !t.is_empty()) {
+                            Some(tasks) => (crate::chat_log::progress_of(&tasks), tasks),
+                            None => (progress, plan),
+                        };
                     next_cache.insert(session, cache);
                     (session, progress, plan)
                 }
@@ -153,6 +158,19 @@ fn read(
         rows,
         cache: next_cache,
     }
+}
+
+/// The task files a Claude session keeps its list in.
+fn tasks_of(
+    homes: Option<&SessionHomes>,
+    request: &dawsha_timeline::log_tail::LogRequest,
+) -> Option<Vec<crate::chat_log::PlanLine>> {
+    if request.agent != dawsha_timeline::log_tail::LogAgent::Claude {
+        return None;
+    }
+    let tasks =
+        dawsha_agents::claude_tasks::read(&homes?.claude_projects, request.session_id.as_deref()?);
+    Some(tasks.into_iter().map(Into::into).collect())
 }
 
 /// One completed to-do feed poll, including its updated file cache.

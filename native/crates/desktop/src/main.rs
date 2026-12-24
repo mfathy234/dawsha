@@ -268,20 +268,6 @@ fn subscription(app: &App) -> Subscription<Msg> {
                 .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
         );
     }
-    if app.settings.companion && app.window_visible {
-        parts.push(iced::event::listen_with(
-            |event, _status, window| match event {
-                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position })
-                    if wake::dragging() =>
-                {
-                    Some(Msg::Pip(dawsha_desktop::app::PipMsg::Cursor(
-                        window, position,
-                    )))
-                }
-                _ => None,
-            },
-        ));
-    }
     if app.layout == dawsha_desktop::app::Layout::Files {
         parts.push(iced::event::listen_with(
             |event, _status, _window| match event {

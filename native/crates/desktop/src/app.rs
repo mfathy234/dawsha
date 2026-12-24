@@ -196,7 +196,7 @@ pub use self::mini_state::{
 pub(crate) use self::pip_play::may_move as pip_may_move;
 pub(crate) use self::pip_room::card_spot as pip_card_spot;
 pub(crate) use self::pip_ui::place as pip_place;
-pub use self::pip_ui::{PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS};
+pub use self::pip_ui::{Drag as PipDrag, PipMsg, PipUi, FOCUS_MS as PIP_FOCUS_MS};
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -2629,8 +2629,7 @@ impl App {
 
     /// Whether something is being dragged that needs every pointer move.
     pub fn drags_pointer(&self) -> bool {
-        self.pip_ui.drag.is_some()
-            || self.sessions.resize.is_some()
+        self.sessions.resize.is_some()
             || self.files.bottom_panel_drag_start.is_some()
             || self.files.column_drag_start.is_some()
             || self.files.shell.drag.is_some()

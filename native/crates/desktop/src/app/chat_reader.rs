@@ -218,7 +218,13 @@ impl ChatReader {
         inventory.log_found = true;
         inventory.truncated = cut;
         match agent {
-            AgentKind::Claude => self.claude_helpers(&mut inventory, &path, session_id)?,
+            AgentKind::Claude => {
+                let tasks = dawsha_agents::claude_tasks::read(&homes.claude_projects, session_id);
+                if !tasks.is_empty() {
+                    inventory.plan = tasks;
+                }
+                self.claude_helpers(&mut inventory, &path, session_id)?;
+            }
             AgentKind::Codex => {
                 let sessions = homes.codex.join("sessions");
                 self.codex_helpers(&mut inventory, &sessions, session_id, now)?;

@@ -8,6 +8,7 @@ mod lists;
 mod ports;
 mod tiles;
 mod todo;
+pub(super) use todo::finished as finished_steps;
 
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, SessionState};

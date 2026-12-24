@@ -39,3 +39,51 @@ fn empty_and_malformed_lines_produce_an_empty_inventory() {
         .helpers
         .is_empty());
 }
+
+#[test]
+fn a_codex_plan_is_read_from_arguments_saved_as_text() {
+    let log = r#"{"type":"response_item","payload":{"type":"function_call","name":"update_plan","arguments":"{\"plan\":[{\"step\":\"Build\",\"status\":\"completed\"},{\"step\":\"Test\",\"status\":\"in_progress\"}]}"}}"#;
+    let plan = parse_inventory(InventoryAgent::Codex, log).plan;
+    let read: Vec<_> = plan.iter().map(|s| (&*s.label, &*s.status)).collect();
+    assert_eq!(read, [("Build", "completed"), ("Test", "in_progress")]);
+}
+
+#[test]
+fn claude_task_files_give_the_whole_list_in_order() {
+    let home = std::env::temp_dir().join(format!("dawsha-claude-tasks-{}", std::process::id()));
+    let tasks = home.join("tasks").join("0f1e-2d3c");
+    std::fs::create_dir_all(&tasks).expect("temp folder");
+    for (name, text) in [
+        (
+            "10.json",
+            r#"{"id":"10","subject":"راجع","activeForm":"يراجع","status":"in_progress"}"#,
+        ),
+        (
+            "9.json",
+            r#"{"id":"9","subject":"Build","status":"completed"}"#,
+        ),
+        (
+            "11.json",
+            r#"{"id":"11","subject":"Dropped","status":"deleted"}"#,
+        ),
+        ("12.json", r#"{"id":"12","subj"#),
+        (".highwatermark", "12"),
+    ] {
+        std::fs::write(tasks.join(name), text).expect("temp file");
+    }
+    let projects = home.join("projects");
+    let read = dawsha_agents::claude_tasks::read(&projects, "0f1e-2d3c");
+    let list: Vec<_> = read
+        .iter()
+        .map(|s| (&*s.label, &*s.status, s.active.as_deref()))
+        .collect();
+    assert_eq!(
+        list,
+        [
+            ("Build", "completed", None),
+            ("راجع", "in_progress", Some("يراجع"))
+        ]
+    );
+    assert!(dawsha_agents::claude_tasks::read(&projects, "../tasks/0f1e-2d3c").is_empty());
+    let _ = std::fs::remove_dir_all(&home);
+}

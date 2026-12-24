@@ -1,18 +1,21 @@
-//! Moves a layer built around Pip's place along its walk, drawing it shifted instead of rebuilding
+//! Moves a layer built around Pip's place along its walk or with the hand that drags it, drawing it shifted instead of rebuilding
 //! the screen for every step.
 
-use crate::app::{App, Msg};
+use crate::app::{App, Msg, PipDrag};
 use crate::pip_life::Walk;
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{
     layout, mouse, overlay, renderer, Clipboard, Layout, Renderer as _, Shell, Widget,
 };
 use iced::{window, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Instant;
 
 struct Follow<'a> {
     content: Element<'a, Msg>,
     walk: Option<Walk>,
+    drag: Rc<Cell<Option<PipDrag>>>,
     /// Pip's place when the layer was built.
     base: (f32, f32),
     still: bool,
@@ -23,6 +26,7 @@ pub(super) fn follow<'a>(app: &App, content: Element<'a, Msg>) -> Element<'a, Ms
     Element::new(Follow {
         content,
         walk: app.pip_life.walk,
+        drag: Rc::clone(&app.pip_ui.drag),
         base: crate::app::pip_place(app, Instant::now()),
         still: app.reduced_motion,
     })
@@ -30,6 +34,9 @@ pub(super) fn follow<'a>(app: &App, content: Element<'a, Msg>) -> Element<'a, Ms
 
 impl Follow<'_> {
     fn offset(&self) -> Vector {
+        if let Some((x, y)) = self.drag.get().and_then(|drag| drag.held_at()) {
+            return Vector::new(x - self.base.0, y - self.base.1);
+        }
         self.walk.map_or(Vector::ZERO, |walk| {
             let (x, y) = walk.at(Instant::now(), self.still);
             Vector::new(x - self.base.0, y - self.base.1)
@@ -86,6 +93,12 @@ impl Widget<Msg, Theme, Renderer> for Follow<'_> {
     ) {
         if let Event::Window(window::Event::RedrawRequested(now)) = event {
             if !self.still && self.walk.is_some_and(|walk| walk.moving(*now)) {
+                shell.request_redraw();
+            }
+        }
+        if let Event::Mouse(mouse::Event::CursorMoved { position }) = event {
+            if let Some(drag) = self.drag.get() {
+                self.drag.set(Some(drag.to(*position, Instant::now())));
                 shell.request_redraw();
             }
         }

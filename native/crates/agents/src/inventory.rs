@@ -1322,15 +1322,9 @@ fn codex_record(
             .and_then(Value::as_str)
             .map_or("", |value| value);
         add_connector(name, Some(namespace), connectors);
-        let args = payload.get("arguments").map_or(&Value::Null, |value| value);
-        if name.eq_ignore_ascii_case("update_plan") || name.eq_ignore_ascii_case("todowrite") {
-            if let Some(steps) = args
-                .get("plan")
-                .or_else(|| args.get("todos"))
-                .and_then(Value::as_array)
-            {
-                *plan = parse_steps(steps);
-            }
+        let args = parse_call_arguments(payload.get("arguments"));
+        if let Some(steps) = codex_plan(record) {
+            *plan = steps;
         }
         if name.eq_ignore_ascii_case("skill") {
             if let Some(skill) = args.get("name").and_then(Value::as_str) {
@@ -1404,6 +1398,19 @@ fn codex_helper_event(payload: &Value, helpers: &mut BTreeMap<String, String>) {
     if !id.is_empty() {
         helpers.insert(id.to_string(), clean_label(label));
     }
+}
+
+/// The to-do list a Codex record sets, when it is a call to one of its plan tools.
+pub fn codex_plan(record: &Value) -> Option<Vec<InventoryStep>> {
+    let payload = record.get("payload")?;
+    let name = payload.get("name").and_then(Value::as_str)?;
+    let sets = name.eq_ignore_ascii_case("update_plan") || name.eq_ignore_ascii_case("todowrite");
+    if !sets || payload.get("type").and_then(Value::as_str) != Some("function_call") {
+        return None;
+    }
+    let args = parse_call_arguments(payload.get("arguments"));
+    let steps = args.get("plan").or_else(|| args.get("todos"))?.as_array()?;
+    Some(parse_steps(steps))
 }
 
 fn parse_steps(values: &[Value]) -> Vec<InventoryStep> {
@@ -1484,7 +1491,7 @@ fn skill_name(value: &str) -> String {
         .to_string()
 }
 
-fn clean_label(value: &str) -> String {
+pub(crate) fn clean_label(value: &str) -> String {
     value
         .chars()
         .take(160)

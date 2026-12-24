@@ -421,6 +421,8 @@ pub struct InChatUi {
     pub all_commands: bool,
     /// How many more pages of file rows "Show more" has asked for.
     pub more_files: usize,
+    /// Whether a long to-do list shows its finished steps.
+    pub done_steps: bool,
     /// The open row or card menu and where it was pressed.
     pub menu: Option<(Vec<(String, RowAction)>, iced::Point)>,
     /// The "Continue in a new session" dialog.
@@ -532,6 +534,23 @@ impl InChatUi {
     }
 }
 
+/// A to-do list longer than this folds its finished steps, so what is left stays in sight.
+const STEPS_SHOWN: usize = 8;
+
+/// How many finished steps a list of these statuses folds away.
+pub fn folded_steps<'a>(statuses: impl Iterator<Item = &'a str>) -> usize {
+    let (mut all, mut done) = (0, 0);
+    for status in statuses {
+        all += 1;
+        done += usize::from(status == "completed");
+    }
+    if all > STEPS_SHOWN {
+        done
+    } else {
+        0
+    }
+}
+
 /// A press in the In this chat tab.
 #[derive(Debug, Clone)]
 pub enum InChatMsg {
@@ -547,6 +566,8 @@ pub enum InChatMsg {
     Earlier,
     /// Lists every kept command.
     AllCommands,
+    /// Shows or folds the finished steps of a long to-do list.
+    DoneSteps,
     /// Lists another page of files.
     MoreFiles,
     /// Opens a menu at the pointer.
@@ -603,6 +624,7 @@ impl InChatUi {
             InChatMsg::MoreFiles => self.more_files = self.more_files.saturating_add(1),
             InChatMsg::Earlier => self.earlier_open = !self.earlier_open,
             InChatMsg::AllCommands => self.all_commands = true,
+            InChatMsg::DoneSteps => self.done_steps = !self.done_steps,
             _ => {}
         }
     }
@@ -614,6 +636,7 @@ impl InChatUi {
         self.filter = FileFilter::default();
         self.earlier_open = false;
         self.all_commands = false;
+        self.done_steps = false;
         self.more_files = 0;
         self.menu = None;
         self.next = None;

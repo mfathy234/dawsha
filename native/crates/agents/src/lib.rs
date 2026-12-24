@@ -4,6 +4,7 @@ pub mod agy;
 pub mod agy_limits;
 mod artifacts;
 pub mod claude;
+pub mod claude_tasks;
 pub mod codex;
 pub mod codex_limits;
 mod file_touches;

@@ -25,7 +25,7 @@ pub(crate) fn may_move(app: &App) -> bool {
 }
 
 fn in_hand(app: &App) -> bool {
-    app.pip_ui.drag.is_some() || app.pip_ui.menu.is_some() || app.pip_life.walk.is_some()
+    app.pip_ui.drag.get().is_some() || app.pip_ui.menu.is_some() || app.pip_life.walk.is_some()
 }
 
 /// Starts `gesture` if the companion may move.
