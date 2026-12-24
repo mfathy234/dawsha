@@ -1,6 +1,13 @@
 //! Pip's mood and motion: the mood the sessions give, the hop, the frame cap and reduced motion.
 
 use dawsha_desktop::companion::{Companion, Mood};
+use dawsha_desktop::companion_prefs::{Accessory, Coat, PipChange, PipPrefs, Who};
+use dawsha_desktop::gesture::{pose, Gesture};
+use dawsha_desktop::ui::pip::{draw_pip, Pip};
+use iced::advanced::graphics::geometry::Renderer as _;
+use iced::advanced::renderer::Headless;
+use iced::widget::canvas::Frame;
+use iced::{Pixels, Size};
 use std::time::Instant;
 
 #[test]
@@ -13,4 +20,58 @@ fn waiting_sessions_make_pip_wait_and_working_ones_work() {
     assert_eq!(pip.mood(now), Mood::Working);
     pip.observe(0, 0, now);
     assert_eq!(pip.mood(now), Mood::Idle);
+}
+
+#[test]
+fn a_settings_file_of_2_0_0_keeps_its_companion_and_coats() {
+    let saved = serde_json::json!({"who": "mishmish", "palette": "sky", "catPalette": "smoke"});
+    let prefs = PipPrefs::from_value(&saved);
+    assert_eq!(prefs.who, Who::Mishmish);
+    assert_eq!(prefs.worn(false), Coat::Smoke);
+    assert_eq!(
+        prefs.changed(PipChange::Who(Who::Pip)).worn(false),
+        Coat::Sky
+    );
+    let newer = prefs
+        .changed(PipChange::Who(Who::Fen))
+        .changed(PipChange::Coat(Coat::Coral));
+    assert_eq!(PipPrefs::from_value(&newer.to_value()), newer);
+    let unknown = PipPrefs::from_value(&serde_json::json!({"who": "someone", "fenPalette": "sky"}));
+    assert_eq!((unknown.who, unknown.worn(false)), (Who::Pip, Coat::Mint));
+}
+
+#[test]
+fn every_companion_draws_in_every_mood() {
+    let moods = [Mood::Idle, Mood::Working, Mood::Waiting, Mood::Sleeping];
+    let gestures = [
+        Gesture::Wave,
+        Gesture::Play,
+        Gesture::Yawn,
+        Gesture::Stretch,
+    ];
+    let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+        Default::default(),
+        Pixels(13.0),
+        Some("tiny-skia"),
+    ));
+    let mut renderer = renderer.expect("software renderer is available");
+    let mut frame = Frame::new(&renderer, Size::new(64.0, 64.0));
+    for &who in Who::ALL {
+        for mood in moods {
+            for gesture in gestures {
+                let pip = Pip {
+                    who,
+                    mood,
+                    breath: 0.0,
+                    lift: 4.0,
+                    coat: Coat::of(who)[0],
+                    accessory: Accessory::Flower,
+                    look: (0.0, 0.0),
+                    pose: pose(gesture, 0.5, who),
+                };
+                draw_pip(&mut frame, pip, Size::new(64.0, 64.0));
+            }
+        }
+    }
+    renderer.draw_geometry(frame.into_geometry());
 }

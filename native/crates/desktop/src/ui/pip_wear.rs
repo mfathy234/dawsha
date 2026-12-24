@@ -23,7 +23,7 @@ const GOLD: u32 = 0xfbbf24;
 const TEAL: u32 = 0x0f766e;
 const BERRY: u32 = 0xbe185d;
 
-const fn hex(rgb: u32) -> Color {
+pub(super) const fn hex(rgb: u32) -> Color {
     Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
 
@@ -39,11 +39,24 @@ pub fn colors(coat: Coat) -> Colors {
         Coat::Smoke => [0xb3bdca, 0x919dae, 0x6b788d, 0x171d29, 0xf49aad],
         Coat::Cocoa => [0xbc8d6d, 0xa17153, 0x7b5038, 0x23120a, 0xf58f93],
         Coat::Sage => [0xaad9b9, 0x88c29b, 0x5d9b75, 0x102b1c, 0xf593a6],
+        Coat::Berry => [0xf4728f, 0xd65473, 0xe05f7f, 0x2e1420, 0xff8f9f],
+        Coat::Ocean => [0x5b8def, 0x3f6fd0, 0x4a7be0, 0x0f1c3a, 0xf98a86],
+        Coat::Dusk => [0xa78bfa, 0x8b6ee8, 0x9677f0, 0x1f1020, 0xe86f86],
+        Coat::Marigold => [0xf6b63d, 0xde9a22, 0xe59f24, 0x35200a, 0xff8d8d],
+        Coat::Pine => [0x3fae8b, 0x2e8d6f, 0x2f9577, 0x0b261d, 0xf78b8b],
+        Coat::Plum => [0x9a6fd0, 0x7c54b3, 0x8259ba, 0x1c0f16, 0xe8707e],
+        Coat::Clover => [0x5aa876, 0x3f885a, 0x3f885a, 0x12261a, 0xff8f97],
+        Coat::Coral => [0x3f6f9e, 0x2f567d, 0x2f567d, 0x2a1210, 0xf4747c],
+        Coat::Twilight => [0xe0a33c, 0xbd8426, 0xbd8426, 0x170f24, 0xe46c80],
+        // Dot: its body, the light of its screen, its body again, the screen and its cheeks.
+        Coat::Azure => [0x2563eb, 0x7dd3fc, 0x2563eb, 0x1e293b, 0xfb7185],
+        Coat::Grape => [0x7c3aed, 0xc4b5fd, 0x7c3aed, 0x231a3d, 0xfb7185],
+        Coat::Jade => [0x059669, 0x6ee7b7, 0x059669, 0x10261f, 0xfb7185],
     };
     let worn = match coat {
-        Coat::Peach | Coat::Apricot | Coat::Cream => TEAL,
+        Coat::Peach | Coat::Apricot | Coat::Cream | Coat::Berry | Coat::Twilight => TEAL,
         Coat::Smoke | Coat::Sage => BERRY,
-        Coat::Mint | Coat::Sky | Coat::Lilac | Coat::Graphite | Coat::Cocoa => GOLD,
+        _ => GOLD,
     };
     Colors {
         worn: hex(worn),

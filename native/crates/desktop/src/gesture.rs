@@ -33,6 +33,8 @@ pub enum Gesture {
     Knead,
     /// A ball or a ball of yarn.
     Play,
+    /// A hand held up and waved.
+    Wave,
     /// The entrance after a switch.
     Arrive,
 }
@@ -50,6 +52,7 @@ impl Gesture {
             Self::Flick => 1400,
             Self::Knead => 2600,
             Self::Play => 2800,
+            Self::Wave => 1600,
             Self::Arrive => 700,
         })
     }
@@ -75,6 +78,8 @@ pub struct Pose {
     pub paws: (f32, f32),
     /// Where the toy is, and how far it has turned.
     pub toy: Option<(f32, f32, f32)>,
+    /// How far one arm is raised to wave.
+    pub wave: f32,
     /// Sits up although the mood is asleep.
     pub awake: bool,
 }
@@ -91,6 +96,7 @@ impl Default for Pose {
             tail: 0.0,
             paws: (0.0, 0.0),
             toy: None,
+            wave: 0.0,
             awake: false,
         }
     }
@@ -174,6 +180,11 @@ pub fn pose(gesture: Gesture, t: f32, who: Who) -> Pose {
             pose.awake = true;
         }
         Gesture::Play => play(&mut pose, t),
+        Gesture::Wave => {
+            pose.wave = hold(t, 0.2, 0.8);
+            // The tail's angle serves as the swing of the hand.
+            pose.tail = (t * 3.0 * TAU).sin() * 0.22;
+        }
         Gesture::Arrive => {
             // Grows from small, a little past its size, and settles.
             let back = t - 1.0;
@@ -308,6 +319,16 @@ impl Play {
                 Gesture::LookAround,
                 Gesture::Stretch,
                 Gesture::SlowBlink,
+                Gesture::Yawn,
+            ],
+            (_, true, _) => &[Gesture::Blink, Gesture::LookAround],
+            (_, false, true) => &[Gesture::Yawn, Gesture::Blink, Gesture::Yawn],
+            (_, false, false) => &[
+                Gesture::LookAround,
+                Gesture::Wave,
+                Gesture::Blink,
+                Gesture::Stretch,
+                Gesture::Blink,
                 Gesture::Yawn,
             ],
         };

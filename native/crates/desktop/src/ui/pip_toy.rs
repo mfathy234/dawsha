@@ -1,4 +1,4 @@
-//! The toys: a ball for Pip and a ball of yarn for Mishmish.
+//! The toys: a ball for Pip, a ball of yarn for Mishmish, and a star, a parcel, an acorn and a data cube.
 
 use super::pip::{ellipse, white};
 use super::svg_path::svg_path;
@@ -7,6 +7,11 @@ use iced::widget::canvas::{Frame, LineCap, Stroke};
 use iced::{Color, Vector};
 
 const BALL: Color = Color::from_rgb8(0xff, 0x6f, 0x61);
+const STAR: Color = Color::from_rgb8(0xff, 0xc9, 0x45);
+const PARCEL: Color = Color::from_rgb8(0xc4, 0x93, 0x5c);
+const ACORN: Color = Color::from_rgb8(0xc9, 0x8a, 0x4b);
+const CAP: Color = Color::from_rgb8(0x7b, 0x50, 0x38);
+const CUBE: Color = Color::from_rgb8(0x3b, 0x82, 0xf6);
 const YARN: Color = Color::from_rgb8(0x6f, 0xb6, 0xf5);
 const YARN_DARK: Color = Color::from_rgb8(0x2f, 0x72, 0xc4);
 
@@ -38,6 +43,24 @@ pub(super) fn draw(frame: &mut Frame, who: Who, (x, y, spin): (f32, f32, f32), s
                 ellipse(f, (0.0, 0.0), (12.0, 12.0), BALL);
                 f.stroke(&svg_path("M-10 -6Q0 2 10 -6"), stroke(white(0.9), 3.0));
                 ellipse(f, (-3.5, 5.0), (2.6, 2.6), white(0.6));
+            }
+            Who::Nilo => {
+                let star = "M0 -13L4 -4L13 -4L6 2L9 12L0 6L-9 12L-6 2L-13 -4L-4 -4Z";
+                f.fill(&svg_path(star), STAR);
+                ellipse(f, (-2.0, -2.0), (2.6, 2.6), white(0.6));
+            }
+            Who::Pim => {
+                f.fill(&svg_path("M-11 -10H11V10H-11Z"), PARCEL);
+                f.stroke(&svg_path("M0 -10V10M-11 0H11"), stroke(white(0.8), 2.4));
+            }
+            Who::Fen => {
+                ellipse(f, (0.0, 2.0), (9.0, 11.0), ACORN);
+                f.fill(&svg_path("M-11 -1Q-10 -12 0 -12Q10 -12 11 -1Z"), CAP);
+                f.stroke(&svg_path("M0 -12v-4"), stroke(CAP, 2.4));
+            }
+            Who::Dot => {
+                f.fill(&svg_path("M-10 -10H10V10H-10Z"), CUBE);
+                f.stroke(&svg_path("M-4 -4H4V4H-4Z"), stroke(white(0.9), 2.0));
             }
             Who::Mishmish => {
                 ellipse(f, (0.0, 0.0), (12.0, 12.0), YARN);
