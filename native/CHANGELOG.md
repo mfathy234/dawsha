@@ -7,6 +7,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Fixed
 
 - **Slow with a long session:** typing, menus and the whole window stay quick when a session's log is very large.
+- **Mouse in the terminal:** clicks, drags and the wheel reach a program that reads them, such as Claude Code in full screen. Hold Shift to select text as before.
 - **Numpad:** digits are typed with Num Lock on, in the terminal too.
 - **Board:** it opens at once with what it showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
 

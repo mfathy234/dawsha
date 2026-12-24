@@ -92,7 +92,7 @@ mod tests {
         };
         let real = shortcut_target(&link).unwrap();
 
-        let moved = point(&[root.clone()], &real, &new);
+        let moved = point(std::slice::from_ref(&root), &real, &new);
         assert_eq!(moved.len(), 1);
         assert!(opens(&link, "new.exe") && opens(&theirs, "other.exe"));
         // The uninstaller deletes it by its name.

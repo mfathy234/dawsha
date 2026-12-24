@@ -91,6 +91,8 @@ pub struct Session {
     recording_pending: Vec<u8>,
     _script_folder: Option<crate::shell_integration::ScriptFolder>,
     last_links: Vec<dawsha_core::snapshot::LinkRun>,
+    /// The mouse mode the window was last told.
+    last_mouse: dawsha_core::message::MouseMode,
 }
 
 impl Session {
@@ -183,6 +185,7 @@ impl Session {
             recording_pending: Vec::new(),
             _script_folder: integrated.and_then(|launch| launch.folder),
             last_links: Vec::new(),
+            last_mouse: dawsha_core::message::MouseMode::Off,
         })
     }
 
@@ -310,6 +313,26 @@ impl Session {
             styles: row_styles,
             cursor,
         })
+    }
+
+    /// How much of the mouse the program reads now; the window counts as told.
+    pub fn mouse_mode(&mut self) -> dawsha_core::message::MouseMode {
+        self.last_mouse = self.screen.mouse_mode();
+        self.last_mouse
+    }
+
+    /// The same, when it is not what the window was last told.
+    pub fn take_mouse_mode(&mut self) -> Option<dawsha_core::message::MouseMode> {
+        (self.screen.mouse_mode() != self.last_mouse).then(|| self.mouse_mode())
+    }
+
+    /// Tells the program about the mouse, if it asked for it.
+    pub fn mouse(&mut self, input: &dawsha_core::message::MouseInput) -> Result<(), SessionError> {
+        let bytes = self.screen.mouse_report(input);
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        self.write_input(&bytes)
     }
 
     /// Makes the next [`Session::take_links`] report them even if unchanged.

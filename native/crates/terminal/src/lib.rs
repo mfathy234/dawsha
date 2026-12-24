@@ -5,5 +5,6 @@
 pub mod bidi;
 pub mod images;
 pub mod keys;
+pub mod mouse;
 pub mod osc;
 pub mod screen;

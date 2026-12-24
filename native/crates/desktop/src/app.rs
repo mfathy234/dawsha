@@ -4458,7 +4458,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             drawer::blur(app);
             press(app, i);
         }
-        Msg::Release => app.dragging = false,
+        Msg::Release => pointer::release(app),
         Msg::DoubleClick(i) => select_word(app, i),
         Msg::Wheel(i, delta) => wheel(app, i, delta),
         Msg::AskClose(i) => ask_close(app, i),

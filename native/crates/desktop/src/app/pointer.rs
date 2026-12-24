@@ -4,7 +4,7 @@ use super::App;
 use crate::selection::{word_at, Point, Selection};
 use crate::theme::PANE_PAD;
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::Message;
+use dawsha_core::message::{Message, MouseInput, MouseKind, MouseMode};
 use iced::mouse::ScrollDelta;
 
 /// Lines moved per mouse-wheel notch.
@@ -30,6 +30,7 @@ fn cell_at(app: &App, i: usize, point: iced::Point) -> Point {
 
 pub(super) fn hover(app: &mut App, i: usize, point: iced::Point) {
     let cell = cell_at(app, i, point);
+    let moved = app.hover != Some((i, cell));
     app.hover = Some((i, cell));
     app.term.pointer = point;
     if point.x < PANE_PAD + cell_of(app, i).0 {
@@ -37,11 +38,77 @@ pub(super) fn hover(app: &mut App, i: usize, point: iced::Point) {
             super::term_tools::hover_left_edge(app, session);
         }
     }
+    if moved {
+        if let Some(session) = app.panes.get(i).map(|p| p.snapshot.session) {
+            if app.term.mouse_held == Some(session) {
+                tell(app, session, MouseKind::Drag, cell);
+            } else if reads(app, i, MouseMode::Motion) && !app.dragging {
+                tell(app, session, MouseKind::Move, cell);
+            }
+        }
+    }
     if app.dragging && i == app.focused {
         if let Some(pane) = app.panes.get_mut(i) {
             pane.selection = pane.selection.map(|s| s.extended(cell));
         }
     }
+}
+
+/// Whether pane `i`'s program is to be told what the mouse does. Shift keeps it for selecting text, and a view that is
+/// scrolled back does not show what the program would answer about.
+fn reads(app: &App, i: usize, least: MouseMode) -> bool {
+    !app.modifiers.shift()
+        && app.panes.get(i).is_some_and(|pane| {
+            !pane.ended()
+                && pane.offset == 0
+                && app.term.mouse.get(&pane.snapshot.session) >= Some(&least)
+        })
+}
+
+fn tell(app: &mut App, session: SessionId, kind: MouseKind, cell: Point) {
+    let (Ok(col), Ok(row)) = (u16::try_from(cell.col), u16::try_from(cell.row)) else {
+        return;
+    };
+    let modifiers = app.modifiers;
+    let modifiers = u8::from(modifiers.shift()) * 4
+        + u8::from(modifiers.alt()) * 8
+        + u8::from(modifiers.control()) * 16;
+    app.send(Message::Mouse {
+        session,
+        input: MouseInput {
+            kind,
+            col,
+            row,
+            modifiers,
+        },
+    });
+}
+
+/// The left button went up.
+pub(super) fn release(app: &mut App) {
+    app.dragging = false;
+    if let Some(session) = app.term.mouse_held.take() {
+        let cell = app.hover.map_or(Point { row: 0, col: 0 }, |(_, cell)| cell);
+        tell(app, session, MouseKind::Release, cell);
+    }
+}
+
+/// Gives a turn of the wheel to a program that reads it; false when the view is to scroll instead.
+pub(super) fn wheel_to_program(
+    app: &mut App,
+    session: SessionId,
+    notches: f32,
+    cell: Option<Point>,
+) -> bool {
+    if !app.term.mouse.contains_key(&session) {
+        return false;
+    }
+    let turn = whole_lines(&mut app.term.wheel_rest, session, notches);
+    if turn != 0 {
+        let cell = cell.unwrap_or(Point { row: 0, col: 0 });
+        tell(app, session, MouseKind::Wheel(turn), cell);
+    }
+    true
 }
 
 pub(super) fn press(app: &mut App, i: usize) {
@@ -65,6 +132,16 @@ pub(super) fn press(app: &mut App, i: usize) {
     ) {
         app.term.open = None;
     }
+    // A release outside the pane is not seen: end that press before the next one.
+    release(app);
+    if let (Some(cell), true) = (cell, reads(app, i, MouseMode::Clicks)) {
+        let pane = &mut app.panes[i];
+        pane.selection = None;
+        let session = pane.snapshot.session;
+        app.term.mouse_held = Some(session);
+        tell(app, session, MouseKind::Press, cell);
+        return;
+    }
     if let (Some(cell), Some(pane)) = (cell, app.panes.get_mut(i)) {
         pane.selection = Some(Selection::new(cell));
         app.dragging = true;
@@ -72,6 +149,9 @@ pub(super) fn press(app: &mut App, i: usize) {
 }
 
 pub(super) fn select_word(app: &mut App, i: usize) {
+    if reads(app, i, MouseMode::Clicks) {
+        return;
+    }
     let Some((_, cell)) = app.hover.filter(|(p, _)| *p == i) else {
         return;
     };
@@ -116,6 +196,12 @@ pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
     let Some(session) = app.panes.get(i).map(|p| p.snapshot.session) else {
         return;
     };
+    if reads(app, i, MouseMode::WheelKeys) {
+        let cell = app.hover.filter(|(p, _)| *p == i).map(|(_, cell)| cell);
+        app.focused = i;
+        wheel_to_program(app, session, lines / WHEEL_LINES, cell);
+        return;
+    }
     // The cast cannot overflow: a turn is a few lines.
     let lines = whole_lines(&mut app.term.wheel_rest, session, lines) as f32;
     if lines != 0.0 {

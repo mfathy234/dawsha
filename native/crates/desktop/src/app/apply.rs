@@ -247,6 +247,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         }
         Message::Exit { session, code } => {
             app.remote_managed_sessions.remove(&session);
+            app.term.mouse.remove(&session);
             app.terminal_progress.remove(&session);
             super::taskbar::progress_changed(app);
             let key = session.0.to_string();
@@ -299,6 +300,13 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 super::ask::spawned(app, request, session);
                 super::tabs::spawned(app, request, session);
                 super::automation::spawned(app, request, session);
+            }
+        }
+        Message::MouseMode { session, mode } => {
+            if mode == dawsha_core::message::MouseMode::Off {
+                app.term.mouse.remove(&session);
+            } else {
+                app.term.mouse.insert(session, mode);
             }
         }
         Message::Scrolled { session, offset } => {

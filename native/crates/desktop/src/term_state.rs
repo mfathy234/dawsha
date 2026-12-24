@@ -143,6 +143,10 @@ pub struct State {
     pub wheeled_back: Option<SessionId>,
     /// The part of a line a touchpad has moved and not yet scrolled, and in which session.
     pub wheel_rest: Option<(SessionId, f32)>,
+    /// How much of the mouse each session's program reads; one that reads nothing is not in it.
+    pub mouse: std::collections::HashMap<SessionId, dawsha_core::message::MouseMode>,
+    /// The session whose program was told that the left button is down.
+    pub mouse_held: Option<SessionId>,
     /// Rows of the history briefly tinted after a jump.
     pub flash: Option<(SessionId, usize, usize)>,
     /// The pointer inside the hovered terminal, in pixels.
