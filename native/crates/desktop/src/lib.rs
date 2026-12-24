@@ -132,6 +132,7 @@ pub mod pr_tidy;
 pub mod pr_watch;
 pub mod pr_watch_ui;
 pub mod project_icons;
+pub mod project_picture;
 pub mod project_tasks;
 pub mod projects_page;
 pub mod prompt_box;

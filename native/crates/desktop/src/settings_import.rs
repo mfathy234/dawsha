@@ -59,6 +59,8 @@ const PROJECT_KEYS: &[&str] = &[
     "fontSize",
     "pinned",
     "noIcon",
+    "iconLetters",
+    "iconSymbol",
     "color",
     "iconPath",
 ];

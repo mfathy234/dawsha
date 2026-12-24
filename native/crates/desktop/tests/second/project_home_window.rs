@@ -31,7 +31,11 @@ fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
         fs::remove_dir_all(&root).expect("old test folder is removed");
     }
     fs::create_dir_all(root.join(".dawsha")).expect("project folder is available");
-    fs::write(root.join(".dawsha/icon.svg"), "<svg/>").expect("detected icon is written");
+    fs::write(
+        root.join(".dawsha/icon.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>"#,
+    )
+    .expect("detected icon is written");
     let root_text = root.to_string_lossy().into_owned();
     let worktree = format!("{root_text}-feature");
     let mut app = App::new(None, String::new(), Settings::default());
@@ -87,7 +91,9 @@ fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
             )])),
             icon_paths: HashMap::from([(
                 root_text.clone(),
-                Some(root.join(".dawsha/icon.svg").to_string_lossy().into_owned()),
+                dawsha_desktop::project_picture::load(
+                    &root.join(".dawsha/icon.svg").to_string_lossy(),
+                ),
             )]),
         })),
     );
@@ -101,10 +107,8 @@ fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
         Some(".dawsha/icon.svg".into())
     );
     assert!(app.home.icon_paths[&root.to_string_lossy().into_owned()]
-        .as_deref()
-        .is_some_and(
-            |path| path.ends_with(".dawsha\\icon.svg") || path.ends_with(".dawsha/icon.svg")
-        ));
+        .as_ref()
+        .is_some_and(|picture| picture.path.ends_with("icon.svg")));
     let _view = dawsha_desktop::view::view(&app, window::Id::unique());
     fs::remove_dir_all(root).expect("temporary project folder is removed");
 }

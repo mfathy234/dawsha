@@ -2,6 +2,7 @@
 
 use super::{App, Msg};
 use crate::home_data::detect_icon_paths;
+use crate::project_picture::Picture;
 use iced::Task;
 use std::collections::HashMap;
 
@@ -38,7 +39,7 @@ pub(super) fn follow(app: &mut App) -> Task<Msg> {
 }
 
 /// A read finished. A picture chosen while it ran wins.
-pub(super) fn read(app: &mut App, found: HashMap<String, Option<String>>) {
+pub(super) fn read(app: &mut App, found: HashMap<String, Option<Picture>>) {
     app.home.icons_busy = false;
     for (folder, path) in found {
         app.home.icon_paths.entry(folder).or_insert(path);

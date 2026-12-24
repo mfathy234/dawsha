@@ -217,9 +217,8 @@ fn project_row(
     if worktree {
         name = name.push(ui::chip(look, Tone::Muted, "Worktree"));
     }
-    if let Some(picture) = super::super::sidebar::picture(app, &project.folder, 20.0) {
-        name = name.push(picture);
-    }
+    let face = super::super::sidebar::folder_face(app, &project.folder);
+    name = name.push(ui::project_face(look, &face, ui::tokens::H_XS, 1.0));
     name = name.push(
         ui::tc(look, Role::Label, Ink::Text, ui::ltr(&project.name))
             .wrapping(Wrapping::WordOrGlyph),

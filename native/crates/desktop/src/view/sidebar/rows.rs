@@ -5,7 +5,7 @@ use super::session::{session, Listing};
 use super::{data, menu_top, open, Data};
 use crate::app::sidebar::{Hover, Menu, SidebarMsg};
 use crate::app::{App, Msg};
-use crate::frame::model::{monogram, project_color, project_state, ProjectState, State};
+use crate::frame::model::{project_state, ProjectState, State};
 use crate::frame::rows::{visible, Row, GAP};
 use crate::ui::frame::{cut_line, row_shell, RowSpec};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role};
@@ -187,13 +187,7 @@ fn project<'a>(
         .filter(|s| s.project == id)
         .map(|s| s.state)
         .collect();
-    let tile = ui::frame::project_tile(
-        look,
-        monogram(&project.name),
-        super::icon_of(app, &project.folder),
-        project_color(&project.name, project.color.as_deref()),
-        quiet,
-    );
+    let tile = ui::frame::project_tile(look, &super::face_of(app, project), quiet);
     let ink = if quiet { Ink::Text2 } else { Ink::Text };
     let role = if quiet { Role::Body } else { Role::CardTitle };
     let mut face = row![tile, cut_line(look, role, ink, project.name.clone())]

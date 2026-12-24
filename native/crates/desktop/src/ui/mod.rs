@@ -226,7 +226,7 @@ pub use pieces::{
 };
 pub use pip_seat::{notice_clear, notice_mark, seat_clear, seat_give_way, seat_mark, seat_take};
 pub use popover::{anchored, anchored_start};
-pub use project_icon::{project_icon, project_icon_faded};
+pub use project_icon::{project_face, ProjectFace};
 pub use review::{
     diff_line, diff_pair, diff_side, draft_box, surface_band, thread_card, Code, Comment, DiffMark,
     Half,

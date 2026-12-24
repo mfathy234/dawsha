@@ -3,7 +3,7 @@
 use super::{data, open, Data};
 use crate::app::sidebar::{Hover, Menu, SidebarMsg};
 use crate::app::{App, Msg};
-use crate::frame::model::{monogram, project_color, project_state, ProjectState, State};
+use crate::frame::model::{project_state, ProjectState, State};
 use crate::frame::project::Project;
 use crate::ui::frame::RailTile;
 use crate::ui::{self, icons, IconSize, Look};
@@ -73,10 +73,8 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             _ => project.name.clone(),
         };
         let tile = RailTile {
-            letters: monogram(&project.name),
-            icon: super::icon_of(app, &project.folder).map(str::to_string),
+            face: super::face_of(app, project),
             tip,
-            color: project_color(&project.name, project.color.as_deref()),
             open: group < 2,
             working: states.contains(&State::Working),
             selected: focused.as_deref() == Some(project.id.as_str()),

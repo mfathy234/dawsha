@@ -844,11 +844,8 @@ fn project_settings_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg
     let folder = app.home.project_settings.as_ref()?;
     let look = crate::ui::Look::new(p);
     let name = crate::recent::label(folder);
-    let icon: Element<'static, Msg> =
-        match app.home.icon_paths.get(folder).and_then(Option::as_deref) {
-            Some(path) => crate::ui::project_icon(path, 96.0),
-            None => crate::ui::icon_sized(crate::ui::icons::FOLDER, 96.0, look.p.text2),
-        };
+    let face = sidebar::folder_face(app, folder);
+    let icon: Element<'static, Msg> = crate::ui::project_face(&look, &face, 96.0, 1.0);
     let content = column![
         icon,
         crate::ui::t(&look, crate::ui::Role::Body, name),
