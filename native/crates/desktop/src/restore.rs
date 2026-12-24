@@ -33,6 +33,8 @@ pub struct SavedPane {
     pub tab: Option<(usize, bool)>,
     /// The pane showed its chat.
     pub chat: bool,
+    /// Its place in the numbering of names, from one.
+    pub rank: Option<u32>,
 }
 
 /// A shell drawer of a pane. Each session is named with its start time, so a reused id is not taken.
@@ -61,6 +63,8 @@ pub struct Saved {
     pub view: Option<String>,
     pub failures: u32,
     pub drawers: Vec<SavedDrawer>,
+    /// The pane picked for Calm focus's large spot.
+    pub large: Option<usize>,
 }
 
 /// What reading the file found.
@@ -136,6 +140,9 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
                         .as_u64()
                         .and_then(|at| usize::try_from(at).ok())
                         .map(|at| (at, pane["front"].as_bool() == Some(true))),
+                    rank: pane["rank"]
+                        .as_u64()
+                        .and_then(|rank| u32::try_from(rank).ok()),
                 })
             })
             .collect(),
@@ -144,6 +151,9 @@ fn parse(bytes: &[u8]) -> Option<Saved> {
             .and_then(|at| usize::try_from(at).ok())
             .unwrap_or(0),
         view: small(&value["view"]),
+        large: value["large"]
+            .as_u64()
+            .and_then(|at| usize::try_from(at).ok()),
         failures: value["failures"]
             .as_u64()
             .and_then(|count| u32::try_from(count).ok())
@@ -184,6 +194,7 @@ pub fn encode(saved: &Saved) -> String {
                 "chat": pane.chat,
                 "place": pane.tab.map(|(at, _)| at),
                 "front": pane.tab.map(|(_, front)| front),
+                "rank": pane.rank,
             })
         })
         .collect();
@@ -207,6 +218,7 @@ pub fn encode(saved: &Saved) -> String {
         "drawers": drawers,
         "focus": saved.focus,
         "view": saved.view,
+        "large": saved.large,
         "failures": saved.failures,
         "panes": panes,
     })
@@ -234,8 +246,17 @@ type Rule = dyn Fn(&SavedPane, &Live) -> bool;
 /// Which saved panes are already running. Each running pane answers for one saved pane at most, and
 /// when in doubt a pane counts as running, so that nothing is ever started twice.
 pub fn running(panes: &[SavedPane], live: &[Live]) -> Vec<bool> {
+    matched(panes, live, true)
+        .iter()
+        .map(Option::is_some)
+        .collect()
+}
+
+/// The running pane each saved one is. `by_place` also takes one of the same agent in the same
+/// folder, which is right only for what ran before the window looked.
+pub fn matched(panes: &[SavedPane], live: &[Live], by_place: bool) -> Vec<Option<usize>> {
     let mut used = vec![false; live.len()];
-    let mut held = vec![false; panes.len()];
+    let mut held = vec![None; panes.len()];
     let same_session =
         |pane: &SavedPane, other: &Live| pane.session.is_some() && pane.session == other.session;
     let same_conversation = |pane: &SavedPane, other: &Live| {
@@ -253,15 +274,15 @@ pub fn running(panes: &[SavedPane], live: &[Live]) -> Vec<bool> {
                 .is_none_or(|id| pane.conversation.as_ref() == Some(id))
     };
     let rules: [&Rule; 3] = [&same_session, &same_conversation, &same_place];
-    for rule in rules {
+    for rule in rules.iter().take(if by_place { 3 } else { 2 }) {
         for (i, pane) in panes.iter().enumerate() {
-            if held[i] {
+            if held[i].is_some() {
                 continue;
             }
             let found = (0..live.len()).find(|&at| !used[at] && rule(pane, &live[at]));
             if let Some(at) = found {
                 used[at] = true;
-                held[i] = true;
+                held[i] = Some(at);
             }
         }
     }

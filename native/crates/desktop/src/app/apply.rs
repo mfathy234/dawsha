@@ -423,6 +423,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         },
         Message::Bye => {
             app.link = None;
+            super::restore::release(app);
             app.status = "This window was replaced by a newer Dawsha window.".into();
         }
         _ => {}

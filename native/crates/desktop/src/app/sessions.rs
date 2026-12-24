@@ -428,7 +428,8 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
         }
         SessionsMsg::ResizeEnd => {
             if app.sessions.resize.take().is_some() {
-                prefs(app, |_| {});
+                // The width is already in the settings; this writes the file.
+                super::prefs::save_now(app);
             }
         }
         SessionsMsg::MoreTabs => app.sessions.more_tabs = !app.sessions.more_tabs,

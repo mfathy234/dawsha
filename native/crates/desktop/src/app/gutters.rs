@@ -2,7 +2,8 @@
 //! terminals are resized once the drag rests.
 
 use super::panes::resize_all;
-use super::{change_settings, App, Msg};
+use super::prefs::save_now;
+use super::{App, Msg};
 use crate::layout::Rect;
 use crate::splits::{apply_delta, equal, shape_key, Axis, Split, STEP};
 use crate::theme::GAP;
@@ -152,7 +153,7 @@ fn settle_now(app: &mut App) {
     app.gutters.resize_at = None;
     resize_all(app);
     // The shares are already in the settings; this writes the file.
-    change_settings(app, |_| {});
+    save_now(app);
 }
 
 pub(super) fn tick(app: &mut App, now: Instant) {
