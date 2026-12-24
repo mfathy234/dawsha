@@ -64,7 +64,7 @@ fn jump_to_launch(app: &mut App, id: &str) -> Task<Msg> {
     };
     let skipped = app.chat.row_count().saturating_sub(rows.len());
     app.turns.open_tools.insert(launch);
-    super::chat_view::show_row(session, skipped + place)
+    super::chat_view::show_row(app, session, skipped + place)
 }
 
 pub(super) fn update(app: &mut App, message: DockMsg) -> Task<Msg> {

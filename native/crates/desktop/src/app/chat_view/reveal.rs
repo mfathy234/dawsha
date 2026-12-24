@@ -56,6 +56,9 @@ pub(super) fn reveal(list: Id, block: Id) -> Task<Msg> {
         found: None,
     });
     found.then(move |y| {
-        iced::widget::operation::scroll_to(list.clone(), scrollable::AbsoluteOffset { x: 0.0, y })
+        // The thread hears where it is going first, so the rows there are built when it arrives.
+        let told = Task::done(Msg::ChatView(super::ChatViewMsg::Revealed(y)));
+        let to = scrollable::AbsoluteOffset { x: 0.0, y };
+        told.chain(iced::widget::operation::scroll_to(list.clone(), to))
     })
 }

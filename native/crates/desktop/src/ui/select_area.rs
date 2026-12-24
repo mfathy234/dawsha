@@ -3,6 +3,7 @@
 
 use super::select_find::Nearest;
 use super::select_text::State as Block;
+use super::thread_keep::Kept;
 use crate::chat_select::{word, Pos, SelectMsg};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::operation;
@@ -26,6 +27,8 @@ pub struct SelectArea<'a, M> {
     /// The thread has a selection or the keys, which a press elsewhere takes away.
     holds: bool,
     report: Report<'a, M>,
+    /// The thread builds only the rows near the screen, and is settled before each draw.
+    keep: Option<Kept>,
 }
 
 pub fn select_area<'a, M: Clone + Send + 'static>(
@@ -39,6 +42,24 @@ pub fn select_area<'a, M: Clone + Send + 'static>(
         scroller,
         holds,
         report: Box::new(report),
+        keep: None,
+    })
+}
+
+/// The same area over a list of [`super::thread_window::ThreadRows`], which keeps its place by `keep`.
+pub fn select_area_kept<'a, M: Clone + Send + 'static>(
+    content: impl Into<Element<'a, M>>,
+    scroller: Id,
+    holds: bool,
+    keep: Kept,
+    report: impl Fn(SelectMsg) -> M + 'a,
+) -> Element<'a, M> {
+    Element::new(SelectArea {
+        content: content.into(),
+        scroller,
+        holds,
+        report: Box::new(report),
+        keep: Some(keep),
     })
 }
 
@@ -320,6 +341,15 @@ impl<M: Clone + Send + 'static> Widget<M, Theme, Renderer> for SelectArea<'_, M>
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        // Before the list reports where it is, so it reports where it was put.
+        if let (Some(keep), Event::Window(window::Event::RedrawRequested(_))) = (&self.keep, event)
+        {
+            let mut settle = keep.settle(self.scroller.clone());
+            let settle: &mut dyn Operation = &mut settle;
+            self.content
+                .as_widget_mut()
+                .operate(&mut tree.children[0], layout, renderer, settle);
+        }
         self.content.as_widget_mut().update(
             &mut tree.children[0],
             event,

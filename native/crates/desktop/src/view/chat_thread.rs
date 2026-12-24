@@ -7,6 +7,7 @@ mod message;
 mod overlay;
 mod summary;
 mod tool;
+mod window;
 
 use super::chat_turns;
 use crate::app::chat_select::msg as select;
@@ -14,9 +15,10 @@ use crate::app::chat_view::comments::CommentMsg;
 use crate::app::chat_view::{row_id, thread_id, turns_by_row, watchable, ChatViewMsg};
 use crate::app::{App, Msg};
 use crate::chat::{RowKind, ShownRow as ThreadRow};
-use crate::chat_thread::{day_label, entries, worked, Entry};
+use crate::chat_thread::{day_label, worked, Entry};
 use crate::turn_cards::TurnSummary;
 use crate::ui::select_text::Selecting;
+use crate::ui::thread_keep::Sight;
 use crate::ui::{self, chat_rows, Ink, Look, Role};
 use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
@@ -100,7 +102,12 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             low: size.height < LOW,
             ..Draw::new(app, look)
         };
-        let lines = draw.lines();
+        let view = &app.chat.view;
+        let lines = draw.lines(Sight {
+            top: view.top,
+            height: size.height,
+            end: !view.scrolled_up,
+        });
         // A short thread sits at the foot of the pane.
         let body = row![
             Space::new().height(Length::Fixed(size.height)),
@@ -113,11 +120,13 @@ pub(super) fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
                 - viewport.bounds().height;
             msg(ChatViewMsg::Scrolled {
                 fraction: viewport.relative_offset().y,
+                top: viewport.absolute_offset().y,
                 near: below < crate::chat_view_state::NEAR_BOTTOM,
             })
         });
         let holds = app.chat.view.select.focused;
-        ui::select_area::select_area(list, thread_id(session), holds, select)
+        let kept = view.kept.clone();
+        ui::select_area::select_area_kept(list, thread_id(session), holds, kept, select)
     });
     let mut layers = stack![under].width(Length::Fill).height(Length::Fill);
     if app.chat.view.scrolled_up {
@@ -164,42 +173,12 @@ impl<'a> Draw<'a> {
         }
     }
 
-    fn lines(&self) -> Element<'a, Msg> {
-        let mut lines = Column::new()
-            .spacing(ui::tokens::SP3)
-            .width(Length::Fill)
-            .padding(iced::Padding {
-                top: ui::tokens::SP5,
-                bottom: ui::tokens::SP4,
-                ..iced::Padding::ZERO
-            });
-        let sent = self.sent();
-        if self.rows.is_empty() && sent.is_empty() {
-            lines = lines.push(chat_rows::inset(self.empty()));
-        }
-        if self.skipped > 0 {
-            let words = format!("{} earlier messages not shown", self.skipped);
-            lines = lines.push(chat_rows::inset(ui::t(&self.look, Role::Body, words)));
-        }
-        if let Some(line) = super::rewind::tried_line(self.app, &self.look) {
-            lines = lines.push(chat_rows::inset(line));
-        }
-        lines = self.entry_lines(lines);
-        for message in sent {
-            lines = lines.push(chat_rows::inset(message));
-        }
-        if let Some(working) = overlay::working_line(self) {
-            lines = lines.push(chat_rows::inset(working));
-        }
-        lines.into()
-    }
-
     /// A row's text as the thread shows it folded, as `ChatState::fold` answers without looking for the reply again.
     fn fold<'t>(&self, place: usize, text: &'t str) -> (&'t str, usize) {
         if self.newest == Some(place) {
             (text, 0)
         } else {
-            crate::chat_thread::fold(text)
+            self.app.chat.view.fold(text)
         }
     }
 
@@ -210,33 +189,6 @@ impl<'a> Draw<'a> {
         sent.filter(|item| Some(item.session) == session)
             .map(|item| message::sending(&self.look, &item.text, item.at()))
             .collect()
-    }
-
-    /// The thread's entries, the runs of tool rows held tight together.
-    fn entry_lines(&self, mut lines: Column<'a, Msg>) -> Column<'a, Msg> {
-        let shown: HashSet<usize> = (self.skipped..self.skipped + self.rows.len()).collect();
-        let mut tools = Column::new().spacing(1);
-        let mut held = false;
-        for entry in entries(&self.turns) {
-            let part = self.entry(&entry, &shown);
-            let Some((element, tool)) = part else {
-                continue;
-            };
-            if tool {
-                tools = tools.push(element);
-                held = true;
-                continue;
-            }
-            if held {
-                lines = lines.push(std::mem::replace(&mut tools, Column::new().spacing(1)));
-                held = false;
-            }
-            lines = lines.push(chat_rows::inset(element));
-        }
-        if held {
-            lines = lines.push(tools);
-        }
-        lines
     }
 
     /// One entry's element, and whether it belongs to the tight run of tool rows.

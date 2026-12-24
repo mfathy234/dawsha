@@ -25,7 +25,13 @@ pub enum ChatViewMsg {
     Copy(String),
     Select(crate::chat_select::SelectMsg),
     Toggle(String),
-    Scrolled { fraction: f32, near: bool },
+    Scrolled {
+        fraction: f32,
+        top: f32,
+        near: bool,
+    },
+    /// A jump found its row and is scrolling the thread there.
+    Revealed(f32),
     Latest,
     FindOpen,
     FindText(String),
@@ -77,10 +83,16 @@ pub(super) fn update(app: &mut App, message: ChatViewMsg) -> Task<Msg> {
             app.chat.view.toggle(key);
             return hold(app);
         }
-        ChatViewMsg::Scrolled { fraction, near } => {
+        ChatViewMsg::Scrolled {
+            fraction,
+            top,
+            near,
+        } => {
             app.chat.view.scrolled_up = !near;
+            app.chat.view.top = top;
             return super::chat::scrolled(app, fraction);
         }
+        ChatViewMsg::Revealed(top) => app.chat.view.top = top,
         ChatViewMsg::Latest => {
             app.chat.view.scrolled_up = false;
             return follow(app);
@@ -170,17 +182,19 @@ pub(super) fn hold(app: &App) -> Task<Msg> {
     )
 }
 
-/// Scrolls the thread to one of its rows.
-pub(super) fn show_row(session: SessionId, row: usize) -> Task<Msg> {
+/// Scrolls the thread to one of its rows, which is built for it wherever the thread is now.
+pub(super) fn show_row(app: &mut App, session: SessionId, row: usize) -> Task<Msg> {
+    app.chat.view.keep_row = Some(row);
     reveal::reveal(thread_id(session), row_id(session, row))
 }
 
-fn show_current(app: &App) -> Task<Msg> {
+fn show_current(app: &mut App) -> Task<Msg> {
     let found = app.chat.view.find.as_ref();
     let row = found.and_then(|find| find.found.get(find.current));
-    row.map_or_else(Task::none, |(row, _)| {
-        reveal::reveal(thread_id(owner(app)), row_id(owner(app), *row))
-    })
+    let Some(row) = row.map(|(row, _)| *row) else {
+        return Task::none();
+    };
+    show_row(app, owner(app), row)
 }
 
 /// The turns behind the thread's rows, in order; None for a divider.
