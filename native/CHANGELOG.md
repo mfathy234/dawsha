@@ -6,11 +6,15 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Fixed
 
-- **Slow with a long session:** typing, menus and the whole window stay quick when a session's log is very large.
+- **Slow with a long session:** typing, menus and the whole window stay quick when a session's log is very large. Big logs are not read again from the start, not even after a restart, and a long chat only draws what is on the screen.
 - **Mouse in the terminal:** clicks, drags and the wheel reach a program that reads them, such as Claude Code in full screen. Hold Shift to select text as before.
 - **Symbols in the terminal** stay inside their cells, so the words beside an agent's moving star no longer jump.
 - **Numpad:** digits are typed with Num Lock on, in the terminal too.
-- **Board:** it opens at once with what it showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
+- **Board and Work:** they open at once with what they showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
+
+- **Codex in light themes:** its messages are no longer dark blocks.
+- **Home** lists a session once.
+- **Limits** opens beside the button you pressed, and a folded **Mini window** is only as high as its header.
 
 ### Added
 
@@ -18,7 +22,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Changed
 
-- **Dawsha 1 is replaced:** the installed app removes Dawsha 1 with its own uninstaller, and the shortcuts you had on the desktop and the taskbar open this app. If Dawsha 1 is open you are asked first. Its data folder is kept.
+- **Dawsha 1 is replaced:** the installed app removes Dawsha 1 with its own uninstaller, and the shortcuts you had on the desktop and the taskbar open this app. If Dawsha 1 is open you are asked first. Its data folder is kept, and nothing of it still starts with Windows.
 - **Notifications** have a finished design: what needs you is on top, the rest is grouped by day, and repeats are one line.
 - **Resume:** the project list is a normal drop-down with **All projects** in it.
 

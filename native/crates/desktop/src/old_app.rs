@@ -4,7 +4,9 @@
 
 use crate::old_shortcuts;
 use dawsha_core::local_path::{is_local, stays_local};
-use dawsha_system::installed_apps::{read_value, write_existing_value, Hive, UNINSTALL_KEY};
+use dawsha_system::installed_apps::{
+    forget_program, read_value, write_existing_value, Hive, UNINSTALL_KEY,
+};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -286,7 +288,8 @@ pub fn remove(asked: &str, closing: bool) -> Result<Option<String>, String> {
         old_shortcuts::keep(&shortcuts)
     };
     removed?;
-    Ok(take_name(&own).and(kept).err())
+    let forgotten = forget_program(&program, dawsha_system::ACTION_SCHEME);
+    Ok(take_name(&own).and(kept).and(forgotten).err())
 }
 
 /// What became of Dawsha 1 when this app looked by itself.

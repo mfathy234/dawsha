@@ -39,6 +39,8 @@ Start-Process $Old -ArgumentList '/S' -Wait
 Confirm-That 'Dawsha 1 is installed' { Test-Path "$one\Dawsha.exe" }
 $desktop = "$([Environment]::GetFolderPath('Desktop'))\Dawsha.lnk"
 function Get-Target([string]$Link) { if (Test-Path $Link) { (New-Object -ComObject WScript.Shell).CreateShortcut($Link).TargetPath } }
+$run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+Set-ItemProperty $run 'dawsha-1-try' "`"$one\Dawsha.exe`" --hidden"
 Confirm-That 'Dawsha 1 is on the desktop' { (Get-Target $desktop) -eq "$one\Dawsha.exe" }
 foreach ($file in $data) {
   New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
@@ -53,6 +55,8 @@ Confirm-That 'the first window opens to list what can be brought over' { (Get-Pr
 Confirm-That 'Dawsha 1 cannot end Dawsha 2' { -not $two.StartsWith($one, [StringComparison]::OrdinalIgnoreCase) }
 Confirm-That 'the first window removes Dawsha 1' { -not (Test-Path "$one\Dawsha.exe") }
 Confirm-That 'the desktop shortcut opens Dawsha 2' { (Get-Target $desktop) -eq "$two\dawsha-native.exe" }
+Confirm-That 'Dawsha 1 no longer starts with Windows' { -not (Get-ItemProperty $run).'dawsha-1-try' }
+Confirm-That 'Dawsha 1 left no link handler' { -not (Test-Path 'HKCU:\Software\Classes\dawsha-action') }
 Confirm-That 'one app is listed after the switch' { ((Get-Names) -join ',') -eq 'Dawsha' }
 Confirm-That 'the Start menu has one Dawsha' { ((Get-Shortcuts) -join ',') -eq 'Dawsha' }
 
