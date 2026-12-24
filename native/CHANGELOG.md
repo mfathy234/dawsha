@@ -2,6 +2,30 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.2] - 2026-12-24
+
+### Fixed
+
+- **To-do lists** show again in **In this chat**, with their progress on the session's tab and in the Mini window.
+- **In this chat:** pull requests, artifacts and the other lists show only what the session really made or used.
+- **Panes** come back in the same places, with the same sizes, tabs and names, after you close and open Dawsha.
+- **Scrolling** no longer ends on an almost empty screen under an agent's text.
+- **Mini window and companion:** both move smoothly, also while agents work.
+- **Session state:** a session that is still working no longer jumps to Idle or Done for a moment.
+
+### Added
+
+- **Carry on after a limit:** a session stopped by its usage limit continues by itself when the limit resets. The session says when, and you can cancel. Turn it on in Settings.
+- **Keep the PC awake** while agents work, and let it sleep when they are done. Turn it on in Settings.
+- **Project icons:** projects have clear, solid tiles, and more of them find their own icon. Choose letters, a symbol or a picture, and a colour, with **Icon** in the project's menu.
+- **Resume in the project menu:** its last closed sessions are listed under their own label.
+- **Livelier companions:** they dangle when you drag them, land with a bounce, celebrate when work is done, worry when something fails, and juggle their toy.
+
+### Changed
+
+- **One calm frame:** the open tab, its header and the terminal are one surface, and the top bar is quieter: small layout buttons on the right, one ring for each agent's limits, and green only for where you are.
+- **Less redrawing** while agents print.
+
 ## [2.0.1] - 2026-12-24
 
 ### Fixed
