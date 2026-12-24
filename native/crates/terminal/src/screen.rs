@@ -619,3 +619,8 @@ pub fn insertion_bytes(text: &str, bracketed: bool) -> Vec<u8> {
         .collect();
     lines.join(" ").into_bytes()
 }
+
+/// Whether `c` takes two cells.
+pub fn is_wide(c: char) -> bool {
+    unicode_width::UnicodeWidthChar::width(c) == Some(2)
+}

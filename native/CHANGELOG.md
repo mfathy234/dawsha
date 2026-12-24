@@ -8,12 +8,13 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 - **Slow with a long session:** typing, menus and the whole window stay quick when a session's log is very large.
 - **Mouse in the terminal:** clicks, drags and the wheel reach a program that reads them, such as Claude Code in full screen. Hold Shift to select text as before.
+- **Symbols in the terminal** stay inside their cells, so the words beside an agent's moving star no longer jump.
 - **Numpad:** digits are typed with Num Lock on, in the terminal too.
 - **Board:** it opens at once with what it showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
 
 ### Added
 
-- **Four companions:** Nilo, Pim, Fen and Dot join Pip and Mishmish, each with three colours, their own moods, toys and words. Choose one in the companion's **Customize** window.
+- **Seven companions:** Nilo, Pim, Fen, Dot, Quill, Bit and Nova join Pip and Mishmish, each with three colours, their own moods, toys and words. Choose one in the companion's **Customize** window.
 
 ### Changed
 
