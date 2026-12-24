@@ -70,6 +70,7 @@ pub mod menu;
 pub mod mission;
 pub mod motion;
 pub mod nav;
+pub mod note_list;
 pub mod notice;
 pub mod overlay;
 pub mod palette;

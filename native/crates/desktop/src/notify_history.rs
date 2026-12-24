@@ -1,10 +1,10 @@
-//! The notification history list: the entries Dawsha 1 and this preview keep in the data folder,
-//! grouped by project the way the Dawsha 1 notification list groups them, with the unread count and the clear.
+//! The notification history list: the entries Dawsha 1 and this preview keep in the data folder, the sections the
+//! list shows them in, the unread count and the clear.
 
 use crate::notify::change_history;
 use dawsha_system::{load_notifications, save_notifications};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 /// The group of an entry that has no project name (Dawsha 1's `GENERAL_GROUP`).
@@ -159,6 +159,82 @@ pub fn groups<'a>(rows: &[&'a HistoryRow]) -> Vec<(String, Vec<&'a HistoryRow>)>
         }
     }
     out
+}
+
+/// A part of the list, in the order the parts are shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Section {
+    NeedsYou,
+    Today,
+    Yesterday,
+    Earlier,
+}
+
+impl Section {
+    pub fn label(self) -> &'static str {
+        match self {
+            Section::NeedsYou => "Needs you",
+            Section::Today => "Today",
+            Section::Yesterday => "Yesterday",
+            Section::Earlier => "Earlier",
+        }
+    }
+}
+
+/// One line of the list: the newest of the entries that say the same thing from the same place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Entry<'a> {
+    pub row: &'a HistoryRow,
+    pub times: usize,
+    pub unread: bool,
+}
+
+/// Whether the entry waits for the person: a question or permission, a failure or a limit.
+pub fn wants_you(row: &HistoryRow) -> bool {
+    matches!(row.source_key(), "needs" | "limit") || matches!(row.kind.as_str(), "needs" | "error")
+}
+
+/// The rows (newest first) by section, repeats inside a section counted as one. What waits for the person leads while
+/// it is unread. `day_of` numbers the calendar day of a time, and `today` is today's number.
+pub fn sections<'a>(
+    rows: &[&'a HistoryRow],
+    fresh: &HashSet<i64>,
+    today: i64,
+    day_of: impl Fn(i64) -> i64,
+) -> Vec<(Section, Vec<Entry<'a>>)> {
+    let mut out: BTreeMap<Section, Vec<Entry<'a>>> = BTreeMap::new();
+    let mut seen: HashMap<(Section, &str, &str, &str), usize> = HashMap::new();
+    for &row in rows {
+        let unread = fresh.contains(&row.id);
+        let section = if unread && wants_you(row) {
+            Section::NeedsYou
+        } else {
+            match today - day_of(row.at) {
+                ..=0 => Section::Today,
+                1 => Section::Yesterday,
+                _ => Section::Earlier,
+            }
+        };
+        let entries = out.entry(section).or_default();
+        let key = (
+            section,
+            row.message.as_str(),
+            row.source.as_str(),
+            row.group_name(),
+        );
+        if let Some(&at) = seen.get(&key) {
+            entries[at].times += 1;
+            entries[at].unread |= unread;
+        } else {
+            seen.insert(key, entries.len());
+            entries.push(Entry {
+                row,
+                times: 1,
+                unread,
+            });
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// What Clear all is about to remove: "12 notifications (Smoke 5, General 7)".

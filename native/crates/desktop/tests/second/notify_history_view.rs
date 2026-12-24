@@ -1,6 +1,8 @@
 use dawsha_core::ids::SessionId;
 use dawsha_desktop::notify::{append_history, needs_entry};
-use dawsha_desktop::notify_history::{clear, mark_read, rows, unread_count, visible, NotesFilter};
+use dawsha_desktop::notify_history::{
+    clear, mark_read, rows, sections, unread_count, visible, HistoryRow, NotesFilter, Section,
+};
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -65,4 +67,45 @@ fn clear_empties_the_saved_list_only_when_called() {
     clear(&folder).expect("clear");
     assert!(rows(&folder).is_empty());
     assert!(folder.join("notification-history.json").exists());
+}
+
+#[test]
+fn the_list_leads_with_what_waits_then_splits_by_day_and_counts_repeats() {
+    let row = |id: i64, message: &str, source: &str, at: i64| HistoryRow {
+        id,
+        message: message.to_string(),
+        kind: "info".to_string(),
+        source: source.to_string(),
+        at,
+        read: true,
+        group: None,
+        pane_id: None,
+        view: None,
+    };
+    let all = [
+        row(5, "Build needs you", "needs", 30),
+        row(4, "Closed PR", "app", 30),
+        row(3, "Closed PR", "app", 30),
+        row(2, "Limit at 80%", "limit", 20),
+        row(1, "Closed PR", "app", 10),
+    ];
+    let shown: Vec<&HistoryRow> = all.iter().collect();
+    let listed = sections(&shown, &HashSet::from([5, 3]), 3, |at| at / 10);
+    type Line = (i64, usize, bool);
+    let brief: Vec<(Section, Vec<Line>)> = listed
+        .into_iter()
+        .map(|(section, entries)| {
+            let entries = entries.iter().map(|e| (e.row.id, e.times, e.unread));
+            (section, entries.collect())
+        })
+        .collect();
+    assert_eq!(
+        brief,
+        [
+            (Section::NeedsYou, vec![(5, 1, true)]),
+            (Section::Today, vec![(4, 2, true)]),
+            (Section::Yesterday, vec![(2, 1, false)]),
+            (Section::Earlier, vec![(1, 1, false)]),
+        ]
+    );
 }

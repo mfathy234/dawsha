@@ -1,180 +1,248 @@
-//! The Notifications list under the top bar: the saved notices grouped by project, All or Unread, and Clear all
-//! behind a confirmation that names what is removed.
+//! The Notifications panel under the top bar: what waits for the person first, then the rest by day, All or Unread
+//! and by source, and Clear all behind a confirmation that names what is removed.
 
 use crate::app::clips::NotesMsg;
 use crate::app::{notice_action, App, Msg};
-use crate::notify_history::{self, HistoryRow};
+use crate::notify_history::{self, Entry, HistoryRow, Section};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Ink, Kind, Lead, Look, SegStyle, Size, Tone};
+use crate::ui::note_list::{self, Note};
+use crate::ui::{self, icons, tokens::*, Ink, Kind, Look, Role, SegStyle, Size};
 use crate::updates::format_ago;
+use chrono::{Datelike, TimeZone};
 
-use iced::Element;
+use iced::widget::{column, container, row, Space};
+use iced::{Alignment, Element, Length, Padding};
+
+/// How many entries are built before "Show older" is asked for.
+const PAGE: usize = 50;
 
 pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let rows = &app.notes.rows;
-    let fresh = &app.notes.fresh;
-    let unread_only = app.notes.unread_only;
-    let source = app.notes.source.clone();
-    let mut items: Vec<Element<'_, Msg>> = vec![ui::menu_group(&look, "Notifications")];
-    if !rows.is_empty() {
-        items.push(inset(ui::segmented(
-            &look,
-            SegStyle::Quiet,
-            true,
-            vec![
-                ui::segment(
-                    "All",
-                    !unread_only,
-                    Msg::Notes(NotesMsg::SetUnreadOnly(false)),
-                ),
-                ui::segment(
-                    format!("Unread {}", fresh.len()),
-                    unread_only,
-                    Msg::Notes(NotesMsg::SetUnreadOnly(true)),
-                ),
-            ],
-        )));
-    }
-    let present = notify_history::sources_present(rows);
-    if present.len() > 1 {
-        items.push(inset(source_filter(&look, &present, source.as_deref())));
-    }
-    let filter = notify_history::NotesFilter {
-        source,
-        unread_only,
+    let problem = match app.notes.problem.as_deref() {
+        Some(problem) => container(ui::empty_line(&look, problem)).padding([SP1, SP4]),
+        None => container(Space::new()),
     };
-    let visible = notify_history::visible(rows, &filter, fresh);
-    if rows.is_empty() {
-        items.push(empty(
-            &look,
-            "No notifications yet.",
-            "Messages that pop up, and sessions that need you, are kept here.",
-        ));
-    } else if visible.is_empty() {
-        items.push(empty(
-            &look,
-            "Nothing matches.",
-            "Try All, or another source.",
-        ));
-    }
-    if let Some(problem) = app.notes.problem.as_deref() {
-        items.push(inset(ui::empty_line(&look, problem)));
-    }
-    let now = crate::services_ui::now_millis();
-    for (name, entries) in notify_history::groups(&visible) {
-        items.push(ui::group_header(&look, name, vec![]));
-        items.extend(
-            entries
-                .into_iter()
-                .map(|entry| notice_row(&look, entry, now, app)),
-        );
-    }
-    // Neither is offered with nothing for it to act on.
-    if !rows.is_empty() {
-        items.push(ui::menu_separator(&look));
-        if !fresh.is_empty() {
-            items.push(
-                ui::btn(&look, Kind::Ghost, "Mark all read")
-                    .size(Size::Sm)
-                    .on_press(Msg::Notes(NotesMsg::MarkRead))
-                    .into(),
-            );
-        }
-        items.push(
-            ui::btn(&look, Kind::Ghost, "Clear all")
-                .size(Size::Sm)
-                .on_press(Msg::Notes(NotesMsg::AskClear))
-                .into(),
-        );
-    }
+    let parts = vec![
+        header(app, &look),
+        filters(app, &look),
+        problem.into(),
+        body(app, &look),
+    ];
     ui::popup_layer(
-        ui::menu(&look, 380.0, items),
-        super::menus::tool_anchor(app, ui::tokens::H_MD + 2.0 * ui::tokens::SP1),
+        note_list::panel(&look, parts),
+        super::menus::tool_anchor(app, H_MD + 2.0 * SP1),
         Msg::Notes(NotesMsg::Toggle),
     )
 }
 
-/// Why the list is empty, and what to expect of it.
-fn empty<'a>(look: &Look, title: &'static str, note: &'static str) -> Element<'a, Msg> {
-    inset(
-        iced::widget::column![
-            ui::t(look, ui::Role::Label, title),
-            ui::tc(look, ui::Role::Secondary, ui::Ink::Text3, note)
-        ]
-        .spacing(ui::tokens::SP1)
-        .padding([ui::tokens::SP2, 0.0])
-        .into(),
-    )
-}
-
-/// Lines a control up with the words of the rows.
-fn inset(content: Element<'_, Msg>) -> Element<'_, Msg> {
-    iced::widget::container(content)
-        .padding([ui::tokens::SP1, ui::tokens::SP3])
+fn header<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let unread = app.notes.fresh.len();
+    let mut head = row![ui::t(look, Role::DialogTitle, "Notifications")]
+        .spacing(SP2)
+        .align_y(Alignment::Center);
+    if unread > 0 {
+        head = head.push(ui::inventory::count_chip(look, unread.to_string()));
+    }
+    head = head.push(Space::new().width(Length::Fill));
+    if unread > 0 {
+        head = head.push(
+            ui::btn(look, Kind::Ghost, "Mark all read")
+                .size(Size::Sm)
+                .on_press(Msg::Notes(NotesMsg::MarkRead)),
+        );
+    }
+    if !app.notes.rows.is_empty() {
+        head = head.push(ui::icon_btn(
+            look,
+            icons::TRASH,
+            "Clear all",
+            ui::IconSize::Md,
+            false,
+            Some(Msg::Notes(NotesMsg::AskClear)),
+        ));
+    }
+    head = head.push(ui::icon_btn(
+        look,
+        icons::CLOSE,
+        "Close",
+        ui::IconSize::Md,
+        false,
+        Some(Msg::Notes(NotesMsg::Toggle)),
+    ));
+    container(head)
+        .padding(Padding {
+            top: SP3,
+            right: SP3,
+            bottom: SP2,
+            left: SP4,
+        })
         .into()
 }
 
-/// One chip per source that has entries; the chosen one is filled. "All sources" clears the choice.
-fn source_filter<'a>(
-    look: &Look,
-    present: &[&'static str],
-    chosen: Option<&str>,
-) -> Element<'a, Msg> {
-    let mut chips: Vec<Element<'a, Msg>> = vec![ui::chip(
+/// All or Unread, and the source in one picker once there is more than one.
+fn filters<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    if app.notes.rows.is_empty() {
+        return Space::new().into();
+    }
+    let unread_only = app.notes.unread_only;
+    let tabs = ui::segmented(
         look,
-        if chosen.is_none() {
-            Tone::Accent
-        } else {
-            Tone::Neutral
-        },
-        "All sources",
-    )
-    .on_press(Msg::Notes(NotesMsg::SetSource(None)))
-    .into()];
-    for key in present {
-        let tone = if chosen == Some(key) {
-            Tone::Accent
-        } else {
-            Tone::Neutral
-        };
-        chips.push(
-            ui::chip(look, tone, notify_history::source_label(key))
-                .on_press(Msg::Notes(NotesMsg::SetSource(Some((*key).to_string()))))
+        SegStyle::Quiet,
+        true,
+        vec![
+            ui::segment(
+                "All",
+                !unread_only,
+                Msg::Notes(NotesMsg::SetUnreadOnly(false)),
+            ),
+            ui::segment(
+                format!("Unread {}", app.notes.fresh.len()),
+                unread_only,
+                Msg::Notes(NotesMsg::SetUnreadOnly(true)),
+            ),
+        ],
+    );
+    let mut line = row![tabs, Space::new().width(Length::Fill)].align_y(Alignment::Center);
+    let present = notify_history::sources_present(&app.notes.rows);
+    if present.len() > 1 {
+        let mut choices = vec![ui::Choice::new("", "All sources")];
+        choices.extend(
+            present
+                .into_iter()
+                .map(|key| ui::Choice::new(key, notify_history::source_label(key))),
+        );
+        let chosen = app.notes.source.as_deref().unwrap_or("");
+        line = line.push(ui::compact_picker(look, choices, chosen, |key| {
+            Msg::Notes(NotesMsg::SetSource((!key.is_empty()).then_some(key)))
+        }));
+    }
+    container(line)
+        .padding(Padding {
+            top: 0.0,
+            right: SP3,
+            bottom: SP2,
+            left: SP4,
+        })
+        .into()
+}
+
+fn day_of(at: i64) -> i64 {
+    chrono::Local
+        .timestamp_millis_opt(at)
+        .single()
+        .map_or(0, |time| i64::from(time.date_naive().num_days_from_ce()))
+}
+
+fn body<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let filter = notify_history::NotesFilter {
+        source: app.notes.source.clone(),
+        unread_only: app.notes.unread_only,
+    };
+    let visible = notify_history::visible(&app.notes.rows, &filter, &app.notes.fresh);
+    if visible.is_empty() {
+        return nothing(app, look);
+    }
+    let now = crate::services_ui::now_millis();
+    let sections = notify_history::sections(&visible, &app.notes.fresh, day_of(now), day_of);
+    let total: usize = sections.iter().map(|(_, entries)| entries.len()).sum();
+    let limit = if app.notes.older { total } else { PAGE };
+    let mut left = limit;
+    let mut items = Vec::new();
+    for (section, entries) in sections {
+        if left == 0 {
+            break;
+        }
+        items.push(ui::group_header(look, section.label(), vec![]));
+        for entry in entries.into_iter().take(left) {
+            left -= 1;
+            items.push(notice_row(app, look, section, entry, now));
+        }
+    }
+    if total > limit {
+        items.push(
+            ui::btn(look, Kind::Ghost, format!("Show {} older", total - limit))
+                .size(Size::Sm)
+                .on_press(Msg::Notes(NotesMsg::ShowOlder))
                 .into(),
         );
     }
-    iced::widget::row(chips)
-        .spacing(ui::tokens::SP1)
-        .wrap()
-        .into()
+    note_list::list(look, items)
 }
 
-/// One notice: its kind, with a dot while it is new, where it came from and when, and the button for
-/// what can still be done about it. The whole row does the same.
-fn notice_row(look: &Look, entry: &HistoryRow, now: i64, app: &App) -> Element<'static, Msg> {
-    let (icon, ink) = match entry.kind.as_str() {
-        "needs" => (icons::BELL, Ink::Needs),
-        "error" => (icons::INFO, Ink::Danger),
-        _ => (icons::INFO, Ink::Text3),
+/// Why the list is empty, and what to expect of it.
+fn nothing<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let (title, sentence) = if app.notes.rows.is_empty() {
+        (
+            "No notifications yet",
+            "Messages that pop up, and sessions that need you, are kept here.",
+        )
+    } else if app.notes.source.is_some() {
+        (
+            "Nothing from this source",
+            "Choose All sources to see the rest.",
+        )
+    } else {
+        (
+            "You are all caught up",
+            "New notifications show here until you read them.",
+        )
     };
-    let fresh = app.notes.fresh.contains(&entry.id);
-    let source = notify_history::source_label(entry.source_key());
-    let ago = format_ago(entry.at.max(0) as u64, now.max(0) as u64);
-    let mut row = ui::list_row(look, entry.message.clone())
-        .lead(Lead::Element(ui::marked_icon(look, icon, ink, fresh)))
-        .secondary(format!("{source} · {ago}"));
-    if let Some((label, _)) = notice_action(app, entry) {
-        let jump = Msg::Notes(NotesMsg::Jump(entry.id));
-        row = row
-            .trailing(
-                ui::btn(look, Kind::Default, label)
-                    .size(Size::Sm)
-                    .on_press(jump.clone()),
-            )
-            .on_press(jump);
+    column![ui::empty(look, title, sentence, vec![])].into()
+}
+
+/// The icon of an entry and its ink, by what happened.
+fn mark(row: &HistoryRow) -> (icons::Icon, Ink) {
+    match (row.source_key(), row.kind.as_str()) {
+        (_, "error") => (icons::CIRCLE_ALERT, Ink::Danger),
+        ("needs", _) | (_, "needs") => (icons::BELL, Ink::Needs),
+        ("limit", _) => (icons::TIMER, Ink::Needs),
+        ("done", _) => (icons::CIRCLE_CHECK, Ink::Accent),
+        ("pr", _) => (icons::PR_OPEN, Ink::Text2),
+        ("http", _) => (icons::NAV_HTTP, Ink::Text2),
+        ("service", _) => (icons::SERVER, Ink::Text2),
+        _ => (icons::INFO, Ink::Text3),
     }
-    row.into()
+}
+
+/// One notice. The whole row does what can still be done about it: going to its session shows as a chevron, and
+/// anything else is named after the time.
+fn notice_row<'a>(
+    app: &App,
+    look: &Look,
+    section: Section,
+    entry: Entry<'_>,
+    now: i64,
+) -> Element<'a, Msg> {
+    let found = entry.row;
+    let (icon, ink) = mark(found);
+    let from = match found.group_name() {
+        notify_history::GENERAL_GROUP => {
+            notify_history::source_label(found.source_key()).to_string()
+        }
+        project => ui::isolate(project),
+    };
+    let ago = format_ago(found.at.max(0) as u64, now.max(0) as u64);
+    let mut detail = format!("{from} · {ago}");
+    let action = notice_action(app, found);
+    if let Some((label, _)) = action
+        .as_ref()
+        .filter(|(label, _)| *label != "Go to session")
+    {
+        detail = format!("{detail} · {label}");
+    }
+    let note = Note {
+        id: found.id,
+        icon,
+        ink,
+        title: &found.message,
+        detail: ui::ltr(&detail),
+        times: entry.times,
+        unread: entry.unread,
+        quiet: found.source_key() == "app" && section != Section::NeedsYou && found.kind != "error",
+        compact: app.settings.more.compact_inventory,
+    };
+    let jump = action.map(|_| Msg::Notes(NotesMsg::Jump(found.id)));
+    note_list::note(look, note, jump)
 }
 
 /// The confirmation for Clear all: how many go is in the sentence and on the button.

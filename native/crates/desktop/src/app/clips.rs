@@ -42,6 +42,8 @@ pub struct NotesState {
     /// Ids that were unread when the list was opened; they stay unread until the list closes or is marked read.
     pub fresh: HashSet<i64>,
     pub ask_clear: bool,
+    /// Whether the list also builds the entries past its first page.
+    pub older: bool,
     /// The undos this window's notices still offer, by notice id.
     pub live: BTreeMap<i64, Live>,
     /// The history writes the rows already show.
@@ -71,6 +73,7 @@ pub enum NotesMsg {
     Toggle,
     SetUnreadOnly(bool),
     SetSource(Option<String>),
+    ShowOlder,
     MarkRead,
     /// Opens the session of the notice with this id.
     Jump(i64),
@@ -213,8 +216,15 @@ fn confirm_ask(app: &mut App) {
 pub(super) fn update_notes(app: &mut App, message: NotesMsg) -> Task<Msg> {
     match message {
         NotesMsg::Toggle => open_notes_toggle(app),
-        NotesMsg::SetUnreadOnly(on) => app.notes.unread_only = on,
-        NotesMsg::SetSource(source) => app.notes.source = source,
+        NotesMsg::SetUnreadOnly(on) => {
+            app.notes.unread_only = on;
+            app.notes.older = false;
+        }
+        NotesMsg::SetSource(source) => {
+            app.notes.source = source;
+            app.notes.older = false;
+        }
+        NotesMsg::ShowOlder => app.notes.older = true,
         NotesMsg::MarkRead => app.notes.fresh.clear(),
         NotesMsg::Jump(id) => return jump_to_notice(app, id),
         NotesMsg::AskClear => app.notes.ask_clear = !app.notes.rows.is_empty(),
@@ -252,6 +262,7 @@ fn open_notes_toggle(app: &mut App) {
         .collect();
     app.notes.unread_only = false;
     app.notes.source = None;
+    app.notes.older = false;
     if let Err(error) = notify_history::mark_read(&folder) {
         app.status = error;
     }
