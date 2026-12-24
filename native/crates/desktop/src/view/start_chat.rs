@@ -8,7 +8,7 @@ use crate::theme::Palette;
 use crate::ui::tokens::{ICON_MD, SP1, SP2, SP3, SP6};
 use crate::ui::{self, icons, Ink, Look, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, row, Space};
+use iced::widget::{column, container, row, Space};
 use iced::{Element, Length};
 
 const WIDTH: f32 = 560.0;
@@ -70,15 +70,23 @@ fn dialog_view<'a>(app: &'a App, look: &Look, dialog: &'a ChatDialog) -> Element
     let mut state = dialog.search.clone();
     state.selected = crate::model_list::shown(&catalog, &state.query)
         .iter()
-        .position(|model| *model == dialog.model)
+        .position(|m| m.maker == dialog.model.maker && m.id == dialog.model.id)
         .unwrap_or(usize::MAX);
     let models = column![
         ui::field(look, "Find a model", state.query.clone())
             .search()
             .on_input(|query| act(ChatMsg::Search(query))),
-        super::chat_picker::list(app, look, &catalog, &state, None, LIST_HEIGHT, |model| {
-            act(ChatMsg::Model(model))
-        }),
+        // The dialog keeps its size while the search narrows the list.
+        container(super::chat_picker::list(
+            app,
+            look,
+            &catalog,
+            &state,
+            None,
+            LIST_HEIGHT,
+            |model| act(ChatMsg::Model(model))
+        ))
+        .height(Length::Fixed(LIST_HEIGHT)),
     ]
     .spacing(SP1);
     let usable = dialog

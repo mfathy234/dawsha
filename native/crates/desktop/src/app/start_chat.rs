@@ -282,8 +282,17 @@ pub(super) fn update(app: &mut App, message: ChatMsg) -> Task<Msg> {
             }
         }
         ChatMsg::Search(query) => {
-            if let Some(dialog) = app.start.chat.as_mut() {
-                dialog.search.query = query;
+            // The chat starts on the model that is lit, so a search that hides it lights the first one found.
+            let listed = crate::model_list::shown(&app.models.now(), &query);
+            let Some(dialog) = app.start.chat.as_mut() else {
+                return Task::none();
+            };
+            dialog.search.query = query;
+            let same = |m: &Model| m.maker == dialog.model.maker && m.id == dialog.model.id;
+            if !dialog.busy && !listed.iter().any(same) {
+                if let Some(first) = listed.into_iter().next() {
+                    return update(app, ChatMsg::Model(first));
+                }
             }
         }
         ChatMsg::Prompt(action) => {
