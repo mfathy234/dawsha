@@ -324,6 +324,9 @@ pub fn set_pip(state: Option<PipState>, accent: Accent, who: Who) {
             Who::Pim => person_icon_pixels(state, [246, 182, 61], [255, 217, 187], [53, 32, 10]),
             Who::Fen => person_icon_pixels(state, [47, 111, 104], [255, 217, 187], [18, 38, 26]),
             Who::Dot => person_icon_pixels(state, [37, 99, 235], [30, 41, 59], [125, 211, 252]),
+            Who::Quill => person_icon_pixels(state, [217, 122, 86], [255, 217, 187], [46, 26, 18]),
+            Who::Bit => person_icon_pixels(state, [228, 232, 240], [255, 217, 187], [18, 20, 27]),
+            Who::Nova => person_icon_pixels(state, [139, 124, 246], [255, 217, 187], [23, 16, 46]),
         };
         Some((pixels, ICON_SIZE, ICON_SIZE))
     });

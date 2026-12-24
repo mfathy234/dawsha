@@ -11,6 +11,7 @@ pub(super) const PIM: Person = Person {
     body,
     head,
     cheeks: (31.0, 97.0),
+    hover: 0.0,
     holds: true,
 };
 
@@ -50,6 +51,7 @@ fn kit(wear: Colors, pip: &Pip) -> Kit {
         shoe: hex(shoe),
         pop: hex(scarf),
         extra: hex(bag),
+        rim: None,
     }
 }
 

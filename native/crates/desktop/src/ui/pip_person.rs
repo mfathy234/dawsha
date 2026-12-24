@@ -42,6 +42,8 @@ pub(super) struct Kit {
     pub pop: Color,
     /// A second one: a satchel, a stem, a shirt.
     pub extra: Color,
+    /// An edge round the arms, for clothes too dark to show on a dark window.
+    pub rim: Option<Color>,
 }
 
 /// What one character draws itself.
@@ -55,6 +57,8 @@ pub(super) struct Person {
     pub cheeks: (f32, f32),
     /// Whether the right hand holds something while it sits.
     pub holds: bool,
+    /// How high it floats over its shadow; 0 for one that sits on the ground.
+    pub hover: f32,
 }
 
 /// What the head shows at this moment.
@@ -107,7 +111,13 @@ pub(super) fn draw(
     frame.scale(ROOM);
     frame.translate(Vector::new(-ABOUT.0, -ABOUT.1));
     let px = scale * ROOM;
+    if person.hover > 0.0 && shown.stance != Stance::Sleep {
+        float(frame, person.hover, &pip);
+    }
     if shown.stance == Stance::Sleep {
+        if let Some(rim) = kit.rim {
+            ellipse(frame, (64.0, 112.0), (39.0, 13.5), rim);
+        }
         ellipse(frame, (64.0, 112.0), (36.0, 11.0), kit.rest);
         frame.with_save(|f| {
             f.translate(Vector::new(0.0, 26.0));
@@ -132,6 +142,20 @@ pub(super) fn draw(
     if shown.stance == Stance::Worried {
         sweat(frame);
     }
+}
+
+/// Leaves a shadow on the ground and lifts what is drawn after it; the breath swings it a little further than
+/// the others, only when a picture is drawn anyway.
+fn float(frame: &mut Frame, hover: f32, pip: &Pip) {
+    let risen = (pip.breath + pip.lift + pip.pose.lift) / ROOM;
+    let shadow = Color {
+        a: 0.3,
+        ..hex(0x6d5bd0)
+    };
+    ellipse(frame, (64.0, 122.0 + risen), (27.0, 4.0), shadow);
+    // A hop takes the place of the hover, so the head never leaves the picture.
+    let held = (hover - pip.lift - pip.pose.lift).max(0.0);
+    frame.translate(Vector::new(0.0, -(held + pip.breath)));
 }
 
 /// The head with what it wears.
@@ -222,70 +246,38 @@ pub(super) fn body_shape(frame: &mut Frame, colour: Color) {
     fill_path(frame, BODY, colour);
 }
 
-fn arm(frame: &mut Frame, d: &str, sleeve: Color, hand: (f32, f32), skin: Color, px: f32) {
+fn arm(frame: &mut Frame, d: &str, kit: Kit, hand: (f32, f32), px: f32) {
+    let (sleeve, skin) = (kit.sleeve, kit.skin);
+    if let Some(rim) = kit.rim {
+        line(frame, d, 14.0, rim, px);
+    }
     line(frame, d, 11.0, sleeve, px);
     ellipse(frame, hand, (7.2, 6.8), skin);
 }
 
 fn arms(frame: &mut Frame, person: &Person, shown: &Shown, px: f32) {
     let (kit, pose) = (shown.kit, shown.pip.pose);
-    let (sleeve, skin) = (kit.sleeve, kit.skin);
     match shown.stance {
         Stance::Worried => {
-            arm(
-                frame,
-                "M49 104Q40 114 56 110",
-                sleeve,
-                (58.0, 106.0),
-                skin,
-                px,
-            );
-            arm(
-                frame,
-                "M79 104Q88 114 72 110",
-                sleeve,
-                (70.0, 106.0),
-                skin,
-                px,
-            );
+            arm(frame, "M49 104Q40 114 56 110", kit, (58.0, 106.0), px);
+            arm(frame, "M79 104Q88 114 72 110", kit, (70.0, 106.0), px);
         }
         Stance::Cheer => {
-            arm(
-                frame,
-                "M49 106Q24 108 17 84",
-                sleeve,
-                (16.0, 76.0),
-                skin,
-                px,
-            );
-            arm(
-                frame,
-                "M79 106Q104 108 111 84",
-                sleeve,
-                (112.0, 76.0),
-                skin,
-                px,
-            );
+            arm(frame, "M49 106Q24 108 17 84", kit, (16.0, 76.0), px);
+            arm(frame, "M79 106Q104 108 111 84", kit, (112.0, 76.0), px);
         }
         _ => {
             let up = pose.paws.0;
             let d = format!("M50 102Q40 {} 37 {}", 104.0 - up, 109.0 - up);
-            arm(frame, &d, sleeve, (36.0, 111.0 - up), skin, px);
+            arm(frame, &d, kit, (36.0, 111.0 - up), px);
             if pose.wave > 0.0 {
                 wave(frame, shown, px);
             } else if person.holds {
-                arm(
-                    frame,
-                    "M78 101Q86 101 87 106",
-                    sleeve,
-                    (88.0, 107.0),
-                    skin,
-                    px,
-                );
+                arm(frame, "M78 101Q86 101 87 106", kit, (88.0, 107.0), px);
             } else {
                 let up = pose.paws.1;
                 let d = format!("M78 102Q88 {} 91 {}", 104.0 - up, 109.0 - up);
-                arm(frame, &d, sleeve, (92.0, 111.0 - up), skin, px);
+                arm(frame, &d, kit, (92.0, 111.0 - up), px);
             }
         }
     }
@@ -303,7 +295,7 @@ fn wave(frame: &mut Frame, shown: &Shown, px: f32) {
         hand.0 - up,
         hand.1 + 5.0 * up
     );
-    arm(frame, &d, shown.kit.sleeve, hand, shown.kit.skin, px);
+    arm(frame, &d, shown.kit, hand, px);
     if up > 0.6 {
         line(
             frame,

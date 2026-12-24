@@ -13,9 +13,13 @@ pub enum Who {
     Pim,
     Fen,
     Dot,
+    Quill,
+    Bit,
+    Nova,
 }
 
-/// The coats: five for Pip, five for Mishmish, then three each for Nilo, Pim, Fen and Dot.
+/// The coats: five for Pip, five for Mishmish, then three each for the others, in the order
+/// of [`Who`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Coat {
     #[default]
@@ -41,6 +45,15 @@ pub enum Coat {
     Azure,
     Grape,
     Jade,
+    Clay,
+    Oat,
+    Umber,
+    Onyx,
+    Slate,
+    Paper,
+    Aurora,
+    Nebula,
+    Comet,
 }
 
 /// What Pip wears on top of the coat.
@@ -99,7 +112,10 @@ saved_names!(
     (Nilo, "nilo", "Nilo"),
     (Pim, "pim", "Pim"),
     (Fen, "fen", "Fen"),
-    (Dot, "dot", "Dot")
+    (Dot, "dot", "Dot"),
+    (Quill, "quill", "Quill"),
+    (Bit, "bit", "Bit"),
+    (Nova, "nova", "Nova")
 );
 saved_names!(
     Coat,
@@ -124,7 +140,16 @@ saved_names!(
     (Twilight, "twilight", "Twilight"),
     (Azure, "azure", "Azure"),
     (Grape, "grape", "Grape"),
-    (Jade, "jade", "Jade")
+    (Jade, "jade", "Jade"),
+    (Clay, "clay", "Clay"),
+    (Oat, "oat", "Oat"),
+    (Umber, "umber", "Umber"),
+    (Onyx, "onyx", "Onyx"),
+    (Slate, "slate", "Slate"),
+    (Paper, "paper", "Paper"),
+    (Aurora, "aurora", "Aurora"),
+    (Nebula, "nebula", "Nebula"),
+    (Comet, "comet", "Comet")
 );
 saved_names!(
     Accessory,
@@ -179,6 +204,9 @@ const WARDROBES: [Wardrobe; Who::ALL.len()] = {
         of("pimPalette", (13, 16), [Marigold, Pine, Marigold]),
         of("fenPalette", (16, 19), [Clover, Clover, Twilight]),
         of("dotPalette", (19, 22), [Azure, Jade, Azure]),
+        of("quillPalette", (22, 25), [Clay, Oat, Clay]),
+        of("bitPalette", (25, 28), [Onyx, Onyx, Slate]),
+        of("novaPalette", (28, 31), [Aurora, Aurora, Comet]),
     ]
 };
 
@@ -211,6 +239,13 @@ impl Accessory {
             ),
             Who::Pim => matches!(self, Self::None | Self::Glasses | Self::Flower),
             Who::Dot => matches!(self, Self::None | Self::Bow | Self::Flower),
+            Who::Quill | Who::Nova => {
+                matches!(self, Self::None | Self::Bow | Self::Glasses | Self::Flower)
+            }
+            Who::Bit => matches!(
+                self,
+                Self::None | Self::Glasses | Self::Headphones | Self::BowTie
+            ),
         }
     }
 }
@@ -270,13 +305,16 @@ pub struct PipPrefs {
 }
 
 /// The saved keys this version reads; any other one is kept as it was.
-const KNOWN_KEYS: [&str; 23] = [
+const KNOWN_KEYS: [&str; 26] = [
     "who",
     "catPalette",
     "niloPalette",
     "pimPalette",
     "fenPalette",
     "dotPalette",
+    "quillPalette",
+    "bitPalette",
+    "novaPalette",
     "focusUntil",
     "introSeen",
     "x",

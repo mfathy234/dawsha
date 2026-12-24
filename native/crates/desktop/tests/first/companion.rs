@@ -36,6 +36,10 @@ fn a_settings_file_of_2_0_0_keeps_its_companion_and_coats() {
         .changed(PipChange::Who(Who::Fen))
         .changed(PipChange::Coat(Coat::Coral));
     assert_eq!(PipPrefs::from_value(&newer.to_value()), newer);
+    let newest = prefs
+        .changed(PipChange::Who(Who::Nova))
+        .changed(PipChange::Coat(Coat::Comet));
+    assert_eq!(PipPrefs::from_value(&newest.to_value()), newest);
     let unknown = PipPrefs::from_value(&serde_json::json!({"who": "someone", "fenPalette": "sky"}));
     assert_eq!((unknown.who, unknown.worn(false)), (Who::Pip, Coat::Mint));
 }
