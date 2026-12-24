@@ -324,6 +324,22 @@ pub fn arguments(panes: &[SavedPane], live: &[Live]) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Whether a pane's Claude conversation was never written down, because nothing was said in it. Claude refuses to
+/// resume it, so the pane starts fresh. Only when every project folder was read and none has it.
+pub fn never_used(pane: &SavedPane, projects: &Path) -> bool {
+    let Some(id) = pane.conversation.as_deref().filter(|id| safe_id(id)) else {
+        return false;
+    };
+    let Ok(folders) = std::fs::read_dir(projects) else {
+        return false;
+    };
+    let log = format!("{id}.jsonl");
+    let absent = |folder: std::io::Result<std::fs::DirEntry>| {
+        folder.is_ok_and(|folder| matches!(folder.path().join(&log).try_exists(), Ok(false)))
+    };
+    pane.kind == Kind::Claude && folders.into_iter().all(absent)
+}
+
 /// The folder a pane may start in: on this PC and there. An empty one is the supervisor's own.
 pub fn usable_folder(folder: &str) -> Option<String> {
     if folder.is_empty() {

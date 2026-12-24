@@ -45,7 +45,7 @@ fn project_row<'a>(
     at: usize,
 ) -> Element<'a, Msg> {
     let agent = agent_of(dialog, project);
-    let path_room = PROJECTS - 180.0;
+    let path_room = PROJECTS - 200.0;
     let words = column![
         ui::line(
             look,

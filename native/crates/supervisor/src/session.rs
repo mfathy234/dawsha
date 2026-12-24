@@ -94,6 +94,9 @@ pub struct Session {
     /// The mouse mode the window was last told.
     last_mouse: dawsha_core::message::MouseMode,
     resizing: Option<Resizing>,
+    /// The size to ask for next. The console gets one at a time: what it draws for a size that already changed again
+    /// fits no screen.
+    next_size: Option<(u16, u16)>,
     /// A new size the window was not told yet.
     resized: Option<(u16, u16)>,
 }
@@ -109,6 +112,26 @@ struct Resizing {
 /// How long the console's own repaint is waited for after a new size.
 const REPAINT_WAIT: Duration = Duration::from_millis(150);
 
+/// How many rows of `cols` cells the lines in `drawn` take, with those that wrap.
+fn rows_taken(drawn: &[u8], cols: u16) -> usize {
+    String::from_utf8_lossy(drawn)
+        .split('\n')
+        .map(|line| {
+            let mut cells = 0;
+            let mut escape = false;
+            for c in line.chars() {
+                match (escape, c) {
+                    (false, '\u{1b}') => escape = true,
+                    (true, _) => escape = !(c.is_ascii_alphabetic() || c == '~'),
+                    (false, c) if c.is_control() => {}
+                    (false, c) => cells += 1 + usize::from(dawsha_terminal::screen::is_wide(c)),
+                }
+            }
+            usize::from(cells > 0) * (cells.saturating_sub(1) / usize::from(cols.max(1))) + 1
+        })
+        .sum()
+}
+
 /// Where in `chunk` the console starts to draw for its new size of `cols` and `rows`. `below` is how many rows the
 /// screen still has under the cursor.
 fn repaint_start(chunk: &[u8], (cols, rows): (u16, u16), below: usize) -> Option<usize> {
@@ -121,7 +144,7 @@ fn repaint_start(chunk: &[u8], (cols, rows): (u16, u16), below: usize) -> Option
     // Later it paints its whole screen from the top. A picture with more rows was drawn for a larger screen, and a
     // step to the top without rows after it only places the cursor.
     if let Some(at) = last(b"\x1b[H") {
-        if (1..usize::from(rows)).contains(&breaks(at)) {
+        if breaks(at) > 0 && rows_taken(&chunk[at..], cols) <= usize::from(rows) {
             return Some(at);
         }
     }
@@ -221,6 +244,7 @@ impl Session {
             last_links: Vec::new(),
             last_mouse: dawsha_core::message::MouseMode::Off,
             resizing: None,
+            next_size: None,
             resized: None,
         })
     }
@@ -287,8 +311,8 @@ impl Session {
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), SessionError> {
-        let asked = |new: &Resizing| (new.cols, new.rows) == (cols, rows);
-        if self.resizing.as_ref().is_some_and(asked) {
+        if let Some(new) = &self.resizing {
+            self.next_size = Some((cols, rows)).filter(|size| *size != (new.cols, new.rows));
             return Ok(());
         }
         let size = PtySize {
@@ -366,6 +390,12 @@ impl Session {
             .is_some_and(|new| Instant::now() >= new.until)
         {
             self.take_size();
+        }
+        if self.resizing.is_none() {
+            if let Some((cols, rows)) = self.next_size.take() {
+                // An error means the program has exited; tick reports that.
+                let _ = self.resize(cols, rows);
+            }
         }
         let replies = self.screen.take_replies();
         if !replies.is_empty() {
@@ -556,6 +586,10 @@ mod tests {
         // The first repaint says its size and ends with the cursor at the top.
         let first = b"\x1b[?25l\x1b[8;4;80t\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[H";
         assert_eq!(start(first, 4), Some(6));
+        // As many rows, but a line of the wider screen does not fit in one.
+        let wide = format!("\x1b[H\x1b[32m{}\x1b[K\r\n\x1b[K", "x".repeat(81));
+        assert_eq!(start(wide.as_bytes(), 2), None);
+        assert_eq!(repaint_start(wide.as_bytes(), (81, 2), usize::MAX), Some(0));
         // A blank taller screen, drawn from where the cursor is.
         let taller = b"\x1b[K\r\n\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[H";
         assert_eq!(repaint_start(taller, (80, 4), 1), Some(0));

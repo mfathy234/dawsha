@@ -164,7 +164,7 @@ fn restore_run(run: &Run, order: &[usize], name: &str) {
             .iter()
             .map(|(place, pane)| {
                 let folder = restore::usable_folder(&pane.folder);
-                (*place, pane.clone(), folder)
+                (*place, pane.clone(), folder, false)
             })
             .collect();
         let _ = update(&mut app, Msg::Restore(RestoreMsg::Checked(checked)));
@@ -280,7 +280,7 @@ fn a_session_opened_while_restoring_takes_no_saved_place() {
         .restore
         .wanted
         .iter()
-        .map(|(place, pane)| (*place, pane.clone(), Some(pane.folder.clone())))
+        .map(|(place, pane)| (*place, pane.clone(), Some(pane.folder.clone()), false))
         .collect();
     let _ = update(&mut app, Msg::Restore(RestoreMsg::Checked(checked)));
     assert_eq!(app.restore.asked.len(), 4);

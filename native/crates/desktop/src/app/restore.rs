@@ -83,7 +83,8 @@ pub struct State {
 }
 
 /// A saved pane, its place, and the folder it can start in.
-type Checked = (usize, SavedPane, Option<String>);
+/// A saved pane with its place, its folder when it can be used, and whether its conversation was never used.
+type Checked = (usize, SavedPane, Option<String>, bool);
 
 #[derive(Debug, Clone)]
 pub enum RestoreMsg {
@@ -260,13 +261,17 @@ fn begin(app: &mut App, wanted: Vec<(usize, SavedPane)>) -> Task<Msg> {
     app.restore.phase = Phase::Checking;
     app.restore.wanted.clone_from(&wanted);
     write(app);
+    let homes = app.locations.sessions.clone();
     crate::work::perform(
         async move {
             wanted
                 .into_iter()
                 .map(|(place, pane)| {
                     let folder = restore::usable_folder(&pane.folder);
-                    (place, pane, folder)
+                    let unused = homes
+                        .as_ref()
+                        .is_some_and(|homes| restore::never_used(&pane, &homes.claude_projects));
+                    (place, pane, folder, unused)
                 })
                 .collect()
         },
@@ -304,16 +309,22 @@ fn start_when_ready(app: &mut App, now: Instant) -> Task<Msg> {
 fn start(app: &mut App, checked: Vec<Checked>) {
     app.restore.phase = Phase::Starting;
     app.restore.wanted.clear();
-    let wanted: Vec<SavedPane> = checked.iter().map(|(_, pane, _)| pane.clone()).collect();
+    let wanted: Vec<SavedPane> = checked.iter().map(|(_, pane, ..)| pane.clone()).collect();
     let open = live(app);
     let sessions = running_sessions(app);
     // A session opened while this waited is not one of the saved ones unless it resumed it.
     let held = restore::matched(&wanted, &open, false);
     let arguments = restore::arguments(&wanted, &open);
-    for (((place, pane, folder), held), args) in checked.into_iter().zip(held).zip(arguments) {
+    for (((place, mut pane, folder, unused), held), mut args) in
+        checked.into_iter().zip(held).zip(arguments)
+    {
         if let Some(at) = held {
             keep_running(app, sessions[at], place, &pane);
             continue;
+        }
+        if unused {
+            pane.conversation = None;
+            args.clear();
         }
         match folder {
             Some(folder) => spawn(app, place, pane, folder, args),

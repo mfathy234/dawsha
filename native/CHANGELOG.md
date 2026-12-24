@@ -9,11 +9,12 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **To-do lists** show again in **In this chat**, with their progress on the session's tab and in the Mini window.
 - **In this chat:** pull requests, artifacts and the other lists show only what the session really made or used. Long sessions fill in step by step instead of after a long wait.
 - **Panes** come back in the same places, with the same sizes, tabs and names, after you close and open Dawsha.
+- **A session you never wrote in** starts fresh after a restart instead of ending with an error.
 - **Scrolling** no longer ends on an almost empty screen under an agent's text.
 - **Resizing a pane** no longer loses lines or shows them twice, also while an agent is writing.
 - **Arrow keys and Esc** go to the terminal again after you drag the line between two panes.
 - **Mini window and companion:** both move smoothly, also while agents work.
-- **Session state:** a session that is still working no longer jumps to Idle or Done, for a moment or while you scroll back.
+- **Session state:** a session that is still working no longer jumps to Idle or Done, for example while hooks run or while you scroll back.
 - **The companion's recap** names each session once, with its replies, and what was merged and finished. Press a session to open it.
 
 ### Added
@@ -27,7 +28,6 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 ### Changed
 
 - **One calm frame:** the open tab, its header and the terminal are one surface, and the top bar is quieter: small layout buttons on the right, one ring for each agent's limits, and green only for where you are.
-- **Less redrawing** while agents print.
 
 ## [2.0.1] - 2026-12-24
 
