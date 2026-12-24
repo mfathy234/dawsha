@@ -6,6 +6,7 @@ use super::{change_settings, App, Msg};
 use crate::care::{clean_name, should_wake, snooze_for, Mine, SnoozeChoice, Tag};
 use crate::frame::model::State;
 use crate::pane::{name_panes, Kind};
+use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::Task;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -136,6 +137,27 @@ pub(super) fn restore(app: &mut App, i: usize) {
         }
         None if app.panes[i].mine != Mine::default() => persist(app, i),
         None => {}
+    }
+}
+
+/// A session started again has a new id: what was remembered for the one before moves to it. A pane
+/// without a program keeps it where it was.
+pub(super) fn carry_over(app: &mut App, i: usize, before: (u64, u64)) {
+    let old = super::files::scm::baseline_key(SessionId(before.0), before.1);
+    let new = saved_key(app, i);
+    if new
+        .as_deref()
+        .is_some_and(|key| key == old || app.settings.care.mine(key).is_some())
+    {
+        return;
+    }
+    let Some(mine) = app.settings.care.mine(&old) else {
+        return;
+    };
+    app.panes[i].mine = mine;
+    if new.is_some() {
+        change_settings(app, |s| s.care.forget(|saved| saved == old));
+        persist(app, i);
     }
 }
 

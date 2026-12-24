@@ -371,6 +371,11 @@ impl Session {
         self.screen.pictures()
     }
 
+    /// Has history stand in for blank rows under the text, as an agent's pane wants.
+    pub fn fill_blank_rows(&mut self) {
+        self.screen.fill_blank_rows();
+    }
+
     pub fn clear_history(&mut self) {
         self.screen.clear_history();
     }

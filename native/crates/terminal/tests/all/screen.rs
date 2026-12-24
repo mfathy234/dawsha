@@ -108,3 +108,62 @@ fn a_bracketed_paste_is_one_paste_that_its_text_cannot_close() {
     );
     assert_eq!(paste_bytes("one\ntwo", false), b"one\rtwo");
 }
+
+/// Fourteen lines on a screen of six, then the drawing is redrawn two lines long as an agent does: up, erase, write.
+fn shorter_drawing(fill: bool) -> Screen {
+    let mut s = Screen::new(20, 6);
+    if fill {
+        s.fill_blank_rows();
+    }
+    s.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n11\r\n12\r\n13\r\n14");
+    s.feed(b"\x1b[5A\r\x1b[Jprompt\r\nfooter");
+    s
+}
+
+#[test]
+fn a_shorter_drawing_is_filled_from_history() {
+    let mut s = shorter_drawing(true);
+    assert_eq!(s.lines(), ["5", "6", "7", "8", "prompt", "footer"]);
+    assert_eq!(s.cursor(), Cursor { row: 5, col: 6 });
+    assert_eq!(s.display_offset(), 0);
+    let (rows, top, offset) = s.history();
+    assert_eq!((rows[top as usize].text.as_str(), offset), ("5", 0));
+
+    s.scroll(1);
+    assert_eq!(s.display_offset(), 5);
+    assert_eq!(s.lines()[5], "prompt", "no view ends in blank rows");
+    s.scroll(-1);
+    assert_eq!(s.display_offset(), 0);
+    assert_eq!(s.lines()[5], "footer");
+}
+
+#[test]
+fn a_shell_and_a_full_screen_program_keep_their_blank_rows() {
+    let shell = shorter_drawing(false);
+    assert_eq!(shell.lines().last().map(String::as_str), Some("footer"));
+    assert_eq!(shell.cursor().row, 1);
+
+    let mut full = shorter_drawing(true);
+    full.feed(b"\x1b[?1049h\x1b[Hvim");
+    assert_eq!(full.lines(), ["vim"]);
+}
+
+/// What the Windows console sends after growing: its own screen from the top, blank rows and all.
+#[test]
+fn growing_loses_no_line_and_leaves_no_blank_view() {
+    let mut s = Screen::new(20, 6);
+    s.fill_blank_rows();
+    let numbers: Vec<String> = (1..=30).map(|n| n.to_string()).collect();
+    s.feed(numbers.join("\r\n").as_bytes());
+    s.resize(20, 12);
+    let mut repaint = String::from("\x1b[H");
+    for line in &numbers[24..] {
+        repaint += &format!("{line}\x1b[K\r\n");
+    }
+    repaint += &"\x1b[K\r\n".repeat(5);
+    repaint += "\x1b[K\x1b[6;3H";
+    s.feed(repaint.as_bytes());
+    assert_eq!(s.tail(100), numbers.join("\n"));
+    assert_eq!(s.lines(), numbers[18..]);
+    assert_eq!(s.cursor(), Cursor { row: 11, col: 2 });
+}
