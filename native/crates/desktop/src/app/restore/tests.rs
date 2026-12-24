@@ -320,6 +320,10 @@ fn dragged_sizes_are_written_when_let_go() {
     ] {
         let _ = update(&mut app, message);
     }
+    assert!(
+        app.gutters.focused.is_none(),
+        "a drag leaves the arrow keys to the terminal"
+    );
     let written = std::fs::read_to_string(&file).expect("the sizes were not written");
     assert!(written.contains("splits"), "{written}");
     let _ = update(&mut app, Msg::Sessions(SessionsMsg::ResizeStart));

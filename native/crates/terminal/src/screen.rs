@@ -321,20 +321,81 @@ impl Screen {
             .unwrap_or_default()
     }
 
+    /// Changes the size. The Windows console keeps the line at the top of its screen where it is when it can, and
+    /// then repaints its screen from the top. The same line has to be at the top here, or the repaint covers lines
+    /// that are nowhere else, or shows lines a second time that are already in the history.
     pub fn resize(&mut self, cols: u16, rows: u16) {
-        let (old_cols, old_rows) = self.size();
-        let added = usize::from(rows.saturating_sub(old_rows));
-        let pulled = self.term.grid().history_size().min(added);
-        if pulled > 0 {
-            // The Windows console brings no history back when it grows, and repaints its own screen from the top
-            // over whatever was brought back, so what was is put back into the history.
-            self.term
-                .resize(TermSize::new(usize::from(old_cols), usize::from(rows)));
-            Handler::scroll_up(&mut self.term, pulled);
-            Handler::move_up(&mut self.term, pulled);
+        let top = self.top_line();
+        let size = |rows: usize| TermSize::new(usize::from(cols), rows);
+        let rows = usize::from(rows);
+        self.term.resize(size(rows));
+        let Some(top) = top else {
+            return;
+        };
+        let at = self.row_of(top);
+        if at > 0 {
+            let above = usize::try_from(at).unwrap_or_default();
+            Handler::scroll_up(&mut self.term, above);
+            Handler::move_up(&mut self.term, above);
+        } else if at < 0 {
+            let hidden = usize::try_from(-at).unwrap_or_default();
+            let back = hidden.min(self.blank_below());
+            // Growing brings the rows back, and shrinking then takes the blank ones at the end.
+            self.term.resize(size(rows + back));
+            self.term.resize(size(rows));
         }
-        self.term
-            .resize(TermSize::new(cols as usize, rows as usize));
+    }
+
+    /// Whether the text in `line` goes on in the row under it.
+    fn wraps(&self, line: i32) -> bool {
+        let grid = self.term.grid();
+        line >= grid.topmost_line().0
+            && grid[Line(line)][grid.last_column()]
+                .flags
+                .contains(Flags::WRAPLINE)
+    }
+
+    /// The first row of the text that `line` is a part of.
+    fn start_of(&self, line: i32) -> i32 {
+        let mut line = line;
+        while self.wraps(line - 1) {
+            line -= 1;
+        }
+        line
+    }
+
+    /// Where the top of the screen is in the text: how many whole lines above the cursor's, and how many cells into
+    /// its own line. None for a full-screen program, which has no history.
+    fn top_line(&self) -> Option<(usize, usize)> {
+        if self.term.mode().contains(TermMode::ALT_SCREEN) {
+            return None;
+        }
+        let grid = self.term.grid();
+        let start = self.start_of(0);
+        let mut line = self.start_of(grid.cursor.point.line.0);
+        let mut above = 0;
+        while line > start {
+            line = self.start_of(line - 1);
+            above += 1;
+        }
+        let rows = usize::try_from(-start).unwrap_or_default();
+        Some((above, rows * grid.columns()))
+    }
+
+    /// The row where that place is now; negative in the history.
+    fn row_of(&self, (above, cells): (usize, usize)) -> i32 {
+        let grid = self.term.grid();
+        let cursor = grid.cursor.point.line.0;
+        let mut line = self.start_of(cursor);
+        for _ in 0..above {
+            if line <= grid.topmost_line().0 {
+                break;
+            }
+            line = self.start_of(line - 1);
+        }
+        // Part of a line may be only in the history: its row stays there whole.
+        let into = i32::try_from(cells.div_ceil(grid.columns().max(1))).unwrap_or(i32::MAX);
+        line.saturating_add(into).min(cursor)
     }
 
     /// Returns the current dimensions of the screen.
@@ -436,17 +497,21 @@ impl Screen {
         if !self.fill || self.term.mode().contains(TermMode::ALT_SCREEN) {
             return 0;
         }
+        self.blank_below().min(self.term.grid().history_size())
+    }
+
+    /// The blank rows at the end of the screen, under the cursor.
+    fn blank_below(&self) -> usize {
         let grid = self.term.grid();
         let cursor = usize::try_from(grid.cursor.point.line.0).unwrap_or_default();
         let blank = |line: &usize| {
             let row = &grid[Line(i32::try_from(*line).unwrap_or(i32::MAX))];
             (0..grid.columns()).all(|x| row[Column(x)].is_empty())
         };
-        let below = (cursor + 1..grid.screen_lines())
+        (cursor + 1..grid.screen_lines())
             .rev()
             .take_while(blank)
-            .count();
-        below.min(grid.history_size())
+            .count()
     }
 
     /// Returns the current cursor position.

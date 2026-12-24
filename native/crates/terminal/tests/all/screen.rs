@@ -167,3 +167,26 @@ fn growing_loses_no_line_and_leaves_no_blank_view() {
     assert_eq!(s.lines(), numbers[18..]);
     assert_eq!(s.cursor(), Cursor { row: 11, col: 2 });
 }
+
+/// Six two-row lines and a prompt in five rows of ten, then the console's repaint at the new width.
+#[test]
+fn a_new_width_loses_no_line_and_repeats_none() {
+    let line = |n: u32| format!("line {n} abcdefgh");
+    let mut wide = Screen::new(10, 5);
+    for n in 1..=6 {
+        wide.feed(format!("{}\r\n", line(n)).as_bytes());
+    }
+    wide.feed(b"end");
+    wide.resize(20, 5);
+    wide.feed(format!("\x1b[H{}\x1b[K\r\n{}\x1b[K\r\nend\x1b[K", line(5), line(6)).as_bytes());
+    let all: Vec<String> = (1..=6).map(line).chain(["end".to_string()]).collect();
+    assert_eq!(wide.tail(100), all.join("\n"));
+
+    let mut narrow = Screen::new(20, 4);
+    narrow.feed(all.join("\r\n").as_bytes());
+    narrow.resize(10, 9);
+    narrow.feed(b"\x1b[Hline 4 abc\r\ndefgh");
+    let text = narrow.tail(100).replace('\n', "");
+    assert_eq!(text.matches("line 4").count(), 1, "{text}");
+    assert!(text.contains("line 3") && text.contains("line 5"));
+}

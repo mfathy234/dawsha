@@ -769,9 +769,9 @@ impl Panel {
     pub fn inventory_due(&self, now: Instant) -> bool {
         self.chat_shown()
             && !self.session.inventory_loading
-            && self
-                .session
-                .inventory_loaded_at
-                .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
+            && self.session.inventory_loaded_at.is_none_or(|at| {
+                // A long log goes on where the last pass stopped.
+                self.session.inventory.truncated || now.duration_since(at) >= SESSION_REFRESH
+            })
     }
 }

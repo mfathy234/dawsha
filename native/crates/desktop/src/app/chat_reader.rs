@@ -7,7 +7,8 @@ mod tail;
 mod workers;
 
 use dawsha_agents::inventory::{
-    merge_pull_state, ChatInventory, GeneratedFile, InventoryAgent, InventoryParser, PullRequest,
+    merge_pull_state, ChatInventory, GeneratedFile, InventoryAgent, InventoryParser, PullCommand,
+    PullRequest,
 };
 use dawsha_agents::worker_logs::{printed_ids_from_tool_results, WorkerLogParser};
 use dawsha_agents::workers::AgentKind;
@@ -19,8 +20,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const LOGS_MAX: usize = 300;
+/// More than the helpers one session is read with, so no log is dropped and read again on every pass.
+const LOGS_MAX: usize = 1_200;
 const PRINTED_MAX: usize = 100;
+/// A helper's log that long without a word is taken as finished.
+const RESTED: Duration = Duration::from_secs(60);
 const GIT_EVERY: Duration = Duration::from_secs(10);
 
 /// How much work the reads have done.
@@ -72,6 +76,13 @@ impl Log {
         }
     }
 
+    /// How far the log was read, and whether it is read to its end and has rested since.
+    fn stand(&self) -> (u64, bool) {
+        self.cursor.map_or((0, false), |at| {
+            (at.offset(), !self.cut && at.rested(RESTED))
+        })
+    }
+
     fn feed(&mut self, role: Role, text: &str) {
         if let Some(inventory) = &mut self.inventory {
             inventory.feed(text);
@@ -112,6 +123,19 @@ pub struct ChatReader {
     helpers: helpers::HelperCache,
     workers: workers::WorkerCache,
     antigravity: agy::AgyCache,
+    /// What this pass may still read; the rest waits for the next one.
+    left: u64,
+}
+
+/// The link of the one listed pull request with the command's number, when there is just one.
+fn only_with(pulls: &[PullRequest], command: &PullCommand) -> Option<String> {
+    let end = match command.host.as_str() {
+        "github" => format!("/pull/{}", command.number),
+        _ => format!("/pullrequest/{}", command.number),
+    };
+    let mut same = pulls.iter().filter(|pull| pull.url.ends_with(&end));
+    let found = same.next()?;
+    same.next().is_none().then(|| found.url.clone())
 }
 
 fn agent_of(name: &str) -> Option<(AgentKind, LogAgent)> {
@@ -183,9 +207,14 @@ impl ChatReader {
         log.used = self.tick;
         // A worker's row needs only how it ended; the session and its helpers need everything.
         let whole = role != Role::Worker;
-        let mut budget = tail::READ_BUDGET;
         let mut parsed = false;
         loop {
+            if self.left == 0 {
+                if whole {
+                    log.cut = tail::unread(path, log.cursor.as_ref());
+                }
+                break;
+            }
             let delta = tail::read_delta(path, &mut log.cursor, whole)?;
             if delta.reset {
                 let cursor = log.cursor;
@@ -201,8 +230,8 @@ impl ChatReader {
                 parsed = true;
                 log.feed(role, &delta.text);
             }
-            budget = budget.saturating_sub(delta.used);
-            if !delta.more || budget == 0 {
+            self.left = self.left.saturating_sub(delta.used);
+            if !delta.more {
                 break;
             }
         }
@@ -227,6 +256,7 @@ impl ChatReader {
         let Some((agent, path)) = self.session_log(homes, agent_name, session_id, folder)? else {
             return Ok(ChatInventory::default());
         };
+        self.left = tail::READ_BUDGET;
         let log = self.track(&path, agent, Role::Session)?;
         let cut = log.cut;
         let mut inventory = log
@@ -317,9 +347,11 @@ impl ChatReader {
                 .remotes
                 .entry(at.to_string())
                 .or_insert_with(|| crate::app::git_inventory::origin_url(at));
-            let Some(url) = remote.as_deref().and_then(|remote| {
+            let named = remote.as_deref().and_then(|remote| {
                 crate::app::git_inventory::pull_request_url(remote, &command.host, command.number)
-            }) else {
+            });
+            // A worktree may be gone since; its number still names the only listed request that has it.
+            let Some(url) = named.or_else(|| only_with(&inventory.pulls, command)) else {
                 continue;
             };
             if let Some(existing) = inventory

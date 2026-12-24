@@ -126,3 +126,26 @@ fn a_number_only_command_waits_for_the_remote_of_its_folder() {
     assert!(waiting.contains(&("C:/other", 3)));
     assert!(waiting.contains(&("C:\\work\\app", 3)));
 }
+
+#[test]
+fn a_number_and_a_repository_kept_in_variables_are_followed() {
+    let command = "N=82; R=\"-R acme/app\"\ngh pr merge $N $R --squash; gh pr view $M";
+    let records = bash("m", command, "merged");
+    let found = parse_inventory(InventoryAgent::Claude, &log(&records));
+    let rows: Vec<_> = found
+        .pulls
+        .iter()
+        .map(|pull| (pull.url.as_str(), pull.state.as_str()))
+        .collect();
+    assert_eq!(rows, [("https://github.com/acme/app/pull/82", "merged")]);
+}
+
+#[test]
+fn a_request_opened_and_merged_by_one_command_is_merged() {
+    let command =
+        "N=$(gh pr create --title x | tail -1 | grep -o '[0-9]*$'); gh pr merge $N --squash";
+    let out = "https://github.com/acme/app/pull/82\nMERGED";
+    let found = parse_inventory(InventoryAgent::Claude, &log(&bash("m", command, out)));
+    let states: Vec<_> = found.pulls.iter().map(|pull| pull.state.as_str()).collect();
+    assert_eq!(states, ["merged"]);
+}

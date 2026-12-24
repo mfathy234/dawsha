@@ -99,8 +99,8 @@ pub struct Pane {
     pub name: String,
     /// What the agent is doing, read from its screen about once a second; None for shells.
     pub activity: Option<dawsha_status::rules::RuleState>,
-    /// The last look said a working agent stopped; the next one decides.
-    pub activity_doubted: bool,
+    /// How many looks in a row missed a working agent's status line.
+    pub activity_doubts: u8,
     /// The process and folder the supervisor started the pane's program with; None until it reports them.
     pub launch: Option<Launch>,
     /// The folder that was current when the window first saw this session, for one that reports none.
@@ -148,7 +148,7 @@ impl Pane {
             selection: None,
             name: kind.label().to_string(),
             activity: None,
-            activity_doubted: false,
+            activity_doubts: 0,
             launch: None,
             folder: None,
             agent_session: None,

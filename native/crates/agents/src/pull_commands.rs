@@ -1,6 +1,7 @@
 //! Finds the `gh pr` and `az repos pr` calls a shell command really runs, not ones it only mentions.
 
 use crate::pull_links::{github_link, pull_url};
+use std::collections::HashMap;
 
 /// One pull request call inside a shell command.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +222,28 @@ fn azure(args: &[String]) -> Option<ShellPull> {
     })
 }
 
+/// `NAME=value`, when the value is plain text.
+fn assigned(word: &str) -> Option<(String, String)> {
+    let (name, value) = word.split_once('=')?;
+    let plain = !name.is_empty()
+        && name
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+    (plain && !value.contains('$')).then(|| (name.to_string(), value.to_string()))
+}
+
+/// The words with each `$NAME` that was set before replaced by its value.
+fn filled(words: Vec<String>, named: &HashMap<String, String>) -> Vec<String> {
+    let value = |word: &String| named.get(word.strip_prefix('$')?);
+    words
+        .into_iter()
+        .flat_map(|word| match value(&word) {
+            Some(value) => value.split_whitespace().map(str::to_string).collect(),
+            None => vec![word],
+        })
+        .collect()
+}
+
 /// The pull request calls `command` runs, from the folder `cwd`.
 pub(crate) fn pull_calls(command: &str, cwd: &str) -> Vec<ShellPull> {
     if !command.contains("pr") {
@@ -228,11 +251,17 @@ pub(crate) fn pull_calls(command: &str, cwd: &str) -> Vec<ShellPull> {
     }
     let mut here = Some(cwd.to_string());
     let mut calls = Vec::new();
+    let mut named: HashMap<String, String> = HashMap::new();
     for words in segments(command) {
+        let words = filled(words, &named);
         let start = words
             .iter()
             .position(|word| !(word.contains('=') && !word.starts_with('-')) && word != "$")
             .unwrap_or(words.len());
+        // Kept for the calls after it; one set for a single call has a program behind it.
+        if start == words.len() {
+            named.extend(words.iter().filter_map(|word| assigned(word)));
+        }
         let words = &words[start..];
         let program = words.first().map_or("", String::as_str);
         let rest = words.get(1..).unwrap_or_default();

@@ -4348,6 +4348,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             care::finish_rename(app, true);
             let before = app.focused;
             app.focused = i;
+            app.gutters.focused = None;
             care::wake(app, app.panes[i].snapshot.session.0);
             return sessions::focused(app, before);
         }

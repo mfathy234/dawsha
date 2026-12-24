@@ -6,14 +6,25 @@ use std::path::Path;
 const WORKER_LOG_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// A single record longer than this is skipped.
 const LINE_MAX_BYTES: u64 = 64 * 1024 * 1024;
-/// How much of one log one read takes before the rest waits for the next.
-pub(super) const READ_BUDGET: u64 = 256 * 1024 * 1024;
+/// How much one pass reads, so a long session fills the panel in steps.
+pub(super) const READ_BUDGET: u64 = 64 * 1024 * 1024;
 
 /// Where a log was read up to.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Cursor {
     offset: u64,
     modified: std::time::SystemTime,
+}
+
+impl Cursor {
+    pub(super) fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    /// Whether the log had not been written for `quiet` when it was last read.
+    pub(super) fn rested(&self, quiet: std::time::Duration) -> bool {
+        self.modified.elapsed().is_ok_and(|since| since >= quiet)
+    }
 }
 
 /// Newly available complete log records and whether the path must be reparsed from a tail.
@@ -29,6 +40,11 @@ pub(super) struct WorkerDelta {
     pub more: bool,
     /// The bytes this piece moved past.
     pub used: u64,
+}
+
+/// Whether the log has something `cursor` has not come to.
+pub(super) fn unread(path: &Path, cursor: Option<&Cursor>) -> bool {
+    fs::metadata(path).is_ok_and(|now| now.len() > cursor.map_or(0, |at| at.offset))
 }
 
 /// The whole lines from `offset`, at most a piece of them, and where the next piece starts.

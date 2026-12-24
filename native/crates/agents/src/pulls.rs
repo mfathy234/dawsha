@@ -352,20 +352,26 @@ impl PullBuilder {
             }
             Pending::Shell(calls) => {
                 let output = output.join("\n");
+                let mut opened = String::new();
                 for call in calls {
-                    self.ran(call, &output, at_ms);
+                    self.ran(call, &output, at_ms, &mut opened);
                 }
             }
         }
     }
 
-    fn ran(&mut self, call: ShellPull, output: &str, at_ms: i64) {
+    /// `opened` is the request the same command opened before this call. A call after it that names no number,
+    /// or only a variable, is about that one.
+    fn ran(&mut self, call: ShellPull, output: &str, at_ms: i64, opened: &mut String) {
         let url = if call.url.is_empty() && (call.number == 0 || call.action == "opened") {
-            url_printed(&call, output).unwrap_or_default()
+            url_printed(&call, output).unwrap_or_else(|| opened.clone())
         } else {
             call.url
         };
         if !url.is_empty() {
+            if call.action == "opened" {
+                opened.clone_from(&url);
+            }
             self.touch(url, call.action, &call.title, at_ms);
             return;
         }

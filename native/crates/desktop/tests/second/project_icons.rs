@@ -70,7 +70,10 @@ fn the_icon_dialog_saves_the_chosen_symbol_and_colour_in_the_project() {
     let root = temp("dialog");
     let mut app = App::new(None, String::new(), Settings::default());
     app.settings_file = None;
-    app.settings.sidebar.add_folder(&root.to_string_lossy());
+    // The name sets the colour a project starts with, so it is not left to the process id.
+    let folder = root.join("ledger");
+    fs::create_dir(&folder).expect("project folder");
+    app.settings.sidebar.add_folder(&folder.to_string_lossy());
     let id = app.settings.sidebar.projects[0].id.clone();
     for msg in [
         IconMsg::Open(id),
