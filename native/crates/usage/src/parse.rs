@@ -59,10 +59,15 @@ impl UsageParser {
 
     /// The usage of everything read so far.
     pub fn finish(self) -> UsageFile {
+        self.usage()
+    }
+
+    /// The usage of everything read so far, from a parser that keeps reading.
+    pub fn usage(&self) -> UsageFile {
         match self {
-            UsageParser::Claude(parser) => parser.finish(),
-            UsageParser::Codex(parser) => parser.finish(),
-            UsageParser::Agy(parser) => parser.finish(),
+            UsageParser::Claude(parser) => parser.usage(),
+            UsageParser::Codex(parser) => parser.usage(),
+            UsageParser::Agy(parser) => parser.usage(),
         }
     }
 }
@@ -142,15 +147,15 @@ impl ClaudeUsage {
             })
     }
 
-    fn finish(self) -> UsageFile {
+    fn usage(&self) -> UsageFile {
         let mut hours = BTreeMap::new();
         for entry in self.entries.values() {
             add_hour(&mut hours, entry.at, entry.tokens, entry.cache_read);
         }
         UsageFile {
             agent: Agent::Claude,
-            session_id: self.session_id,
-            cwd: self.cwd,
+            session_id: self.session_id.clone(),
+            cwd: self.cwd.clone(),
             hours,
         }
     }
@@ -222,12 +227,12 @@ impl CodexUsage {
         self.previous = next;
     }
 
-    fn finish(self) -> UsageFile {
+    fn usage(&self) -> UsageFile {
         UsageFile {
             agent: Agent::Codex,
-            session_id: self.session_id,
-            cwd: self.cwd,
-            hours: self.hours,
+            session_id: self.session_id.clone(),
+            cwd: self.cwd.clone(),
+            hours: self.hours.clone(),
         }
     }
 }
@@ -259,12 +264,12 @@ impl AgyUsage {
         );
     }
 
-    fn finish(self) -> UsageFile {
+    fn usage(&self) -> UsageFile {
         UsageFile {
             agent: Agent::Agy,
             session_id: None,
             cwd: None,
-            hours: self.hours,
+            hours: self.hours.clone(),
         }
     }
 }
