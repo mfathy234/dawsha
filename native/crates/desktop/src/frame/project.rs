@@ -5,6 +5,10 @@ use serde_json::{json, Map, Value};
 
 /// Dawsha 1's key for "show initials even when there is a picture".
 pub const INITIALS_KEY: &str = "noIcon";
+/// The letters the owner typed for the tile.
+pub const LETTERS_KEY: &str = "iconLetters";
+/// The name of the symbol the owner picked for the tile.
+pub const SYMBOL_KEY: &str = "iconSymbol";
 
 /// A folder sessions start in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +31,14 @@ impl Project {
     /// Whether the owner chose initials over any picture.
     pub fn initials(&self) -> bool {
         self.extra.get(INITIALS_KEY) == Some(&Value::Bool(true))
+    }
+
+    /// The saved text under `key` of `extra`.
+    pub fn saved_text(&self, key: &str) -> Option<&str> {
+        self.extra
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
     }
 
     /// A project for `folder`, named after it.

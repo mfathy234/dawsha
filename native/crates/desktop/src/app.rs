@@ -124,6 +124,7 @@ mod pr_tidy;
 mod pr_watch;
 mod prefs;
 pub mod project_care;
+pub mod project_icon_dialog;
 pub mod quiet;
 mod recordings;
 mod remote;
@@ -2050,7 +2051,7 @@ pub enum Msg {
     /// Home's data was read (or failed to read).
     HomeLoaded(Box<HomeLoad>),
     /// The pictures of projects not looked at before.
-    IconsRead(std::collections::HashMap<String, Option<String>>),
+    IconsRead(std::collections::HashMap<String, Option<crate::project_picture::Picture>>),
     /// Opens the picker for one recent project's icon.
     PickProjectIcon(String),
     /// Opens the project's Home settings.

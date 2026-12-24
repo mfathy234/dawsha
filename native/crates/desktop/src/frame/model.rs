@@ -87,11 +87,10 @@ pub fn project_state(states: &[State]) -> Option<ProjectState> {
 }
 
 /// One or two letters: the initials of the first two words, or a single word's first two letters.
+/// A capital after a small letter or a digit starts a word too.
 pub fn monogram(name: &str) -> String {
-    let mut words = name
-        .split(|c: char| c.is_whitespace() || matches!(c, '-' | '_' | '.'))
-        .filter(|w| !w.is_empty());
-    let first = words.next().unwrap_or("?");
+    let mut words = words(name).into_iter();
+    let first = words.next().unwrap_or_else(|| "?".into());
     let letters: String = match words.next() {
         Some(second) => first
             .chars()
@@ -103,8 +102,41 @@ pub fn monogram(name: &str) -> String {
     letters.to_uppercase()
 }
 
-/// The project colours, as `0xrrggbb`.
+fn words(name: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut letters = name.chars().peekable();
+    let mut before = None;
+    while let Some(c) = letters.next() {
+        let gap = c.is_whitespace() || matches!(c, '-' | '_' | '.');
+        let camel = c.is_uppercase()
+            && before.is_some_and(|b: char| {
+                b.is_lowercase()
+                    || b.is_numeric()
+                    // The last capital of a run starts the next word, as in "HRPortal".
+                    || (b.is_uppercase() && letters.peek().is_some_and(|n| n.is_lowercase()))
+            });
+        if (gap || camel) && !word.is_empty() {
+            words.push(std::mem::take(&mut word));
+        }
+        if !gap {
+            word.push(c);
+        }
+        before = Some(c);
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// The project colours, as `0xrrggbb`; white letters are readable on each.
 pub const PROJECT_COLORS: [u32; 8] = [
+    0x3f6fb5, 0x3e7d4f, 0xa8563a, 0x82529a, 0x2c7a78, 0x8a6418, 0x55677f, 0xa34a66,
+];
+
+/// The colours saved by older versions; each stands for the one at its place in [`PROJECT_COLORS`].
+const OLD_COLORS: [u32; 8] = [
     0x7c9cd6, 0x8fb38a, 0xc58a6b, 0xb48ac0, 0x6fb3b0, 0xc9a66b, 0x8a9bb0, 0xc07f8f,
 ];
 
@@ -113,7 +145,12 @@ pub fn project_color(name: &str, picked: Option<&str>) -> u32 {
     let picked = picked
         .and_then(|c| c.strip_prefix('#'))
         .and_then(|c| u32::from_str_radix(c, 16).ok())
-        .filter(|c| PROJECT_COLORS.contains(c));
+        .and_then(|color| {
+            let at = |list: &[u32; 8]| list.iter().position(|&c| c == color);
+            at(&PROJECT_COLORS)
+                .or_else(|| at(&OLD_COLORS))
+                .map(|at| PROJECT_COLORS[at])
+        });
     picked.unwrap_or_else(|| {
         let hash = name
             .trim()

@@ -3,6 +3,7 @@
 use super::{care_dialogs, data, Data};
 use crate::app::broadcast::BroadcastMsg;
 use crate::app::care::CareMsg;
+use crate::app::project_icon_dialog::IconMsg;
 
 use crate::app::project_care::ProjectMsg;
 use crate::app::sidebar::{Menu, SidebarMsg};
@@ -151,6 +152,11 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
     ));
     items.push(ui::menu_separator(look));
     items.extend(arrange_items(app, look, data, project));
+    items.push(item(
+        look,
+        "Icon…",
+        project_act(ProjectMsg::Icon(IconMsg::Open(id.to_string()))),
+    ));
     items.push(item(
         look,
         "Project settings…",
@@ -302,25 +308,16 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
     }
     items.push(ui::menu_separator(look));
     let project_act = |msg: ProjectMsg| send(SidebarMsg::Project(msg));
-    if super::recent_of(app, &project.folder).is_some() {
-        items.push(item(
-            look,
-            "Change icon…",
-            project_act(ProjectMsg::ChooseIcon(id.to_string())),
-        ));
-    }
+    items.push(item(
+        look,
+        "Icon…",
+        project_act(ProjectMsg::Icon(IconMsg::Open(id.to_string()))),
+    ));
     items.push(item(
         look,
         "Project settings…",
         project_act(ProjectMsg::Settings(id.to_string())),
     ));
-    if super::icon_of(app, &project.folder).is_some() {
-        items.push(item(
-            look,
-            "Use initials",
-            project_act(ProjectMsg::Initials(id.to_string())),
-        ));
-    }
     items
 }
 
