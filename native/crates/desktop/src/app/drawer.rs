@@ -143,7 +143,10 @@ pub(super) fn update(app: &mut App, message: DrawerMsg) -> Task<Msg> {
             }
         }
         DrawerMsg::Wheel(session, turned) => {
-            if super::pointer::wheel_to_program(app, session, turned / 3.0, None) {
+            // Shift keeps the wheel for the history, as in a pane.
+            if !app.modifiers.shift()
+                && super::pointer::wheel_to_program(app, session, turned / 3.0, None)
+            {
                 return Task::none();
             }
             let lines = super::pointer::whole_lines(&mut app.term.wheel_rest, session, turned);

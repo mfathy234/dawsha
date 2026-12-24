@@ -16,7 +16,7 @@ pub type Span = (i64, i64);
 pub const ACTIVE_GAP_MS: i64 = 5 * 60_000;
 /// Every span counts at least this long, so a single message still shows some work.
 const MIN_SPAN_MS: i64 = 60_000;
-const DEFAULT_LIMIT: usize = 5000;
+const DEFAULT_LIMIT: usize = 50_000;
 
 #[derive(Default)]
 struct Cache {
@@ -69,7 +69,7 @@ impl Default for WorkSpanReader {
 }
 
 impl WorkSpanReader {
-    /// A reader that keeps up to 5000 transcripts.
+    /// A reader that keeps up to 50,000 transcripts.
     pub fn new() -> Self {
         Self::with_limit(DEFAULT_LIMIT)
     }

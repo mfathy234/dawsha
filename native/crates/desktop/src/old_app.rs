@@ -278,11 +278,14 @@ pub fn remove(asked: &str, closing: bool) -> Result<Option<String>, String> {
     let removed = run_and_wait(&old.uninstaller, || {
         read_entry().is_none() && !program.exists()
     });
-    if removed.is_err() && program.exists() {
+    // An uninstaller that stopped half-way may have taken the shortcuts along with the program.
+    let kept = if program.exists() {
         old_shortcuts::restore(&shortcuts);
-    }
+        Ok(())
+    } else {
+        old_shortcuts::keep(&shortcuts)
+    };
     removed?;
-    let kept = old_shortcuts::keep(&shortcuts);
     Ok(take_name(&own).and(kept).err())
 }
 
@@ -305,6 +308,9 @@ pub fn tidy() -> Result<Option<Tidied>, String> {
     else {
         return Ok(None);
     };
+    if kept_marker().exists() {
+        return Ok(None);
+    }
     // One that has just started this app's installer is still closing.
     let started = Instant::now();
     loop {
@@ -312,7 +318,7 @@ pub fn tidy() -> Result<Option<Tidied>, String> {
             Ok(note) => return Ok(Some(Tidied::Removed { name, note })),
             Err(why) if why != OPEN => return Err(why),
             Err(_) if started.elapsed() >= CLOSING => {
-                return Ok((!kept_marker().exists()).then_some(Tidied::Open(name)));
+                return Ok(Some(Tidied::Open(name)));
             }
             Err(_) => std::thread::sleep(PAUSE * 4),
         }

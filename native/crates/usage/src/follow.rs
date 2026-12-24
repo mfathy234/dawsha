@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 /// Files remembered; the one asked for longest ago goes first.
-const FILES_MAX: usize = 4000;
+const FILES_MAX: usize = 50_000;
 /// A file left alone this long gives up its parser and keeps its totals; if it grows after all,
 /// it is read once more from its start.
 const SETTLED: Duration = Duration::from_secs(6 * 60 * 60);
