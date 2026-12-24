@@ -5,6 +5,7 @@ use iced::Task;
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
+use std::time::Duration;
 use tokio::runtime::{Handle, RuntimeFlavor};
 use tokio::task::JoinHandle;
 
@@ -59,5 +60,18 @@ impl<A> Future for Spawned<A> {
 impl<A> Drop for Spawned<A> {
     fn drop(&mut self) {
         self.0.abort();
+    }
+}
+
+/// Runs a blocking read and gives up on it after `limit`; a read that panics or never answers is an error
+/// like any other. The thread of one given up on ends when its own call does.
+pub async fn within<T: Send + 'static>(
+    limit: Duration,
+    run: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, String> {
+    match tokio::time::timeout(limit, tokio::task::spawn_blocking(run)).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(_)) => Err("The read stopped unexpectedly.".to_string()),
+        Err(_) => Err("No answer in time.".to_string()),
     }
 }

@@ -2,8 +2,6 @@
 //! providers return for the recent folders, the worktree listing and removal of one project, and the merge of a pull request
 //! through gh. Every network and git call goes through the devops and workspace crates' real runners.
 
-use crate::board_load::{find_sources, in_parallel, load_details, with_provider, Source};
-use crate::delivery_ui::{DeliveryItem, DeliveryPr};
 use crate::home_pr_load::{PullRequestHttp, NO_DATA_FOLDER, TOKEN_FOLDER};
 use crate::services::{usage_projects, Keystore};
 use dawsha_devops::azure_cli::AzureCredentials;
@@ -11,9 +9,7 @@ use dawsha_devops::cli::Tools;
 use dawsha_devops::directory::{DevopsDirectory, ProjectEntry};
 use dawsha_devops::flow::Overview as PrOverview;
 use dawsha_devops::flow::{run_pr_flow, ActionResult, FlowReply, PrRequest};
-use dawsha_devops::model::{
-    AccountStatus, ProviderKind, PullRequest, PullRequestDetail, ReviewThread, WorkItem,
-};
+use dawsha_devops::model::{AccountStatus, PullRequestDetail, ReviewThread, WorkItem};
 use dawsha_devops::prflow::MergeMethod;
 use dawsha_devops::real::RealCli;
 use dawsha_devops::runtime::{apply_action, DevopsAction};
@@ -35,14 +31,6 @@ static SIGN_IN: LazyLock<AzureCredentials> = LazyLock::new(AzureCredentials::new
 
 pub(crate) fn forget_sign_in() {
     SIGN_IN.invalidate();
-}
-
-/// What one Delivery read found: the pull requests, the work items, and the first problem a project had.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DeliveryLoad {
-    pub prs: Vec<DeliveryPr>,
-    pub items: Vec<DeliveryItem>,
-    pub error: Option<String>,
 }
 
 /// A checked account list and detected provider projects for Settings.
@@ -196,23 +184,6 @@ fn with_fresh_directory<T>(
     })
 }
 
-fn note(load: &mut DeliveryLoad, project: &str, message: &str) {
-    load.error
-        .get_or_insert_with(|| format!("{project}: {message}"));
-}
-
-/// Reads every project's open pull requests and assigned work items. A project whose read fails leaves its problem
-/// behind and the others still show.
-pub fn load_delivery(user_data: Option<&Path>, folders: &[String]) -> DeliveryLoad {
-    let Some(user_data) = user_data else {
-        return DeliveryLoad {
-            error: Some(NO_DATA_FOLDER.to_string()),
-            ..DeliveryLoad::default()
-        };
-    };
-    read_projects(user_data, folders)
-}
-
 /// Reads one work item's full description and criteria from its owning provider project.
 pub fn load_work_item(
     user_data: Option<&Path>,
@@ -237,65 +208,6 @@ pub fn load_work_item(
             .map_err(|error| error.message)?;
         provider.get_work_item(id).map_err(|error| error.message)
     })
-}
-
-/// What one source answered for the Pull requests page.
-struct SourceRead {
-    pulls: Result<Vec<PullRequest>, String>,
-    items: Option<Result<Vec<WorkItem>, String>>,
-}
-
-/// Lists the sources together, then reads each pull request's details together.
-fn read_projects(user_data: &Path, folders: &[String]) -> DeliveryLoad {
-    let sources = find_sources(user_data, folders, &[]);
-    let jobs: Vec<(usize, &Source)> = sources.iter().enumerate().collect();
-    let reads = in_parallel(&jobs, |&(at, source)| {
-        let first_of_group = sources[..at]
-            .iter()
-            .all(|other| other.group != source.group);
-        SourceRead {
-            pulls: with_provider(user_data, source, |provider| {
-                provider.list_open_pull_requests()
-            }),
-            items: first_of_group
-                .then(|| with_provider(user_data, source, |provider| provider.my_work_items())),
-        }
-    });
-    let mut load = DeliveryLoad::default();
-    let mut listed: Vec<(&Source, PullRequest)> = Vec::new();
-    for (source, read) in sources.iter().zip(reads) {
-        match read.pulls {
-            Ok(prs) => listed.extend(prs.into_iter().map(|pr| (source, pr))),
-            Err(message) => note(&mut load, &source.name, &message),
-        }
-        match read.items {
-            Some(Ok(items)) => load
-                .items
-                .extend(items.into_iter().map(|item| DeliveryItem {
-                    project: source.name.clone(),
-                    folder: source.folder.clone(),
-                    provider: Some(source.kind),
-                    item,
-                })),
-            Some(Err(message)) => note(&mut load, &source.name, &message),
-            None => {}
-        }
-    }
-    let prs = in_parallel(&listed, |(source, pr)| match source.kind {
-        ProviderKind::Azure => load_details(user_data, source, pr.clone()),
-        ProviderKind::Github => pr.clone(),
-    });
-    load.prs = listed
-        .iter()
-        .zip(prs)
-        .map(|((source, _), pr)| DeliveryPr {
-            folder: source.folder.clone(),
-            project: source.name.clone(),
-            provider: Some(source.kind),
-            pr,
-        })
-        .collect();
-    load
 }
 
 /// The worktrees of a project with what git says about each. `refresh` fetches first, because the user asked for it.

@@ -79,13 +79,14 @@ pub fn row_order(state: &TeamBoardState, model: &TeamBoardViewModel) -> Vec<RowK
     }
     LANES
         .iter()
-        .map(|(lane, _)| lane)
+        .map(|(lane, _)| *lane)
+        .chain([CHECKING])
         .filter(|lane| shown(lane))
         .flat_map(|lane| {
             model
                 .prs
                 .iter()
-                .filter(move |(_, _, pull)| pr_lane(pull) == Some(*lane))
+                .filter(move |(project, _, pull)| lane_of(state, project, pull) == Some(lane))
                 .map(|(project, _, pull)| RowKey::pull(project, pull.id))
         })
         .collect()
@@ -98,6 +99,22 @@ pub fn current_row(state: &TeamBoardState, rows: &[RowKey]) -> Option<RowKey> {
         .clone()
         .filter(|key| rows.contains(key))
         .or_else(|| rows.first().cloned())
+}
+
+/// Where a new card waits until its details say which lane it belongs in.
+pub const CHECKING: &str = "Checking";
+
+/// The lane a card is drawn in now.
+pub fn lane_of(
+    state: &TeamBoardState,
+    project_id: &str,
+    pull: &PullRequest,
+) -> Option<&'static str> {
+    if state.unplaced.contains(&(project_id.to_string(), pull.id)) {
+        Some(CHECKING)
+    } else {
+        pr_lane(pull)
+    }
 }
 
 /// The Dawsha 1 Board's PR lane, or none when the PR is not in its review workflow.

@@ -95,6 +95,8 @@ pub struct TeamBoardState {
     pub sources: Vec<Source>,
     /// The reads that have not answered yet.
     pub pending: Vec<Pending>,
+    /// Pull requests, by project and number, seen for the first time: their lane is not known until their details are.
+    pub unplaced: std::collections::BTreeSet<(String, u64)>,
     /// Most recent provider result.
     pub data: Option<TeamBoardData>,
     /// Last provider error.
@@ -148,6 +150,7 @@ impl Default for TeamBoardState {
             planning: false,
             sources: Vec::new(),
             pending: Vec::new(),
+            unplaced: std::collections::BTreeSet::new(),
             data: None,
             error: None,
             detail_request: None,

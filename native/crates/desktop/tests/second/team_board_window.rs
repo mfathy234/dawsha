@@ -5,10 +5,12 @@ use dawsha_desktop::board_cache;
 use dawsha_desktop::board_load::{BoardPlan, BoardRead, Source};
 use dawsha_desktop::settings::Settings;
 use dawsha_desktop::team_board_ui::{view_model, BoardProject, TeamBoardData, TeamBoardMsg};
+use dawsha_desktop::work::within;
 use dawsha_devops::model::{BoardScope, Deployment, ProviderKind, WorkItem};
 use dawsha_devops::remote::{AzureRemote, DevopsRemote};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 static NEXT_FOLDER: AtomicUsize = AtomicUsize::new(1);
 
@@ -231,4 +233,20 @@ fn the_kept_board_holds_rows_and_no_descriptions_or_errors() {
     let other = board_cache::decode(&kept, BoardScope::Open).expect("kept board");
     assert!(other.projects[0].items.is_empty());
     assert!(board_cache::decode("{broken", BoardScope::Sprint).is_none());
+}
+
+#[test]
+fn a_read_that_panics_or_never_answers_ends_as_an_error() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let limit = Duration::from_millis(200);
+    runtime.block_on(async {
+        assert_eq!(within(limit, || 7).await, Ok(7));
+        let lost: Result<u8, String> = within(limit, || panic!("a read that breaks")).await;
+        assert!(lost.is_err());
+        let slow = within(limit, || std::thread::sleep(Duration::from_secs(1))).await;
+        assert!(slow.is_err());
+    });
 }
