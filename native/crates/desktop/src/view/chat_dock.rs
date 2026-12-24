@@ -163,10 +163,20 @@ fn switching_card(app: &App, look: &Look) -> Option<Element<'static, Msg>> {
         .on_press(Msg::Switch(SwitchMsg::Cancel));
     let waits = next.is_none_or(|n| n.stage == Stage::Waiting);
     if waits {
-        if !app.chat.compose.screen.working || (next.is_none() && !other) {
+        let working = app.chat.compose.screen.working;
+        if next.is_none() && (!working || !other) {
             return None;
         }
         let from = short_name(&has.model);
+        if !working {
+            let words = format!("{target} is next. What is queued for {from} goes first.");
+            return Some(ui::callout(
+                look,
+                ui::Severity::Info,
+                words,
+                Some(cancel.into()),
+            ));
+        }
         let stop = ui::btn(look, ui::Kind::Default, format!("Stop {from}, start now"))
             .size(ui::Size::Sm)
             .on_press(Msg::Switch(SwitchMsg::StopAndStart));

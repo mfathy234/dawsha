@@ -185,3 +185,37 @@ fn picking_another_claude_model_never_changes_the_default() {
     assert_eq!(typed(&app, CLAUDE, "/model"), 0);
     assert_eq!(typed(&app, CLAUDE, "lock the card"), 0);
 }
+
+#[test]
+fn a_named_model_that_already_answers_gets_the_message_and_not_the_chosen_one() {
+    let mut app = chat_of_two();
+    let haiku = dawsha_models::claude()
+        .into_iter()
+        .find(|model| model.id == "haiku")
+        .expect("Haiku is listed");
+    let running = dawsha_desktop::model_list::Choice {
+        model: haiku,
+        effort: None,
+    };
+    app.chat.running.insert(CLAUDE, running);
+    let _ = update(
+        &mut app,
+        Msg::Switch(SwitchMsg::Choose(as_set(Maker::Codex))),
+    );
+    let _ = update(&mut app, Msg::ChatDraft("@haiku now fix it".into()));
+    let _ = update(&mut app, Msg::ChatSend);
+    assert_eq!(typed(&app, CLAUDE, "now fix it"), 1);
+    assert!(app.chat.next.is_none());
+}
+
+#[test]
+fn a_message_for_another_model_never_joins_the_one_that_waits() {
+    let mut app = chat_of_two();
+    show(&mut app, CODEX, &ASKING);
+    send_to_codex(&mut app);
+    let _ = update(&mut app, Msg::ChatDraft("@haiku and the typo".into()));
+    let _ = update(&mut app, Msg::ChatSend);
+    let held = app.chat.next.as_ref().map(|next| next.draft.as_str());
+    assert_eq!(held, Some("lock the card"));
+    assert_eq!(app.chat.draft, "@haiku and the typo");
+}

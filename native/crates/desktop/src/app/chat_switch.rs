@@ -111,7 +111,7 @@ fn choose(app: &mut App, model: Model) {
     app.chat.choice = Some(choice);
 }
 
-/// Holds a message for another model. A second one before the first went in joins it, so neither is lost.
+/// Holds a message for another model. A second one for the same model joins it; one for any other stays in the box.
 pub(super) fn hold(
     app: &mut App,
     (to, once): (Choice, bool),
@@ -120,6 +120,18 @@ pub(super) fn hold(
     attachments: Vec<ChatAttachment>,
     resend: bool,
 ) -> Task<Msg> {
+    let waiting = app.chat.next.as_ref();
+    if let Some(next) =
+        waiting.filter(|next| next.once != once || must_change(&to.model, &next.to.model))
+    {
+        app.chat.error = Some(format!(
+            "A message for {} is still waiting. Send this one after it, or cancel that one.",
+            short_name(&next.to.model)
+        ));
+        app.chat.set_draft(&draft);
+        app.chat.attachments.extend(attachments);
+        return Task::none();
+    }
     if once && app.chat.choice.is_none() {
         // So the message after this one comes back.
         app.chat.choice = Some(chosen(app));

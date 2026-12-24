@@ -20,7 +20,7 @@ pub struct StartState {
     pub chat: Option<ChatDialog>,
     pub tour: Option<Tour>,
     /// The arguments for the next start in this folder.
-    pub args: Option<(String, Vec<String>)>,
+    pub args: Vec<(String, Vec<String>)>,
     /// The models asked for, until their panes are there.
     pub made: Vec<(String, Choice)>,
 }
@@ -143,7 +143,8 @@ pub(super) fn launch(app: &mut App, launch: Launch, cwd: String, worktree: bool)
     };
     if let Some(choice) = launch.model {
         let args = start_args(&choice.model, choice.effort.as_deref(), None);
-        app.start.args = Some((cwd.clone(), args));
+        app.start.args.retain(|(folder, _)| *folder != cwd);
+        app.start.args.push((cwd.clone(), args));
         app.start.made.push((cwd.clone(), choice));
     }
     if worktree {
