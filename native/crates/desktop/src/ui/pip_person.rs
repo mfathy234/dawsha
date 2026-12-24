@@ -8,7 +8,7 @@ use iced::widget::canvas::{Frame, Path};
 use iced::{Color, Point, Size, Vector};
 
 /// The size of a person against the art's square, about the ground, so a hop keeps room above the head.
-const ROOM: f32 = 0.92;
+pub(super) const ROOM: f32 = 0.92;
 const ABOUT: (f32, f32) = (64.0, 124.0);
 /// The head against the sizes it is drawn in, about its crown, so a body shows below it.
 const HEAD: f32 = 0.91;
