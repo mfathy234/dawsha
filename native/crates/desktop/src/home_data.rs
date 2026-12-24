@@ -302,8 +302,22 @@ pub(crate) fn read_reports(
 }
 
 /// The work service over the indexed sessions, or None when the home folder is unknown.
-pub fn work_service(homes: Option<SessionHomes>) -> Option<WorkService> {
-    homes.map(|homes| WorkService::new(work_sources(homes)))
+/// With `usage`, long transcripts keep how far they were read beside the usage history.
+pub fn work_service(
+    homes: Option<SessionHomes>,
+    usage: Option<&UsageLocations>,
+) -> Option<WorkService> {
+    let state = usage
+        .and_then(|usage| usage.history.parent())
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .map(|folder| folder.join(dawsha_usage::service::STATE_FOLDER));
+    homes.map(|homes| {
+        let service = WorkService::new(work_sources(homes));
+        match state {
+            Some(folder) => service.with_state_dir(folder),
+            None => service,
+        }
+    })
 }
 
 fn read_recap(

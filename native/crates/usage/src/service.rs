@@ -12,6 +12,7 @@ use crate::report::{build_usage_report, ReportInput, UsageReport};
 use crate::scan::{parse_detail_file, scan_usage, usage_candidates, Homes};
 use crate::snapshot::{build_usage_snapshot, UsageSnapshot};
 use crate::spend::{spend_totals, SpendLimit};
+use crate::state::Keep;
 use crate::time::{day_key, key_date, local_midnight};
 use crate::window::{range_window, UsageRange};
 use std::collections::BTreeMap;
@@ -19,6 +20,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The folder, beside the usage history, where the followers of session logs keep their state.
+pub const STATE_FOLDER: &str = "log-state";
 const BOM: char = '\u{feff}';
 const EXPORT_FAILED: &str = "Could not write the CSV file.";
 const EXPORT_CHOICE: &str = "Choose a range and how to group the rows.";
@@ -44,15 +47,23 @@ impl ExportRequest {
 pub struct UsageService {
     history_path: PathBuf,
     history: UsageHistory,
+    /// Where long session files keep how far they were read, beside the history.
+    keep: Option<Keep>,
     last_saved: Option<PathBuf>,
 }
 
 impl UsageService {
-    /// A service that keeps its history in `history_path`. Nothing is read until `load`.
+    /// A service that keeps its history in `history_path`, and beside it, in [`STATE_FOLDER`], how
+    /// far long session files were read. Nothing is read until `load`.
     pub fn new(history_path: PathBuf) -> Self {
+        let keep = history_path
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .map(|folder| Keep::in_dir(folder.join(STATE_FOLDER)));
         Self {
             history_path,
             history: UsageHistory::default(),
+            keep,
             last_saved: None,
         }
     }
@@ -106,7 +117,10 @@ impl UsageService {
         projects: &[Project],
     ) -> UsageReport {
         let since = range_window(range, now).start;
-        let scan = scan_usage(homes, since, crate::follow::usage_file);
+        let keep = self.keep.as_ref();
+        let scan = scan_usage(homes, since, |candidate| {
+            crate::follow::usage_file(candidate, keep)
+        });
         build_usage_report(&ReportInput {
             range,
             now,
@@ -126,7 +140,10 @@ impl UsageService {
         limits: &BTreeMap<String, SpendLimit>,
     ) -> UsageSnapshot {
         let since = range_window(UsageRange::Today, now).start;
-        let scan = scan_usage(homes, since, crate::follow::usage_file);
+        let keep = self.keep.as_ref();
+        let scan = scan_usage(homes, since, |candidate| {
+            crate::follow::usage_file(candidate, keep)
+        });
         let mut snapshot = build_usage_snapshot(now, &scan.files, projects, &self.history);
         snapshot.spend = spend_totals(projects, limits, &self.history.costs, now);
         snapshot

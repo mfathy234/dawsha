@@ -3,11 +3,12 @@
 //! passed over twice at once. No line of a file is kept: only the parser's totals and an offset.
 use crate::parse::{UsageFile, UsageParser};
 use crate::scan::Candidate;
+use crate::state::{Keep, Reader, Writer};
 use crate::tail::{Lines, Tail, TailRead};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Files remembered; the one asked for longest ago goes first.
 const FILES_MAX: usize = 50_000;
@@ -15,11 +16,61 @@ const FILES_MAX: usize = 50_000;
 /// it is read once more from its start.
 const SETTLED: Duration = Duration::from_secs(6 * 60 * 60);
 
+/// The name of this follower's state files.
+const KIND: &str = "usage";
+
 #[derive(Default)]
 struct Followed {
     tail: Tail,
     parser: Option<UsageParser>,
     file: Option<UsageFile>,
+    /// Whether the state kept from the last run was looked for.
+    resumed: bool,
+    /// Whether something was read since the state was last written.
+    changed: bool,
+    saved: Option<Instant>,
+}
+
+impl Followed {
+    /// Goes on from the state the last run kept, when there is one for this agent's file.
+    fn resume(&mut self, candidate: &Candidate, keep: &Keep) {
+        let Some(state) = keep.load(KIND, &candidate.path) else {
+            return;
+        };
+        let mut from = Reader::new(&state);
+        let kept = from.u32() == Some(agent_code(candidate.agent));
+        let tail = Tail::load(&mut from).filter(|_| kept);
+        let parser = UsageParser::load(candidate.agent, &mut from);
+        if let (Some(tail), Some(parser)) = (tail, parser) {
+            self.tail = tail;
+            self.parser = Some(parser);
+        }
+    }
+
+    /// Keeps the offset and the totals together, so a start after a crash counts nothing twice.
+    fn keep(&mut self, candidate: &Candidate, keep: &Keep) {
+        let Some(parser) = self.parser.as_ref() else {
+            return;
+        };
+        if !self.changed || !keep.due(self.tail.size(), self.saved) {
+            return;
+        }
+        let mut to = Writer::default();
+        to.u32(agent_code(candidate.agent));
+        self.tail.save(&mut to);
+        parser.save(&mut to);
+        keep.store(KIND, &candidate.path, &to.bytes);
+        self.changed = false;
+        self.saved = Some(Instant::now());
+    }
+}
+
+fn agent_code(agent: crate::agent::Agent) -> u32 {
+    match agent {
+        crate::agent::Agent::Claude => 1,
+        crate::agent::Agent::Codex => 2,
+        crate::agent::Agent::Agy => 3,
+    }
 }
 
 struct Feed<'a> {
@@ -71,11 +122,18 @@ fn followed(path: &PathBuf) -> Arc<Mutex<Followed>> {
 }
 
 /// The usage a candidate file holds and what reading it took; None when it cannot be read.
-pub fn read_usage(candidate: &Candidate) -> Option<(UsageFile, TailRead)> {
+/// With `keep`, a long file's offset and totals are kept there for the next run of the app.
+pub fn read_usage(candidate: &Candidate, keep: Option<&Keep>) -> Option<(UsageFile, TailRead)> {
     let followed = followed(&candidate.path);
     // Held for the whole read: a second caller waits and then finds the file unchanged.
     let mut followed = lock(&followed);
-    let Followed { tail, parser, file } = &mut *followed;
+    if let (false, Some(keep)) = (followed.resumed, keep) {
+        followed.resumed = true;
+        followed.resume(candidate, keep);
+    }
+    let Followed {
+        tail, parser, file, ..
+    } = &mut *followed;
     // Totals without their parser cannot take more lines: a changed file starts again.
     if parser.is_none() && !(file.is_some() && tail.unchanged(&candidate.path)) {
         *tail = Tail::default();
@@ -91,21 +149,30 @@ pub fn read_usage(candidate: &Candidate) -> Option<(UsageFile, TailRead)> {
     if read.bytes > 0 || read.restarted || file.is_none() {
         *file = parser.as_ref().map(UsageParser::usage);
     }
+    followed.changed |= read.bytes > 0 || read.restarted;
+    if let Some(keep) = keep {
+        followed.keep(candidate, keep);
+    }
     let settled = std::fs::metadata(&candidate.path)
         .and_then(|meta| meta.modified())
         .ok()
         .and_then(|modified| SystemTime::now().duration_since(modified).ok())
         .is_some_and(|age| age >= SETTLED);
     if settled {
-        *parser = None;
+        followed.parser = None;
     }
-    let mut file = file.clone()?;
+    let mut file = followed.file.clone()?;
     file.session_id = file.session_id.or_else(|| candidate.session_id.clone());
     file.cwd = file.cwd.or_else(|| candidate.cwd.clone());
     Some((file, read))
 }
 
 /// The usage a candidate file holds, read from where the last read of it stopped.
-pub fn usage_file(candidate: &Candidate) -> Option<UsageFile> {
-    read_usage(candidate).map(|(file, _)| file)
+pub fn usage_file(candidate: &Candidate, keep: Option<&Keep>) -> Option<UsageFile> {
+    read_usage(candidate, keep).map(|(file, _)| file)
+}
+
+/// Forgets what this run read of a file, as a restart of the app does.
+pub fn forget(path: &Path) {
+    lock(&SHARED).files.remove(path);
 }

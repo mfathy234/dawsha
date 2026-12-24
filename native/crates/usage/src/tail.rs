@@ -1,9 +1,10 @@
 //! Follows a session file as it grows: each read gives only the whole lines appended since the
 //! last one, streamed, so a very long log is passed over once and never held in memory.
+use crate::state::{hash64, Reader, Writer};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The first bytes of a file, kept to tell that another file took its place.
 const HEAD_BYTES: usize = 128;
@@ -29,25 +30,66 @@ pub struct TailRead {
     pub restarted: bool,
 }
 
-/// Where a file was read up to. It keeps no text of the file but its first bytes.
-#[derive(Debug, Clone, Default)]
+/// Where a file was read up to. It keeps no text of the file, only a hash of its first bytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tail {
     /// The end of the last whole line taken.
     offset: u64,
     size: u64,
     modified: Option<SystemTime>,
-    head: Vec<u8>,
+    /// How many of the file's first bytes `head` is the hash of.
+    head_bytes: usize,
+    head: u64,
     seen: bool,
 }
 
-fn head_of(file: &mut File, bytes: usize) -> io::Result<Vec<u8>> {
+/// The hash of the first `bytes` bytes of a file, and how many of them there were.
+fn head_of(file: &mut File, bytes: usize) -> io::Result<(usize, u64)> {
     let mut head = Vec::with_capacity(bytes);
     file.seek(SeekFrom::Start(0))?;
     file.by_ref().take(bytes as u64).read_to_end(&mut head)?;
-    Ok(head)
+    Ok((head.len(), hash64(&head)))
 }
 
 impl Tail {
+    /// Writes where the file was read up to, for [`Self::load`] after a restart.
+    pub fn save(&self, to: &mut Writer) {
+        let modified = self
+            .modified
+            .and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+        to.u64(self.offset);
+        to.u64(self.size);
+        to.u32(u32::from(modified.is_some()));
+        to.u64(modified.map_or(0, |since| since.as_secs()));
+        to.u32(modified.map_or(0, |since| since.subsec_nanos()));
+        to.u64(self.head_bytes as u64);
+        to.u64(self.head);
+    }
+
+    /// A tail as [`Self::save`] wrote it. The next read still checks it against the file.
+    pub fn load(from: &mut Reader<'_>) -> Option<Self> {
+        let (offset, size) = (from.u64()?, from.u64()?);
+        let (dated, seconds, nanos) = (from.u32()?, from.u64()?, from.u32()?);
+        let head_bytes = usize::try_from(from.u64()?).ok()?;
+        let modified = match dated {
+            0 => None,
+            _ => Some(UNIX_EPOCH.checked_add(Duration::new(seconds, nanos.min(999_999_999)))?),
+        };
+        (offset <= size && head_bytes <= HEAD_BYTES).then_some(Self {
+            offset,
+            size,
+            modified,
+            head_bytes,
+            head: from.u64()?,
+            seen: true,
+        })
+    }
+
+    /// The size of the file when it was last read.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
     /// Whether the file is as the last read left it, asked without opening it.
     pub fn unchanged(&self, path: &Path) -> bool {
         fs::metadata(path).is_ok_and(|meta| {
@@ -64,14 +106,15 @@ impl Tail {
             return Ok(TailRead::default());
         }
         let mut file = File::open(path)?;
-        let same =
-            self.seen && size >= self.offset && head_of(&mut file, self.head.len())? == self.head;
+        let same = self.seen
+            && size >= self.offset
+            && head_of(&mut file, self.head_bytes)? == (self.head_bytes, self.head);
         if !same {
             to.restart();
             self.offset = 0;
-            self.head = head_of(&mut file, HEAD_BYTES)?;
-        } else if self.head.len() < HEAD_BYTES {
-            self.head = head_of(&mut file, HEAD_BYTES)?;
+        }
+        if !same || self.head_bytes < HEAD_BYTES {
+            (self.head_bytes, self.head) = head_of(&mut file, HEAD_BYTES)?;
         }
         let from = self.offset;
         file.seek(SeekFrom::Start(from))?;

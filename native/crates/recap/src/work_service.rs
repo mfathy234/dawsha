@@ -48,6 +48,13 @@ impl WorkService {
         }
     }
 
+    /// The same service, keeping in `folder` how far long transcripts were read, so a restart of
+    /// the app does not read them again from their start.
+    pub fn with_state_dir(mut self, folder: std::path::PathBuf) -> Self {
+        self.spans = WorkSpanReader::new().with_keep(dawsha_usage::state::Keep::in_dir(folder));
+        self
+    }
+
     /// The report for `period`, shifted by `offset` periods, as of now.
     pub fn report(
         &self,
