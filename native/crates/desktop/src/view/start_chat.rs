@@ -114,7 +114,17 @@ fn dialog_view<'a>(app: &'a App, look: &Look, dialog: &'a ChatDialog) -> Element
             )),
         ]
         .spacing(SP1),
-        column![ui::t(look, Role::Label, "Model"), models].spacing(SP1),
+        column![
+            // The chosen model can be further down the list than it shows.
+            row![
+                ui::t(look, Role::Label, "Model"),
+                ui::t(look, Role::Secondary, dialog.model.name.clone()),
+            ]
+            .spacing(SP2)
+            .align_y(Vertical::Center),
+            models
+        ]
+        .spacing(SP1),
         column![
             ui::t(look, Role::Label, "First message"),
             ui::text_box_hinted(
