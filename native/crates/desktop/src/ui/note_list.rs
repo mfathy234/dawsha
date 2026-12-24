@@ -17,8 +17,8 @@ const MAX_HEIGHT: f32 = 620.0;
 const DOT: f32 = 8.0;
 const MARK: f32 = 26.0;
 /// What is left of the panel for an entry's words: the list's and the row's padding, the dot, the mark, the
-/// chevron and the gaps between them.
-const WORDS: f32 = WIDTH - 4.0 * SP2 - DOT - MARK - ICON_SM - 3.0 * SP2;
+/// chevron and the gaps between them, and a little room, since words are drawn slightly wider than measured.
+const WORDS: f32 = WIDTH - 6.0 * SP2 - DOT - MARK - ICON_SM - 3.0 * SP2;
 /// The most cut titles remembered; all are forgotten when there is no room for another.
 const REMEMBERED: usize = 512;
 

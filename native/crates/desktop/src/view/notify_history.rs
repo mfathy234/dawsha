@@ -96,7 +96,10 @@ fn filters<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
                 Msg::Notes(NotesMsg::SetUnreadOnly(false)),
             ),
             ui::segment(
-                format!("Unread {}", app.notes.fresh.len()),
+                match app.notes.fresh.len() {
+                    0 => "Unread".to_string(),
+                    count => format!("Unread {count}"),
+                },
                 unread_only,
                 Msg::Notes(NotesMsg::SetUnreadOnly(true)),
             ),

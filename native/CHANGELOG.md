@@ -11,6 +11,10 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Numpad:** digits are typed with Num Lock on, in the terminal too.
 - **Board:** it opens at once with what it showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
 
+### Added
+
+- **Four companions:** Nilo, Pim, Fen and Dot join Pip and Mishmish, each with three colours, their own moods, toys and words. Choose one in the companion's **Customize** window.
+
 ### Changed
 
 - **Dawsha 1 is replaced:** the installed app removes Dawsha 1 with its own uninstaller, and the shortcuts you had on the desktop and the taskbar open this app. If Dawsha 1 is open you are asked first. Its data folder is kept.
