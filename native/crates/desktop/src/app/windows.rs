@@ -57,7 +57,10 @@ pub(super) fn mini_review(app: &mut App, session: SessionId) -> Task<Msg> {
 }
 
 fn open_mini(app: &mut App) -> Task<Msg> {
-    let (id, open) = window::open(mini::window_settings(app.settings.mini_bounds));
+    let (id, open) = window::open(mini::window_settings(
+        app.settings.mini_bounds,
+        app.settings.mini_folded,
+    ));
     app.mini_window = Some(id);
     set_mini_checked(true);
     // A place saved on a screen that is gone is brought back once the window exists.
@@ -74,6 +77,27 @@ pub(super) fn drag_mini(app: &App) -> Task<Msg> {
 pub(super) fn resize_mini(app: &App, edge: window::Direction) -> Task<Msg> {
     app.mini_window
         .map_or_else(Task::none, |id| window::drag_resize(id, edge))
+}
+
+/// Makes the Mini window as high as its header, or as high as it was before.
+pub(super) fn fold_mini(app: &App) -> Task<Msg> {
+    let Some(id) = app.mini_window else {
+        return Task::none();
+    };
+    let folded = app.settings.mini_folded;
+    let saved = app
+        .settings
+        .mini_bounds
+        .map_or(mini::DEFAULT_SIZE, |b| iced::Size::new(b.width, b.height));
+    let (least, most) = mini::size_limits(folded);
+    let resized = window::set_min_size(id, Some(least))
+        .chain(window::set_max_size(id, Some(most)))
+        .chain(window::resize(id, mini::shown_size(saved, folded)));
+    if folded {
+        return resized;
+    }
+    // Unfolding near the bottom of the screen would run past it.
+    resized.chain(window::raw_id::<Msg>(id).map(|window| Msg::Mini(MiniMsg::Placed(window))))
 }
 
 /// Brings the main window back from hidden or minimized and focuses it.
@@ -571,9 +595,10 @@ fn mini_event(app: &mut App, id: window::Id, event: window::Event) -> Task<Msg> 
             remember(app, |b| MiniBounds { x, y, ..b })
         }
         window::Event::Resized(size) if size.width > 0.0 && size.height > 0.0 => {
+            let folded = app.settings.mini_folded;
             remember(app, |b| MiniBounds {
                 width: size.width,
-                height: size.height,
+                height: mini::kept_height(b.height, size.height, folded),
                 ..b
             })
         }

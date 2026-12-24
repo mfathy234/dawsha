@@ -356,7 +356,11 @@ pub(super) fn limits_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     .width(Length::Fixed(WIDTH));
     ui::popup_layer(
         ui::menu(&look, WIDTH, vec![card.into()]),
-        Anchor::TopEnd(INSET),
+        if app.limits_at_foot {
+            Anchor::BottomStart(app.sidebar_width())
+        } else {
+            Anchor::TopEnd(INSET)
+        },
         Msg::ToggleLimits,
     )
 }

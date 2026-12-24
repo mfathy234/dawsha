@@ -247,7 +247,11 @@ pub(super) fn resume_body(app: &App, p: Palette) -> Element<'static, Msg> {
         return ui::empty_line(&look, "No past conversations yet.");
     }
     let now = std::time::SystemTime::now();
-    past.iter()
+    let mut closed = super::home_quiet::closed(app).peekable();
+    if closed.peek().is_none() {
+        return ui::empty_line(&look, "Every recent conversation is open.");
+    }
+    closed
         .take(PAST_MAX)
         .fold(Column::new().spacing(2), |list, entry| {
             list.push(past_row(app, &look, entry, now))

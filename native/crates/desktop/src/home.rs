@@ -96,6 +96,26 @@ pub fn group_cards(cards: Vec<SessionCard>) -> CardGroups {
     groups
 }
 
+/// Which entries of a list to show when several may stand for one agent session: each is its session id, when
+/// known, and whether it is live. A session keeps one entry, the first live one, or the first when none is.
+pub fn one_per_session(entries: &[(Option<&str>, bool)]) -> Vec<bool> {
+    let mut kept: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (at, &(id, live)) in entries.iter().enumerate() {
+        let Some(id) = id else {
+            continue;
+        };
+        let held = kept.entry(id).or_insert(at);
+        if live && !entries[*held].1 {
+            *held = at;
+        }
+    }
+    entries
+        .iter()
+        .enumerate()
+        .map(|(at, (id, _))| id.is_none_or(|id| kept.get(id) == Some(&at)))
+        .collect()
+}
+
 /// A span of active time as "42m" or "2h 05m", the way the Dawsha 1 Home words it.
 pub fn span_text(ms: i64) -> String {
     let minutes = (ms.max(0) + 30_000) / 60_000;

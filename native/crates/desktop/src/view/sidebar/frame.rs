@@ -121,7 +121,7 @@ pub(super) fn bottom<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
             name,
             None,
             app.show_limits,
-            Msg::ToggleLimits,
+            Msg::ToggleLimitsAtFoot,
         ));
     }
     column![
