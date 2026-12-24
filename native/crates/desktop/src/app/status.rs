@@ -1,6 +1,7 @@
 //! Reads each agent pane's activity from its screen about once a second, for the waiting count.
 
 use super::App;
+use dawsha_status::rules::RuleState;
 
 /// Works out whether to move things less, from the person's choice and Windows, for everything that reads it.
 pub(super) fn apply_motion(app: &mut App) {
@@ -24,7 +25,13 @@ pub fn scan_status(app: &mut App) {
     crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
     let rules = app.agent_settings.rules.clone();
     for pane in &mut app.panes {
-        pane.activity = crate::pane::read_activity(pane, &rules);
+        let read = crate::pane::read_activity(pane, &rules);
+        let settled = settle(pane.activity, read, pane.activity_doubted);
+        pane.activity_doubted = settled != read;
+        pane.activity = settled;
+    }
+    if app.panes.iter().any(|pane| pane.activity_doubted) {
+        app.last_status_scan = std::time::Instant::now().checked_sub(STATUS_SCAN_EVERY - DOUBT);
     }
     super::highlights::scan(app);
     super::taskbar::note_waiting(app);
@@ -42,5 +49,34 @@ pub fn scan_status(app: &mut App) {
     );
 }
 
+/// How soon a working agent that seems to have stopped is looked at again.
+const DOUBT: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// What a pane does after `read`. One look can land while the agent redraws its status line, so a
+/// working agent has stopped only when two looks in a row say so; a question counts at once.
+fn settle(before: Option<RuleState>, read: Option<RuleState>, doubted: bool) -> Option<RuleState> {
+    let stopped = matches!(read, None | Some(RuleState::Idle));
+    if before == Some(RuleState::Working) && stopped && !doubted {
+        return before;
+    }
+    read
+}
+
 /// How often the panes' activity is read from their screens.
 pub const STATUS_SCAN_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+#[cfg(test)]
+mod tests {
+    use super::{settle, RuleState};
+
+    #[test]
+    fn one_half_drawn_screen_does_not_end_a_working_agent() {
+        let (working, idle) = (Some(RuleState::Working), Some(RuleState::Idle));
+        let blocked = Some(RuleState::Blocked);
+        assert_eq!(settle(working, idle, false), working);
+        assert_eq!(settle(working, None, false), working);
+        assert_eq!(settle(working, idle, true), idle);
+        assert_eq!(settle(working, blocked, false), blocked);
+        assert_eq!(settle(blocked, idle, false), idle);
+    }
+}

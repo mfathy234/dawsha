@@ -79,7 +79,7 @@ fn is_local(folder: &str) -> bool {
 const PUBLIC: [&str; 7] = [
     "public", "site", "assets", "app", "static", "wwwroot", "docs",
 ];
-const NAMES: [&str; 8] = [
+const NAMES: [&str; 9] = [
     "favicon.svg",
     "favicon.ico",
     "favicon.png",
@@ -88,6 +88,7 @@ const NAMES: [&str; 8] = [
     "icon.ico",
     "apple-touch-icon.png",
     "logo.svg",
+    "logo.png",
 ];
 const FAVICONS: [&str; 3] = ["favicon.svg", "favicon.ico", "favicon.png"];
 const BRAND: [&str; 2] = ["apple-touch-icon.png", "logo.svg"];

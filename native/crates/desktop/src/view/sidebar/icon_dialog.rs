@@ -8,7 +8,7 @@ use crate::app::Msg;
 use crate::frame::model::PROJECT_COLORS;
 use crate::ui::project_icon::{Content, SYMBOLS};
 use crate::ui::{self, Ink, Kind, Look, ProjectFace, Role};
-use iced::widget::{column, row, Row};
+use iced::widget::{column, container, row, Row};
 use iced::{Alignment, Element};
 
 /// The preview's side.
@@ -86,12 +86,32 @@ pub(super) fn icon_dialog<'a>(look: &Look, draft: &IconDraft) -> Element<'a, Msg
         ui::tags::color_dot(look, choice, choice == draft.color, pick)
     }))
     .spacing(ui::tokens::SP1);
+    let part = container(part)
+        .height(PREVIEW)
+        .align_y(iced::alignment::Vertical::Center);
+    // A picture has its own colours; the row keeps its place so the dialog does not jump.
+    let swatches: Element<'a, Msg> = if draft.tab == IconTab::Picture {
+        ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            "PNG, SVG, ICO, JPG or WebP",
+        )
+        .into()
+    } else {
+        swatches.into()
+    };
+    let swatches = container(swatches)
+        .height(ui::tokens::H_SM)
+        .align_y(iced::alignment::Vertical::Center);
     let body = column![tabs(look, draft.tab), part, swatches].spacing(ui::tokens::SP4);
     let ready = draft.tab != IconTab::Picture || draft.picture.is_some();
-    let actions = vec![
+    let found = draft.found.is_some().then(|| {
         ui::btn(look, Kind::Ghost, "Use the found icon")
             .on_press(act(IconMsg::UseFound))
-            .into(),
+            .into()
+    });
+    let own: [Element<'a, Msg>; 2] = [
         ui::btn(look, Kind::Default, "Cancel")
             .on_press(send(SidebarMsg::Cancel))
             .into(),
@@ -99,6 +119,7 @@ pub(super) fn icon_dialog<'a>(look: &Look, draft: &IconDraft) -> Element<'a, Msg
             .on_press_maybe(ready.then(|| act(IconMsg::Save)))
             .into(),
     ];
+    let actions = found.into_iter().chain(own).collect();
     let title = format!("Icon for {}", ui::fit_text(&draft.name, 28));
     let frame = ui::dialog::dialog_frame_sized(look, title, body.into(), actions, WIDTH);
     ui::dialog::dialog_layer(look, frame)

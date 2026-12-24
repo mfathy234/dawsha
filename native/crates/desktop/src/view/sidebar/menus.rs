@@ -356,7 +356,13 @@ fn resume_items<'a>(
             open,
         )
     }));
-    let all = Lead::Icon(icons::HISTORY);
+    // As wide as an agent's mark, so the names line up.
+    let history = ui::icon_ink(look, icons::HISTORY, ui::tokens::ICON_MD, ui::Ink::Text2);
+    let all = Lead::Element(
+        iced::widget::container(history)
+            .center(iced::Length::Fixed(ui::tokens::ICON_XL))
+            .into(),
+    );
     let list = ready(SidebarMsg::Resume(project.id.clone()));
     items.push(ui::menu_item(look, all, "All sessions…", None, false, list));
     items
