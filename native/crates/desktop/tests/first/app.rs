@@ -317,6 +317,31 @@ fn selection_copies_reading_order_text() {
     assert_eq!(selection.text(&app.panes[0].reading_lines()), "world");
 }
 
+/// A message rebuilds and redraws every window, so only a move that shows or tells something may send one.
+#[test]
+fn moving_over_a_terminal_sends_nothing_until_it_matters() {
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    let at = |col: f32| iced::Point::new(8.0 + col * 8.4 + 1.0, 9.0);
+    assert!(app.pointer_over(0, at(3.0)).is_none());
+    assert!(app.pointer_over(0, at(6.0)).is_none());
+    assert_eq!(app.hovered_cell().map(|(_, cell)| cell.col), Some(6));
+    let _ = update(&mut app, Msg::Press(0));
+    assert!(app.pointer_over(0, at(9.0)).is_some());
+}
+
+#[test]
+fn an_animation_draws_at_the_pace_of_a_fast_screen() {
+    use iced::window::RedrawRequest::{At, NextFrame, Wait};
+    let now = std::time::Instant::now();
+    let soon = now + std::time::Duration::from_millis(4);
+    let late = now + std::time::Duration::from_millis(66);
+    let mut pace = dawsha_desktop::ui::Pace::default();
+    assert_eq!(pace.answer(NextFrame, now), NextFrame);
+    assert_eq!(pace.answer(At(soon), now), At(soon));
+    assert_eq!(pace.answer(At(late), now), At(soon));
+    assert_eq!(pace.answer(Wait, now), Wait);
+}
+
 #[test]
 fn settings_changes_are_clamped_and_saved() {
     let file = std::env::temp_dir().join(format!(

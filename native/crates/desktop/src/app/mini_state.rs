@@ -223,7 +223,9 @@ pub(super) fn update_mini(app: &mut App, message: MiniMsg) -> Task<Msg> {
         MiniMsg::Drag => return super::windows::drag_mini(app),
         MiniMsg::Resize(edge) => return super::windows::resize_mini(app, edge),
         MiniMsg::Placed(window) => dawsha_winsafe::keep_on_screen(window),
-        MiniMsg::Rested(moves) if moves == app.mini.moves => super::windows::save_mini_bounds(app),
+        MiniMsg::Rested(moves) if moves == app.mini.moves => {
+            return super::windows::mini_rested(app)
+        }
         MiniMsg::Rested(_) => {}
     }
     Task::none()

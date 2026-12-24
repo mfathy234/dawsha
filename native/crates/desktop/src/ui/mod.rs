@@ -44,6 +44,7 @@ pub mod fold;
 pub mod fonts;
 pub mod frame;
 pub mod frame_icons;
+mod frame_limit;
 pub mod glyph_fonts;
 pub mod grid;
 mod grid_scroll;
@@ -69,6 +70,7 @@ pub mod marks;
 pub mod menu;
 pub mod mission;
 pub mod motion;
+mod moves;
 pub mod nav;
 pub mod note_list;
 pub mod notice;
@@ -188,6 +190,7 @@ pub use field::{
 };
 pub use file_mark::{file_mark, folder_mark, MARK_WIDTH};
 pub use file_row::{file_row, found_row, shorten_folder, FileRow, FoundRow, FOUND_H};
+pub use frame_limit::{frame_limit, Pace};
 pub use height_grip::height_grip;
 pub use highlight::{found_text, hit_row};
 pub use hover::{hover_actions, hover_area};
@@ -215,6 +218,7 @@ pub use menu::{
     menu_row, menu_separator, popup_centered, popup_layer, press_row, press_row_calm,
     press_row_lit, toast, Anchor,
 };
+pub use moves::on_moves;
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;

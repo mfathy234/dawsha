@@ -600,7 +600,7 @@ pub(super) fn update(app: &mut App, message: TermMsg) -> Task<Msg> {
             };
             let session = pane.snapshot.session;
             app.focused = i;
-            let at = app.term.pointer;
+            let at = app.term.pointer.get();
             app.term.origin =
                 iced::Point::new(app.cursor_position.x - at.x, app.cursor_position.y - at.y);
             if let Some((folder, file)) = term_paths::under_pointer(app, i) {

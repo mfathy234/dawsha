@@ -455,7 +455,7 @@ pub(super) fn update(app: &mut App, message: SessionsMsg) -> Task<Msg> {
             resize_all(app);
         }
         SessionsMsg::OpenLink(url) => open_link(app, &url),
-        SessionsMsg::Unhover => app.hover = None,
+        SessionsMsg::Unhover => app.hover.set(None),
     }
     Task::none()
 }

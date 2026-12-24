@@ -4,12 +4,14 @@
 
 use crate::app::App;
 use iced::futures::Stream;
-use iced::Point;
+use iced::{window, Point};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use tokio::sync::{watch, Notify};
 
+/// The shortest time between two reads of what arrives, however fast the window draws.
+const APART: Duration = Duration::from_millis(8);
 /// The longest wait for the window to draw, for when it has stopped drawing.
 const NO_FRAME: Duration = Duration::from_millis(100);
 /// Clocks, timers and checks while the window shows.
@@ -28,6 +30,8 @@ static ARRIVED: Notify = Notify::const_new();
 static PRINTED: Notify = Notify::const_new();
 static FRAMES: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::new(0));
 static POINTER: AtomicU64 = AtomicU64::new(NO_POINTER);
+/// Windows on the move and where each has got to.
+static MOVING: Mutex<Vec<(window::Id, Point)>> = Mutex::new(Vec::new());
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 
 /// Something for the window arrived on another thread: a tick follows within a frame.
@@ -59,6 +63,27 @@ pub fn pointer() -> Option<Point> {
             f32::from_bits(bits as u32),
         )
     })
+}
+
+/// A window moved. True for the first move only: the rest are kept for [`moved_to`], since a message for each would
+/// redraw every window hundreds of times during one drag.
+pub fn window_moved(id: window::Id, to: Point) -> bool {
+    let Ok(mut moving) = MOVING.lock() else {
+        return true;
+    };
+    if let Some((_, at)) = moving.iter_mut().find(|(moved, _)| *moved == id) {
+        *at = to;
+        return false;
+    }
+    moving.push((id, to));
+    true
+}
+
+/// Where the window has got to since its first move; its next move counts as a first one again.
+pub fn moved_to(id: window::Id) -> Option<Point> {
+    let mut moving = MOVING.lock().ok()?;
+    let place = moving.iter().position(|(moved, _)| *moved == id)?;
+    Some(moving.swap_remove(place).1)
 }
 
 /// Whether pointer moves are sent as messages: only while something is being dragged.
@@ -104,7 +129,9 @@ fn paced(arrived: &'static Notify, shown: bool) -> impl Stream<Item = ()> {
         move |frames: Option<watch::Receiver<u64>>| async move {
             if let Some(mut frames) = frames {
                 if shown {
+                    let apart = tokio::time::sleep(APART);
                     let _ = tokio::time::timeout(NO_FRAME, frames.changed()).await;
+                    apart.await;
                 } else {
                     tokio::time::sleep(HIDDEN_OUTPUT).await;
                 }

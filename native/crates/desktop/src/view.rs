@@ -1266,7 +1266,6 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
     }
     let focused = i == app.focused;
     let mut terminal = mouse_area(terminal_text(app, pane, focused, i, p))
-        .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)
         .on_double_click(Msg::DoubleClick(i))
@@ -1276,9 +1275,10 @@ fn pane_body<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<
     if terminal::hovered_web(app, pane, i).is_some() {
         terminal = terminal.interaction(iced::mouse::Interaction::Pointer);
     }
+    let terminal = crate::ui::on_moves(terminal, move |point| app.pointer_over(i, point));
     let terminal: Element<'a, Msg> = match app.terminal_caret(i) {
         Some(at) => crate::ui::ime::caret(terminal, at),
-        None => terminal.into(),
+        None => terminal,
     };
     let mut body: Element<'a, Msg> = container(terminal)
         .padding(PANE_PAD)

@@ -244,6 +244,10 @@ fn boot() -> (App, Task<Msg>) {
     (app, Task::batch(tasks))
 }
 
+fn framed(app: &App, window: window::Id) -> iced::Element<'_, Msg> {
+    dawsha_desktop::ui::frame_limit(view(app, window))
+}
+
 fn subscription(app: &App) -> Subscription<Msg> {
     wake::set_dragging(app.drags_pointer());
     let mut parts = vec![
@@ -257,7 +261,13 @@ fn subscription(app: &App) -> Subscription<Msg> {
             None
         }),
         keys(app),
-        window::events().map(|(id, event)| Msg::Window(id, event)),
+        iced::event::listen_with(|event, _status, id| match event {
+            iced::Event::Window(window::Event::Moved(to)) => {
+                wake::window_moved(id, to).then_some(Msg::Window(id, window::Event::Moved(to)))
+            }
+            iced::Event::Window(event) => Some(Msg::Window(id, event)),
+            _ => None,
+        }),
         away_subscription(),
         time::every(Duration::from_secs(5)).map(|_| Msg::TaskbarPoll),
     ];
@@ -435,7 +445,11 @@ fn main() -> iced::Result {
     if let Ok(mut held) = HANDOVER.lock() {
         *held = Some(receiver);
     }
-    let mut app = iced::daemon(boot, update, view);
+    // Waiting for the screen would hold up both windows, for as long as the slower of two screens takes.
+    let mut app = iced::daemon(boot, update, framed).settings(iced::Settings {
+        vsync: false,
+        ..iced::Settings::default()
+    });
     for font in dawsha_desktop::ui::fonts::FILES {
         app = app.font(*font);
     }

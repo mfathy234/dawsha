@@ -590,10 +590,7 @@ pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<M
 
 fn mini_event(app: &mut App, id: window::Id, event: window::Event) -> Task<Msg> {
     match event {
-        // A minimised window reports a place far off every screen, which is not one to remember.
-        window::Event::Moved(Point { x, y }) if x > PARKED && y > PARKED => {
-            remember(app, |b| MiniBounds { x, y, ..b })
-        }
+        window::Event::Moved(to) => mini_moved(app, to),
         window::Event::Resized(size) if size.width > 0.0 && size.height > 0.0 => {
             let folded = app.settings.mini_folded;
             remember(app, |b| MiniBounds {
@@ -603,6 +600,8 @@ fn mini_event(app: &mut App, id: window::Id, event: window::Event) -> Task<Msg> 
             })
         }
         window::Event::CloseRequested => {
+            // Only the place is wanted: the window is going.
+            let _ = catch_up(app, id);
             save_mini_bounds(app);
             app.mini_window = None;
             set_mini_checked(false);
@@ -633,6 +632,35 @@ fn remember(app: &mut App, change: impl FnOnce(MiniBounds) -> MiniBounds) -> Tas
     crate::work::perform(tokio::time::sleep(SETTLE), move |()| {
         Msg::Mini(MiniMsg::Rested(moves))
     })
+}
+
+fn mini_moved(app: &mut App, to: Point) -> Task<Msg> {
+    // A minimised window reports a place far off every screen, which is not one to remember.
+    if to.x <= PARKED || to.y <= PARKED {
+        return Task::none();
+    }
+    remember(app, |b| MiniBounds {
+        x: to.x,
+        y: to.y,
+        ..b
+    })
+}
+
+/// The Mini window's latest place, which moves after the first do not report.
+fn catch_up(app: &mut App, id: window::Id) -> Task<Msg> {
+    crate::wake::moved_to(id).map_or_else(Task::none, |to| mini_moved(app, to))
+}
+
+/// The Mini window has been still for a moment, or is still on the move: then its place is taken again later.
+pub(super) fn mini_rested(app: &mut App) -> Task<Msg> {
+    let moves = app.mini.moves;
+    let again = app
+        .mini_window
+        .map_or_else(Task::none, |id| catch_up(app, id));
+    if app.mini.moves == moves {
+        save_mini_bounds(app);
+    }
+    again
 }
 
 /// Writes the Mini window's place if it changed since it was last written.

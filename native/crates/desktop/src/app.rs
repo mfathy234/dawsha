@@ -979,7 +979,8 @@ pub struct App {
     /// How far up from the window's bottom the notice in its corner reached when last drawn; 0 without one.
     pub notice_reach: std::rc::Rc<std::cell::Cell<f32>>,
     /// Where the mouse is over a pane: (pane index, cell).
-    hover: Option<(usize, Point)>,
+    /// The terminal cell under the pointer; most moves only change this and send no message.
+    hover: std::cell::Cell<Option<(usize, Point)>>,
     pub(crate) dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
@@ -2138,7 +2139,12 @@ pub enum Msg {
 impl App {
     /// Returns the pane and terminal cell currently under the pointer, when known.
     pub fn hovered_cell(&self) -> Option<(usize, Point)> {
-        self.hover
+        self.hover.get()
+    }
+
+    /// Takes note of the pointer over terminal `i`; the message to send when that changes what is shown or told.
+    pub fn pointer_over(&self, i: usize, at: iced::Point) -> Option<Msg> {
+        pointer::noted(self, i, at).then_some(Msg::Hover(i, at))
     }
 
     /// Whether Run and Debug has been used, so its events need reading.
@@ -2416,7 +2422,7 @@ impl App {
             pip_ui: Default::default(),
             pip_seated: Default::default(),
             notice_reach: Default::default(),
-            hover: None,
+            hover: std::cell::Cell::default(),
             dragging: false,
             window_focused: true,
             window_is_focused: true,

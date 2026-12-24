@@ -14,6 +14,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};
 
 const READ_EVERY: Duration = Duration::from_secs(2);
+/// The same while no window of Dawsha shows.
+const HIDDEN_EVERY: Duration = Duration::from_secs(15);
 
 /// One read of the status folder.
 #[derive(Debug, Clone)]
@@ -90,10 +92,15 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
 }
 
 fn status_tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let every = if crate::wake::seen(app) {
+        READ_EVERY
+    } else {
+        HIDDEN_EVERY
+    };
     if app
         .live
         .read_at
-        .is_some_and(|at| now.duration_since(at) < READ_EVERY)
+        .is_some_and(|at| now.duration_since(at) < every)
     {
         return Task::none();
     }
