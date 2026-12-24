@@ -12,6 +12,8 @@ use iced::{Point, Size};
 pub const DEFAULT_SIZE: Size = Size::new(360.0, 480.0);
 /// The smallest and largest sizes the Mini window may take.
 pub const MIN_SIZE: Size = Size::new(300.0, 120.0);
+/// The header and the padding round it.
+pub const FOLDED_HEIGHT: f32 = 52.0;
 pub const MAX_SIZE: Size = Size::new(480.0, 640.0);
 
 /// The status shown beside a session.
@@ -130,19 +132,20 @@ pub fn summary(rows: &[Row]) -> String {
 
 /// The settings a new Mini window opens with: the saved place and size, or the default size at
 /// the window manager's choice of place. It stays on top and out of the taskbar, as Dawsha 1's does.
-pub fn window_settings(saved: Option<MiniBounds>) -> window::Settings {
+pub fn window_settings(saved: Option<MiniBounds>, folded: bool) -> window::Settings {
     let (size, position) = match saved {
         Some(b) => (
-            clamp_size(Size::new(b.width, b.height)),
+            shown_size(Size::new(b.width, b.height), folded),
             window::Position::Specific(Point::new(b.x, b.y)),
         ),
-        None => (DEFAULT_SIZE, window::Position::Default),
+        None => (shown_size(DEFAULT_SIZE, folded), window::Position::Default),
     };
+    let (least, most) = size_limits(folded);
     window::Settings {
         size,
         position,
-        min_size: Some(MIN_SIZE),
-        max_size: Some(MAX_SIZE),
+        min_size: Some(least),
+        max_size: Some(most),
         decorations: false,
         level: window::Level::AlwaysOnTop,
         exit_on_close_request: false,
@@ -151,6 +154,37 @@ pub fn window_settings(saved: Option<MiniBounds>) -> window::Settings {
             ..Default::default()
         },
         ..window::Settings::default()
+    }
+}
+
+/// The smallest and largest the window may be. Folded, only its width changes.
+pub fn size_limits(folded: bool) -> (Size, Size) {
+    if folded {
+        (
+            Size::new(MIN_SIZE.width, FOLDED_HEIGHT),
+            Size::new(MAX_SIZE.width, FOLDED_HEIGHT),
+        )
+    } else {
+        (MIN_SIZE, MAX_SIZE)
+    }
+}
+
+/// The window's size for a saved one: folded, it is as high as its header.
+pub fn shown_size(saved: Size, folded: bool) -> Size {
+    let open = clamp_size(saved);
+    if folded {
+        Size::new(open.width, FOLDED_HEIGHT)
+    } else {
+        open
+    }
+}
+
+/// The height to keep after a resize: the one to unfold to stays while the window is folded.
+pub fn kept_height(kept: f32, resized: f32, folded: bool) -> f32 {
+    if folded || resized < MIN_SIZE.height {
+        kept
+    } else {
+        resized
     }
 }
 

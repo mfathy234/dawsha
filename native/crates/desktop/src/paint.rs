@@ -26,7 +26,7 @@ pub fn paint(look: Look, p: &Palette, dark: bool, text: &str) -> Paint {
     let (fg, bg) = if look.flags & INVERSE != 0 {
         (bg.unwrap_or(p.well), Some(fg))
     } else {
-        (fg, bg)
+        (fg, bg.map(|bg| quieted(bg, p, dark)))
     };
     let fg = if contrast::drawn(text) {
         fg
@@ -61,6 +61,18 @@ pub fn paint(look: Look, p: &Palette, dark: bool, text: &str) -> Paint {
         font,
         underline: look.flags & UNDERLINE != 0,
         strike: look.flags & STRIKE != 0,
+    }
+}
+
+/// A program that cannot tell the theme is light prints its blocks on a near-grey dark ground, which shows as a slab;
+/// they sit on the quiet surface instead. Coloured grounds, such as a diff's, keep their meaning.
+fn quieted(bg: Color, p: &Palette, dark: bool) -> Color {
+    let high = bg.r.max(bg.g).max(bg.b);
+    let low = bg.r.min(bg.g).min(bg.b);
+    if !dark && high <= 96.0 / 255.0 && high - low <= 20.0 / 255.0 {
+        p.well
+    } else {
+        bg
     }
 }
 

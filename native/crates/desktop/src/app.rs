@@ -700,6 +700,8 @@ pub struct App {
     pub show_more: bool,
     /// "Limits by agent" is open under the top bar.
     pub show_limits: bool,
+    /// Whether the limits popover was opened from the sidebar's foot.
+    pub limits_at_foot: bool,
     /// `dawsha update-agents`, while it looks and asks.
     pub agent_update: self::agent_update::AgentUpdate,
     /// The saved sessions for the current folder, once listed; None while loading.
@@ -1588,6 +1590,8 @@ pub enum Msg {
     AccountMenu(Option<String>),
     /// Opens or closes "Limits by agent" under the top bar's rings.
     ToggleLimits,
+    /// The same, from the sidebar's foot, so that the popover opens beside it.
+    ToggleLimitsAtFoot,
     /// The question of `dawsha update-agents`.
     AgentUpdate(self::agent_update::AgentUpdateMsg),
     /// Something pressed inside that popover: it closes and the message is handled.
@@ -2243,6 +2247,7 @@ impl App {
             ask: AskState::default(),
             show_more: false,
             show_limits: false,
+            limits_at_foot: false,
             agent_update: Default::default(),
             resumable: None,
             resume_missing: Vec::new(),
@@ -3443,7 +3448,13 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::AccountMenu(id) => app.panel.accounts.account_menu = id,
         Msg::AgentUpdate(message) => return self::agent_update::update(app, message),
+        Msg::ToggleLimitsAtFoot => {
+            let task = update(app, Msg::ToggleLimits);
+            app.limits_at_foot = true;
+            return task;
+        }
         Msg::ToggleLimits => {
+            app.limits_at_foot = false;
             app.show_limits = !app.show_limits;
             if app.show_limits {
                 self::panel::accounts_read(app);
@@ -4429,7 +4440,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::MiniUnhide => app.mini_hidden.clear(),
         Msg::MiniToggleFold => {
-            change_settings(app, |settings| settings.mini_folded = !settings.mini_folded)
+            change_settings(app, |settings| settings.mini_folded = !settings.mini_folded);
+            return self::windows::fold_mini(app);
         }
         Msg::MiniToggleCompact => change_settings(app, |settings| {
             settings.mini_compact = !settings.mini_compact
