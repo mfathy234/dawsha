@@ -491,8 +491,12 @@ impl InChatUi {
             .collect()
     }
 
-    /// Compares a read's [`Self::marks`] with those before. The first read only learns what is there.
-    pub fn observe(&mut self, next: std::collections::HashMap<String, String>) {
+    /// Compares a read's [`Self::marks`] with those before, which it hands back so that they are
+    /// let go off the window's thread. The first read only learns what is there.
+    pub fn observe(
+        &mut self,
+        next: std::collections::HashMap<String, String>,
+    ) -> std::collections::HashMap<String, String> {
         let now = std::time::Instant::now();
         self.fresh
             .retain(|_, (at, _)| now.duration_since(*at) < LIVE);
@@ -504,7 +508,7 @@ impl InChatUi {
                 }
             }
         }
-        self.seen = Some(next);
+        self.seen.replace(next).unwrap_or_default()
     }
 
     /// Forgets what was read, for another session.
@@ -656,6 +660,8 @@ pub struct SessionState {
     pub inventory: ChatInventory,
     /// The Files card's tree of `inventory.files`, made with the read.
     pub file_tree: crate::chat_files::FileTree,
+    /// The read before this one, kept until the next read lets it go off the window's thread.
+    pub(crate) spent: Option<Box<crate::chat_files::InventoryRead>>,
     /// True while the focused transcript inventory is being refreshed.
     pub inventory_loading: bool,
     /// When the focused transcript inventory was last refreshed.

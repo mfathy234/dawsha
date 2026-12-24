@@ -52,3 +52,60 @@ fn reads_every_record_including_the_middle_of_a_long_transcript_and_out_of_order
         );
     }
 }
+
+#[test]
+fn a_grown_transcript_is_read_from_where_it_stopped_and_a_cut_one_from_its_start() {
+    use std::io::Write;
+    let dir = scratch("grown");
+    let record =
+        |minute: i64| format!(r#"{{"timestamp":"{}","content":"made up"}}"#, at(minute)) + "\n";
+    let first: String = [0, 3, 40].into_iter().map(record).collect();
+    let path = dir.join("session.jsonl");
+    fs::write(&path, &first).expect("a transcript file");
+    let reader = WorkSpanReader::new();
+    reader.read(&path, Agent::Claude).expect("spans");
+    assert_eq!(reader.bytes_read(), first.len() as u64);
+
+    // Later work, a time that joins the two earlier spans, and a half-written record.
+    let more: String = [44, 90, 20, 8, 13, 17, 25, 30, 35]
+        .into_iter()
+        .map(record)
+        .collect();
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .expect("open");
+    file.write_all(more.as_bytes()).expect("append");
+    file.write_all(br#"{"timestamp":"2026-10-1"#)
+        .expect("append half a record");
+    drop(file);
+    let grown = reader
+        .read(&path, Agent::Claude)
+        .expect("spans after growth");
+    assert_eq!(reader.bytes_read(), (first.len() + more.len()) as u64);
+    let fresh = WorkSpanReader::new()
+        .read(&path, Agent::Claude)
+        .expect("a full read");
+    assert_eq!(grown, fresh);
+    assert_eq!(
+        grown.as_slice(),
+        [
+            (base(), base() + 44 * 60_000),
+            (base() + 90 * 60_000, base() + 91 * 60_000)
+        ]
+    );
+
+    let short = record(200);
+    fs::write(&path, &short).expect("a shorter transcript");
+    let cut = reader
+        .read(&path, Agent::Claude)
+        .expect("spans after the cut");
+    assert_eq!(
+        cut.as_slice(),
+        [(base() + 200 * 60_000, base() + 201 * 60_000)]
+    );
+    assert_eq!(
+        reader.bytes_read(),
+        (first.len() + more.len() + short.len()) as u64
+    );
+}
