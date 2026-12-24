@@ -58,19 +58,21 @@ jobs:
         shell: pwsh
         working-directory: native
         run: pwsh packaging/build.ps1
-      # The way Dawsha 1 runs it when it updates itself while quitting: silent, and no window afterwards.
+      # /NORUN opens no window: Start-Process -Wait would wait for that window too. The update from Dawsha 1,
+      # which does open one, is tried by native/packaging/try-update.ps1 on every pull request.
       - name: Install it silently, look at it and remove it
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $dist = "native/target/dist"
           $home2 = "$env:LOCALAPPDATA\Programs\NativeDawsha"
           $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Dawsha.lnk"
-          Start-Process "$dist/Dawsha-Setup-$env:VERSION.exe" -ArgumentList '--updated', '/S' -Wait
+          Start-Process "$dist/Dawsha-Setup-$env:VERSION.exe" -ArgumentList '/S', '/NORUN' -Wait
           foreach ($file in "$home2\dawsha-native.exe", "$home2\dawsha-supervisor.exe", "$home2\Uninstall.exe", $shortcut) {
             if (-not (Test-Path $file)) { throw "missing after the installation: $file" }
           }
-          if (Get-Process dawsha-native -ErrorAction SilentlyContinue) { throw "a window was opened while quitting" }
-          Start-Process "$home2\Uninstall.exe" -ArgumentList '/S', "_?=$home2" -Wait
+          if (Get-Process dawsha-native -ErrorAction SilentlyContinue) { throw "a window was opened" }
+          Start-Process "$home2\Uninstall.exe" -ArgumentList '/S' -Wait
           if (Test-Path "$home2\dawsha-native.exe") { throw "the uninstaller left the program behind" }
       - name: Create the draft release
         shell: pwsh
