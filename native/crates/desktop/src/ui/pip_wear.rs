@@ -52,19 +52,27 @@ pub fn colors(coat: Coat) -> Colors {
         Coat::Azure => [0x2563eb, 0x7dd3fc, 0x2563eb, 0x1e293b, 0xfb7185],
         Coat::Grape => [0x7c3aed, 0xc4b5fd, 0x7c3aed, 0x231a3d, 0xfb7185],
         Coat::Jade => [0x059669, 0x6ee7b7, 0x059669, 0x10261f, 0xfb7185],
-        Coat::Clay => [0xd97a56, 0xb95f3f, 0xc86a47, 0x2e1a12, 0xf7867a],
-        Coat::Oat => [0xead2ab, 0xcfae7d, 0xc4975f, 0x2c1b10, 0xee7f7a],
-        Coat::Umber => [0x9a5a3c, 0x7a432b, 0x8a4e33, 0x1d0f09, 0xe8737a],
-        Coat::Onyx => [0x2b303b, 0x1c2029, 0x5eead4, 0x12141b, 0xf58b98],
-        Coat::Slate => [0x55657d, 0x435066, 0xfbbf24, 0x111722, 0xf5878f],
-        Coat::Paper => [0xe6e9f0, 0xc3c9d6, 0x818cf8, 0x14101c, 0xe4707c],
-        Coat::Aurora => [0x4fb0f2, 0x2f8fd6, 0x3a9ee6, 0x14163a, 0xff8f9f],
-        Coat::Nebula => [0x8b7cf6, 0x6c5bdc, 0x7a69ea, 0x17102e, 0xf08298],
-        Coat::Comet => [0x5563d6, 0x3f4bb4, 0x4956c4, 0x120d24, 0xe8748a],
+        // The pixel mascots: the body is what their swatch shows.
+        Coat::Terracotta => [0xd97757, 0xb65f43, 0xd97757, 0x1e1816, 0xf7867a],
+        Coat::Moss => [0x7ca66a, 0x618752, 0x7ca66a, 0x17200f, 0xf7867a],
+        Coat::Denim => [0x6f8fd0, 0x5673b0, 0x6f8fd0, 0x131a2b, 0xf7867a],
+        Coat::Iris => [0x7a9dff, 0x3941ff, 0xb1a7ff, 0x15163a, 0xf58b98],
+        Coat::Lagoon => [0x3fbdbd, 0x137a99, 0x8fdccf, 0x0c2a30, 0xf58b98],
+        Coat::Orchid => [0xc47ae6, 0x8636c8, 0xe9aaf0, 0x26103a, 0xf58b98],
+        Coat::Prism => [0x4285f4, 0x34a853, 0xfbbc04, 0x14163a, 0xff8f9f],
+        Coat::Sunset => [0xec4899, 0x8b5cf6, 0xfbbf24, 0x2a0f24, 0xff8f9f],
+        Coat::Glacier => [0x06b6d4, 0x2563eb, 0x7dd3fc, 0x0b1f3a, 0xff8f9f],
     };
     let worn = match coat {
-        Coat::Peach | Coat::Apricot | Coat::Cream | Coat::Berry | Coat::Twilight => TEAL,
+        Coat::Peach
+        | Coat::Apricot
+        | Coat::Cream
+        | Coat::Berry
+        | Coat::Twilight
+        | Coat::Terracotta => TEAL,
         Coat::Smoke | Coat::Sage => BERRY,
+        // Gold is lost on a rainbow's warm crown.
+        Coat::Prism | Coat::Sunset => TEAL,
         _ => GOLD,
     };
     Colors {

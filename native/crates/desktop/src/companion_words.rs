@@ -135,7 +135,7 @@ static FEN: Voice = voice!(
 );
 
 static DOT: Voice = voice!(
-    "Dot", next: "Quill", kind: "A helper bot", play: "Toss a data cube",
+    "Dot", next: "Claude", kind: "A helper bot", play: "Toss a data cube",
     about: ", a little bot that sits in the window. It thinks while sessions work, waves when one needs you and sleeps when nothing runs.",
     intro: [
         "Hi, I am Dot. I am here to keep an eye on things.",
@@ -148,46 +148,47 @@ static DOT: Voice = voice!(
     eager: false
 );
 
-static QUILL: Voice = voice!(
-    "Quill", next: "Bit", kind: "Warm and thoughtful", play: "Fly a paper plane",
-    about: ", a small writer who sits in the window. It takes notes while sessions work, frets when one needs you and sleeps when nothing runs.",
+static CLAUDE: Voice = voice!(
+    "Claude", next: "Codex", kind: "A blocky helper", play: "Slide a mug",
+    about: ", a little pixel block on four legs that sits in the window. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
     intro: [
-        "Hello, I am Quill. I will take the notes.",
+        "Hi, I am Claude, the pixel one. Happy to sit here.",
         "I watch your sessions. I hop when one finishes and fret when one needs you.",
-        "I notice when you type. Say hello, or move me wherever suits you.",
+        "I notice when you type, too. Pet me, or drag me anywhere you like.",
         "Right-click me for options. To send me off, turn me off in Settings, then Companion.",
     ],
-    hello: "Quill, at your side.", goodbye: "Until the next page", focus: "Focus done. Well written",
-    quiet_day: "Quiet so far. A fine day to think.", working: "Taking notes",
-    watching: "I am taking notes.",
+    hello: "Claude, ready to help.", goodbye: "Good luck out there", focus: "Focus done. Nicely thought",
+    quiet_day: "Quiet so far. Room to think.", working: "Thinking it over",
+    watching: "I am thinking along.",
     eager: false
 );
 
-static BIT: Voice = voice!(
-    "Bit", next: "Nova", kind: "Quick and precise", play: "Flip a key cap",
-    about: ", a little engineer who sits in the window. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
+static CODEX: Voice = voice!(
+    "Codex", next: "Antigravity", kind: "A prompt cloud", play: "Float a duck",
+    about: ", a little pixel cloud with a prompt for a face. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
     intro: [
-        "Bit here. Ready when you are.",
+        "> hello. I am Codex, the pixel one.",
         "I watch your sessions. I hop when one finishes and fret when one needs you.",
-        "I notice when you type. Tap me, or drag me anywhere.",
+        "I notice when you type, too. Tap me, or drag me anywhere.",
         "Right-click me for options. To switch me off, open Settings, then Companion.",
     ],
-    hello: "Bit is ready.", goodbye: "Logging off", focus: "Focus done. Clean run",
-    quiet_day: "Quiet so far. All green.", working: "Compiling", watching: "I am on the logs.",
+    hello: "Codex is at the prompt.", goodbye: "exit 0", focus: "Focus done. All passing",
+    quiet_day: "Quiet so far. Cursor blinking.", working: "Running",
+    watching: "I am following the output.",
     eager: false
 );
 
-static NOVA: Voice = voice!(
-    "Nova", next: "Pip", kind: "Light and playful", play: "Spin a planet",
-    about: ", a tiny explorer who floats in the window. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
+static ANTIGRAVITY: Voice = voice!(
+    "Antigravity", next: "Pip", kind: "A floating arch", play: "Bump a balloon",
+    about: ", a little pixel rainbow arch that floats in the window. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
     intro: [
-        "Hi, I am Nova! I float around here.",
+        "Hi, I am Antigravity, the pixel one. I float.",
         "I watch your sessions. I hop when one finishes and fret when one needs you.",
         "I notice when you type, too. Pet me, or float me anywhere you like.",
         "Right-click me for options. To send me home, turn me off in Settings, then Companion.",
     ],
-    hello: "Nova has landed. Almost.", goodbye: "Back to orbit", focus: "Focus done. Stellar",
-    quiet_day: "Quiet so far. Calm skies.", working: "Orbiting", watching: "I am circling them.",
+    hello: "Antigravity is up.", goodbye: "Drifting off", focus: "Focus done. Lifted",
+    quiet_day: "Quiet so far. Light as air.", working: "Hovering", watching: "I am over them.",
     eager: true
 );
 
@@ -210,9 +211,9 @@ impl Who {
             Self::Pim => &PIM,
             Self::Fen => &FEN,
             Self::Dot => &DOT,
-            Self::Quill => &QUILL,
-            Self::Bit => &BIT,
-            Self::Nova => &NOVA,
+            Self::Claude => &CLAUDE,
+            Self::Codex => &CODEX,
+            Self::Antigravity => &ANTIGRAVITY,
         }
     }
 

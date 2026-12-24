@@ -18,7 +18,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
-- **Seven companions:** Nilo, Pim, Fen, Dot, Quill, Bit and Nova join Pip and Mishmish, each with three colours, their own moods, toys and words. Choose one in the companion's **Customize** window.
+- **Seven companions:** Nilo, Pim, Fen, Dot and pixel Claude, Codex and Antigravity join Pip and Mishmish, each with three colours, their own moods, toys and words. Choose one in the companion's **Customize** window.
 
 ### Changed
 

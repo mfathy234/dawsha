@@ -4,9 +4,7 @@
 
 use super::pip_wear::{self, colors, Colors};
 use super::svg_path::svg_path;
-use super::{
-    pip_bit, pip_cat, pip_dot, pip_fen, pip_nilo, pip_nova, pip_person, pip_pim, pip_quill, pip_toy,
-};
+use super::{pip_cat, pip_dot, pip_fen, pip_nilo, pip_person, pip_pim, pip_pixel, pip_toy};
 use crate::companion::Mood;
 use crate::companion_prefs::{Accessory, Coat, Who};
 use crate::gesture::Pose;
@@ -120,6 +118,10 @@ pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
     if pose.look != (0.0, 0.0) {
         pip.look = pose.look;
     }
+    if pip_pixel::is_pixel(pip.who) {
+        pip_pixel::draw(frame, &pip, asleep, scale);
+        return;
+    }
     frame.scale(scale);
     let wear = colors(pip.coat);
     frame.with_save(|f| {
@@ -138,18 +140,7 @@ pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
             Who::Pim => pip_person::draw(f, &pip_pim::PIM, pip, (asleep, eyes, mouth), wear, scale),
             Who::Fen => pip_person::draw(f, &pip_fen::FEN, pip, (asleep, eyes, mouth), wear, scale),
             Who::Dot => pip_dot::draw(f, pip, asleep, wear, scale),
-            Who::Quill => pip_person::draw(
-                f,
-                &pip_quill::QUILL,
-                pip,
-                (asleep, eyes, mouth),
-                wear,
-                scale,
-            ),
-            Who::Bit => pip_person::draw(f, &pip_bit::BIT, pip, (asleep, eyes, mouth), wear, scale),
-            Who::Nova => {
-                pip_person::draw(f, &pip_nova::NOVA, pip, (asleep, eyes, mouth), wear, scale)
-            }
+            Who::Claude | Who::Codex | Who::Antigravity => {}
         }
     });
     if let Some(toy) = pose.toy {

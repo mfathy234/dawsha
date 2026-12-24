@@ -13,9 +13,9 @@ pub enum Who {
     Pim,
     Fen,
     Dot,
-    Quill,
-    Bit,
-    Nova,
+    Claude,
+    Codex,
+    Antigravity,
 }
 
 /// The coats: five for Pip, five for Mishmish, then three each for the others, in the order
@@ -45,15 +45,15 @@ pub enum Coat {
     Azure,
     Grape,
     Jade,
-    Clay,
-    Oat,
-    Umber,
-    Onyx,
-    Slate,
-    Paper,
-    Aurora,
-    Nebula,
-    Comet,
+    Terracotta,
+    Moss,
+    Denim,
+    Iris,
+    Lagoon,
+    Orchid,
+    Prism,
+    Sunset,
+    Glacier,
 }
 
 /// What Pip wears on top of the coat.
@@ -113,9 +113,9 @@ saved_names!(
     (Pim, "pim", "Pim"),
     (Fen, "fen", "Fen"),
     (Dot, "dot", "Dot"),
-    (Quill, "quill", "Quill"),
-    (Bit, "bit", "Bit"),
-    (Nova, "nova", "Nova")
+    (Claude, "claude", "Claude"),
+    (Codex, "codex", "Codex"),
+    (Antigravity, "antigravity", "Antigravity")
 );
 saved_names!(
     Coat,
@@ -141,15 +141,15 @@ saved_names!(
     (Azure, "azure", "Azure"),
     (Grape, "grape", "Grape"),
     (Jade, "jade", "Jade"),
-    (Clay, "clay", "Clay"),
-    (Oat, "oat", "Oat"),
-    (Umber, "umber", "Umber"),
-    (Onyx, "onyx", "Onyx"),
-    (Slate, "slate", "Slate"),
-    (Paper, "paper", "Paper"),
-    (Aurora, "aurora", "Aurora"),
-    (Nebula, "nebula", "Nebula"),
-    (Comet, "comet", "Comet")
+    (Terracotta, "terracotta", "Terracotta"),
+    (Moss, "moss", "Moss"),
+    (Denim, "denim", "Denim"),
+    (Iris, "iris", "Iris"),
+    (Lagoon, "lagoon", "Lagoon"),
+    (Orchid, "orchid", "Orchid"),
+    (Prism, "prism", "Prism"),
+    (Sunset, "sunset", "Sunset"),
+    (Glacier, "glacier", "Glacier")
 );
 saved_names!(
     Accessory,
@@ -204,9 +204,9 @@ const WARDROBES: [Wardrobe; Who::ALL.len()] = {
         of("pimPalette", (13, 16), [Marigold, Pine, Marigold]),
         of("fenPalette", (16, 19), [Clover, Clover, Twilight]),
         of("dotPalette", (19, 22), [Azure, Jade, Azure]),
-        of("quillPalette", (22, 25), [Clay, Oat, Clay]),
-        of("bitPalette", (25, 28), [Onyx, Onyx, Slate]),
-        of("novaPalette", (28, 31), [Aurora, Aurora, Comet]),
+        of("claudePalette", (22, 25), [Terracotta, Moss, Terracotta]),
+        of("codexPalette", (25, 28), [Iris, Lagoon, Iris]),
+        of("antigravityPalette", (28, 31), [Prism, Glacier, Sunset]),
     ]
 };
 
@@ -239,13 +239,14 @@ impl Accessory {
             ),
             Who::Pim => matches!(self, Self::None | Self::Glasses | Self::Flower),
             Who::Dot => matches!(self, Self::None | Self::Bow | Self::Flower),
-            Who::Quill | Who::Nova => {
+            Who::Claude => !matches!(self, Self::Cap | Self::Scarf | Self::PartyHat),
+            Who::Codex => !matches!(
+                self,
+                Self::Cap | Self::Scarf | Self::PartyHat | Self::Glasses
+            ),
+            Who::Antigravity => {
                 matches!(self, Self::None | Self::Bow | Self::Glasses | Self::Flower)
             }
-            Who::Bit => matches!(
-                self,
-                Self::None | Self::Glasses | Self::Headphones | Self::BowTie
-            ),
         }
     }
 }
@@ -312,9 +313,9 @@ const KNOWN_KEYS: [&str; 26] = [
     "pimPalette",
     "fenPalette",
     "dotPalette",
-    "quillPalette",
-    "bitPalette",
-    "novaPalette",
+    "claudePalette",
+    "codexPalette",
+    "antigravityPalette",
     "focusUntil",
     "introSeen",
     "x",
