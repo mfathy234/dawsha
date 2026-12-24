@@ -198,6 +198,7 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
     let generation = app.panel.session.inventory_generation;
     let homes = app.locations.sessions.clone();
     let reader = app.panel.session.reader.clone();
+    let spent = app.panel.session.spent.take();
     let request = app.panes.get(app.focused).and_then(request_for);
     let Some(request) = request else {
         app.panel.session.inventory_loading = false;
@@ -216,6 +217,8 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
             let work_id = session_id.clone();
             let work_folder = folder.clone();
             let result = tokio::task::spawn_blocking(move || {
+                // Freeing a long session's last read takes milliseconds: done here.
+                drop(spent);
                 let Some(homes) = homes else {
                     return Ok(InventoryRead::default());
                 };
@@ -271,9 +274,14 @@ pub(super) fn inventory_loaded(
     state.inventory_loaded_at = Some(Instant::now());
     match result {
         Ok(read) => {
-            state.ui.observe(read.marks);
-            state.inventory = read.inventory;
-            state.file_tree = read.tree;
+            let marks = state.ui.observe(read.marks);
+            let inventory = std::mem::replace(&mut state.inventory, read.inventory);
+            let tree = std::mem::replace(&mut state.file_tree, read.tree);
+            state.spent = Some(Box::new(InventoryRead {
+                inventory,
+                tree,
+                marks,
+            }));
             state.inventory_error = None;
         }
         Err(error) => state.inventory_error = Some(error),
