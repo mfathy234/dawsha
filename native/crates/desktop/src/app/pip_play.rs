@@ -40,7 +40,7 @@ pub(super) fn pleased(app: &mut App) {
     let gesture = match app.settings.pip.who {
         Who::Pip => Gesture::Wag,
         Who::Mishmish => Gesture::SlowBlink,
-        Who::Nilo | Who::Pim | Who::Fen | Who::Dot => Gesture::Wave,
+        _ => Gesture::Wave,
     };
     start(app, gesture);
 }

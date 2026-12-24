@@ -14,11 +14,11 @@ use iced::{Alignment, Element, Length};
 
 const WIDTH: f32 = 640.0;
 /// The size each companion is drawn at where one is chosen.
-const CHOICE_ART: f32 = 56.0;
+const CHOICE_ART: f32 = 48.0;
 /// The companions in one row of the choice.
 const PER_ROW: usize = 3;
-/// What the dialog takes besides its options: title, the two rows of companions, the button and the padding.
-const AROUND_OPTIONS: f32 = 344.0;
+/// What the dialog takes besides its options: title, the three rows of companions, the button and the padding.
+const AROUND_OPTIONS: f32 = 372.0;
 /// The options never get less than this, however short the window.
 const LEAST_OPTIONS: f32 = 160.0;
 const SWATCH: f32 = 26.0;
@@ -78,7 +78,7 @@ fn choice(app: &App, look: &Look, who: Who, now: std::time::Instant) -> Element<
     ]
     .spacing(SP3)
     .align_y(Alignment::Center);
-    let face = container(face).padding(SP2).width(Length::Fill);
+    let face = container(face).padding(SP1).width(Length::Fill);
     let tile: Element<'static, Msg> = if on {
         ui::filled(look.accent_soft, face, true, true)
     } else {

@@ -11,6 +11,7 @@ pub(super) const NILO: Person = Person {
     body,
     head,
     cheeks: (35.0, 93.0),
+    hover: 0.0,
     holds: false,
 };
 
@@ -37,6 +38,7 @@ fn kit(wear: Colors, pip: &Pip) -> Kit {
         shoe: hex(shoe),
         pop: hex(pop),
         extra: wear.shade,
+        rim: None,
     }
 }
 

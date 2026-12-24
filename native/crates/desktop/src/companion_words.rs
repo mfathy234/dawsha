@@ -135,7 +135,7 @@ static FEN: Voice = voice!(
 );
 
 static DOT: Voice = voice!(
-    "Dot", next: "Pip", kind: "A helper bot", play: "Toss a data cube",
+    "Dot", next: "Quill", kind: "A helper bot", play: "Toss a data cube",
     about: ", a little bot that sits in the window. It thinks while sessions work, waves when one needs you and sleeps when nothing runs.",
     intro: [
         "Hi, I am Dot. I am here to keep an eye on things.",
@@ -146,6 +146,49 @@ static DOT: Voice = voice!(
     hello: "Dot is online.", goodbye: "Powering down", focus: "Focus done. Well computed",
     quiet_day: "Quiet so far. All systems calm.", working: "Thinking", watching: "I am tracking them.",
     eager: false
+);
+
+static QUILL: Voice = voice!(
+    "Quill", next: "Bit", kind: "Warm and thoughtful", play: "Fly a paper plane",
+    about: ", a small writer who sits in the window. It takes notes while sessions work, frets when one needs you and sleeps when nothing runs.",
+    intro: [
+        "Hello, I am Quill. I will take the notes.",
+        "I watch your sessions. I hop when one finishes and fret when one needs you.",
+        "I notice when you type. Say hello, or move me wherever suits you.",
+        "Right-click me for options. To send me off, turn me off in Settings, then Companion.",
+    ],
+    hello: "Quill, at your side.", goodbye: "Until the next page", focus: "Focus done. Well written",
+    quiet_day: "Quiet so far. A fine day to think.", working: "Taking notes",
+    watching: "I am taking notes.",
+    eager: false
+);
+
+static BIT: Voice = voice!(
+    "Bit", next: "Nova", kind: "Quick and precise", play: "Flip a key cap",
+    about: ", a little engineer who sits in the window. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
+    intro: [
+        "Bit here. Ready when you are.",
+        "I watch your sessions. I hop when one finishes and fret when one needs you.",
+        "I notice when you type. Tap me, or drag me anywhere.",
+        "Right-click me for options. To switch me off, open Settings, then Companion.",
+    ],
+    hello: "Bit is ready.", goodbye: "Logging off", focus: "Focus done. Clean run",
+    quiet_day: "Quiet so far. All green.", working: "Compiling", watching: "I am on the logs.",
+    eager: false
+);
+
+static NOVA: Voice = voice!(
+    "Nova", next: "Pip", kind: "Light and playful", play: "Spin a planet",
+    about: ", a tiny explorer who floats in the window. It types while sessions work, frets when one needs you and sleeps when nothing runs.",
+    intro: [
+        "Hi, I am Nova! I float around here.",
+        "I watch your sessions. I hop when one finishes and fret when one needs you.",
+        "I notice when you type, too. Pet me, or float me anywhere you like.",
+        "Right-click me for options. To send me home, turn me off in Settings, then Companion.",
+    ],
+    hello: "Nova has landed. Almost.", goodbye: "Back to orbit", focus: "Focus done. Stellar",
+    quiet_day: "Quiet so far. Calm skies.", working: "Orbiting", watching: "I am circling them.",
+    eager: true
 );
 
 impl Who {
@@ -167,6 +210,9 @@ impl Who {
             Self::Pim => &PIM,
             Self::Fen => &FEN,
             Self::Dot => &DOT,
+            Self::Quill => &QUILL,
+            Self::Bit => &BIT,
+            Self::Nova => &NOVA,
         }
     }
 
