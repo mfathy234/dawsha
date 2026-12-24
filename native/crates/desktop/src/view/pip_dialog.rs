@@ -14,7 +14,13 @@ use iced::{Alignment, Element, Length};
 
 const WIDTH: f32 = 640.0;
 /// The size each companion is drawn at where one is chosen.
-const CHOICE_ART: f32 = 76.0;
+const CHOICE_ART: f32 = 56.0;
+/// The companions in one row of the choice.
+const PER_ROW: usize = 3;
+/// What the dialog takes besides its options: title, the two rows of companions, the button and the padding.
+const AROUND_OPTIONS: f32 = 344.0;
+/// The options never get less than this, however short the window.
+const LEAST_OPTIONS: f32 = 160.0;
 const SWATCH: f32 = 26.0;
 
 fn send(message: HomeBoardMsg) -> Msg {
@@ -37,11 +43,14 @@ pub(super) fn home_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>
     let (from, to) = app.home.board.pip_dialog.as_ref()?;
     let done = ui::btn(&look, Kind::Primary, "Done").on_press(send(HomeBoardMsg::ClosePip));
     let now = std::time::Instant::now();
-    let choices = row![
-        choice(app, &look, Who::Pip, now),
-        choice(app, &look, Who::Mishmish, now)
-    ]
-    .spacing(SP2);
+    let choices = Who::ALL
+        .chunks(PER_ROW)
+        .fold(column![].spacing(SP1), |rows, line| {
+            rows.push(line.iter().fold(row![].spacing(SP2), |list, &who| {
+                list.push(choice(app, &look, who, now))
+            }))
+        });
+    let height = (app.window.height - AROUND_OPTIONS).max(LEAST_OPTIONS);
     let body = column![
         ui::t(
             &look,
@@ -49,7 +58,7 @@ pub(super) fn home_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>
             app.settings.pip.who.customize_label()
         ),
         choices,
-        options(app, &look, from, to),
+        ui::scroll_fit(&look, options(app, &look, from, to), height),
         row![Space::new().width(Length::Fill), done],
     ]
     .spacing(SP4);
@@ -188,7 +197,11 @@ fn options(app: &App, look: &Look, from: &str, to: &str) -> Element<'static, Msg
         head(look, "Accessory"),
         chips(
             look,
-            Accessory::ALL,
+            &Accessory::ALL
+                .iter()
+                .copied()
+                .filter(|accessory| accessory.fits(pip.who))
+                .collect::<Vec<_>>(),
             pip.accessory,
             Accessory::label,
             PipChange::Accessory

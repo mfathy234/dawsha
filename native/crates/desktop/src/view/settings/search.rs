@@ -61,7 +61,7 @@ fn index(section: SettingsSection) -> &'static str {
     match section {
         S::General => "Start Dawsha when you sign in Start hidden in the tray Command palette shortcut Sessions dim sessions you are not working in Ask before closing a running session Sidebar start collapsed Clipboard history Shell Recordings record sessions open recordings folder delete Command line terminal PATH dawsha-native",
         S::Shortcuts => "keys keyboard palette restore defaults",
-        S::Appearance => "Theme Accent Emerald Ember Layout when Dawsha opens Grid Board Side panel Companion puppy Pip cat Mishmish Introduction Replay introduction Sessions grid Calm focus Mission control Large session Font size Interface font Code and terminal font Arabic font Background image dim blur",
+        S::Appearance => "Theme Accent Emerald Ember Layout when Dawsha opens Grid Board Side panel Companion puppy Pip cat Mishmish Nilo Pim Fen Dot Introduction Replay introduction Sessions grid Calm focus Mission control Large session Font size Interface font Code and terminal font Arabic font Background image dim blur",
         S::Notifications => "Session info live status line Notifications done or needs you Long shell commands Warn me before a usage limit Catch-up away Sound",
         S::Agents => "Claude Codex Antigravity installed versions update check Models on this PC local LM Studio Ollama address",
         S::AgentStatus => "Detection rules agent-rules.json Your layout keep snapshots restore an earlier layout Agents controlling Dawsha allowed agents ask before opens pane types skill",
