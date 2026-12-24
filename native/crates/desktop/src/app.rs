@@ -1826,7 +1826,7 @@ pub enum Msg {
         agent: String,
         session_id: String,
         folder: String,
-        result: Result<dawsha_agents::inventory::ChatInventory, String>,
+        result: Result<crate::chat_files::InventoryRead, String>,
     },
     /// Opens or closes one worker's details.
     ToggleWorker(String),

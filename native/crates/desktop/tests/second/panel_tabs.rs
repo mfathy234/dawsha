@@ -95,7 +95,7 @@ fn inventory_result_updates_the_focused_session_and_tab_switch_drops_late_answer
             agent: "claude".into(),
             session_id: "session-1".into(),
             folder: "C:\\work".into(),
-            result: Ok(inventory),
+            result: Ok(inventory.into()),
         },
     );
     assert_eq!(app.panel.session.inventory.pulls.len(), 1);
@@ -133,7 +133,7 @@ fn inventory_result_updates_the_focused_session_and_tab_switch_drops_late_answer
             agent: "claude".into(),
             session_id: "session-1".into(),
             folder: "C:\\work".into(),
-            result: Ok(dawsha_agents::inventory::ChatInventory::default()),
+            result: Ok(dawsha_agents::inventory::ChatInventory::default().into()),
         },
     );
     assert_eq!(app.panel.session.inventory.pulls.len(), 1);
