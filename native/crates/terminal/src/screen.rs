@@ -337,6 +337,16 @@ impl Screen {
         self.term.mode().contains(TermMode::BRACKETED_PASTE)
     }
 
+    /// How much of the mouse the program reads now.
+    pub fn mouse_mode(&self) -> dawsha_core::message::MouseMode {
+        crate::mouse::mode_of(*self.term.mode())
+    }
+
+    /// The bytes that tell the program about `input`; empty when it did not ask for it.
+    pub fn mouse_report(&self, input: &dawsha_core::message::MouseInput) -> Vec<u8> {
+        crate::mouse::report(*self.term.mode(), input)
+    }
+
     /// The last `count` lines of the history and the screen together, ignoring where the view is scrolled to.
     pub fn tail(&self, count: usize) -> String {
         let (_, rows) = self.size();
@@ -608,4 +618,9 @@ pub fn insertion_bytes(text: &str, bracketed: bool) -> Vec<u8> {
         .filter(|line| !line.is_empty())
         .collect();
     lines.join(" ").into_bytes()
+}
+
+/// Whether `c` takes two cells.
+pub fn is_wide(c: char) -> bool {
+    unicode_width::UnicodeWidthChar::width(c) == Some(2)
 }

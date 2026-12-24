@@ -3,15 +3,23 @@
 use crate::companion::Mood;
 use serde_json::{Map, Value};
 
-/// The two companions; a person has one at a time.
+/// The companions; a person has one at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Who {
     #[default]
     Pip,
     Mishmish,
+    Nilo,
+    Pim,
+    Fen,
+    Dot,
+    Claude,
+    Codex,
+    Antigravity,
 }
 
-/// The coats: five for Pip, then five for Mishmish.
+/// The coats: five for Pip, five for Mishmish, then three each for the others, in the order
+/// of [`Who`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Coat {
     #[default]
@@ -25,6 +33,27 @@ pub enum Coat {
     Smoke,
     Cocoa,
     Sage,
+    Berry,
+    Ocean,
+    Dusk,
+    Marigold,
+    Pine,
+    Plum,
+    Clover,
+    Coral,
+    Twilight,
+    Azure,
+    Grape,
+    Jade,
+    Terracotta,
+    Moss,
+    Denim,
+    Iris,
+    Lagoon,
+    Orchid,
+    Prism,
+    Sunset,
+    Glacier,
 }
 
 /// What Pip wears on top of the coat.
@@ -76,7 +105,18 @@ macro_rules! saved_names {
     };
 }
 
-saved_names!(Who, (Pip, "pip", "Pip"), (Mishmish, "mishmish", "Mishmish"));
+saved_names!(
+    Who,
+    (Pip, "pip", "Pip"),
+    (Mishmish, "mishmish", "Mishmish"),
+    (Nilo, "nilo", "Nilo"),
+    (Pim, "pim", "Pim"),
+    (Fen, "fen", "Fen"),
+    (Dot, "dot", "Dot"),
+    (Claude, "claude", "Claude"),
+    (Codex, "codex", "Codex"),
+    (Antigravity, "antigravity", "Antigravity")
+);
 saved_names!(
     Coat,
     (Mint, "mint", "Mint"),
@@ -88,7 +128,28 @@ saved_names!(
     (Cream, "cream", "Cream"),
     (Smoke, "smoke", "Smoke"),
     (Cocoa, "cocoa", "Cocoa"),
-    (Sage, "sage", "Sage")
+    (Sage, "sage", "Sage"),
+    (Berry, "berry", "Berry"),
+    (Ocean, "ocean", "Ocean"),
+    (Dusk, "dusk", "Dusk"),
+    (Marigold, "marigold", "Marigold"),
+    (Pine, "pine", "Pine"),
+    (Plum, "plum", "Plum"),
+    (Clover, "clover", "Clover"),
+    (Coral, "coral", "Coral"),
+    (Twilight, "twilight", "Twilight"),
+    (Azure, "azure", "Azure"),
+    (Grape, "grape", "Grape"),
+    (Jade, "jade", "Jade"),
+    (Terracotta, "terracotta", "Terracotta"),
+    (Moss, "moss", "Moss"),
+    (Denim, "denim", "Denim"),
+    (Iris, "iris", "Iris"),
+    (Lagoon, "lagoon", "Lagoon"),
+    (Orchid, "orchid", "Orchid"),
+    (Prism, "prism", "Prism"),
+    (Sunset, "sunset", "Sunset"),
+    (Glacier, "glacier", "Glacier")
 );
 saved_names!(
     Accessory,
@@ -110,20 +171,83 @@ saved_names!(
     (Large, "large", "Large")
 );
 
-/// How many of [`Coat::ALL`] are Pip's.
-const PIP_COATS: usize = 5;
+/// What is saved of one companion's colours: its key, where its coats lie in [`Coat::ALL`], the coat it starts
+/// in and the ones that follow the emerald and the ember accent.
+struct Wardrobe {
+    key: &'static str,
+    coats: (usize, usize),
+    start: Coat,
+    emerald: Coat,
+    ember: Coat,
+}
+
+/// In the order of [`Who::ALL`].
+const WARDROBES: [Wardrobe; Who::ALL.len()] = {
+    const fn of(
+        key: &'static str,
+        coats: (usize, usize),
+        [start, emerald, ember]: [Coat; 3],
+    ) -> Wardrobe {
+        Wardrobe {
+            key,
+            coats,
+            start,
+            emerald,
+            ember,
+        }
+    }
+    use Coat::*;
+    [
+        of("palette", (0, 5), [Mint, Mint, Peach]),
+        of("catPalette", (5, 10), [Apricot, Sage, Apricot]),
+        of("niloPalette", (10, 13), [Berry, Ocean, Berry]),
+        of("pimPalette", (13, 16), [Marigold, Pine, Marigold]),
+        of("fenPalette", (16, 19), [Clover, Clover, Twilight]),
+        of("dotPalette", (19, 22), [Azure, Jade, Azure]),
+        of("claudePalette", (22, 25), [Terracotta, Moss, Terracotta]),
+        of("codexPalette", (25, 28), [Iris, Lagoon, Iris]),
+        of("antigravityPalette", (28, 31), [Prism, Glacier, Sunset]),
+    ]
+};
+
+impl Who {
+    fn wardrobe(self) -> &'static Wardrobe {
+        &WARDROBES[self as usize]
+    }
+}
 
 impl Coat {
     /// The coats `who` can wear.
     pub fn of(who: Who) -> &'static [Self] {
-        match who {
-            Who::Pip => &Self::ALL[..PIP_COATS],
-            Who::Mishmish => &Self::ALL[PIP_COATS..],
-        }
+        let (from, to) = who.wardrobe().coats;
+        &Self::ALL[from..to]
     }
 
     fn saved(who: Who, id: &str) -> Option<Self> {
         Self::from_id(id).filter(|coat| Self::of(who).contains(coat))
+    }
+}
+
+impl Accessory {
+    /// Whether `who` can wear it: a hood, a bobble hat, a sprout or an antenna leaves no room for some.
+    pub fn fits(self, who: Who) -> bool {
+        match who {
+            Who::Pip | Who::Mishmish => true,
+            Who::Nilo | Who::Fen => matches!(
+                self,
+                Self::None | Self::Bow | Self::Glasses | Self::Flower | Self::BowTie
+            ),
+            Who::Pim => matches!(self, Self::None | Self::Glasses | Self::Flower),
+            Who::Dot => matches!(self, Self::None | Self::Bow | Self::Flower),
+            Who::Claude => !matches!(self, Self::Cap | Self::Scarf | Self::PartyHat),
+            Who::Codex => !matches!(
+                self,
+                Self::Cap | Self::Scarf | Self::PartyHat | Self::Glasses
+            ),
+            Who::Antigravity => {
+                matches!(self, Self::None | Self::Bow | Self::Glasses | Self::Flower)
+            }
+        }
     }
 }
 
@@ -157,10 +281,8 @@ pub enum PipChange {
 #[derive(Debug, Clone, PartialEq)]
 pub struct PipPrefs {
     pub who: Who,
-    /// Pip's coat.
-    pub coat: Coat,
-    /// Mishmish's coat.
-    pub cat_coat: Coat,
+    /// Each companion's coat, in the order of [`Who::ALL`].
+    pub coats: [Coat; Who::ALL.len()],
     pub accessory: Accessory,
     pub size: PipSize,
     pub reacts: bool,
@@ -184,9 +306,16 @@ pub struct PipPrefs {
 }
 
 /// The saved keys this version reads; any other one is kept as it was.
-const KNOWN_KEYS: [&str; 19] = [
+const KNOWN_KEYS: [&str; 26] = [
     "who",
     "catPalette",
+    "niloPalette",
+    "pimPalette",
+    "fenPalette",
+    "dotPalette",
+    "claudePalette",
+    "codexPalette",
+    "antigravityPalette",
     "focusUntil",
     "introSeen",
     "x",
@@ -210,8 +339,7 @@ impl Default for PipPrefs {
     fn default() -> Self {
         Self {
             who: Who::Pip,
-            coat: Coat::Mint,
-            cat_coat: Coat::Apricot,
+            coats: WARDROBES.map(|wardrobe| wardrobe.start),
             accessory: Accessory::None,
             size: PipSize::Medium,
             reacts: true,
@@ -272,12 +400,12 @@ impl PipPrefs {
         };
         Self {
             who: text("who").and_then(Who::from_id).unwrap_or(base.who),
-            coat: text("palette")
-                .and_then(|id| Coat::saved(Who::Pip, id))
-                .unwrap_or(base.coat),
-            cat_coat: text("catPalette")
-                .and_then(|id| Coat::saved(Who::Mishmish, id))
-                .unwrap_or(base.cat_coat),
+            coats: std::array::from_fn(|at| {
+                let who = Who::ALL[at];
+                text(who.wardrobe().key)
+                    .and_then(|id| Coat::saved(who, id))
+                    .unwrap_or(base.coats[at])
+            }),
             accessory: text("accessory")
                 .and_then(Accessory::from_id)
                 .unwrap_or(base.accessory),
@@ -313,8 +441,6 @@ impl PipPrefs {
         let mut object = self.extra.clone();
         for (key, value) in [
             ("who", Value::from(self.who.id())),
-            ("palette", Value::from(self.coat.id())),
-            ("catPalette", Value::from(self.cat_coat.id())),
             ("accessory", Value::from(self.accessory.id())),
             ("size", Value::from(self.size.id())),
             ("reacts", Value::from(self.reacts)),
@@ -332,6 +458,9 @@ impl PipPrefs {
         ] {
             object.insert(key.to_string(), value);
         }
+        for (wardrobe, coat) in WARDROBES.iter().zip(self.coats) {
+            object.insert(wardrobe.key.to_string(), Value::from(coat.id()));
+        }
         if let Some((x, y)) = self.spot {
             object.insert("x".to_string(), Value::from(f64::from(x)));
             object.insert("y".to_string(), Value::from(f64::from(y)));
@@ -344,10 +473,8 @@ impl PipPrefs {
         match change {
             PipChange::Who(who) => next.who = who,
             PipChange::Coat(coat) => {
-                if Coat::of(Who::Mishmish).contains(&coat) {
-                    next.cat_coat = coat;
-                } else {
-                    next.coat = coat;
+                if let Some(&who) = Who::ALL.iter().find(|&&who| Coat::of(who).contains(&coat)) {
+                    next.coats[who as usize] = coat;
                 }
                 next.match_accent = false;
             }
@@ -367,13 +494,11 @@ impl PipPrefs {
 
     /// The coat worn now: the chosen one, or the one that follows the accent.
     pub fn worn(&self, ember: bool) -> Coat {
-        match (self.who, self.match_accent, ember) {
-            (Who::Pip, false, _) => self.coat,
-            (Who::Pip, true, true) => Coat::Peach,
-            (Who::Pip, true, false) => Coat::Mint,
-            (Who::Mishmish, false, _) => self.cat_coat,
-            (Who::Mishmish, true, true) => Coat::Apricot,
-            (Who::Mishmish, true, false) => Coat::Sage,
+        let wardrobe = self.who.wardrobe();
+        match (self.match_accent, ember) {
+            (false, _) => self.coats[self.who as usize],
+            (true, true) => wardrobe.ember,
+            (true, false) => wardrobe.emerald,
         }
     }
 

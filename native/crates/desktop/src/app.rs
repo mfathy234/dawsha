@@ -700,6 +700,8 @@ pub struct App {
     pub show_more: bool,
     /// "Limits by agent" is open under the top bar.
     pub show_limits: bool,
+    /// Whether the limits popover was opened from the sidebar's foot.
+    pub limits_at_foot: bool,
     /// `dawsha update-agents`, while it looks and asks.
     pub agent_update: self::agent_update::AgentUpdate,
     /// The saved sessions for the current folder, once listed; None while loading.
@@ -713,7 +715,6 @@ pub struct App {
     /// Project selected in the Resume picker; None shows every recent project.
     pub resume_project: Option<String>,
     /// Whether the project selector menu is open.
-    pub resume_project_menu: bool,
     /// The Resume list's selection and previews.
     pub resume_ui: resume_picker::ResumeUi,
     /// Where the session replacing a pane goes once it starts.
@@ -1494,7 +1495,6 @@ pub enum Msg {
     /// Change the project's Resume filter, or show all projects.
     ResumeProject(Option<String>),
     /// Open or close the Resume project selector.
-    ToggleResumeProjects,
     /// Change the agent's Resume filter, or show all agents.
     ResumeAgent(Option<Agent>),
     /// Change the Resume search text.
@@ -1590,6 +1590,8 @@ pub enum Msg {
     AccountMenu(Option<String>),
     /// Opens or closes "Limits by agent" under the top bar's rings.
     ToggleLimits,
+    /// The same, from the sidebar's foot, so that the popover opens beside it.
+    ToggleLimitsAtFoot,
     /// The question of `dawsha update-agents`.
     AgentUpdate(self::agent_update::AgentUpdateMsg),
     /// Something pressed inside that popover: it closes and the message is handled.
@@ -1826,7 +1828,7 @@ pub enum Msg {
         agent: String,
         session_id: String,
         folder: String,
-        result: Result<dawsha_agents::inventory::ChatInventory, String>,
+        result: Result<crate::chat_files::InventoryRead, String>,
     },
     /// Opens or closes one worker's details.
     ToggleWorker(String),
@@ -2245,13 +2247,13 @@ impl App {
             ask: AskState::default(),
             show_more: false,
             show_limits: false,
+            limits_at_foot: false,
             agent_update: Default::default(),
             resumable: None,
             resume_missing: Vec::new(),
             resume_stamps: HashMap::new(),
             resume_watcher_ready: false,
             resume_project: None,
-            resume_project_menu: false,
             resume_ui: Default::default(),
             resume_place: None,
             resume_agent: None,
@@ -3020,6 +3022,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::FileLinkClick(folder, file) => {
             if app.modifiers.command() {
+                if files::term_paths::is_outside(&file) {
+                    return files::term_paths::click(app, folder, file);
+                }
                 return files::open_file_link(app, folder, file);
             }
             return Task::none();
@@ -3446,7 +3451,13 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::AccountMenu(id) => app.panel.accounts.account_menu = id,
         Msg::AgentUpdate(message) => return self::agent_update::update(app, message),
+        Msg::ToggleLimitsAtFoot => {
+            let task = update(app, Msg::ToggleLimits);
+            app.limits_at_foot = true;
+            return task;
+        }
         Msg::ToggleLimits => {
+            app.limits_at_foot = false;
             app.show_limits = !app.show_limits;
             if app.show_limits {
                 self::panel::accounts_read(app);
@@ -4432,7 +4443,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::MiniUnhide => app.mini_hidden.clear(),
         Msg::MiniToggleFold => {
-            change_settings(app, |settings| settings.mini_folded = !settings.mini_folded)
+            change_settings(app, |settings| settings.mini_folded = !settings.mini_folded);
+            return self::windows::fold_mini(app);
         }
         Msg::MiniToggleCompact => change_settings(app, |settings| {
             settings.mini_compact = !settings.mini_compact
@@ -4461,7 +4473,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             drawer::blur(app);
             press(app, i);
         }
-        Msg::Release => app.dragging = false,
+        Msg::Release => pointer::release(app),
         Msg::DoubleClick(i) => select_word(app, i),
         Msg::Wheel(i, delta) => wheel(app, i, delta),
         Msg::AskClose(i) => ask_close(app, i),
@@ -4706,9 +4718,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ResumeProject(project) => {
             app.resume_ui.selected = 0;
             app.resume_project = project;
-            app.resume_project_menu = false;
         }
-        Msg::ToggleResumeProjects => app.resume_project_menu = !app.resume_project_menu,
         Msg::ResumeAgent(agent) => {
             app.resume_ui.selected = 0;
             app.resume_agent = agent;

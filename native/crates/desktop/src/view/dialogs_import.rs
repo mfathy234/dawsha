@@ -107,6 +107,22 @@ fn ask_remove<'a>(look: &Look, name: &str) -> Element<'a, Msg> {
     scrolled(look, body)
 }
 
+fn ask_close<'a>(look: &Look, name: &str) -> Element<'a, Msg> {
+    Column::new()
+        .spacing(SP3)
+        .push(ui::t(
+            look,
+            Role::Body,
+            format!("Dawsha 2 takes its place, but {name} is still open. Sessions that run in it end when it closes."),
+        ))
+        .push(ui::t(
+            look,
+            Role::Body,
+            "Its data folder stays, so you can still bring everything over from Settings, Import. Its shortcuts on the desktop and the taskbar open this app afterwards.",
+        ))
+        .into()
+}
+
 pub(super) fn data_import_dialog(
     dialog: &Dialog,
     installed: bool,
@@ -241,6 +257,22 @@ pub(super) fn data_import_dialog(
                         vec![
                             close("Cancel"),
                             ui::btn(&look, Kind::Danger, format!("Remove {name}"))
+                                .on_press(send(ImportMsg::Remove))
+                                .into(),
+                        ],
+                    ),
+                )
+            }
+            Dialog::AskClose(name) => {
+                return ui::dialog_layer(
+                    &look,
+                    ui::dialog_frame(
+                        &look,
+                        format!("Remove {name}?"),
+                        ask_close(&look, name),
+                        vec![
+                            act(&look, Kind::Default, "Keep both", ImportMsg::KeepBoth),
+                            ui::btn(&look, Kind::Danger, format!("Close and remove {name}"))
                                 .on_press(send(ImportMsg::Remove))
                                 .into(),
                         ],

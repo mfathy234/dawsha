@@ -2,6 +2,30 @@
 
 Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
 
+## [2.0.1] - 2026-12-24
+
+### Fixed
+
+- **Slow with a long session:** typing, menus and the whole window stay quick when a session's log is very large. Big logs are not read again from the start, not even after a restart, and a long chat only draws what is on the screen.
+- **Mouse in the terminal:** clicks, drags and the wheel reach a program that reads them, such as Claude Code in full screen. Hold Shift to select text as before.
+- **File links:** Ctrl+click also opens files outside the project, such as `~\Pictures\shot.png`. A file that could run something is only shown in Explorer.
+- **Symbols in the terminal** stay inside their cells, so the words beside an agent's moving star no longer jump.
+- **Numpad:** digits are typed with Num Lock on, in the terminal too.
+- **Board and Work:** they open at once with what they showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
+- **Codex in light themes:** its messages are no longer dark blocks.
+- **Home** lists a session once.
+- **Limits** opens beside the button you pressed, and a folded **Mini window** is only as high as its header.
+
+### Added
+
+- **Seven companions:** Nilo, Pim, Fen, Dot and pixel Claude, Codex and Antigravity join Pip and Mishmish, each with three colours, their own moods, toys and words. Choose one in the companion's **Customize** window.
+
+### Changed
+
+- **Dawsha 1 is replaced:** the installed app removes Dawsha 1 with its own uninstaller, and the shortcuts you had on the desktop and the taskbar open this app. If Dawsha 1 is open you are asked first. Its data folder is kept, and nothing of it still starts with Windows.
+- **Notifications** have a finished design: what needs you is on top, the rest is grouped by day, and repeats are one line.
+- **Resume:** the project list is a normal drop-down with **All projects** in it.
+
 ## [2.0.0] - 2026-12-24
 
 ### Added

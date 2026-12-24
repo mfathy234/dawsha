@@ -1,14 +1,15 @@
-//! Active spans of a session, read from the timestamps of its transcript and cached until the file's size or modified time changes.
+//! Active spans of a session, read from the timestamps of its transcript. A transcript that grew is read only from where the last read stopped.
 
 use chrono::DateTime;
 use dawsha_agents::scan::Agent;
+use dawsha_usage::state::{Keep, Reader, Writer};
+use dawsha_usage::tail::{Lines, Tail};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::UNIX_EPOCH;
+use std::time::Instant;
 
 /// A span of activity: first and last activity in milliseconds.
 pub type Span = (i64, i64);
@@ -17,23 +18,57 @@ pub type Span = (i64, i64);
 pub const ACTIVE_GAP_MS: i64 = 5 * 60_000;
 /// Every span counts at least this long, so a single message still shows some work.
 const MIN_SPAN_MS: i64 = 60_000;
-const DEFAULT_LIMIT: usize = 5000;
+const DEFAULT_LIMIT: usize = 50_000;
+/// The name of this reader's state files.
+const KIND: &str = "spans";
 
 #[derive(Default)]
 struct Cache {
-    entries: HashMap<PathBuf, Entry>,
+    entries: HashMap<PathBuf, Arc<Mutex<Entry>>>,
     order: VecDeque<PathBuf>,
 }
 
+/// What is kept of one transcript: where it was read up to and its spans, never its lines.
 struct Entry {
-    key: String,
+    agent: Agent,
+    tail: Tail,
+    /// The merged activity, before the least length of a span is applied.
+    raw: Vec<Span>,
     spans: Arc<Vec<Span>>,
+    /// Whether something was read since the state was last written.
+    changed: bool,
+    saved: Option<Instant>,
+}
+
+impl Lines for Entry {
+    fn restart(&mut self) {
+        self.raw.clear();
+    }
+
+    fn line(&mut self, line: &str) {
+        // Every record carries its time; a line without the word has none to give.
+        if !line.contains("timestamp") {
+            return;
+        }
+        let mut times = Vec::new();
+        if let Ok(value) = serde_json::from_str::<Value>(line.trim()) {
+            collect_times(&value, self.agent, &mut times);
+        }
+        for at in times {
+            add_time(&mut self.raw, at);
+        }
+    }
 }
 
 /// Reads and caches the active spans of transcripts; the oldest entry goes first when the cache is full.
+/// A transcript that grew is read only from where the last read stopped, and one transcript is
+/// never read twice at once.
 pub struct WorkSpanReader {
     limit: usize,
     cache: Mutex<Cache>,
+    bytes: AtomicU64,
+    /// Where long transcripts keep how far they were read, for the next run of the app.
+    keep: Option<Keep>,
 }
 
 impl Default for WorkSpanReader {
@@ -43,7 +78,7 @@ impl Default for WorkSpanReader {
 }
 
 impl WorkSpanReader {
-    /// A reader that keeps up to 5000 transcripts.
+    /// A reader that keeps up to 50,000 transcripts.
     pub fn new() -> Self {
         Self::with_limit(DEFAULT_LIMIT)
     }
@@ -53,41 +88,116 @@ impl WorkSpanReader {
         Self {
             limit,
             cache: Mutex::new(Cache::default()),
+            bytes: AtomicU64::new(0),
+            keep: None,
         }
+    }
+
+    /// The same reader, keeping the offset and spans of long transcripts as `keep` says, so a
+    /// restart of the app goes on from there.
+    pub fn with_keep(mut self, keep: Keep) -> Self {
+        self.keep = Some(keep);
+        self
+    }
+
+    /// The bytes of transcripts this reader has read so far.
+    pub fn bytes_read(&self) -> u64 {
+        self.bytes.load(Ordering::Relaxed)
     }
 
     /// The spans of the transcript at `path`; an unchanged file returns the cached spans.
     pub fn read(&self, path: &Path, agent: Agent) -> Result<Arc<Vec<Span>>, String> {
-        let meta = fs::metadata(path).map_err(|_| UNREADABLE.to_string())?;
-        let modified = meta
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |since| since.as_millis());
-        let key = format!("{agent:?}:{}:{modified}", meta.len());
-        if let Some(entry) = lock(&self.cache).entries.get(path) {
-            if entry.key == key {
-                return Ok(entry.spans.clone());
-            }
+        let entry = lock(&self.cache).entry(self.limit, path, agent, self.keep.as_ref());
+        // Held for the whole read: a second caller waits and then finds the file unchanged.
+        let mut entry = lock(&entry);
+        if entry.agent != agent {
+            *entry = Entry::new(agent);
         }
-        let spans = Arc::new(read_spans(path, agent)?);
-        let mut cache = lock(&self.cache);
-        cache.store(
-            self.limit,
-            path.to_path_buf(),
-            Entry {
-                key,
-                spans: spans.clone(),
-            },
-        );
-        Ok(spans)
+        let mut tail = std::mem::take(&mut entry.tail);
+        let read = tail.read(path, &mut *entry);
+        entry.tail = tail;
+        let read = match read {
+            Ok(read) => read,
+            Err(_) => {
+                *entry = Entry::new(agent);
+                return Err(UNREADABLE.to_string());
+            }
+        };
+        self.bytes.fetch_add(read.bytes, Ordering::Relaxed);
+        if read.bytes > 0 || read.restarted {
+            entry.spans = Arc::new(finished(&entry.raw));
+            entry.changed = true;
+        }
+        if let Some(keep) = &self.keep {
+            entry.keep(path, keep);
+        }
+        Ok(entry.spans.clone())
+    }
+}
+
+impl Entry {
+    fn new(agent: Agent) -> Self {
+        Self {
+            agent,
+            tail: Tail::default(),
+            raw: Vec::new(),
+            spans: Arc::default(),
+            changed: false,
+            saved: None,
+        }
+    }
+
+    /// The entry the last run kept for this transcript, when its state is whole and of this agent.
+    fn resumed(path: &Path, agent: Agent, keep: &Keep) -> Option<Self> {
+        let state = keep.load(KIND, path)?;
+        let mut from = Reader::new(&state);
+        if from.text()? != format!("{agent:?}") {
+            return None;
+        }
+        let tail = Tail::load(&mut from)?;
+        let mut raw = Vec::new();
+        for _ in 0..from.count(16)? {
+            raw.push((from.i64()?, from.i64()?));
+        }
+        let ordered = raw.iter().all(|(start, end)| start <= end)
+            && raw.windows(2).all(|pair| pair[0].1 < pair[1].0);
+        (from.done() && ordered).then(|| Self {
+            spans: Arc::new(finished(&raw)),
+            tail,
+            raw,
+            ..Self::new(agent)
+        })
+    }
+
+    /// Keeps the offset and the spans together, so a start after a crash counts nothing twice.
+    fn keep(&mut self, path: &Path, keep: &Keep) {
+        if !self.changed || !keep.due(self.tail.size(), self.saved) {
+            return;
+        }
+        let mut to = Writer::default();
+        to.text(&format!("{:?}", self.agent));
+        self.tail.save(&mut to);
+        to.u64(self.raw.len() as u64);
+        for (start, end) in &self.raw {
+            to.i64(*start);
+            to.i64(*end);
+        }
+        keep.store(KIND, path, &to.bytes);
+        self.changed = false;
+        self.saved = Some(Instant::now());
     }
 }
 
 impl Cache {
-    fn store(&mut self, limit: usize, path: PathBuf, entry: Entry) {
-        if self.entries.remove(&path).is_some() {
-            self.order.retain(|known| known != &path);
+    fn entry(
+        &mut self,
+        limit: usize,
+        path: &Path,
+        agent: Agent,
+        keep: Option<&Keep>,
+    ) -> Arc<Mutex<Entry>> {
+        if let Some(entry) = self.entries.get(path) {
+            return entry.clone();
         }
         while self.entries.len() >= limit {
             match self.order.pop_front() {
@@ -97,38 +207,20 @@ impl Cache {
                 None => break,
             }
         }
-        self.order.push_back(path.clone());
-        self.entries.insert(path, entry);
+        let resumed = keep.and_then(|keep| Entry::resumed(path, agent, keep));
+        let entry = Arc::new(Mutex::new(resumed.unwrap_or_else(|| Entry::new(agent))));
+        self.order.push_back(path.to_path_buf());
+        self.entries.insert(path.to_path_buf(), entry.clone());
+        entry
     }
 }
 
 const UNREADABLE: &str = "Could not read session activity.";
 
-fn lock(cache: &Mutex<Cache>) -> MutexGuard<'_, Cache> {
-    cache
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn read_spans(path: &Path, agent: Agent) -> Result<Vec<Span>, String> {
-    let file = File::open(path).map_err(|_| UNREADABLE.to_string())?;
-    let mut reader = BufReader::new(file);
-    let mut times = Vec::new();
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let read = reader
-            .read_until(b'\n', &mut line)
-            .map_err(|_| UNREADABLE.to_string())?;
-        if read == 0 {
-            break;
-        }
-        let text = String::from_utf8_lossy(&line);
-        if let Ok(value) = serde_json::from_str::<Value>(text.trim()) {
-            collect_times(&value, agent, &mut times);
-        }
-    }
-    Ok(merge_spans(times))
 }
 
 fn collect_times(value: &Value, agent: Agent, times: &mut Vec<i64>) {
@@ -154,18 +246,40 @@ fn push_time(value: Option<&Value>, times: &mut Vec<i64>) {
     }
 }
 
-/// Sorts the activity times and merges those less than the active gap apart; each span counts at least a minute.
-pub fn merge_spans(mut times: Vec<i64>) -> Vec<Span> {
-    times.sort_unstable();
-    let mut spans: Vec<Span> = Vec::new();
-    for at in times {
-        match spans.last_mut() {
-            Some(last) if at - last.1 <= ACTIVE_GAP_MS => last.1 = at,
-            _ => spans.push((at, at)),
+/// Adds one activity time to merged spans kept in order, joining those less than the active gap apart.
+fn add_time(raw: &mut Vec<Span>, at: i64) {
+    let from = raw.partition_point(|span| span.1 < at - ACTIVE_GAP_MS);
+    match raw.get_mut(from) {
+        Some(span) if span.0 <= at + ACTIVE_GAP_MS => {
+            span.0 = span.0.min(at);
+            span.1 = span.1.max(at);
+        }
+        _ => {
+            raw.insert(from, (at, at));
+            return;
         }
     }
-    spans
-        .into_iter()
-        .map(|(start, end)| (start, end.max(start + MIN_SPAN_MS)))
+    while let Some(next) = raw.get(from + 1).copied() {
+        if next.0 - raw[from].1 > ACTIVE_GAP_MS {
+            break;
+        }
+        raw[from].1 = raw[from].1.max(next.1);
+        raw.remove(from + 1);
+    }
+}
+
+/// Each span counts at least a minute.
+fn finished(raw: &[Span]) -> Vec<Span> {
+    raw.iter()
+        .map(|(start, end)| (*start, (*end).max(start + MIN_SPAN_MS)))
         .collect()
+}
+
+/// Sorts the activity times and merges those less than the active gap apart; each span counts at least a minute.
+pub fn merge_spans(times: Vec<i64>) -> Vec<Span> {
+    let mut raw = Vec::new();
+    for at in times {
+        add_time(&mut raw, at);
+    }
+    finished(&raw)
 }

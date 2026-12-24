@@ -1,7 +1,32 @@
 //! Converts window keyboard events into terminal bytes.
 
 use dawsha_terminal::keys::{encode_key, Key, Mods};
-use iced::keyboard::{key::Named, Event, Key as IcedKey};
+use iced::keyboard::{key::Named, Event, Key as IcedKey, Location};
+
+/// The event as the person meant it. With Num Lock on, the window library names a numpad digit after the key's
+/// other half (1 is End, 0 is Insert) and keeps the digit itself only in `modified_key`.
+pub fn meant(event: Event) -> Event {
+    match event {
+        Event::KeyPressed {
+            key: IcedKey::Named(_),
+            modified_key: IcedKey::Character(typed),
+            physical_key,
+            location: Location::Numpad,
+            modifiers,
+            text,
+            repeat,
+        } => Event::KeyPressed {
+            key: IcedKey::Character(typed.clone()),
+            modified_key: IcedKey::Character(typed),
+            physical_key,
+            location: Location::Numpad,
+            modifiers,
+            text,
+            repeat,
+        },
+        other => other,
+    }
+}
 
 /// Ctrl+V, Ctrl+Shift+V or Shift+Insert: paste the clipboard instead of sending the key.
 pub fn is_paste(event: &Event) -> bool {

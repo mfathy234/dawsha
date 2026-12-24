@@ -1,6 +1,7 @@
 //! Which installed typeface draws each terminal character. The text library searches every installed font again
 //! each time a row with a missing symbol or weight changes, so the answers are found once here and kept.
 
+use dawsha_terminal::screen::is_wide;
 use iced::advanced::graphics::text::{cosmic_text::fontdb, font_system, Version};
 use iced::font::{Family, Style, Weight};
 use iced::Font;
@@ -23,7 +24,7 @@ struct Known {
     terminal: Option<&'static str>,
     settled: HashMap<Font, Font>,
     /// The font for a character another font lacks; `None` when that font has it, or none does.
-    borrowed: HashMap<(Font, char), Option<Font>>,
+    borrowed: HashMap<(Font, char), Option<(Font, f32)>>,
 }
 
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
@@ -92,29 +93,44 @@ pub fn settled(font: Font) -> Font {
     })
 }
 
-/// Cuts `text` into the parts drawn with `base` and those that need another font.
-pub fn parts(text: &str, base: Font) -> Vec<(String, Font)> {
+/// Cuts `text` into the parts drawn with `base` and those that need another font, each with the share of the text's
+/// size it is drawn at: a borrowed symbol wider than its cells is made smaller, or it would push the rest of its row. One before a space
+/// keeps its size and takes the room from that space.
+pub fn parts(text: &str, base: Font) -> Vec<(String, Font, f32)> {
     let base = settled(base);
     if text.is_ascii() {
-        return vec![(text.to_string(), base)];
+        return vec![(text.to_string(), base, 1.0)];
     }
     let mut known = known();
-    let mut parts: Vec<(String, Font)> = Vec::new();
-    for c in text.chars() {
-        let font = if c.is_ascii() {
-            base
+    let mut parts: Vec<(String, Font, f32)> = Vec::new();
+    let mut letters = text.chars().peekable();
+    // What the symbol before leaves of the space after it.
+    let mut left: Option<f32> = None;
+    while let Some(c) = letters.next() {
+        let (font, share) = if c.is_ascii() {
+            (base, left.take().unwrap_or(1.0))
         } else if joins(c) {
-            parts.last().map_or(base, |(_, font)| *font)
+            parts
+                .last()
+                .map_or((base, 1.0), |(_, font, share)| (*font, *share))
         } else {
             known
                 .borrowed
                 .entry((base, c))
                 .or_insert_with(|| borrow(c, base))
-                .unwrap_or(base)
+                .unwrap_or((base, 1.0))
+        };
+        // Up to one more cell can be spilled into: a share of a half is two cells wide.
+        let spills = share > 0.55 && share < 1.0 && !c.is_ascii() && !joins(c);
+        let share = if spills && letters.peek() == Some(&' ') && !is_wide(c) {
+            left = Some(2.0 - 1.0 / share);
+            1.0
+        } else {
+            share
         };
         match parts.last_mut() {
-            Some((part, last)) if *last == font => part.push(c),
-            _ => parts.push((c.to_string(), font)),
+            Some((part, last, size)) if *last == font && *size == share => part.push(c),
+            _ => parts.push((c.to_string(), font, share)),
         }
     }
     parts
@@ -126,7 +142,16 @@ fn joins(c: char) -> bool {
         | '\u{20D0}'..='\u{20FF}' | '\u{FE00}'..='\u{FE0F}' | '\u{1F3FB}'..='\u{1F3FF}')
 }
 
-fn borrow(c: char, base: Font) -> Option<Font> {
+/// How wide a font draws `c`, against its size.
+fn advance(fonts: &fontdb::Database, face: &fontdb::FaceInfo, c: char) -> Option<f32> {
+    fonts.with_face_data(face.id, |data, index| {
+        let font = ttf_parser::Face::parse(data, index).ok()?;
+        let wide = font.glyph_hor_advance(font.glyph_index(c)?)?;
+        Some(f32::from(wide) / f32::from(font.units_per_em()))
+    })?
+}
+
+fn borrow(c: char, base: Font) -> Option<(Font, f32)> {
     let Family::Name(own) = base.family else {
         return None;
     };
@@ -165,7 +190,16 @@ fn borrow(c: char, base: Font) -> Option<Font> {
             .or_else(|| SYMBOLS.into_iter().find_map(of))
             .or_else(|| fonts.faces().filter(upright).find(|face| has(face)))?;
         let (name, _) = face.families.first()?;
-        Some(Font::with_name(super::fonts::intern(name)))
+        let cell = fonts
+            .faces()
+            .find(|face| is_named(face, own))
+            .and_then(|face| advance(fonts, face, 'M'));
+        let cells = if is_wide(c) { 2.0 } else { 1.0 };
+        let share = match (cell, advance(fonts, face, c)) {
+            (Some(cell), Some(wide)) if wide > cell * cells => cell * cells / wide,
+            _ => 1.0,
+        };
+        Some((Font::with_name(super::fonts::intern(name)), share))
     })
 }
 

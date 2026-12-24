@@ -1,6 +1,7 @@
 //! Reads one agent session file, line by line, into the tokens it used in each local hour.
 use crate::agent::Agent;
 use crate::fields::{count, is_type, object, record, text};
+use crate::state::{hash64, Reader, Writer};
 use crate::time::{hour_key, parse_time};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +32,28 @@ pub fn add_hour(hours: &mut BTreeMap<String, HourUsage>, at: i64, tokens: f64, c
     entry.cache_read += cache_read;
 }
 
+fn save_hours(hours: &BTreeMap<String, HourUsage>, to: &mut Writer) {
+    to.u64(hours.len() as u64);
+    for (hour, usage) in hours {
+        to.text(hour);
+        to.f64(usage.tokens);
+        to.f64(usage.cache_read);
+    }
+}
+
+fn load_hours(from: &mut Reader<'_>) -> Option<BTreeMap<String, HourUsage>> {
+    let mut hours = BTreeMap::new();
+    for _ in 0..from.count(20)? {
+        let hour = from.text()?;
+        let usage = HourUsage {
+            tokens: from.f64()?,
+            cache_read: from.f64()?,
+        };
+        hours.insert(hour, usage);
+    }
+    Some(hours)
+}
+
 /// Reads the lines of one session file in order, then gives the usage it holds.
 pub enum UsageParser {
     Claude(ClaudeUsage),
@@ -59,10 +82,35 @@ impl UsageParser {
 
     /// The usage of everything read so far.
     pub fn finish(self) -> UsageFile {
+        self.usage()
+    }
+
+    /// Writes the totals read so far, for [`Self::load`] to go on from after a restart. Only
+    /// numbers, hashes and the session's folder and id are written.
+    pub fn save(&self, to: &mut Writer) {
         match self {
-            UsageParser::Claude(parser) => parser.finish(),
-            UsageParser::Codex(parser) => parser.finish(),
-            UsageParser::Agy(parser) => parser.finish(),
+            UsageParser::Claude(parser) => parser.save(to),
+            UsageParser::Codex(parser) => parser.save(to),
+            UsageParser::Agy(parser) => parser.save(to),
+        }
+    }
+
+    /// A parser of `agent` files as [`Self::save`] wrote it; None when anything is out of place.
+    pub fn load(agent: Agent, from: &mut Reader<'_>) -> Option<UsageParser> {
+        let parser = match agent {
+            Agent::Claude => UsageParser::Claude(ClaudeUsage::load(from)?),
+            Agent::Codex => UsageParser::Codex(CodexUsage::load(from)?),
+            Agent::Agy => UsageParser::Agy(AgyUsage::load(from)?),
+        };
+        from.done().then_some(parser)
+    }
+
+    /// The usage of everything read so far, from a parser that keeps reading.
+    pub fn usage(&self) -> UsageFile {
+        match self {
+            UsageParser::Claude(parser) => parser.usage(),
+            UsageParser::Codex(parser) => parser.usage(),
+            UsageParser::Agy(parser) => parser.usage(),
         }
     }
 }
@@ -86,7 +134,8 @@ struct ClaudeEntry {
 /// Claude Code writes a line per streamed message; a message that was written more than once counts once, with its largest figures.
 #[derive(Debug, Default)]
 pub struct ClaudeUsage {
-    entries: HashMap<String, ClaudeEntry>,
+    /// Each message by the hash of its id: the ids themselves are not kept.
+    entries: HashMap<u64, ClaudeEntry>,
     cwd: Option<String>,
     session_id: Option<String>,
     anonymous: usize,
@@ -133,24 +182,59 @@ impl ClaudeUsage {
         self.entries.insert(id, entry);
     }
 
-    fn message_id(&mut self, value: &Value, message: &Map<String, Value>) -> String {
-        text(message.get("id"))
+    fn message_id(&mut self, value: &Value, message: &Map<String, Value>) -> u64 {
+        let id = text(message.get("id"))
             .or_else(|| text(value.get("requestId")))
             .unwrap_or_else(|| {
                 self.anonymous += 1;
                 format!("line-{}", self.anonymous)
-            })
+            });
+        hash64(id.as_bytes())
     }
 
-    fn finish(self) -> UsageFile {
+    fn save(&self, to: &mut Writer) {
+        to.maybe_text(self.cwd.as_deref());
+        to.maybe_text(self.session_id.as_deref());
+        to.u64(self.anonymous as u64);
+        to.u64(self.entries.len() as u64);
+        for (id, entry) in &self.entries {
+            to.u64(*id);
+            to.i64(entry.at);
+            to.f64(entry.tokens);
+            to.f64(entry.cache_read);
+        }
+    }
+
+    fn load(from: &mut Reader<'_>) -> Option<Self> {
+        let (cwd, session_id) = (from.maybe_text()?, from.maybe_text()?);
+        let anonymous = usize::try_from(from.u64()?).ok()?;
+        let mut entries = HashMap::new();
+        for _ in 0..from.count(32)? {
+            let id = from.u64()?;
+            let entry = ClaudeEntry {
+                at: from.i64()?,
+                tokens: from.f64()?,
+                cache_read: from.f64()?,
+            };
+            entries.insert(id, entry);
+        }
+        Some(Self {
+            entries,
+            cwd,
+            session_id,
+            anonymous,
+        })
+    }
+
+    fn usage(&self) -> UsageFile {
         let mut hours = BTreeMap::new();
         for entry in self.entries.values() {
             add_hour(&mut hours, entry.at, entry.tokens, entry.cache_read);
         }
         UsageFile {
             agent: Agent::Claude,
-            session_id: self.session_id,
-            cwd: self.cwd,
+            session_id: self.session_id.clone(),
+            cwd: self.cwd.clone(),
             hours,
         }
     }
@@ -182,6 +266,26 @@ pub struct CodexUsage {
 }
 
 impl CodexUsage {
+    fn save(&self, to: &mut Writer) {
+        to.maybe_text(self.cwd.as_deref());
+        to.maybe_text(self.session_id.as_deref());
+        to.f64(self.previous.tokens);
+        to.f64(self.previous.cache_read);
+        save_hours(&self.hours, to);
+    }
+
+    fn load(from: &mut Reader<'_>) -> Option<Self> {
+        Some(Self {
+            cwd: from.maybe_text()?,
+            session_id: from.maybe_text()?,
+            previous: CodexTotals {
+                tokens: from.f64()?,
+                cache_read: from.f64()?,
+            },
+            hours: load_hours(from)?,
+        })
+    }
+
     fn push(&mut self, line: &str) {
         if !line.contains("session_meta") && !line.contains("token_count") {
             return;
@@ -222,12 +326,12 @@ impl CodexUsage {
         self.previous = next;
     }
 
-    fn finish(self) -> UsageFile {
+    fn usage(&self) -> UsageFile {
         UsageFile {
             agent: Agent::Codex,
-            session_id: self.session_id,
-            cwd: self.cwd,
-            hours: self.hours,
+            session_id: self.session_id.clone(),
+            cwd: self.cwd.clone(),
+            hours: self.hours.clone(),
         }
     }
 }
@@ -239,6 +343,16 @@ pub struct AgyUsage {
 }
 
 impl AgyUsage {
+    fn save(&self, to: &mut Writer) {
+        save_hours(&self.hours, to);
+    }
+
+    fn load(from: &mut Reader<'_>) -> Option<Self> {
+        Some(Self {
+            hours: load_hours(from)?,
+        })
+    }
+
     fn push(&mut self, line: &str) {
         if !line.contains("PLANNER_RESPONSE") {
             return;
@@ -259,12 +373,12 @@ impl AgyUsage {
         );
     }
 
-    fn finish(self) -> UsageFile {
+    fn usage(&self) -> UsageFile {
         UsageFile {
             agent: Agent::Agy,
             session_id: None,
             cwd: None,
-            hours: self.hours,
+            hours: self.hours.clone(),
         }
     }
 }

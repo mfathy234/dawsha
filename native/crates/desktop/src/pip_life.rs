@@ -59,8 +59,8 @@ pub enum PipEvent {
 impl PipEvent {
     /// What `who` says at once, for the events it cheers.
     pub fn cheer(&self, who: Who) -> Option<String> {
-        let eager = who == Who::Pip;
-        let pick = |pip: &str, cat: &str| Some(if eager { pip } else { cat }.to_string());
+        let eager = who.eager();
+        let pick = |loud: &str, soft: &str| Some(if eager { loud } else { soft }.to_string());
         match self {
             Self::Merged {
                 number: Some(number),

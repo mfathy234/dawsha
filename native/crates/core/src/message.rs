@@ -70,6 +70,16 @@ pub enum Message {
         session: SessionId,
         lines: i32,
     },
+    /// Supervisor to window: how much of the mouse a session's program reads now.
+    MouseMode {
+        session: SessionId,
+        mode: MouseMode,
+    },
+    /// Window to supervisor: the mouse over a session whose program reads it.
+    Mouse {
+        session: SessionId,
+        input: MouseInput,
+    },
     /// Supervisor to window: how many lines a session's view is scrolled back (0 is live).
     Scrolled {
         session: SessionId,
@@ -249,6 +259,41 @@ const FEATURE_IMAGES: u64 = 1 << 62;
 pub const FEATURE_CLEAR_HISTORY: u64 = 1 << 61;
 /// Set in a supervisor's `Welcome` answer when it takes `TerminalColors`.
 pub const FEATURE_COLORS: u64 = 1 << 60;
+/// How much of the mouse a program reads, from nothing to every movement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum MouseMode {
+    #[default]
+    Off,
+    /// A full screen without a mouse: the wheel presses the arrow keys.
+    WheelKeys,
+    Clicks,
+    Drag,
+    Motion,
+}
+
+/// What the mouse did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseKind {
+    Press,
+    Release,
+    /// Moved with the left button held.
+    Drag,
+    /// Moved with no button held.
+    Move,
+    /// Notches turned; positive is away from the person (up).
+    Wheel(i32),
+}
+
+/// The left button, the pointer or the wheel at one cell of a session's screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MouseInput {
+    pub kind: MouseKind,
+    pub col: u16,
+    pub row: u16,
+    /// Shift 4, Alt 8, Ctrl 16.
+    pub modifiers: u8,
+}
+
 /// Set in a supervisor's answer when it reads [`Message::Paste`].
 pub const PASTES: u64 = 1;
 /// The largest image data one message carries.
@@ -414,6 +459,27 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u8(12);
             w.u64(session.0);
             w.u32(u32::from_be_bytes(lines.to_be_bytes()));
+        }
+        Message::MouseMode { session, mode } => {
+            w.u8(39);
+            w.u64(session.0);
+            w.u8(*mode as u8);
+        }
+        Message::Mouse { session, input } => {
+            let (kind, turn) = match input.kind {
+                MouseKind::Press => (0, 0),
+                MouseKind::Release => (1, 0),
+                MouseKind::Drag => (2, 0),
+                MouseKind::Move => (3, 0),
+                MouseKind::Wheel(turn) => (4, turn),
+            };
+            w.u8(40);
+            w.u64(session.0);
+            w.u8(kind);
+            w.u32(u32::from_be_bytes(turn.to_be_bytes()));
+            w.u32(u32::from(input.col));
+            w.u32(u32::from(input.row));
+            w.u8(input.modifiers);
         }
         Message::Scrolled { session, offset } => {
             w.u8(13);
@@ -710,6 +776,40 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             session: SessionId(r.u64()?),
             lines: i32::from_be_bytes(r.u32()?.to_be_bytes()),
         },
+        39 => Message::MouseMode {
+            session: SessionId(r.u64()?),
+            mode: match r.u8()? {
+                0 => MouseMode::Off,
+                1 => MouseMode::WheelKeys,
+                2 => MouseMode::Clicks,
+                3 => MouseMode::Drag,
+                4 => MouseMode::Motion,
+                _ => return Err(WireError::BadValue.into()),
+            },
+        },
+        40 => {
+            let session = SessionId(r.u64()?);
+            let kind = r.u8()?;
+            let turn = i32::from_be_bytes(r.u32()?.to_be_bytes());
+            let (col, row) = (r.u32()?, r.u32()?);
+            let cell = |at: u32| u16::try_from(at).map_err(|_| WireError::BadValue);
+            Message::Mouse {
+                session,
+                input: MouseInput {
+                    kind: match kind {
+                        0 => MouseKind::Press,
+                        1 => MouseKind::Release,
+                        2 => MouseKind::Drag,
+                        3 => MouseKind::Move,
+                        4 => MouseKind::Wheel(turn),
+                        _ => return Err(WireError::BadValue.into()),
+                    },
+                    col: cell(col)?,
+                    row: cell(row)?,
+                    modifiers: r.u8()?,
+                },
+            }
+        }
         13 => Message::Scrolled {
             session: SessionId(r.u64()?),
             offset: r.u32()?,

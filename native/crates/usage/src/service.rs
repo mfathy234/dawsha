@@ -1,4 +1,4 @@
-//! The usage service: keeps the saved history and a cache of parsed session files, and answers the report, snapshot and export requests.
+//! The usage service: keeps the saved history, reads session files through the process's one follower ([`crate::follow`]), and answers the report, snapshot and export requests.
 use crate::agent::Project;
 use crate::atomic::write_atomic;
 use crate::csv::{
@@ -8,20 +8,20 @@ use crate::csv::{
 use crate::history::{
     record_readings, sanitize_history, serialize_history, StatusReading, UsageHistory,
 };
-use crate::parse::UsageFile;
 use crate::report::{build_usage_report, ReportInput, UsageReport};
-use crate::scan::{
-    parse_detail_file, parse_usage_file, scan_usage, usage_candidates, Candidate, Homes,
-};
+use crate::scan::{parse_detail_file, scan_usage, usage_candidates, Homes};
 use crate::snapshot::{build_usage_snapshot, UsageSnapshot};
 use crate::spend::{spend_totals, SpendLimit};
+use crate::state::Keep;
 use crate::time::{day_key, key_date, local_midnight};
 use crate::window::{range_window, UsageRange};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// The folder, beside the usage history, where the followers of session logs keep their state.
+pub const STATE_FOLDER: &str = "log-state";
 const BOM: char = '\u{feff}';
 const EXPORT_FAILED: &str = "Could not write the CSV file.";
 const EXPORT_CHOICE: &str = "Choose a range and how to group the rows.";
@@ -43,47 +43,27 @@ impl ExportRequest {
     }
 }
 
-struct Cached {
-    mtime_ms: i64,
-    size: u64,
-    file: UsageFile,
-}
-
-/// The parsed file for a candidate, read again only when its modified time or size changed.
-fn cached_file(cache: &mut HashMap<PathBuf, Cached>, candidate: &Candidate) -> Option<UsageFile> {
-    if let Some(known) = cache
-        .get(&candidate.path)
-        .filter(|known| known.mtime_ms == candidate.mtime_ms && known.size == candidate.size)
-    {
-        return Some(known.file.clone());
-    }
-    let file = parse_usage_file(candidate)?;
-    cache.insert(
-        candidate.path.clone(),
-        Cached {
-            mtime_ms: candidate.mtime_ms,
-            size: candidate.size,
-            file: file.clone(),
-        },
-    );
-    Some(file)
-}
-
 /// Reads the usage history and the agents' session folders, and builds what the app shows.
 pub struct UsageService {
     history_path: PathBuf,
     history: UsageHistory,
-    cache: HashMap<PathBuf, Cached>,
+    /// Where long session files keep how far they were read, beside the history.
+    keep: Option<Keep>,
     last_saved: Option<PathBuf>,
 }
 
 impl UsageService {
-    /// A service that keeps its history in `history_path`. Nothing is read until `load`.
+    /// A service that keeps its history in `history_path`, and beside it, in [`STATE_FOLDER`], how
+    /// far long session files were read. Nothing is read until `load`.
     pub fn new(history_path: PathBuf) -> Self {
+        let keep = history_path
+            .parent()
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .map(|folder| Keep::in_dir(folder.join(STATE_FOLDER)));
         Self {
             history_path,
             history: UsageHistory::default(),
-            cache: HashMap::new(),
+            keep,
             last_saved: None,
         }
     }
@@ -137,8 +117,10 @@ impl UsageService {
         projects: &[Project],
     ) -> UsageReport {
         let since = range_window(range, now).start;
-        let cache = &mut self.cache;
-        let scan = scan_usage(homes, since, |candidate| cached_file(cache, candidate));
+        let keep = self.keep.as_ref();
+        let scan = scan_usage(homes, since, |candidate| {
+            crate::follow::usage_file(candidate, keep)
+        });
         build_usage_report(&ReportInput {
             range,
             now,
@@ -158,8 +140,10 @@ impl UsageService {
         limits: &BTreeMap<String, SpendLimit>,
     ) -> UsageSnapshot {
         let since = range_window(UsageRange::Today, now).start;
-        let cache = &mut self.cache;
-        let scan = scan_usage(homes, since, |candidate| cached_file(cache, candidate));
+        let keep = self.keep.as_ref();
+        let scan = scan_usage(homes, since, |candidate| {
+            crate::follow::usage_file(candidate, keep)
+        });
         let mut snapshot = build_usage_snapshot(now, &scan.files, projects, &self.history);
         snapshot.spend = spend_totals(projects, limits, &self.history.costs, now);
         snapshot

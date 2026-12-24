@@ -390,6 +390,12 @@ impl Supervisor {
                     self.type_into(session, &bytes);
                 }
             }
+            Message::Mouse { session, input } => {
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    // A write error means the program has exited; tick reports that.
+                    let _ = s.mouse(&input);
+                }
+            }
             Message::Scroll { session, lines } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
                     s.scroll(lines);
@@ -526,6 +532,10 @@ impl Supervisor {
                 | dawsha_core::message::PASTES,
         }];
         for (id, session) in &mut self.sessions {
+            out.push(Message::MouseMode {
+                session: *id,
+                mode: session.mouse_mode(),
+            });
             session.set_images(self.cell_pixels);
             session.take_new_pictures();
             out.extend(session.pictures().map(|(number, picture)| Message::Image {
@@ -725,6 +735,9 @@ impl Supervisor {
                 });
             }
             let delta = session.take_delta(generation);
+            if let Some(mode) = self.rich.then(|| session.take_mouse_mode()).flatten() {
+                out.push(Message::MouseMode { session: *id, mode });
+            }
             // Links are read only after output or a redraw: walking every cell on every tick costs.
             let redrawn = !bytes.is_empty() || delta.is_some();
             out.extend(delta.map(Message::Delta));

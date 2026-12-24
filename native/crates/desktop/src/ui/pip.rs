@@ -4,7 +4,7 @@
 
 use super::pip_wear::{self, colors, Colors};
 use super::svg_path::svg_path;
-use super::{pip_cat, pip_toy};
+use super::{pip_cat, pip_dot, pip_fen, pip_nilo, pip_person, pip_pim, pip_pixel, pip_toy};
 use crate::companion::Mood;
 use crate::companion_prefs::{Accessory, Coat, Who};
 use crate::gesture::Pose;
@@ -107,7 +107,7 @@ impl<Message> canvas::Program<Message> for PipCanvas {
     }
 }
 
-pub(crate) fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
+pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
     let scale = size.width.min(size.height) / ART;
     let (mut asleep, mut eyes, mut mouth) = face(pip.mood);
     let pose = pip.pose;
@@ -117,6 +117,10 @@ pub(crate) fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
     let mut pip = pip;
     if pose.look != (0.0, 0.0) {
         pip.look = pose.look;
+    }
+    if pip_pixel::is_pixel(pip.who) {
+        pip_pixel::draw(frame, &pip, asleep, scale);
+        return;
     }
     frame.scale(scale);
     let wear = colors(pip.coat);
@@ -130,6 +134,13 @@ pub(crate) fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
         match pip.who {
             Who::Pip => draw_puppy(f, pip, (asleep, eyes, mouth), wear, scale),
             Who::Mishmish => pip_cat::draw(f, pip, (asleep, eyes, mouth), wear, scale),
+            Who::Nilo => {
+                pip_person::draw(f, &pip_nilo::NILO, pip, (asleep, eyes, mouth), wear, scale)
+            }
+            Who::Pim => pip_person::draw(f, &pip_pim::PIM, pip, (asleep, eyes, mouth), wear, scale),
+            Who::Fen => pip_person::draw(f, &pip_fen::FEN, pip, (asleep, eyes, mouth), wear, scale),
+            Who::Dot => pip_dot::draw(f, pip, asleep, wear, scale),
+            Who::Claude | Who::Codex | Who::Antigravity => {}
         }
     });
     if let Some(toy) = pose.toy {

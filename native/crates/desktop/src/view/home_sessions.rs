@@ -1,7 +1,7 @@
 //! Session cards shown on the Home board.
 
 use super::*;
-use crate::home::{group_cards, CardState, SessionCard};
+use crate::home::{group_cards, one_per_session, CardState, SessionCard};
 use crate::home_peek::{preview_lines, reading_tail, READ_ROWS};
 use crate::ui::{self, Ink, Look, Role};
 use iced::widget::{column, row, Column};
@@ -12,12 +12,21 @@ use super::super::home_marks::agent_mark;
 const INSET: f32 = 56.0;
 
 pub(super) fn session_groups(app: &App) -> CardGroups {
-    let cards = app
+    let listed: Vec<_> = app
         .panes
         .iter()
         .enumerate()
         .filter(|(_, pane)| pane.kind.agent().is_some() && pane.mine.snooze.is_none())
-        .map(|(index, pane)| SessionCard {
+        .collect();
+    let ids: Vec<_> = listed
+        .iter()
+        .map(|(_, pane)| (pane.agent_session.as_deref(), !pane.ended()))
+        .collect();
+    let cards = listed
+        .into_iter()
+        .zip(one_per_session(&ids))
+        .filter(|(_, kept)| *kept)
+        .map(|((index, pane), _)| SessionCard {
             pane: index,
             title: pane.name.clone(),
             agent: pane.kind.label(),

@@ -40,6 +40,7 @@ pub(super) fn pleased(app: &mut App) {
     let gesture = match app.settings.pip.who {
         Who::Pip => Gesture::Wag,
         Who::Mishmish => Gesture::SlowBlink,
+        _ => Gesture::Wave,
     };
     start(app, gesture);
 }
@@ -95,8 +96,8 @@ pub(super) fn tick(app: &mut App, shown: Mood, now: Instant) {
     let who = app.settings.pip.who;
     if fell {
         let gesture = match who {
-            Who::Pip => Gesture::Yawn,
             Who::Mishmish => Gesture::Knead,
+            _ => Gesture::Yawn,
         };
         app.pip_life.play.start(gesture, now);
     } else if woke {

@@ -2,14 +2,14 @@
 //! providers return for the recent folders, the worktree listing and removal of one project, and the merge of a pull request
 //! through gh. Every network and git call goes through the devops and workspace crates' real runners.
 
-use crate::delivery_ui::{DeliveryItem, DeliveryPr};
 use crate::home_pr_load::{PullRequestHttp, NO_DATA_FOLDER, TOKEN_FOLDER};
 use crate::services::{usage_projects, Keystore};
+use dawsha_devops::azure_cli::AzureCredentials;
 use dawsha_devops::cli::Tools;
 use dawsha_devops::directory::{DevopsDirectory, ProjectEntry};
 use dawsha_devops::flow::Overview as PrOverview;
 use dawsha_devops::flow::{run_pr_flow, ActionResult, FlowReply, PrRequest};
-use dawsha_devops::model::{AccountStatus, BoardScope, PullRequestDetail, ReviewThread, WorkItem};
+use dawsha_devops::model::{AccountStatus, PullRequestDetail, ReviewThread, WorkItem};
 use dawsha_devops::prflow::MergeMethod;
 use dawsha_devops::real::RealCli;
 use dawsha_devops::runtime::{apply_action, DevopsAction};
@@ -24,15 +24,13 @@ use dawsha_workspace::{
 };
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::LazyLock;
 
-use crate::team_board_ui::{BoardProject, TeamBoardData};
+/// One az sign-in for the reads of the Board and the Pull requests page.
+static SIGN_IN: LazyLock<AzureCredentials> = LazyLock::new(AzureCredentials::new);
 
-/// What one Delivery read found: the pull requests, the work items, and the first problem a project had.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DeliveryLoad {
-    pub prs: Vec<DeliveryPr>,
-    pub items: Vec<DeliveryItem>,
-    pub error: Option<String>,
+pub(crate) fn forget_sign_in() {
+    SIGN_IN.invalidate();
 }
 
 /// A checked account list and detected provider projects for Settings.
@@ -56,8 +54,10 @@ pub fn devops_snapshot(
     };
     let folders = canonical_devops_folders(folders);
     let note = folders.note();
-    Ok(with_directory(user_data, &folders.found, |directory| {
-        DevopsSnapshot {
+    Ok(with_fresh_directory(
+        user_data,
+        &folders.found,
+        |directory| DevopsSnapshot {
             note,
             accounts: directory.accounts(true),
             projects: directory
@@ -65,8 +65,8 @@ pub fn devops_snapshot(
                 .iter()
                 .map(|entry| directory.describe(entry))
                 .collect(),
-        }
-    }))
+        },
+    ))
 }
 
 /// Checks a token and stores it only through the encrypted token store.
@@ -80,7 +80,7 @@ pub fn devops_save_token(
         return Err(NO_DATA_FOLDER.to_string());
     };
     let folders = canonical_devops_folders(folders).found;
-    with_directory(user_data, &folders, |directory| {
+    with_fresh_directory(user_data, &folders, |directory| {
         directory
             .save_token(
                 account.provider,
@@ -102,7 +102,7 @@ pub fn devops_remove_token(
         return Err(NO_DATA_FOLDER.to_string());
     };
     let folders = canonical_devops_folders(folders).found;
-    with_directory(user_data, &folders, |directory| {
+    with_fresh_directory(user_data, &folders, |directory| {
         directory
             .remove_token(account.provider, &account.host, account.org.as_deref())
             .map_err(|error| error.message)
@@ -148,7 +148,7 @@ pub fn canonical_devops_folders(folders: &[String]) -> DevopsFolders {
 }
 
 /// Runs a read against the DevOps directory of the recent folders. The keystore, tokens and sender live for the call only.
-fn with_directory<T>(
+pub(crate) fn with_directory<T>(
     user_data: &Path,
     folders: &[String],
     read: impl FnOnce(&DevopsDirectory<'_, Keystore>) -> T,
@@ -169,93 +169,19 @@ fn with_directory<T>(
         std::env::var("GH_HOST").ok().as_deref(),
         std::env::var("DAWSHA_GH_COMMAND").ok().as_deref(),
     );
-    read(&directory)
+    read(&directory.with_azure(SIGN_IN.clone()))
 }
 
-fn note(load: &mut DeliveryLoad, project: &str, message: &str) {
-    load.error
-        .get_or_insert_with(|| format!("{project}: {message}"));
-}
-
-/// Reads every project's open pull requests and assigned work items. A project whose read fails leaves its problem
-/// behind and the others still show.
-pub fn load_delivery(user_data: Option<&Path>, folders: &[String]) -> DeliveryLoad {
-    let Some(user_data) = user_data else {
-        return DeliveryLoad {
-            error: Some(NO_DATA_FOLDER.to_string()),
-            ..DeliveryLoad::default()
-        };
-    };
-    with_directory(user_data, folders, read_projects)
-}
-
-/// Reads the Team Board's PRs, sprint/open work items and deployments through the existing providers.
-pub fn load_team_board(
-    user_data: Option<&Path>,
+/// Runs a read with its own sign-in check, for Settings, which must not answer from the shared cache.
+fn with_fresh_directory<T>(
+    user_data: &Path,
     folders: &[String],
-    scope: BoardScope,
-) -> Result<TeamBoardData, String> {
-    let Some(user_data) = user_data else {
-        return Err(NO_DATA_FOLDER.to_string());
-    };
-    let folders = canonical_devops_folders(folders);
-    let note = folders.note();
-    Ok(with_directory(user_data, &folders.found, |directory| {
-        let mut data = TeamBoardData {
-            note,
-            ..TeamBoardData::default()
-        };
-        for detected in directory.list() {
-            let Some(detection) = detected.detection.as_ref() else {
-                continue;
-            };
-            let project = &detected.project;
-            let provider_kind = directory.describe(&detected).provider;
-            let Some(provider_kind) = provider_kind else {
-                continue;
-            };
-            let provider = match directory.provider(&detection.remote, &project.folder) {
-                Ok(provider) => provider,
-                Err(error) => {
-                    data.projects.push(BoardProject {
-                        id: project.id.clone(),
-                        name: project.name.clone(),
-                        folder: project.folder.clone(),
-                        provider: provider_kind,
-                        error: Some(error.message),
-                        prs: Vec::new(),
-                        items: Vec::new(),
-                        deployments: Vec::new(),
-                    });
-                    continue;
-                }
-            };
-            let mut row = BoardProject {
-                id: project.id.clone(),
-                name: project.name.clone(),
-                folder: project.folder.clone(),
-                provider: provider_kind,
-                prs: Vec::new(),
-                items: Vec::new(),
-                deployments: Vec::new(),
-                error: None,
-            };
-            match provider.list_my_pull_requests() {
-                Ok(prs) => row.prs = prs,
-                Err(error) => row.error = Some(error.message),
-            }
-            match provider.board_work_items(scope) {
-                Ok(items) => row.items = items,
-                Err(error) => append_note(&mut row.error, &error.message),
-            }
-            match provider.deployments() {
-                Ok(deployments) => row.deployments = deployments,
-                Err(error) => append_note(&mut row.error, &error.message),
-            }
-            data.projects.push(row);
-        }
-        data
-    }))
+    read: impl FnOnce(&DevopsDirectory<'_, Keystore>) -> T,
+) -> T {
+    with_directory(user_data, folders, |directory| {
+        forget_sign_in();
+        read(directory)
+    })
 }
 
 /// Reads one work item's full description and criteria from its owning provider project.
@@ -282,56 +208,6 @@ pub fn load_work_item(
             .map_err(|error| error.message)?;
         provider.get_work_item(id).map_err(|error| error.message)
     })
-}
-
-fn append_note(note: &mut Option<String>, next: &str) {
-    match note {
-        Some(current) => {
-            current.push(' ');
-            current.push_str(next);
-        }
-        None => *note = Some(next.to_string()),
-    }
-}
-
-fn read_projects(directory: &DevopsDirectory<'_, Keystore>) -> DeliveryLoad {
-    let mut load = DeliveryLoad::default();
-    for detected in directory.list() {
-        let Some(detection) = detected.detection.as_ref() else {
-            continue;
-        };
-        let project = detected.project.name.clone();
-        let folder = detected.project.folder.clone();
-        let kind = directory.describe(&detected).provider;
-        let provider = match directory.provider(&detection.remote, &folder) {
-            Ok(provider) => provider,
-            Err(error) => {
-                note(&mut load, &project, &error.message);
-                continue;
-            }
-        };
-        match provider.list_my_pull_requests() {
-            Ok(prs) => load.prs.extend(prs.into_iter().map(|pr| DeliveryPr {
-                folder: folder.clone(),
-                project: project.clone(),
-                provider: kind,
-                pr,
-            })),
-            Err(error) => note(&mut load, &project, &error.message),
-        }
-        match provider.my_work_items() {
-            Ok(items) => load
-                .items
-                .extend(items.into_iter().map(|item| DeliveryItem {
-                    project: project.clone(),
-                    folder: folder.clone(),
-                    provider: kind,
-                    item,
-                })),
-            Err(error) => note(&mut load, &project, &error.message),
-        }
-    }
-    load
 }
 
 /// The worktrees of a project with what git says about each. `refresh` fetches first, because the user asked for it.

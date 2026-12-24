@@ -2,114 +2,73 @@
 
 use super::{card, empty};
 use crate::app::Msg;
+use crate::chat_files::{Row, Shown, PAGE};
 use crate::panel::{ChatCard, FileFilter, InChatMsg, RowAction, SessionState};
 use crate::ui::{self, icons, Lead, Look, Tone};
 use dawsha_agents::inventory::FileTouch;
 use iced::widget::{container, responsive, Column};
 use iced::{Element, Length, Padding};
-use std::collections::BTreeMap;
-
-const SCRATCH: &str = "Session scratchpad";
-const OUTSIDE: &str = "Outside this project";
-
-#[derive(Default)]
-struct Folder<'a> {
-    folders: BTreeMap<String, Folder<'a>>,
-    files: BTreeMap<String, &'a FileTouch>,
-}
-
-impl<'a> Folder<'a> {
-    fn add(&mut self, parts: &[&str], file: &'a FileTouch) {
-        match parts {
-            [] => {}
-            [name] => {
-                self.files.insert((*name).to_string(), file);
-            }
-            [folder, rest @ ..] => {
-                self.folders
-                    .entry((*folder).to_string())
-                    .or_default()
-                    .add(rest, file);
-            }
-        }
-    }
-
-    fn count(&self) -> usize {
-        self.files.len() + self.folders.values().map(Folder::count).sum::<usize>()
-    }
-}
-
-/// The part of `path` below `root`, ignoring the case of the drive and folders as Windows does.
-fn below<'a>(path: &'a str, root: &str) -> Option<&'a str> {
-    let root = root.trim_end_matches('/');
-    if root.is_empty() {
-        return None;
-    }
-    let head = path.get(..root.len())?;
-    head.eq_ignore_ascii_case(root)
-        .then(|| path.get(root.len()..)?.strip_prefix('/'))
-        .flatten()
-}
-
-/// Puts each file under the session folder, the scratchpad, or outside with the home folder written as `~`.
-fn tree<'a>(files: &[&'a FileTouch], folder: &str, home: &str) -> Folder<'a> {
-    let folder = folder.replace('\\', "/");
-    let home = home.replace('\\', "/");
-    let mut root = Folder::default();
-    for file in files {
-        let path = file.path.replace('\\', "/");
-        let lower = path.to_ascii_lowercase();
-        let scratch = lower
-            .find("/scratchpad/")
-            .filter(|_| lower.contains("/temp/claude/"));
-        let shown = if let Some(rest) = below(&path, &folder) {
-            rest.to_string()
-        } else if let Some(at) = scratch {
-            format!("{SCRATCH}/{}", path.get(at + 12..).unwrap_or_default())
-        } else if let Some(rest) = below(&path, &home) {
-            format!("{OUTSIDE}/~/{rest}")
-        } else if path.starts_with('/') || path.get(1..2) == Some(":") {
-            format!("{OUTSIDE}/{path}")
-        } else {
-            path
-        };
-        let parts = shown
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>();
-        root.add(&parts, file);
-    }
-    root
-}
 
 pub(super) fn files_card(look: &Look, state: &SessionState, folder: &str) -> Element<'static, Msg> {
     let all = &state.inventory.files;
-    let changed = all.iter().filter(|file| file.edits > 0).count();
     let mut content = Column::new().spacing(ui::tokens::SP1);
     if all.is_empty() {
         content = content.push(empty(look, "No files read or changed yet."));
         return card(look, state, ChatCard::Files, String::new(), false, content);
     }
-    content = content.push(filters(*look, state.ui.filter, all.len(), changed));
-    let shown = all
-        .iter()
-        .filter(|file| match state.ui.filter {
-            FileFilter::All => true,
-            FileFilter::Changed => file.edits > 0,
-            FileFilter::Read => file.edits == 0,
-        })
-        .collect::<Vec<_>>();
-    let home = std::env::var("USERPROFILE").unwrap_or_default();
-    content = rows(
-        look,
-        state,
-        &tree(&shown, folder, &home),
-        "",
-        0,
-        folder,
-        content,
-    );
     let count = all.len().to_string();
+    // A folded card draws none of its rows, so none are made.
+    if state.ui.folded.contains(&ChatCard::Files) {
+        return card(look, state, ChatCard::Files, count, false, content);
+    }
+    let changed = state.file_tree.changed;
+    content = content.push(filters(*look, state.ui.filter, all.len(), changed));
+    let shown = Shown {
+        filter: state.ui.filter,
+        closed: &state.ui.closed_folders,
+        limit: PAGE.saturating_mul(state.ui.more_files.saturating_add(1)),
+    };
+    let listed = state.file_tree.rows(all, &shown);
+    for row in listed.rows {
+        let drawn = match row {
+            Row::Folder {
+                key,
+                name,
+                depth,
+                count,
+                closed,
+            } => {
+                let chevron = if closed {
+                    icons::CHEVRON_RIGHT
+                } else {
+                    icons::CHEVRON_DOWN
+                };
+                let row = ui::list_row(look, name)
+                    .light()
+                    .dense(state.ui.compact)
+                    .lead(Lead::Icon(chevron))
+                    .meta(count.to_string())
+                    .on_press(Msg::InChat(InChatMsg::Folder(key)));
+                indented(depth, row)
+            }
+            Row::File { name, depth, index } => match all.get(index) {
+                Some(file) => indented(depth, file_row(look, state, &name, file, folder)),
+                None => continue,
+            },
+        };
+        content = content.push(drawn);
+    }
+    if listed.hidden > 0 {
+        content = content.push(
+            ui::btn(
+                look,
+                ui::Kind::Ghost,
+                format!("Show more ({} left)", listed.hidden),
+            )
+            .size(ui::Size::Sm)
+            .on_press(Msg::InChat(InChatMsg::MoreFiles)),
+        );
+    }
     card(look, state, ChatCard::Files, count, false, content)
 }
 
@@ -154,57 +113,6 @@ fn indented(depth: u16, row: impl Into<Element<'static, Msg>>) -> Element<'stati
             ..Padding::ZERO
         })
         .into()
-}
-
-/// Folders first, then files; folders with only one folder inside are written `a/b/c`.
-fn rows(
-    look: &Look,
-    state: &SessionState,
-    folder: &Folder<'_>,
-    path: &str,
-    depth: u16,
-    root: &str,
-    mut content: Column<'static, Msg>,
-) -> Column<'static, Msg> {
-    for (name, mut inside) in &folder.folders {
-        let mut name = name.clone();
-        while inside.files.is_empty() && inside.folders.len() == 1 {
-            let Some((next, child)) = inside.folders.iter().next() else {
-                break;
-            };
-            name = format!("{name}/{next}");
-            inside = child;
-        }
-        let key = format!("{path}/{name}");
-        let closed = state.ui.closed_folders.contains(&key);
-        let chevron = if closed {
-            icons::CHEVRON_RIGHT
-        } else {
-            icons::CHEVRON_DOWN
-        };
-        let row = ui::list_row(look, name)
-            .light()
-            .dense(state.ui.compact)
-            .lead(Lead::Icon(chevron))
-            .meta(inside.count().to_string())
-            .on_press(Msg::InChat(InChatMsg::Folder(key.clone())));
-        content = content.push(indented(depth, row));
-        if !closed {
-            content = rows(
-                look,
-                state,
-                inside,
-                &key,
-                depth.saturating_add(1),
-                root,
-                content,
-            );
-        }
-    }
-    for (name, file) in &folder.files {
-        content = content.push(indented(depth, file_row(look, state, name, file, root)));
-    }
-    content
 }
 
 fn file_row(

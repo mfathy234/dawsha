@@ -71,6 +71,14 @@ pub trait DevopsProvider {
     fn status(&self) -> AccountStatus;
     /// The open pull requests I authored or was asked to review.
     fn list_my_pull_requests(&self) -> Result<Vec<PullRequest>, DevopsError>;
+    /// The same pull requests as soon as possible; a provider that needs a call per pull request leaves those out.
+    fn list_open_pull_requests(&self) -> Result<Vec<PullRequest>, DevopsError> {
+        self.list_my_pull_requests()
+    }
+    /// Fills in what [`Self::list_open_pull_requests`] left out.
+    fn add_pull_request_details(&self, pull: PullRequest) -> PullRequest {
+        pull
+    }
     /// The open pull request for a branch, if there is one.
     fn find_branch(&self, branch: &str) -> Result<Option<PullRequest>, DevopsError>;
     /// One pull request with its files (when asked), threads and pipelines.

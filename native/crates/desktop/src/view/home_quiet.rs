@@ -31,19 +31,20 @@ fn holds(app: &App, id: &str) -> bool {
     app.settings.home_layout.widgets.iter().any(|w| w.id == id)
 }
 
-/// The past sessions that are not open now, newest first.
-fn past(app: &App) -> impl Iterator<Item = &ResumeEntry> {
-    app.home
-        .cards
-        .resume
-        .iter()
-        .flatten()
-        .filter(|entry| {
-            !app.panes
+/// The past sessions that are not open now, newest first, each once.
+pub(super) fn closed(app: &App) -> impl Iterator<Item = &ResumeEntry> {
+    let mut seen = std::collections::HashSet::new();
+    app.home.cards.resume.iter().flatten().filter(move |entry| {
+        seen.insert(entry.session.id.as_str())
+            && !app
+                .panes
                 .iter()
                 .any(|pane| pane.agent_session.as_deref() == Some(entry.session.id.as_str()))
-        })
-        .take(PAST)
+    })
+}
+
+fn past(app: &App) -> impl Iterator<Item = &ResumeEntry> {
+    closed(app).take(PAST)
 }
 
 /// The session the Welcome card offers to go on with, while nothing is open.

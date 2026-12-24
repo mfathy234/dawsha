@@ -1,11 +1,15 @@
 //! Azure CLI sign-in: reads an access token through az, caches it until shortly before it expires, and decodes identity claims.
 
+use crate::azure_types::Identity;
 use crate::provider::DevopsError;
 use crate::transport::{CliCall, CliRunner};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use serde_json::Value;
-use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The az arguments that print an Azure DevOps access token.
@@ -23,11 +27,37 @@ pub const TOKEN_ARGS: [&str; 8] = [
 const TOKEN_TIMEOUT_MS: u64 = 30_000;
 const REFRESH_MARGIN_MS: u64 = 60_000;
 const DEFAULT_LIFETIME_MS: u64 = 5 * 60_000;
+const FAILURE_KEPT_MS: u64 = 5_000;
 
-/// The access token for az sign-in, shared by every Azure provider that uses it.
-#[derive(Debug, Default)]
+/// The access token for az sign-in, shared by every Azure provider that uses it, with the identities and repository
+/// ids already read. Clones share one cache.
+#[derive(Clone, Default)]
 pub struct AzureCredentials {
-    cached: RefCell<Option<(String, u64)>>,
+    token: Arc<Mutex<Cached>>,
+    identities: Arc<Mutex<HashMap<(String, u64), Identity>>>,
+    repositories: Arc<Mutex<HashMap<String, String>>>,
+}
+
+#[derive(Default)]
+struct Cached {
+    token: Option<(String, u64)>,
+    failed: Option<(DevopsError, u64)>,
+}
+
+impl std::fmt::Debug for AzureCredentials {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("AzureCredentials")
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn identity_key(org: &str, saved: Option<&str>) -> (String, u64) {
+    let mut hasher = DefaultHasher::new();
+    saved.hash(&mut hasher);
+    (org.to_lowercase(), hasher.finish())
 }
 
 impl AzureCredentials {
@@ -36,22 +66,57 @@ impl AzureCredentials {
         Self::default()
     }
 
-    /// Forgets the cached token so the next request asks az again.
+    /// Forgets everything cached so the next request asks again.
     pub fn invalidate(&self) {
-        self.cached.replace(None);
+        *locked(&self.token) = Cached::default();
+        locked(&self.identities).clear();
+        locked(&self.repositories).clear();
     }
 
-    /// A usable token, from the cache when it is still fresh, else from az.
+    /// A usable token, from the cache when it is still fresh, else from az. Callers that arrive together wait for
+    /// one az run.
     pub fn get(&self, runner: &dyn CliRunner) -> Result<String, DevopsError> {
-        if let Some((token, expires)) = self.cached.borrow().as_ref() {
+        let mut cached = locked(&self.token);
+        if let Some((token, expires)) = cached.token.as_ref() {
             if *expires > now_ms() + REFRESH_MARGIN_MS {
                 return Ok(token.clone());
             }
         }
-        let token = fetch_token(runner)?;
-        let expires = token_expiry(&token).unwrap_or_else(|| now_ms() + DEFAULT_LIFETIME_MS);
-        self.cached.replace(Some((token.clone(), expires)));
-        Ok(token)
+        if let Some((error, until)) = cached.failed.as_ref() {
+            if *until > now_ms() {
+                return Err(error.clone());
+            }
+        }
+        match fetch_token(runner) {
+            Ok(token) => {
+                let expires =
+                    token_expiry(&token).unwrap_or_else(|| now_ms() + DEFAULT_LIFETIME_MS);
+                cached.token = Some((token.clone(), expires));
+                Ok(token)
+            }
+            Err(error) => {
+                cached.failed = Some((error.clone(), now_ms() + FAILURE_KEPT_MS));
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) fn identity(&self, org: &str, saved: Option<&str>) -> Option<Identity> {
+        locked(&self.identities)
+            .get(&identity_key(org, saved))
+            .cloned()
+    }
+
+    pub(crate) fn keep_identity(&self, org: &str, saved: Option<&str>, identity: &Identity) {
+        locked(&self.identities).insert(identity_key(org, saved), identity.clone());
+    }
+
+    pub(crate) fn repository(&self, key: &str) -> Option<String> {
+        locked(&self.repositories).get(key).cloned()
+    }
+
+    pub(crate) fn keep_repository(&self, key: String, id: &str) {
+        locked(&self.repositories).insert(key, id.to_owned());
     }
 }
 

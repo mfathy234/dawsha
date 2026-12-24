@@ -20,6 +20,7 @@ const WIDTH: f32 = 680.0;
 const HEIGHT: f32 = 560.0;
 const TOP: f32 = 54.0;
 const LIST_WIDTH: f32 = 360.0;
+const PROJECT_WIDTH: f32 = 200.0;
 const DAY: i64 = 86_400_000;
 
 pub(super) fn picker<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
@@ -81,27 +82,31 @@ fn folders(app: &App) -> Vec<String> {
 }
 
 fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
-    let folders = folders(app);
-    let all = app.resume_project.is_none();
-    let chosen = app
-        .resume_project
-        .clone()
-        .or_else(|| folders.first().cloned());
-    let every = folders.first().cloned();
+    let chosen = app.resume_project.clone().unwrap_or_default();
+    let mut projects = vec![ui::picker::Choice::new("", "All projects")];
+    projects.extend(folders(app).into_iter().map(|folder| {
+        let label = ui::fit_text(&crate::recent::label(&folder), 26);
+        // The one that is chosen is found by its text, and a folder may be written in more than one way.
+        if crate::recent::same(&folder, &chosen) {
+            ui::picker::Choice::new(chosen.clone(), label)
+        } else {
+            ui::picker::Choice::new(folder, label)
+        }
+    }));
     let search = ui::field(look, "Search sessions", app.resume_query.clone())
         .search()
         .id(crate::app::resume_picker::search_id())
         .on_input(Msg::ResumeQuery);
-    let mut filters = row![container(search).width(Length::Fill)]
+    if !projects.iter().any(|choice| choice.value == chosen) {
+        let label = ui::fit_text(&crate::recent::label(&chosen), 26);
+        projects.push(ui::picker::Choice::new(chosen.clone(), label));
+    }
+    let project = ui::picker::select_field(look, projects, &chosen, PROJECT_WIDTH, |folder| {
+        Msg::ResumeProject((!folder.is_empty()).then_some(folder))
+    });
+    let filters = row![container(search).width(Length::Fill), project]
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
-    if let Some(name) = chosen.as_deref().map(crate::recent::label) {
-        filters = filters.push(
-            ui::btn(look, ui::Kind::Default, ui::fit_text(&name, 22))
-                .trailing(icons::CHEVRON_DOWN)
-                .on_press(Msg::ToggleResumeProjects),
-        );
-    }
     let mut kinds = vec![ui::tab(
         "All",
         app.resume_agent.is_none(),
@@ -125,9 +130,6 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let scopes = row![
         agents,
         Space::new().width(Length::Fill),
-        ui::check(look, "All projects", all, move |on| {
-            Msg::ResumeProject(if on { None } else { every.clone() })
-        }),
         ui::check(look, "Automatic", app.resume_ui.automatic, |on| {
             Msg::Picker(PickerMsg::Automatic(on))
         }),
@@ -163,27 +165,6 @@ fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     .spacing(ui::tokens::SP2)
     .align_y(Alignment::Center);
     let mut body = column![top, filters, scopes].spacing(ui::tokens::SP3);
-    if app.resume_project_menu {
-        let rows = folders.iter().map(|folder| {
-            let selected = app
-                .resume_project
-                .as_deref()
-                .is_some_and(|c| crate::recent::same(c, folder));
-            ui::menu_item(
-                look,
-                super::sidebar::folder_lead(app, folder),
-                crate::recent::label(folder),
-                None,
-                selected,
-                Some(Msg::ResumeProject(Some(folder.clone()))),
-            )
-        });
-        body = body.push(ui::scroll_fit(
-            look,
-            Column::with_children(rows),
-            ui::tokens::ROW_TALL * 3.0,
-        ));
-    }
     if let Some(missing) =
         missing_project_notice(&app.resume_missing, app.resume_project.as_deref())
     {

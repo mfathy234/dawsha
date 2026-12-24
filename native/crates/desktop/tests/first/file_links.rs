@@ -24,6 +24,32 @@ fn quoted_paths_with_spaces_are_linked_only_when_they_resolve_inside_the_root() 
 }
 
 #[test]
+fn a_file_named_from_home_or_in_full_is_found_outside_the_project() {
+    let home = temp_root();
+    let file = home.join("src").join("shot.png");
+    std::fs::write(&file, "x").expect("temp file should be writable");
+    let found = |text: &str| {
+        dawsha_desktop::file_links::existing_outside_file(Some(&home), text)
+            .map(|path| std::fs::canonicalize(path).expect("the link names a real file"))
+    };
+    let real = std::fs::canonicalize(&file).ok();
+    assert!(real.is_some());
+    assert_eq!(found(r"~\src\shot.png"), real);
+    assert_eq!(found("~/src/shot.png"), real);
+    assert_eq!(found(&file.to_string_lossy()), real);
+    for none in [
+        "src/shot.png",
+        "../shot.png",
+        "~",
+        "~src/shot.png",
+        "~/src",
+        "~/gone.png",
+    ] {
+        assert_eq!(found(none), None, "{none}");
+    }
+}
+
+#[test]
 fn a_parent_escape_is_never_linked() {
     let root = temp_root();
     let outside = root

@@ -59,7 +59,8 @@ fn read(app: &mut App) -> Task<Msg> {
     app.work.read_at = Some(Instant::now());
     let request = app.work.request;
     if app.home.work.is_none() {
-        app.home.work = work_service(app.locations.sessions.clone()).map(Arc::new);
+        app.home.work = work_service(app.locations.sessions.clone(), app.locations.usage.as_ref())
+            .map(Arc::new);
     }
     let service = app.home.work.clone();
     let mut folders = app.settings.recent_folders.clone();

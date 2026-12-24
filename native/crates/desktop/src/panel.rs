@@ -419,6 +419,8 @@ pub struct InChatUi {
     pub earlier_open: bool,
     /// Whether every kept command is listed.
     pub all_commands: bool,
+    /// How many more pages of file rows "Show more" has asked for.
+    pub more_files: usize,
     /// The open row or card menu and where it was pressed.
     pub menu: Option<(Vec<(String, RowAction)>, iced::Point)>,
     /// The "Continue in a new session" dialog.
@@ -443,9 +445,11 @@ pub struct InChatUi {
 const LIVE: std::time::Duration = std::time::Duration::from_secs(6);
 
 impl InChatUi {
-    /// Compares a read with the one before it. The first read only learns what is there.
-    pub fn observe(&mut self, inventory: &dawsha_agents::inventory::ChatInventory) {
-        let now = std::time::Instant::now();
+    /// What each row of a read says, which [`Self::observe`] compares with the read before. It
+    /// grows with the session, so it is made off the window's thread.
+    pub fn marks(
+        inventory: &dawsha_agents::inventory::ChatInventory,
+    ) -> std::collections::HashMap<String, String> {
         let connectors = inventory
             .connectors
             .iter()
@@ -477,14 +481,23 @@ impl InChatUi {
             .plan
             .iter()
             .map(|s| (format!("todo:{}", s.label), s.status.clone()));
-        let next: std::collections::HashMap<String, String> = connectors
+        connectors
             .chain(files)
             .chain(artifacts)
             .chain(pulls)
             .chain(commands)
             .chain(skills)
             .chain(steps)
-            .collect();
+            .collect()
+    }
+
+    /// Compares a read's [`Self::marks`] with those before, which it hands back so that they are
+    /// let go off the window's thread. The first read only learns what is there.
+    pub fn observe(
+        &mut self,
+        next: std::collections::HashMap<String, String>,
+    ) -> std::collections::HashMap<String, String> {
+        let now = std::time::Instant::now();
         self.fresh
             .retain(|_, (at, _)| now.duration_since(*at) < LIVE);
         if let Some(seen) = &self.seen {
@@ -495,7 +508,7 @@ impl InChatUi {
                 }
             }
         }
-        self.seen = Some(next);
+        self.seen.replace(next).unwrap_or_default()
     }
 
     /// Forgets what was read, for another session.
@@ -534,6 +547,8 @@ pub enum InChatMsg {
     Earlier,
     /// Lists every kept command.
     AllCommands,
+    /// Lists another page of files.
+    MoreFiles,
     /// Opens a menu at the pointer.
     Menu(Vec<(String, RowAction)>),
     CloseMenu,
@@ -581,7 +596,11 @@ impl InChatUi {
                     self.closed_folders.insert(path);
                 }
             }
-            InChatMsg::Filter(filter) => self.filter = filter,
+            InChatMsg::Filter(filter) => {
+                self.filter = filter;
+                self.more_files = 0;
+            }
+            InChatMsg::MoreFiles => self.more_files = self.more_files.saturating_add(1),
             InChatMsg::Earlier => self.earlier_open = !self.earlier_open,
             InChatMsg::AllCommands => self.all_commands = true,
             _ => {}
@@ -595,6 +614,7 @@ impl InChatUi {
         self.filter = FileFilter::default();
         self.earlier_open = false;
         self.all_commands = false;
+        self.more_files = 0;
         self.menu = None;
         self.next = None;
         self.stop = None;
@@ -638,6 +658,10 @@ pub struct SessionState {
     pub workers_error: Option<String>,
     /// Parsed to-dos, transcript helpers, connectors, skills and pull requests.
     pub inventory: ChatInventory,
+    /// The Files card's tree of `inventory.files`, made with the read.
+    pub file_tree: crate::chat_files::FileTree,
+    /// The read before this one, kept until the next read lets it go off the window's thread.
+    pub(crate) spent: Option<Box<crate::chat_files::InventoryRead>>,
     /// True while the focused transcript inventory is being refreshed.
     pub inventory_loading: bool,
     /// When the focused transcript inventory was last refreshed.

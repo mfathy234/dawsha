@@ -143,9 +143,11 @@ pub fn day_sessions(
     now: i64,
     day_start: i64,
 ) -> Vec<DaySession> {
+    let mut seen = std::collections::HashSet::new();
     let finished = recap
         .iter()
         .filter(|item| item.ended >= day_start)
+        .filter(|item| seen.insert(item.id.as_str()))
         .filter(|item| {
             !panes
                 .iter()
@@ -159,7 +161,12 @@ pub fn day_sessions(
             start: day_start.max(item.started),
             end: item.ended.max(item.started + SHORTEST_MS),
         });
-    let live = panes.iter().map(|pane| {
+    let ids: Vec<_> = panes
+        .iter()
+        .map(|pane| (pane.session_id.as_deref(), pane.state != CardState::Done))
+        .collect();
+    let shown = panes.iter().zip(crate::home::one_per_session(&ids));
+    let live = shown.filter(|(_, kept)| *kept).map(|(pane, _)| {
         let matched = recap
             .iter()
             .find(|item| pane.session_id.as_deref() == Some(item.id.as_str()));

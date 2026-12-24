@@ -189,7 +189,7 @@ pub(super) fn update_pip(app: &mut App, message: PipMsg) -> Task<Msg> {
         }
         PipMsg::Switch => {
             app.pip_ui.menu = None;
-            let who = app.settings.pip.who.other();
+            let who = app.settings.pip.who.next();
             let change = crate::companion_prefs::PipChange::Who(who);
             return update(app, Msg::HomeBoard(super::HomeBoardMsg::Pip(change)));
         }

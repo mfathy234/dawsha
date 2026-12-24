@@ -2,6 +2,7 @@
 //! thread, and a read that is still running is not started again.
 
 use super::{App, Msg};
+use crate::chat_files::{FileTree, InventoryRead};
 use crate::pane::{Kind, Pane};
 use crate::panel::PanelOf;
 use crate::session_outputs::SessionOutput;
@@ -58,6 +59,7 @@ pub(super) fn follow_focus(app: &mut App) -> Task<Msg> {
     state.workers_error = None;
     state.open_worker = None;
     state.inventory = ChatInventory::default();
+    state.file_tree = FileTree::default();
     state.inventory_loaded_at = None;
     state.inventory_error = None;
     if other_pane {
@@ -196,11 +198,13 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
     let generation = app.panel.session.inventory_generation;
     let homes = app.locations.sessions.clone();
     let reader = app.panel.session.reader.clone();
+    let spent = app.panel.session.spent.take();
     let request = app.panes.get(app.focused).and_then(request_for);
     let Some(request) = request else {
         app.panel.session.inventory_loading = false;
         app.panel.session.inventory_loaded_at = Some(Instant::now());
         app.panel.session.inventory = ChatInventory::default();
+        app.panel.session.file_tree = FileTree::default();
         app.panel.session.ui.forget();
         return Task::none();
     };
@@ -213,13 +217,17 @@ pub(super) fn inventory_read(app: &mut App) -> Task<Msg> {
             let work_id = session_id.clone();
             let work_folder = folder.clone();
             let result = tokio::task::spawn_blocking(move || {
+                // Freeing a long session's last read takes milliseconds: done here.
+                drop(spent);
                 let Some(homes) = homes else {
-                    return Ok(ChatInventory::default());
+                    return Ok(InventoryRead::default());
                 };
-                reader
+                let inventory = reader
                     .lock()
                     .map_err(|_| "The session reader is unavailable.".to_string())?
-                    .inventory(&homes, &work_agent, &work_id, &work_folder, Instant::now())
+                    .inventory(&homes, &work_agent, &work_id, &work_folder, Instant::now())?;
+                // The tree and the marks grow with the session: made here, not by the window.
+                Ok(InventoryRead::new(inventory, &work_folder))
             })
             .await
             .map_err(|_| "The inventory read could not finish.".to_string())
@@ -243,7 +251,7 @@ pub(super) fn inventory_loaded(
     agent: &str,
     session_id: &str,
     folder: &str,
-    result: Result<ChatInventory, String>,
+    result: Result<InventoryRead, String>,
 ) {
     let shown = app.panel.chat_shown();
     let state = &mut app.panel.session;
@@ -265,9 +273,15 @@ pub(super) fn inventory_loaded(
     }
     state.inventory_loaded_at = Some(Instant::now());
     match result {
-        Ok(inventory) => {
-            state.ui.observe(&inventory);
-            state.inventory = inventory;
+        Ok(read) => {
+            let marks = state.ui.observe(read.marks);
+            let inventory = std::mem::replace(&mut state.inventory, read.inventory);
+            let tree = std::mem::replace(&mut state.file_tree, read.tree);
+            state.spent = Some(Box::new(InventoryRead {
+                inventory,
+                tree,
+                marks,
+            }));
             state.inventory_error = None;
         }
         Err(error) => state.inventory_error = Some(error),

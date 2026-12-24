@@ -3,6 +3,7 @@
 
 use super::{App, Msg};
 use crate::data_import::{bringable, stamp, Codec, Dialog, ImportMsg};
+use crate::old_app::Tidied;
 use dawsha_migrate::{apply, resume, scan, stage, undo, undo_list, Resumed, Staged};
 use iced::Task;
 use std::path::{Path, PathBuf};
@@ -171,13 +172,16 @@ pub(super) fn update(app: &mut App, msg: ImportMsg) -> Task<Msg> {
             }
         }
         ImportMsg::Remove => {
-            let Some(Dialog::AskRemove(name)) = app.data_import.clone() else {
-                return Task::none();
+            let (name, closing) = match app.data_import.clone() {
+                Some(Dialog::AskRemove(name)) => (name, false),
+                Some(Dialog::AskClose(name)) => (name, true),
+                _ => return Task::none(),
             };
             app.data_import = Some(Dialog::Removing(name.clone()));
-            return crate::work::perform(async move { crate::old_app::remove(&name) }, |result| {
-                message(ImportMsg::Removed(result))
-            });
+            return crate::work::perform(
+                async move { crate::old_app::remove(&name, closing) },
+                |result| message(ImportMsg::Removed(result)),
+            );
         }
         ImportMsg::Removed(result) => {
             let Some(Dialog::Removing(name)) = app.data_import.clone() else {
@@ -190,6 +194,35 @@ pub(super) fn update(app: &mut App, msg: ImportMsg) -> Task<Msg> {
                 }
                 Err(why) => Dialog::NotRemoved(why),
             });
+        }
+        ImportMsg::Tidy => {
+            return crate::work::perform(async { crate::old_app::tidy() }, |result| {
+                message(ImportMsg::Tidied(result))
+            })
+        }
+        ImportMsg::Tidied(result) => {
+            match result {
+                Ok(Some(Tidied::Removed { name, note })) => {
+                    app.old_app = None;
+                    app.status = note.unwrap_or_else(|| {
+                    format!("{name} was removed. Its data is kept, and its shortcuts open this app.")
+                });
+                }
+                // A question never covers the list of what can be brought over.
+                Ok(Some(Tidied::Open(name))) if app.data_import.is_none() => {
+                    app.data_import = Some(Dialog::AskClose(name));
+                }
+                Ok(_) => {}
+                Err(why) => app.status = why,
+            }
+        }
+        ImportMsg::KeepBoth => {
+            if matches!(app.data_import, Some(Dialog::AskClose(_))) {
+                app.data_import = None;
+                if let Err(why) = crate::old_app::keep_both() {
+                    app.status = why;
+                }
+            }
         }
         // A second copy must not start while one is writing the staging folder, and a removal is waited for.
         ImportMsg::Close if !busy(app) => {

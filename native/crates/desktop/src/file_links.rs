@@ -1,16 +1,16 @@
 //! Existing project-file references found in terminal and chat text.
 
-use dawsha_core::local_path::is_local;
+use dawsha_core::local_path::{is_local, stays_local};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 type CachedRows = std::collections::HashMap<String, (Instant, Vec<Segment>, bool)>;
 type ProjectCache = std::collections::HashMap<String, CachedRows>;
 
-/// A project-relative file reference and its optional one-based editor location.
+/// A file reference and its optional one-based editor location.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileRef {
-    /// The path relative to the project root, with forward slashes.
+    /// The path with forward slashes: relative to the project root, or a full one for a file elsewhere on this PC.
     pub path: String,
     /// The one-based line in terminal or chat output.
     pub line: Option<usize>,
@@ -164,12 +164,14 @@ pub fn existing_file_segments(root: &Path, text: &str) -> Vec<Segment> {
 
 /// Checks each distinct path once while preparing the visible rows for one pane.
 pub fn existing_file_segments_for_rows(root: &Path, rows: &[String]) -> (Vec<Vec<Segment>>, usize) {
+    let home = dawsha_system::home_dir();
     let mut resolved = std::collections::HashMap::new();
     for text in rows {
         for (start, end) in tokens(text).into_iter().take(40) {
             if let Some((candidate, _, _)) = split_location(&text[start..end]) {
                 if looks_like_file_path(candidate) && !resolved.contains_key(candidate) {
-                    let result = existing_project_file(root, candidate);
+                    let result = existing_project_file(root, candidate)
+                        .or_else(|| existing_outside_file(home.as_deref(), candidate));
                     resolved.insert(candidate.to_string(), result);
                 }
             }
@@ -351,6 +353,22 @@ fn positive(value: Option<&str>) -> Option<usize> {
         return None;
     }
     value.parse::<usize>().ok().filter(|number| *number > 0)
+}
+
+/// The full name of a file outside the project that the output names in full or from the home folder (`~`).
+/// A path that only climbs out of the project is not one, and nothing that leads to a network share is followed.
+pub fn existing_outside_file(home: Option<&Path>, candidate: &str) -> Option<String> {
+    let path = match candidate.strip_prefix('~') {
+        Some(rest) => home?.join(rest.strip_prefix(['/', '\\'])?),
+        None => PathBuf::from(candidate),
+    };
+    if !path.is_absolute() || !is_local(Path::new(candidate)) || !stays_local(&path) {
+        return None;
+    }
+    let full = path.canonicalize().ok()?;
+    let full = full.is_file().then(|| full.to_string_lossy())?;
+    let full = full.strip_prefix(r"\\?\").unwrap_or(&full);
+    is_local(Path::new(full)).then(|| full.replace('\\', "/"))
 }
 
 fn existing_project_file(root: &Path, candidate: &str) -> Option<String> {

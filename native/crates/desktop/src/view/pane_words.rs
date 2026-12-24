@@ -51,14 +51,15 @@ pub(super) fn note(pane: &Pane, long: bool) -> Option<String> {
             (false, _) => "Exited".into(),
         });
     }
+    let lines = if pane.offset == 1 { "line" } else { "lines" };
     (pane.offset > 0).then(|| {
         if long {
             format!(
-                "{} lines back. Type or Shift+PageDown to return.",
+                "{} {lines} back. Type or Shift+PageDown to return.",
                 pane.offset
             )
         } else {
-            format!("{} lines back", pane.offset)
+            format!("{} {lines} back", pane.offset)
         }
     })
 }

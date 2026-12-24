@@ -14,6 +14,8 @@ use std::path::Path;
 pub enum PathAct {
     Files,
     NewTab,
+    Open,
+    Reveal,
     Code,
     Copy,
     CopyRelative,
@@ -39,11 +41,36 @@ pub(in crate::app) fn under_pointer(app: &App, pane: usize) -> Option<(String, F
         })
 }
 
-/// Ctrl+click: pictures and web pages go to the system viewer, everything else to Files. Ctrl+Shift+click always
+/// Whether the output named a file that is not in the project.
+pub fn is_outside(file: &FileRef) -> bool {
+    Path::new(&file.path).is_absolute()
+}
+
+/// A file outside the project as its own folder and its name there.
+fn placed(folder: String, file: FileRef) -> (String, FileRef) {
+    let path = Path::new(&file.path);
+    let apart = path
+        .is_absolute()
+        .then(|| Some((path.parent()?.to_str()?, path.file_name()?.to_str()?)))
+        .flatten()
+        .map(|(folder, name)| (folder.replace('/', "\\"), name.to_string()));
+    match apart {
+        Some((folder, path)) => (folder, FileRef { path, ..file }),
+        None => (folder, file),
+    }
+}
+
+/// Ctrl+click: a file outside the project opens in its own app, or is shown in Explorer when that could run it. In the
+/// project, pictures and web pages go to the system viewer, everything else to Files. Ctrl+Shift+click always
 /// chooses Files.
 pub(in crate::app) fn click(app: &mut App, folder: String, file: FileRef) -> Task<Msg> {
     if !app.modifiers.command() {
         return Task::none();
+    }
+    let outside = is_outside(&file);
+    let (folder, file) = placed(folder, file);
+    if outside {
+        return launch(app, folder, file.path, FileAction::OpenDefault);
     }
     let viewed = Path::new(&file.path)
         .extension()
@@ -67,7 +94,10 @@ pub(in crate::app) fn choose(
     file: FileRef,
     act: PathAct,
 ) -> Task<Msg> {
+    let (folder, file) = placed(folder, file);
     match act {
+        PathAct::Open => launch(app, folder, file.path, FileAction::OpenDefault),
+        PathAct::Reveal => launch(app, folder, file.path, FileAction::Reveal),
         PathAct::Files | PathAct::NewTab => show(app, folder, file, act == PathAct::Files),
         PathAct::Code => {
             let action = FileAction::OpenVsCode {

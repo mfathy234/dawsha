@@ -159,6 +159,7 @@ pub(super) fn terminal_snapshot<'a>(
                 palette: &p,
                 dark,
                 font: crate::ui::fonts::terminal(),
+                size,
                 ligatures,
             };
             let drawn = row.draw(
@@ -192,17 +193,17 @@ pub(super) fn terminal_snapshot<'a>(
                 crate::arabic_rows::unjoined(' ', &line).into_owned()
             };
             let mut parts = glyph_fonts::parts(&line, crate::ui::fonts::terminal());
-            if let [(line, font)] = parts.as_mut_slice() {
+            if let [(line, font, share)] = parts.as_mut_slice() {
                 let plain = text(std::mem::take(line))
                     .shaping(shaping)
                     .font(*font)
-                    .size(size)
+                    .size(size * *share)
                     .line_height(iced::Pixels(cell_h));
                 return mark(plain.into(), matched);
             }
             let spans: Vec<Span<'_, (), iced::Font>> = parts
                 .into_iter()
-                .map(|(part, font)| span(part).font(font))
+                .map(|(part, font, share)| span(part).font(font).size(size * share))
                 .collect();
             let mixed = rich_text(spans)
                 .size(size)
@@ -244,6 +245,7 @@ pub(super) fn terminal_snapshot<'a>(
                 palette: &p,
                 dark,
                 font: crate::ui::fonts::terminal(),
+                size,
                 ligatures,
             },
         );
@@ -292,6 +294,7 @@ pub(super) fn history_line<'a>(
                 palette: &p,
                 dark,
                 font,
+                size,
                 ligatures: app.settings.terminal_text.ligatures,
             };
             let cell = |c| Cell {
@@ -316,9 +319,10 @@ pub(super) fn history_line<'a>(
         let piece: String = chars[start..end].iter().collect();
         let look = paint(looks[start], &p, dark, &piece);
         let face = crate::ui::fonts::with_family(look.font, font);
-        for (part, font) in glyph_fonts::parts(&piece, face) {
+        for (part, font, share) in glyph_fonts::parts(&piece, face) {
             let mut s = span(part)
                 .font(font)
+                .size(size * share)
                 .color(look.fg)
                 .underline(look.underline)
                 .strikethrough(look.strike);
@@ -350,6 +354,7 @@ pub(super) struct RowStyle<'a> {
     pub(super) palette: &'a Palette,
     pub(super) dark: bool,
     pub(super) font: iced::Font,
+    pub(super) size: f32,
     pub(super) ligatures: bool,
 }
 
@@ -387,15 +392,10 @@ fn row_spans<'a>(
         };
         let look = paint(kind.look, style.palette, style.dark, &piece);
         let font = crate::ui::fonts::with_family(look.font, style.font);
-        for (part, font) in glyph_fonts::parts(&piece, font) {
-            spans.push(cell_span(
-                part,
-                kind,
-                kind.link.and_then(|index| links.get(index)).cloned(),
-                style.palette,
-                style.dark,
-                font,
-            ));
+        for (part, font, share) in glyph_fonts::parts(&piece, font) {
+            let link = kind.link.and_then(|index| links.get(index)).cloned();
+            let drawn = cell_span(part, kind, link, style.palette, style.dark, font);
+            spans.push(drawn.size(style.size * share));
         }
         start = end;
     }

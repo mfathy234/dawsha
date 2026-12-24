@@ -28,6 +28,7 @@ mod chat_panes;
 mod chat_queue_checkpoint;
 mod chat_safety;
 mod chat_select;
+mod chat_window;
 mod cli;
 mod clipboard_history;
 mod companion;

@@ -1,7 +1,7 @@
 //! The pane secret travels in its own message and never shows in debug text; a pane's history tail can be asked for.
 
 use dawsha_core::ids::SessionId;
-use dawsha_core::message::{decode, encode, Message};
+use dawsha_core::message::{decode, encode, Message, MouseInput, MouseKind, MouseMode};
 use dawsha_core::pane_token::PaneToken;
 
 fn message() -> Message {
@@ -42,6 +42,25 @@ fn tail_and_paste_messages_are_tags_29_to_31() {
             Message::PasteText {
                 session: SessionId(2),
                 text: "one\ntwo".into(),
+            },
+        ),
+        (
+            39,
+            Message::MouseMode {
+                session: SessionId(2),
+                mode: MouseMode::Motion,
+            },
+        ),
+        (
+            40,
+            Message::Mouse {
+                session: SessionId(2),
+                input: MouseInput {
+                    kind: MouseKind::Wheel(-3),
+                    col: 211,
+                    row: 40,
+                    modifiers: 16,
+                },
             },
         ),
     ] {

@@ -2,8 +2,11 @@
 //! app takes once it is gone. What the registry says is untrusted: nothing is started that does not pass
 //! [`choose`].
 
+use crate::old_shortcuts;
 use dawsha_core::local_path::{is_local, stays_local};
-use dawsha_system::installed_apps::{read_value, write_existing_value, Hive, UNINSTALL_KEY};
+use dawsha_system::installed_apps::{
+    forget_program, read_value, write_existing_value, Hive, UNINSTALL_KEY,
+};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -18,6 +21,7 @@ const GREETING: &str = "from-dawsha-1";
 const OUR_KEY: &str = "Dawsha2";
 const LIMIT: Duration = Duration::from_secs(180);
 const PAUSE: Duration = Duration::from_millis(500);
+const CLOSING: Duration = Duration::from_secs(15);
 const OPEN: &str = "Dawsha 1 is open. Close it, from the tray too, then try again.";
 
 /// What the registry holds about Dawsha 1.
@@ -174,10 +178,18 @@ pub fn choose(entry: &Entry, ours: &[PathBuf]) -> Result<OldApp, String> {
 
 /// Refuses while anything runs that the uninstaller would end. It closes every program whose path only
 /// begins with its folder's text, so a neighbour folder named alike counts too.
-pub fn in_the_way(folder: &Path, running: &[(String, Option<PathBuf>)]) -> Result<(), String> {
+///
+/// `closing` says the person agreed that Dawsha 1 itself is closed.
+pub fn in_the_way(
+    folder: &Path,
+    running: &[(String, Option<PathBuf>)],
+    closing: bool,
+) -> Result<(), String> {
     let prefix = lower(folder);
     for (image, path) in running {
         match path {
+            Some(path) if closing && inside(path, folder) => {}
+            None if closing && image.eq_ignore_ascii_case(PROGRAM) => {}
             Some(path) if lower(path).starts_with(&prefix) => {
                 return Err(if inside(path, folder) {
                     OPEN.into()
@@ -243,8 +255,8 @@ fn own_folder() -> Option<PathBuf> {
 }
 
 /// Removes the Dawsha 1 the person was asked about. It blocks, so it is run off the window's thread. The
-/// answer holds a note when this app could not take the plain name.
-pub fn remove(asked: &str) -> Result<Option<String>, String> {
+/// answer holds a note when this app could not take the plain name or a shortcut.
+pub fn remove(asked: &str, closing: bool) -> Result<Option<String>, String> {
     let entry = read_entry().ok_or("Dawsha 1 is not in the list of installed apps any more.")?;
     if entry.display_name != asked {
         return Err("Dawsha 1 changed since you were asked. Nothing was removed.".into());
@@ -256,20 +268,88 @@ pub fn remove(asked: &str) -> Result<Option<String>, String> {
         dawsha_recordings::paths::user_data_dir(),
     ];
     let old = choose(&entry, &ours)?;
-    in_the_way(&old.folder, &running()?)?;
+    in_the_way(&old.folder, &running()?, closing)?;
     let program = old.folder.join(PROGRAM);
-    run_and_wait(&old.uninstaller, || {
+    let new = std::env::current_exe().map_err(|_| "This app's own program is unknown.")?;
+    let places = if is_installed(&own) {
+        old_shortcuts::places()
+    } else {
+        Vec::new()
+    };
+    let shortcuts = old_shortcuts::point(&places, &program, &new);
+    let removed = run_and_wait(&old.uninstaller, || {
         read_entry().is_none() && !program.exists()
-    })?;
-    Ok(take_name(&own).err())
+    });
+    // An uninstaller that stopped half-way may have taken the shortcuts along with the program.
+    let kept = if program.exists() {
+        old_shortcuts::restore(&shortcuts);
+        Ok(())
+    } else {
+        old_shortcuts::keep(&shortcuts)
+    };
+    removed?;
+    let forgotten = forget_program(&program, dawsha_system::ACTION_SCHEME);
+    Ok(take_name(&own).and(kept).and(forgotten).err())
+}
+
+/// What became of Dawsha 1 when this app looked by itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tidied {
+    Removed {
+        name: String,
+        note: Option<String>,
+    },
+    /// It is open, so the person is asked before it is closed.
+    Open(String),
+}
+
+/// Removes a Dawsha 1 that is not open. Only the installed copy of this app does that by itself: never a
+/// portable one or a build that is being tried.
+pub fn tidy() -> Result<Option<Tidied>, String> {
+    let Some(name) =
+        installed_name().filter(|_| own_folder().is_some_and(|own| is_installed(&own)))
+    else {
+        return Ok(None);
+    };
+    if kept_marker().exists() {
+        return Ok(None);
+    }
+    // One that has just started this app's installer is still closing.
+    let started = Instant::now();
+    loop {
+        match remove(&name, false) {
+            Ok(note) => return Ok(Some(Tidied::Removed { name, note })),
+            Err(why) if why != OPEN => return Err(why),
+            Err(_) if started.elapsed() >= CLOSING => {
+                return Ok(Some(Tidied::Open(name)));
+            }
+            Err(_) => std::thread::sleep(PAUSE * 4),
+        }
+    }
+}
+
+fn kept_marker() -> PathBuf {
+    dawsha_supervisor::paths::data_dir().join("keep-dawsha-1")
+}
+
+/// The person wants both, so they are not asked again. Settings, Import still offers it.
+pub fn keep_both() -> Result<(), String> {
+    std::fs::write(kept_marker(), "").map_err(|error| format!("The choice was not saved: {error}"))
+}
+
+fn is_installed(own: &Path) -> bool {
+    read_value(
+        Hive::CurrentUser,
+        &uninstall_key(OUR_KEY),
+        "InstallLocation",
+    )
+    .is_some_and(|folder| lower(Path::new(&folder)) == lower(own))
 }
 
 /// Gives the installed copy the name "Dawsha" in the Start menu and the list of installed apps.
 fn take_name(own: &Path) -> Result<(), String> {
     let key = uninstall_key(OUR_KEY);
-    let installed_here = read_value(Hive::CurrentUser, &key, "InstallLocation")
-        .is_some_and(|folder| lower(Path::new(&folder)) == lower(own));
-    if !installed_here || installed_anywhere() {
+    if !is_installed(own) || installed_anywhere() {
         return Ok(());
     }
     let programs = std::env::var_os("APPDATA")
@@ -357,9 +437,12 @@ mod tests {
         assert!(choose(&good, &[folder.join("data")]).is_err());
 
         let neighbour = [("x.exe".to_string(), Some(ours.join("x.exe")))];
-        assert!(in_the_way(&folder, &neighbour).is_err());
+        assert!(in_the_way(&folder, &neighbour, true).is_err());
         let apart = [("x.exe".to_string(), Some(root.join("Other").join("x.exe")))];
-        assert!(in_the_way(&folder, &apart).is_ok());
+        assert!(in_the_way(&folder, &apart, false).is_ok());
+        let itself = [(PROGRAM.to_string(), Some(folder.join(PROGRAM)))];
+        assert_eq!(in_the_way(&folder, &itself, false), Err(OPEN.to_string()));
+        assert!(in_the_way(&folder, &itself, true).is_ok());
         let _ = std::fs::remove_dir_all(root);
     }
 }

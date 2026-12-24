@@ -143,6 +143,10 @@ fn boot() -> (App, Task<Msg>) {
             dawsha_desktop::app::start_flow::StartMsg::FirstRun,
         ));
     }
+    // The installed copy takes Dawsha 1's place; any other copy only looks and leaves it.
+    starts.push(Msg::DataImport(Box::new(
+        dawsha_desktop::data_import::ImportMsg::Tidy,
+    )));
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
         visible: !start_hidden,
@@ -384,12 +388,12 @@ fn keys(app: &App) -> Subscription<Msg> {
                 // Enter or Space that pressed a focused button is not also the dialog's.
                 let used = status == iced::event::Status::Captured
                     && dawsha_desktop::ui::focus::took_key();
-                (!used).then_some(Msg::Key(event))
+                (!used).then(|| Msg::Key(dawsha_desktop::input::meant(event)))
             }
             _ => None,
         })
     } else {
-        keyboard::listen().map(Msg::Key)
+        keyboard::listen().map(|event| Msg::Key(dawsha_desktop::input::meant(event)))
     }
 }
 
