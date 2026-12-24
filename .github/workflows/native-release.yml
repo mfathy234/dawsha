@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: native-release
@@ -47,14 +48,25 @@ jobs:
           $notes = [regex]::Match((Get-Content native/CHANGELOG.md -Raw), "(?ms)^## \[$([regex]::Escape($env:VERSION))\][^\n]*\n(.*?)(?=^## |\z)")
           if (-not $notes.Success) { throw "native/CHANGELOG.md has no section for $env:VERSION" }
           Set-Content -Encoding utf8NoBOM -Path "$env:RUNNER_TEMP\notes.md" -Value $notes.Groups[1].Value.Trim()
+      - name: Use the installer the pull request's check built from the same files
+        id: reuse
+        shell: pwsh
+        working-directory: native
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pwsh packaging/reuse-build.ps1 -Repo ${{ github.repository }}
       - uses: dtolnay/rust-toolchain@stable
+        if: steps.reuse.outputs.reused != 'true'
       - uses: actions/setup-dotnet@v4
+        if: steps.reuse.outputs.reused != 'true'
         with:
           dotnet-version: 8.0.x
       - name: Install NSIS when the runner lacks it
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
       - name: Build the installer, the zip and their checksums
+        if: steps.reuse.outputs.reused != 'true'
         shell: pwsh
         working-directory: native
         run: pwsh packaging/build.ps1
