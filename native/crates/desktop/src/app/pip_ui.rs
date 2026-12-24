@@ -6,7 +6,7 @@ use super::pip_life::{burst, corner};
 use super::prefs::change_settings;
 use super::{update, App, Msg};
 use crate::mini::Pill;
-use crate::pip_life::{Note, NoteKind, PipAct, Walk, CHEER_FOR, RECAP_FOR};
+use crate::pip_life::{Note, NoteKind, Walk, CHEER_FOR, RECAP_FOR};
 use crate::pip_stats::Stat;
 use crate::services::now_millis;
 use iced::{Point, Task};
@@ -298,43 +298,22 @@ fn release(app: &mut App, now: Instant) -> Task<Msg> {
 }
 
 fn recap(app: &mut App, now: Instant) {
-    let waiting = waiting(app);
-    let mut lines = app
-        .pip_life
-        .recap(
-            now.checked_sub(Duration::from_secs(12 * 60 * 60))
-                .unwrap_or(now),
-            Duration::ZERO,
-            &[],
-            now,
-        )
-        .map_or_else(
-            || vec![app.settings.pip.who.quiet_day().to_string()],
-            |note| note.lines,
-        );
-    let today = chrono::Local::now().date_naive();
-    let stats = app.settings.pip_stats.on(today);
-    let streak = app.settings.pip_stats.streak_on(today);
-    let mut counted = format!(
-        "Cheers {} · Pets {} · Naps {}",
-        stats.cheers, stats.pets, stats.naps
-    );
-    if streak > 1 {
-        counted.push_str(&format!(" · {streak}-day streak"));
+    use chrono::Timelike;
+    // Pip only knows what it saw: since midnight, or since Dawsha was opened today.
+    let passed = chrono::Local::now().time().num_seconds_from_midnight();
+    let midnight = now.checked_sub(Duration::from_secs(u64::from(passed)));
+    let since = midnight.map_or(app.started, |midnight| midnight.max(app.started));
+    let mut told = super::pip_life::recap(app, since, now);
+    if told.is_empty() {
+        told.lines = vec![app.settings.pip.who.quiet_day().to_string()];
     }
-    lines.push(counted);
-    let mut actions = Vec::new();
-    if let Some((_, session, name)) = waiting.first() {
-        actions.push((format!("Go to {name}"), PipAct::Open(*session)));
-    }
-    actions.push(("Dismiss".to_string(), PipAct::Dismiss));
-    app.pip_life.note = Some(Note {
-        kind: NoteKind::Recap,
-        title: Some("Your day so far".to_string()),
-        lines,
-        actions,
-        until: Some(now + RECAP_FOR / 2),
-    });
+    let title = if since == app.started {
+        "Since you opened Dawsha"
+    } else {
+        "Your day so far"
+    };
+    let note = super::pip_life::recap_note(title.to_string(), told, now + RECAP_FOR);
+    app.pip_life.note = Some(note);
 }
 
 fn end_intro(app: &mut App, now: Instant) {
@@ -345,6 +324,7 @@ fn end_intro(app: &mut App, now: Instant) {
     app.pip_life.say(Note {
         kind: NoteKind::Cheer,
         title: None,
+        sessions: Vec::new(),
         lines: vec![app.settings.pip.who.goodbye().to_string()],
         actions: Vec::new(),
         until: Some(now + CHEER_FOR),
@@ -369,6 +349,7 @@ pub(super) fn tick(app: &mut App, now: Instant) {
             app.pip_life.say(Note {
                 kind: NoteKind::Cheer,
                 title: None,
+                sessions: Vec::new(),
                 lines: vec![app.settings.pip.who.focus_done().to_string()],
                 actions: Vec::new(),
                 until: Some(now + CHEER_FOR),

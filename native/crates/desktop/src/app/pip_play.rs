@@ -91,6 +91,7 @@ pub(super) fn arrived(app: &mut App) {
         app.pip_life.say(Note {
             kind: NoteKind::Cheer,
             title: None,
+            sessions: Vec::new(),
             lines: vec![app.settings.pip.who.hello().to_string()],
             actions: Vec::new(),
             until: Some(now + CHEER_FOR),

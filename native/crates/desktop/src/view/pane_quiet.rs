@@ -108,7 +108,7 @@ pub(super) fn frame<'a>(
 }
 
 fn carry_line<'a>(look: &Look, session: SessionId, at: i64) -> Element<'a, Msg> {
-    let words = format!("Continues at {} \u{b7}", super::chat_dock::clock(at));
+    let words = format!("Continues at {}", super::chat_dock::clock(at));
     let cancel = ui::btn(look, Kind::Ghost, "Cancel")
         .size(ui::Size::Xs)
         .on_press(Msg::CarryOn(CarryOnMsg::Cancel(session)));

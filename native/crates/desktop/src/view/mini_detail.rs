@@ -32,7 +32,7 @@ pub(super) fn project_of(app: &App, pane: &Pane) -> String {
 }
 
 fn screen_tail(pane: &Pane, rows: usize) -> String {
-    let lines = &pane.snapshot.lines;
+    let lines = pane.live_lines();
     let kept = lines
         .iter()
         .map(|line| line.trim_end())

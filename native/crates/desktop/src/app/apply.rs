@@ -313,6 +313,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Scrolled { session, offset } => {
             if let Some(i) = position(app, session) {
                 app.panes[i].offset = offset;
+                super::live_tail::scrolled(app, i);
                 super::term_tools::scrolled(app, session, offset);
             }
         }

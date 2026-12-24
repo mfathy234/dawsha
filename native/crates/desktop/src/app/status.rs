@@ -24,7 +24,11 @@ pub fn scan_status(app: &mut App) {
     apply_motion(app);
     crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
     let rules = app.agent_settings.rules.clone();
+    super::live_tail::ask(app);
     for pane in &mut app.panes {
+        if super::live_tail::unknown(pane) {
+            continue;
+        }
         let read = crate::pane::read_activity(pane, &rules);
         let settled = settle(pane.activity, read, pane.activity_doubts);
         let doubted = settled != read;

@@ -102,7 +102,7 @@ fn alert(pane: &Pane, events: NeedsEvents) -> NeedsAlert {
         .launch
         .as_ref()
         .and_then(|launch| folder_name(&launch.cwd));
-    let lines = &pane.snapshot.lines;
+    let lines = pane.live_lines();
     let tail = status_tail(lines);
     let agent = pane.kind.agent().unwrap_or("shell");
     let prompt = detect_permission_prompt(&tail, agent).then_some(tail.clone());
@@ -220,7 +220,7 @@ pub(super) fn activated(app: &mut App, activation: notify_toast::Activation) -> 
     if let (Some(answer), Some(prompt)) = (activation.answer, activation.prompt) {
         let pane = &app.panes[index];
         let agent = pane.kind.agent().unwrap_or("shell");
-        let tail = status_tail(&pane.snapshot.lines);
+        let tail = status_tail(pane.live_lines());
         let valid = tail == prompt && detect_permission_prompt(&tail, agent) && !pane.ended();
         if valid {
             app.send(Message::Input {

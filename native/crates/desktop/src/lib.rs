@@ -130,6 +130,7 @@ pub mod panel;
 pub mod path_utils;
 pub mod pip_fx;
 pub mod pip_life;
+pub mod pip_recap;
 pub mod pip_stats;
 pub mod plantuml;
 pub mod pr_tidy;

@@ -409,17 +409,11 @@ impl Supervisor {
                 rows,
             } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
-                    if s.resize(cols, rows).is_ok() {
-                        recording::note(self.recorder.resize(
-                            &recording::key(session),
-                            u32::from(cols),
-                            u32::from(rows),
-                        ));
+                    // The window is told when the screen has the new size (see `tick`).
+                    if s.resize(cols, rows).is_err() {
+                        let snapshot = s.snapshot(generation);
+                        self.send_all(vec![Message::Snapshot(snapshot)]);
                     }
-                    // The window learns the new size only from a whole screen; later changes
-                    // to rows it does not know would be lost.
-                    let snapshot = s.snapshot(generation);
-                    self.send_all(vec![Message::Snapshot(snapshot)]);
                 }
             }
             Message::Spawn {
@@ -694,6 +688,16 @@ impl Supervisor {
         let mut ended = Vec::new();
         for (id, session) in self.sessions.iter_mut() {
             let bytes = session.pump();
+            if let Some((cols, rows)) = session.take_resized() {
+                recording::note(self.recorder.resize(
+                    &recording::key(*id),
+                    u32::from(cols),
+                    u32::from(rows),
+                ));
+                // The window learns the new size only from a whole screen; later changes to rows it does not know
+                // would be lost.
+                out.push(Message::Snapshot(session.snapshot(generation)));
+            }
             let new_pictures = session.take_new_pictures();
             if self.rich {
                 out.extend(

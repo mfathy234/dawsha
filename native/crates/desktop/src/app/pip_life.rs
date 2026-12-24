@@ -7,9 +7,10 @@ use crate::home_needs::{quick_replies, QuickReply};
 use crate::mini::Pill;
 use crate::pane::{status_tail, Kind};
 use crate::pip_life::{
-    wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LONG_RUN, LOOK_EVERY, NUDGE_FOR,
-    RECAP_AWAY, TESTS_EVERY,
+    minutes_text, wav, Note, NoteKind, PipAct, PipEvent, Sound, Walk, CHEER_FOR, LONG_RUN,
+    LOOK_EVERY, NUDGE_FOR, RECAP_AWAY, RECAP_FOR, TESTS_EVERY,
 };
+use crate::pip_recap::{Recap, Waiting};
 use crate::pip_stats::Stat;
 use iced::Task;
 use std::time::Instant;
@@ -78,6 +79,7 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
     app.pip_life.say(Note {
         kind: NoteKind::Cheer,
         title: None,
+        sessions: Vec::new(),
         lines: vec![words],
         actions: Vec::new(),
         until: Some(now + CHEER_FOR),
@@ -133,7 +135,7 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
             }
             Pill::Idle | Pill::Ended => {
                 if app.pip_life.working.contains(&session) {
-                    finished.push(pane.name.clone());
+                    finished.push((session, pane.name.clone()));
                 }
                 if let Some(since) = app.pip_life.working_since.remove(&session) {
                     if now.saturating_duration_since(since) >= LONG_RUN {
@@ -151,16 +153,7 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
         .filter(|session| !waiting.contains(session))
         .collect();
     for session in over {
-        if let Some((since, name)) = app.pip_life.need_since.remove(&session) {
-            app.pip_life.log(
-                now,
-                PipEvent::Waited {
-                    name,
-                    session,
-                    time: now.saturating_duration_since(since),
-                },
-            );
-        }
+        app.pip_life.need_since.remove(&session);
     }
     let panes = &app.panes;
     app.pip_life
@@ -171,8 +164,8 @@ fn sessions(app: &mut App, pills: &[Pill], now: Instant) {
     if began || done {
         app.pip_ui.napping = false;
     }
-    for name in finished {
-        happened(app, PipEvent::Finished { name });
+    for (session, name) in finished {
+        happened(app, PipEvent::Finished { session, name });
     }
     for name in long {
         happened(app, PipEvent::LongRun { name });
@@ -200,7 +193,19 @@ fn away(app: &mut App, now: Instant) {
     if !app.settings.companion || !app.settings.pip.recap || quiet(app) || gone < RECAP_AWAY {
         return;
     }
-    let waiting: Vec<_> = app
+    let told = recap(app, since, now);
+    if told.is_empty() {
+        return;
+    }
+    let title = format!("Welcome back! {} away.", minutes_text(gone));
+    if app.pip_life.say(recap_note(title, told, now + RECAP_FOR)) {
+        app.companion.hop();
+    }
+}
+
+/// What happened since `since`, and who waits now.
+pub(super) fn recap(app: &App, since: Instant, now: Instant) -> Recap {
+    let waiting: Vec<Waiting> = app
         .pip_life
         .need_since
         .iter()
@@ -208,10 +213,17 @@ fn away(app: &mut App, now: Instant) {
             (*session, name.clone(), now.saturating_duration_since(*from))
         })
         .collect();
-    if let Some(note) = app.pip_life.recap(since, gone, &waiting, now) {
-        if app.pip_life.say(note) {
-            app.companion.hop();
-        }
+    crate::pip_recap::recap(app.pip_life.events_since(since), &waiting)
+}
+
+pub(super) fn recap_note(title: String, told: Recap, until: Instant) -> Note {
+    Note {
+        kind: NoteKind::Recap,
+        title: Some(title),
+        sessions: told.sessions,
+        lines: told.lines,
+        actions: vec![("Dismiss".to_string(), PipAct::Dismiss)],
+        until: Some(until),
     }
 }
 
@@ -370,6 +382,7 @@ fn ask(app: &mut App, now: Instant) {
     app.pip_life.say(Note {
         kind: NoteKind::Ask,
         title: Some(format!("{} needs you", crate::ui::joined(&name))),
+        sessions: Vec::new(),
         lines: vec![prompt],
         actions,
         until: None,
@@ -409,6 +422,7 @@ fn nudge(app: &mut App, now: Instant) {
     let shown = app.pip_life.say(Note {
         kind: NoteKind::Nudge,
         title: None,
+        sessions: Vec::new(),
         lines: vec![format!(
             "Claude is at {percent:.0}% of its 5-hour limit. Continue this chat with Codex?"
         )],

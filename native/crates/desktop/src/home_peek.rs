@@ -10,7 +10,7 @@ pub const READ_ROWS: usize = PREVIEW_LINES * 6;
 
 /// A pane's last `rows` rows as the person reads them, without reading the screen above them.
 pub fn reading_tail(pane: &Pane, rows: usize) -> Vec<String> {
-    crate::chat_compose::last_rows(&pane.snapshot.lines, rows)
+    crate::chat_compose::last_rows(pane.live_lines(), rows)
         .iter()
         .map(|line| pane.display_line(line))
         .collect()

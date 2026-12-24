@@ -18,20 +18,20 @@ pub const CHEER_FOR: Duration = Duration::from_millis(2800);
 pub const LOOK_EVERY: Duration = Duration::from_millis(250);
 /// How long one walk takes.
 pub const WALK: Duration = Duration::from_millis(600);
-/// A wait shorter than this is not worth telling.
-const MIN_WAIT: Duration = Duration::from_secs(60);
 /// A session that worked this long is cheered when it finishes.
 pub const LONG_RUN: Duration = Duration::from_secs(20 * 60);
 /// Passing test runs are cheered no closer together than this.
 pub const TESTS_EVERY: Duration = Duration::from_secs(10 * 60);
-const EVENTS_MAX: usize = 100;
+const EVENTS_MAX: usize = 1_000;
 const NUDGE_PERCENT: f64 = 80.0;
 const NUDGE_RESET_PERCENT: f64 = 65.0;
 
 /// Something worth telling or cheering.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PipEvent {
+    /// A session finished a reply.
     Finished {
+        session: u64,
         name: String,
     },
     /// A session finished after working for [`LONG_RUN`] or more.
@@ -52,11 +52,6 @@ pub enum PipEvent {
     Handover {
         name: String,
         to: String,
-    },
-    Waited {
-        name: String,
-        session: u64,
-        time: Duration,
     },
 }
 
@@ -89,7 +84,7 @@ impl PipEvent {
             } else {
                 format!("{} is done. Patience pays.", joined(name))
             }),
-            Self::Finished { .. } | Self::Waited { .. } => None,
+            Self::Finished { .. } => None,
         }
     }
 }
@@ -114,11 +109,21 @@ pub enum NoteKind {
     Ask,
 }
 
+/// One session on a note.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteSession {
+    pub session: u64,
+    pub name: String,
+    pub about: String,
+}
+
 /// What Pip is saying.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Note {
     pub kind: NoteKind,
     pub title: Option<String>,
+    /// Sessions, each with a few words about it; pressing one opens it.
+    pub sessions: Vec<NoteSession>,
     pub lines: Vec<String>,
     pub actions: Vec<(String, PipAct)>,
     pub until: Option<Instant>,
@@ -228,105 +233,12 @@ impl PipLife {
         }
     }
 
-    /// What happened since `since`, told after `away`; none when there is nothing to tell. `waiting` are the
-    /// sessions that still need the person: the session, its name and for how long.
-    pub fn recap(
-        &self,
-        since: Instant,
-        away: Duration,
-        waiting: &[(u64, String, Duration)],
-        now: Instant,
-    ) -> Option<Note> {
-        let events = self
-            .events
+    /// The events since `since`, the oldest first.
+    pub fn events_since(&self, since: Instant) -> impl Iterator<Item = &PipEvent> {
+        self.events
             .iter()
-            .filter(|(at, _)| *at >= since)
-            .map(|(_, event)| event);
-        let finished: Vec<&str> = events
-            .clone()
-            .filter_map(|event| match event {
-                PipEvent::Finished { name } => Some(name.as_str()),
-                _ => None,
-            })
-            .collect();
-        let mut lines = Vec::new();
-        match finished.as_slice() {
-            [] => {}
-            [one] => lines.push(format!("{} finished", joined(one))),
-            many => lines.push(format!(
-                "{} sessions finished: {}{}",
-                many.len(),
-                many.iter()
-                    .take(3)
-                    .map(|name| joined(name))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                if many.len() > 3 { "…" } else { "" }
-            )),
-        }
-        for event in events.clone() {
-            match event {
-                PipEvent::Merged { number: Some(n) } => lines.push(format!("PR #{n} merged")),
-                PipEvent::Merged { number: None } => lines.push("A pull request merged".into()),
-                PipEvent::Mission { name } => {
-                    lines.push(format!("Mission {} finished", joined(name)))
-                }
-                PipEvent::Handover { name, to } => {
-                    lines.push(format!("{} handed over to {to}", joined(name)))
-                }
-                PipEvent::TestsPassed => {
-                    let line = "Tests passed".to_string();
-                    if !lines.contains(&line) {
-                        lines.push(line);
-                    }
-                }
-                PipEvent::Finished { .. }
-                | PipEvent::ListDone { .. }
-                | PipEvent::LongRun { .. }
-                | PipEvent::Waited { .. } => {}
-            }
-        }
-        let waited = events.filter_map(|event| match event {
-            PipEvent::Waited {
-                name,
-                session,
-                time,
-            } => Some((*session, name, *time, false)),
-            _ => None,
-        });
-        let still = waiting
-            .iter()
-            .map(|(session, name, time)| (*session, name, *time, true));
-        let mut top: Option<(u64, String, Duration)> = None;
-        for (session, name, time, now_too) in waited.chain(still) {
-            if time < MIN_WAIT {
-                continue;
-            }
-            let tail = if now_too { " and still does" } else { "" };
-            lines.push(format!(
-                "{} waited {} for you{tail}",
-                joined(name),
-                minutes_text(time)
-            ));
-            if now_too && top.as_ref().is_none_or(|(_, _, longest)| time > *longest) {
-                top = Some((session, name.clone(), time));
-            }
-        }
-        if lines.is_empty() {
-            return None;
-        }
-        let mut actions = Vec::new();
-        if let Some((session, name, _)) = top {
-            actions.push((format!("Go to {}", joined(&name)), PipAct::Open(session)));
-        }
-        actions.push(("Dismiss".to_string(), PipAct::Dismiss));
-        Some(Note {
-            kind: NoteKind::Recap,
-            title: Some(format!("Welcome back! {} away.", minutes_text(away))),
-            lines,
-            actions,
-            until: Some(now + RECAP_FOR),
-        })
+            .filter(move |(at, _)| *at >= since)
+            .map(|(_, event)| event)
     }
 
     /// Whether a limit reading has reached the point where Pip suggests another agent; a reading that fell back
@@ -341,7 +253,7 @@ impl PipLife {
 }
 
 /// "12 min" or "2 h 5 min".
-fn minutes_text(time: Duration) -> String {
+pub fn minutes_text(time: Duration) -> String {
     let total = ((time.as_secs() + 30) / 60).max(1);
     match (total / 60, total % 60) {
         (0, minutes) => format!("{minutes} min"),

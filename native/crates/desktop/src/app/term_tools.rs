@@ -203,6 +203,9 @@ pub(super) fn take(app: &mut App, message: Message, tasks: &mut Vec<Task<Msg>>) 
                 ));
             }
         }
+        Message::Tail { request, text } if super::live_tail::is_answer(request) => {
+            super::live_tail::arrived(app, request, &text);
+        }
         Message::Tail { request, text } if request & TAIL_REQUEST != 0 => {
             if let Some((session, want)) = app.term.pending.remove(&(request & !TAIL_REQUEST)) {
                 let (rows, screen_top, offset) = from_tail(app, session, &text);

@@ -290,7 +290,7 @@ fn send_reply(app: &mut App) -> Task<Msg> {
     };
     let kind = pane.kind;
     let session = pane.snapshot.session;
-    let tail = pane.snapshot.lines.join("\n");
+    let tail = pane.live_lines().join("\n");
     let waiting = pane.activity == Some(dawsha_status::rules::RuleState::Blocked);
     let agent = kind.agent().unwrap_or("shell");
     if let Some(why) = crate::prompt_guard::refusal(&pane.name, agent, pane.ended(), waiting, &tail)

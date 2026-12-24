@@ -444,14 +444,13 @@ impl Screen {
         let (_, rows) = self.size();
         let history = i32::try_from(self.term.grid().history_size()).unwrap_or(i32::MAX);
         let mut lines: Vec<String> = (-history..i32::from(rows))
+            .rev()
             .map(|line| self.cells(Line(line)).0.trim_end_matches(' ').to_string())
+            .skip_while(String::is_empty)
+            .take(count)
             .collect();
-        while lines.last().is_some_and(String::is_empty) {
-            lines.pop();
-        }
-        lines
-            .split_off(lines.len().saturating_sub(count))
-            .join("\n")
+        lines.reverse();
+        lines.join("\n")
     }
 
     /// Drops the lines that scrolled off; the screen itself stays.
@@ -512,6 +511,11 @@ impl Screen {
             .rev()
             .take_while(blank)
             .count()
+    }
+
+    /// The cursor's row on the program's own screen, wherever the view is.
+    pub fn cursor_row(&self) -> u16 {
+        u16::try_from(self.term.grid().cursor.point.line.0).unwrap_or(0)
     }
 
     /// Returns the current cursor position.

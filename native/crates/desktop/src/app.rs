@@ -95,6 +95,7 @@ pub use restore::{
 };
 pub mod layouts;
 pub mod live_info;
+mod live_tail;
 mod mcp;
 mod mcp_details;
 mod memory;
