@@ -152,18 +152,29 @@ fn path_menu<'a>(
             Some(msg(chosen)),
         )
     };
-    let items = vec![
-        item("Open in Files", None, PathAct::Files),
-        item(
-            "Open in Files, new tab",
-            Some("Ctrl+click"),
-            PathAct::NewTab,
-        ),
-        item("Open in VS Code", None, PathAct::Code),
-        ui::menu_separator(look),
-        item("Copy path", None, PathAct::Copy),
-        item("Copy relative path", None, PathAct::CopyRelative),
-    ];
+    let outside = crate::app::files::term_paths::is_outside(file);
+    let items = if outside {
+        vec![
+            item("Open", Some("Ctrl+click"), PathAct::Open),
+            item("Show in Explorer", None, PathAct::Reveal),
+            item("Open in VS Code", None, PathAct::Code),
+            ui::menu_separator(look),
+            item("Copy path", None, PathAct::Copy),
+        ]
+    } else {
+        vec![
+            item("Open in Files", None, PathAct::Files),
+            item(
+                "Open in Files, new tab",
+                Some("Ctrl+click"),
+                PathAct::NewTab,
+            ),
+            item("Open in VS Code", None, PathAct::Code),
+            ui::menu_separator(look),
+            item("Copy path", None, PathAct::Copy),
+            item("Copy relative path", None, PathAct::CopyRelative),
+        ]
+    };
     let height = items.len() as f32 * 30.0 + 8.0;
     let room = f32::from(pane.snapshot.rows) * app.pane_cell(pane).1;
     let x = point

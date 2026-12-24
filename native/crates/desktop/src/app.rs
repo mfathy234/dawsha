@@ -3022,6 +3022,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::FileLinkClick(folder, file) => {
             if app.modifiers.command() {
+                if files::term_paths::is_outside(&file) {
+                    return files::term_paths::click(app, folder, file);
+                }
                 return files::open_file_link(app, folder, file);
             }
             return Task::none();

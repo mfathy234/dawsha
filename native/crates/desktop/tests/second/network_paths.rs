@@ -145,5 +145,12 @@ fn a_share_printed_by_a_program_is_never_resolved_as_a_file_link() {
             );
             assert_eq!(found, None, "{root} {candidate}");
         }
+        for candidate in [remote.to_string(), format!("~{remote}")] {
+            let home = Some(Path::new(r"C:\home"));
+            assert_eq!(
+                dawsha_desktop::file_links::existing_outside_file(home, &candidate),
+                None
+            );
+        }
     }
 }

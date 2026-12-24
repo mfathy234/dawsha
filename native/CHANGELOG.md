@@ -8,6 +8,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 - **Slow with a long session:** typing, menus and the whole window stay quick when a session's log is very large. Big logs are not read again from the start, not even after a restart, and a long chat only draws what is on the screen.
 - **Mouse in the terminal:** clicks, drags and the wheel reach a program that reads them, such as Claude Code in full screen. Hold Shift to select text as before.
+- **File links:** Ctrl+click also opens files outside the project, such as `~\Pictures\shot.png`. A file that could run something is only shown in Explorer.
 - **Symbols in the terminal** stay inside their cells, so the words beside an agent's moving star no longer jump.
 - **Numpad:** digits are typed with Num Lock on, in the terminal too.
 - **Board and Work:** they open at once with what they showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
