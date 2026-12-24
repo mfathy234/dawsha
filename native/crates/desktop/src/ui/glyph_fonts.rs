@@ -1,6 +1,7 @@
 //! Which installed typeface draws each terminal character. The text library searches every installed font again
 //! each time a row with a missing symbol or weight changes, so the answers are found once here and kept.
 
+use dawsha_terminal::screen::is_wide;
 use iced::advanced::graphics::text::{cosmic_text::fontdb, font_system, Version};
 use iced::font::{Family, Style, Weight};
 use iced::Font;
@@ -93,7 +94,8 @@ pub fn settled(font: Font) -> Font {
 }
 
 /// Cuts `text` into the parts drawn with `base` and those that need another font, each with the share of the text's
-/// size it is drawn at: a borrowed symbol wider than its cells is made smaller, or it would push the rest of its row.
+/// size it is drawn at: a borrowed symbol wider than its cells is made smaller, or it would push the rest of its row. One before a space
+/// keeps its size and takes the room from that space.
 pub fn parts(text: &str, base: Font) -> Vec<(String, Font, f32)> {
     let base = settled(base);
     if text.is_ascii() {
@@ -101,9 +103,12 @@ pub fn parts(text: &str, base: Font) -> Vec<(String, Font, f32)> {
     }
     let mut known = known();
     let mut parts: Vec<(String, Font, f32)> = Vec::new();
-    for c in text.chars() {
+    let mut letters = text.chars().peekable();
+    // What the symbol before leaves of the space after it.
+    let mut left: Option<f32> = None;
+    while let Some(c) = letters.next() {
         let (font, share) = if c.is_ascii() {
-            (base, 1.0)
+            (base, left.take().unwrap_or(1.0))
         } else if joins(c) {
             parts
                 .last()
@@ -114,6 +119,14 @@ pub fn parts(text: &str, base: Font) -> Vec<(String, Font, f32)> {
                 .entry((base, c))
                 .or_insert_with(|| borrow(c, base))
                 .unwrap_or((base, 1.0))
+        };
+        // Up to one more cell can be spilled into: a share of a half is two cells wide.
+        let spills = share > 0.55 && share < 1.0 && !c.is_ascii() && !joins(c);
+        let share = if spills && letters.peek() == Some(&' ') && !is_wide(c) {
+            left = Some(2.0 - 1.0 / share);
+            1.0
+        } else {
+            share
         };
         match parts.last_mut() {
             Some((part, last, size)) if *last == font && *size == share => part.push(c),
@@ -181,11 +194,7 @@ fn borrow(c: char, base: Font) -> Option<(Font, f32)> {
             .faces()
             .find(|face| is_named(face, own))
             .and_then(|face| advance(fonts, face, 'M'));
-        let cells = if dawsha_terminal::screen::is_wide(c) {
-            2.0
-        } else {
-            1.0
-        };
+        let cells = if is_wide(c) { 2.0 } else { 1.0 };
         let share = match (cell, advance(fonts, face, c)) {
             (Some(cell), Some(wide)) if wide > cell * cells => cell * cells / wide,
             _ => 1.0,
