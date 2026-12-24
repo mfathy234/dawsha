@@ -22,6 +22,9 @@ use std::path::PathBuf;
 /// How often the list is read while a merge waits for its checks.
 const ARMED_EVERY: Duration = Duration::from_secs(60);
 
+/// How long what was read stands before coming back to the page reads again.
+const FRESH: Duration = Duration::from_secs(90);
+
 /// The sentence shown when no folder is chosen.
 const NO_FOLDER: &str = "Choose a folder first.";
 
@@ -31,6 +34,11 @@ fn wrap(message: Dm) -> Msg {
 
 /// The Delivery layout opened: the pull requests and work items are read now.
 pub(super) fn delivery_show(app: &mut App) -> Task<Msg> {
+    let fresh =
+        app.delivery.error.is_none() && app.delivery.read_at.is_some_and(|at| at.elapsed() < FRESH);
+    if fresh {
+        return Task::none();
+    }
     refresh(app)
 }
 

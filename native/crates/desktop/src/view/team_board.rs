@@ -5,7 +5,7 @@ use super::team_board_notice::notice;
 use super::{team_board_items, team_board_pulls};
 use crate::app::{App, Msg};
 use crate::team_board_ui::{
-    view_model, BoardProject, BoardTab, TeamBoardMsg as Bm, TeamBoardViewModel, SCROLL_ID,
+    view_model, BoardProject, BoardTab, Pending, TeamBoardMsg as Bm, TeamBoardViewModel, SCROLL_ID,
 };
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role};
@@ -178,15 +178,50 @@ fn skeleton(look: &Look) -> Element<'static, Msg> {
 
 fn body(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static, Msg> {
     let state = &app.team_board;
-    if state.data.is_none() && state.loading {
-        skeleton(look)
-    } else if state.data.is_none() {
-        Space::new().height(Length::Shrink).into()
-    } else if state.tab == BoardTab::Items {
+    let waiting = coming(app);
+    let nothing_yet = if state.tab == BoardTab::Items {
+        model.items.is_empty()
+    } else {
+        model.prs.is_empty()
+    };
+    if nothing_yet && waiting.is_some() {
+        return skeleton(look);
+    }
+    if state.data.is_none() {
+        return Space::new().height(Length::Shrink).into();
+    }
+    let sections = if state.tab == BoardTab::Items {
         team_board_items::item_sections(app, model, look)
     } else {
         team_board_pulls::pull_sections(app, model, look)
+    };
+    let mut out = column![sections].spacing(ui::tokens::SP5);
+    if let Some(label) = waiting {
+        out = out.push(ui::loading(look, label));
     }
+    out.into()
+}
+
+/// What the open tab still waits for, by source name; None when its lists are all in.
+pub(super) fn coming(app: &App) -> Option<String> {
+    let state = &app.team_board;
+    if state.planning {
+        return Some("Looking for your projects…".to_string());
+    }
+    let names: Vec<&str> = state
+        .sources
+        .iter()
+        .filter(|source| !app.settings.devops_hidden_project_ids.contains(&source.id))
+        .filter(|source| {
+            state.pending.iter().any(|pending| match pending {
+                Pending::Pulls(id) => state.tab == BoardTab::PullRequests && *id == source.id,
+                Pending::Items(group) => state.tab == BoardTab::Items && *group == source.group,
+                Pending::Detail(..) => false,
+            })
+        })
+        .map(|source| source.name.as_str())
+        .collect();
+    (!names.is_empty()).then(|| format!("Reading {}…", names.join(", ")))
 }
 
 /// A block of the page, held to the reading width.

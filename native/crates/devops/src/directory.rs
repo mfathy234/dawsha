@@ -166,6 +166,12 @@ impl<'a, C: Cipher> DevopsDirectory<'a, C> {
         }
     }
 
+    /// Uses a sign-in cache that outlives this directory.
+    pub fn with_azure(mut self, azure: AzureCredentials) -> Self {
+        self.azure = azure;
+        self
+    }
+
     /// Applies the environment overrides: GH_HOST adds a GitHub Enterprise host, DAWSHA_GH_COMMAND names another gh program.
     pub fn with_env(mut self, gh_host: Option<&str>, gh_override: Option<&str>) -> Self {
         self.gh_host = gh_host

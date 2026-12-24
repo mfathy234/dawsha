@@ -15,7 +15,6 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use std::cell::RefCell;
 
 pub(crate) const API_VERSION: &str = "7.1";
 pub(crate) const MAX_FILE_BYTES: usize = 500_000;
@@ -30,8 +29,6 @@ pub struct AzureProvider<'a> {
     pub(crate) http: &'a dyn HttpSend,
     pub(crate) token: Option<String>,
     pub(crate) credentials: &'a AzureCredentials,
-    identity: RefCell<Option<Identity>>,
-    repo_id: RefCell<Option<String>>,
 }
 
 /// The review state of a pull request: its pipelines and threads, with the notices for what could not be read.
@@ -56,8 +53,6 @@ impl<'a> AzureProvider<'a> {
             http,
             token,
             credentials,
-            identity: RefCell::new(None),
-            repo_id: RefCell::new(None),
         }
     }
 
@@ -198,8 +193,9 @@ impl<'a> AzureProvider<'a> {
 
     /// The signed-in identity, read once and kept.
     pub(crate) fn user(&self) -> Result<Identity, DevopsError> {
-        if let Some(identity) = self.identity.borrow().as_ref() {
-            return Ok(identity.clone());
+        let saved = self.token.as_deref();
+        if let Some(identity) = self.credentials.identity(&self.remote.org, saved) {
+            return Ok(identity);
         }
         let data: ConnectionData = self
             .fetch(
@@ -211,14 +207,20 @@ impl<'a> AzureProvider<'a> {
                 None,
             )
             .map_err(FetchError::into_devops)?;
-        self.identity.replace(Some(data.authenticated_user.clone()));
+        self.credentials
+            .keep_identity(&self.remote.org, saved, &data.authenticated_user);
         Ok(data.authenticated_user)
     }
 
     /// The repository's GUID, read once and kept.
     pub(crate) fn repo_id(&self) -> Result<String, DevopsError> {
-        if let Some(id) = self.repo_id.borrow().as_ref() {
-            return Ok(id.clone());
+        let key = format!(
+            "{}/{}/{}",
+            self.remote.org, self.remote.project, self.remote.repo
+        )
+        .to_lowercase();
+        if let Some(id) = self.credentials.repository(&key) {
+            return Ok(id);
         }
         let repo: RepoRef = self.api(&self.repo_path(), "GET", None)?;
         if repo.id.is_empty() {
@@ -226,7 +228,7 @@ impl<'a> AzureProvider<'a> {
                 "The Azure repository ID is unavailable.",
             ));
         }
-        self.repo_id.replace(Some(repo.id.clone()));
+        self.credentials.keep_repository(key, &repo.id);
         Ok(repo.id)
     }
 
@@ -372,6 +374,15 @@ impl<'a> AzureProvider<'a> {
 
     /// Every active pull request I authored or was asked to review, each with its pipelines, threads and linked items.
     pub fn list_mine(&self) -> Result<Vec<PullRequest>, DevopsError> {
+        Ok(self
+            .list_open()?
+            .into_iter()
+            .map(|pull| self.with_details(pull))
+            .collect())
+    }
+
+    /// The same pull requests as [`Self::list_mine`], from the list calls alone: no pipelines, threads or items yet.
+    pub fn list_open(&self) -> Result<Vec<PullRequest>, DevopsError> {
         let user = self.user()?;
         let id = encode(&user.id);
         let authored = self.pulls(&format!("searchCriteria.creatorId={id}"))?;
@@ -386,23 +397,27 @@ impl<'a> AzureProvider<'a> {
                 None => prs.push(pr),
             }
         }
-        let mut result = Vec::with_capacity(prs.len());
-        for pr in &prs {
-            let review = self.review_status(pr.pull_request_id);
-            let linked = self.linked_work_items(pr.pull_request_id);
-            let comments = count_comments(&review.threads);
-            let mut pull = self.normalize(
-                pr,
-                &user,
-                summary_status(&statuses_of(&review.pipelines)),
-                comments,
-                &review.threads,
-            );
-            pull.notices = review.notices.into_iter().chain(linked.notices).collect();
-            pull.work_items = linked.items;
-            result.push(pull);
-        }
-        Ok(result)
+        Ok(prs
+            .iter()
+            .map(|pr| self.normalize(pr, &user, PipelineStatus::Unknown, 0, &[]))
+            .collect())
+    }
+
+    /// Adds what one listed pull request needs a call each for. A read that fails leaves a notice.
+    pub fn with_details(&self, mut pull: PullRequest) -> PullRequest {
+        let Ok(user) = self.user() else {
+            return pull;
+        };
+        let my_name = user.display_name.or(user.provider_display_name);
+        let review = self.review_status(pull.id);
+        let linked = self.linked_work_items(pull.id);
+        pull.pipeline = summary_status(&statuses_of(&review.pipelines));
+        pull.new_comments = count_comments(&review.threads);
+        pull.last_comment_by_me = last_word_is_mine(&review.threads, my_name.as_deref());
+        pull.unread_since_mine = unread_count(&review.threads, my_name.as_deref());
+        pull.notices = review.notices.into_iter().chain(linked.notices).collect();
+        pull.work_items = linked.items;
+        pull
     }
 
     /// The active pull request for a source branch, with its pipeline status.
@@ -470,6 +485,14 @@ impl DevopsProvider for AzureProvider<'_> {
 
     fn list_my_pull_requests(&self) -> Result<Vec<PullRequest>, DevopsError> {
         self.list_mine()
+    }
+
+    fn list_open_pull_requests(&self) -> Result<Vec<PullRequest>, DevopsError> {
+        self.list_open()
+    }
+
+    fn add_pull_request_details(&self, pull: PullRequest) -> PullRequest {
+        self.with_details(pull)
     }
 
     fn find_branch(&self, branch: &str) -> Result<Option<PullRequest>, DevopsError> {

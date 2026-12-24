@@ -19,6 +19,8 @@ pub mod ask_agent;
 mod ask_mask;
 pub mod automation;
 pub mod background_image;
+pub mod board_cache;
+pub mod board_load;
 pub mod bridge;
 pub mod browser_ui;
 pub mod calm_layout;
