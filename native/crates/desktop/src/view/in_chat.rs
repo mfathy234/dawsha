@@ -40,7 +40,7 @@ pub(in crate::view) fn in_chat_body(app: &App, p: Palette, width: f32) -> Elemen
     if state.inventory.truncated {
         body = body.push(boxed_note(
             &look,
-            "This log is very long, so only its newest part is counted.".to_string(),
+            "Still reading this long log. The lists fill in as it goes.".to_string(),
         ));
     }
     let helpers = helpers::helpers(state);
@@ -309,11 +309,16 @@ fn empty(look: &Look, sentence: &'static str) -> Element<'static, Msg> {
         .into()
 }
 
-/// The local time of day, or nothing for a record without one.
+/// The local time of day, with the date when it was not today; nothing for a record without one.
 fn clock(at_ms: i64) -> String {
     chrono::DateTime::from_timestamp_millis(at_ms)
         .filter(|_| at_ms > 0)
-        .map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string())
+        .map(|at| {
+            let at = at.with_timezone(&chrono::Local);
+            let today = at.date_naive() == chrono::Local::now().date_naive();
+            at.format(if today { "%H:%M" } else { "%-d %b %H:%M" })
+                .to_string()
+        })
         .unwrap_or_default()
 }
 

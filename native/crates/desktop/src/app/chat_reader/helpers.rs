@@ -1,7 +1,7 @@
 //! The session's own sub-agents: Claude's transcripts beside the session log, and the rollouts Codex spawned.
 
 use super::{ChatReader, Role};
-use dawsha_agents::inventory::{ChatInventory, InventoryHelper, InventoryParser};
+use dawsha_agents::inventory::{merge_helper, ChatInventory, InventoryHelper, InventoryParser};
 use dawsha_agents::worker_logs::{WorkerRow, WorkerState};
 use dawsha_agents::workers::AgentKind;
 use serde_json::Value;
@@ -84,7 +84,7 @@ impl ChatReader {
     ) -> Result<Option<WorkerRow>, String> {
         let log = self.track(path, agent, Role::Helper)?;
         if let Some(child) = log.inventory.as_ref().map(InventoryParser::snapshot) {
-            merge(inventory, child);
+            merge_helper(inventory, child);
         }
         Ok(log.row.as_ref().map(|parser| {
             let alive =
@@ -99,6 +99,8 @@ impl ChatReader {
         session_log: &Path,
         session_id: &str,
     ) -> Result<(), String> {
+        // Only a helper with a log of its own says how it stands.
+        inventory.helpers.clear();
         let Some(project) = session_log.parent() else {
             return Ok(());
         };
@@ -224,11 +226,9 @@ impl ChatReader {
             row.started_at_ms = started;
             found.push(row);
         }
-        if !found.is_empty() {
-            found.sort_by_key(|helper| std::cmp::Reverse(helper.started_at_ms));
-            found.truncate(HELPERS_MAX);
-            inventory.helpers = found;
-        }
+        found.sort_by_key(|helper| std::cmp::Reverse(helper.started_at_ms));
+        found.truncate(HELPERS_MAX);
+        inventory.helpers = found;
         Ok(())
     }
 
@@ -282,89 +282,4 @@ fn codex_head(line: &str) -> Option<CodexHelper> {
             .unwrap_or(0),
         id: meta.session_id,
     })
-}
-
-/// Adds what a helper used to the session's own inventory.
-fn merge(parent: &mut ChatInventory, child: ChatInventory) {
-    parent.commands.count = parent.commands.count.saturating_add(child.commands.count);
-    parent.commands.failed = parent.commands.failed.saturating_add(child.commands.failed);
-    parent
-        .commands
-        .recent
-        .extend(child.commands.recent.into_iter().map(|mut command| {
-            command.by_helper = true;
-            command
-        }));
-    parent
-        .commands
-        .recent
-        .sort_by_key(|command| std::cmp::Reverse(command.at_ms));
-    parent.commands.recent.truncate(100);
-    for connector in child.connectors {
-        if let Some(current) = parent
-            .connectors
-            .iter_mut()
-            .find(|entry| entry.name == connector.name)
-        {
-            current.calls = current.calls.saturating_add(connector.calls);
-            current.failed = current.failed.saturating_add(connector.failed);
-            current.recent.extend(connector.recent);
-            let extra = current.recent.len().saturating_sub(20);
-            current.recent.drain(..extra);
-        } else {
-            parent.connectors.push(connector);
-        }
-    }
-    for skill in child.skills {
-        if let Some(current) = parent
-            .skills
-            .iter_mut()
-            .find(|entry| entry.name == skill.name)
-        {
-            current.uses = current.uses.saturating_add(skill.uses);
-        } else {
-            parent.skills.push(skill);
-        }
-    }
-    for mut file in child.files {
-        file.by_helper = true;
-        if let Some(current) = parent.files.iter_mut().find(|f| f.path == file.path) {
-            current.reads = current.reads.saturating_add(file.reads);
-            current.edits = current.edits.saturating_add(file.edits);
-            current.created |= file.created;
-            current.added = current.added.saturating_add(file.added);
-            current.removed = current.removed.saturating_add(file.removed);
-            current.last_at_ms = current.last_at_ms.max(file.last_at_ms);
-            current.via_shell &= file.via_shell;
-        } else {
-            parent.files.push(file);
-        }
-    }
-    parent.artifacts.extend(child.artifacts);
-    parent
-        .artifacts
-        .sort_by_key(|artifact| std::cmp::Reverse(artifact.last_at_ms));
-    for file in child.files_read {
-        if !parent.files_read.contains(&file) {
-            parent.files_read.push(file);
-        }
-    }
-    parent.command_windows.extend(child.command_windows);
-    parent.commits.extend(child.commits);
-    parent.pull_commands.extend(child.pull_commands);
-    for pull in child.pulls {
-        if !parent
-            .pulls
-            .iter()
-            .any(|existing| existing.url.eq_ignore_ascii_case(&pull.url))
-        {
-            parent.pulls.push(pull);
-        }
-    }
-    parent
-        .connectors
-        .sort_by(|left, right| left.name.cmp(&right.name));
-    parent
-        .skills
-        .sort_by(|left, right| left.name.cmp(&right.name));
 }

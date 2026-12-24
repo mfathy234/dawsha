@@ -7,7 +7,7 @@ mod tail;
 mod workers;
 
 use dawsha_agents::inventory::{
-    ChatInventory, GeneratedFile, InventoryAgent, InventoryParser, PullRequest,
+    merge_pull_state, ChatInventory, GeneratedFile, InventoryAgent, InventoryParser, PullRequest,
 };
 use dawsha_agents::worker_logs::{printed_ids_from_tool_results, WorkerLogParser};
 use dawsha_agents::workers::AgentKind;
@@ -50,7 +50,7 @@ struct Log {
     row: Option<WorkerLogParser>,
     /// Session ids the focused session's command output printed.
     printed: Vec<String>,
-    /// Whether the older part of the log was left out.
+    /// Whether part of the log is still to be read, or was left out.
     cut: bool,
     used: u64,
 }
@@ -69,6 +69,24 @@ impl Log {
             printed: Vec::new(),
             cut: false,
             used: 0,
+        }
+    }
+
+    fn feed(&mut self, role: Role, text: &str) {
+        if let Some(inventory) = &mut self.inventory {
+            inventory.feed(text);
+        }
+        if let Some(row) = &mut self.row {
+            row.feed(text);
+        }
+        if role == Role::Session {
+            for id in printed_ids_from_tool_results(self.agent, text) {
+                if !self.printed.contains(&id) {
+                    self.printed.push(id);
+                }
+            }
+            let extra = self.printed.len().saturating_sub(PRINTED_MAX);
+            self.printed.drain(..extra);
         }
     }
 }
@@ -163,32 +181,33 @@ impl ChatReader {
             .entry(key)
             .or_insert_with(|| Log::new(agent, role));
         log.used = self.tick;
-        let delta = tail::read_delta(path, &mut log.cursor)?;
-        if delta.reset {
-            let cursor = log.cursor;
-            *log = Log::new(agent, role);
-            log.cursor = cursor;
-            log.cut = delta.cut;
-            log.used = self.tick;
-        }
-        if delta.text.is_empty() {
-            return Ok(log);
-        }
-        self.stats.parses += 1;
-        if let Some(inventory) = &mut log.inventory {
-            inventory.feed(&delta.text);
-        }
-        if let Some(row) = &mut log.row {
-            row.feed(&delta.text);
-        }
-        if role == Role::Session {
-            for id in printed_ids_from_tool_results(log.agent, &delta.text) {
-                if !log.printed.contains(&id) {
-                    log.printed.push(id);
-                }
+        // A worker's row needs only how it ended; the session and its helpers need everything.
+        let whole = role != Role::Worker;
+        let mut budget = tail::READ_BUDGET;
+        let mut parsed = false;
+        loop {
+            let delta = tail::read_delta(path, &mut log.cursor, whole)?;
+            if delta.reset {
+                let cursor = log.cursor;
+                *log = Log::new(agent, role);
+                log.cursor = cursor;
+                log.cut = delta.cut;
+                log.used = self.tick;
             }
-            let extra = log.printed.len().saturating_sub(PRINTED_MAX);
-            log.printed.drain(..extra);
+            if whole {
+                log.cut = delta.more;
+            }
+            if !delta.text.is_empty() {
+                parsed = true;
+                log.feed(role, &delta.text);
+            }
+            budget = budget.saturating_sub(delta.used);
+            if !delta.more || budget == 0 {
+                break;
+            }
+        }
+        if parsed {
+            self.stats.parses += 1;
         }
         Ok(log)
     }
@@ -308,16 +327,16 @@ impl ChatReader {
                 .iter_mut()
                 .find(|pull| pull.url.eq_ignore_ascii_case(&url))
             {
-                existing.state.clone_from(&command.action);
+                existing.state = merge_pull_state(&existing.state, &command.action);
                 if !command.title.is_empty() {
                     existing.title.clone_from(&command.title);
                 }
-                existing.last_at_ms = command.at_ms;
+                existing.last_at_ms = existing.last_at_ms.max(command.at_ms);
             } else {
                 inventory.pulls.push(PullRequest {
                     url,
                     title: command.title.clone(),
-                    state: command.action.clone(),
+                    state: merge_pull_state("", &command.action),
                     last_at_ms: command.at_ms,
                 });
             }
