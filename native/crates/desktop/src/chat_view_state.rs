@@ -36,12 +36,20 @@ pub struct Find {
 pub struct ViewState {
     /// Every message of the thread, parsed once, by its text.
     pub docs: HashMap<String, Arc<Vec<Block>>>,
+    /// Where each long message folds and how many lines that hides, by its text.
+    folds: HashMap<String, (usize, usize)>,
     /// Open groups, long messages, summaries and diagram sources.
     pub open: HashSet<String>,
     /// When a press opened or closed one of them or a tool call, so it can move there.
     pub pressed: HashMap<String, std::time::Instant>,
     /// The person scrolled up to read; new rows do not move the thread.
     pub scrolled_up: bool,
+    /// How far the thread is scrolled, as it last said.
+    pub top: f32,
+    /// The row a jump or find is going to, built wherever the thread is.
+    pub keep_row: Option<usize>,
+    /// The heights of the thread's rows, which builds only the ones near the screen.
+    pub kept: crate::ui::thread_keep::Kept,
     pub find: Option<Find>,
     pub select: crate::chat_select::Select,
     /// Diagrams by darkness and source.
@@ -61,16 +69,30 @@ pub struct ViewState {
     pub summary: Option<crate::app::chat_view::summary::Summary>,
 }
 
+/// Where a message folds, as the length of its start, and how many lines that hides.
+fn cut(text: &str) -> (usize, usize) {
+    let (start, hidden) = crate::chat_thread::fold(text);
+    (start.len(), hidden)
+}
+
 impl ViewState {
     /// Parses what is new in the thread and drops what left it.
     pub fn parse(&mut self, stretches: &[Stretch]) {
         let mut seen = HashMap::new();
+        let mut folds = HashMap::new();
         for turn in stretches.iter().flat_map(|stretch| &stretch.turns) {
             let plan = match turn.tool.as_ref().and_then(|call| call.card.as_ref()) {
                 Some(ToolCard::Plan(plan)) => plan.as_str(),
                 _ => "",
             };
-            let shown = crate::chat_thread::fold(&turn.text).0;
+            let fold = self
+                .folds
+                .remove(&turn.text)
+                .unwrap_or_else(|| cut(&turn.text));
+            let shown = &turn.text[..fold.0];
+            if turn.role != "tool" && !turn.text.is_empty() {
+                folds.insert(turn.text.clone(), fold);
+            }
             for text in [turn.text.as_str(), shown, turn.detail.as_str(), plan] {
                 if text.is_empty() || seen.contains_key(text) || turn.role == "tool" && text != plan
                 {
@@ -84,6 +106,13 @@ impl ViewState {
             }
         }
         self.docs = seen;
+        self.folds = folds;
+    }
+
+    /// The start of a long message and how many lines it hides, worked out once for each text.
+    pub fn fold<'t>(&self, text: &'t str) -> (&'t str, usize) {
+        let (at, hidden) = self.folds.get(text).copied().unwrap_or_else(|| cut(text));
+        (text.get(..at).unwrap_or(text), hidden)
     }
 
     /// The blocks of a message; one that was never parsed is parsed now.

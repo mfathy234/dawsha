@@ -133,6 +133,8 @@ pub mod tabs;
 pub mod tags;
 pub mod term_parts;
 pub mod theme_card;
+pub mod thread_keep;
+pub mod thread_window;
 pub mod tokens;
 pub mod tree;
 pub mod typo;

@@ -108,7 +108,7 @@ fn takes_focus(message: &Msg) -> bool {
     !matches!(
         message,
         Msg::ChatScrolled(_)
-            | Msg::ChatView(ChatViewMsg::Scrolled { .. })
+            | Msg::ChatView(ChatViewMsg::Scrolled { .. } | ChatViewMsg::Revealed(_))
             | Msg::ChatView(ChatViewMsg::Select(SelectMsg::Drag(_) | SelectMsg::Outside))
             | Msg::Compose(ComposeMsg::Edit(Action::Scroll { .. }))
     )

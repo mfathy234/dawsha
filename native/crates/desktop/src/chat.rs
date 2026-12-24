@@ -550,7 +550,7 @@ impl ChatState {
         if self.newest_reply() == Some(place) {
             (text, 0)
         } else {
-            crate::chat_thread::fold(text)
+            self.view.fold(text)
         }
     }
 
