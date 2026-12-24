@@ -640,10 +640,12 @@ impl Supervisor {
                     cwd: cwd.to_string(),
                 };
                 let started = started_message(id, &launch);
-                self.sessions.insert(id, session);
                 if recording::agent_for(&spec) == "shell" {
                     self.shells.insert(id);
+                } else {
+                    session.fill_blank_rows();
                 }
+                self.sessions.insert(id, session);
                 self.commands.insert(id, command.clone());
                 self.launches.insert(id, launch);
                 let mut out = Vec::new();
