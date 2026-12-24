@@ -21,10 +21,10 @@ Dawsha runs the agent CLIs you installed, with your own sign-ins. Version 2.0 is
 
 | | 1.16.6 | 2.0.0 |
 |---|---|---|
-| Memory | 1,040 MiB | 331 MiB |
-| Processor, of one core | 77.7% | 24.2% |
-| Download | 145.8 MiB | 26.9 MiB |
-| On disk | about 530 MiB | 92.7 MiB |
+| Memory | 1,040 MiB | 322 MiB |
+| Processor, of one core | 77.7% | 19.2% |
+| Download | 145.8 MiB | 27.0 MiB |
+| On disk | about 530 MiB | 105.4 MiB |
 
 ## Install
 
