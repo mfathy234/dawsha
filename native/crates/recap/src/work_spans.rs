@@ -2,12 +2,14 @@
 
 use chrono::DateTime;
 use dawsha_agents::scan::Agent;
+use dawsha_usage::state::{Keep, Reader, Writer};
 use dawsha_usage::tail::{Lines, Tail};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 /// A span of activity: first and last activity in milliseconds.
 pub type Span = (i64, i64);
@@ -17,6 +19,8 @@ pub const ACTIVE_GAP_MS: i64 = 5 * 60_000;
 /// Every span counts at least this long, so a single message still shows some work.
 const MIN_SPAN_MS: i64 = 60_000;
 const DEFAULT_LIMIT: usize = 50_000;
+/// The name of this reader's state files.
+const KIND: &str = "spans";
 
 #[derive(Default)]
 struct Cache {
@@ -31,6 +35,9 @@ struct Entry {
     /// The merged activity, before the least length of a span is applied.
     raw: Vec<Span>,
     spans: Arc<Vec<Span>>,
+    /// Whether something was read since the state was last written.
+    changed: bool,
+    saved: Option<Instant>,
 }
 
 impl Lines for Entry {
@@ -60,6 +67,8 @@ pub struct WorkSpanReader {
     limit: usize,
     cache: Mutex<Cache>,
     bytes: AtomicU64,
+    /// Where long transcripts keep how far they were read, for the next run of the app.
+    keep: Option<Keep>,
 }
 
 impl Default for WorkSpanReader {
@@ -80,7 +89,15 @@ impl WorkSpanReader {
             limit,
             cache: Mutex::new(Cache::default()),
             bytes: AtomicU64::new(0),
+            keep: None,
         }
+    }
+
+    /// The same reader, keeping the offset and spans of long transcripts as `keep` says, so a
+    /// restart of the app goes on from there.
+    pub fn with_keep(mut self, keep: Keep) -> Self {
+        self.keep = Some(keep);
+        self
     }
 
     /// The bytes of transcripts this reader has read so far.
@@ -90,7 +107,7 @@ impl WorkSpanReader {
 
     /// The spans of the transcript at `path`; an unchanged file returns the cached spans.
     pub fn read(&self, path: &Path, agent: Agent) -> Result<Arc<Vec<Span>>, String> {
-        let entry = lock(&self.cache).entry(self.limit, path, agent);
+        let entry = lock(&self.cache).entry(self.limit, path, agent, self.keep.as_ref());
         // Held for the whole read: a second caller waits and then finds the file unchanged.
         let mut entry = lock(&entry);
         if entry.agent != agent {
@@ -109,6 +126,10 @@ impl WorkSpanReader {
         self.bytes.fetch_add(read.bytes, Ordering::Relaxed);
         if read.bytes > 0 || read.restarted {
             entry.spans = Arc::new(finished(&entry.raw));
+            entry.changed = true;
+        }
+        if let Some(keep) = &self.keep {
+            entry.keep(path, keep);
         }
         Ok(entry.spans.clone())
     }
@@ -121,12 +142,60 @@ impl Entry {
             tail: Tail::default(),
             raw: Vec::new(),
             spans: Arc::default(),
+            changed: false,
+            saved: None,
         }
+    }
+
+    /// The entry the last run kept for this transcript, when its state is whole and of this agent.
+    fn resumed(path: &Path, agent: Agent, keep: &Keep) -> Option<Self> {
+        let state = keep.load(KIND, path)?;
+        let mut from = Reader::new(&state);
+        if from.text()? != format!("{agent:?}") {
+            return None;
+        }
+        let tail = Tail::load(&mut from)?;
+        let mut raw = Vec::new();
+        for _ in 0..from.count(16)? {
+            raw.push((from.i64()?, from.i64()?));
+        }
+        let ordered = raw.iter().all(|(start, end)| start <= end)
+            && raw.windows(2).all(|pair| pair[0].1 < pair[1].0);
+        (from.done() && ordered).then(|| Self {
+            spans: Arc::new(finished(&raw)),
+            tail,
+            raw,
+            ..Self::new(agent)
+        })
+    }
+
+    /// Keeps the offset and the spans together, so a start after a crash counts nothing twice.
+    fn keep(&mut self, path: &Path, keep: &Keep) {
+        if !self.changed || !keep.due(self.tail.size(), self.saved) {
+            return;
+        }
+        let mut to = Writer::default();
+        to.text(&format!("{:?}", self.agent));
+        self.tail.save(&mut to);
+        to.u64(self.raw.len() as u64);
+        for (start, end) in &self.raw {
+            to.i64(*start);
+            to.i64(*end);
+        }
+        keep.store(KIND, path, &to.bytes);
+        self.changed = false;
+        self.saved = Some(Instant::now());
     }
 }
 
 impl Cache {
-    fn entry(&mut self, limit: usize, path: &Path, agent: Agent) -> Arc<Mutex<Entry>> {
+    fn entry(
+        &mut self,
+        limit: usize,
+        path: &Path,
+        agent: Agent,
+        keep: Option<&Keep>,
+    ) -> Arc<Mutex<Entry>> {
         if let Some(entry) = self.entries.get(path) {
             return entry.clone();
         }
@@ -138,7 +207,8 @@ impl Cache {
                 None => break,
             }
         }
-        let entry = Arc::new(Mutex::new(Entry::new(agent)));
+        let resumed = keep.and_then(|keep| Entry::resumed(path, agent, keep));
+        let entry = Arc::new(Mutex::new(resumed.unwrap_or_else(|| Entry::new(agent))));
         self.order.push_back(path.to_path_buf());
         self.entries.insert(path.to_path_buf(), entry.clone());
         entry

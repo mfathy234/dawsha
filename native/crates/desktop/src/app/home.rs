@@ -154,7 +154,8 @@ pub(super) fn home_read(app: &mut App) -> Task<Msg> {
     app.home.loading = true;
     app.home.gate.mark(Instant::now());
     if app.home.work.is_none() {
-        app.home.work = work_service(app.locations.sessions.clone()).map(Arc::new);
+        app.home.work = work_service(app.locations.sessions.clone(), app.locations.usage.as_ref())
+            .map(Arc::new);
     }
     let work = app.home.work.clone();
     let usage = app.locations.usage.clone();

@@ -12,6 +12,7 @@ pub mod scan;
 pub mod service;
 pub mod snapshot;
 pub mod spend;
+pub mod state;
 pub mod tail;
 pub mod time;
 pub mod window;
