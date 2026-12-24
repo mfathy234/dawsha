@@ -125,6 +125,10 @@ fn open(app: &mut App) -> Task<Msg> {
 fn first_model(app: &mut App, project: &str) -> Model {
     let folder = folder_of(app, project).unwrap_or_default();
     let last = super::chat_memory::last_model(app, &folder);
+    // Until the list is read nothing says the last one is gone.
+    if let Some(last) = last.clone().filter(|_| app.models.catalog.is_none()) {
+        return last;
+    }
     let listed = app.models.now().models;
     let found = last.and_then(|last| {
         listed
