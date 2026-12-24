@@ -11,7 +11,6 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Symbols in the terminal** stay inside their cells, so the words beside an agent's moving star no longer jump.
 - **Numpad:** digits are typed with Num Lock on, in the terminal too.
 - **Board and Work:** they open at once with what they showed last, and each source fills in by itself, so a slow one no longer holds up the rest.
-
 - **Codex in light themes:** its messages are no longer dark blocks.
 - **Home** lists a session once.
 - **Limits** opens beside the button you pressed, and a folded **Mini window** is only as high as its header.
