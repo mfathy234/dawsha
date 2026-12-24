@@ -12,6 +12,7 @@ use std::path::Path;
 /// Released keys that never enter from a file, in the words the preview uses.
 const REFUSED: &[(&str, &str)] = &[
     ("fullAccess", "full access"),
+    ("carryOnAfterLimit", "carrying on after a usage limit"),
     ("http", "HTTP agent access"),
     ("missionAgentAccess", "mission access for agents"),
     ("sessionAgentTools", "plan and checks access for agents"),

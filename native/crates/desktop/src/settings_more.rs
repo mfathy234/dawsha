@@ -105,6 +105,10 @@ pub struct More {
     pub show_recap: bool,
     /// Whether "New chat…" is offered in the New session menu.
     pub relay_in_menu: bool,
+    /// Whether a session stopped by a usage limit is told to continue once it resets.
+    pub carry_on_after_limit: bool,
+    /// Whether the PC is kept from sleeping while agents work on mains power.
+    pub keep_awake: bool,
     /// Whether the setup guide was closed once.
     pub onboarding_dismissed: bool,
     pub live_activity_motion: bool,
@@ -128,6 +132,8 @@ impl Default for More {
         Self {
             show_recap: true,
             relay_in_menu: true,
+            carry_on_after_limit: true,
+            keep_awake: true,
             onboarding_dismissed: false,
             live_activity_motion: true,
             reduce_motion: ReduceMotion::Windows,
@@ -188,6 +194,8 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> More {
     More {
         show_recap: not_off("showRecap"),
         relay_in_menu: not_off("relayInMenu"),
+        carry_on_after_limit: not_off("carryOnAfterLimit"),
+        keep_awake: not_off("keepAwake"),
         onboarding_dismissed: obj.get("onboardingDismissed").and_then(Value::as_bool) == Some(true),
         live_activity_motion: not_off("liveActivityMotion"),
         reduce_motion: ReduceMotion::parse(obj.get("reduceMotion").and_then(Value::as_str)),
@@ -217,6 +225,8 @@ pub(crate) fn parse(obj: &Map<String, Value>) -> More {
 pub(crate) fn write(more: &More, obj: &mut Map<String, Value>) {
     obj.insert("showRecap".into(), more.show_recap.into());
     obj.insert("relayInMenu".into(), more.relay_in_menu.into());
+    obj.insert("carryOnAfterLimit".into(), more.carry_on_after_limit.into());
+    obj.insert("keepAwake".into(), more.keep_awake.into());
     obj.insert(
         "onboardingDismissed".into(),
         more.onboarding_dismissed.into(),

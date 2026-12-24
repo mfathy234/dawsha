@@ -24,6 +24,7 @@ pub mod broadcast;
 pub mod browser;
 pub mod care;
 pub mod carry;
+pub mod carry_on;
 pub mod chat;
 mod chat_box;
 mod chat_dock;
@@ -221,6 +222,7 @@ use self::ask::{db_error, profiler as ask_profiler};
 pub(crate) use self::ask::{sessions as ask_sessions, short_name};
 pub use self::ask::{AskStage, AskState, AskWait, PendingAsk};
 use self::bridge::confirm_bridge;
+pub use self::carry_on::CarryOnMsg;
 pub use self::chat_box::{BoxKey, ComposeMsg};
 pub use self::chat_dock::{look as look_at_chat_screen, DockMsg, Permit};
 use self::companion::{companion_tick, pet_counted};
@@ -741,6 +743,9 @@ pub struct App {
     pub tabs: tabs::TabsState,
     /// What the pointer is carrying.
     pub carry: carry::CarryState,
+    /// The sessions waiting for a usage limit to reset.
+    pub carry_on: carry_on::CarryOnState,
+    pub awake: crate::awake::Awake,
     /// The grid's gutters.
     pub gutters: gutters::GutterState,
     /// The bridge change waiting for the user's confirmation.
@@ -1541,6 +1546,7 @@ pub enum Msg {
     Tabs(tabs::TabsMsg),
     /// Dragging a pane, a tab or a project.
     Carry(carry::CarryMsg),
+    CarryOn(carry_on::CarryOnMsg),
     /// The grid's gutters.
     Gutter(gutters::GutterMsg),
     /// A message of the Usage, Projects or Inbox page.
@@ -2291,6 +2297,8 @@ impl App {
             bridge: None,
             layout: saved_layout,
             live: crate::live_info::LiveInfo::default(),
+            carry_on: Default::default(),
+            awake: Default::default(),
             merge: None,
             compare: compare::CompareState::default(),
             nudge: cleanup_nudge::Nudge::default(),
@@ -2732,6 +2740,7 @@ impl App {
         if let Some((session, bytes)) = typed {
             crate::pr_watch_ui::note_input(&mut self.pr_watch.typed, session, bytes);
             self.automation.note_input(session, bytes);
+            carry_on::person_typed(self, session, bytes);
         }
         if let Some(link) = self.link.as_ref() {
             if link.send(&message) {
@@ -2909,6 +2918,7 @@ fn routine(msg: &Msg) -> bool {
             | Msg::AwayPoll(..)
             | Msg::AccountsUpdated(..)
             | Msg::LiveStatusRead(..)
+            | Msg::CarryOn(carry_on::CarryOnMsg::Read(..))
             | Msg::MemoryRead(..)
             | Msg::OpsRead { .. }
             | Msg::PaneGitStatusBatchDone(..)
@@ -2990,6 +3000,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Html(message) => return html_view::update(app, message),
         Msg::Tabs(message) => return tabs::update(app, message),
         Msg::Carry(message) => return carry::update(app, message),
+        Msg::CarryOn(message) => return carry_on::update(app, message),
         Msg::Gutter(message) => return gutters::update(app, message),
         Msg::AskAgent(prompt, folder) => return ask::ask(app, prompt, folder, false),
         Msg::AskAgentTo(session) => return ask::to(app, session),
@@ -3189,6 +3200,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(when_done::tick(app, std::time::Instant::now()));
             run_autostart(app);
             scan_status(app);
+            cli_tasks.push(carry_on::tick(app, std::time::Instant::now()));
+            carry_on::keep_awake(app, std::time::Instant::now());
             windows::track_away_work(app, std::time::Instant::now());
             let alerts = needs_scan(app);
             let clicks = notify_clicks();
