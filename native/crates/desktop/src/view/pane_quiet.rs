@@ -7,6 +7,7 @@ use crate::app::{App, Msg};
 use crate::pane::Pane;
 use crate::turn_cards::TurnSummary;
 use crate::turns_state::Commit;
+use crate::ui::pane::{Edge, Ring};
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use iced::widget::{column, container, row, stack, Space};
 use iced::{Element, Length, Padding, Rectangle};
@@ -58,6 +59,20 @@ pub(super) fn frame<'a>(
     let waits =
         pane.ended() || super::pane_head::state_of(app, pane) == crate::frame::model::State::Needs;
     let foot = pane_foot::pane_foot(app, pane, i, rect.width, look);
+    let single = crate::app::sessions::single(app.layout);
+    let edge = Edge {
+        ring: match (waits, single, focused) {
+            (true, ..) => Ring::Waits,
+            (_, true, _) => Ring::None,
+            (_, _, true) => Ring::Focused,
+            _ => Ring::Rest,
+        },
+        joined: if single {
+            super::sessions::strip::joins(app, rect.width)
+        } else {
+            (false, false)
+        },
+    };
     if !quiet_on {
         let mut content = column![top, body];
         if let Some(foot) = foot {
@@ -65,8 +80,7 @@ pub(super) fn frame<'a>(
         }
         return ui::pane_frame(
             look,
-            focused,
-            waits,
+            edge,
             header,
             content.into(),
             (rect.width, rect.height),
@@ -86,14 +100,7 @@ pub(super) fn frame<'a>(
             content = stack![content, card].into();
         }
     }
-    ui::pane::quiet_frame(
-        look,
-        focused,
-        waits,
-        content,
-        (rect.width, rect.height),
-        dim.is_some(),
-    )
+    ui::pane::quiet_frame(look, edge, content, (rect.width, rect.height), dim)
 }
 
 fn plan_line<'a>(

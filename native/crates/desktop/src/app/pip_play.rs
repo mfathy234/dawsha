@@ -105,11 +105,8 @@ pub(super) fn arrived(app: &mut App) {
 /// a gesture now and then.
 pub(super) fn tick(app: &mut App, shown: Mood, now: Instant) {
     app.pip_life.play.expire(now);
-    let asleep = app.pip_ui.napping || shown == Mood::Sleeping;
-    let fell = asleep && !app.pip_life.play.asleep;
-    let woke = !asleep && app.pip_life.play.asleep;
-    app.pip_life.play.asleep = asleep;
-    // These answer the person or something that has just happened, so a waiting session does not cut them short.
+    // These answer the person or something that has just happened, so neither a waiting session nor sleep cuts them
+    // short.
     let asked = matches!(
         app.pip_life.play.at(now),
         Some((
@@ -117,7 +114,14 @@ pub(super) fn tick(app: &mut App, shown: Mood, now: Instant) {
             _
         ))
     );
-    if !may_move(app) || (!asked && (in_hand(app) || shown == Mood::Waiting)) {
+    if asked && may_move(app) {
+        return;
+    }
+    let asleep = app.pip_ui.napping || shown == Mood::Sleeping;
+    let fell = asleep && !app.pip_life.play.asleep;
+    let woke = !asleep && app.pip_life.play.asleep;
+    app.pip_life.play.asleep = asleep;
+    if !may_move(app) || in_hand(app) || shown == Mood::Waiting {
         app.pip_life.play.stop();
         app.pip_life.play.rest();
         return;

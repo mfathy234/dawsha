@@ -15,6 +15,8 @@ pub enum SegStyle {
     Accent,
     /// Selected segment is a surface chip: for bars that already hold an accent element.
     Quiet,
+    /// A recessed track with square-cut corners, for a pane's header: the chosen segment is a flat neutral chip.
+    Inset,
     /// Plain track; the selected segment sits on a soft neutral fill.
     Soft,
 }
@@ -91,7 +93,7 @@ pub fn segmented<'a, M: Clone + 'a>(
         let selected = item.selected;
         let ink = match (selected, style) {
             (true, SegStyle::Accent) => look.p.on_accent,
-            (true, SegStyle::Quiet | SegStyle::Soft) => look.p.text,
+            (true, SegStyle::Quiet | SegStyle::Soft | SegStyle::Inset) => look.p.text,
             _ => look.p.text2,
         };
         let mut words = row![].spacing(SP1).align_y(Vertical::Center);
@@ -132,6 +134,11 @@ pub fn segmented<'a, M: Clone + 'a>(
             edge: look.sel_ring,
             radius: R_PILL,
         },
+        SegStyle::Inset => super::slide::Mark::Pill {
+            fill: look.tab_fill,
+            edge: Color::TRANSPARENT,
+            radius: R_BADGE,
+        },
         SegStyle::Soft => super::slide::Mark::Pill {
             fill: look.tab_fill,
             edge: Color::TRANSPARENT,
@@ -149,11 +156,16 @@ pub fn track_style(look: &Look, style: SegStyle) -> container::Style {
     let fill = match style {
         SegStyle::Accent | SegStyle::Soft => look.p.surface,
         SegStyle::Quiet => look.hover,
+        SegStyle::Inset => super::look::mix(look.p.bg, look.p.well, 55.0),
     };
     container::Style {
         background: Some(Background::Color(fill)),
         border: Border {
-            radius: R_PILL.into(),
+            radius: if style == SegStyle::Inset {
+                R_CONTROL.into()
+            } else {
+                R_PILL.into()
+            },
             ..Border::default()
         },
         ..container::Style::default()
@@ -171,7 +183,9 @@ pub fn segment_style(
     let (bg, ink) = match (selected, style, status) {
         // The sliding pill paints the chosen segment's fill and edge.
         (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent),
-        (true, SegStyle::Quiet | SegStyle::Soft, _) => (Color::TRANSPARENT, look.p.text),
+        (true, SegStyle::Quiet | SegStyle::Soft | SegStyle::Inset, _) => {
+            (Color::TRANSPARENT, look.p.text)
+        }
         (false, _, Hovered) => (look.hover, look.p.text),
         (false, _, Pressed) => (look.press, look.p.text),
         (false, _, Disabled) => (Color::TRANSPARENT, super::look::alpha(look.p.text2, 55.0)),
@@ -181,7 +195,11 @@ pub fn segment_style(
         background: Some(Background::Color(bg)),
         text_color: ink,
         border: Border {
-            radius: R_PILL.into(),
+            radius: if style == SegStyle::Inset {
+                R_BADGE.into()
+            } else {
+                R_PILL.into()
+            },
             ..Border::default()
         },
         ..iced::widget::button::Style::default()

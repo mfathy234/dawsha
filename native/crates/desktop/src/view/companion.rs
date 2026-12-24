@@ -192,7 +192,10 @@ impl Alive {
         let swings = !motion.still && (held.is_some() || !life.swing.rests());
         let quick = matches!(
             self.gesture(now),
-            Some((Gesture::Land | Gesture::Party | Gesture::Shake, _))
+            Some((
+                Gesture::Land | Gesture::Party | Gesture::Shake | Gesture::Play,
+                _
+            ))
         );
         if !motion.shown {
             None

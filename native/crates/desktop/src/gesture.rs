@@ -199,7 +199,15 @@ pub fn pose(gesture: Gesture, t: f32, who: Who) -> Pose {
             pose.tail = (t * TAU).sin().abs() * 0.1;
             pose.awake = true;
         }
-        Gesture::Play => play(&mut pose, t),
+        Gesture::Play => {
+            pose.awake = true;
+            match who {
+                Who::Pip | Who::Mishmish | Who::Fen | Who::Claude | Who::Codex => {
+                    play(&mut pose, t)
+                }
+                Who::Dot | Who::Nilo | Who::Pim | Who::Antigravity => juggle(&mut pose, t),
+            }
+        }
         Gesture::Wave => {
             pose.wave = hold(t, 0.2, 0.8);
             // The tail's angle serves as the swing of the hand.
@@ -307,6 +315,44 @@ impl Swing {
     }
 }
 
+/// The toy is thrown in, goes over the head from hand to hand and back, and is tossed away with a jump.
+fn juggle(pose: &mut Pose, t: f32) {
+    const HANDS: (f32, f32) = (24.0, 104.0);
+    const LOW: f32 = 98.0;
+    // Where a throw starts and ends, how high it goes, and its part of the time.
+    const THROWS: [(f32, f32, f32, f32, f32); 4] = [
+        (-16.0, HANDS.0, 50.0, 0.0, 0.18),
+        (HANDS.0, HANDS.1, 86.0, 0.22, 0.48),
+        (HANDS.1, HANDS.0, 86.0, 0.52, 0.76),
+        (HANDS.0, 148.0, 92.0, 0.8, 1.0),
+    ];
+    let (mut x, mut y) = (-30.0, LOW);
+    for (from, to, high, start, end) in THROWS {
+        if t >= start {
+            let part = ((t - start) / (end - start)).min(1.0);
+            x = from + (to - from) * part;
+            y = LOW - high * (part * PI).sin();
+        }
+    }
+    pose.toy = Some((x, y, t * 2.0 * TAU));
+    let side = ((x - 64.0) / 40.0).clamp(-1.0, 1.0);
+    pose.look = (side * 4.0, ((y - 60.0) / 10.0).clamp(-4.0, 3.0));
+    // Each hand goes up as it throws and dips as it catches.
+    let near = |at: f32| (1.0 - ((t - at) / 0.08).abs()).max(0.0);
+    pose.paws = (
+        13.0 * smooth(near(0.24).max(near(0.82))),
+        13.0 * smooth(near(0.54)),
+    );
+    let caught = smooth(near(0.19).max(near(0.49)).max(near(0.77)));
+    pose.squash = (1.0 + 0.05 * caught, 1.0 - 0.06 * caught);
+    pose.lean = side * 0.07 * hold(t, 0.15, 0.85);
+    pose.lift = if t > 0.8 {
+        ((t - 0.8) / 0.2 * PI).sin() * 14.0
+    } else {
+        0.0
+    };
+}
+
 /// The toy rolls in from the left, is batted up twice and rolls off to the right.
 fn play(pose: &mut Pose, t: f32) {
     const FLOOR: f32 = 111.0;
@@ -327,6 +373,10 @@ fn play(pose: &mut Pose, t: f32) {
     pose.toy = Some((x, y, x / 11.0));
     let reach = |from: f32| ((x - from) / 14.0).clamp(-1.0, 1.0);
     pose.look = (reach(64.0) * 4.0, ((y - 80.0) / 8.0).clamp(-4.0, 3.0));
+    // A little jump with each bat.
+    let bat = |at: f32| (1.0 - ((t - at) / 0.1).abs()).max(0.0);
+    pose.lift = 6.0 * smooth(bat(0.32)).max(smooth(bat(0.62)));
+    pose.lean = 0.05 * (t * 3.0 * TAU).sin() * hold(t, 0.15, 0.85);
     pose.paws.0 = 7.0 * (1.0 - ((t - 0.27) / 0.09).abs()).max(0.0)
         + 7.0 * (1.0 - ((t - 0.56) / 0.09).abs()).max(0.0);
     if t > 0.75 {

@@ -1063,13 +1063,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         layer = layer.push(container(all_snoozed(app, p)).width(app.grid_area().w.max(1.0)));
     } else if crate::app::sessions::single(app.layout) {
         let room = app.grid_area().w;
-        let held = if app.settings.appearance.framed() {
-            top_bar::rings_room(app)
-        } else {
-            0.0
-        };
-        let tabs = sessions::strip::strip(app, p, (room - held).max(1.0));
-        layer = layer.push(container(tabs).width((room - held).max(1.0)));
+        let room = sessions::strip::room(app, room);
+        let tabs = sessions::strip::strip(app, p, room);
+        layer = layer.push(container(tabs).width(room));
     }
     if app.layout == Layout::Panel {
         let area = app.grid_area();

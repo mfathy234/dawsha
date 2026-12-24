@@ -6,14 +6,13 @@ use super::panes::{remove_pane, resize_all};
 use super::{App, Layout, Msg};
 use crate::panel::PanelTab;
 use crate::sessions_prefs::{GridStyle, SessionsPrefs, SideTab, PANEL_MAX, PANEL_MIN};
-use crate::theme::GAP;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::Task;
 use std::time::Instant;
 
-/// The session tab strip's height and the gap under it.
-pub const STRIP: f32 = 36.0 + GAP;
+/// The session tab strip's height: the open tab runs into the pane under it.
+pub const STRIP: f32 = crate::ui::tokens::H_XL;
 /// The folded Side panel's rail.
 pub const PANEL_RAIL: f32 = 36.0;
 /// The board peek's header and reply bar.

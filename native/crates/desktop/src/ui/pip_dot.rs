@@ -30,7 +30,7 @@ fn face_of(pip: &Pip, asleep: bool) -> Face {
         Face::Sleep
     } else if pip.pose.wave > 0.0 || pip.mood == Mood::Waiting {
         Face::Greet
-    } else if pip.lift > 0.0 {
+    } else if pip.lift > 0.0 || pip.pose.lift > 6.0 {
         Face::Cheer
     } else if pip.mood == Mood::Working && pip.pose.toy.is_none() {
         Face::Think

@@ -3,6 +3,8 @@
 use crate::app::{App, PaneGitStatus};
 use crate::pane::Pane;
 
+use super::files_profiler::grouped;
+
 pub(super) fn git_line(app: &App, pane: &Pane) -> Option<(String, bool)> {
     let launch = pane.launch.as_ref()?;
     let status = app
@@ -13,12 +15,17 @@ pub(super) fn git_line(app: &App, pane: &Pane) -> Option<(String, bool)> {
     match status {
         PaneGitStatus::Ready(status) => {
             let branch = status.info.branch.as_deref()?;
-            let line = format!(
-                "{branch} · {} changed · ↑{} ↓{}",
-                status.info.files.len(),
-                status.info.ahead,
-                status.info.behind
-            );
+            let counts = [
+                (status.info.files.len() as u64, "changed"),
+                (status.info.ahead, "ahead"),
+                (status.info.behind, "behind"),
+            ];
+            let line = counts
+                .iter()
+                .filter(|(count, _)| *count > 0)
+                .fold(branch.to_string(), |line, (count, word)| {
+                    format!("{line} · {} {word}", grouped(*count))
+                });
             Some((line, true))
         }
         PaneGitStatus::Failed(error) => Some((format!("Git: {error}"), false)),

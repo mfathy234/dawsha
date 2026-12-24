@@ -18,11 +18,6 @@ pub fn tag_color(look: &Look, tag: Tag) -> Color {
     shade(tag, look.light)
 }
 
-/// The colour of a tag's word on the focused pane's header, which is dark in every theme.
-pub fn anchor_tag_color(tag: Tag) -> Color {
-    shade(tag, false)
-}
-
 fn shade(tag: Tag, on_light: bool) -> Color {
     let (dark, light) = match tag {
         Tag::Bug => (0xd6b392, 0x7d4f33),

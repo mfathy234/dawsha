@@ -94,8 +94,6 @@ pub struct Look {
     pub anchor_from: Color,
     /// Anchor card gradient end.
     pub anchor_to: Color,
-    /// The flat fill of the focused pane's header.
-    pub anchor_flat: Color,
     /// Text on anchor cards.
     pub anchor_ink: Color,
     /// Secondary text on anchor cards.
@@ -170,7 +168,6 @@ impl Look {
             stripe_b: mix(p.accent, WHITE, 65.0),
             anchor_from: mix(p.accent, anchor_to, 16.0),
             anchor_to,
-            anchor_flat: rgb(0x26, 0x2b, 0x34),
             anchor_ink: rgb(0xe8, 0xeb, 0xf1),
             anchor_muted: rgb(0x9a, 0xa3, 0xb2),
             anchor_line: alpha(WHITE, 12.0),
@@ -261,8 +258,7 @@ impl From<Palette> for Look {
 }
 
 impl Look {
-    /// The colours for controls sitting on an anchor gradient (Home anchor cards, the focused
-    /// pane header): text and icons in the anchor inks, raised parts a lighter
+    /// The colours for controls sitting on an anchor gradient (Home anchor cards): text and icons in the anchor inks, raised parts a lighter
     /// shade of the gradient so the light ink stays readable on them, hover and press as light washes.
     pub fn on_anchor(&self) -> Look {
         let mut look = *self;

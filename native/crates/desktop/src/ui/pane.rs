@@ -1,8 +1,6 @@
-//! The terminal pane: an elevated frame on the terminal background with a 36 px header. The
-//! focused pane's header is the flat dark anchor.
+//! The terminal pane: its tab, its header and its terminal stand on one ground.
 
-use super::card::card_style;
-use super::look::{alpha, mix, Ink, Look};
+use super::look::{alpha, Ink, Look};
 use super::shade::{shade, Tones};
 use super::tokens::*;
 use super::typo::{line, Role};
@@ -28,25 +26,93 @@ pub const STATE_PAD: f32 = 8.0;
 /// The branch link's side padding.
 const BRANCH_PAD: f32 = 6.0;
 
-/// The pane title: `card_title`, anchor ink when focused, never wrapping.
+/// What a pane's outline says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ring {
+    /// Nothing: the pane is the only one, and its tab runs into it.
+    None,
+    /// One of several panes.
+    Rest,
+    /// The pane being worked in.
+    Focused,
+    /// The session waits for the person.
+    Waits,
+}
+
+/// A pane's outline and its two upper corners, each square where the open tab runs into it.
+#[derive(Debug, Clone, Copy)]
+pub struct Edge {
+    pub ring: Ring,
+    pub joined: (bool, bool),
+}
+
+impl Edge {
+    fn radius(self, round: f32) -> Radius {
+        Radius {
+            top_left: if self.joined.0 { 0.0 } else { round },
+            top_right: if self.joined.1 { 0.0 } else { round },
+            ..Radius::new(round)
+        }
+    }
+
+    fn border(self, look: &Look, round: f32) -> Border {
+        let color = match self.ring {
+            Ring::None if super::focus::high_contrast() => look.ring,
+            Ring::None => Color::TRANSPARENT,
+            Ring::Rest => look.ring,
+            Ring::Focused => look.pane_ring,
+            Ring::Waits => look.needs_ring,
+        };
+        Border {
+            color,
+            width: if color.a > 0.0 { 1.0 } else { 0.0 },
+            radius: self.radius(round),
+        }
+    }
+}
+
+/// `over` painted on `under`, as one colour.
+fn laid(over: Color, under: Color) -> Color {
+    let rest = under.a * (1.0 - over.a);
+    let a = over.a + rest;
+    if a <= 0.0 {
+        return Color::TRANSPARENT;
+    }
+    let part = |o: f32, u: f32| (o * over.a + u * rest) / a;
+    Color {
+        r: part(over.r, under.r),
+        g: part(over.g, under.g),
+        b: part(over.b, under.b),
+        a,
+    }
+}
+
+/// The one ground under a pane's tab, header and terminal. `dim` is the dim in percent when a background picture shows
+/// behind the panes, which then let some of it through.
+pub fn ground(look: &Look, quiet: bool, dim: Option<u8>) -> Color {
+    let veil = alpha(look.p.surface, 55.0);
+    match (quiet, dim) {
+        (true, None) => look.p.surface,
+        (true, Some(_)) => veil,
+        (false, None) => look.p.well,
+        (false, Some(dim)) => laid(alpha(look.p.terminal.background, f32::from(dim)), veil),
+    }
+}
+
+/// The pane title, never wrapping; the pane being worked in has the stronger ink.
 pub fn pane_title<'a>(
     look: &Look,
     focused: bool,
     title: impl Into<String>,
 ) -> iced::widget::Text<'a> {
-    line(
-        look,
-        Role::CardTitle,
-        if focused { Ink::Anchor } else { Ink::Text },
-        title.into(),
-    )
+    let ink = if focused { Ink::Text } else { Ink::Text2 };
+    line(look, Role::CardTitle, ink, title.into())
 }
 
-/// A pane header: `lead` items (mark, title, chips), flexible space, then `trailing` buttons.
-/// The caller makes it pressable.
+/// A pane header, on the pane's own ground: `lead` items (mark, title, chips), flexible space, then `trailing` buttons.
+/// The caller makes it pressable. A quiet pane's is taller.
 pub fn pane_header<'a, M: Clone + 'a>(
-    look: &Look,
-    focused: bool,
+    quiet: bool,
     lead: Vec<Element<'a, M>>,
     trailing: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
@@ -58,40 +124,21 @@ pub fn pane_header<'a, M: Clone + 'a>(
     for item in trailing {
         bar = bar.push(item);
     }
-    let look = *look;
-    let top = Radius {
-        top_left: R_CARD,
-        top_right: R_CARD,
-        bottom_left: 0.0,
-        bottom_right: 0.0,
-    };
-    let face = container(bar)
+    container(bar)
         .width(Length::Fill)
-        .height(Length::Fixed(PANE_HEADER))
+        .height(Length::Fixed(if quiet {
+            QUIET_HEADER
+        } else {
+            PANE_HEADER
+        }))
         .align_y(iced::alignment::Vertical::Center)
         .padding(Padding {
             top: 0.0,
             right: 6.0,
             bottom: 0.0,
-            left: 10.0,
+            left: SP3,
         })
-        .style(move |_| {
-            let fill = if focused {
-                look.anchor_flat
-            } else {
-                look.p.raised
-            };
-            container::Style {
-                background: Some(Background::Color(fill)),
-                text_color: focused.then_some(look.anchor_ink),
-                border: Border {
-                    radius: top,
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            }
-        });
-    face.into()
+        .into()
 }
 
 /// A pane's tab: the one in front sits on a soft fill.
@@ -116,48 +163,22 @@ pub fn tab_face<'a, M: 'a>(
         .into()
 }
 
-/// A quiet pane's header: taller, no fill of its own, on the pane's surface.
-pub fn quiet_header<'a, M: Clone + 'a>(
-    lead: Vec<Element<'a, M>>,
-    trailing: Vec<Element<'a, M>>,
-) -> Element<'a, M> {
-    let mut bar = row![].spacing(SP2).align_y(iced::Alignment::Center);
-    for item in lead {
-        bar = bar.push(item);
-    }
-    bar = bar.push(Space::new().width(Length::Fill));
-    for item in trailing {
-        bar = bar.push(item);
-    }
-    let face = container(bar)
-        .width(Length::Fill)
-        .height(Length::Fixed(QUIET_HEADER))
-        .align_y(iced::alignment::Vertical::Center)
-        .padding(Padding {
-            top: 0.0,
-            right: 6.0,
-            bottom: 0.0,
-            left: 12.0,
-        });
-    face.into()
-}
-
-/// A quiet pane's frame: round, on the surface, with a ring only where it says something. The terminal sits inside it
-/// on its own round ground.
+/// A quiet pane's frame: round, with a ring only where it says something. The terminal sits inside it on its own round
+/// ground.
 pub fn quiet_frame<'a, M: 'a>(
     look: &Look,
-    focused: bool,
-    waits: bool,
+    edge: Edge,
     content: Element<'a, M>,
     size: (f32, f32),
-    picture: bool,
+    dim: Option<u8>,
 ) -> Element<'a, M> {
     let look = *look;
-    let fill = if picture {
-        alpha(look.p.surface, 55.0)
-    } else {
-        look.p.surface
+    let fill = ground(&look, true, dim);
+    let ring = match edge.ring {
+        Ring::Rest => Ring::None,
+        ring => ring,
     };
+    let edge = Edge { ring, ..edge };
     container(content)
         .width(Length::Fixed(size.0))
         .height(Length::Fixed(size.1))
@@ -165,15 +186,7 @@ pub fn quiet_frame<'a, M: 'a>(
         .style(move |_| container::Style {
             background: Some(Background::Color(fill)),
             text_color: Some(look.p.term_fg),
-            border: Border {
-                radius: R_QUIET.into(),
-                width: if waits || focused { 1.0 } else { 0.0 },
-                color: if waits {
-                    look.needs_ring
-                } else {
-                    look.pane_ring
-                },
-            },
+            border: edge.border(&look, R_QUIET),
             ..container::Style::default()
         })
         .into()
@@ -218,7 +231,7 @@ pub fn floating<'a, M: 'a>(look: &Look, content: Element<'a, M>) -> Element<'a, 
     )
 }
 
-/// The branch in a pane header: plain monospace text with its icon, filled only under the pointer.
+/// The branch in a pane header: plain text with its icon, filled only under the pointer.
 /// `on_press` is `None` while there is nothing to open.
 pub fn branch_link<'a, M: Clone + 'a>(
     look: &Look,
@@ -228,7 +241,7 @@ pub fn branch_link<'a, M: Clone + 'a>(
     let look = *look;
     let content = row![
         super::icon_sized(super::icons::BRANCH, ICON_SM, look.p.text3),
-        super::typo::plain(Role::MonoSm, words.into()),
+        super::typo::plain(Role::Secondary, words.into()),
     ]
     .spacing(SP1)
     .align_y(iced::Alignment::Center);
@@ -260,7 +273,7 @@ pub fn branch_link<'a, M: Clone + 'a>(
 
 /// The width of [`branch_link`] around `words`.
 pub fn branch_width(words: &str) -> f32 {
-    super::typo::text_width(words, Role::MonoSm, None) + ICON_SM + SP1 + 2.0 * BRANCH_PAD
+    super::typo::text_width(words, Role::Secondary, None) + ICON_SM + SP1 + 2.0 * BRANCH_PAD
 }
 
 /// A session's state where there is no room for its word: the coloured dot, the word in a tooltip. `of` is the
@@ -312,8 +325,8 @@ fn state_color(look: &Look, state: State) -> Color {
     }
 }
 
-/// A session's state in a pane header: a pill with a dot (a ring while idle) and its word, tinted
-/// while the session works or waits. Without the word, the pill says it in a tooltip.
+/// A session's state: a dot (a ring while idle) and its word. Without the word it is a tinted pill that says it in a
+/// tooltip.
 pub fn state_mark<'a, M: 'a>(
     look: &Look,
     state: State,
@@ -334,7 +347,9 @@ pub fn state_mark<'a, M: 'a>(
     let space = Space::new()
         .width(Length::Fixed(8.0))
         .height(Length::Fixed(8.0));
-    let fill = if hollow {
+    let fill = if worded {
+        Color { a: 0.0, ..color }
+    } else if hollow {
         alpha(look.p.text, 7.0)
     } else {
         alpha(color, 14.0)
@@ -360,79 +375,36 @@ pub fn state_mark<'a, M: 'a>(
     }
 }
 
-/// The pane frame: header over body, on the terminal background, radius 18. A focused pane gets
-/// a stronger ring; one that waits for the person a needs-you ring. `picture` is the dim in percent when a
-/// background picture shows behind the panes: the pane then takes 55% of the surface and the
-/// terminal ground takes the dim, as Dawsha 1 lays them over the picture.
+/// The pane frame: header over body on one ground, with its outline over both.
 pub fn pane_frame<'a, M: 'a>(
     look: &Look,
-    focused: bool,
-    waits: bool,
+    edge: Edge,
     header: Element<'a, M>,
     body: Element<'a, M>,
     size: (f32, f32),
-    picture: Option<u8>,
+    dim: Option<u8>,
 ) -> Element<'a, M> {
     let look = *look;
-    let body: Element<'a, M> = match picture {
-        Some(dim) => container(body)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(alpha(
-                    look.p.terminal.background,
-                    f32::from(dim),
-                ))),
-                // Clipping is square, so the ground carries the frame's round corners itself.
-                border: Border {
-                    radius: Radius {
-                        top_left: 0.0,
-                        top_right: 0.0,
-                        bottom_left: R_CARD,
-                        bottom_right: R_CARD,
-                    },
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            })
-            .into(),
-        None => body,
-    };
-    let frame = if picture.is_some() {
-        alpha(look.p.surface, 55.0)
-    } else {
-        look.p.well
-    };
-    let edge = if waits {
-        look.needs_ring
-    } else if focused {
-        // Solid, so it reads the same beside the dark header as beside the body.
-        let ring = look.pane_ring;
-        mix(Color { a: 1.0, ..ring }, look.p.bg, ring.a * 100.0)
-    } else {
-        look.ring
-    };
+    let fill = ground(&look, false, dim);
     let face = container(column![header, body])
         .width(Length::Fixed(size.0))
         .height(Length::Fixed(size.1))
         .clip(true)
-        .style(move |_| {
-            let mut style = card_style(&look);
-            style.background = Some(Background::Color(frame));
-            style.text_color = Some(look.p.term_fg);
-            style.border.width = 0.0;
-            style
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            text_color: Some(look.p.term_fg),
+            border: Border {
+                radius: edge.radius(R_CARD),
+                ..Border::default()
+            },
+            ..container::Style::default()
         });
-    // The ring lies over the header and the body, which would otherwise paint it out.
+    // The outline lies over the body, which would otherwise paint it out.
     let ring = container(Space::new())
         .width(Length::Fixed(size.0))
         .height(Length::Fixed(size.1))
         .style(move |_| container::Style {
-            border: Border {
-                color: edge,
-                width: 1.0,
-                radius: R_CARD.into(),
-            },
+            border: edge.border(&look, R_CARD),
             ..container::Style::default()
         });
     iced::widget::stack![face, ring].into()

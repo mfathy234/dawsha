@@ -17,8 +17,8 @@ use crate::ui::tokens::{SP1, SP2};
 use crate::ui::{self, frame_icons, icons, IconSize, Kind, Look, Role, Size};
 use crate::updates::{pill_label, show_pill, UpdateStatus};
 use iced::alignment::Vertical;
-use iced::widget::{responsive, row};
-use iced::{Element, Length};
+use iced::widget::{container, responsive, row};
+use iced::{Element, Length, Padding};
 use plan::{plan, Plan};
 
 /// Whether `layout` is one of the Sessions layouts.
@@ -103,7 +103,7 @@ fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
             (entry, tip)
         })
         .collect();
-    let switch = ui::nav::layout_switch(look, entries, plan.words);
+    let switch = ui::nav::layout_switch(look, entries);
     let mut group = row![switch].spacing(SP1).align_y(Vertical::Center);
     if plan.view_button {
         group = group.push(if plan.view_word {
@@ -152,10 +152,6 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let views = ui::nav::nav(&look, entries, plan.icons);
     let mut middle = row![].spacing(SP2).align_y(Vertical::Center);
     let mut any = false;
-    if is_sessions(app.layout) && !app.show_settings {
-        middle = middle.push(context(app, &look, &plan));
-        any = true;
-    }
     if app.waiting > 0 {
         let verb = if app.waiting == 1 { "needs" } else { "need" };
         middle = middle.push(
@@ -195,16 +191,19 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         any = true;
     }
     let mut utilities: Vec<Element<'_, Msg>> = Vec::new();
+    if is_sessions(app.layout) && !app.show_settings {
+        let line = container(ui::seam_v(&look)).height(ui::tokens::ICON_LG);
+        let group = row![context(app, &look, &plan), line]
+            .spacing(SP2)
+            .align_y(Vertical::Center);
+        utilities.push(container(group).padding(Padding::ZERO.right(SP1)).into());
+    }
     if plan.rings {
-        utilities.push(limits::rings(app, &look, limits::usage(app), plan.limits));
+        let rings = limits::rings(app, &look, limits::usage(app), plan.percent);
+        utilities.push(container(rings).padding(Padding::ZERO.right(SP2)).into());
     }
     if let Some(face) = limits::face(app) {
-        utilities.push(limits::account_button(
-            &look,
-            face,
-            plan.account,
-            app.show_limits,
-        ));
+        utilities.push(limits::account_button(&look, &face, app.show_limits));
     }
     let tool =
         |icon, tip, on, message| ui::icon_btn(&look, icon, tip, IconSize::Lg, on, Some(message));

@@ -132,16 +132,17 @@ pub fn column_hint<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -
         .into()
 }
 
-/// One tab of the session strip: the open one is a soft card.
+/// One tab of the session strip. The open one has `ground`, the colour of the pane it runs into.
 pub fn strip_tab<'a, M: Clone + 'a>(
     look: &Look,
-    selected: bool,
+    ground: Option<Color>,
     width: f32,
     content: Element<'a, M>,
     close: Option<Element<'a, M>>,
     on_press: M,
 ) -> Element<'a, M> {
     let look = *look;
+    let selected = ground.is_some();
     let end = if close.is_some() { SP1 } else { SP3 };
     let label = super::press::press(
         container(content)
@@ -175,13 +176,19 @@ pub fn strip_tab<'a, M: Clone + 'a>(
     }
     container(face)
         .width(Length::Fixed(width))
-        .height(Length::Fixed(32.0))
-        .style(move |_| {
-            if selected {
-                filled(look.p.surface, R_CONTROL, Some(look.ring))
-            } else {
-                container::Style::default()
-            }
+        .height(Length::Fixed(H_XL))
+        .style(move |_| container::Style {
+            background: ground.map(Background::Color),
+            border: Border {
+                radius: iced::border::Radius {
+                    top_left: R_TAB,
+                    top_right: R_TAB,
+                    bottom_right: 0.0,
+                    bottom_left: 0.0,
+                },
+                ..Border::default()
+            },
+            ..container::Style::default()
         })
         .into()
 }
