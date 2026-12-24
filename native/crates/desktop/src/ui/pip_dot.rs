@@ -42,6 +42,9 @@ fn face_of(pip: &Pip, asleep: bool) -> Face {
 pub(super) fn draw(frame: &mut Frame, pip: Pip, asleep: bool, wear: Colors, px: f32) {
     let face = face_of(&pip, asleep);
     let (brand, screen, eye) = (wear.body, wear.ink, wear.shade);
+    frame.translate(Vector::new(64.0, 122.0));
+    frame.scale(super::pip_person::ROOM);
+    frame.translate(Vector::new(-64.0, -122.0));
     if face == Face::Sleep {
         // Settled a little on the ground.
         frame.translate(Vector::new(64.0, 122.0));
