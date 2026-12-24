@@ -1,0 +1,20 @@
+[package]
+name = "dawsha-browser"
+description = "Isolated native browser pane control."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "0.57", default-features = false, features = ["devtools"] }
+dawsha-winsafe = { path = "../winsafe", features = ["webview"] }
+base64 = "0.22"
+
+[dependencies]
+url = "2"
+regex = "1"
+tokio = { version = "1", features = ["sync"] }
+serde_json = "1"
+
+[lints]
+workspace = true

@@ -1,0 +1,88 @@
+[package]
+name = "dawsha-desktop"
+description = "Native Dawsha preview window: terminal panes drawn from the supervisor's snapshots."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+
+[dependencies]
+dawsha-core = { path = "../core" }
+dawsha-supervisor = { path = "../supervisor" }
+dawsha-terminal = { path = "../terminal" }
+dawsha-accounts = { path = "../accounts" }
+dawsha-devops = { path = "../devops" }
+dawsha-cli = { path = "../cli" }
+dawsha-files = { path = "../files" }
+dawsha-debug = { path = "../debug" }
+dawsha-editor = { path = "../editor" }
+dawsha-lsp = { path = "../lsp" }
+dawsha-workspace = { path = "../workspace" }
+dawsha-recap = { path = "../recap" }
+dawsha-agents = { path = "../agents" }
+dawsha-chat = { path = "../chat" }
+mermaid-svg = "0.7"
+dawsha-missions = { path = "../missions" }
+dawsha-models = { path = "../models" }
+dawsha-migrate = { path = "../migrate" }
+dawsha-sessions = { path = "../sessions" }
+dawsha-skills = { path = "../skills" }
+dawsha-timeline = { path = "../timeline" }
+dawsha-turns = { path = "../turns" }
+dawsha-status = { path = "../status" }
+dawsha-git = { path = "../git" }
+dawsha-winsafe = { path = "../winsafe" }
+dawsha-usage = { path = "../usage" }
+dawsha-services = { path = "../services" }
+dawsha-system = { path = "../system" }
+dawsha-store = { path = "../store" }
+dawsha-recordings = { path = "../recordings" }
+dawsha-testing = { path = "../testing" }
+dawsha-profiler = { path = "../profiler" }
+dawsha-devtools = { path = "../devtools" }
+dawsha-remote = { path = "../remote" }
+dawsha-db = { path = "../db" }
+dawsha-http = { path = "../http" }
+dawsha-browser = { path = "../browser" }
+dawsha-mcp = { path = "../mcp" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced"] }
+iced_runtime = "0.14"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+fontdb = "0.23.0"
+ttf-parser = "0.25.1"
+png = "0.18"
+interprocess = "2.4"
+rfd = "0.15"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+sha2 = "0.10"
+trash = "5"
+ureq = "2"
+regex = "1"
+resvg = "0.45"
+qrcode = { version = "0.14", default-features = false }
+url = "2"
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+bytes = "1.12"
+encoding_rs = "0.8"
+pdf-extract = "0.12.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dawsha-native"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"
+tray-icon = "0.28"
+win32job = "2.1"
+
+[dev-dependencies]
+iced_runtime = "0.14"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

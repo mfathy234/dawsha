@@ -1,0 +1,22 @@
+[package]
+name = "dawsha-cli"
+description = "The Dawsha command-line client and command protocol."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+interprocess = "2.4"
+
+[target.'cfg(windows)'.dependencies]
+dawsha-winsafe = { path = "../winsafe" }
+
+[[bin]]
+name = "dawsha"
+path = "src/main.rs"
+
+[lints]
+workspace = true

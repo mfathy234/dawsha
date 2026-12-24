@@ -1,0 +1,100 @@
+name: Native
+
+# Lint, tests and the installer. Runs only when the app or what it is built from changes.
+on:
+  push:
+    branches: ['feat/**']
+    paths: ['native/**', 'tools/**', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.github/workflows/native.yml']
+  pull_request:
+    branches: [main]
+    paths: ['native/**', 'tools/**', 'LICENSE', 'THIRD_PARTY_NOTICES.md', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      # In batches: all files on one command line are too long for Windows.
+      - shell: bash
+        run: |
+          find crates -name "*.rs" \( -path "*/tests/*" -o -name lib.rs -o -name main.rs -o -path "*/src/bin/*" -o -name build.rs \) -print0 |
+            xargs -0 -n 60 rustfmt --check --edition 2021
+      - run: cargo clippy --all-targets -- -D warnings
+
+  # The desktop crate has most of the test programs, so it runs beside the others.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: desktop
+            packages: -p dawsha-desktop
+          - name: crates
+            packages: --workspace --exclude dawsha-desktop
+    name: test (${{ matrix.name }})
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          key: ${{ matrix.name }}
+      - run: cargo test --no-fail-fast ${{ matrix.packages }}
+
+  installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: Install NSIS when the runner lacks it
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: Build the installer
+        shell: pwsh
+        run: pwsh packaging/build.ps1
+      - name: Try the update from Dawsha 1 with the real programs
+        timeout-minutes: 8
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.16.6 -R ${{ github.repository }} -p Dawsha-Setup-1.16.6.exe -D $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw "could not download Dawsha 1.16.6" }
+          $setup = Get-ChildItem target/dist/Dawsha-Setup-*.exe | Select-Object -First 1
+          pwsh packaging/try-update.ps1 -Old "$env:RUNNER_TEMP/Dawsha-Setup-1.16.6.exe" -New $setup.FullName
+          if ($LASTEXITCODE -ne 0) { throw "the update did not go as it should" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dawsha-native-preview
+          path: native/target/dist/*
+          retention-days: 14

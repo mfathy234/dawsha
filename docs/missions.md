@@ -1,6 +1,6 @@
 # Missions
 
-Open **Missions** in the top bar. The first visit opens a new plan. Saving a draft never starts a worker.
+Open **Missions** in the sidebar. The first visit opens a new plan. Saving a draft never starts a worker.
 
 ## Try one small change
 

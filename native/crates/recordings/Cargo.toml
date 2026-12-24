@@ -1,0 +1,14 @@
+[package]
+name = "dawsha-recordings"
+description = "Session recordings: the .cast and .json files Dawsha writes for each terminal, with listing, reading, retention and cleanup."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+time = { version = "0.3", features = ["local-offset"] }
+serde_json = "1"
+dawsha-core = { path = "../core" }
+
+[lints]
+workspace = true

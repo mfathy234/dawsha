@@ -1,0 +1,12 @@
+[package]
+name = "dawsha-skills"
+description = "Inventory, search, and export Dawsha skills and agent files."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+sha2 = "0.10"
+
+[lints]
+workspace = true

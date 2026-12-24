@@ -1,0 +1,95 @@
+name: Release (Dawsha 2)
+
+# Started by hand only. It makes a DRAFT release and never publishes one.
+# Protect the "native-release" environment in Settings, Environments (required reviewers) so that a run waits
+# for approval.
+#
+# Dawsha 1 reads latest.yml from the newest release, so publishing a stable draft as "latest" is what offers
+# this version to everyone who has Dawsha 1. A preview is never marked latest.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, equal to native/Cargo.toml (preview: 1.2.3-preview.1)'
+        required: true
+        type: string
+      channel:
+        description: Update channel
+        required: true
+        type: choice
+        options: [preview, stable]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-release
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    environment: native-release
+    env:
+      VERSION: ${{ inputs.version }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the version and channel
+        shell: pwsh
+        run: |
+          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+(-preview\.\d+)?$') { throw "Version must be 1.2.3 or 1.2.3-preview.1" }
+          if (($env:CHANNEL -eq 'preview') -ne $env:VERSION.Contains('-')) { throw "A preview version ends in -preview.N; a stable one does not." }
+          $manifest = Get-Content native/Cargo.toml -Raw
+          if ($manifest -notmatch '(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"') { throw "no workspace version" }
+          if ($Matches[1] -ne $env:VERSION) { throw "native/Cargo.toml says $($Matches[1]), not $env:VERSION" }
+          $notes = [regex]::Match((Get-Content native/CHANGELOG.md -Raw), "(?ms)^## \[$([regex]::Escape($env:VERSION))\][^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $notes.Success) { throw "native/CHANGELOG.md has no section for $env:VERSION" }
+          Set-Content -Encoding utf8NoBOM -Path "$env:RUNNER_TEMP\notes.md" -Value $notes.Groups[1].Value.Trim()
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install NSIS when the runner lacks it
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
+      - name: Build the installer, the zip and their checksums
+        shell: pwsh
+        working-directory: native
+        run: pwsh packaging/build.ps1
+      # The way Dawsha 1 runs it when it updates itself while quitting: silent, and no window afterwards.
+      - name: Install it silently, look at it and remove it
+        shell: pwsh
+        run: |
+          $dist = "native/target/dist"
+          $home2 = "$env:LOCALAPPDATA\Programs\NativeDawsha"
+          $shortcut = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Dawsha.lnk"
+          Start-Process "$dist/Dawsha-Setup-$env:VERSION.exe" -ArgumentList '--updated', '/S' -Wait
+          foreach ($file in "$home2\dawsha-native.exe", "$home2\dawsha-supervisor.exe", "$home2\Uninstall.exe", $shortcut) {
+            if (-not (Test-Path $file)) { throw "missing after the installation: $file" }
+          }
+          if (Get-Process dawsha-native -ErrorAction SilentlyContinue) { throw "a window was opened while quitting" }
+          Start-Process "$home2\Uninstall.exe" -ArgumentList '/S', "_?=$home2" -Wait
+          if (Test-Path "$home2\dawsha-native.exe") { throw "the uninstaller left the program behind" }
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSION"
+          $dist = "native/target/dist"
+          $files = @(
+            "$dist/Dawsha-Setup-$env:VERSION.exe",
+            "$dist/Dawsha-Setup-$env:VERSION.exe.sha256",
+            "$dist/Dawsha-Portable-$env:VERSION.zip",
+            "$dist/Dawsha-Portable-$env:VERSION.zip.sha256",
+            "$dist/latest.yml"
+          )
+          foreach ($file in $files) { if (-not (Test-Path $file)) { throw "missing $file" } }
+          $extra = @()
+          $latest = 'true'
+          if ($env:CHANNEL -eq 'preview') { $extra += '--prerelease'; $latest = 'false' }
+          gh release create $tag @files --draft --latest=false --target $env:GITHUB_SHA --title "Dawsha $env:VERSION" --notes-file "$env:RUNNER_TEMP\notes.md" @extra
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          "Draft created. Publish it with: ``gh release edit $tag --draft=false --latest=$latest``" >> $env:GITHUB_STEP_SUMMARY

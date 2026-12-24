@@ -1,0 +1,13 @@
+[package]
+name = "dawsha-usage"
+description = "Token and cost usage read from Claude Code, Codex and Antigravity session files: the usage report, the snapshot and the CSV export."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+
+[lints]
+workspace = true

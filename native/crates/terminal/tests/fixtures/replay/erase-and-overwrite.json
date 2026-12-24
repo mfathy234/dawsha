@@ -1,0 +1,26 @@
+{
+  "name": "erase-and-overwrite",
+  "cols": 30,
+  "rows": 4,
+  "steps": [
+    {
+      "write": "progress 10%\r"
+    },
+    {
+      "write": "progress 50%\r"
+    },
+    {
+      "write": "progress 100%\u001b[K\r\ndone"
+    }
+  ],
+  "expect": {
+    "lines": [
+      "progress 100%",
+      "done"
+    ],
+    "cursor": {
+      "row": 1,
+      "col": 4
+    }
+  }
+}

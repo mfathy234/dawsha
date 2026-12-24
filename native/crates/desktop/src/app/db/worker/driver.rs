@@ -1,0 +1,288 @@
+//! Database engine operations for explorer, preview and query requests.
+
+mod metadata;
+pub(crate) use metadata::edit_info;
+
+use super::super::explorer_objects;
+use dawsha_db::{
+    connection::ResolvedConnection,
+    edit_apply::{Change, EditInfo},
+    mongo_client::MongoClient,
+    mysql_client::MysqlClient,
+    postgres_client::PostgresClient,
+    sqlite_client::SqliteClient,
+    sqlserver_client::SqlServerClient,
+    types::{DbTable, Driver, Engine, QueryResult, RunOptions, SqlEngine},
+};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{atomic::AtomicUsize, Arc, Mutex, OnceLock};
+
+/// Rows a table tab loads.
+const BROWSE_ROWS: usize = 500;
+
+type CancelAction = Arc<dyn Fn() + Send + Sync>;
+/// The way to stop each running request.
+static CANCELS: OnceLock<Mutex<HashMap<u64, CancelAction>>> = OnceLock::new();
+
+fn cancels() -> Result<std::sync::MutexGuard<'static, HashMap<u64, CancelAction>>, String> {
+    CANCELS
+        .get_or_init(Mutex::default)
+        .lock()
+        .map_err(|_| "The database cancellation control is unavailable.".to_owned())
+}
+
+/// Stops one request's statement, if its client can be stopped.
+pub(crate) fn cancel(request: u64) -> bool {
+    let action = cancels().ok().and_then(|all| all.get(&request).cloned());
+    match action {
+        Some(action) => {
+            action();
+            true
+        }
+        None => false,
+    }
+}
+
+pub(super) fn with_driver<T>(
+    connection: &ResolvedConnection,
+    id: u64,
+    work: impl FnOnce(&dyn Driver) -> Result<T, String>,
+) -> Result<T, String> {
+    match connection.engine {
+        Engine::Sqlite => {
+            let client = Arc::new(SqliteClient::open(
+                Path::new(&connection.file),
+                connection.read_only,
+            )?);
+            let cancel = Arc::clone(&client);
+            cancels()?.insert(id, Arc::new(move || cancel.cancel()));
+            let result = work(client.as_ref());
+            cancels()?.remove(&id);
+            result
+        }
+        Engine::Postgres => {
+            let client = Arc::new(PostgresClient::connect(connection, 10_000)?);
+            let cancel = Arc::clone(&client);
+            cancels()?.insert(id, Arc::new(move || cancel.cancel()));
+            let result = work(client.as_ref());
+            cancels()?.remove(&id);
+            result
+        }
+        Engine::Mysql => {
+            let client = Arc::new(MysqlClient::connect(connection, 10_000)?);
+            let cancel = Arc::clone(&client);
+            cancels()?.insert(id, Arc::new(move || cancel.cancel()));
+            let result = work(client.as_ref());
+            cancels()?.remove(&id);
+            result
+        }
+        Engine::SqlServer => {
+            let client = Arc::new(SqlServerClient::connect(connection, 10_000)?);
+            let cancel = Arc::clone(&client);
+            cancels()?.insert(id, Arc::new(move || cancel.cancel()));
+            let result = work(client.as_ref());
+            cancels()?.remove(&id);
+            result
+        }
+        Engine::MongoDb => {
+            let client = MongoClient::connect_resolved(connection, 10_000)?;
+            work(&client)
+        }
+    }
+}
+
+/// The schema to show: the one already chosen, else the usual default, else the first.
+fn preferred(schemas: &[String], selected: &str, database: &str) -> String {
+    let named = |wanted: &dyn Fn(&str) -> bool| schemas.iter().find(|s| wanted(s)).cloned();
+    named(&|s| s == selected)
+        .or_else(|| named(&|s| matches!(s, "public" | "dbo" | "main") || s == database))
+        .or_else(|| schemas.first().cloned())
+        .unwrap_or_default()
+}
+
+pub(crate) fn explore(
+    connection: &ResolvedConnection,
+    selected: &str,
+    filter: &str,
+) -> Result<(Vec<String>, String, Vec<DbTable>), String> {
+    let filter = filter.to_lowercase();
+    match connection.engine {
+        Engine::Sqlite => {
+            let client = SqliteClient::open(Path::new(&connection.file), connection.read_only)?;
+            let result = client.query(
+                "SELECT name,type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name",
+                RunOptions {
+                    max_rows: 500,
+                    timeout_ms: 10_000,
+                    read_only: true,
+                },
+            )?;
+            let tables = explorer_objects(&result, &filter);
+            Ok((vec!["main".into()], "main".into(), tables))
+        }
+        Engine::Postgres => {
+            let client = PostgresClient::connect(connection, 10_000)?;
+            let schemas = client.schemas()?;
+            let schema = preferred(&schemas, selected, &connection.database);
+            let tables = client
+                .tables(&schema, "")?
+                .tables
+                .into_iter()
+                .filter(|table| table.name.to_lowercase().contains(&filter))
+                .collect();
+            Ok((schemas, schema, tables))
+        }
+        Engine::Mysql => {
+            let client = MysqlClient::connect(connection, 10_000)?;
+            let schemas = client.schemas()?;
+            let schema = preferred(&schemas, selected, &connection.database);
+            let tables = client
+                .tables(&schema, "")?
+                .tables
+                .into_iter()
+                .filter(|table| table.name.to_lowercase().contains(&filter))
+                .collect();
+            Ok((schemas, schema, tables))
+        }
+        Engine::SqlServer => {
+            let client = SqlServerClient::connect(connection, 10_000)?;
+            let schemas = client.schemas()?;
+            let schema = preferred(&schemas, selected, &connection.database);
+            let tables = client
+                .tables(&schema, "")?
+                .tables
+                .into_iter()
+                .filter(|table| table.name.to_lowercase().contains(&filter))
+                .collect();
+            Ok((schemas, schema, tables))
+        }
+        Engine::MongoDb => {
+            let client = MongoClient::connect_resolved(connection, 10_000)?;
+            let schemas = client.schemas()?;
+            let database = preferred(&schemas, selected, &connection.database);
+            let tables = client
+                .tables(&database, "")?
+                .tables
+                .into_iter()
+                .filter(|table| table.name.to_lowercase().contains(&filter))
+                .collect();
+            Ok((schemas, database, tables))
+        }
+    }
+}
+
+pub(crate) fn table_result(
+    connection: &ResolvedConnection,
+    schema: &str,
+    table: &str,
+    request: u64,
+) -> Result<(QueryResult, Option<EditInfo>), String> {
+    if connection.engine == Engine::MongoDb {
+        let client = MongoClient::connect_resolved(connection, 10_000)?;
+        let result = client.preview(schema, table, BROWSE_ROWS, 10_000)?;
+        return Ok((result, None));
+    }
+    let engine = match connection.engine {
+        Engine::Postgres => SqlEngine::Postgres,
+        Engine::Mysql => SqlEngine::Mysql,
+        Engine::SqlServer => SqlEngine::SqlServer,
+        Engine::Sqlite => SqlEngine::Sqlite,
+        Engine::MongoDb => return Err("MongoDB does not support SQL table edits.".into()),
+    };
+    let target = if connection.engine == Engine::Sqlite {
+        dawsha_db::edit_apply::quote_ident(engine, table)
+    } else {
+        format!(
+            "{}.{}",
+            dawsha_db::edit_apply::quote_ident(engine, schema),
+            dawsha_db::edit_apply::quote_ident(engine, table)
+        )
+    };
+    let sql = if connection.engine == Engine::SqlServer {
+        format!("SELECT TOP {BROWSE_ROWS} * FROM {target}")
+    } else {
+        format!("SELECT * FROM {target} LIMIT {BROWSE_ROWS}")
+    };
+    let result = with_driver(connection, request, |driver| {
+        driver.query(
+            &sql,
+            RunOptions {
+                max_rows: BROWSE_ROWS,
+                timeout_ms: 10_000,
+                read_only: true,
+            },
+        )
+    })?;
+    let info = edit_info(connection, schema, table)?;
+    Ok((result, Some(info)))
+}
+
+/// Saves the pending changes in one transaction; `failed` marks the change the server refused.
+pub(crate) fn apply(
+    connection: &ResolvedConnection,
+    info: &EditInfo,
+    changes: &[Change],
+    failed: &Arc<AtomicUsize>,
+) -> Result<usize, String> {
+    if connection.read_only {
+        return Err("This connection is read only, so nothing was saved.".into());
+    }
+    match connection.engine {
+        Engine::Sqlite => SqliteClient::open(Path::new(&connection.file), false)?
+            .apply_marking(info, changes, failed),
+        Engine::Postgres => {
+            PostgresClient::connect(connection, 10_000)?.apply_marking(info, changes, failed)
+        }
+        Engine::Mysql => {
+            MysqlClient::connect(connection, 10_000)?.apply_marking(info, changes, failed)
+        }
+        Engine::SqlServer => {
+            SqlServerClient::connect(connection, 10_000)?.apply_marking(info, changes, failed)
+        }
+        Engine::MongoDb => Err("MongoDB documents are read only here.".into()),
+    }
+}
+
+pub(crate) fn test_connection(connection: &ResolvedConnection, request: u64) -> Result<(), String> {
+    if connection.engine == Engine::MongoDb {
+        MongoClient::connect_resolved(connection, 10_000)?;
+        return Ok(());
+    }
+    with_driver(connection, request, |driver| {
+        driver
+            .query(
+                "SELECT 1",
+                RunOptions {
+                    max_rows: 1,
+                    timeout_ms: 10_000,
+                    read_only: true,
+                },
+            )
+            .map(|_| ())
+    })
+}
+
+pub(crate) fn open_saved(
+    id: &str,
+    catalog: &str,
+    roots: &[PathBuf],
+) -> Result<ResolvedConnection, String> {
+    let store = super::store(&dawsha_supervisor::paths::data_dir());
+    let mut value = store
+        .get(id)?
+        .ok_or_else(|| "Choose a saved connection first.".to_owned())?;
+    if value["engine"].as_str() == Some("sqlserver") && !catalog.is_empty() {
+        value["database"] = Value::String(catalog.to_owned());
+    }
+    super::resolved(&value, roots)
+}
+
+pub(crate) fn databases(id: &str, roots: &[PathBuf]) -> Result<Vec<String>, String> {
+    let connection = open_saved(id, "", roots)?;
+    if connection.engine != Engine::SqlServer {
+        return Err("Database catalogs are available only for SQL Server connections.".into());
+    }
+    SqlServerClient::connect(&connection, 10_000)?.databases()
+}

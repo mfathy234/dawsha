@@ -1,0 +1,132 @@
+//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan` and `dawsha-checks` MCP servers. No user-level agent config is touched.
+
+use crate::pane::Kind;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+const NAME: &str = "dawsha-missions";
+const FLAG: &str = "--missions-mcp";
+const HTTP_NAME: &str = "dawsha-http";
+const HTTP_FLAG: &str = "--http-mcp";
+const PLAN_NAME: &str = "dawsha-plan";
+const PLAN_FLAG: &str = "--plan-mcp";
+const CHECKS_NAME: &str = "dawsha-checks";
+const CHECKS_FLAG: &str = "--checks-mcp";
+const PANE_ENV: &str = "['DAWSHA_PANE_ID','DAWSHA_PANE_TOKEN','DAWSHA_NATIVE_CLI_PIPE']";
+
+/// Where the server's program and Claude's config file are, once both are ready.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpEntry {
+    pub program: PathBuf,
+    pub claude_config: PathBuf,
+}
+
+/// Writes Claude's config file for the server in `program`. Reads and writes the disk: call it off the window's thread.
+pub fn prepare(folder: &Path, program: PathBuf) -> Result<McpEntry, String> {
+    write(folder, program, NAME, FLAG, "missions-mcp", "Missions")
+}
+
+/// [`prepare`] for the plan server and the checks server.
+pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<(McpEntry, McpEntry), String> {
+    let plan = write(
+        folder,
+        program.clone(),
+        PLAN_NAME,
+        PLAN_FLAG,
+        "plan-mcp",
+        "their plan",
+    )?;
+    let checks = write(
+        folder,
+        program,
+        CHECKS_NAME,
+        CHECKS_FLAG,
+        "checks-mcp",
+        "checks",
+    )?;
+    Ok((plan, checks))
+}
+
+/// [`prepare`] for the HTTP workspace tools.
+pub fn prepare_http(folder: &Path, program: PathBuf) -> Result<McpEntry, String> {
+    write(folder, program, HTTP_NAME, HTTP_FLAG, "http-mcp", "HTTP")
+}
+
+fn write(
+    folder: &Path,
+    program: PathBuf,
+    name: &str,
+    flag: &str,
+    stem: &str,
+    feature: &str,
+) -> Result<McpEntry, String> {
+    if !program.is_file() {
+        return Err(format!(
+            "The dawsha program is not beside Dawsha, so agents cannot use {feature}."
+        ));
+    }
+    let config = json!({ "mcpServers": { name: {
+        "type": "stdio",
+        "command": program.to_string_lossy(),
+        "args": [flag],
+    } } });
+    let file = folder.join(format!("{stem}.json"));
+    let temp = folder.join(format!("{stem}.{}.tmp", std::process::id()));
+    std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::write(&temp, config.to_string()))
+        .and_then(|()| std::fs::rename(&temp, &file))
+        .map_err(|error| format!("Could not prepare agent access to {feature}: {error}"))?;
+    Ok(McpEntry {
+        program,
+        claude_config: file,
+    })
+}
+
+/// The extra start arguments for an agent pane. The values hold no double quote, because they pass through `cmd.exe`.
+pub fn args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, NAME, FLAG)
+}
+
+/// [`args`] for the HTTP workspace tools.
+pub fn http_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, HTTP_NAME, HTTP_FLAG)
+}
+
+/// [`args`] for the plan server.
+pub fn plan_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, PLAN_NAME, PLAN_FLAG)
+}
+
+/// [`args`] for the checks server.
+pub fn checks_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, CHECKS_NAME, CHECKS_FLAG)
+}
+
+fn start_args(entry: &McpEntry, kind: Kind, name: &str, flag: &str) -> Vec<String> {
+    match kind {
+        Kind::Claude => vec![format!(
+            "--mcp-config={}",
+            entry.claude_config.to_string_lossy()
+        )],
+        Kind::Codex => codex_args(&entry.program.to_string_lossy(), name, flag),
+        Kind::Shell | Kind::Antigravity => Vec::new(),
+    }
+}
+
+fn codex_args(program: &str, name: &str, flag: &str) -> Vec<String> {
+    // A TOML literal string cannot hold a quote, and cmd.exe would expand a percent sign.
+    if program.contains(['\'', '%', '"']) {
+        return Vec::new();
+    }
+    let key = format!("mcp_servers.{name}");
+    [
+        format!("{key}.command='{program}'"),
+        format!("{key}.args=['{flag}']"),
+        format!("{key}.env_vars={PANE_ENV}"),
+        format!("{key}.startup_timeout_sec=30"),
+        format!("{key}.tool_timeout_sec=150"),
+    ]
+    .into_iter()
+    .flat_map(|value| ["-c".to_string(), value])
+    .collect()
+}

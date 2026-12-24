@@ -1,0 +1,422 @@
+//! One running program in a pseudo-terminal, with the screen it draws and the changes since the last look.
+
+use std::error::Error;
+use std::fmt;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::pane_env::INHERITED_SESSION_VARS;
+use dawsha_core::{
+    diff::diff_styled,
+    ids::SessionId,
+    snapshot::{Delta, Snapshot},
+};
+use dawsha_terminal::osc::OscEvent;
+use dawsha_terminal::screen::Screen;
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+
+const MAX_QUEUED_OSC_EVENTS: usize = 128;
+/// The console may still be passing on a program's last lines after it ended, so its session stays until
+/// the output has been quiet this long.
+const LAST_OUTPUT_QUIET: Duration = Duration::from_millis(300);
+/// The longest an ended program's session waits for that quiet.
+const LAST_OUTPUT_LIMIT: Duration = Duration::from_secs(2);
+
+#[derive(Debug)]
+pub enum SessionError {
+    Pty(String),
+    Io(std::io::Error),
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SessionError::Pty(s) => write!(f, "PTY error: {}", s),
+            SessionError::Io(e) => write!(f, "IO error: {}", e),
+        }
+    }
+}
+
+impl Error for SessionError {}
+
+impl From<std::io::Error> for SessionError {
+    fn from(e: std::io::Error) -> Self {
+        SessionError::Io(e)
+    }
+}
+
+#[derive(Clone)]
+pub struct SpawnSpec {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// The environment's values are left out: one of them is the pane's secret.
+impl fmt::Debug for SpawnSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("SpawnSpec")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("cwd", &self.cwd)
+            .field("env", &names)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .finish()
+    }
+}
+
+pub struct Session {
+    id: SessionId,
+    screen: Screen,
+    master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn Child + Send + Sync>,
+    output: mpsc::Receiver<Vec<u8>>,
+    last_lines: Vec<String>,
+    last_styles: Vec<Vec<dawsha_core::style::Run>>,
+    last_cursor: Option<dawsha_core::snapshot::Cursor>,
+    seq: u64,
+    exit: Option<Option<i32>>,
+    ended_at: Option<Instant>,
+    last_output: Instant,
+    osc_events: Vec<OscEvent>,
+    recording_pending: Vec<u8>,
+    _script_folder: Option<crate::shell_integration::ScriptFolder>,
+    last_links: Vec<dawsha_core::snapshot::LinkRun>,
+}
+
+impl Session {
+    pub fn spawn(id: SessionId, spec: &SpawnSpec) -> Result<Self, SessionError> {
+        let secret = session_secret()?;
+        let system = native_pty_system();
+        let size = PtySize {
+            rows: spec.rows,
+            cols: spec.cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+
+        let pair = system
+            .openpty(size)
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        let mut builder = CommandBuilder::new(spec.program.clone());
+        let integrated =
+            crate::shell_integration::integrated_launch(&spec.program, &spec.args, &secret)
+                .map_err(SessionError::Pty)?;
+        let args = integrated
+            .as_ref()
+            .map_or(&spec.args, |launch| &launch.args);
+        for arg in args {
+            builder.arg(arg.clone());
+        }
+        for name in INHERITED_SESSION_VARS {
+            builder.env_remove(name);
+        }
+        // Agents read these to choose full colour.
+        builder.env("TERM", "xterm-256color");
+        builder.env("COLORTERM", "truecolor");
+        for (key, val) in &spec.env {
+            builder.env(key.clone(), val.clone());
+        }
+        if let Some(launch) = integrated.as_ref() {
+            for (key, value) in &launch.env {
+                builder.env(key.clone(), value.clone());
+            }
+        }
+        if let Some(ref cwd) = spec.cwd {
+            builder.cwd(cwd.clone());
+        }
+
+        let slave = pair.slave;
+        let child = slave
+            .spawn_command(builder)
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        drop(slave);
+
+        let master = pair.master;
+        let mut reader = master
+            .try_clone_reader()
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        let writer = master
+            .take_writer()
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        Ok(Self {
+            id,
+            screen: Screen::new_with_secret(spec.cols, spec.rows, Some(&secret)),
+            master,
+            writer,
+            child,
+            output: rx,
+            last_lines: Vec::new(),
+            last_styles: Vec::new(),
+            last_cursor: None,
+            seq: 0,
+            exit: None,
+            ended_at: None,
+            last_output: Instant::now(),
+            osc_events: Vec::new(),
+            recording_pending: Vec::new(),
+            _script_folder: integrated.and_then(|launch| launch.folder),
+            last_links: Vec::new(),
+        })
+    }
+
+    /// The process id of the program, or None when the platform does not report one.
+    pub fn process_id(&self) -> Option<u32> {
+        self.child.process_id()
+    }
+
+    pub fn id(&self) -> SessionId {
+        self.id
+    }
+
+    /// Removes per-session shell startup files and reports any cleanup failure.
+    pub fn cleanup_integration(&mut self) -> Result<(), String> {
+        let Some(folder) = self._script_folder.take() else {
+            return Ok(());
+        };
+        folder
+            .remove()
+            .map_err(|_| "The shell integration files could not be removed.".to_string())
+    }
+
+    /// The last `lines` lines of the history and the screen.
+    pub fn tail(&self, lines: usize) -> String {
+        self.screen.tail(lines)
+    }
+
+    /// The bytes still held back from the recording, for a session that is ending.
+    pub fn take_held(&mut self) -> Vec<u8> {
+        dawsha_terminal::osc::held_for_recording(std::mem::take(&mut self.recording_pending))
+    }
+
+    /// Scrolls the view back (positive) or forward (negative) through the history.
+    pub fn scroll(&mut self, lines: i32) {
+        self.screen.scroll(lines);
+    }
+
+    /// How many lines the view is scrolled back; 0 is live.
+    pub fn display_offset(&self) -> usize {
+        self.screen.display_offset()
+    }
+
+    /// Text as the bytes its program expects for one insertion.
+    pub fn insertion(&self, text: &str) -> Vec<u8> {
+        dawsha_terminal::screen::insertion_bytes(text, self.screen.bracketed_paste())
+    }
+
+    /// Clipboard text as the bytes its program expects for a paste.
+    pub fn paste(&self, text: &str) -> Vec<u8> {
+        dawsha_terminal::screen::paste_bytes(text, self.screen.bracketed_paste())
+    }
+
+    /// Sends typed input to the program; the view returns to the live screen first.
+    pub fn type_input(&mut self, bytes: &[u8]) -> Result<(), SessionError> {
+        self.screen.scroll_to_bottom();
+        self.write_input(bytes)
+    }
+
+    pub fn write_input(&mut self, bytes: &[u8]) -> Result<(), SessionError> {
+        self.writer.write_all(bytes)?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), SessionError> {
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        self.master
+            .resize(size)
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        self.screen.resize(cols, rows);
+        Ok(())
+    }
+
+    /// Feeds the output waiting on the pty into the screen and returns those bytes, so a recording gets
+    /// exactly what the screen got.
+    pub fn pump(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
+        while let Ok(chunk) = self.output.try_recv() {
+            self.last_output = Instant::now();
+            self.screen.feed(&chunk);
+            self.osc_events.extend(self.screen.take_osc_events());
+            let overflow = self.osc_events.len().saturating_sub(MAX_QUEUED_OSC_EVENTS);
+            if overflow > 0 {
+                self.osc_events.drain(..overflow);
+            }
+            out.extend_from_slice(&chunk);
+        }
+        let replies = self.screen.take_replies();
+        if !replies.is_empty() {
+            // A program that asked for the cursor position waits for this; a write error means it exited.
+            let _ = self.write_input(&replies);
+        }
+        let mut combined = std::mem::take(&mut self.recording_pending);
+        combined.extend_from_slice(&out);
+        let (safe, pending) = dawsha_terminal::osc::strip_command_sequences_pending(&combined);
+        self.recording_pending = pending;
+        safe
+    }
+
+    /// The changes since the last delta or snapshot: rows whose text or style changed, and the
+    /// cursor. None when nothing changed.
+    pub fn take_delta(&mut self, generation: u64) -> Option<Delta> {
+        let lines = self.screen.lines();
+        let styles = self.screen.styles();
+        let cursor = self.screen.cursor();
+        let (rows, row_styles) =
+            diff_styled((&self.last_lines, &self.last_styles), (&lines, &styles));
+        if rows.is_empty() && self.last_cursor == Some(cursor) {
+            return None;
+        }
+        self.seq = self.seq.wrapping_add(1);
+        self.last_lines = lines;
+        self.last_styles = styles;
+        self.last_cursor = Some(cursor);
+        Some(Delta {
+            session: self.id,
+            generation,
+            seq: self.seq,
+            rows,
+            styles: row_styles,
+            cursor,
+        })
+    }
+
+    /// Makes the next [`Session::take_links`] report them even if unchanged.
+    pub fn forget_links(&mut self) {
+        self.last_links.clear();
+    }
+
+    /// The screen's hyperlinks when they differ from the ones last taken.
+    pub fn take_links(&mut self) -> Option<Vec<dawsha_core::snapshot::LinkRun>> {
+        let links = self.screen.links();
+        (links != self.last_links).then(|| {
+            self.last_links.clone_from(&links);
+            links
+        })
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        self.screen.lines()
+    }
+
+    /// See [`Screen::set_images`].
+    pub fn set_images(&mut self, cell_pixels: Option<(u16, u16)>) {
+        self.screen.set_images(cell_pixels);
+    }
+
+    /// See [`Screen::set_colors`].
+    pub fn set_colors(&mut self, colors: Option<(u32, u32)>) {
+        self.screen.set_colors(colors);
+    }
+
+    pub fn take_new_pictures(&mut self) -> Vec<(u32, dawsha_core::message::Picture)> {
+        self.screen.take_new_pictures()
+    }
+
+    pub fn pictures(&self) -> impl Iterator<Item = &(u32, dawsha_core::message::Picture)> {
+        self.screen.pictures()
+    }
+
+    pub fn clear_history(&mut self) {
+        self.screen.clear_history();
+    }
+
+    pub fn history(&self) -> (Vec<dawsha_core::message::HistoryRow>, u32, u32) {
+        self.screen.history()
+    }
+
+    /// Takes shell and terminal events found in PTY output.
+    pub fn take_osc_events(&mut self) -> Vec<OscEvent> {
+        std::mem::take(&mut self.osc_events)
+    }
+
+    /// The whole screen; later deltas are relative to it.
+    pub fn snapshot(&mut self, generation: u64) -> Snapshot {
+        let snapshot = self
+            .screen
+            .snapshot(self.id, generation, self.seq.wrapping_add(1));
+        self.seq = snapshot.seq;
+        self.last_links.clear();
+        self.last_lines = self.screen.lines();
+        self.last_styles = self.screen.styles();
+        self.last_cursor = Some(snapshot.cursor);
+        snapshot
+    }
+
+    pub fn exit_code(&mut self) -> Option<Option<i32>> {
+        if let Some(val) = self.exit {
+            return Some(val);
+        }
+        match self.child.try_wait() {
+            Ok(Some(status)) => {
+                let code = Some(i32::try_from(status.exit_code()).unwrap_or(i32::MAX));
+                self.exit = Some(code);
+                Some(code)
+            }
+            Ok(None) => None,
+            Err(_) => {
+                self.exit = Some(None);
+                Some(None)
+            }
+        }
+    }
+
+    /// The exit code, once the program has ended and its last output has arrived.
+    pub fn finished(&mut self) -> Option<Option<i32>> {
+        let code = self.exit_code()?;
+        let ended = *self.ended_at.get_or_insert_with(Instant::now);
+        let quiet = self.last_output.max(ended).elapsed() >= LAST_OUTPUT_QUIET;
+        (quiet || ended.elapsed() >= LAST_OUTPUT_LIMIT).then_some(code)
+    }
+
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+    }
+}
+
+fn session_secret() -> Result<String, SessionError> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes)
+        .map_err(|_| SessionError::Pty("Could not prepare shell integration.".into()))?;
+    let mut secret = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        use std::fmt::Write as _;
+        if write!(&mut secret, "{byte:02x}").is_err() {
+            return Err(SessionError::Pty(
+                "Could not prepare shell integration.".into(),
+            ));
+        }
+    }
+    Ok(secret)
+}

@@ -1,0 +1,24 @@
+[package]
+name = "dawsha-db"
+description = "Dawsha database types, saved queries, row edits, and database drivers."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1"
+postgres = { version = "0.19", features = ["with-serde_json-1", "with-chrono-0_4"] }
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+fallible-iterator = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+mysql = { version = "26", default-features = false, features = ["minimal-rust", "native-tls"] }
+tiberius = { version = "0.12", default-features = false, features = ["tds73", "native-tls", "winauth"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
+futures-util = "0.3"
+mongodb = { version = "3.2", default-features = false, features = ["sync", "bson-2", "rustls-tls", "compat-3-3-0", "dns-resolver"] }
+
+[lints]
+workspace = true

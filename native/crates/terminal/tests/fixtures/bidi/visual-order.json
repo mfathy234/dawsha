@@ -1,0 +1,89 @@
+{
+  "cases": [
+    {
+      "input": "مرحبا بالعالم",
+      "visual": "ملاعلاب ابحرم",
+      "logical": "مرحبا بالعالم",
+      "from": "logical"
+    },
+    {
+      "input": "السلام عليكم 123 and English",
+      "visual": "and English 123 مكيلع مالسلا",
+      "logical": "السلام عليكم and English 123",
+      "from": "logical"
+    },
+    {
+      "input": "Arabic: السلام عليكم",
+      "visual": "Arabic: مكيلع مالسلا",
+      "logical": "السلام عليكم :Arabic",
+      "from": "logical"
+    },
+    {
+      "input": "رقم الطلب 4521 جاهز",
+      "visual": "زهاج 4521 بلطلا مقر",
+      "logical": "رقم الطلب 4521 جاهز",
+      "from": "logical"
+    },
+    {
+      "input": "شغّل npm test ثم راجع النتيجة",
+      "visual": "ةجيتنلا عجار مث npm test لغّش",
+      "logical": "شغّل npm test ثم راجع النتيجة",
+      "from": "logical"
+    },
+    {
+      "input": "السعر: 25.50 ريال (تقريبا)",
+      "visual": ")ابيرقت( لاير 25.50 :رعسلا",
+      "logical": "السعر: 25.50 ريال (تقريبا)",
+      "from": "logical"
+    },
+    {
+      "input": "plain english line",
+      "visual": "plain english line",
+      "logical": "plain english line",
+      "from": "logical"
+    },
+    {
+      "input": "hello مرحبا world",
+      "visual": "hello ابحرم world",
+      "logical": "hello مرحبا world",
+      "from": "logical"
+    },
+    {
+      "input": "١٢٣ أرقام عربية",
+      "visual": "ةيبرع ماقرأ ١٢٣",
+      "logical": "١٢٣ أرقام عربية",
+      "from": "logical"
+    },
+    {
+      "input": "كلمة، وكلمة؛ وسؤال؟",
+      "visual": "؟لاؤسو ؛ةملكو ،ةملك",
+      "logical": "كلمة، وكلمة؛ وسؤال؟",
+      "from": "logical"
+    },
+    {
+      "visual": "● ملعلاب ابحرم",
+      "logical": "● مرحبا بالعلم",
+      "from": "visual"
+    },
+    {
+      "visual": "  ⎿  ةجيتنلا عجار مث npm test لّغش",
+      "logical": "  ⎿  شغلّ npm test ثم راجع النتيجة",
+      "from": "visual"
+    },
+    {
+      "visual": "│ ملاعلا ابحرم │",
+      "logical": "│ مرحبا العالم │",
+      "from": "visual"
+    },
+    {
+      "visual": "> ابحرم",
+      "logical": "> مرحبا",
+      "from": "visual"
+    },
+    {
+      "visual": "    ريرقتلا زهاج",
+      "logical": "    جاهز التقرير",
+      "from": "visual"
+    }
+  ]
+}

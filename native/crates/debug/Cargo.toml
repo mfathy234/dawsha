@@ -1,0 +1,19 @@
+[package]
+name = "dawsha-debug"
+description = "Debug Adapter Protocol client, launch configurations, debug sessions and the debugger toolchain for Dawsha."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-services = { path = "../services" }
+flate2 = "1"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+toml_edit = "0.22"
+ureq = "2"
+url = "2"
+
+[lints]
+workspace = true

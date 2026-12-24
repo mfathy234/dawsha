@@ -1,0 +1,11 @@
+# Every program cargo runs here (tests above all) gets its own home and data folders under
+# target/test-home, so no test can read or write the real home folder, %APPDATA%, %LOCALAPPDATA%
+# or the app's real settings. The built exe, started directly, is not affected.
+[env]
+DAWSHA_NATIVE_HOME = { value = "target/test-home/native", relative = true, force = true }
+DAWSHA_USER_DATA = { value = "target/test-home/dawsha-1", relative = true, force = true }
+DAWSHA_CLAUDE_HOME = { value = "target/test-home/home/.claude", relative = true, force = true }
+USERPROFILE = { value = "target/test-home/home", relative = true, force = true }
+HOME = { value = "target/test-home/home", relative = true, force = true }
+APPDATA = { value = "target/test-home/appdata/Roaming", relative = true, force = true }
+LOCALAPPDATA = { value = "target/test-home/appdata/Local", relative = true, force = true }

@@ -1,0 +1,33 @@
+# Changelog
+
+Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at the root of the repository.
+
+## [2.0.0] - 2026-12-24
+
+### Added
+
+- **One chat, any model:** pick the model in the message box, across Claude, Codex, Antigravity and models on this PC. Your next message goes to it with the chat so far, and the chat stays one entry. Type **@** and a model's name to ask it once. **New chat** (Ctrl+Shift+M) replaces Relay chat.
+- **Rewritten in Rust:** the whole app is native now, and lighter. With nine agents printing at once it needs about a third of the memory Dawsha 1.16.6 needed, and far less processor time.
+- **Bring everything over from Dawsha 1:** the start guide and Settings, Import list your projects, layouts, prompts, preferences, missions and history, and copy what you tick. Dawsha 1's files are only read, passwords are not copied, and you can undo.
+- **A second companion:** Mishmish, an apricot cat with coats of its own. Pick Pip or Mishmish in Settings.
+- **MCP page:** Dawsha's own servers and your agents' servers in one place. Two are new: **Plan** lets an agent read and update its session's to-dos, and **Checks** lets it run the checks you picked for the project.
+- **Session names:** a session is named after your first request, in its tab, the sidebar, Home and the Board. A name you type yourself always wins.
+- **Worktrees in Files:** the branch menu lists the project's worktrees first, with a dot on the ones that have changes. Pick one to browse, edit and run it.
+- **Run configurations:** launch profiles, package scripts, Cargo programs and `launch.json` entries are found for you, also in large repositories. A `launch.json` entry runs only after you trust the project.
+- **Abort mission** stops a mission for good, after asking. Its branches and finished work stay.
+- **Update channels:** Settings, Updates picks **Stable** or **Preview**. Changing back to Stable never downgrades by itself; **Go back** does, after asking.
+- **Portable zip:** unzip it anywhere you can write; its data stays in the `data` folder beside it. A new version is a new zip.
+
+### Changed
+
+- **Smoother:** typing, scrolling, moving the pointer and opening Settings or a large folder no longer wait for other work, and menus, messages and panels move gently. **Reduce motion** in Settings, Appearance turns that off.
+- **Go to file** finds a file by part of its name, its capitals or with a typo, and puts the best match first.
+- **Changes** in a session's side panel lists every changed file in the folder. Click one to see what changed.
+- **Mini window:** drag it anywhere and resize it. It opens where you left it.
+- **Terminals** tell agents they can show full colour, and a waiting session has an amber edge.
+- **Beside Dawsha 1:** Dawsha 2 installs next to it, with its own data folder (`%LOCALAPPDATA%\DawshaNative`) and a Start menu entry named **Dawsha 2** while Dawsha 1 is there. After an update from Dawsha 1 the first window lists what can be brought over. Once you have brought it over, **Remove Dawsha 1** (also in Settings, Import) runs its uninstaller after asking, keeps its data folder, and this app is then called **Dawsha**.
+- **Permissions:** full access is off for every agent until you turn it on, and turning it on asks first.
+- **Command line:** the command is `dawsha-native`, off until you turn it on in Settings, General. The `dawsha` command of Dawsha 1 is not changed.
+- **Agents** start by their own program, never by a file of the same name in a project, and a pane ends when its agent quits.
+- **Git** is not run in a folder whose Git data points at another computer.
+- **Installing an update** ends running sessions; you are asked first, with how many.

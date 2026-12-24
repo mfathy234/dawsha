@@ -1,0 +1,19 @@
+[package]
+name = "dawsha-terminal"
+description = "Terminal screen for the native Dawsha prototype: wraps alacritty_terminal and turns its grid into dawsha-core snapshots."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+alacritty_terminal = "0.26"
+unicode-bidi = "0.3"
+unicode-segmentation = "1"
+dawsha-core = { path = "../core" }
+
+[dev-dependencies]
+serde_json = "1"
+base64 = "0.22"
+
+[lints]
+workspace = true

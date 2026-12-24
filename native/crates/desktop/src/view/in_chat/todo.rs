@@ -1,0 +1,108 @@
+//! The To-do card.
+
+use super::{card, empty};
+use crate::agent_settings::FeatureId;
+use crate::app::{App, Msg, SettingsSection};
+use crate::panel::{ChatCard, InChatMsg, RowAction};
+use crate::ui::{self, icons, Ink, Look, Role};
+use iced::widget::{container, row, Column};
+use iced::{Element, Length, Padding};
+
+pub(super) fn todo_card(app: &App, look: &Look) -> Element<'static, Msg> {
+    let state = &app.panel.session;
+    let plan = &state.inventory.plan;
+    let done = plan
+        .iter()
+        .filter(|step| step.status == "completed")
+        .count();
+    let mut content = Column::new().spacing(ui::tokens::SP1);
+    let count = if plan.is_empty() {
+        content = match app.chat.todo.as_ref() {
+            Some(todo) => content.push(
+                ui::list_row(look, todo.current.clone())
+                    .meta(format!("{} of {}", todo.done, todo.total)),
+            ),
+            None => nothing(app, look, content),
+        };
+        String::new()
+    } else {
+        let part = u16::try_from(done).unwrap_or(u16::MAX);
+        let whole = u16::try_from(plan.len()).unwrap_or(u16::MAX);
+        content = content.push(
+            container(ui::bar(
+                look,
+                Some(f32::from(part) / f32::from(whole.max(1))),
+                ui::BarSize::Sm,
+                ui::Level::Normal,
+                false,
+            ))
+            .padding([ui::tokens::SP1, ui::tokens::SP3]),
+        );
+        for step in plan {
+            let running = step.status == "in_progress";
+            let (mark, ink) = match step.status.as_str() {
+                "completed" => (
+                    ui::icon_ink(look, icons::CIRCLE_CHECK, ui::tokens::ICON_MD, Ink::Accent),
+                    Ink::Text3,
+                ),
+                "in_progress" => (ui::spinner::spinner(look), Ink::Text),
+                _ => (
+                    ui::icon_ink(look, icons::CIRCLE, ui::tokens::ICON_MD, Ink::Text3),
+                    Ink::Text,
+                ),
+            };
+            let label = step
+                .active
+                .clone()
+                .filter(|_| running)
+                .unwrap_or_else(|| step.label.clone());
+            let line = container(
+                row![
+                    container(mark).padding(Padding::ZERO.top(2)),
+                    ui::tc(look, Role::Body, ink, label).width(Length::Fill)
+                ]
+                .spacing(ui::tokens::SP2),
+            )
+            .padding([ui::tokens::SP1, ui::tokens::SP3]);
+            let moved = state.ui.moved(&format!("todo:{}", step.label));
+            content = content.push(ui::live::arrived(look, line, moved));
+        }
+        format!("{done} of {}", plan.len())
+    };
+    card(look, state, ChatCard::Todo, count, false, content)
+}
+
+/// Why there is no list: none written yet, or Claude's tools for it are off.
+fn nothing<'a>(app: &App, look: &Look, content: Column<'a, Msg>) -> Column<'a, Msg> {
+    let settings = &app.agent_settings;
+    let claude = app
+        .panes
+        .get(app.focused)
+        .is_some_and(|pane| pane.kind == crate::pane::Kind::Claude);
+    let off = settings.features_file.is_some()
+        && settings.features_error.is_none()
+        && settings
+            .features
+            .iter()
+            .any(|feature| feature.id == FeatureId::TodoTools && !feature.on);
+    if !(claude && off) {
+        return content.push(empty(
+            look,
+            "No to-do list yet. The agent writes one for jobs with a few steps.",
+        ));
+    }
+    let open = RowAction::Settings(SettingsSection::ClaudeFeatures);
+    content
+        .push(empty(
+            look,
+            "No to-do list yet. Claude's to-do tools are off, so it won't keep one. Turn them on, then start a new session.",
+        ))
+        .push(
+            container(
+                ui::btn(look, ui::Kind::Default, "Open Claude Code features")
+                    .size(ui::Size::Sm)
+                    .on_press(Msg::InChat(InChatMsg::Do(open))),
+            )
+            .padding([ui::tokens::SP1, ui::tokens::SP3]),
+        )
+}

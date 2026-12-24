@@ -18,7 +18,7 @@ assignees: ''
 
 **Environment**
 
-- Dawsha version (installer name or `package.json`):
+- Dawsha version (Settings, About):
 - Windows version:
 - Agent involved (Claude Code / Codex CLI / none) and its version:
 - Installed build or built from source:
