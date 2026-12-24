@@ -220,6 +220,30 @@ pub(super) fn recap<'a>(app: &App, look: &Look) -> Item<'a> {
     )
 }
 
+pub(super) fn carry_on<'a>(app: &App, look: &Look) -> Item<'a> {
+    let on = app.settings.more.carry_on_after_limit;
+    toggle(
+        look,
+        "Carry on after a usage limit",
+        Some(
+            "When the limit resets, Dawsha types \"continue\" into the sessions it stopped.".into(),
+        ),
+        on,
+        Some(send(MoreMsg::CarryOn(!on))),
+    )
+}
+
+pub(super) fn keep_awake<'a>(app: &App, look: &Look) -> Item<'a> {
+    let on = app.settings.more.keep_awake;
+    toggle(
+        look,
+        "Keep the PC awake while agents work",
+        Some("Only on mains power. The screen can still turn off.".into()),
+        on,
+        Some(send(MoreMsg::KeepAwake(!on))),
+    )
+}
+
 pub(super) fn relay_in_menu<'a>(app: &App, look: &Look) -> Item<'a> {
     let on = app.settings.more.relay_in_menu;
     toggle(

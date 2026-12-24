@@ -274,6 +274,8 @@ pub(super) fn blocks<'a>(app: &'a App, look: &Look) -> Vec<Block<'a>> {
         s.confirm_close,
         Some(Msg::SetConfirmClose(!s.confirm_close)),
     ));
+    items.push(behaviour::carry_on(app, look));
+    items.push(behaviour::keep_awake(app, look));
     items.push(toggle(
         look,
         "Sidebar",

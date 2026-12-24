@@ -59,7 +59,7 @@ pub(super) fn heading(section: SettingsSection) -> (&'static str, &'static str) 
 fn index(section: SettingsSection) -> &'static str {
     use SettingsSection as S;
     match section {
-        S::General => "Start Dawsha when you sign in Start hidden in the tray Command palette shortcut Sessions dim sessions you are not working in Ask before closing a running session Sidebar start collapsed Clipboard history Shell Recordings record sessions open recordings folder delete Command line terminal PATH dawsha-native",
+        S::General => "Start Dawsha when you sign in Start hidden in the tray Command palette shortcut Sessions dim sessions you are not working in Ask before closing a running session Carry on after a usage limit continue Keep the PC awake while agents work sleep Sidebar start collapsed Clipboard history Shell Recordings record sessions open recordings folder delete Command line terminal PATH dawsha-native",
         S::Shortcuts => "keys keyboard palette restore defaults",
         S::Appearance => "Theme Accent Emerald Ember Layout when Dawsha opens Grid Board Side panel Companion puppy Pip cat Mishmish Nilo Pim Fen Dot Claude Codex Antigravity Introduction Replay introduction Sessions grid Calm focus Mission control Large session Font size Interface font Code and terminal font Arabic font Background image dim blur",
         S::Notifications => "Session info live status line Notifications done or needs you Long shell commands Warn me before a usage limit Catch-up away Sound",

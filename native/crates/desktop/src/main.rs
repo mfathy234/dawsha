@@ -183,6 +183,7 @@ fn boot() -> (App, Task<Msg>) {
     app.remote_status_receiver = Some(remote_status_receiver);
     app.remote_cancel_generation = Some(remote_cancel_generation);
     app.tray_ready = tray_ready;
+    app.awake.power = Some(Box::<dawsha_winsafe::SystemPowerSource>::default());
     app.old_app = dawsha_desktop::old_app::installed_name();
     set_reduced(app.reduced_motion);
     app.window_visible = !start_hidden;

@@ -18,6 +18,7 @@ mod background_image;
 mod background_settings;
 mod browser_window;
 mod care;
+mod carry_on;
 mod chat;
 mod chat_guards;
 mod chat_handover;

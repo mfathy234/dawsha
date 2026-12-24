@@ -19,6 +19,7 @@ const PART: usize = usize::MAX;
 pub const RECAP_HEIGHT: f32 = 22.0;
 pub const PLAN_HEIGHT: f32 = 24.0;
 pub const REPLY_HEIGHT: f32 = 40.0;
+pub const CARRY_HEIGHT: f32 = 28.0;
 pub use crate::ui::pane::{QUIET_HEADER, QUIET_MARGIN as BODY_MARGIN};
 
 /// One pane's last reply as last read.
@@ -69,6 +70,7 @@ pub struct Chrome {
     pub header: f32,
     pub recap: f32,
     pub plan: f32,
+    pub carry: f32,
     pub reply: f32,
     pub margin: f32,
 }
@@ -76,7 +78,12 @@ pub struct Chrome {
 impl Chrome {
     /// The rows' room taken besides the header the grid already counts.
     pub fn extra_height(self) -> f32 {
-        self.header - crate::theme::PANE_HEADER + self.recap + self.plan + self.reply + self.margin
+        self.header - crate::theme::PANE_HEADER
+            + self.recap
+            + self.plan
+            + self.carry
+            + self.reply
+            + self.margin
     }
 }
 
@@ -102,6 +109,12 @@ pub fn plan(app: &App, session: SessionId) -> Option<(usize, usize, &str)> {
     ))
 }
 
+/// The reset a pane says it continues at; its chat says it on the limit card instead.
+pub fn carry(app: &App, session: SessionId) -> Option<i64> {
+    let at = app.carry_on.limits.waiting_until(session)?;
+    (!app.chat.shown(session)).then_some(at)
+}
+
 pub fn chrome(app: &App, session: SessionId) -> Chrome {
     let quiet = app.settings.appearance.quiet();
     let agent = app
@@ -116,6 +129,7 @@ pub fn chrome(app: &App, session: SessionId) -> Chrome {
         },
         recap: recap(app, session).map_or(0.0, |_| RECAP_HEIGHT),
         plan: plan(app, session).map_or(0.0, |_| PLAN_HEIGHT),
+        carry: carry(app, session).map_or(0.0, |_| CARRY_HEIGHT),
         reply: if quiet && agent { REPLY_HEIGHT } else { 0.0 },
         margin: if quiet { BODY_MARGIN } else { 0.0 },
     }

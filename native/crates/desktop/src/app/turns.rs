@@ -133,10 +133,20 @@ pub(super) fn snapshot_then_submit(
     kind: Kind,
     text: &str,
 ) -> Task<Msg> {
+    snapshot_then(app, session, text, submit_later(session, kind))
+}
+
+/// The same, with the step that presses Enter chosen by the caller.
+pub(super) fn snapshot_then(
+    app: &App,
+    session: SessionId,
+    text: &str,
+    enter: Task<Msg>,
+) -> Task<Msg> {
     let tracked = !text.trim_start().starts_with(['/', '!']);
     let (true, Some(folder), Some(id)) = (tracked, folder_of(app, session), agent_id(app, session))
     else {
-        return submit_later(session, kind);
+        return enter;
     };
     let store = Arc::clone(&app.turns.store);
     let taken = crate::work::perform(
@@ -153,7 +163,7 @@ pub(super) fn snapshot_then_submit(
         },
         |result| msg(TurnMsg::Snapshot(result)),
     );
-    taken.chain(submit_later(session, kind))
+    taken.chain(enter)
 }
 
 /// Takes in a read of the active agent's log: the cards, the snapshot of a new message and the checks of a reply that

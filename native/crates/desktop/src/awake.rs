@@ -1,0 +1,50 @@
+//! Whether the PC is kept from sleeping: while agents work, plugged in.
+
+use dawsha_winsafe::PowerSource;
+use std::time::{Duration, Instant};
+
+/// A gap between two working states this short does not let go.
+const GAP: Duration = Duration::from_secs(30);
+const CHECK_EVERY: Duration = Duration::from_secs(3);
+
+#[derive(Default)]
+pub struct Awake {
+    /// None until the app starts for real, so nothing else touches the PC's power.
+    pub power: Option<Box<dyn PowerSource>>,
+    held: bool,
+    busy_at: Option<Instant>,
+    checked_at: Option<Instant>,
+}
+
+impl std::fmt::Debug for Awake {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("Awake").field("held", &self.held).finish()
+    }
+}
+
+impl Awake {
+    /// `busy` is an agent working, or one that will carry on soon.
+    pub fn tick(&mut self, on: bool, busy: bool, now: Instant) {
+        if busy {
+            self.busy_at = Some(now);
+        }
+        if !on {
+            self.busy_at = None;
+        }
+        let early = self
+            .checked_at
+            .is_some_and(|at| now.duration_since(at) < CHECK_EVERY);
+        if early && (on || !self.held) {
+            return;
+        }
+        self.checked_at = Some(now);
+        let Some(power) = self.power.as_mut() else {
+            return;
+        };
+        let recent = self.busy_at.is_some_and(|at| now.duration_since(at) < GAP);
+        let want = recent && power.on_mains();
+        if want != self.held && power.hold(want) {
+            self.held = want;
+        }
+    }
+}

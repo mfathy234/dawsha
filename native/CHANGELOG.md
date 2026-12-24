@@ -15,8 +15,8 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 
 ### Added
 
-- **Carry on after a limit:** a session stopped by its usage limit continues by itself when the limit resets. The session says when, and you can cancel. Turn it on in Settings.
-- **Keep the PC awake** while agents work, and let it sleep when they are done. Turn it on in Settings.
+- **Carry on after a limit:** a session stopped by its usage limit continues by itself when the limit resets. The session says when, with **Cancel** beside it. It is on; you can turn it off in Settings, General.
+- **The PC stays awake** while agents work and it is plugged in, and may sleep when they are done. It is on; you can turn it off in Settings, General.
 - **Project icons:** projects have clear, solid tiles, and more of them find their own icon. Choose letters, a symbol or a picture, and a colour, with **Icon** in the project's menu.
 - **Resume in the project menu:** its last closed sessions are listed under their own label.
 - **Livelier companions:** they dangle when you drag them, land with a bounce, celebrate when work is done, worry when something fails, and juggle their toy.

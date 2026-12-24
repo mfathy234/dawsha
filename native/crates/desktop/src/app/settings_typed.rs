@@ -77,6 +77,8 @@ pub enum MoreMsg {
     ShowAllPorts(bool),
     RelayInMenu(bool),
     Recap(bool),
+    CarryOn(bool),
+    KeepAwake(bool),
     LiveMotion(bool),
     ReduceMotion(crate::settings_more::ReduceMotion),
     CompactRows(bool),
@@ -103,6 +105,14 @@ pub(super) fn update(app: &mut App, message: MoreMsg) -> Task<Msg> {
             save(app, |more| more.show_recap = on);
             super::quiet::sync(app);
         }
+        MoreMsg::CarryOn(on) => {
+            save(app, |more| more.carry_on_after_limit = on);
+            if !on {
+                app.carry_on.limits.clear();
+                super::quiet::sync(app);
+            }
+        }
+        MoreMsg::KeepAwake(on) => save(app, |more| more.keep_awake = on),
         MoreMsg::LiveMotion(on) => {
             save(app, |more| more.live_activity_motion = on);
             super::in_chat::sync_looks(app);
