@@ -11,7 +11,6 @@ pub(super) const FEN: Person = Person {
     body,
     head,
     cheeks: (33.0, 95.0),
-    hover: 0.0,
     holds: false,
 };
 
@@ -35,7 +34,6 @@ fn kit(wear: Colors, pip: &Pip) -> Kit {
         shoe: hex(shoe),
         pop: hex(leaf),
         extra: hex(stem),
-        rim: None,
     }
 }
 

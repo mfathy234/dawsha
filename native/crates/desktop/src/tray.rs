@@ -1,9 +1,10 @@
 //! The notification-area (tray) icon: Show Dawsha, Mini window (a check item), Quit, and a tooltip
 //! that says how many sessions are waiting for the user. A left click toggles the Mini window.
 
-use crate::companion_prefs::Who;
+use crate::companion_prefs::{Coat, Who};
 use crate::pane::Pane;
 use crate::settings::Accent;
+use crate::ui::pip_pixel;
 use dawsha_status::rules::RuleState;
 use std::cell::RefCell;
 
@@ -288,6 +289,41 @@ pub fn person_icon_pixels(
     pixels
 }
 
+/// A pixel mascot's icon: its idle grid at two pixels to the cell, in the middle.
+pub fn mascot_icon_pixels(state: PipState, who: Who) -> Vec<u8> {
+    let grid = pip_pixel::resting(who, Coat::of(who)[0]);
+    let cells = || {
+        (0..pip_pixel::ROWS)
+            .flat_map(|row| (0..pip_pixel::COLS).map(move |col| (col, row)))
+            .filter(|&(col, row)| grid.0[row][col].is_some())
+    };
+    let span = |along: fn((usize, usize)) -> usize| {
+        let low = cells().map(along).min().unwrap_or(0);
+        let high = cells().map(along).max().unwrap_or(0);
+        (low + high + 1) as i32 - ICON_SIZE as i32 / 2
+    };
+    let (left, top) = (span(|cell| cell.0) / 2, span(|cell| cell.1) / 2);
+    let mut pixels = Vec::with_capacity(ICON_SIZE as usize * ICON_SIZE as usize * 4);
+    for y in 0..ICON_SIZE as i32 {
+        for x in 0..ICON_SIZE as i32 {
+            let (col, row) = (x.div_euclid(2) + left, y.div_euclid(2) + top);
+            let mut colour = usize::try_from(row)
+                .ok()
+                .zip(usize::try_from(col).ok())
+                .and_then(|(row, col)| *grid.0.get(row)?.get(col)?)
+                .map(|cell| {
+                    let [r, g, b, _] = cell.into_rgba8();
+                    [r, g, b]
+                });
+            let (px, py) = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+            badge_over(&mut colour, state, px, py, [16, 20, 26]);
+            let rgba = colour.map_or([0, 0, 0, 0], |rgb| [rgb[0], rgb[1], rgb[2], 255]);
+            pixels.extend_from_slice(&rgba);
+        }
+    }
+    pixels
+}
+
 /// The dot at the top right that says a session needs the person, or works.
 fn badge_over(colour: &mut Option<[u8; 3]>, state: PipState, px: f64, py: f64, ink: [u8; 3]) {
     let badge = match state {
@@ -324,9 +360,7 @@ pub fn set_pip(state: Option<PipState>, accent: Accent, who: Who) {
             Who::Pim => person_icon_pixels(state, [246, 182, 61], [255, 217, 187], [53, 32, 10]),
             Who::Fen => person_icon_pixels(state, [47, 111, 104], [255, 217, 187], [18, 38, 26]),
             Who::Dot => person_icon_pixels(state, [37, 99, 235], [30, 41, 59], [125, 211, 252]),
-            Who::Quill => person_icon_pixels(state, [217, 122, 86], [255, 217, 187], [46, 26, 18]),
-            Who::Bit => person_icon_pixels(state, [228, 232, 240], [255, 217, 187], [18, 20, 27]),
-            Who::Nova => person_icon_pixels(state, [139, 124, 246], [255, 217, 187], [23, 16, 46]),
+            Who::Claude | Who::Codex | Who::Antigravity => mascot_icon_pixels(state, who),
         };
         Some((pixels, ICON_SIZE, ICON_SIZE))
     });
