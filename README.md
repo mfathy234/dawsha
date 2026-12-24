@@ -39,10 +39,10 @@ Install and sign in to each agent CLI you want to use. The first-run setup shows
 
 ### Coming from Dawsha 1
 
-Dawsha 1 updates to 2.0 like to any other version. Dawsha 2 installs beside it, so nothing is replaced:
+Dawsha 1 updates to 2 like to any other version:
 
 1. The first window lists your projects, layouts, prompts, preferences, missions and history. Tick what to bring over. Dawsha 1's files are only read, passwords are not copied, and you can undo.
-2. **Remove Dawsha 1**, offered afterwards and in **Settings, Import**, runs its uninstaller after asking and keeps its data folder.
+2. Dawsha 1 is then removed with its own uninstaller, and its desktop and taskbar shortcuts open the new app. If it is still open you are asked first. Its data folder is kept, so you can bring things over later from **Settings, Import**.
 
 ## What it does
 
