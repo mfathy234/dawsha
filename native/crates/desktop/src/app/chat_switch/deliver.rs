@@ -141,7 +141,10 @@ pub(super) fn type_in(
             Some(read) => read.handovers,
             None => prompts_in(app, to),
         };
+        // What was attached since belongs to the next message.
+        let attached = std::mem::take(&mut app.chat.attachments);
         app.chat.switch(to, kind, before, divider, Some(name));
+        app.chat.attachments = attached;
         let stretch = app.chat.stretches.len() - 1;
         app.chat.got.insert(stretch, handover.text);
         app.chat.handover_file = path;

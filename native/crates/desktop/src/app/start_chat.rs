@@ -248,6 +248,15 @@ fn start(app: &mut App) -> Task<Msg> {
 }
 
 pub(super) fn update(app: &mut App, message: ChatMsg) -> Task<Msg> {
+    // What is being started stays what was asked for.
+    let busy = app.start.chat.as_ref().is_some_and(|dialog| dialog.busy);
+    let asks = matches!(
+        message,
+        ChatMsg::Project(_) | ChatMsg::Model(_) | ChatMsg::Worktree(_) | ChatMsg::FullAccess(_)
+    );
+    if busy && asks {
+        return Task::none();
+    }
     match message {
         ChatMsg::Open => return open(app),
         ChatMsg::Cancel => {

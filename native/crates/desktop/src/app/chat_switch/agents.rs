@@ -77,15 +77,17 @@ pub(in crate::app) fn elsewhere(app: &App, draft: &str) -> Option<(Choice, bool)
     pane_at(app, active)?.kind.agent()?;
     let has = current(app, active);
     if let Some(model) = asked_once(draft, &app.models.now().models) {
-        if must_change(&model, &has.model) {
-            return Some((
-                Choice {
-                    model,
-                    effort: None,
-                },
-                true,
-            ));
-        }
+        // A model named in the message gets it, never the chosen one instead.
+        let ended = pane_at(app, active).is_some_and(Pane::ended);
+        let load = has.model.local.is_some() && !busy(app);
+        let direct = !must_change(&model, &has.model) && app.chat.next.is_none() && !ended && !load;
+        return (!direct).then_some((
+            Choice {
+                model,
+                effort: None,
+            },
+            true,
+        ));
     }
     let wanted = chosen(app);
     let ended = pane_at(app, active).is_some_and(Pane::ended);

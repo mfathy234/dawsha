@@ -206,7 +206,10 @@ pub(super) fn show_terminal(app: &mut App, session: SessionId) {
         chat.view.select.clear();
         chat.compose.menu = None;
         chat.lightbox = None;
-        chat.switching = false;
-        chat.switch_request = chat.switch_request.saturating_add(1);
+        // A message on its way to another model still goes there.
+        if chat.next.is_none() {
+            chat.switching = false;
+            chat.switch_request = chat.switch_request.saturating_add(1);
+        }
     }
 }
