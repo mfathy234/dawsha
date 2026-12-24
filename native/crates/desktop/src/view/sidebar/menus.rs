@@ -11,12 +11,15 @@ use crate::care::Tag;
 use crate::frame::model::{status_line, State};
 use crate::frame::project::{Project, Sort};
 use crate::theme::Palette;
-use crate::ui::{self, Anchor, Ink, Lead, Look, Role};
+use crate::ui::{self, icons, Anchor, Ink, Lead, Look, Role};
 use iced::widget::{column, container, row};
 use iced::{Alignment, Element, Length};
 
 /// Wide enough for the longest entry, "Remove … from Dawsha…".
 const PROJECT_MENU: f32 = 290.0;
+/// Closed sessions offered in a project's menu, and the letters of their names that fit.
+const RESUME_SHOWN: usize = 3;
+const RESUME_LETTERS: usize = 30;
 
 fn send(msg: SidebarMsg) -> Option<Msg> {
     Some(Msg::Sidebar(msg))
@@ -118,14 +121,8 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
     let ready = |msg: SidebarMsg| there.then(|| Msg::Sidebar(msg));
     let mut items = start_items(app, look, data, project);
     items.push(ui::menu_separator(look));
-    items.push(item(
-        look,
-        format!(
-            "Resume in {}…",
-            ui::fit_text(&project.name, 18).trim_end_matches('…')
-        ),
-        ready(SidebarMsg::Resume(id.to_string())),
-    ));
+    items.extend(resume_items(app, look, data, project));
+    items.push(ui::menu_separator(look));
     items.push(item(
         look,
         "Open in Files",
@@ -293,6 +290,8 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
         ));
     }
     items.push(ui::menu_separator(look));
+    items.extend(resume_items(app, look, data, project));
+    items.push(ui::menu_separator(look));
     items.extend(start_items(app, look, data, project));
     if data.missing.contains(id) {
         items.push(item(
@@ -322,6 +321,47 @@ fn flyout_items<'a>(app: &'a App, look: &Look, data: &Data, id: &str) -> Vec<Ele
             project_act(ProjectMsg::Initials(id.to_string())),
         ));
     }
+    items
+}
+
+/// The project's sessions closed last, then the list of all it has.
+fn resume_items<'a>(
+    app: &App,
+    look: &Look,
+    data: &Data,
+    project: &Project,
+) -> Vec<Element<'a, Msg>> {
+    let there = !data.missing.contains(&project.id) && app.link.is_some();
+    let ready = |msg: SidebarMsg| there.then(|| Msg::Sidebar(msg));
+    let mut items = vec![ui::menu_group(look, "Resume")];
+    let closed = crate::app::tabs::closed_sessions(app)
+        .into_iter()
+        .filter(|kept| kept.project == project.id)
+        .take(RESUME_SHOWN);
+    items.extend(closed.map(|kept| {
+        let mark = LAUNCHERS
+            .iter()
+            .find(|(_, _, name)| *name == kept.agent)
+            .map_or(Lead::None, |(kind, _, _)| {
+                Lead::Element(super::super::home_marks::agent_mark(
+                    look,
+                    *kind,
+                    app.settings.theme,
+                ))
+            });
+        let open = ready(SidebarMsg::ResumeOne(kept.agent, kept.session));
+        ui::menu_item(
+            look,
+            mark,
+            ui::fit_text(&kept.title, RESUME_LETTERS),
+            None,
+            false,
+            open,
+        )
+    }));
+    let all = Lead::Icon(icons::HISTORY);
+    let list = ready(SidebarMsg::Resume(project.id.clone()));
+    items.push(ui::menu_item(look, all, "All sessions…", None, false, list));
     items
 }
 

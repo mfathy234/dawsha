@@ -51,9 +51,12 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
         }
         app.pip_life.play.tests_cheered = Some(now);
     }
+    let party = !matches!(event, PipEvent::TestsPassed | PipEvent::LongRun { .. });
     let cheer = event.cheer(app.settings.pip.who);
     let event_kind = match event {
-        PipEvent::TestsPassed | PipEvent::LongRun { .. } => Cheered::Small,
+        PipEvent::TestsPassed | PipEvent::ListDone { .. } | PipEvent::LongRun { .. } => {
+            Cheered::Small
+        }
         _ => Cheered::Big,
     };
     app.pip_life.log(now, event);
@@ -63,11 +66,15 @@ pub(super) fn happened(app: &mut App, event: PipEvent) {
     if !app.settings.companion || !app.settings.pip.celebrates || quiet(app) {
         return;
     }
-    // These two come often, so they are quieter and are not sessions cheered.
+    // These come often, so they are quieter and are not sessions cheered.
     let small = matches!(event_kind, Cheered::Small);
-    app.companion.hop();
     burst(app, if small { 3 } else { 4 }, !small);
-    super::pip_play::pleased(app);
+    if party {
+        super::pip_play::start(app, crate::gesture::Gesture::Party);
+    } else {
+        app.companion.hop();
+        super::pip_play::pleased(app);
+    }
     app.pip_life.say(Note {
         kind: NoteKind::Cheer,
         title: None,

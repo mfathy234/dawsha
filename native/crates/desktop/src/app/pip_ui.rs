@@ -288,6 +288,12 @@ fn release(app: &mut App, now: Instant) -> Task<Msg> {
             home: true,
         });
     }
+    let arrives = if thrown == drag.at {
+        now
+    } else {
+        now + crate::pip_life::WALK
+    };
+    super::pip_play::landed(app, arrives);
     Task::none()
 }
 

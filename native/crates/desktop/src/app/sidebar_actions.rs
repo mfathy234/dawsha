@@ -304,6 +304,9 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
                 return Task::batch([opened, started, shown]);
             }
         }
+        SidebarMsg::ResumeOne(agent, session) => {
+            return super::update(app, Msg::Tabs(super::tabs::TabsMsg::Resume(agent, session)));
+        }
         SidebarMsg::Resume(id) => {
             if let Some(opened) = use_project(app, &id) {
                 app.show_resume = false;

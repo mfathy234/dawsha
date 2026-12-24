@@ -17,6 +17,8 @@ use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, Vect
 const ART: f32 = 128.0;
 /// The point on the ground that the body stretches, turns and grows about.
 const GROUND: (f32, f32) = (64.0, 122.0);
+/// The point it hangs from in the hand and leans about.
+const HELD: (f32, f32) = (64.0, 26.0);
 /// The point the tail turns on.
 const TAIL_ROOT: (f32, f32) = (82.0, 104.0);
 /// How far the middle of a lowered eyelid hangs below its ends.
@@ -115,6 +117,12 @@ pub fn draw_pip(frame: &mut Frame, pip: Pip, size: Size) {
         (asleep, eyes, mouth) = (false, Eyes::Closed, Mouth::Smile);
     }
     let mut pip = pip;
+    if pose.lean != 0.0 {
+        let held = Vector::new(HELD.0 * scale, HELD.1 * scale);
+        frame.translate(held);
+        frame.rotate(pose.lean);
+        frame.translate(Vector::new(-held.x, -held.y));
+    }
     if pose.look != (0.0, 0.0) {
         pip.look = pose.look;
     }

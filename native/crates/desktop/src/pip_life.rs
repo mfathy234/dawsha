@@ -39,6 +39,10 @@ pub enum PipEvent {
         name: String,
     },
     TestsPassed,
+    /// A session finished every step of its to-do list.
+    ListDone {
+        name: String,
+    },
     Merged {
         number: Option<u64>,
     },
@@ -75,6 +79,11 @@ impl PipEvent {
             Self::Mission { .. } => pick("Mission finished!", "Mission finished. I supervised."),
             Self::Handover { .. } => pick("Handed over cleanly", "Handed over. Neatly done."),
             Self::TestsPassed => pick("Tests passed!", "Tests passed. As they should."),
+            Self::ListDone { name } => Some(if eager {
+                format!("{} finished its whole list!", joined(name))
+            } else {
+                format!("{} finished its list. All of it.", joined(name))
+            }),
             Self::LongRun { name } => Some(if eager {
                 format!("{} is done. That was a long one!", joined(name))
             } else {
@@ -271,7 +280,10 @@ impl PipLife {
                         lines.push(line);
                     }
                 }
-                PipEvent::Finished { .. } | PipEvent::LongRun { .. } | PipEvent::Waited { .. } => {}
+                PipEvent::Finished { .. }
+                | PipEvent::ListDone { .. }
+                | PipEvent::LongRun { .. }
+                | PipEvent::Waited { .. } => {}
             }
         }
         let waited = events.filter_map(|event| match event {

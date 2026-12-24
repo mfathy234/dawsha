@@ -2,7 +2,7 @@
 
 use dawsha_desktop::companion::{Companion, Mood};
 use dawsha_desktop::companion_prefs::{Accessory, Coat, PipChange, PipPrefs, Who};
-use dawsha_desktop::gesture::{pose, Gesture};
+use dawsha_desktop::gesture::{self, pose, Gesture};
 use dawsha_desktop::ui::pip::{draw_pip, Pip};
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::renderer::Headless;
@@ -47,6 +47,32 @@ fn a_settings_file_of_2_0_0_keeps_its_companion_and_coats() {
 }
 
 #[test]
+fn a_carried_companion_trails_the_hand_and_comes_to_rest() {
+    let start = std::time::Instant::now();
+    let at = |frame: u64| start + std::time::Duration::from_millis(frame * 16);
+    let carried = (0..20).fold(gesture::Swing::default(), |swing, frame| {
+        swing.at(Some(frame as f32 * 12.0), at(frame))
+    });
+    assert!(carried.angle < -0.1, "{carried:?}");
+    let let_go = (20..200).fold(carried, |swing, frame| swing.at(None, at(frame)));
+    assert!(let_go.rests(), "{let_go:?}");
+}
+
+#[test]
+fn a_test_run_is_told_from_other_commands() {
+    for command in [
+        "cargo test -q",
+        "cd app && npm run test:unit",
+        "python -m pytest",
+    ] {
+        assert!(gesture::is_test_run(command), "{command}");
+    }
+    for command in ["npm install jest-dom", "cargo build", "cat test"] {
+        assert!(!gesture::is_test_run(command), "{command}");
+    }
+}
+
+#[test]
 fn every_companion_draws_in_every_mood() {
     let moods = [Mood::Idle, Mood::Working, Mood::Waiting, Mood::Sleeping];
     let gestures = [
@@ -54,6 +80,10 @@ fn every_companion_draws_in_every_mood() {
         Gesture::Play,
         Gesture::Yawn,
         Gesture::Stretch,
+        Gesture::Land,
+        Gesture::Party,
+        Gesture::Worry,
+        Gesture::Dance,
     ];
     let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
         Default::default(),

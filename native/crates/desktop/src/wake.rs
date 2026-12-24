@@ -11,7 +11,9 @@ use std::time::Duration;
 use tokio::sync::{watch, Notify};
 
 /// The shortest time between two reads of what arrives, however fast the window draws.
-const APART: Duration = Duration::from_millis(8);
+const APART: Duration = Duration::from_millis(12);
+/// The same while the person works in another program: still moving, for half the work.
+const APART_AWAY: Duration = Duration::from_millis(40);
 /// The longest wait for the window to draw, for when it has stopped drawing.
 const NO_FRAME: Duration = Duration::from_millis(100);
 /// Clocks, timers and checks while the window shows.
@@ -32,6 +34,7 @@ static FRAMES: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::Sender::ne
 static POINTER: AtomicU64 = AtomicU64::new(NO_POINTER);
 /// Windows on the move and where each has got to.
 static MOVING: Mutex<Vec<(window::Id, Point)>> = Mutex::new(Vec::new());
+static AWAY: AtomicBool = AtomicBool::new(false);
 static DRAGGING: AtomicBool = AtomicBool::new(false);
 
 /// Something for the window arrived on another thread: a tick follows within a frame.
@@ -91,6 +94,11 @@ pub fn set_dragging(on: bool) {
     DRAGGING.store(on, Ordering::Relaxed);
 }
 
+/// Whether another program has the keyboard.
+pub fn set_away(on: bool) {
+    AWAY.store(on, Ordering::Relaxed);
+}
+
 pub fn dragging() -> bool {
     DRAGGING.load(Ordering::Relaxed)
 }
@@ -129,7 +137,11 @@ fn paced(arrived: &'static Notify, shown: bool) -> impl Stream<Item = ()> {
         move |frames: Option<watch::Receiver<u64>>| async move {
             if let Some(mut frames) = frames {
                 if shown {
-                    let apart = tokio::time::sleep(APART);
+                    let apart = tokio::time::sleep(if AWAY.load(Ordering::Relaxed) {
+                        APART_AWAY
+                    } else {
+                        APART
+                    });
                     let _ = tokio::time::timeout(NO_FRAME, frames.changed()).await;
                     apart.await;
                 } else {

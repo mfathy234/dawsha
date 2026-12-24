@@ -45,6 +45,32 @@ pub(super) fn pleased(app: &mut App) {
     start(app, gesture);
 }
 
+/// Set down at `at`: where it was let go, or where a throw ends.
+pub(super) fn landed(app: &mut App, at: Instant) {
+    if may_move(app) {
+        app.pip_life.play.start(Gesture::Land, at);
+    }
+}
+
+/// A test run failed. It says nothing: the failure is on screen already.
+pub(super) fn worried(app: &mut App) {
+    if app.settings.pip.celebrates {
+        start(app, Gesture::Worry);
+    }
+}
+
+/// Cheers or worries over a test run typed in a terminal.
+pub(super) fn command_ended(app: &mut App, command: &str, exit_code: i32) {
+    if !crate::gesture::is_test_run(command) {
+        return;
+    }
+    if exit_code == 0 {
+        super::pip_life::happened(app, crate::pip_life::PipEvent::TestsPassed);
+    } else {
+        worried(app);
+    }
+}
+
 /// The toy from the menu.
 pub(super) fn toy(app: &mut App) {
     app.pip_ui.napping = false;
@@ -83,10 +109,13 @@ pub(super) fn tick(app: &mut App, shown: Mood, now: Instant) {
     let fell = asleep && !app.pip_life.play.asleep;
     let woke = !asleep && app.pip_life.play.asleep;
     app.pip_life.play.asleep = asleep;
-    // The toy and the entrance were asked for, so a waiting session does not cut them short.
+    // These answer the person or something that has just happened, so a waiting session does not cut them short.
     let asked = matches!(
         app.pip_life.play.at(now),
-        Some((Gesture::Play | Gesture::Arrive, _))
+        Some((
+            Gesture::Play | Gesture::Arrive | Gesture::Land | Gesture::Party | Gesture::Worry,
+            _
+        ))
     );
     if !may_move(app) || (!asked && (in_hand(app) || shown == Mood::Waiting)) {
         app.pip_life.play.stop();

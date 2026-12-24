@@ -2,16 +2,18 @@
 //! the user. The picture breathes, hops, gestures and looks at the pointer inside its own widget,
 //! which asks for its own frames, so none of that rebuilds the screen. The art itself is `ui::pip`.
 
-use crate::app::{App, Msg, PipMsg};
+use crate::app::{App, Msg, PipDrag, PipMsg};
 use crate::companion::{Companion, Mood};
 use crate::companion_prefs::{minute_of_day, PipChange, Who};
-use crate::gesture::{self, Gesture, Pose};
+use crate::gesture::{self, Gesture, Pose, Swing};
 use crate::settings::Accent;
 use crate::ui::pip::{draw_pip, Pip};
 use chrono::Timelike;
 use iced::widget::canvas::{self, Action, Frame};
 use iced::widget::mouse_area;
 use iced::{mouse, window, Element, Event, Length, Point, Rectangle, Renderer, Theme};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// How far the eyes move toward the pointer, in the picture's own units.
@@ -20,6 +22,8 @@ const EYE_REACH: f32 = 3.0;
 const BREATH: Duration = Duration::from_millis(66);
 /// Between two pictures of a short gesture.
 const GESTURE: Duration = Duration::from_millis(33);
+/// The same for the quick ones and in the hand.
+const QUICK: Duration = Duration::from_millis(16);
 /// A hop this fresh is still shown by a picture that has just come on screen.
 const HOP_FRESH: Duration = Duration::from_millis(500);
 
@@ -65,7 +69,13 @@ pub fn pip(pip: Pip, motion: Motion, size: f32) -> Element<'static, Msg> {
 pub fn floating(app: &App, now: Instant) -> Element<'static, Msg> {
     let size = app.settings.pip.size.pixels();
     let eyes = !app.reduced_motion && app.settings.pip.reacts;
-    let art = mouse_area(alive(pip_for(app, now), motion(app), size, eyes))
+    let art = Alive {
+        pip: pip_for(app, now),
+        motion: motion(app),
+        eyes,
+        drag: Some(Rc::clone(&app.pip_ui.drag)),
+    };
+    let art = mouse_area(drawn(art, size))
         .on_press(Msg::Pip(PipMsg::Press))
         .on_release(Msg::Pip(PipMsg::Release))
         .on_right_press(Msg::Pip(PipMsg::Menu))
@@ -77,7 +87,17 @@ pub fn floating(app: &App, now: Instant) -> Element<'static, Msg> {
 
 /// The moving picture itself, with no click of its own.
 pub fn alive(pip: Pip, motion: Motion, size: f32, eyes: bool) -> Element<'static, Msg> {
-    iced::widget::canvas(Alive { pip, motion, eyes })
+    let art = Alive {
+        pip,
+        motion,
+        eyes,
+        drag: None,
+    };
+    drawn(art, size)
+}
+
+fn drawn(art: Alive, size: f32) -> Element<'static, Msg> {
+    iced::widget::canvas(art)
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
         .into()
@@ -117,6 +137,8 @@ struct Alive {
     pip: Pip,
     motion: Motion,
     eyes: bool,
+    /// The hand that may hold it.
+    drag: Option<Rc<Cell<Option<PipDrag>>>>,
 }
 
 /// What the widget keeps between frames.
@@ -126,9 +148,15 @@ struct Life {
     hops: Option<u32>,
     pointer: Option<Point>,
     look: (f32, f32),
+    swing: Swing,
 }
 
 impl Alive {
+    /// Where it is held, while it is dragged.
+    fn held(&self) -> Option<(f32, f32)> {
+        self.drag.as_ref()?.get()?.held_at()
+    }
+
     fn gesture(&self, now: Instant) -> Option<(Gesture, f32)> {
         let (gesture, since) = self.motion.gesture?;
         let passed = now.saturating_duration_since(since);
@@ -155,10 +183,23 @@ impl Alive {
         }
         let animate = motion.shown && !motion.still && body.moving(self.pip.mood);
         body.advance(now, animate);
+        let held = self.held();
+        life.swing = if motion.still || (held.is_none() && life.swing.rests()) {
+            Swing::default()
+        } else {
+            life.swing.at(held.map(|at| at.0), now)
+        };
+        let swings = !motion.still && (held.is_some() || !life.swing.rests());
+        let quick = matches!(
+            self.gesture(now),
+            Some((Gesture::Land | Gesture::Party | Gesture::Shake, _))
+        );
         if !motion.shown {
             None
         } else if animate && body.moving(Mood::Idle) {
             Some(Action::request_redraw())
+        } else if swings || quick {
+            Some(Action::request_redraw_at(now + QUICK))
         } else if self.gesture(now).is_some() {
             Some(Action::request_redraw_at(now + GESTURE))
         } else {
@@ -204,6 +245,16 @@ impl Alive {
         if pip.mood == Mood::Idle && gesture.is_none() && motion.late {
             pose.lids = gesture::SLEEPY_LIDS;
         }
+        if self.held().is_some() {
+            // Awake and reaching out while it hangs from the hand.
+            pip.mood = Mood::Idle;
+            pose = Pose {
+                paws: (6.0, 6.0),
+                look: (0.0, 2.0),
+                ..Pose::default()
+            };
+        }
+        pose.lean += life.swing.angle;
         pip.pose = pose;
         if self.eyes {
             pip.look = life.look;

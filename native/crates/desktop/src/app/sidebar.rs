@@ -159,6 +159,8 @@ pub enum SidebarMsg {
     Start(String, usize),
     /// List this project's saved sessions.
     Resume(String),
+    /// Open this closed session again: its agent and id.
+    ResumeOne(String, String),
     /// Open this project in Files.
     Files(String),
     /// Copy a session's name.

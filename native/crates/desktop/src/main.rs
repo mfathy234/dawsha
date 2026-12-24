@@ -250,6 +250,7 @@ fn framed(app: &App, window: window::Id) -> iced::Element<'_, Msg> {
 
 fn subscription(app: &App) -> Subscription<Msg> {
     wake::set_dragging(app.drags_pointer());
+    wake::set_away(!app.window_is_focused);
     let mut parts = vec![
         time::every(wake::pace(app)).map(|_| Msg::Tick),
         Subscription::run_with(wake::seen(app), wake::arrivals).map(|()| Msg::Tick),

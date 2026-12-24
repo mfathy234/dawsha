@@ -37,6 +37,17 @@ pub enum Gesture {
     Wave,
     /// The entrance after a switch.
     Arrive,
+    /// Set down after a drag or a throw.
+    Land,
+    /// Two jumps with both arms up: a list is finished or a change is merged.
+    Party,
+    /// Shakes its head over a failed test run.
+    Worry,
+    Dance,
+    /// Nods along to a tune.
+    Groove,
+    /// Shakes itself from head to foot.
+    Shake,
 }
 
 impl Gesture {
@@ -54,6 +65,12 @@ impl Gesture {
             Self::Play => 2800,
             Self::Wave => 1600,
             Self::Arrive => 700,
+            Self::Land => 480,
+            Self::Party => 1700,
+            Self::Worry => 2000,
+            Self::Dance => 2600,
+            Self::Groove => 2400,
+            Self::Shake => 900,
         })
     }
 }
@@ -82,6 +99,8 @@ pub struct Pose {
     pub wave: f32,
     /// Sits up although the mood is asleep.
     pub awake: bool,
+    /// How far the whole body leans, in radians, about the point it is held by.
+    pub lean: f32,
 }
 
 impl Default for Pose {
@@ -98,6 +117,7 @@ impl Default for Pose {
             toy: None,
             wave: 0.0,
             awake: false,
+            lean: 0.0,
         }
     }
 }
@@ -192,8 +212,99 @@ pub fn pose(gesture: Gesture, t: f32, who: Who) -> Pose {
             let size = 0.35 + 0.65 * size;
             pose.squash = (size, size);
         }
+        Gesture::Land => {
+            // Flat at once, then up past its height, smaller each time.
+            let bounce = (t * 1.5 * TAU).sin() * (1.0 - t).powi(2);
+            pose.squash = (1.0 + 0.16 * bounce, 1.0 - 0.2 * bounce);
+            pose.lids = (bounce * 0.6).max(0.0);
+        }
+        Gesture::Party => {
+            let jump = (t * TAU).sin().abs();
+            pose.lift = jump * 15.0;
+            pose.squash = (1.05 - 0.08 * jump, 0.94 + 0.1 * jump);
+            pose.paws = (9.0 * jump, 9.0 * jump);
+            pose.wave = hold(t, 0.1, 0.9);
+            pose.tail = (t * 5.0 * TAU).sin() * 0.3;
+            pose.look = (0.0, -3.0);
+            pose.awake = true;
+        }
+        Gesture::Worry => {
+            let held = hold(t, 0.15, 0.85);
+            pose.nod = ((t * 3.0 * TAU).sin() * 3.0 * held, 2.0 * held);
+            pose.squash = (1.0 + 0.02 * held, 1.0 - 0.04 * held);
+            pose.lids = 0.32 * held;
+            pose.look = (0.0, 3.0 * held);
+        }
+        Gesture::Dance => {
+            let held = hold(t, 0.1, 0.9);
+            let beat = (t * 4.0 * TAU).sin() * held;
+            pose.lean = beat * 0.09;
+            pose.lift = beat.abs() * 4.0;
+            pose.paws = (beat.max(0.0) * 7.0, (-beat).max(0.0) * 7.0);
+            pose.tail = beat * 0.25;
+            pose.look = (beat * 3.0, 0.0);
+        }
+        Gesture::Groove => {
+            let beat = (t * 5.0 * TAU).sin().abs() * hold(t, 0.1, 0.9);
+            pose.nod = (0.0, beat * 3.5);
+            pose.lids = 0.7 * hold(t, 0.15, 0.9);
+        }
+        Gesture::Shake => {
+            let fast = (t * 7.0 * TAU).sin() * hold(t, 0.1, 0.6);
+            pose.lean = fast * 0.07;
+            pose.nod = (fast * -2.5, 0.0);
+            pose.lids = hold(t, 0.1, 0.8);
+        }
     }
     pose
+}
+
+/// The swing of a companion that hangs from the pointer: it trails the way it is carried and swings to rest.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Swing {
+    pub angle: f32,
+    speed: f32,
+    last: Option<(f32, Instant)>,
+}
+
+impl Swing {
+    const MOST: f32 = 0.32;
+    /// How far it trails for each pixel a second.
+    const TRAIL: f32 = 0.0005;
+    const PULL: f32 = 130.0;
+    const DRAG: f32 = 9.0;
+
+    /// The swing at `now`, with the companion held at `x`, or let go.
+    #[must_use]
+    pub fn at(self, x: Option<f32>, now: Instant) -> Self {
+        let Some((from, then)) = self.last else {
+            return Self {
+                last: Some((x.unwrap_or_default(), now)),
+                ..self
+            };
+        };
+        let passed = now.saturating_duration_since(then).as_secs_f32();
+        if passed <= 0.0 {
+            return self;
+        }
+        // A long gap between two pictures must not throw the spring.
+        let step = passed.min(0.033);
+        let carried = x.map_or(0.0, |x| (x - from) / passed);
+        let rest = (-carried * Self::TRAIL).clamp(-Self::MOST, Self::MOST);
+        let speed =
+            self.speed + ((rest - self.angle) * Self::PULL - self.speed * Self::DRAG) * step;
+        let angle = (self.angle + speed * step).clamp(-Self::MOST, Self::MOST);
+        Self {
+            angle,
+            speed,
+            last: Some((x.unwrap_or(from), now)),
+        }
+    }
+
+    /// Whether it hangs straight and still.
+    pub fn rests(&self) -> bool {
+        self.angle.abs() < 0.006 && self.speed.abs() < 0.05
+    }
 }
 
 /// The toy rolls in from the left, is batted up twice and rolls off to the right.
@@ -222,6 +333,37 @@ fn play(pose: &mut Pose, t: f32) {
         pose.tail = ((t - 0.75) * 12.0 * TAU).sin().abs() * 0.22;
         pose.lift = ((t - 0.75) / 0.25 * PI).sin() * 7.0;
     }
+}
+
+/// Whether a command typed in a terminal runs tests, such as `cargo test` or `cd app && npm run test:unit`.
+pub fn is_test_run(command: &str) -> bool {
+    const RUNNERS: [&str; 5] = ["pytest", "vitest", "jest", "ctest", "phpunit"];
+    const TOOLS: [&str; 13] = [
+        "cargo",
+        "dotnet",
+        "npm",
+        "pnpm",
+        "yarn",
+        "bun",
+        "go",
+        "ng",
+        "deno",
+        "flutter",
+        "mvn",
+        "gradle",
+        "playwright",
+    ];
+    command.split(['&', '|', ';']).any(|part| {
+        let words: Vec<&str> = part.split_whitespace().take(5).collect();
+        let first = |names: &[&str]| words.iter().position(|word| names.contains(word));
+        first(&RUNNERS).is_some_and(|at| at <= 2)
+            || first(&TOOLS).is_some_and(|at| {
+                at <= 1
+                    && words[at + 1..]
+                        .iter()
+                        .any(|word| *word == "test" || word.starts_with("test:"))
+            })
+    })
 }
 
 pub fn late(hour: u32) -> bool {
@@ -310,6 +452,8 @@ impl Play {
                 Gesture::Wag,
                 Gesture::Chase,
                 Gesture::Stretch,
+                Gesture::Shake,
+                Gesture::Dance,
                 Gesture::Blink,
                 Gesture::Yawn,
             ],
@@ -318,6 +462,8 @@ impl Play {
                 Gesture::Flick,
                 Gesture::LookAround,
                 Gesture::Stretch,
+                Gesture::Shake,
+                Gesture::Groove,
                 Gesture::SlowBlink,
                 Gesture::Yawn,
             ],
@@ -326,8 +472,10 @@ impl Play {
             (_, false, false) => &[
                 Gesture::LookAround,
                 Gesture::Wave,
+                Gesture::Dance,
                 Gesture::Blink,
                 Gesture::Stretch,
+                Gesture::Groove,
                 Gesture::Blink,
                 Gesture::Yawn,
             ],

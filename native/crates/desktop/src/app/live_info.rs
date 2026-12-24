@@ -37,9 +37,12 @@ pub fn pane_foot(app: &App, pane: &Pane) -> Option<Foot> {
             .and_then(|root| app.pane_git_status.get(root))
             .or_else(|| app.pane_git_status.get(&launch.cwd))
     });
+    // The line above the terminal already counts the steps while there is one.
+    let counted = super::quiet::plan(app, pane.snapshot.session).is_some();
     let plan = app
         .todo_feed
         .get(&pane.snapshot.session)
+        .filter(|_| !counted)
         .map(|progress| (progress.done, progress.total));
     let now = u64::try_from(crate::services::now_millis()).unwrap_or(0);
     let mut shown = foot(pane, status, git, plan, now);

@@ -131,7 +131,7 @@ fn reply_line<'a>(app: &App, pane: &Pane, i: usize, width: f32, look: &Look) -> 
             look,
             Role::Secondary,
             Ink::Text3,
-            "No edits from this session yet",
+            "The last reply edited no files",
         );
         return line(none, REPLY_HEIGHT);
     };
