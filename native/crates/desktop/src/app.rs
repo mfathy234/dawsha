@@ -713,7 +713,6 @@ pub struct App {
     /// Project selected in the Resume picker; None shows every recent project.
     pub resume_project: Option<String>,
     /// Whether the project selector menu is open.
-    pub resume_project_menu: bool,
     /// The Resume list's selection and previews.
     pub resume_ui: resume_picker::ResumeUi,
     /// Where the session replacing a pane goes once it starts.
@@ -1494,7 +1493,6 @@ pub enum Msg {
     /// Change the project's Resume filter, or show all projects.
     ResumeProject(Option<String>),
     /// Open or close the Resume project selector.
-    ToggleResumeProjects,
     /// Change the agent's Resume filter, or show all agents.
     ResumeAgent(Option<Agent>),
     /// Change the Resume search text.
@@ -2251,7 +2249,6 @@ impl App {
             resume_stamps: HashMap::new(),
             resume_watcher_ready: false,
             resume_project: None,
-            resume_project_menu: false,
             resume_ui: Default::default(),
             resume_place: None,
             resume_agent: None,
@@ -4706,9 +4703,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ResumeProject(project) => {
             app.resume_ui.selected = 0;
             app.resume_project = project;
-            app.resume_project_menu = false;
         }
-        Msg::ToggleResumeProjects => app.resume_project_menu = !app.resume_project_menu,
         Msg::ResumeAgent(agent) => {
             app.resume_ui.selected = 0;
             app.resume_agent = agent;

@@ -5,7 +5,7 @@ members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/deskto
 [workspace.package]
 edition = "2021"
 license = "MIT"
-version = "2.0.0"
+version = "2.0.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

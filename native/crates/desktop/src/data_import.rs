@@ -43,6 +43,8 @@ pub enum Dialog {
     Failed(String),
     /// Asks before Dawsha 1 is removed; it holds its name with the version.
     AskRemove(String),
+    /// The same question at start, while Dawsha 1 is open.
+    AskClose(String),
     Removing(String),
     Removed {
         name: String,
@@ -64,6 +66,11 @@ pub enum ImportMsg {
     Undo,
     AskRemove,
     Remove,
+    /// Looks for a Dawsha 1 to remove at start.
+    Tidy,
+    Tidied(Result<Option<crate::old_app::Tidied>, String>),
+    /// Dawsha 1 stays, and it is not asked about again.
+    KeepBoth,
     Removed(Result<Option<String>, String>),
     Close,
 }

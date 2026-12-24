@@ -110,6 +110,7 @@ pub mod notify;
 pub mod notify_history;
 pub mod notify_toast;
 pub mod old_app;
+pub mod old_shortcuts;
 pub mod ops_feed;
 pub mod outline;
 pub mod paint;

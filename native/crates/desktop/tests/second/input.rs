@@ -1,4 +1,4 @@
-use dawsha_desktop::input::{bytes_for, is_paste};
+use dawsha_desktop::input::{bytes_for, is_paste, meant};
 use iced::keyboard::{key::Named, key::Physical, Event, Key, Location, Modifiers};
 
 fn press(key: Key, modifiers: Modifiers, text: Option<&str>) -> Event {
@@ -63,4 +63,21 @@ fn enter_and_ctrl_c() {
 fn shift_enter_is_a_new_line() {
     let e = press(Key::Named(Named::Enter), Modifiers::SHIFT, Some("\r"));
     assert_eq!(bytes_for(&e), Some(b"\x1b\r".to_vec()));
+}
+
+#[test]
+fn a_numpad_digit_is_typed_and_not_taken_for_the_keys_other_half() {
+    let numpad = |modified: Key, text: Option<&str>| Event::KeyPressed {
+        key: Key::Named(Named::End),
+        modified_key: modified,
+        physical_key: Physical::Code(iced::keyboard::key::Code::Numpad1),
+        location: Location::Numpad,
+        modifiers: Modifiers::empty(),
+        text: text.map(Into::into),
+        repeat: false,
+    };
+    let on = numpad(Key::Character("1".into()), Some("1"));
+    assert_eq!(bytes_for(&meant(on)), Some(b"1".to_vec()));
+    let off = numpad(Key::Named(Named::End), None);
+    assert_eq!(bytes_for(&meant(off)), Some(b"\x1b[F".to_vec()));
 }

@@ -1,5 +1,5 @@
 # Tries the whole move from Dawsha 1 to Dawsha 2 with the real programs: install 1.16.6, update it the way its own
-# updater does, remove Dawsha 1, update again, remove Dawsha 2. Only for a throw-away GitHub machine, because it
+# updater does, see that the first window takes Dawsha 1 away and keeps its shortcut, update again, remove Dawsha 2. Only for a throw-away GitHub machine, because it
 # removes what is installed.
 # Usage (from native/, after build.ps1): pwsh packaging/try-update.ps1 -Old <Dawsha-Setup-1.16.6.exe> -New <Dawsha-Setup-2.x.exe>
 param(
@@ -19,7 +19,7 @@ $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 
 function Confirm-That([string]$What, [scriptblock]$Check) {
   # An uninstaller hands over to a copy of itself, so its work may end a little after it returns.
-  for ($i = 0; $i -lt 60; $i++) {
+  for ($i = 0; $i -lt 180; $i++) {
     if (& $Check) { "ok: $What"; return }
     Start-Sleep -Milliseconds 500
   }
@@ -37,6 +37,9 @@ function Get-Shortcuts { @(Get-ChildItem $menu -Recurse -Filter 'Dawsha*.lnk' | 
 
 Start-Process $Old -ArgumentList '/S' -Wait
 Confirm-That 'Dawsha 1 is installed' { Test-Path "$one\Dawsha.exe" }
+$desktop = "$([Environment]::GetFolderPath('Desktop'))\Dawsha.lnk"
+function Get-Target([string]$Link) { if (Test-Path $Link) { (New-Object -ComObject WScript.Shell).CreateShortcut($Link).TargetPath } }
+Confirm-That 'Dawsha 1 is on the desktop' { (Get-Target $desktop) -eq "$one\Dawsha.exe" }
 foreach ($file in $data) {
   New-Item -ItemType Directory -Force (Split-Path $file) | Out-Null
   Set-Content $file 'kept'
@@ -44,12 +47,14 @@ foreach ($file in $data) {
 
 Update-FromOne
 Confirm-That 'Dawsha 2 is installed' { (Test-Path "$two\dawsha-native.exe") -and (Test-Path "$two\dawsha-supervisor.exe") }
-Confirm-That 'Dawsha 1 is still there' { Test-Path "$one\Dawsha.exe" }
 # The window takes the marker away once it has read it.
 Confirm-That 'the first window opens to list what can be brought over' { (Get-Process dawsha-native -ErrorAction SilentlyContinue) -or -not (Test-Path "$two\from-dawsha-1") }
 # Dawsha 1's uninstaller ends every program whose path begins with its folder's text.
 Confirm-That 'Dawsha 1 cannot end Dawsha 2' { -not $two.StartsWith($one, [StringComparison]::OrdinalIgnoreCase) }
-Confirm-That 'each has its own shortcut' { ((Get-Shortcuts) -join ',') -eq 'Dawsha,Dawsha 2' }
+Confirm-That 'the first window removes Dawsha 1' { -not (Test-Path "$one\Dawsha.exe") }
+Confirm-That 'the desktop shortcut opens Dawsha 2' { (Get-Target $desktop) -eq "$two\dawsha-native.exe" }
+Confirm-That 'one app is listed after the switch' { ((Get-Names) -join ',') -eq 'Dawsha' }
+Confirm-That 'the Start menu has one Dawsha' { ((Get-Shortcuts) -join ',') -eq 'Dawsha' }
 
 # Only a real installation brings this file back.
 $small = "$two\bin\dawsha-native.cmd"
@@ -58,8 +63,12 @@ Update-FromOne
 Confirm-That 'Dawsha 1 updating once more only opens Dawsha 2' { -not (Test-Path $small) }
 Close-Two
 
-Start-Process "$one\Uninstall Dawsha.exe" -ArgumentList '/currentuser', '/S' -Wait
-Confirm-That 'Dawsha 1 is gone' { -not (Test-Path "$one\Dawsha.exe") }
+# The window asks before it does this: an open Dawsha 1 is closed by its own uninstaller.
+Start-Process $Old -ArgumentList '/S' -Wait
+Start-Process "$one\Dawsha.exe"
+Confirm-That 'Dawsha 1 is open' { Get-Process Dawsha -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$one\Dawsha.exe" } }
+Start-Process "$one\Uninstall Dawsha.exe" -ArgumentList '/currentuser', '/S'
+Confirm-That 'an open Dawsha 1 is closed and removed' { -not (Test-Path "$one\Dawsha.exe") }
 Confirm-That 'Dawsha 2 is untouched' { (Test-Path "$two\dawsha-native.exe") -and (Test-Path "$two\Uninstall.exe") }
 Confirm-That 'both data folders are kept' { @($data | Where-Object { Test-Path $_ }).Count -eq 2 }
 
