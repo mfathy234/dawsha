@@ -1,9 +1,12 @@
 //! Window-message tests for the Team Board using a fake provider result.
 
 use dawsha_desktop::app::{self, App, Layout, Msg};
+use dawsha_desktop::board_cache;
+use dawsha_desktop::board_load::{BoardPlan, BoardRead, Source};
 use dawsha_desktop::settings::Settings;
 use dawsha_desktop::team_board_ui::{view_model, BoardProject, TeamBoardData, TeamBoardMsg};
 use dawsha_devops::model::{BoardScope, Deployment, ProviderKind, WorkItem};
+use dawsha_devops::remote::{AzureRemote, DevopsRemote};
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -64,14 +67,7 @@ fn board_messages_update_scope_projects_deployments_and_item_detail() {
         error: None,
         note: None,
     };
-    drop(app::update(
-        &mut app,
-        Msg::TeamBoard(TeamBoardMsg::Loaded {
-            request: 1,
-            scope: BoardScope::Sprint,
-            result: Ok(loaded),
-        }),
-    ));
+    app.team_board.data = Some(loaded);
     assert_eq!(app.layout, Layout::TeamBoard);
     let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
     assert_eq!(model.items.len(), 1);
@@ -159,4 +155,80 @@ fn starting_an_item_uses_the_project_id_and_leaves_the_delivery_lists_alone() {
     assert_eq!(choice.source.folder, "C:\\two");
     assert!(app.delivery.item_sources.is_empty());
     assert_eq!(app.layout, Layout::TeamBoard);
+}
+
+#[test]
+fn each_source_is_shown_as_it_answers_and_a_late_answer_is_ignored() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    drop(app::update(&mut app, Msg::SetLayout(Layout::TeamBoard)));
+    let source = |id: &str| Source {
+        id: id.into(),
+        name: id.into(),
+        folder: id.into(),
+        kind: ProviderKind::Azure,
+        remote: DevopsRemote::Azure(AzureRemote {
+            host: "dev.azure.com".into(),
+            org: "example".into(),
+            project: id.into(),
+            repo: id.into(),
+        }),
+        group: id.into(),
+    };
+    let request = app.team_board.request;
+    let send = |app: &mut App, message| drop(app::update(app, Msg::TeamBoard(message)));
+    send(
+        &mut app,
+        TeamBoardMsg::Planned {
+            request,
+            result: Ok(BoardPlan {
+                sources: vec![source("quick"), source("slow")],
+                note: None,
+            }),
+        },
+    );
+    let items = |request, group: &str, result| TeamBoardMsg::Read {
+        request,
+        read: BoardRead::Items {
+            group: group.into(),
+            scope: BoardScope::Sprint,
+            result,
+        },
+    };
+    send(&mut app, items(request, "quick", Ok(vec![item()])));
+    send(&mut app, items(request - 1, "slow", Ok(vec![item()])));
+
+    let shown = view_model(&app.team_board, &[]).items;
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, "quick");
+    assert!(app.team_board.loading);
+
+    send(&mut app, items(request, "slow", Err("Not reached.".into())));
+    let data = app.team_board.data.as_ref().expect("board data");
+    assert_eq!(data.projects[1].error.as_deref(), Some("Not reached."));
+    assert_eq!(data.projects[0].items.len(), 1);
+}
+
+#[test]
+fn the_kept_board_holds_rows_and_no_descriptions_or_errors() {
+    let data = TeamBoardData {
+        projects: vec![BoardProject {
+            id: "one".into(),
+            name: "One".into(),
+            folder: "one".into(),
+            provider: ProviderKind::Azure,
+            prs: Vec::new(),
+            items: vec![item()],
+            deployments: Vec::new(),
+            error: Some("token abc123".into()),
+        }],
+        error: None,
+        note: None,
+    };
+    let kept = board_cache::encode(&data, BoardScope::Sprint);
+    assert!(!kept.contains("abc123") && !kept.contains(&item().description));
+    let back = board_cache::decode(&kept, BoardScope::Sprint).expect("kept board");
+    assert_eq!(back.projects[0].items[0].title, item().title);
+    let other = board_cache::decode(&kept, BoardScope::Open).expect("kept board");
+    assert!(other.projects[0].items.is_empty());
+    assert!(board_cache::decode("{broken", BoardScope::Sprint).is_none());
 }

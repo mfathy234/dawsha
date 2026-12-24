@@ -9,6 +9,7 @@ use dawsha_devops::real::RealCli;
 use dawsha_devops::tokens::DevopsTokens;
 use dawsha_devops::transport::{HttpReply, HttpRequest, HttpSend};
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 /// The folder under the Dawsha data folder where the DevOps tokens are kept.
@@ -24,7 +25,9 @@ pub struct PullRequestHttp;
 
 impl HttpSend for PullRequestHttp {
     fn send(&self, request: HttpRequest) -> Result<HttpReply, String> {
-        let agent = ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build();
+        static AGENT: LazyLock<ureq::Agent> =
+            LazyLock::new(|| ureq::AgentBuilder::new().timeout(REQUEST_TIMEOUT).build());
+        let agent = &*AGENT;
         let mut call = agent.request(&request.method, &request.url);
         for (name, value) in &request.headers {
             call = call.set(name, value);

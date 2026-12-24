@@ -1,6 +1,6 @@
 //! The Board's pull requests: three lanes of two-line rows.
 
-use super::team_board::{act, linked, nothing, project_of, section_head, unread};
+use super::team_board::{act, coming, linked, nothing, project_of, section_head, unread};
 use crate::app::{App, Msg};
 use crate::delivery_detail::review_sentence;
 use crate::team_board_rows::{current_row, LANES};
@@ -129,7 +129,7 @@ pub(super) fn pull_sections(
             .iter()
             .filter(|(_, _, pull)| pr_lane(pull) == Some(lane))
             .collect();
-        let empty = (!unread(app)).then_some(empty);
+        let empty = (!unread(app) && coming(app).is_none()).then_some(empty);
         let mut section = column![section_head(app, lane, rows.len(), empty, look)];
         if !app.team_board.collapsed.contains(lane) && !rows.is_empty() {
             let mut list = column![].spacing(ui::tokens::SP_H);

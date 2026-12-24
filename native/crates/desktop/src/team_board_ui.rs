@@ -1,5 +1,6 @@
 //! Team Board state, window messages and the grouped rows shown by the Board view.
 
+use crate::board_load::{BoardPlan, BoardRead, Source};
 pub use crate::team_board_rows::{detail_line, pr_lane, row_order, work_stage, Pill, RowKey};
 use crate::team_board_text::build_value;
 use dawsha_devops::directory::DevopsProject;
@@ -86,8 +87,14 @@ pub struct TeamBoardState {
     pub scope: BoardScope,
     /// Monotonic request number used to ignore late provider replies.
     pub request: u64,
-    /// Whether the latest snapshot is still loading.
+    /// Whether anything of the latest refresh is still coming.
     pub loading: bool,
+    /// The folders are still being looked at, so what there is to read is not known.
+    pub planning: bool,
+    /// What the latest refresh reads.
+    pub sources: Vec<Source>,
+    /// The reads that have not answered yet.
+    pub pending: Vec<Pending>,
     /// Most recent provider result.
     pub data: Option<TeamBoardData>,
     /// Last provider error.
@@ -138,6 +145,9 @@ impl Default for TeamBoardState {
             scope: BoardScope::Sprint,
             request: 0,
             loading: false,
+            planning: false,
+            sources: Vec::new(),
+            pending: Vec::new(),
             data: None,
             error: None,
             detail_request: None,
@@ -161,6 +171,17 @@ impl Default for TeamBoardState {
             menu_at: None,
         }
     }
+}
+
+/// A read the Board is waiting for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pending {
+    /// A source's pull request list.
+    Pulls(String),
+    /// A group's stories and tasks.
+    Items(String),
+    /// One pull request's details, by source and number.
+    Detail(String, u64),
 }
 
 /// A window event or result for the Team Board.
@@ -202,14 +223,21 @@ pub enum TeamBoardMsg {
     ItemTypeChanged(String),
     /// User changed between the current sprint and all open items.
     ScopeChanged(BoardScope),
-    /// Provider snapshot result, tagged with the scope and request it belongs to.
-    Loaded {
+    /// What the Board showed last, read from disk.
+    Cached(Option<Box<TeamBoardData>>),
+    /// What there is to read, tagged with the refresh it belongs to.
+    Planned {
+        /// Request number captured before the folders were read.
+        request: u64,
+        /// The sources.
+        result: Result<BoardPlan, String>,
+    },
+    /// One source's answer.
+    Read {
         /// Request number captured before provider work began.
         request: u64,
-        /// Scope captured before provider work began.
-        scope: BoardScope,
         /// Provider result.
-        result: Result<TeamBoardData, String>,
+        read: BoardRead,
     },
     /// User opened the details for a work item.
     Lookup {
@@ -310,6 +338,8 @@ pub fn view_model(state: &TeamBoardState, hidden_project_ids: &[String]) -> Team
         })
         .collect();
     let query = searched(BoardTab::Items);
+    // Repositories of one Azure project list the same stories: each stands once.
+    let mut seen = std::collections::BTreeSet::new();
     let items = data
         .projects
         .iter()
@@ -341,6 +371,7 @@ pub fn view_model(state: &TeamBoardState, hidden_project_ids: &[String]) -> Team
                 .cloned()
                 .map(|item| (project.id.clone(), project.name.clone(), item))
         })
+        .filter(|(_, _, item)| item.url.clone().is_none_or(|url| seen.insert(url)))
         .collect();
     let deployments = data
         .projects
