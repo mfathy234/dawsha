@@ -19,6 +19,9 @@ use crate::team_board_ui::{
 use dawsha_devops::model::{BoardScope, ProviderKind, PullRequest};
 use tokio::sync::Semaphore;
 
+/// How long one read may take before its source is told it did not answer.
+const LIMIT: Duration = Duration::from_secs(60);
+
 /// How long what was read stands before coming back to the Board reads again.
 const FRESH: Duration = Duration::from_secs(90);
 
@@ -271,20 +274,88 @@ fn refresh(app: &mut App, force: bool) -> Task<Msg> {
     let request = state.request;
     let (user_data, folders) = inputs(app);
     let hidden = app.settings.devops_hidden_project_ids.clone();
+    plan(user_data, folders, hidden, force, move |result| {
+        Msg::TeamBoard(Bm::Planned { request, result })
+    })
+}
+
+/// Finds what there is to read, off the window's thread and within the time limit.
+pub(super) fn plan(
+    user_data: Option<PathBuf>,
+    folders: Vec<String>,
+    hidden: Vec<String>,
+    force: bool,
+    into: impl FnOnce(Result<BoardPlan, String>) -> Msg + Send + 'static,
+) -> Task<Msg> {
     crate::work::perform(
-        async move { board_load::plan_board(user_data.as_deref(), &folders, &hidden, force) },
-        move |result| Msg::TeamBoard(Bm::Planned { request, result }),
+        async move {
+            crate::work::within(LIMIT, move || {
+                board_load::plan_board(user_data.as_deref(), &folders, &hidden, force)
+            })
+            .await
+            .and_then(|plan| plan)
+        },
+        into,
     )
 }
 
-/// One read, run when a slot is free.
-fn read(request: u64, run: impl FnOnce() -> BoardRead + Send + 'static) -> Task<Msg> {
+/// One read, run when a slot is free. One that panics or takes too long answers with `failed`.
+pub(super) fn read(
+    run: impl FnOnce() -> BoardRead + Send + 'static,
+    failed: impl FnOnce(String) -> BoardRead + Send + 'static,
+    into: impl FnOnce(BoardRead) -> Msg + Send + 'static,
+) -> Task<Msg> {
     crate::work::perform(
         async move {
             let _slot = SLOTS.acquire().await;
-            run()
+            crate::work::within(LIMIT, run).await.unwrap_or_else(failed)
         },
-        move |read| Msg::TeamBoard(Bm::Read { request, read }),
+        into,
+    )
+}
+
+fn answer(request: u64) -> impl FnOnce(BoardRead) -> Msg + Send + 'static {
+    move |read| Msg::TeamBoard(Bm::Read { request, read })
+}
+
+pub(super) fn read_pulls(
+    user_data: PathBuf,
+    source: Source,
+    into: impl FnOnce(BoardRead) -> Msg + Send + 'static,
+) -> Task<Msg> {
+    let id = source.id.clone();
+    let lost = id.clone();
+    read(
+        move || BoardRead::Pulls {
+            result: board_load::load_pulls(&user_data, &source),
+            id,
+        },
+        move |error| BoardRead::Pulls {
+            id: lost,
+            result: Err(error),
+        },
+        into,
+    )
+}
+
+pub(super) fn read_details(
+    user_data: PathBuf,
+    source: Source,
+    pull: PullRequest,
+    into: impl FnOnce(BoardRead) -> Msg + Send + 'static,
+) -> Task<Msg> {
+    let id = source.id.clone();
+    let (lost, kept) = (id.clone(), pull.clone());
+    read(
+        move || BoardRead::Detail {
+            pull: Box::new(board_load::load_details(&user_data, &source, pull)),
+            id,
+        },
+        move |_| BoardRead::Detail {
+            id: lost,
+            pull: Box::new(kept),
+        },
+        into,
     )
 }
 
@@ -295,15 +366,25 @@ fn read_items(app: &mut App, source: Source, user_data: PathBuf) -> Task<Msg> {
         state.pending.push(pending);
     }
     let scope = state.scope;
-    read(state.request, move || BoardRead::Items {
-        group: source.group.clone(),
-        scope,
-        result: board_load::load_items(&user_data, &source, scope),
-    })
+    let group = source.group.clone();
+    let lost = group.clone();
+    read(
+        move || BoardRead::Items {
+            result: board_load::load_items(&user_data, &source, scope),
+            group,
+            scope,
+        },
+        move |error| BoardRead::Items {
+            group: lost,
+            scope,
+            result: Err(error),
+        },
+        answer(state.request),
+    )
 }
 
 /// The first source of each group, which reads the stories for all of them.
-fn groups(sources: &[Source]) -> Vec<Source> {
+pub(super) fn groups(sources: &[Source]) -> Vec<Source> {
     let mut first: Vec<Source> = Vec::new();
     for source in sources {
         if first.iter().all(|known| known.group != source.group) {
@@ -327,9 +408,38 @@ fn planned(app: &mut App, result: Result<BoardPlan, String>) -> Task<Msg> {
     };
     let state = &mut app.team_board;
     state.error = None;
-    let mut old = state.data.take().unwrap_or_default().projects;
-    let projects = plan
+    state.unplaced.clear();
+    let old = state.data.take().unwrap_or_default().projects;
+    let projects = projects_of(&plan.sources, old);
+    if plan
         .sources
+        .iter()
+        .all(|source| source.id != state.project_filter)
+    {
+        state.project_filter.clear();
+    }
+    state.data = Some(TeamBoardData {
+        projects,
+        error: None,
+        note: plan.note,
+    });
+    state.sources = plan.sources;
+    let request = state.request;
+    let mut tasks = Vec::new();
+    for source in state.sources.clone() {
+        state.pending.push(Pending::Pulls(source.id.clone()));
+        tasks.push(read_pulls(user_data.clone(), source, answer(request)));
+    }
+    for source in groups(&app.team_board.sources) {
+        tasks.push(read_items(app, source, user_data.clone()));
+    }
+    tasks.push(finish(app));
+    Task::batch(tasks)
+}
+
+/// A row for every source, keeping what one of them showed before.
+pub(super) fn projects_of(sources: &[Source], mut old: Vec<BoardProject>) -> Vec<BoardProject> {
+    sources
         .iter()
         .map(|source| {
             let kept = old
@@ -348,35 +458,7 @@ fn planned(app: &mut App, result: Result<BoardPlan, String>) -> Task<Msg> {
                 error: None,
             }
         })
-        .collect();
-    if plan
-        .sources
-        .iter()
-        .all(|source| source.id != state.project_filter)
-    {
-        state.project_filter.clear();
-    }
-    state.data = Some(TeamBoardData {
-        projects,
-        error: None,
-        note: plan.note,
-    });
-    state.sources = plan.sources;
-    let request = state.request;
-    let mut tasks = Vec::new();
-    for source in state.sources.clone() {
-        state.pending.push(Pending::Pulls(source.id.clone()));
-        let user_data = user_data.clone();
-        tasks.push(read(request, move || BoardRead::Pulls {
-            id: source.id.clone(),
-            result: board_load::load_pulls(&user_data, &source),
-        }));
-    }
-    for source in groups(&app.team_board.sources) {
-        tasks.push(read_items(app, source, user_data.clone()));
-    }
-    tasks.push(finish(app));
-    Task::batch(tasks)
+        .collect()
 }
 
 fn change_scope(app: &mut App, scope: BoardScope) -> Task<Msg> {
@@ -423,8 +505,18 @@ fn arrived(app: &mut App, read_back: BoardRead) -> Task<Msg> {
                     project.prs = pulls;
                     return Vec::new();
                 }
+                let new: Vec<u64> = pulls
+                    .iter()
+                    .filter(|pull| !pull.waiting_on_me)
+                    .filter(|pull| project.prs.iter().all(|old| old.id != pull.id))
+                    .map(|pull| pull.id)
+                    .collect();
                 project.prs = keep_details(&project.prs, pulls);
-                project.prs.clone()
+                let listed = project.prs.clone();
+                state
+                    .unplaced
+                    .extend(new.into_iter().map(|number| (id.clone(), number)));
+                listed
             });
             match listed {
                 Ok(pulls) => details.extend(pulls.into_iter().map(|pull| (id.clone(), pull))),
@@ -469,6 +561,7 @@ fn arrived(app: &mut App, read_back: BoardRead) -> Task<Msg> {
             {
                 *old = *pull;
             }
+            state.unplaced.remove(&(id.clone(), number));
             Pending::Detail(id, number)
         }
     };
@@ -485,10 +578,7 @@ fn arrived(app: &mut App, read_back: BoardRead) -> Task<Msg> {
             app.team_board
                 .pending
                 .push(Pending::Detail(id.clone(), pull.id));
-            tasks.push(read(request, move || BoardRead::Detail {
-                id,
-                pull: Box::new(board_load::load_details(&user_data, &source, pull)),
-            }));
+            tasks.push(read_details(user_data, source, pull, answer(request)));
         }
     }
     tasks.push(finish(app));
@@ -520,23 +610,29 @@ fn finish(app: &mut App) -> Task<Msg> {
 
 /// Puts the kept rows where nothing has arrived yet.
 fn restore(state: &mut TeamBoardState, cached: TeamBoardData) {
-    let Some(data) = state.data.as_mut() else {
-        state.data = Some(cached);
-        return;
-    };
-    for project in &mut data.projects {
+    match state.data.as_mut() {
+        Some(data) => fill(&mut data.projects, &cached, &state.sources, &state.pending),
+        None => state.data = Some(cached),
+    }
+}
+
+/// Fills the rows still being read with what they showed last.
+pub(super) fn fill(
+    projects: &mut [BoardProject],
+    cached: &TeamBoardData,
+    sources: &[Source],
+    pending: &[Pending],
+) {
+    for project in projects {
         let Some(kept) = cached.projects.iter().find(|kept| kept.id == project.id) else {
             continue;
         };
-        if state.pending.contains(&Pending::Pulls(project.id.clone())) && project.prs.is_empty() {
+        if pending.contains(&Pending::Pulls(project.id.clone())) && project.prs.is_empty() {
             project.prs.clone_from(&kept.prs);
         }
-        let group = state.sources.iter().find(|source| source.id == project.id);
-        if group.is_some_and(|source| {
-            state
-                .pending
-                .contains(&Pending::Items(source.group.clone()))
-        }) && project.items.is_empty()
+        let group = sources.iter().find(|source| source.id == project.id);
+        if group.is_some_and(|source| pending.contains(&Pending::Items(source.group.clone())))
+            && project.items.is_empty()
         {
             project.items.clone_from(&kept.items);
         }
@@ -544,7 +640,7 @@ fn restore(state: &mut TeamBoardState, cached: TeamBoardData) {
 }
 
 /// A newly listed pull request keeps what its details last said until they are read again.
-fn keep_details(old: &[PullRequest], new: Vec<PullRequest>) -> Vec<PullRequest> {
+pub(super) fn keep_details(old: &[PullRequest], new: Vec<PullRequest>) -> Vec<PullRequest> {
     new.into_iter()
         .map(|pull| {
             let Some(before) = old.iter().find(|before| before.id == pull.id) else {
@@ -571,7 +667,7 @@ fn project_mut<'a>(state: &'a mut TeamBoardState, id: &str) -> Option<&'a mut Bo
         .find(|project| project.id == id)
 }
 
-fn append_error(note: &mut Option<String>, next: &str) {
+pub(super) fn append_error(note: &mut Option<String>, next: &str) {
     match note {
         Some(current) => {
             current.push(' ');
@@ -608,7 +704,13 @@ fn lookup(app: &mut App, project_id: String, id: u64) -> Task<Msg> {
     let (user_data, folders) = inputs(app);
     let lookup_project = project_id.clone();
     crate::work::perform(
-        async move { load_work_item(user_data.as_deref(), &folders, &lookup_project, id).map(Box::new) },
+        async move {
+            crate::work::within(LIMIT, move || {
+                load_work_item(user_data.as_deref(), &folders, &lookup_project, id).map(Box::new)
+            })
+            .await
+            .and_then(|detail| detail)
+        },
         move |result| {
             Msg::TeamBoard(Bm::DetailLoaded {
                 request,

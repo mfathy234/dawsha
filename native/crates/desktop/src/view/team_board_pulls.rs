@@ -3,7 +3,7 @@
 use super::team_board::{act, coming, linked, nothing, project_of, section_head, unread};
 use crate::app::{App, Msg};
 use crate::delivery_detail::review_sentence;
-use crate::team_board_rows::{current_row, LANES};
+use crate::team_board_rows::{current_row, lane_of, CHECKING, LANES};
 use crate::team_board_text::{
     board_build, first_name, review_requested_of_me, reviewer_brief, work_short_label,
 };
@@ -123,11 +123,16 @@ pub(super) fn pull_sections(
     }
     let current = current_row(&app.team_board, &row_order(&app.team_board, model));
     let mut out = column![].spacing(ui::tokens::SP5);
-    for (lane, empty) in LANES {
+    let held = model
+        .prs
+        .iter()
+        .any(|(id, _, pull)| lane_of(&app.team_board, id, pull) == Some(CHECKING));
+    let checking = held.then_some((CHECKING, ""));
+    for (lane, empty) in LANES.into_iter().chain(checking) {
         let rows: Vec<_> = model
             .prs
             .iter()
-            .filter(|(_, _, pull)| pr_lane(pull) == Some(lane))
+            .filter(|(id, _, pull)| lane_of(&app.team_board, id, pull) == Some(lane))
             .collect();
         let empty = (!unread(app) && coming(app).is_none()).then_some(empty);
         let mut section = column![section_head(app, lane, rows.len(), empty, look)];

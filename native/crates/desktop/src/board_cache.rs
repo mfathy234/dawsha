@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "board-cache.json";
+const PULLS_FILE: &str = "pulls-cache.json";
 const VERSION: u64 = 1;
 const MOST_BYTES: u64 = 4 * 1024 * 1024;
 const MOST_PROJECTS: usize = 40;
@@ -17,6 +18,11 @@ const MOST_ROWS: usize = 200;
 
 pub fn cache_path() -> PathBuf {
     dawsha_supervisor::paths::data_dir().join(FILE)
+}
+
+/// The same for the Work page's Pull requests list.
+pub fn pulls_path() -> PathBuf {
+    dawsha_supervisor::paths::data_dir().join(PULLS_FILE)
 }
 
 fn status_word(status: PipelineStatus) -> &'static str {

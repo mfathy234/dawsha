@@ -8,6 +8,7 @@ use crate::delivery_ui::{
     self as delivery, item_launcher, DeliveryMsg as Dm, DeliveryState, ItemAgent, ItemRow, PrRow,
 };
 use crate::settings_start::FullAccess;
+use crate::team_board_ui::Pending;
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use dawsha_devops::model::PipelineStatus;
@@ -39,9 +40,8 @@ fn actions(look: &Look) -> Element<'static, Msg> {
 }
 
 fn notice(state: &DeliveryState, look: &Look) -> Option<Element<'static, Msg>> {
-    let message =
-        delivery::notice_text(state.loading, !state.prs.is_empty(), state.error.as_deref())
-            .or_else(|| state.notice.clone())?;
+    let message = delivery::notice_text(false, !state.prs.is_empty(), state.error.as_deref())
+        .or_else(|| state.notice.clone())?;
     let severity = if state.error.is_some() {
         ui::Severity::Error
     } else {
@@ -201,7 +201,30 @@ fn item_line(index: usize, item: &ItemRow, look: &Look) -> Element<'static, Msg>
         .into()
 }
 
+/// The sources still being read, by name; None when the lists are all in.
+fn coming(state: &DeliveryState) -> Option<String> {
+    if state.planning {
+        return Some("Looking for your projects…".to_string());
+    }
+    let names: Vec<&str> = state
+        .sources
+        .iter()
+        .filter(|source| {
+            state.pending.iter().any(|pending| match pending {
+                Pending::Pulls(id) => *id == source.id,
+                Pending::Items(group) => *group == source.group,
+                Pending::Detail(..) => false,
+            })
+        })
+        .map(|source| source.name.as_str())
+        .collect();
+    (!names.is_empty()).then(|| format!("Reading {}…", names.join(", ")))
+}
+
 fn items_body(state: &DeliveryState, look: Look) -> Element<'static, Msg> {
+    if state.items.is_empty() && state.loading {
+        return ui::skeleton(&look, Length::Fill, 14.0);
+    }
     if state.items.is_empty() {
         return ui::empty_line(&look, delivery::NO_WORK_ITEMS);
     }
@@ -235,6 +258,9 @@ pub(super) fn delivery_body<'a>(state: &'a DeliveryState, look: &Look) -> Elemen
     let mut content = column![actions(&look)].spacing(ui::tokens::SP4);
     if let Some(message) = notice(state, &look) {
         content = content.push(message);
+    }
+    if let Some(label) = coming(state) {
+        content = content.push(ui::loading(&look, label));
     }
     content
         .push(section(

@@ -1,6 +1,8 @@
 //! The Delivery layout's rows: the pull requests of the signed-in providers and the assigned work items, with the words the
 //! screen shows for their states, and the merge-when-green gate. Pure, so the rows and the gate are tested without a window.
 
+use crate::board_load::{BoardPlan, BoardRead, Source};
+use crate::team_board_ui::{BoardProject, Pending, TeamBoardData};
 use dawsha_devops::flow::Overview as PrOverview;
 use dawsha_devops::model::{PipelineStatus, ProviderKind, PullRequest, ReviewerVote, WorkItem};
 use iced::widget::text_editor;
@@ -218,6 +220,16 @@ pub fn notice_text(loading: bool, has_rows: bool, error: Option<&str>) -> Option
 #[derive(Debug)]
 pub struct DeliveryState {
     pub loading: bool,
+    /// Monotonic request number used to ignore late provider replies.
+    pub request: u64,
+    /// The folders are still being looked at, so what there is to read is not known.
+    pub planning: bool,
+    /// What the latest refresh reads.
+    pub sources: Vec<Source>,
+    /// The reads that have not answered yet.
+    pub pending: Vec<Pending>,
+    /// What each source last answered; the rows are built from it.
+    pub projects: Vec<BoardProject>,
     pub prs: Vec<PrRow>,
     pub items: Vec<ItemRow>,
     pub item_sources: Vec<DeliveryItem>,
@@ -417,6 +429,11 @@ impl Default for DeliveryState {
     fn default() -> Self {
         Self {
             loading: false,
+            request: 0,
+            planning: false,
+            sources: Vec::new(),
+            pending: Vec::new(),
+            projects: Vec::new(),
             prs: Vec::new(),
             items: Vec::new(),
             item_sources: Vec::new(),
@@ -502,7 +519,18 @@ pub enum ItemAgent {
 #[derive(Clone, Debug)]
 pub enum DeliveryMsg {
     Refresh,
-    Loaded(crate::delivery_load::DeliveryLoad),
+    /// What the list showed last, read from disk.
+    Cached(Option<Box<TeamBoardData>>),
+    /// What there is to read, tagged with the refresh it belongs to.
+    Planned {
+        request: u64,
+        result: Result<BoardPlan, String>,
+    },
+    /// One source's answer.
+    Read {
+        request: u64,
+        read: BoardRead,
+    },
     AskMerge(usize),
     ConfirmMerge,
     CancelAsk,

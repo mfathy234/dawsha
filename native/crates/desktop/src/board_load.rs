@@ -164,6 +164,11 @@ pub fn load_items(
     })
 }
 
+/// The work items assigned to the signed-in account.
+pub fn load_my_items(user_data: &Path, source: &Source) -> Result<Vec<WorkItem>, String> {
+    with_provider(user_data, source, |provider| provider.my_work_items())
+}
+
 /// The pull request with its details; as it was when the source cannot be reached at all.
 pub fn load_details(user_data: &Path, source: &Source, pull: PullRequest) -> PullRequest {
     let kept = pull.clone();

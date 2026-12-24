@@ -6,15 +6,19 @@ use std::time::{Duration, Instant};
 
 use iced::Task;
 
-use super::{delivery_review, delivery_review_read, App, Layout, Msg};
+use super::{delivery_review, delivery_review_read, team_board, App, Layout, Msg};
+use crate::board_cache;
+use crate::board_load::{self, BoardPlan, BoardRead, Source};
 use crate::delivery_load::{
-    create_pull_request, list_worktrees, load_delivery, merge_pull_request, pull_request_overview,
-    remove_worktrees, DeliveryLoad,
+    create_pull_request, list_worktrees, merge_pull_request, pull_request_overview,
+    remove_worktrees,
 };
 use crate::delivery_seen::{load_seen, seen_path, unread_rows};
-use crate::delivery_ui::{self as ui, Armed, DeliveryMsg as Dm};
+use crate::delivery_ui::{self as ui, Armed, DeliveryItem, DeliveryMsg as Dm, DeliveryPr};
 use crate::recent;
+use crate::team_board_ui::{Pending, TeamBoardData};
 use crate::worktrees_ui::{self as wt, CleanupAsk, CleanupState};
+use dawsha_devops::model::{BoardScope, ProviderKind};
 use dawsha_workspace::{CleanupItem, CleanupList, CleanupOutcome};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -36,10 +40,25 @@ fn wrap(message: Dm) -> Msg {
 pub(super) fn delivery_show(app: &mut App) -> Task<Msg> {
     let fresh =
         app.delivery.error.is_none() && app.delivery.read_at.is_some_and(|at| at.elapsed() < FRESH);
-    if fresh {
+    if fresh || app.delivery.loading {
         return Task::none();
     }
-    refresh(app)
+    let cached = match cache_path(app) {
+        Some(path) if app.delivery.projects.is_empty() => crate::work::perform(
+            async move { board_cache::read(&path, BoardScope::Sprint).map(Box::new) },
+            |data| wrap(Dm::Cached(data)),
+        ),
+        _ => Task::none(),
+    };
+    Task::batch([cached, refresh(app, false)])
+}
+
+/// Where the last read is kept; nowhere for a window without a data folder.
+fn cache_path(app: &App) -> Option<PathBuf> {
+    app.locations
+        .accounts
+        .is_some()
+        .then(board_cache::pulls_path)
 }
 
 /// Refreshes private Delivery data at the interval selected in Connected accounts settings.
@@ -57,7 +76,7 @@ pub(super) fn delivery_tick(app: &mut App, now: Instant) -> Task<Msg> {
             .read_at
             .is_none_or(|at| now.saturating_duration_since(at) >= interval);
     if due {
-        return refresh(app);
+        return refresh(app, false);
     }
     Task::none()
 }
@@ -72,27 +91,195 @@ pub(super) fn read_inputs(app: &App) -> (Option<PathBuf>, Vec<String>) {
     (user_data, app.settings.recent_folders.clone())
 }
 
-fn refresh(app: &mut App) -> Task<Msg> {
+/// Looks at the folders again; each source is read when that is known. `force` also asks for a new sign-in.
+fn refresh(app: &mut App, force: bool) -> Task<Msg> {
     if app.delivery.loading {
         return Task::none();
     }
-    app.delivery.loading = true;
+    let state = &mut app.delivery;
+    state.loading = true;
+    state.planning = true;
+    state.pending.clear();
+    state.request = state.request.saturating_add(1);
+    let request = state.request;
     let (user_data, folders) = read_inputs(app);
-    crate::work::perform(
-        async move { load_delivery(user_data.as_deref(), &folders) },
-        |load| wrap(Dm::Loaded(load)),
+    team_board::plan(user_data, folders, Vec::new(), force, move |result| {
+        wrap(Dm::Planned { request, result })
+    })
+}
+
+fn answer(request: u64) -> impl FnOnce(BoardRead) -> Msg + Send + 'static {
+    move |read| wrap(Dm::Read { request, read })
+}
+
+fn planned(app: &mut App, result: Result<BoardPlan, String>) -> Task<Msg> {
+    app.delivery.planning = false;
+    // A plan is only made with a data folder.
+    let user_data = read_inputs(app).0.unwrap_or_default();
+    let plan = match result {
+        Ok(plan) => plan,
+        Err(error) => {
+            app.delivery.error = Some(error);
+            return finish(app);
+        }
+    };
+    let state = &mut app.delivery;
+    state.projects = team_board::projects_of(&plan.sources, std::mem::take(&mut state.projects));
+    state.sources = plan.sources;
+    let request = state.request;
+    let mut tasks = Vec::new();
+    for source in state.sources.clone() {
+        state.pending.push(Pending::Pulls(source.id.clone()));
+        tasks.push(team_board::read_pulls(
+            user_data.clone(),
+            source,
+            answer(request),
+        ));
+    }
+    for source in team_board::groups(&state.sources) {
+        state.pending.push(Pending::Items(source.group.clone()));
+        tasks.push(read_items(user_data.clone(), source, request));
+    }
+    rebuild(app);
+    tasks.push(finish(app));
+    Task::batch(tasks)
+}
+
+fn read_items(user_data: PathBuf, source: Source, request: u64) -> Task<Msg> {
+    let group = source.group.clone();
+    let lost = group.clone();
+    team_board::read(
+        move || BoardRead::Items {
+            result: board_load::load_my_items(&user_data, &source),
+            group,
+            scope: BoardScope::Sprint,
+        },
+        move |error| BoardRead::Items {
+            group: lost,
+            scope: BoardScope::Sprint,
+            result: Err(error),
+        },
+        answer(request),
     )
 }
 
-fn loaded(app: &mut App, load: DeliveryLoad) -> Task<Msg> {
-    let rows = unread_rows(ui::pr_rows(&load.prs), &load_seen(&seen_path()));
+/// Puts one answer in the lists. A read that fails leaves the old rows and its own short error.
+fn arrived(app: &mut App, read_back: BoardRead) -> Task<Msg> {
+    let mut details = Vec::new();
+    let state = &mut app.delivery;
+    let done = match read_back {
+        BoardRead::Pulls { id, result } => {
+            if let Some(project) = state.projects.iter_mut().find(|project| project.id == id) {
+                match result {
+                    Ok(pulls) if project.provider == ProviderKind::Azure => {
+                        project.prs = team_board::keep_details(&project.prs, pulls);
+                        details.extend(project.prs.iter().map(|pull| (id.clone(), pull.clone())));
+                    }
+                    Ok(pulls) => project.prs = pulls,
+                    Err(error) => team_board::append_error(&mut project.error, &error),
+                }
+            }
+            Pending::Pulls(id)
+        }
+        BoardRead::Items { group, result, .. } => {
+            let first = state.sources.iter().find(|source| source.group == group);
+            let project = first.and_then(|first| {
+                state
+                    .projects
+                    .iter_mut()
+                    .find(|project| project.id == first.id)
+            });
+            if let Some(project) = project {
+                match result {
+                    Ok(items) => project.items = items,
+                    Err(error) => team_board::append_error(&mut project.error, &error),
+                }
+            }
+            Pending::Items(group)
+        }
+        BoardRead::Detail { id, pull } => {
+            let number = pull.id;
+            if let Some(old) = state
+                .projects
+                .iter_mut()
+                .find(|project| project.id == id)
+                .and_then(|project| project.prs.iter_mut().find(|old| old.id == number))
+            {
+                *old = *pull;
+            }
+            Pending::Detail(id, number)
+        }
+    };
+    state.pending.retain(|pending| *pending != done);
+    let mut tasks = Vec::new();
+    if let Some(user_data) = read_inputs(app).0 {
+        let request = app.delivery.request;
+        for (id, pull) in details {
+            let Some(source) = app.delivery.sources.iter().find(|source| source.id == id) else {
+                continue;
+            };
+            let source = source.clone();
+            app.delivery.pending.push(Pending::Detail(id, pull.id));
+            tasks.push(team_board::read_details(
+                user_data.clone(),
+                source,
+                pull,
+                answer(request),
+            ));
+        }
+    }
+    rebuild(app);
+    tasks.push(finish(app));
+    Task::batch(tasks)
+}
+
+/// Draws the rows again from what the sources have answered so far.
+fn rebuild(app: &mut App) {
+    let state = &mut app.delivery;
+    let mut prs = Vec::new();
+    let mut items = Vec::new();
+    let mut problems = Vec::new();
+    for project in &state.projects {
+        prs.extend(project.prs.iter().map(|pr| DeliveryPr {
+            folder: project.folder.clone(),
+            project: project.name.clone(),
+            provider: Some(project.provider),
+            pr: pr.clone(),
+        }));
+        items.extend(project.items.iter().map(|item| DeliveryItem {
+            project: project.name.clone(),
+            folder: project.folder.clone(),
+            provider: Some(project.provider),
+            item: item.clone(),
+        }));
+        if let Some(error) = &project.error {
+            problems.push(format!("{}: {error}", project.name));
+        }
+    }
+    let rows = ui::pr_rows(&prs);
+    state.prs = if rows.is_empty() {
+        rows
+    } else {
+        unread_rows(rows, &load_seen(&seen_path()))
+    };
+    state.items = ui::item_rows(&items);
+    state.item_sources = items;
+    state.error = (!problems.is_empty()).then(|| problems.join(" "));
+}
+
+/// Once nothing is left to come: the refresh is over, what it showed is kept and a waiting merge is checked.
+fn finish(app: &mut App) -> Task<Msg> {
+    if app.delivery.planning || !app.delivery.pending.is_empty() {
+        return Task::none();
+    }
+    let path = cache_path(app);
     let state = &mut app.delivery;
     state.loading = false;
     state.read_at = Some(Instant::now());
     let closed = state
         .armed
         .as_ref()
-        .filter(|armed| load.error.is_none() && !ui::armed_still_open(armed, &rows))
+        .filter(|armed| state.error.is_none() && !ui::armed_still_open(armed, &state.prs))
         .map(|armed| armed.number);
     if let Some(number) = closed {
         state.armed = None;
@@ -100,11 +287,20 @@ fn loaded(app: &mut App, load: DeliveryLoad) -> Task<Msg> {
             "PR #{number} is no longer open, so its merge was cancelled."
         ));
     }
-    state.prs = rows;
-    state.items = ui::item_rows(&load.items);
-    state.item_sources = load.items.clone();
-    state.error = load.error;
-    armed_check(app)
+    let kept = match path {
+        Some(path) => {
+            let data = TeamBoardData {
+                projects: state.projects.clone(),
+                ..TeamBoardData::default()
+            };
+            let content = board_cache::encode(&data, BoardScope::Sprint);
+            crate::work::perform(async move { board_cache::write(&path, &content) }, |()| {
+                wrap(Dm::Cached(None))
+            })
+        }
+        None => Task::none(),
+    };
+    Task::batch([kept, armed_check(app)])
 }
 
 /// Merges the armed pull request once its checks passed on the commit the user agreed to. It runs once.
@@ -114,7 +310,7 @@ fn armed_check(app: &mut App) -> Task<Msg> {
         .armed
         .as_ref()
         .is_some_and(|armed| ui::armed_is_due(armed, &app.delivery.prs));
-    if !due || app.delivery.merging {
+    if !due || app.delivery.merging || app.delivery.loading {
         return Task::none();
     }
     let Some(armed) = app.delivery.armed.take() else {
@@ -344,8 +540,28 @@ fn close_cleanup(app: &mut App) {
 /// Handles one Delivery message.
 pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
     match message {
-        Dm::Refresh => return refresh(app),
-        Dm::Loaded(load) => return loaded(app, load),
+        Dm::Refresh => return refresh(app, true),
+        Dm::Cached(data) => {
+            if let Some(data) = data {
+                let state = &mut app.delivery;
+                if state.projects.is_empty() {
+                    state.projects = data.projects;
+                } else {
+                    team_board::fill(&mut state.projects, &data, &state.sources, &state.pending);
+                }
+                rebuild(app);
+            }
+        }
+        Dm::Planned { request, result } => {
+            if request == app.delivery.request {
+                return planned(app, result);
+            }
+        }
+        Dm::Read { request, read } => {
+            if request == app.delivery.request {
+                return arrived(app, read);
+            }
+        }
         Dm::AskMerge(index) => ask_merge(app, index),
         Dm::ConfirmMerge => return confirm_merge(app),
         Dm::DisarmMerge => app.delivery.armed = None,
@@ -355,7 +571,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         }
         Dm::Merged(result) => {
             merged(app, result);
-            return refresh(app);
+            return refresh(app, false);
         }
         Dm::OpenCleanup => return open_cleanup(app),
         Dm::CleanupListed(folder, result) => cleanup_listed(app, folder, result),
