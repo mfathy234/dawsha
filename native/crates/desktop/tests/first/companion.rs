@@ -1,8 +1,10 @@
 //! Pip's mood and motion: the mood the sessions give, the hop, the frame cap and reduced motion.
 
+use dawsha_desktop::app::{update, App, Msg, PipMsg};
 use dawsha_desktop::companion::{Companion, Mood};
 use dawsha_desktop::companion_prefs::{Accessory, Coat, PipChange, PipPrefs, Who};
 use dawsha_desktop::gesture::{self, pose, Gesture};
+use dawsha_desktop::settings::Settings;
 use dawsha_desktop::ui::pip::{draw_pip, Pip};
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::renderer::Headless;
@@ -110,4 +112,16 @@ fn every_companion_draws_in_every_mood() {
         }
     }
     renderer.draw_geometry(frame.into_geometry());
+}
+
+#[test]
+fn the_toy_plays_to_its_end_while_the_companion_sleeps() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    let _ = update(&mut app, Msg::Pip(PipMsg::Nap));
+    let _ = update(&mut app, Msg::Tick);
+    let _ = update(&mut app, Msg::Pip(PipMsg::Play));
+    app.pip_ui.napping = true;
+    let _ = update(&mut app, Msg::Tick);
+    let playing = app.pip_life.play.current().map(|(gesture, _)| gesture);
+    assert_eq!(playing, Some(Gesture::Play));
 }
