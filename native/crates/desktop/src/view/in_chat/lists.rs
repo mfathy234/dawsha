@@ -131,19 +131,23 @@ fn artifact_row(
 
 pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, Msg> {
     let pulls = &state.inventory.pulls;
-    let (open, earlier): (Vec<_>, Vec<_>) = pulls.iter().partition(|pull| pull.state == "opened");
+    // One only linked or looked at may well be open: only a merge or a close puts it away.
+    let (current, earlier): (Vec<_>, Vec<_>) = pulls
+        .iter()
+        .partition(|pull| !matches!(pull.state.as_str(), "merged" | "closed"));
+    let open = current.iter().filter(|pull| pull.state == "opened").count();
     let mut content = Column::new().spacing(ui::tokens::SP1);
     if pulls.is_empty() {
         content = content
             .push(empty(look, "No pull requests yet."))
             .push(empty(
                 look,
-                "They appear when this chat opens one with gh or az, or reads its link.",
+                "They appear when this chat opens, checks or merges one, or links it.",
             ));
-    } else if open.is_empty() {
+    } else if current.is_empty() {
         content = content.push(empty(look, "Nothing open right now."));
     }
-    for pull in &open {
+    for pull in &current {
         content = content.push(pull_row(look, state, pull));
     }
     if !earlier.is_empty() {
@@ -165,8 +169,8 @@ pub(super) fn pulls_card(look: &Look, state: &SessionState) -> Element<'static, 
             }
         }
     }
-    let count = if !open.is_empty() {
-        format!("{} open", open.len())
+    let count = if open > 0 {
+        format!("{open} open of {}", pulls.len())
     } else if !pulls.is_empty() {
         pulls.len().to_string()
     } else {
@@ -224,11 +228,7 @@ fn pull_row(look: &Look, state: &SessionState, pull: &PullRequest) -> Element<'s
         .as_ref()
         .map_or_else(String::new, |(host, _, _)| format!("{host} "));
     meta.push_str(&named);
-    let word = if pull.state == "seen" {
-        "read"
-    } else {
-        pull.state.as_str()
-    };
+    let word = pull.state.as_str();
     meta.push_str(&format!(" · {word} {}", ago(pull.last_at_ms)));
     let mut row = ui::list_row(look, title)
         .lead(ui::Lead::Element(ui::icon_ink(

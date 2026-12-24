@@ -59,14 +59,15 @@ pub(super) fn commands_card(look: &Look, state: &SessionState) -> Element<'stati
         ));
     }
     if shown < commands.recent.len() {
+        let words = if commands.count > commands.recent.len() {
+            format!("Show the latest {}", commands.recent.len())
+        } else {
+            format!("Show all {}", commands.recent.len())
+        };
         content = content.push(
-            ui::btn(
-                look,
-                Kind::Ghost,
-                format!("Show all {}", commands.recent.len()),
-            )
-            .size(ui::Size::Sm)
-            .on_press(chat(InChatMsg::AllCommands)),
+            ui::btn(look, Kind::Ghost, words)
+                .size(ui::Size::Sm)
+                .on_press(chat(InChatMsg::AllCommands)),
         );
     }
     let count = match (commands.count, commands.failed) {

@@ -1,8 +1,6 @@
 //! Tracks command windows and Git commit attempts while an agent transcript is parsed.
 
-use crate::inventory::{
-    CommandRun, CommandSummary, CommandWindow, InventoryAgent, PullCommand, SessionCommit,
-};
+use crate::inventory::{CommandRun, CommandSummary, CommandWindow, InventoryAgent, SessionCommit};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -11,8 +9,9 @@ pub(crate) struct ActivityBuilder {
     pending: BTreeMap<String, PendingCommand>,
     command_windows: Vec<CommandWindow>,
     commits: Vec<SessionCommit>,
-    pull_commands: Vec<PullCommand>,
     commands: CommandSummary,
+    /// Codex calls not yet matched with a finished item.
+    called: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -20,14 +19,12 @@ struct PendingCommand {
     started_at_ms: i64,
     cwd: String,
     is_commit: bool,
-    pull: Option<PullCommand>,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct SessionActivity {
     pub command_windows: Vec<CommandWindow>,
     pub commits: Vec<SessionCommit>,
-    pub pull_commands: Vec<PullCommand>,
     pub commands: CommandSummary,
 }
 
@@ -49,7 +46,6 @@ impl ActivityBuilder {
         SessionActivity {
             command_windows,
             commits: self.commits,
-            pull_commands: self.pull_commands,
             commands: self.commands,
         }
     }
@@ -96,7 +92,6 @@ impl ActivityBuilder {
                             started_at_ms: at_ms,
                             cwd: cwd.to_string(),
                             is_commit: has_git_commit(command),
-                            pull: pull_command(command, cwd, at_ms),
                         },
                     );
                 }
@@ -110,28 +105,8 @@ impl ActivityBuilder {
                     let Some(command) = self.pending.remove(id) else {
                         continue;
                     };
-                    if bool_at(part, "/is_error") {
-                        self.fail_command(id);
-                    }
-                    if command.started_at_ms > 0 && at_ms > 0 {
-                        self.command_windows.push(CommandWindow {
-                            started_at_ms: command.started_at_ms,
-                            ended_at_ms: at_ms,
-                            cwd: command.cwd.clone(),
-                        });
-                    }
-                    if command.is_commit && !bool_at(part, "/is_error") {
-                        self.commits.push(SessionCommit {
-                            at_ms: command.started_at_ms,
-                            cwd: command.cwd,
-                            sha: commit_sha(record),
-                        });
-                    }
-                    if !bool_at(part, "/is_error") {
-                        if let Some(pull) = command.pull {
-                            self.pull_commands.push(pull);
-                        }
-                    }
+                    let failed = bool_at(part, "/is_error");
+                    self.finish_command(id, command, at_ms, failed, commit_sha(record));
                 }
             }
             _ => {}
@@ -139,14 +114,102 @@ impl ActivityBuilder {
     }
 
     fn observe_codex(&mut self, record: &Value) {
-        if string_at(record, "/payload/type") != Some("item_completed")
-            || string_at(record, "/payload/item/type") != Some("CommandExecution")
-        {
+        let payload = record.get("payload").unwrap_or(&Value::Null);
+        match string_at(payload, "/type") {
+            Some("function_call" | "custom_tool_call" | "local_shell_call") => {
+                self.codex_call(record, payload);
+            }
+            Some("function_call_output" | "custom_tool_call_output") => {
+                self.codex_answer(record, payload);
+            }
+            Some("item_completed") => self.codex_item(record),
+            _ => {}
+        }
+    }
+
+    fn codex_call(&mut self, record: &Value, payload: &Value) {
+        let Some(tool) = dawsha_timeline::transcript::codex_tool(payload) else {
+            return;
+        };
+        let id = string_at(payload, "/call_id").unwrap_or_default();
+        if id.is_empty() || !is_shell_tool(&tool.name) {
             return;
         }
+        let command = dawsha_timeline::tool::command_text(&tool.input);
+        let at_ms = timestamp(record);
+        let cwd = string_at(&tool.input, "/workdir")
+            .or_else(|| string_at(&tool.input, "/cwd"))
+            .unwrap_or_default();
+        let command_text = compact(&command, 300);
+        if command_text.is_empty() {
+            return;
+        }
+        self.called.insert(id.to_string(), command_text.clone());
+        self.add_command(CommandRun {
+            id: id.to_string(),
+            text: command_text,
+            description: String::new(),
+            at_ms,
+            failed: false,
+            by_helper: false,
+        });
+        self.pending.insert(
+            id.to_string(),
+            PendingCommand {
+                started_at_ms: at_ms,
+                cwd: cwd.to_string(),
+                is_commit: has_git_commit(&command),
+            },
+        );
+    }
+
+    fn codex_answer(&mut self, record: &Value, payload: &Value) {
+        let id = string_at(payload, "/call_id").unwrap_or_default();
+        let Some(command) = self.pending.remove(id) else {
+            return;
+        };
+        let raw = payload.get("output").unwrap_or(&Value::Null);
+        let outcome = dawsha_timeline::outcome::codex_output(raw);
+        let exit = outcome
+            .output
+            .split_once("Process exited with code ")
+            .map(|(_, rest)| rest.lines().next().unwrap_or_default().trim());
+        let failed = outcome.failed || exit.is_some_and(|code| code != "0");
+        self.finish_command(id, command, timestamp(record), failed, String::new());
+    }
+
+    fn finish_command(
+        &mut self,
+        id: &str,
+        command: PendingCommand,
+        ended_at_ms: i64,
+        failed: bool,
+        sha: String,
+    ) {
+        if failed {
+            self.fail_command(id);
+        }
+        if command.started_at_ms > 0 && ended_at_ms > 0 {
+            self.command_windows.push(CommandWindow {
+                started_at_ms: command.started_at_ms,
+                ended_at_ms,
+                cwd: command.cwd.clone(),
+            });
+        }
+        if command.is_commit && !failed {
+            self.commits.push(SessionCommit {
+                at_ms: command.started_at_ms,
+                cwd: command.cwd,
+                sha,
+            });
+        }
+    }
+
+    /// A finished command item, which some logs write beside the call and some instead of it.
+    fn codex_item(&mut self, record: &Value) {
         let item = record.pointer("/payload/item").unwrap_or(&Value::Null);
         let ended_at_ms = timestamp(record);
-        if ended_at_ms <= 0 {
+        if string_at(item, "/type") != Some("CommandExecution") || ended_at_ms <= 0 {
             return;
         }
         let duration = item
@@ -154,47 +217,53 @@ impl ActivityBuilder {
             .or_else(|| item.get("durationMs"))
             .and_then(Value::as_i64)
             .map_or(0, |value| value.max(0));
-        let cwd = string_at(item, "/cwd")
-            .or_else(|| string_at(record, "/cwd"))
-            .unwrap_or_default()
-            .to_string();
-        self.command_windows.push(CommandWindow {
-            started_at_ms: ended_at_ms.saturating_sub(duration),
-            ended_at_ms,
-            cwd: cwd.clone(),
-        });
-        let command = string_at(item, "/command")
-            .or_else(|| string_at(item, "/cmd"))
-            .unwrap_or_default();
+        let command = dawsha_timeline::tool::command_text(item);
+        let command_text = compact(&command, 300);
         let failed = string_at(item, "/status") == Some("failed")
             || item
                 .get("exit_code")
                 .and_then(Value::as_i64)
                 .is_some_and(|code| code != 0);
-        let command_text = compact(command, 300);
+        let own = string_at(item, "/id").unwrap_or_default();
+        let called = self
+            .called
+            .iter()
+            .find(|(id, text)| id.as_str() == own || **text == command_text)
+            .map(|(id, _)| id.clone());
+        if let Some(id) = called {
+            self.called.remove(&id);
+            if let Some(command) = self.pending.remove(&id) {
+                self.finish_command(&id, command, ended_at_ms, failed, String::new());
+            } else if failed {
+                self.fail_command(&id);
+            }
+            return;
+        }
+        let cwd = string_at(item, "/cwd")
+            .or_else(|| string_at(record, "/cwd"))
+            .unwrap_or_default();
+        let started_at_ms = ended_at_ms.saturating_sub(duration);
+        let id = if own.is_empty() {
+            format!("codex-{ended_at_ms}")
+        } else {
+            own.to_string()
+        };
         if !command_text.is_empty() {
             self.add_command(CommandRun {
-                id: string_at(item, "/id")
-                    .map_or_else(|| format!("codex-{ended_at_ms}"), str::to_string),
+                id: id.clone(),
                 text: command_text,
                 description: String::new(),
-                at_ms: ended_at_ms.saturating_sub(duration),
-                failed,
+                at_ms: started_at_ms,
+                failed: false,
                 by_helper: false,
             });
         }
-        if let Some(pull) = pull_command(command, &cwd, ended_at_ms.saturating_sub(duration)) {
-            if !failed {
-                self.pull_commands.push(pull);
-            }
-        }
-        if has_git_commit(command) && !failed {
-            self.commits.push(SessionCommit {
-                at_ms: ended_at_ms.saturating_sub(duration),
-                cwd,
-                sha: String::new(),
-            });
-        }
+        let pending = PendingCommand {
+            started_at_ms,
+            cwd: cwd.to_string(),
+            is_commit: has_git_commit(&command),
+        };
+        self.finish_command(&id, pending, ended_at_ms, failed, String::new());
     }
 
     fn add_command(&mut self, command: CommandRun) {
@@ -269,82 +338,6 @@ fn has_git_commit(command: &str) -> bool {
             .skip(index.saturating_add(1))
             .any(|next| next == "commit")
     })
-}
-
-fn pull_command(command: &str, cwd: &str, at_ms: i64) -> Option<PullCommand> {
-    let words = command
-        .split_whitespace()
-        .map(|word| word.trim_matches(['\'', '"', '`']))
-        .collect::<Vec<_>>();
-    for index in 0..words.len() {
-        let (host, verb_index) = if words.get(index) == Some(&"gh")
-            && words.get(index.saturating_add(1)) == Some(&"pr")
-        {
-            ("github", index.saturating_add(2))
-        } else if words.get(index) == Some(&"az")
-            && words.get(index.saturating_add(1)) == Some(&"repos")
-            && words.get(index.saturating_add(2)) == Some(&"pr")
-        {
-            ("azure", index.saturating_add(3))
-        } else {
-            continue;
-        };
-        let verb = words.get(verb_index).copied().unwrap_or_default();
-        let action = match verb {
-            "merge" | "complete" => "merged",
-            "close" | "abandon" => "closed",
-            "view" | "show" => "seen",
-            "update" if host == "azure" => azure_update_action(&words, verb_index),
-            _ => continue,
-        };
-        let number = if host == "github" {
-            words
-                .get(verb_index.saturating_add(1))
-                .and_then(|value| value.trim_start_matches('#').parse::<u64>().ok())
-        } else {
-            words.iter().enumerate().find_map(|(position, value)| {
-                if let Some(number) = value.strip_prefix("--id=") {
-                    number.parse::<u64>().ok()
-                } else if *value == "--id" {
-                    words
-                        .get(position.saturating_add(1))
-                        .and_then(|number| number.parse::<u64>().ok())
-                } else {
-                    None
-                }
-            })
-        }?;
-        if number > 0 {
-            return Some(PullCommand {
-                host: host.to_string(),
-                action: action.to_string(),
-                number,
-                title: String::new(),
-                cwd: cwd.to_string(),
-                at_ms,
-            });
-        }
-    }
-    None
-}
-
-fn azure_update_action(words: &[&str], verb_index: usize) -> &'static str {
-    let status = words
-        .iter()
-        .enumerate()
-        .find_map(|(index, word)| {
-            word.strip_prefix("--status=").or_else(|| {
-                (*word == "--status")
-                    .then(|| words.get(index.saturating_add(1)).copied())
-                    .flatten()
-            })
-        })
-        .or_else(|| words.get(verb_index.saturating_add(1)).copied());
-    match status {
-        Some("completed") => "merged",
-        Some("abandoned") => "closed",
-        _ => "seen",
-    }
 }
 
 fn commit_sha(record: &Value) -> String {
