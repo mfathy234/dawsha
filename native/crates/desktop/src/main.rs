@@ -275,7 +275,7 @@ fn subscription(app: &App) -> Subscription<Msg> {
     let mut parts = vec![
         time::every(wake::pace(app)).map(|_| Msg::Tick),
         Subscription::run_with(wake::seen(app), wake::arrivals).map(|()| Msg::Tick),
-        Subscription::run_with(wake::seen(app), wake::output).map(|()| Msg::Output),
+        Subscription::run_with(wake::reads_every_frame(app), wake::output).map(|()| Msg::Output),
         iced::event::listen_raw(|event, _status, _window| {
             if let iced::Event::Window(window::Event::RedrawRequested(_)) = event {
                 wake::drawn();

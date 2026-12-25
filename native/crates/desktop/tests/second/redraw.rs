@@ -105,6 +105,10 @@ fn minimising_leaves_the_terminals_at_their_size() {
     let _ = update(&mut app, resized(iced::Size::ZERO));
     assert!(app.main_minimized);
     assert_eq!(app.window, size);
+    // Mini may still show, but nothing needs a read per frame.
+    app.mini_window = Some(window::Id::unique());
+    assert!(dawsha_desktop::wake::seen(&app));
+    assert!(!dawsha_desktop::wake::reads_every_frame(&app));
 
     let _ = update(&mut app, resized(size));
     assert!(!app.main_minimized);
