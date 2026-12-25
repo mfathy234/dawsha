@@ -227,7 +227,7 @@ fn side_panel(app: &App) -> Option<(f32, f32)> {
         return None;
     }
     let area = app.grid_area();
-    let from = area.x + area.w + app.db_pane_right() + GAP;
+    let from = area.x + area.w + app.db_pane_span() + GAP;
     Some((from, from + app.beside_width(room) - GAP))
 }
 
