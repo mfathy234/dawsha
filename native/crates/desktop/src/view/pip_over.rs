@@ -41,7 +41,7 @@ pub(super) fn layers(app: &App, p: Palette) -> Vec<Element<'static, Msg>> {
             mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
                 .on_release(send(PipMsg::Release))
                 .on_exit(send(PipMsg::Release))
-                .interaction(iced::mouse::Interaction::Grabbing)
+                .interaction(iced::mouse::Interaction::Idle)
                 .into(),
         );
     }

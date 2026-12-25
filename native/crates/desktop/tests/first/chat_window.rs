@@ -373,3 +373,38 @@ fn a_selection_through_rows_that_are_not_built_copies_whole() {
     }
     assert!(copied.contains("End of 148."));
 }
+
+#[test]
+fn a_chat_that_comes_back_on_screen_stands_where_it_stood() {
+    let mut app = thread();
+    let mut screen = Screen::new();
+    latest(&mut screen, &mut app);
+    let away = |screen: &mut Screen, app: &mut App| {
+        for layout in [Layout::Notes, Layout::Chat] {
+            let task = update(app, Msg::SetLayout(layout));
+            // The page is drawn before what the update asked for is answered, as in the window.
+            screen.settle(app);
+            screen.run(app, task);
+            screen.settle(app);
+        }
+    };
+    away(&mut screen, &mut app);
+    let (bounds, content, scrolled) = screen.list(&app);
+    assert!(
+        (scrolled - (content - bounds.height)).abs() < 1.0,
+        "the newest row"
+    );
+    assert!(!app.chat.view.scrolled_up);
+
+    // Reading further up, the same rows are there again.
+    screen.cursor = mouse::Cursor::Available(Point::new(bounds.center_x(), bounds.center_y()));
+    let wheel = mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Pixels { x: 0.0, y: 900.0 },
+    };
+    screen.send(&mut app, Event::Mouse(wheel));
+    screen.settle(&mut app);
+    let stood = screen.list(&app).2;
+    away(&mut screen, &mut app);
+    assert!(app.chat.view.scrolled_up);
+    assert!((screen.list(&app).2 - stood).abs() < 1.0);
+}

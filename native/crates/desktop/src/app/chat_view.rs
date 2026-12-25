@@ -173,6 +173,21 @@ pub(super) fn follow(app: &App) -> Task<Msg> {
     operation::snap_to(thread_id(owner(app)), operation::RelativeOffset::END)
 }
 
+/// Scrolls a thread that was drawn anew to where it stood: the newest row, or the place the person was reading.
+pub(super) fn back_to_place(
+    session: SessionId,
+    view: &crate::chat_view_state::ViewState,
+) -> Task<Msg> {
+    if view.scrolled_up {
+        let offset = operation::AbsoluteOffset {
+            x: 0.0,
+            y: view.top,
+        };
+        return operation::scroll_to(thread_id(session), offset);
+    }
+    operation::snap_to(thread_id(session), operation::RelativeOffset::END)
+}
+
 /// Keeps the thread where it is while a row opens or closes: one that follows the newest row would otherwise move
 /// the pressed row up.
 pub(super) fn hold(app: &App) -> Task<Msg> {

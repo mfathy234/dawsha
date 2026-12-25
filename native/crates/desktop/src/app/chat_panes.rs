@@ -181,8 +181,29 @@ pub(super) fn settle(app: &mut App, routed: Routed, task: Task<Msg>) -> Task<Msg
         return task;
     }
     let keyboard = keyboard_follows(app, routed.focused);
+    let places = places_kept(app);
     app.select_focused_chat();
-    Task::batch([task, keyboard, revived])
+    Task::batch([task, keyboard, revived, places])
+}
+
+/// Brings every chat back to where it stood when it comes on screen again. A thread that is drawn anew starts at its
+/// top, and would take that for the person scrolling up.
+fn places_kept(app: &mut App) -> Task<Msg> {
+    let any = app.chat.sessions().into_iter().any(|at| app.chat.shown(at));
+    let stands = (any && !app.show_settings).then(|| {
+        let shown = app.visible().into_iter();
+        let shown = shown.map(|(at, _)| app.panes[at].snapshot.session);
+        (app.layout, shown.collect::<Vec<_>>())
+    });
+    if app.chat.stood == stands {
+        return Task::none();
+    }
+    app.chat.stood = stands;
+    let shown = app.chat.stood.iter().flat_map(|(_, shown)| shown.iter());
+    Task::batch(shown.filter_map(|session| {
+        let chat = app.chat.of(*session).filter(|chat| chat.shown)?;
+        Some(super::chat_view::back_to_place(*session, &chat.view))
+    }))
 }
 
 /// Moving to another pane takes the caret along, so nothing typed stays with the pane left behind.

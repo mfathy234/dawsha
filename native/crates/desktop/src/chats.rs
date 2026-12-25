@@ -16,6 +16,8 @@ pub struct Chats {
     pub depth: u8,
     /// The pane whose chat last had the keyboard.
     pub typing: Option<SessionId>,
+    /// The layout and the panes on screen after the last update, while one of them shows its chat.
+    pub(crate) stood: Option<(crate::app::Layout, Vec<SessionId>)>,
     pub(crate) memory: crate::app::chat_memory::Memory,
 }
 

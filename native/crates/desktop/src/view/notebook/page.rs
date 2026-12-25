@@ -14,6 +14,8 @@ use iced::{Element, Length, Padding};
 
 const WIDTH: f32 = 1060.0;
 const PAD: f32 = 28.0;
+/// The room of the title, its two tabs and the gap before the projects.
+const TITLE: f32 = 390.0;
 const LIST: f32 = 300.0;
 const SCOPES: usize = 5;
 
@@ -46,12 +48,14 @@ fn head(app: &App, look: &Look) -> Element<'static, Msg> {
         ui::segment(label, selected, send(NotebookMsg::Narrow(which)))
     };
     let mut choices = vec![scope("Everything".into(), Scope::Everything)];
+    let mut wide = TITLE + choice_width("Everything") + choice_width("General");
     for folder in scopes(app) {
         let name = project_name(app, Some(&folder));
+        wide += choice_width(&name);
         choices.push(scope(name, Scope::Project(folder)));
     }
     choices.push(scope("General".into(), Scope::General));
-    row![
+    let title = row![
         ui::note_heading(look, "Notes and tasks"),
         ui::segmented(
             look,
@@ -59,13 +63,23 @@ fn head(app: &App, look: &Look) -> Element<'static, Msg> {
             false,
             vec![shown("Tasks", Shown::Tasks), shown("Notes", Shown::Notes)],
         ),
-        Space::new().width(Length::Fill),
-        ui::segmented(look, ui::SegStyle::Soft, false, choices),
     ]
     .spacing(SP4)
-    .align_y(Vertical::Center)
-    .wrap()
-    .into()
+    .align_y(Vertical::Center);
+    // The projects stand at the end of the title's line, and under it when they do not fit.
+    let choices = ui::segmented(look, ui::SegStyle::Soft, false, choices);
+    let room = (app.grid_area().w + 2.0 * crate::theme::GAP).min(WIDTH) - 2.0 * PAD;
+    if wide <= room {
+        return row![title, Space::new().width(Length::Fill), choices]
+            .align_y(Vertical::Center)
+            .into();
+    }
+    column![title, choices].spacing(SP4).into()
+}
+
+/// The most room one choice of the project switch takes.
+fn choice_width(label: &str) -> f32 {
+    ui::text_width(label, Role::Label, None) + 32.0
 }
 
 fn add_line(app: &App, look: &Look) -> Element<'static, Msg> {

@@ -89,7 +89,7 @@ pub fn floating(app: &App, now: Instant) -> Element<'static, Msg> {
         .on_press(Msg::Pip(PipMsg::Press))
         .on_release(Msg::Pip(PipMsg::Release))
         .on_right_press(Msg::Pip(PipMsg::Menu))
-        .interaction(iced::mouse::Interaction::Grab);
+        .interaction(iced::mouse::Interaction::Idle);
     crate::ui::focus::stop(art)
         .press(|| vec![Msg::PetPressed])
         .into()
