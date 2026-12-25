@@ -132,6 +132,7 @@ mod recordings;
 mod remote;
 pub mod resume_closed;
 pub mod resume_picker;
+pub mod silence;
 mod unseen_done;
 pub(crate) use remote::{remote_chat_request, remote_start, remote_start_verified};
 pub use remote::{PinEmail, RemotePhase, RemoteUiMsg};

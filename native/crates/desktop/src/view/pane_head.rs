@@ -67,6 +67,22 @@ fn short_name(kind: Agent) -> &'static str {
     }
 }
 
+/// The clock and "Silent for 12 min" of a session that works and says nothing.
+pub(super) fn silent_mark<'a>(look: &Look, minutes: u64) -> Element<'a, Msg> {
+    iced::widget::row![
+        ui::icon_ink(look, icons::CLOCK, ui::tokens::ICON_SM, Ink::Needs),
+        ui::line(
+            look,
+            Role::Caption,
+            Ink::Needs,
+            crate::silence::words(minutes)
+        ),
+    ]
+    .spacing(ui::tokens::SP1)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
 /// What the session does, as the sidebar says it.
 pub(super) fn state_of(app: &App, pane: &Pane) -> State {
     app.sidebar
@@ -152,6 +168,12 @@ pub(super) fn pane_header<'a>(
         add(ui::chip(&look, Tone::Needs, words).into(), width, &mut used);
     }
 
+    if let Some(minutes) = crate::app::silence::silent_minutes(app, pane) {
+        let width = ui::text_width(&crate::silence::words(minutes), Role::Caption, None)
+            + ui::tokens::ICON_SM
+            + ui::tokens::SP1;
+        add(silent_mark(&look, minutes), width, &mut used);
+    }
     let state = state_of(app, pane);
     let word = fit.state_word.then(|| state.label());
     let width = 8.0

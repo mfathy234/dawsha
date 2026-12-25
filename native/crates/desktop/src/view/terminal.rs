@@ -145,7 +145,13 @@ pub(super) fn terminal_snapshot<'a>(
             .flatten();
         let mark = |row, color: Option<crate::highlights::Color>| {
             let tint = color.map(|color| color.tint());
-            crate::ui::highlighted(row, tint, !dark, Length::Fixed(cell_h))
+            crate::ui::highlighted(
+                row,
+                tint,
+                !dark,
+                Length::Fixed(cell_h),
+                crate::theme::PANE_PAD,
+            )
         };
         if dawsha_terminal::bidi::has_arabic(raw) {
             let row = ArabicRow {
