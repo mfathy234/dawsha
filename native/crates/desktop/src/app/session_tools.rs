@@ -21,7 +21,7 @@ use std::sync::mpsc::Sender;
 /// The most characters of one check's output an agent reads.
 const OUTPUT_MAX: usize = 4_000;
 const HOW: &str =
-    "Use the tools of the dawsha-plan, dawsha-checks, dawsha-notes and dawsha-db MCP servers.";
+    "Use the tools of the dawsha-plan, dawsha-checks, dawsha-notes, dawsha-db and dawsha-knowledge MCP servers.";
 
 /// A plan an agent set itself, and the to-do list its log held then. A newer list in the log takes over again.
 #[derive(Debug, Clone)]
@@ -33,7 +33,7 @@ struct AgentPlan {
 /// The servers new agent panes start with, and the plans agents set.
 #[derive(Debug, Default)]
 pub struct SessionTools {
-    /// The plan, checks, notes and database servers, once their files are written.
+    /// The plan, checks, notes, database and facts servers, once their files are written.
     pub entries: Option<SessionEntries>,
     /// Whether writing them has finished or failed.
     pub settled: bool,
@@ -184,6 +184,9 @@ pub(crate) fn request(app: &mut App, request: Request, reply: Sender<Reply>) -> 
     let words: Vec<&str> = request.args.iter().map(String::as_str).collect();
     let access = app.settings.session_tools;
     let folder = super::notebook_links::pane_project(app, session).unwrap_or_default();
+    if let ["knowledge", rest @ ..] = words.as_slice() {
+        return super::knowledge_agents::request(app, rest, session, agent, reply);
+    }
     if let ["notes", rest @ ..] = words.as_slice() {
         let (result, saved) = super::notebook_agents::request(app, rest, session, &folder, agent);
         answer(app, &reply, result);

@@ -88,6 +88,18 @@ pub fn name_of(folder: &str) -> String {
     last.to_owned()
 }
 
+/// The project of a folder: the main checkout of its repository, else the added project that holds it.
+pub fn place_of(folder: &str, projects: &[String]) -> place::Place {
+    let found = place::place(folder);
+    if dawsha_core::local_path::is_local(&found.checkout) && found.checkout.join(".git").exists() {
+        return found;
+    }
+    match crate::agent_control::rules::project_for_folder(projects, folder) {
+        Some(project) => place::place(project),
+        None => found,
+    }
+}
+
 /// Writes the text a project's next Claude session starts with, or takes it away.
 pub fn refresh_start(
     store: &Store,
@@ -145,7 +157,7 @@ fn others(scope: &Scope, key: &str) -> Vec<Other> {
     let mut seen = vec![key.to_owned()];
     let mut others = Vec::new();
     for folder in &scope.projects {
-        let other = place::place(folder).key;
+        let other = place_of(folder, &scope.projects).key;
         if seen.contains(&other) {
             continue;
         }
@@ -203,7 +215,7 @@ pub struct Done {
 
 /// Makes the change and reads the project again. A refused change leaves everything as it was.
 pub fn run(scope: &Scope, action: &Action) -> Result<Done, String> {
-    let at = place::place(&scope.project);
+    let at = place_of(&scope.project, &scope.projects);
     let mut store = Store::open(&scope.folder).map_err(said)?;
     let refused = change(&mut store, &at.key, &at.root, action, scope.now)
         .err()
@@ -247,7 +259,7 @@ pub fn refresh_all(scope: &Scope) -> Result<Totals, String> {
         keys: scope
             .projects
             .iter()
-            .map(|folder| (folder.clone(), place::place(folder).key))
+            .map(|folder| (folder.clone(), place_of(folder, &scope.projects).key))
             .collect(),
     })
 }

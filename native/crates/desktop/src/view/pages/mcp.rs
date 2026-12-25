@@ -1,6 +1,7 @@
 //! The MCP page: the servers Dawsha gives the agents it starts, each with its switch and its tools, then the agents' own.
 
 use crate::app::db::Refused;
+use crate::app::knowledge::KnowledgeMsg;
 use crate::app::session_tools::SessionToolMsg;
 use crate::app::settings_screen::{HttpSetting, SettingsMsg};
 use crate::app::AgentMsg;
@@ -89,6 +90,7 @@ pub(super) fn page(app: &App, p: Palette) -> Element<'_, Msg> {
             super::mcp_orchestrator::card(app, &look),
             notes_card(app, &look),
             db_card(app, &look),
+            knowledge_card(app, &look),
         ]
         .spacing(SP2)
     ]
@@ -186,6 +188,36 @@ fn notes_card(app: &App, look: &Look) -> Element<'static, Msg> {
         "Notes",
         "dawsha-notes",
         "Your notes and tasks, for every session. Agents cannot delete, and never see what you keep to yourself.",
+        rows,
+    );
+    switch_card(look, icons::NAV_NOTES, words)
+}
+
+/// What each tool of `dawsha-knowledge` does, in the order of `knowledge_mcp::TOOLS`.
+const KNOWLEDGE_TOOLS: [&str; 3] = [
+    "Look up this project's facts",
+    "Suggest a fact for you to keep",
+    "Report a fact as right or wrong",
+];
+
+fn knowledge_card(app: &App, look: &Look) -> Element<'static, Msg> {
+    let rows = dawsha_cli::knowledge_mcp::TOOLS
+        .iter()
+        .zip(KNOWLEDGE_TOOLS)
+        .enumerate()
+        .map(|(tool, (id, about))| {
+            let on = app.settings.session_tools.knowledge_tool(tool);
+            let switch = ui::toggle(look, on, move |on| {
+                Msg::Knowledge(KnowledgeMsg::Tool(tool, on))
+            });
+            tool_row(look, id, about, switch)
+        })
+        .collect();
+    let words = switches(
+        look,
+        "Knowledge",
+        "dawsha-knowledge",
+        "Short facts about each project, shared by every session. Agents suggest; you keep.",
         rows,
     );
     switch_card(look, icons::NAV_NOTES, words)

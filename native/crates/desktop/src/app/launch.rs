@@ -89,6 +89,7 @@ fn spawn(
     }
     extra.extend(app.http_agents.start_args(app.settings.http.access, kind));
     extra.extend(super::session_tools::start_args(app, kind));
+    extra.extend(super::knowledge_agents::start_args(app, kind, &cwd));
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
     let mut access = app.settings.full_access;
     if opening.full_access {

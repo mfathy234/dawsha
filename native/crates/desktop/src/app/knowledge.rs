@@ -4,6 +4,7 @@
 use super::{notebook, notebook_links as links, prefs::change_settings, App, Msg};
 use crate::knowledge_work::{self as work, Action, Done, Row, Scope, Totals, View};
 use crate::pane::Kind;
+use dawsha_cli::Reply;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_knowledge::{place, Draft, Fact, Kind as FactKind, Source, State as FactState};
@@ -12,6 +13,7 @@ use iced::widget::text_editor;
 use iced::Task;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 /// How often the start texts are written again, so age and gone files are noticed.
@@ -220,6 +222,8 @@ pub enum KnowledgeMsg {
     Learn(u64),
     LearnSubmit(u64),
     Loaded(u64, Result<Box<Done>, String>),
+    /// An agent's call was done off the window's thread.
+    Answered(Sender<Reply>, Box<super::knowledge_agents::Answer>),
     Refreshed(Result<Totals, String>),
 }
 
@@ -513,7 +517,7 @@ fn switched(app: &mut App, how: impl FnOnce(&mut crate::settings::Settings)) -> 
 }
 
 fn enabled(app: &mut App, folder: &str, on: bool) -> Task<Msg> {
-    let key = place::place(folder).key;
+    let key = work::place_of(folder, &app.settings.recent_folders).key;
     app.knowledge.keys.insert(folder.to_owned(), key.clone());
     switched(app, |s| s.knowledge = s.knowledge.with_project(&key, on))
 }
@@ -524,6 +528,22 @@ fn agent_on(app: &mut App, kind: Kind, on: bool) -> Task<Msg> {
         Kind::Codex => s.knowledge.codex = on,
         Kind::Antigravity | Kind::Shell => {}
     })
+}
+
+/// Tells the agent what became of its call, and shows what it changed.
+fn answered(
+    app: &mut App,
+    reply: &Sender<Reply>,
+    answer: super::knowledge_agents::Answer,
+) -> Task<Msg> {
+    super::session_tools::answer(app, reply, answer.result);
+    match answer.waiting {
+        Some(waiting) => {
+            app.knowledge.waiting = waiting;
+            reread(app)
+        }
+        None => Task::none(),
+    }
 }
 
 /// Why a session cannot be asked now.
@@ -652,6 +672,7 @@ pub(super) fn update(app: &mut App, message: KnowledgeMsg) -> Task<Msg> {
         KnowledgeMsg::Learn(session) => return learn(app, session),
         KnowledgeMsg::LearnSubmit(session) => learn_submit(app, session),
         KnowledgeMsg::Loaded(asked, done) => loaded(app, asked, done),
+        KnowledgeMsg::Answered(reply, answer) => return answered(app, &reply, *answer),
         KnowledgeMsg::Refreshed(Ok(totals)) => {
             app.knowledge.waiting = totals.waiting;
             app.knowledge.keys = totals.keys;
