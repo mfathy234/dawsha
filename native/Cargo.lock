@@ -1696,6 +1696,7 @@ dependencies = [
  "dawsha-migrate",
  "dawsha-missions",
  "dawsha-models",
+ "dawsha-orchestrator",
  "dawsha-profiler",
  "dawsha-recap",
  "dawsha-recordings",
@@ -1889,6 +1890,7 @@ dependencies = [
 name = "dawsha-orchestrator"
 version = "2.0.2"
 dependencies = [
+ "chrono",
  "dawsha-core",
  "dawsha-git",
  "dawsha-missions",

@@ -106,6 +106,7 @@ pub mod link;
 pub mod live_info;
 pub mod live_requests;
 pub mod mcp_attach;
+pub mod orchestrator_settings;
 pub mod mcp_details;
 pub mod mcp_form;
 pub mod mcp_service;

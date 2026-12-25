@@ -16,6 +16,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("http", "HTTP agent access"),
     ("missionAgentAccess", "mission access for agents"),
     ("sessionAgentTools", "plan and checks access for agents"),
+    ("orchestrator", "the Orchestrator's switches"),
     ("remoteAccess", "remote access"),
     ("remoteAccessAutoReconnect", "remote access"),
     ("presets", "presets"),
