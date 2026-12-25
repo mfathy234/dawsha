@@ -46,10 +46,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     }
     let run = app.orch_run_here();
     let orchestrated = run.is_some() || app.settings.orchestrator.enabled;
-    let tab = match app.settings.sessions.panel_tab {
-        SideTab::Work if !orchestrated => SideTab::Session,
-        tab => tab,
-    };
+    let tab = app.side_tab();
     let close = ui::icon_btn(
         &look,
         icons::CLOSE,
