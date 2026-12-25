@@ -9,6 +9,18 @@ use crate::sessions_prefs::{GridStyle, SideTab, PANEL_MIN, SESSION_MIN};
 use crate::theme::{GAP, PANEL_WIDTH, PANE_PAD, RAIL};
 
 impl App {
+    /// The tab the panel shows: Work has nothing to show without the Orchestrator, so In this chat stands in for it.
+    pub(crate) fn side_tab(&self) -> SideTab {
+        match self.settings.sessions.panel_tab {
+            SideTab::Work
+                if self.orch_run_here().is_none() && !self.settings.orchestrator.enabled =>
+            {
+                SideTab::InChat
+            }
+            tab => tab,
+        }
+    }
+
     /// Whether the docked panel stands at the right: beside the sessions only, and the timeline anywhere.
     pub fn drawer_shown(&self) -> bool {
         self.panel.open
@@ -38,7 +50,7 @@ impl App {
         } else {
             self.drawer_shown() && self.panel.tab != PanelTab::Timeline
         };
-        shown.then_some(self.settings.sessions.panel_tab)
+        shown.then(|| self.side_tab())
     }
 
     /// Whether the Side panel is unfolded. It folds to its rail while the other panel leaves no room for both.

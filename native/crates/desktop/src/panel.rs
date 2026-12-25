@@ -5,7 +5,6 @@ use crate::accounts_view::AccountsView;
 use crate::mcp_form::McpForm;
 use crate::mcp_service::McpSnapshot;
 use crate::services::AccountOp;
-use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
 use dawsha_agents::inventory::ChatInventory;
@@ -16,7 +15,7 @@ use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
 use std::time::{Duration, Instant};
 
-/// How long the Session tab waits before it reads the session log again while it is open (the Dawsha 1 Session tab refreshes every 3 s).
+/// How long the panel waits before it reads the session log again while it is shown.
 pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
 /// How often the In this chat tab refreshes cross-agent workers (Dawsha 1 scans every 10 seconds).
 pub const WORKERS_REFRESH: Duration = Duration::from_secs(10);
@@ -32,7 +31,7 @@ pub enum PanelTab {
     Usage,
     /// The installed skills and agents, and the Dawsha skill.
     Skills,
-    /// The focused session's context and the files it wrote.
+    /// The session panel beside the sessions.
     #[default]
     Session,
     /// The focused session's live chat inventory.
@@ -67,6 +66,8 @@ pub struct Panel {
     pub tab: PanelTab,
     /// Whether the Side panel layout shows In this chat.
     pub side_chat: bool,
+    /// Whether the Side panel shows the Plan tab.
+    pub side_plan: bool,
     /// The Usage tab's data.
     pub usage: UsageState,
     /// The Accounts tab's data.
@@ -75,7 +76,7 @@ pub struct Panel {
     pub skills: SkillsState,
     /// The MCP servers section of Settings' data.
     pub mcp: McpState,
-    /// The Session tab's data.
+    /// What the session panel reads about the focused pane.
     pub session: SessionState,
     /// The Recordings tab's data.
     pub recordings: RecordingsState,
@@ -407,6 +408,8 @@ pub enum FileFilter {
 /// What the user opened and folded in the In this chat tab.
 #[derive(Debug, Default)]
 pub struct InChatUi {
+    /// The plan from outside the project that is being shown.
+    pub plan: Option<PlanView>,
     /// Cards folded to their title.
     pub folded: std::collections::BTreeSet<ChatCard>,
     /// The connector whose calls are listed.
@@ -551,6 +554,14 @@ pub fn folded_steps<'a>(statuses: impl Iterator<Item = &'a str>) -> usize {
     }
 }
 
+/// A plan shown read-only over the window.
+#[derive(Debug, Clone)]
+pub struct PlanView {
+    pub path: String,
+    pub title: String,
+    pub blocks: std::sync::Arc<Vec<dawsha_chat::markdown::Block>>,
+}
+
 /// A press in the In this chat tab.
 #[derive(Debug, Clone)]
 pub enum InChatMsg {
@@ -574,6 +585,11 @@ pub enum InChatMsg {
     Menu(Vec<(String, RowAction)>),
     CloseMenu,
     Do(RowAction),
+    /// Opens the session's written plan.
+    OpenPlan,
+    /// The plan was read, or why it could not be.
+    PlanRead(Result<PlanView, String>),
+    ClosePlan,
     /// Opens a card's own menu.
     CardMenu(ChatCard),
     /// Unfolds a card and scrolls to it.
@@ -641,6 +657,7 @@ impl InChatUi {
         self.menu = None;
         self.next = None;
         self.stop = None;
+        self.plan = None;
         self.mcp_sent = None;
     }
 }
@@ -648,21 +665,11 @@ impl InChatUi {
 /// The pane a panel tells about, with the agent session it runs.
 pub type PanelOf = (dawsha_core::ids::SessionId, Option<String>);
 
-/// What the Session tab has loaded for the focused pane.
+/// What the session panel has loaded for the focused pane.
 #[derive(Debug, Default)]
 pub struct SessionState {
     /// Whose log everything below came from.
     pub of: Option<PanelOf>,
-    /// The files the session wrote, newest first, as last read.
-    pub outputs: Vec<SessionOutput>,
-    /// True once a read has finished, so an empty list can say it has nothing to show.
-    pub loaded: bool,
-    /// Why the last read failed, when it did.
-    pub error: Option<String>,
-    /// True while a read is running.
-    pub loading: bool,
-    /// When the last read finished.
-    pub loaded_at: Option<Instant>,
     /// Cross-agent workers linked to the focused session.
     pub workers: Vec<WorkerRow>,
     /// What is opened and folded in the In this chat tab.
@@ -681,6 +688,8 @@ pub struct SessionState {
     pub workers_error: Option<String>,
     /// Parsed to-dos, transcript helpers, connectors, skills and pull requests.
     pub inventory: ChatInventory,
+    /// The written plan among the session's files.
+    pub plan_file: Option<crate::plan_file::PlanDoc>,
     /// The Files card's tree of `inventory.files`, made with the read.
     pub file_tree: crate::chat_files::FileTree,
     /// The read before this one, kept until the next read lets it go off the window's thread.
@@ -693,8 +702,6 @@ pub struct SessionState {
     pub inventory_generation: u64,
     /// Why the focused transcript inventory could not be read.
     pub inventory_error: Option<String>,
-    /// The output whose actions are showing.
-    pub menu: Option<String>,
 }
 
 /// What the Recordings tab has loaded and the delete waiting for confirmation.
@@ -755,6 +762,11 @@ impl Panel {
         (self.open && self.tab == PanelTab::InChat) || self.side_chat
     }
 
+    /// True when something that shows the transcript inventory is on screen.
+    pub fn inventory_shown(&self) -> bool {
+        self.chat_shown() || self.side_plan
+    }
+
     /// True when In this chat is visible and its worker scan is due.
     pub fn workers_due(&self, now: Instant) -> bool {
         self.chat_shown()
@@ -767,7 +779,7 @@ impl Panel {
 
     /// True when the visible inventory transcript has not been refreshed within the session interval.
     pub fn inventory_due(&self, now: Instant) -> bool {
-        self.chat_shown()
+        self.inventory_shown()
             && !self.session.inventory_loading
             && self.session.inventory_loaded_at.is_none_or(|at| {
                 // A long log goes on where the last pass stopped.

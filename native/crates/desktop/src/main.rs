@@ -7,7 +7,7 @@ use dawsha_desktop::link::Link;
 use dawsha_desktop::single::{self, Ask, Claim};
 use dawsha_desktop::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_desktop::view::view;
-use dawsha_desktop::wake;
+use dawsha_desktop::{redraw, wake};
 use iced::{keyboard, time, window, Size, Subscription, Task};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
@@ -133,6 +133,11 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::SetLayout(layout));
     }
     starts.extend(demo_starts());
+    // DAWSHA_ORCH_EXAMPLE=<state> shows a made-up run of the Orchestrator, to photograph its screens (debug builds).
+    #[cfg(debug_assertions)]
+    if let Ok(kind) = std::env::var("DAWSHA_ORCH_EXAMPLE") {
+        starts.push(Msg::OrchUi(dawsha_desktop::orch::OrchUiMsg::Example(kind)));
+    }
     let greets = dawsha_desktop::old_app::take_greeting() && warnings.is_empty();
     if greets {
         starts.push(Msg::DataImport(Box::new(
@@ -196,6 +201,13 @@ fn boot() -> (App, Task<Msg>) {
         ),
     )));
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
+    app.chat_search.folder = Some(dawsha_supervisor::paths::data_dir().join("chat-search"));
+    app.slow.data = Some(dawsha_supervisor::paths::data_dir());
+    app.slow.claude_cache = std::env::var_os("LOCALAPPDATA").map(|local| {
+        std::path::PathBuf::from(local)
+            .join("claude-cli-nodejs")
+            .join("Cache")
+    });
     app.pending_autostart = pending;
     app.main_window = Some(main);
     app.sessions.opener = Some(dawsha_desktop::external::open_web_url);
@@ -244,6 +256,13 @@ fn boot() -> (App, Task<Msg>) {
         ));
     }
     (app, Task::batch(tasks))
+}
+
+/// One message, and the windows it changed handed to the toolkit.
+fn step(app: &mut App, message: Msg) -> Task<Msg> {
+    let task = update(app, message);
+    redraw::publish(app);
+    task
 }
 
 fn framed(app: &App, window: window::Id) -> iced::Element<'_, Msg> {
@@ -449,7 +468,8 @@ fn main() -> iced::Result {
         *held = Some(receiver);
     }
     // Waiting for the screen would hold up both windows, for as long as the slower of two screens takes.
-    let mut app = iced::daemon(boot, update, framed).settings(iced::Settings {
+    iced_winit::set_redraw_filter(redraw::take);
+    let mut app = iced::daemon(boot, step, framed).settings(iced::Settings {
         vsync: false,
         ..iced::Settings::default()
     });

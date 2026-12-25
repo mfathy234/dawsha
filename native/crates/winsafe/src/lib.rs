@@ -8,6 +8,7 @@ pub mod listening_tcp;
 #[cfg(windows)]
 pub mod pipe;
 pub mod presence;
+pub mod process_cost;
 pub mod process_tree;
 pub mod screen;
 pub mod shell;

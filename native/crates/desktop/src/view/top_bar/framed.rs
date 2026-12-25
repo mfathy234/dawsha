@@ -16,13 +16,19 @@ fn has_panel_toggle(app: &App) -> bool {
     is_sessions(app.layout) && !app.show_settings && !beside
 }
 
+/// Beside the session tabs there is room for one ring per agent only.
+const RINGS_ONLY: limits::Parts = limits::Parts {
+    words: false,
+    both: false,
+};
+
 /// The room the rings and the panel toggle take beside the session tabs.
 pub(in crate::view) fn rings_room(app: &App) -> f32 {
     let all = limits::usage(app);
     let rings = if all.is_empty() {
         0.0
     } else {
-        limits::width(&all, false) + SP3
+        limits::width(&all, RINGS_ONLY) + SP3
     };
     rings + H_MD + SP3
 }
@@ -71,8 +77,12 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     }
     let usage = limits::usage(app);
     if !usage.is_empty() && app.layout != Layout::Files {
-        let percent = !tabs && width >= 640.0;
-        bar = bar.push(limits::rings(app, &look, usage, percent));
+        let parts = if !tabs && width >= 640.0 {
+            shown.limits
+        } else {
+            RINGS_ONLY
+        };
+        bar = bar.push(limits::rings(app, &look, usage, parts));
     }
     if has_panel_toggle(app) {
         bar = bar.push(ui::icon_toggle(

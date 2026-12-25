@@ -188,10 +188,8 @@ fn router(context: Context) -> Router {
         .route("/dawsha", get(redirect))
         .route("/dawsha/", get(page))
         .route("/dawsha/sw.js", get(service_worker))
-        .route("/dawsha/assets/remote-p7Zz5caD.js", get(remote_js))
-        .route("/dawsha/assets/remoteChat-CABy6T2u.js", get(chat_js))
-        .route("/dawsha/assets/remotePairing-Or8lZu0T.js", get(pairing_js))
-        .route("/dawsha/assets/remote-C5QVmHdM.css", get(remote_css))
+        .route("/dawsha/assets/remote-lu91AWtB.js", get(remote_js))
+        .route("/dawsha/assets/remote-CwUIQych.css", get(remote_css))
         .route("/dawsha/api/health", get(health))
         .route("/dawsha/api/pair", post(api::pair))
         .route("/dawsha/api/logout", post(api::logout))
@@ -310,22 +308,12 @@ async fn service_worker(State(context): State<Context>) -> Response {
 }
 
 async fn remote_js(State(context): State<Context>) -> Response {
-    let body = include_bytes!("../client/assets/remote-p7Zz5caD.js");
-    asset(&context, body, SCRIPT, IMMUTABLE)
-}
-
-async fn chat_js(State(context): State<Context>) -> Response {
-    let body = include_bytes!("../client/assets/remoteChat-CABy6T2u.js");
-    asset(&context, body, SCRIPT, IMMUTABLE)
-}
-
-async fn pairing_js(State(context): State<Context>) -> Response {
-    let body = include_bytes!("../client/assets/remotePairing-Or8lZu0T.js");
+    let body = include_bytes!("../client/assets/remote-lu91AWtB.js");
     asset(&context, body, SCRIPT, IMMUTABLE)
 }
 
 async fn remote_css(State(context): State<Context>) -> Response {
-    let body = include_bytes!("../client/assets/remote-C5QVmHdM.css");
+    let body = include_bytes!("../client/assets/remote-CwUIQych.css");
     asset(&context, body, "text/css; charset=utf-8", IMMUTABLE)
 }
 

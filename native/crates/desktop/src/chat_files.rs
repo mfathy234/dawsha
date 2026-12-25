@@ -254,6 +254,8 @@ pub struct InventoryRead {
     pub tree: FileTree,
     /// What each row says now, to tell what moved since the read before.
     pub marks: HashMap<String, String>,
+    /// The session's written plan, with its title.
+    pub plan: Option<crate::plan_file::PlanDoc>,
 }
 
 impl InventoryRead {
@@ -262,6 +264,7 @@ impl InventoryRead {
         let home = std::env::var("USERPROFILE").unwrap_or_default();
         Self {
             tree: FileTree::build(&inventory.files, folder, &home),
+            plan: crate::plan_file::describe(&inventory.files, folder),
             marks: crate::panel::InChatUi::marks(&inventory),
             inventory,
         }

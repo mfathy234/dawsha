@@ -11,6 +11,7 @@ fn main() {
         Some("--checks-mcp") => Some(McpServer::Checks),
         Some("--orchestrator-mcp") => Some(McpServer::Orchestrator),
         Some("--worker-mcp") => Some(McpServer::Worker),
+        Some("--notes-mcp") => Some(McpServer::Notes),
         _ => None,
     };
     if let Some(server) = server {
@@ -63,6 +64,7 @@ enum McpServer {
     Orchestrator,
     /// The tools of one of its tasks.
     Worker,
+    Notes,
 }
 
 fn run_mcp(server: McpServer) {
@@ -92,6 +94,7 @@ fn run_mcp(server: McpServer) {
             dawsha_cli::orchestrator_mcp::serve_stdio(input, output, send, true)
         }
         McpServer::Worker => dawsha_cli::orchestrator_mcp::serve_stdio(input, output, send, false),
+        McpServer::Notes => dawsha_cli::notes_mcp::serve_notes(input, output, send),
     };
     if result.is_err() {
         std::process::exit(1);

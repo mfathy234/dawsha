@@ -11,6 +11,7 @@ pub mod board;
 pub mod board_bar;
 pub mod board_meta;
 pub mod board_tabs;
+mod bubble;
 pub mod button;
 pub mod card;
 pub mod chart;
@@ -68,12 +69,15 @@ pub mod look;
 pub mod markdown;
 pub mod marks;
 pub mod menu;
+mod meter;
 pub mod mission;
 pub mod motion;
 mod moves;
 pub mod nav;
+mod note_kit;
 pub mod note_list;
 pub mod notice;
+pub mod orch;
 pub mod overlay;
 pub mod palette;
 pub mod pane;
@@ -163,6 +167,7 @@ pub use board_bar::{
 };
 pub use board_meta::{MetaPart, WorkMark};
 pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
+pub use bubble::bubble;
 pub use button::{
     block_row, btn, content_button, detail_select, icon_btn, icon_btn_above, icon_btn_badged,
     icon_btn_counted, icon_toggle, run_button, run_config_picker, split, split_with_icon, tip_on,
@@ -218,7 +223,13 @@ pub use menu::{
     menu_row, menu_separator, popup_centered, popup_layer, press_row, press_row_calm,
     press_row_lit, toast, Anchor,
 };
+pub use meter::{meter, sheet};
 pub use moves::on_moves;
+pub use note_kit::{
+    body_box, card as note_card, check as round_check, chip as link_chip, item as note_item,
+    menu_row as note_menu_row, opens, pill as note_pill, rule, sheet as note_sheet, sheet_body,
+    sheet_title, struck, title as note_heading, title_box, CHECK as NOTE_LEAD,
+};
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;

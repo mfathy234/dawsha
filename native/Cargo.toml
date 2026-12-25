@@ -28,3 +28,5 @@ debug = 0
 # (vendor/cryoglyph/src/shader.wgsl, coverage_exponent).
 [patch.crates-io]
 cryoglyph = { path = "vendor/cryoglyph" }
+# The window loop with one change: it repaints only the windows a message changed (see set_redraw_filter).
+iced_winit = { path = "vendor/iced_winit" }

@@ -133,8 +133,9 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
     let closing = if close.is_some() { 28.0 } else { 0.0 };
-    let start: String = pane.name.chars().take(8).collect();
-    let start = if start == pane.name {
+    let shown_name = app.shown_name(pane);
+    let start: String = shown_name.chars().take(8).collect();
+    let start = if start == shown_name {
         start
     } else {
         format!("{start}…")
@@ -161,7 +162,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
         })
         .filter(|(_, width)| room - width >= least);
     room -= plan.as_ref().map_or(0.0, |(_, width)| *width);
-    let name = ui::fit_width(&pane.name, room.max(16.0), Role::Label, None);
+    let name = ui::fit_width(&shown_name, room.max(16.0), Role::Label, None);
     face = face.push(ui::line(look, Role::Label, ink, name));
     if let Some(word) = word {
         let of = pane.snapshot.session.0;
@@ -192,7 +193,7 @@ fn tab<'a>(app: &'a App, look: &Look, i: usize, width: f32) -> Option<Element<'a
     } else {
         String::new()
     };
-    Some(ui::tip_on(look, tab, format!("{}{key}", pane.name)))
+    Some(ui::tip_on(look, tab, format!("{shown_name}{key}")))
 }
 
 /// The strip, `room` wide.

@@ -148,6 +148,7 @@ fn known_project(app: &App, folder: &str) -> bool {
 
 /// Opens the Mini window when the main one was minimised and the person asked for that.
 pub(super) fn minimized(app: &mut App, minimized: bool) -> Task<Msg> {
+    app.main_minimized = minimized;
     if minimized && app.settings.mini_on_minimize && app.mini_window.is_none() {
         return open_mini(app);
     }
@@ -243,6 +244,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             }
             app.window_visible = true;
             app.window_is_focused = true;
+            app.main_minimized = false;
             let task = focus_changed(app, true);
             super::status::apply_motion(app);
             crate::ui::focus::set_high_contrast(dawsha_winsafe::high_contrast());
@@ -259,6 +261,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             task
         }
         window::Event::Resized(size) => {
+            app.main_minimized = size.width < 1.0 || size.height < 1.0;
             app.window = size;
             resize_all(app);
             Task::none()
@@ -539,6 +542,7 @@ pub(super) fn quit(app: &mut App) -> Task<Msg> {
     save_mini_bounds(app);
     super::drawer::close_all(app);
     super::restore::flush(app);
+    super::notebook::flush(app);
     // A closing window answers every waiting agent request with Deny.
     app.http_agents.hub.close_all();
     super::files::review::keep_typed(app);

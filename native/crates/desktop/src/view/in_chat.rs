@@ -12,6 +12,7 @@ pub(super) use todo::finished as finished_steps;
 
 use crate::app::{App, Msg};
 use crate::panel::{ChatCard, InChatMsg, SessionState};
+use crate::plan_file::inside;
 use crate::theme::Palette;
 use crate::ui::{self, icons, Ink, Look, Role};
 use iced::widget::{column, container, mouse_area, row, Column, Space};
@@ -116,13 +117,6 @@ fn folder(app: &App) -> &str {
 }
 
 /// The path inside the project folder, with forward slashes, or nothing when it is outside.
-fn inside(root: &str, path: &str) -> Option<String> {
-    path.get(..root.len())
-        .filter(|head| !root.is_empty() && head.eq_ignore_ascii_case(root))
-        .and_then(|_| path[root.len()..].strip_prefix(['\\', '/']))
-        .map(|path| path.replace('\\', "/"))
-}
-
 /// Antigravity shows its cards only once its log gives something.
 fn supported(app: &App) -> bool {
     app.panes

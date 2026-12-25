@@ -2,37 +2,18 @@
 
 use super::actions::try_out;
 use crate::app::App;
-use dawsha_orchestrator::{Action, Run};
+use dawsha_orchestrator::Action;
 use serde_json::{json, Value};
 
-/// A run as a phone shows it: no folders, no terminal text.
-fn row(run: &Run) -> Value {
-    let project = run
-        .project
-        .rsplit(['/', '\\'])
-        .find(|part| !part.is_empty())
-        .unwrap_or_default();
-    let tasks: Vec<Value> = run
-        .tasks
-        .iter()
-        .map(|task| json!({ "id": task.id, "title": task.title, "state": task.state, "summary": task.summary }))
-        .collect();
-    let questions: Vec<Value> = run
-        .questions
-        .iter()
-        .filter(|q| q.for_person && q.answer.is_none())
-        .map(|q| {
-            json!({ "id": q.id, "task": q.task, "question": q.text, "why": q.why, "options": q.options })
-        })
-        .collect();
-    json!({
-        "id": run.id, "project": project, "goal": run.goal, "state": run.state,
-        "tasks": tasks, "questions": questions,
-    })
-}
-
 pub fn runs(app: &App) -> Value {
-    let runs: Vec<Value> = app.orchestrator.runs.iter().map(|run| row(run)).collect();
+    let runs: Vec<Value> = app
+        .orchestrator
+        .runs
+        .iter()
+        .rev()
+        .take(crate::orch::phone::MOST_RUNS)
+        .map(|run| crate::orch::phone::row(run))
+        .collect();
     json!({ "runs": runs })
 }
 

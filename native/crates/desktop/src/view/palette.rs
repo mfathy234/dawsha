@@ -1,19 +1,24 @@
 //! The command palette: the search row, the grouped results and the hints at the foot.
 
+mod chats;
+
 use super::home_marks::agent_mark;
+use crate::app::palette::chats::hit_of;
 use crate::app::palette::{
     CommandMsg, Line, Palette as State, FOOT_HEIGHT, HEAD_HEIGHT, INPUT_ID, LABEL_HEIGHT, LIST_END,
     LIST_ID, ROW_HEIGHT, TOP,
 };
 use crate::app::{App, Msg};
-use crate::commands::{palette_label, Command};
+use crate::commands::Command;
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Look, Role};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, mouse_area, opaque, row, Space};
 use iced::{Element, Length, Padding};
 
-const WIDTH: f32 = 640.0;
+const WIDTH: f32 = 940.0;
+/// The recording picker keeps its narrower list.
+const RECORDING_WIDTH: f32 = 640.0;
 const HINT_WIDTH: f32 = 160.0;
 /// A recording says its project, start, length and size, which needs more room.
 const RECORDING_HINT_WIDTH: f32 = 340.0;
@@ -23,7 +28,7 @@ fn send(message: CommandMsg) -> Msg {
     Msg::Commands(message)
 }
 
-fn head<'a>(app: &'a App, state: &'a State, look: &Look) -> Element<'a, Msg> {
+fn head<'a>(state: &'a State, look: &Look) -> Element<'a, Msg> {
     let content = row![
         ui::icon_ink(look, ui::icons::SEARCH, ui::tokens::ICON_MD, Ink::Text3),
         ui::palette::search_input(
@@ -31,25 +36,24 @@ fn head<'a>(app: &'a App, state: &'a State, look: &Look) -> Element<'a, Msg> {
             if state.recordings {
                 "Search recordings by title, project, agent or date"
             } else {
-                "Type a command, a session or a project"
+                "Search in every chat"
             },
             &state.query,
             INPUT_ID.into(),
             |query| send(CommandMsg::Query(query)),
         ),
         if state.recordings {
-            Space::new().into()
+            ui::icon_btn(
+                look,
+                ui::icons::CLOSE,
+                "Close",
+                ui::IconSize::Md,
+                false,
+                Some(send(CommandMsg::Close)),
+            )
         } else {
-            ui::palette::keycaps(look, &palette_label(app))
+            ui::line(look, Role::Secondary, Ink::Text2, found_words(state)).into()
         },
-        ui::icon_btn(
-            look,
-            ui::icons::CLOSE,
-            "Close",
-            ui::IconSize::Md,
-            false,
-            Some(send(CommandMsg::Close)),
-        ),
     ]
     .spacing(ui::tokens::SP3)
     .align_y(Vertical::Center);
@@ -62,6 +66,23 @@ fn head<'a>(app: &'a App, state: &'a State, look: &Look) -> Element<'a, Msg> {
         })
         .align_y(Vertical::Center)
         .into()
+}
+
+/// "5 results" for what was found, nothing while nothing is typed.
+fn found_words(state: &State) -> String {
+    if state.query.trim().is_empty() {
+        return String::new();
+    }
+    let shown = state.len();
+    let hidden = state
+        .search
+        .found
+        .total
+        .saturating_sub(state.search.found.hits.len());
+    match shown + hidden {
+        1 => "1 result".into(),
+        count => format!("{count} results"),
+    }
 }
 
 fn label<'a>(look: &Look, words: &str) -> Element<'a, Msg> {
@@ -159,11 +180,15 @@ fn no_recordings<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
 /// Only the labels and rows in view are built; spaces stand for the rest.
 fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Element<'a, Msg> {
     let height = state.view_height(app.window.height);
+    let terms = dawsha_sessions::search::fold::terms(&state.query);
     if state.is_empty() {
         let words = if state.recordings {
             no_recordings(app, look)
+        } else if let Some(error) = &state.search.error {
+            ui::line(look, Role::Body, Ink::Needs, error.clone()).into()
         } else {
-            ui::line(look, Role::Body, Ink::Text3, "Nothing matches that.").into()
+            let words = "Nothing found. Try fewer words, or choose Everything.";
+            ui::line(look, Role::Body, Ink::Text3, words).into()
         };
         return container(words)
             .height(Length::Fixed(height))
@@ -171,7 +196,9 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
             .into();
     }
     let lines = state.lines();
-    let total = lines.last().map_or(0.0, |(top, line)| top + line.height());
+    let total = lines
+        .last()
+        .map_or(0.0, |(top, line)| top + state.line_height(line));
     let shown = |top: f32, size: f32| {
         top + size >= state.scroll - ROW_HEIGHT && top <= state.scroll + height + ROW_HEIGHT
     };
@@ -179,7 +206,7 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
     let (mut first, mut end) = (None, 0.0);
     let (mut pushed, mut lit) = (0, None);
     for (top, line) in lines {
-        if !shown(top, line.height()) {
+        if !shown(top, state.line_height(&line)) {
             continue;
         }
         if first.is_none() {
@@ -187,7 +214,7 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
             list = list.push(Space::new().height(Length::Fixed(top)));
             pushed += 1;
         }
-        end = top + line.height();
+        end = top + state.line_height(&line);
         list = list.push(match line {
             Line::Label(words) => label(look, words),
             Line::Row(number, index, indexes) => {
@@ -195,7 +222,10 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
                     lit = Some(pushed);
                 }
                 match state.items.get(index) {
-                    Some(command) => result(app, look, command, number, indexes, width),
+                    Some(command) => match hit_of(&state.search, command) {
+                        Some(hit) => chats::chat_row(app, look, hit, number, &terms, width),
+                        None => result(app, look, command, number, indexes, width),
+                    },
                     None => Space::new().height(Length::Fixed(ROW_HEIGHT)).into(),
                 }
             }
@@ -223,7 +253,37 @@ fn results<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Eleme
         .into()
 }
 
+/// The list, with the chosen chat's preview beside it.
+fn body<'a>(app: &'a App, state: &'a State, look: &Look, width: f32) -> Element<'a, Msg> {
+    let height = state.view_height(app.window.height);
+    let terms = dawsha_sessions::search::fold::terms(&state.query);
+    let room = width - chats::PREVIEW_WIDTH - 1.0;
+    let shown = chats::preview(app, look, state, height, &terms).filter(|_| room >= 320.0);
+    match shown {
+        Some(preview) => row![
+            container(results(app, state, look, room)).width(Length::Fill),
+            container(ui::seam_v(look)).height(Length::Fixed(height)),
+            preview,
+        ]
+        .into(),
+        None => results(app, state, look, width),
+    }
+}
+
 fn foot<'a>(look: &Look, recordings: bool) -> Element<'a, Msg> {
+    if !recordings {
+        return container(ui::line(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            "Searched on this PC only",
+        ))
+        .height(Length::Fixed(FOOT_HEIGHT - 1.0))
+        .width(Length::Fill)
+        .padding(Padding::from([0.0, ui::tokens::SP4 + 2.0]))
+        .align_y(Vertical::Center)
+        .into();
+    }
     let hint = |key: &str, words: &str| {
         row![
             ui::palette::keycaps::<Msg>(look, key),
@@ -233,7 +293,7 @@ fn foot<'a>(look: &Look, recordings: bool) -> Element<'a, Msg> {
         .align_y(Vertical::Center)
     };
     let content = row![
-        hint("Enter", if recordings { "replay" } else { "run" }),
+        hint("Enter", "replay"),
         hint("Tab", "next group"),
         hint("↑ ↓", "move"),
         hint("Esc", "close"),
@@ -252,14 +312,19 @@ fn foot<'a>(look: &Look, recordings: bool) -> Element<'a, Msg> {
 pub(super) fn palette_layer<'a>(app: &'a App, p: Palette) -> Option<Element<'a, Msg>> {
     let state = app.keyboard.palette.as_ref()?;
     let look = Look::new(p);
-    let width = WIDTH.min(app.window.width - 2.0 * ui::tokens::SP4);
-    let body = column![
-        head(app, state, &look),
-        ui::seam(&look),
-        results(app, state, &look, width),
-        ui::seam(&look),
-        foot(&look, state.recordings),
-    ];
+    let most = if state.recordings {
+        RECORDING_WIDTH
+    } else {
+        WIDTH
+    };
+    let width = most.min(app.window.width - 2.0 * ui::tokens::SP4);
+    let filters = (!state.recordings).then(|| chats::filters(app, &look, state));
+    let body = column![head(state, &look)]
+        .push(filters)
+        .push(ui::seam(&look))
+        .push(body(app, state, &look, width))
+        .push(ui::seam(&look))
+        .push(foot(&look, state.recordings));
     let panel = ui::focus::layer(opaque(ui::palette::panel(&look, width, body)));
     let placed = container(panel)
         .center_x(Length::Fill)

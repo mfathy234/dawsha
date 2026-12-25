@@ -4,6 +4,7 @@
 use crate::app::{App, CarryOnMsg, ComposeMsg, DockMsg, Msg, SwitchMsg};
 use crate::chat_compose::{Limit, Pending};
 use crate::model_list::{full_name, maker_name, same_model, short_name, Stage};
+use crate::todo_truth::Mark;
 use crate::ui::{self, icons, IconSize, Ink, Look, Role};
 use dawsha_core::ids::SessionId;
 use dawsha_models::Maker;
@@ -67,11 +68,16 @@ pub(super) fn plan(app: &App, look: &Look, thin: bool) -> Option<Element<'static
         return Some(bar);
     }
     let mut list = Column::new().spacing(ui::tokens::SP1);
+    let state = app
+        .chat
+        .active_session()
+        .and_then(|session| crate::app::todo_feed::state_of_session(app, session));
     for line in &compose.plan {
-        let (mark, ink) = match line.status.as_str() {
-            "completed" => ("Done", Ink::Text3),
-            "in_progress" => ("In progress", Ink::Text),
-            _ => ("To do", Ink::Text2),
+        let (mark, ink) = match crate::todo_truth::mark(&line.status, state) {
+            Mark::Done => ("Done", Ink::Text3),
+            Mark::Turning => ("In progress", Ink::Text),
+            Mark::Paused => ("Paused", Ink::Text),
+            Mark::Open => ("To do", Ink::Text2),
         };
         list = list.push(
             row![

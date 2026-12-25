@@ -164,6 +164,11 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    match &message {
+        Message::Delta(delta) => app.printed_by(delta.session),
+        Message::Links { session, .. } => app.printed_by(*session),
+        _ => app.redraw.all = true,
+    }
     if super::drawer::take(app, &message) {
         return false;
     }
@@ -225,6 +230,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Delta(delta) => {
             super::ask::output(app, delta.session);
             if let Some(i) = position(app, delta.session) {
+                app.panes[i].output_at = std::time::Instant::now();
                 let known = &mut app.panes[i].snapshot;
                 // A supervisor from an older build resizes without saying so.
                 let lowest = delta.rows.iter().map(|(row, _)| *row).max();

@@ -3,6 +3,7 @@
 use super::care::CareMsg;
 use super::merge_back::{pane_worktree, MergeMsg};
 use super::sidebar::{Menu, SidebarMsg};
+use super::turns::TurnMsg;
 use super::{App, Layout, Msg, LAUNCHERS};
 use crate::pane::Kind;
 use crate::sessions_prefs::GridStyle;
@@ -166,8 +167,6 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         );
         push(large);
     }
-    let details = Msg::Sidebar(SidebarMsg::PaneInfo(session));
-    push(item("Details", icons::INFO, details));
     let (starred, pinned) = (pane.mine.starred, super::tabs::pinned(app, i));
     let star = if starred { "Unpin" } else { "Pin to top" };
     push(item(
@@ -210,6 +209,12 @@ pub fn rows(app: &App, i: usize, extras: Vec<(String, Option<Msg>)>) -> Vec<Row>
         off(clear, "Restart the background service to clear scrollback")
     });
     let id = dawsha_core::ids::SessionId(session);
+    if matches!(pane.kind, Kind::Claude | Kind::Codex) && !pane.ended() {
+        let compact = run(Msg::Turn(TurnMsg::Compact(id)));
+        push(item("Compact the conversation", icons::DOWNLOAD, compact));
+        let forget = run(Msg::Turn(TurnMsg::ClearAsk(id)));
+        push(item("Clear the conversation…", icons::ERASER, forget));
+    }
     let paused = app.recording_paused.get(&id).copied().unwrap_or(false);
     let label = if paused {
         "Resume recording"

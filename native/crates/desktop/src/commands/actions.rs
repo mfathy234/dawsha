@@ -74,8 +74,8 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         return index < crate::app::tabs::fronts(app).len();
     }
     match id {
-        "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
-        | "pane.close" | "session.when-done" => has_pane,
+        "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.close"
+        | "session.when-done" => has_pane,
         "tab.next" | "tab.previous" => crate::app::tabs::bar_height(app, app.focused) > 0.0,
         "pane.move-left" | "pane.move-right" | "pane.move-first" | "pane.move-last" => {
             crate::app::tabs::fronts(app).len() > 1
@@ -257,7 +257,6 @@ fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
         "pane.explorer" => folder_action(PaneFolder::Explorer),
         "pane.terminal" => folder_action(PaneFolder::Terminal),
         "pane.inventory" => on(SidebarMsg::PaneInventory),
-        "pane.details" => on(SidebarMsg::PaneInfo),
         "pane.close" => match app.panes.get(app.focused) {
             Some(pane) => vec![Msg::Tabs(TabsMsg::AskClosePane(pane.snapshot.session.0))],
             None => Vec::new(),

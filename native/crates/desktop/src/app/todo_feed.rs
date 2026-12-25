@@ -23,6 +23,15 @@ pub struct CachedLog {
     plan: Vec<crate::chat_log::PlanLine>,
     /// What the session is about.
     topic: Option<crate::session_title::Topic>,
+    /// Whether a command it reported is still running; read once the log has been still for a while.
+    busy: Option<bool>,
+}
+
+impl CachedLog {
+    /// When the log last changed, and whether it shows a command still running.
+    pub(super) fn activity(&self) -> (Option<std::time::SystemTime>, bool) {
+        (self.modified, self.busy == Some(true))
+    }
 }
 
 /// Reuses an unchanged log entry without calling `read`, or parses one changed log version.
@@ -51,6 +60,7 @@ pub fn read_cached(
         progress: progress.filter(|todo| todo.total > 0),
         plan,
         topic: None,
+        busy: None,
     })
 }
 
@@ -137,6 +147,15 @@ fn read(
                                 codex_names.get(id).cloned()
                             })
                         });
+                    }
+                    let still = modified
+                        .and_then(|at| at.elapsed().ok())
+                        .is_some_and(|quiet| quiet >= crate::silence::SILENT_AFTER);
+                    if still && entry.busy.is_none() {
+                        // A log that cannot be read says nothing about a command.
+                        entry.busy = crate::chat_log::read_tail(&path)
+                            .ok()
+                            .map(|text| crate::silence::command_running(&text));
                     }
                     Some((entry.progress.clone(), entry.plan.clone(), entry))
                 });
@@ -350,16 +369,22 @@ fn stalled(app: &mut App, next: &std::collections::HashMap<SessionId, Progress>)
     notices
 }
 
+/// The state of a session for its to-do list; None once its pane is gone.
+pub fn state_of_session(app: &App, session: SessionId) -> Option<crate::frame::model::State> {
+    app.panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .map(super::sidebar::pane_state)
+}
+
 /// The short progress line used by the sidebar and Home.
-pub fn progress_line(progress: &Progress) -> String {
-    if progress.current.is_empty() {
-        format!("To-dos {}/{}", progress.done, progress.total)
-    } else {
-        format!(
-            "To-dos {}/{} · {}",
-            progress.done, progress.total, progress.current
-        )
-    }
+pub fn progress_line(app: &App, session: SessionId) -> Option<String> {
+    let progress = app.todo_feed.get(&session)?;
+    Some(crate::todo_truth::line(
+        progress,
+        app.todo_plans.get(&session).map(Vec::as_slice),
+        state_of_session(app, session),
+    ))
 }
 
 fn all_done(progress: &Progress) -> bool {

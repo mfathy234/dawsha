@@ -11,6 +11,7 @@ pub mod model;
 pub mod recap;
 pub mod resume;
 pub mod sample;
+pub mod search;
 pub mod timeline;
 pub mod watch;
 

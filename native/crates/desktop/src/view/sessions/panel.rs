@@ -1,23 +1,27 @@
 //! The session's panel, beside the one session of the Side panel layout or docked beside the grid.
 
 use super::send;
+use crate::app::notebook_links as links;
 use crate::app::sessions::SessionsMsg;
 use crate::app::{App, Layout, Msg, PaneGitStatus};
 use crate::pane::Pane;
+use crate::panel::InChatMsg;
 use crate::sessions_prefs::SideTab;
 use crate::theme::Palette;
+use crate::todo_truth::Mark;
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role};
 use iced::widget::{column, container, row, Column, Space};
 use iced::{Alignment, Element, Length};
 
 fn icon_of(tab: SideTab) -> icons::Icon {
     match tab {
-        SideTab::Session => icons::INFO,
         SideTab::Changes => icons::DIFF,
         SideTab::Plan => icons::TAB_LIST,
         SideTab::Checks => icons::CIRCLE_CHECK,
         SideTab::InChat => icons::INVENTORY,
+        SideTab::Notes => icons::NAV_NOTES,
         SideTab::Http => icons::NAV_HTTP,
+        SideTab::Work => icons::RELAY,
     }
 }
 
@@ -40,7 +44,9 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
             .height(Length::Fill)
             .into();
     }
-    let tab = app.settings.sessions.panel_tab;
+    let run = app.orch_run_here();
+    let orchestrated = run.is_some() || app.settings.orchestrator.enabled;
+    let tab = app.side_tab();
     let close = ui::icon_btn(
         &look,
         icons::CLOSE,
@@ -54,7 +60,16 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
         }),
     );
     let mut head = row![
-        ui::line(&look, Role::SectionTitle, Ink::Text, tab.label()),
+        ui::line(
+            &look,
+            Role::SectionTitle,
+            Ink::Text,
+            if tab == SideTab::Notes {
+                SideTab::InChat.label()
+            } else {
+                tab.label()
+            },
+        ),
         Space::new().width(Length::Fill),
     ]
     .align_y(Alignment::Center);
@@ -67,7 +82,7 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     let head = head.push(close);
     let tabs = ui::panel_tabs(
         &look,
-        SideTab::ALL
+        tabs_of(orchestrated)
             .into_iter()
             .map(|each| ui::PanelTabItem {
                 icon: icon_of(each),
@@ -80,12 +95,16 @@ pub(in crate::view) fn panel<'a>(app: &'a App, p: Palette, width: f32) -> Elemen
     );
     let body = match (app.panes.get(app.focused), tab) {
         (None, _) => ui::empty_line(&look, "No session is open."),
-        (Some(_), SideTab::Session) => crate::view::session::session_body(app, p),
         (Some(pane), SideTab::Changes) => super::changes::changes(app, pane, &look),
         (Some(pane), SideTab::Plan) => plan(app, pane, &look),
         (Some(pane), SideTab::Checks) => super::checks::checks(app, pane, &look),
+        (Some(_), SideTab::Notes) => crate::view::notebook::tab_body(app, p),
         (Some(_), SideTab::InChat) => crate::view::in_chat::in_chat_body(app, p, width),
         (Some(pane), SideTab::Http) => super::http::calls(app, pane, &look),
+        (Some(_), SideTab::Work) => match run {
+            Some(run) => crate::view::orch::tab_body(app, p, run),
+            None => crate::view::orch::no_run(app, &look),
+        },
     };
     let edge =
         ui::sessions::resize_edge(send(SessionsMsg::ResizeStart), send(SessionsMsg::ResizeEnd));
@@ -123,6 +142,20 @@ fn count_of(app: &App, tab: SideTab) -> String {
                 format!("{done}/{}", steps.len())
             }),
         SideTab::Checks if super::checks::running(app, session) => "…".to_owned(),
+        SideTab::Work => app.orch_run_here().map_or_else(String::new, |run| {
+            let (done, all) = run.progress();
+            format!("{done}/{all}")
+        }),
+        SideTab::Notes => match app
+            .settings
+            .home_todos
+            .iter()
+            .filter(|item| !item.done && links::links_pane(app, item, app.focused))
+            .count()
+        {
+            0 => String::new(),
+            n => n.to_string(),
+        },
         SideTab::Http => match super::http::waiting(app, session) {
             0 => String::new(),
             n => n.to_string(),
@@ -154,7 +187,31 @@ pub(super) fn nothing<'a>(
     .into()
 }
 
+/// The link to the session's written plan, when it has one.
+fn plan_link<'a>(app: &'a App, look: &Look) -> Option<Element<'a, Msg>> {
+    let plan = app.panel.session.plan_file.as_ref()?;
+    let open = Msg::InChat(InChatMsg::OpenPlan);
+    let button = ui::btn(look, Kind::Ghost, "Open plan")
+        .size(ui::Size::Sm)
+        .on_press(open.clone());
+    Some(
+        ui::list_row(look, plan.title.clone())
+            .lead(ui::Lead::Element(ui::file_mark(look, &plan.path)))
+            .trailing(button)
+            .on_press(open)
+            .into(),
+    )
+}
+
 fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
+    let steps = steps(app, pane, look);
+    match plan_link(app, look) {
+        Some(link) => column![link, steps].spacing(ui::tokens::SP3).into(),
+        None => steps,
+    }
+}
+
+fn steps<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
     let Some(steps) = app
         .todo_plans
         .get(&pane.snapshot.session)
@@ -183,26 +240,37 @@ fn plan<'a>(app: &'a App, pane: &'a Pane, look: &Look) -> Element<'a, Msg> {
     if folded > 0 {
         list = list.push(crate::view::in_chat::finished_steps(look, folded, open));
     }
+    let state = Some(crate::app::sidebar::pane_state(pane));
     for step in steps
         .iter()
         .filter(|step| folded == 0 || open || step.status != "completed")
     {
-        let (icon, ink, words) = match step.status.as_str() {
-            "completed" => (icons::CHECK, Ink::Text3, &step.label),
-            "in_progress" => (
-                icons::CHEVRON_RIGHT,
-                Ink::Text,
-                step.active.as_ref().unwrap_or(&step.label),
-            ),
-            _ => (icons::MINUS, Ink::Text2, &step.label),
+        let (mark, ink, words) = match crate::todo_truth::mark(&step.status, state) {
+            Mark::Done => (Some(icons::CHECK), Ink::Text3, &step.label),
+            Mark::Turning => (None, Ink::Text, step.active.as_ref().unwrap_or(&step.label)),
+            Mark::Paused => (Some(icons::CIRCLE_HALF), Ink::Text, &step.label),
+            Mark::Open => (Some(icons::MINUS), Ink::Text2, &step.label),
+        };
+        let mark = match mark {
+            Some(icon) => ui::icon_ink(look, icon, ui::tokens::ICON_SM, ink),
+            None => ui::spinner::spinner(look),
         };
         list = list.push(
             row![
-                ui::icon_ink(look, icon, ui::tokens::ICON_SM, ink),
+                mark,
                 ui::tc(look, Role::Body, ink, words.clone()).width(Length::Fill),
             ]
             .spacing(ui::tokens::SP2),
         );
     }
     list.into()
+}
+
+/// The tabs shown: the Work tab joins them while the Orchestrator is on, or a run is here.
+fn tabs_of(orchestrated: bool) -> Vec<SideTab> {
+    let mut tabs = SideTab::ALL.to_vec();
+    if orchestrated {
+        tabs.insert(2, SideTab::Work);
+    }
+    tabs
 }

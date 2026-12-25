@@ -24,6 +24,9 @@ pub const TURN: Duration = Duration::from_millis(900);
 const SWEEP: f32 = PI * 1.5;
 const WIDTH: f32 = 2.0;
 
+/// About 30 pictures a second: it turns for as long as the work does, so it must stay cheap.
+const FRAME: Duration = Duration::from_millis(33);
+
 static START: OnceLock<Instant> = OnceLock::new();
 
 /// The spinner's start angle, in radians, after `elapsed`: one full turn every `TURN`, wrapping
@@ -71,11 +74,10 @@ impl<M> Widget<M, Theme, Renderer> for Spinner {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
-        if matches!(event, Event::Window(window::Event::RedrawRequested(_)))
-            && !motion::reduced()
-            && layout.bounds().intersects(viewport)
-        {
-            shell.request_redraw();
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            if !motion::reduced() && layout.bounds().intersects(viewport) {
+                shell.request_redraw_at(*now + FRAME);
+            }
         }
     }
 

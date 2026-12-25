@@ -328,7 +328,10 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         return None;
     }
     if matches!(key, Key::Named(Named::Escape)) {
-        return Some(super::super::update(app, Msg::SetLayout(Layout::Grid)));
+        return Some(super::super::update(
+            app,
+            Msg::Sessions(crate::app::sessions::SessionsMsg::Show),
+        ));
     }
     let selected = app.pages.inbox.selected?;
     let needs = app.pages.inbox.questions.get(&selected);

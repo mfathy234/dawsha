@@ -1,6 +1,7 @@
 //! Settings > Agents: the installed agent tools and their versions.
 
-use super::{action, line, subhead, Block, Item, Keys};
+use super::{action, line, subhead, toggle, Block, Item, Keys};
+use crate::app::orchestrator::OrchestratorMsg;
 use crate::app::presets::PresetMsg;
 use crate::app::settings_screen::SettingsMsg;
 use crate::app::settings_typed::{MoreMsg, Typed};
@@ -104,6 +105,17 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
     let state = &app.agent_versions;
     let mut items = access_rows(app, look);
     items.push(super::behaviour::agy(app, look));
+    let on = app.settings.orchestrator.enabled;
+    items.push(toggle(
+        look,
+        "Orchestrator",
+        Some(
+            "Splits one goal of a project into tasks for several agents. Nothing starts until you press Start."
+                .into(),
+        ),
+        on,
+        Some(Msg::Orchestrator(OrchestratorMsg::Enable(!on))),
+    ));
     if !state.rows.is_empty() {
         items.push(subhead(look, "Versions", None));
     }

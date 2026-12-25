@@ -1,4 +1,4 @@
-//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan` and `dawsha-checks` MCP servers. No user-level agent config is touched.
+//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan`, `dawsha-checks` and `dawsha-notes` MCP servers. No user-level agent config is touched.
 
 use crate::pane::Kind;
 use serde_json::json;
@@ -12,6 +12,8 @@ const PLAN_NAME: &str = "dawsha-plan";
 const PLAN_FLAG: &str = "--plan-mcp";
 const CHECKS_NAME: &str = "dawsha-checks";
 const CHECKS_FLAG: &str = "--checks-mcp";
+const NOTES_NAME: &str = "dawsha-notes";
+const NOTES_FLAG: &str = "--notes-mcp";
 const PANE_ENV: &str = "['DAWSHA_PANE_ID','DAWSHA_PANE_TOKEN','DAWSHA_NATIVE_CLI_PIPE']";
 
 /// Where the server's program and Claude's config file are, once both are ready.
@@ -21,13 +23,21 @@ pub struct McpEntry {
     pub claude_config: PathBuf,
 }
 
+/// The servers every new agent pane can start with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionEntries {
+    pub plan: McpEntry,
+    pub checks: McpEntry,
+    pub notes: McpEntry,
+}
+
 /// Writes Claude's config file for the server in `program`. Reads and writes the disk: call it off the window's thread.
 pub fn prepare(folder: &Path, program: PathBuf) -> Result<McpEntry, String> {
     write(folder, program, NAME, FLAG, "missions-mcp", "Missions")
 }
 
-/// [`prepare`] for the plan server and the checks server.
-pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<(McpEntry, McpEntry), String> {
+/// [`prepare`] for the plan server, the checks server and the notes server.
+pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries, String> {
     let plan = write(
         folder,
         program.clone(),
@@ -38,13 +48,25 @@ pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<(McpEntry, Mcp
     )?;
     let checks = write(
         folder,
-        program,
+        program.clone(),
         CHECKS_NAME,
         CHECKS_FLAG,
         "checks-mcp",
         "checks",
     )?;
-    Ok((plan, checks))
+    let notes = write(
+        folder,
+        program,
+        NOTES_NAME,
+        NOTES_FLAG,
+        "notes-mcp",
+        "your notes",
+    )?;
+    Ok(SessionEntries {
+        plan,
+        checks,
+        notes,
+    })
 }
 
 /// [`prepare`] for the HTTP workspace tools.
@@ -100,6 +122,11 @@ pub fn plan_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
 /// [`args`] for the checks server.
 pub fn checks_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
     start_args(entry, kind, CHECKS_NAME, CHECKS_FLAG)
+}
+
+/// [`args`] for the notes server.
+pub fn notes_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, NOTES_NAME, NOTES_FLAG)
 }
 
 fn start_args(entry: &McpEntry, kind: Kind, name: &str, flag: &str) -> Vec<String> {

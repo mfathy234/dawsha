@@ -24,6 +24,11 @@ pub(in crate::app) fn commands_of(
     let detected = discover_run_commands(Path::new(folder), &DiscoveryOptions::default())
         .map_err(|error| error.to_string())?;
     let mut all = detected.commands;
+    for found in crate::check_finder::find_checks(Path::new(folder), &all) {
+        if !all.iter().any(|command| command.id == found.command.id) {
+            all.push(found.command);
+        }
+    }
     let same = |other: &str| {
         other
             .replace('\\', "/")
@@ -166,11 +171,13 @@ pub fn finished(checks: &Checks) -> bool {
 
 /// Takes the progress of running checks. Cheap when nothing runs.
 pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
+    let offer = super::found::look(app);
     let Some(held) = app.turns.runner.as_ref() else {
-        return Task::none();
+        return offer;
     };
     let updates: Vec<CheckRunUpdate> = held.updates.try_iter().collect();
-    let mut tasks = Vec::new();
+    let mut tasks = vec![offer];
+    let mut timed = Vec::new();
     for update in updates {
         let found = app.turns.cards.iter_mut().find(|(_, card)| {
             card.checks
@@ -188,6 +195,7 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
         if !update.done || !finished(checks) {
             continue;
         }
+        timed.push((key.0, checks.results.clone()));
         let failed = checks
             .results
             .iter()
@@ -205,6 +213,9 @@ pub(in crate::app) fn tick(app: &mut App) -> Task<Msg> {
             app.turns.streak += 1;
             tasks.push(send_failures(app, &key));
         }
+    }
+    for (session, results) in timed {
+        tasks.push(crate::app::slow::note_checks(app, session, &results));
     }
     Task::batch(tasks)
 }

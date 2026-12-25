@@ -364,7 +364,7 @@ fn ask(app: &mut App, now: Instant) {
             && app.pip_life.answered.is_none()
     });
     let Some((session, name)) = asking else {
-        app.pip_life.hush(NoteKind::Ask);
+        ask_of_orchestrator(app);
         walk_to(app, None, now);
         return;
     };
@@ -442,6 +442,10 @@ pub(super) fn act(app: &mut App, act: PipAct) -> Task<Msg> {
     app.pip_life.note = None;
     match act {
         PipAct::Dismiss => Task::none(),
+        PipAct::OpenRun(run, question) => {
+            app.pip_life.put_off = Some((run.clone(), question));
+            update(app, Msg::OrchUi(crate::orch::OrchUiMsg::Open(run)))
+        }
         PipAct::Allow(session, screen) => {
             app.pip_life.answered = Some(session);
             update(
@@ -475,4 +479,45 @@ pub(super) fn act(app: &mut App, act: PipAct) -> Task<Msg> {
             Task::batch([shown, switch])
         }
     }
+}
+
+/// A new question of an Orchestrator wakes Pip and sounds, as a session's question does.
+pub(super) fn called(app: &mut App) {
+    app.pip_ui.napping = false;
+    if app.settings.companion && app.settings.pip.reacts {
+        play(app, Sound::Needs);
+    }
+}
+
+/// The waiting question of an Orchestrator, while no session asks and its page is not open.
+fn orchestrator_asks(app: &App) -> Option<(String, String)> {
+    let prefs = &app.settings.pip;
+    if !prefs.walks
+        || !prefs.reacts
+        || !crate::view::pip_walks(app.layout)
+        || app.orch.open.is_some()
+    {
+        return None;
+    }
+    app.orch_asks()
+        .next()
+        .map(|(run, question)| (run.id.clone(), question.to_owned()))
+        .filter(|(run, question)| {
+            app.pip_life.put_off.as_ref() != Some(&(run.clone(), question.clone()))
+        })
+}
+
+fn ask_of_orchestrator(app: &mut App) {
+    let Some((run, question)) = orchestrator_asks(app) else {
+        app.pip_life.hush(NoteKind::Ask);
+        return;
+    };
+    app.pip_life.say(Note {
+        kind: NoteKind::Ask,
+        title: Some("The Orchestrator needs you".to_owned()),
+        sessions: Vec::new(),
+        lines: vec![crate::orch::words::cut(&question, 160)],
+        actions: vec![("Open".to_string(), PipAct::OpenRun(run, question))],
+        until: None,
+    });
 }
