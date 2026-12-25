@@ -20,7 +20,6 @@ pub(crate) fn may_move(app: &App) -> bool {
         && shown
         && app.settings.pip.reacts
         && !app.reduced_motion
-        && !crate::ui::motion::reduced()
         && !app.settings.pip.quiet_at(minute_of_day())
 }
 

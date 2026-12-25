@@ -116,7 +116,10 @@ fn every_companion_draws_in_every_mood() {
 
 #[test]
 fn the_toy_plays_to_its_end_while_the_companion_sleeps() {
-    let mut app = App::new(None, String::new(), Settings::default());
+    let mut settings = Settings::default();
+    // Not from Windows: a PC may have its animations off.
+    settings.more.reduce_motion = dawsha_desktop::settings_more::ReduceMotion::Off;
+    let mut app = App::new(None, String::new(), settings);
     let _ = update(&mut app, Msg::Pip(PipMsg::Nap));
     let _ = update(&mut app, Msg::Tick);
     let _ = update(&mut app, Msg::Pip(PipMsg::Play));
