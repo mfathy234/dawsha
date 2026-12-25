@@ -26,6 +26,13 @@ impl std::fmt::Debug for Job {
     }
 }
 
+impl Drop for Saver {
+    /// What was asked for is written before the app goes.
+    fn drop(&mut self) {
+        self.flush();
+    }
+}
+
 impl Saver {
     pub fn new(store: Store) -> Self {
         let (jobs, work) = mpsc::channel::<Job>();

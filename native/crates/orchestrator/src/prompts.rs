@@ -76,7 +76,8 @@ pub fn task(run: &Run, task: &Task, rules: &[String], again: Option<&str>) -> St
     }
     text.push_str(
         "Use the tools of the dawsha-orchestrator MCP server. Call `ask` before you change something others share, \
-         and when a rule does not cover a choice. Call `report` with your steps as you go, and with finished true and \
+         and when a rule does not cover a choice. If you need a file outside your list, \
+         call `ask` with `files`; only the person can agree. Call `report` with your steps as you go, and with finished true and \
          a one-line summary at the end. Do not commit, merge or push; Dawsha does that.",
     );
     text

@@ -26,8 +26,13 @@ pub(super) fn try_out(app: &mut App, action: Action) -> Result<Task<Msg>, String
     let none = Ok(Task::none());
     match action {
         Action::Start(setup) => start(app, &setup),
-        Action::Approve { run } => {
+        Action::Approve { run, revision } => {
             let held = run_of(app, &run).ok_or(GONE)?;
+            if plan::revision(&held) != revision {
+                return Err(
+                    "The plan changed since you read it. Read it again, then agree.".into(),
+                );
+            }
             put(app, flow::approve(&held, night(now), now)?);
             tell(
                 app,
@@ -52,6 +57,9 @@ pub(super) fn try_out(app: &mut App, action: Action) -> Result<Task<Msg>, String
             if text.is_empty() {
                 return none;
             }
+            if text.starts_with('/') {
+                return Err("Commands that start with / are not sent. Say it in words.".into());
+            }
             if tell(app, &run, None, text) {
                 return none;
             }
@@ -72,14 +80,17 @@ pub(super) fn try_out(app: &mut App, action: Action) -> Result<Task<Msg>, String
             let next =
                 questions::answer(&held, &question, &answer, allowed, AnsweredBy::Person, now)?;
             put(app, next);
-            if remember {
-                let asked = held.questions.iter().find(|q| q.id == question);
-                if let Some(asked) = asked {
-                    add_rule(app, &held.project, &format!("{} {answer}", asked.text))?;
+            tools::deliver(app, &run, &question);
+            let task = advance(app, &run);
+            let asked = held.questions.iter().find(|q| q.id == question);
+            if let (true, Some(asked)) = (remember, asked) {
+                // The answer is given whether or not the rule fits.
+                let rule = format!("{} {answer}", asked.text);
+                if let Err(error) = add_rule(app, &held.project, &rule) {
+                    app.status = error;
                 }
             }
-            tools::deliver(app, &run, &question);
-            Ok(advance(app, &run))
+            Ok(task)
         }
         Action::Pause { run } => {
             change(app, &run, flow::pause);

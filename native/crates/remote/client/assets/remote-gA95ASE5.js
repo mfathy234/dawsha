@@ -10482,8 +10482,15 @@ function question(run, asked) {
   const card = element("section", "orch-question");
   card.append(element("p", "orch-needs", "Needs your answer"), element("p", "orch-asks", asked.text));
   const answer2 = (text) => {
-    void act("runs/answer", { run: run.id, question: asked.id, answer: text });
+    const word = text.trim().toLowerCase();
+    const allowed = word === "yes" ? true : word === "no" ? false : void 0;
+    void act("runs/answer", { run: run.id, question: asked.id, answer: text, allowed });
   };
+  if (asked.pc) {
+    card.append(element("p", "orch-asks", "Answer this one on your PC to say yes."));
+    card.append(press("orch-option", "No", () => answer2("No")));
+    return card;
+  }
   asked.options.forEach((option, at2) => {
     card.append(press(at2 === 0 ? "orch-option first" : "orch-option", option, () => answer2(option)));
   });

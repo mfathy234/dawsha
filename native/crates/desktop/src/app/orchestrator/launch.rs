@@ -15,15 +15,18 @@ use iced::Task;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+/// A worktree of a large repository, or a local model, can take long to get ready.
+const PREPARE_WAIT: Duration = Duration::from_secs(15 * 60);
 const SPAWN_WAIT: Duration = Duration::from_secs(30);
 const READY_WAIT: Duration = Duration::from_secs(5 * 60);
 /// Request ids apart from the ones of scheduled runs and the "Ask agent" question.
-const REQUEST_BASE: u64 = 1 << 61;
+/// Apart from restored panes, drawers, scheduled starts (`1 << 62` up) and tabs.
+const REQUEST_BASE: u64 = (1 << 62) + (1 << 60);
 
 const NOT_STARTED: &str = "The session could not be started.";
 const NOT_READY: &str = "The agent was not ready, so the prompt was not sent.";
 const EXITED: &str = "The agent exited before it got its task.";
-const TYPED: &str = "You typed in the session, so the prompt was not sent.";
+const TYPED: &str = "You typed in the session before its task was sent. Start it again to send it.";
 const NOT_SUBMITTED: &str = "The prompt is in the session but was not sent. Press Enter there.";
 
 /// What a session needs before it can start.
@@ -39,7 +42,7 @@ pub struct Prepared {
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Stage {
-    Preparing,
+    Preparing(Instant),
     Spawning(Instant),
     Waiting(SessionId, Instant),
     Typed(SessionId, Instant),
@@ -53,11 +56,17 @@ pub(super) struct Launch {
     /// More words for the prompt: what went wrong the last time, or what the person told the Orchestrator.
     extra: Option<String>,
     prompt: String,
+    /// The task had not been started before.
+    first: bool,
+    /// Stopped or given up; kept so what still arrives for it is put away.
+    cancelled: bool,
+    /// Words for the session, typed after its first prompt.
+    pub later: Vec<String>,
 }
 
 impl Launch {
     pub fn of(&self, run: &str, task: Option<&str>) -> bool {
-        self.run == run && self.task.as_deref() == task
+        !self.cancelled && self.run == run && self.task.as_deref() == task
     }
 }
 
@@ -91,15 +100,29 @@ fn claim(app: &mut App, run: &str, task: Option<&str>, extra: Option<String>) ->
         request,
         run: run.to_string(),
         task: task.map(str::to_string),
-        stage: Stage::Preparing,
+        stage: Stage::Preparing(Instant::now() + PREPARE_WAIT),
         extra,
         prompt: String::new(),
+        first: false,
+        cancelled: false,
+        later: Vec::new(),
     });
     request
 }
 
 fn prepared_msg(request: u64) -> impl FnOnce(Result<Prepared, String>) -> Msg + Send + 'static {
     move |result| Msg::Orchestrator(OrchestratorMsg::Prepared(request, result))
+}
+
+/// The project's folder inside a task's worktree.
+fn inside(worktree: &str, prefix: &str) -> String {
+    match prefix.trim_end_matches('/') {
+        "" => worktree.to_string(),
+        folder => PathBuf::from(worktree)
+            .join(folder)
+            .to_string_lossy()
+            .into_owned(),
+    }
 }
 
 /// Starts the Orchestrator's own session, in the project's folder.
@@ -137,6 +160,10 @@ pub(super) fn start_task(app: &mut App, id: &str, task: &str, again: Option<Stri
     let Some(collect) = collect_folder(app, id) else {
         return Task::none();
     };
+    let first = run_of(app, id).is_some_and(|run| {
+        run.task(task)
+            .is_some_and(|t| t.state == TaskState::Waiting)
+    });
     change(app, id, |run| match run.task(task).map(|t| &t.state) {
         Some(TaskState::Waiting) => flow::claim(run, task, now_ms()),
         _ => run.clone(),
@@ -161,6 +188,9 @@ pub(super) fn start_task(app: &mut App, id: &str, task: &str, again: Option<Stri
         (!failed.is_empty()).then_some(failed)
     });
     let request = claim(app, id, Some(task), again);
+    if let Some(launch) = app.orchestrator.engine.launches.last_mut() {
+        launch.first = first;
+    }
     let more = app.settings.more.clone();
     crate::work::perform(
         async move {
@@ -168,7 +198,7 @@ pub(super) fn start_task(app: &mut App, id: &str, task: &str, again: Option<Stri
             let (worktree, branch) = git::task_worktree(&place)?;
             Ok(Prepared {
                 reserved: None,
-                cwd: worktree.clone(),
+                cwd: inside(&worktree, &git::prefix(&place.project)?),
                 worktree: Some((worktree, branch)),
                 args,
             })
@@ -185,23 +215,69 @@ fn at_request(app: &App, request: u64) -> Option<usize> {
         .position(|launch| launch.request == request)
 }
 
-/// Drops a start and says why it did not finish.
+/// Says why a start did not finish.
+fn report_failure(app: &mut App, run: &str, task: Option<&str>, why: &str) {
+    match task {
+        Some(task) => {
+            change(app, run, |run| flow::stopped(run, task, why, now_ms()));
+            let words = format!("The task {task} stopped: {why}");
+            tell(app, run, None, &words);
+        }
+        // Carry on starts it again.
+        None => change(app, run, flow::pause),
+    }
+    app.status = why.to_string();
+}
+
+/// Drops a start and says why.
 fn fail(app: &mut App, request: u64, why: &str) {
     let Some(at) = at_request(app, request) else {
         return;
     };
     let launch = app.orchestrator.engine.launches.remove(at);
-    match &launch.task {
-        Some(task) => {
-            change(app, &launch.run, |run| {
-                flow::stopped(run, task, why, now_ms())
-            });
-            let words = format!("The task {task} stopped: {why}");
-            tell(app, &launch.run, None, &words);
+    report_failure(app, &launch.run, launch.task.as_deref(), why);
+}
+
+/// Gives up on a start whose worktree or session may still arrive.
+fn abandon(app: &mut App, request: u64, why: &str) {
+    let Some(at) = at_request(app, request) else {
+        return;
+    };
+    let launch = &mut app.orchestrator.engine.launches[at];
+    launch.cancelled = true;
+    let (run, task) = (launch.run.clone(), launch.task.clone());
+    report_failure(app, &run, task.as_deref(), why);
+}
+
+/// Stops the starts of a task, or of the Orchestrator. One whose session is not there yet is remembered, so the
+/// session is ended when it comes.
+pub(super) fn cancel(app: &mut App, run: &str, task: Option<&str>) {
+    app.orchestrator.engine.launches.retain_mut(|launch| {
+        if !launch.of(run, task) {
+            return true;
         }
-        // Carry on starts it again.
-        None => change(app, &launch.run, flow::pause),
-    }
+        launch.cancelled = true;
+        matches!(launch.stage, Stage::Preparing(_) | Stage::Spawning(_))
+    });
+}
+
+/// Lets go of an Orchestrator session that never got its prompt, so Carry on starts another.
+fn forget_planner(app: &mut App, run: &str, session: SessionId) {
+    change(app, run, |run| dawsha_orchestrator::Run {
+        session: None,
+        ..run.clone()
+    });
+    app.orchestrator.unbind(session);
+}
+
+/// The prompt is not going in by itself. The task goes on: the person has the session in front of them.
+fn leave(app: &mut App, request: u64, why: &str) {
+    let Some(at) = at_request(app, request) else {
+        return;
+    };
+    let launch = app.orchestrator.engine.launches.remove(at);
+    let key = (launch.run, launch.task);
+    app.orchestrator.engine.held.insert(key, launch.later);
     app.status = why.to_string();
 }
 
@@ -210,16 +286,42 @@ pub(super) fn prepared(app: &mut App, request: u64, result: Result<Prepared, Str
     let Some(at) = at_request(app, request) else {
         return;
     };
-    let made = match result {
-        Ok(made) => made,
-        Err(error) => return fail(app, request, &error),
-    };
     let launch = &app.orchestrator.engine.launches[at];
     let (id, task, extra) = (
         launch.run.clone(),
         launch.task.clone(),
         launch.extra.clone(),
     );
+    let (first, cancelled) = (launch.first, launch.cancelled);
+    let made = match result {
+        Ok(made) => made,
+        Err(error) if !cancelled => return fail(app, request, &error),
+        Err(_) => {
+            app.orchestrator.engine.launches.remove(at);
+            return;
+        }
+    };
+    // What the run is now decides, not what it was when this was asked for.
+    let current = run_of(app, &id);
+    let state = current.as_ref().map(|run| run.state);
+    let working = task.as_ref().is_none_or(|task| {
+        current
+            .as_ref()
+            .and_then(|run| run.task(task))
+            .is_some_and(|t| t.state == TaskState::Working)
+    });
+    let paused = first && task.is_some() && state != Some(RunState::Working);
+    let open = current.as_ref().is_some_and(|run| run.is_open());
+    if cancelled || !open || !working || paused {
+        app.orchestrator.engine.launches.remove(at);
+        if let (Some(task), Some((worktree, branch))) = (&task, &made.worktree) {
+            change(app, &id, |run| flow::placed(run, task, branch, worktree));
+            if paused && working && !cancelled {
+                change(app, &id, |run| flow::unclaim(run, task));
+            }
+        }
+        return;
+    }
     if let Some((branch, base)) = made.reserved.clone() {
         change(app, &id, |run| dawsha_orchestrator::Run {
             branch: branch.clone(),
@@ -266,7 +368,12 @@ pub(super) fn prepared(app: &mut App, request: u64, result: Result<Prepared, Str
     let mut args = made.args;
     if let Some((own, worker)) = &app.orchestrator.engine.entries {
         let entry = if planner { own } else { worker };
-        args.extend(mcp_attach::orchestrator_args(entry, kind, planner));
+        let own = mcp_attach::orchestrator_args(entry, kind, planner);
+        if own.is_empty() && kind == Kind::Codex {
+            let why = "Dawsha's folder name has a quote or a percent sign, so Codex cannot get Dawsha's tools.";
+            return fail(app, request, why);
+        }
+        args.extend(own);
     } else if kind != Kind::Antigravity {
         return fail(
             app,
@@ -292,6 +399,13 @@ pub(super) fn spawned(app: &mut App, request: u64, session: Option<SessionId>) {
     let Some(at) = at_request(app, request) else {
         return;
     };
+    if app.orchestrator.engine.launches[at].cancelled {
+        app.orchestrator.engine.launches.remove(at);
+        if let Some(session) = session {
+            app.send(Message::Kill { session });
+        }
+        return;
+    }
     let Some(session) = session else {
         return fail(app, request, NOT_STARTED);
     };
@@ -350,12 +464,14 @@ fn advance(app: &mut App, request: u64, now: Instant) {
         return;
     };
     let launch = &app.orchestrator.engine.launches[at];
+    if launch.cancelled {
+        return;
+    }
     let (run, task) = (launch.run.clone(), launch.task.clone());
     let (session, deadline, typed) = match launch.stage {
-        Stage::Preparing => return,
-        Stage::Spawning(deadline) => {
+        Stage::Preparing(deadline) | Stage::Spawning(deadline) => {
             if now >= deadline {
-                fail(app, request, NOT_STARTED);
+                abandon(app, request, NOT_STARTED);
             }
             return;
         }
@@ -373,7 +489,15 @@ fn advance(app: &mut App, request: u64, now: Instant) {
         return fail(app, request, EXITED);
     }
     if app.orchestrator.engine.typed.contains(&session) {
-        return fail(app, request, if typed { NOT_SUBMITTED } else { TYPED });
+        if typed {
+            return leave(app, request, NOT_SUBMITTED);
+        }
+        // Without its first prompt the session knows nothing of its work, so it does not count as doing it.
+        fail(app, request, TYPED);
+        if task.is_none() {
+            forget_planner(app, &run, session);
+        }
+        return;
     }
     let kind = pane.kind;
     let tail = crate::app::agent_panes::screen_of(app, session, 30);
@@ -385,9 +509,9 @@ fn advance(app: &mut App, request: u64, now: Instant) {
             return;
         }
         if asking {
-            return fail(app, request, NOT_SUBMITTED);
+            return leave(app, request, NOT_SUBMITTED);
         }
-        app.orchestrator.engine.launches.remove(at);
+        let later = app.orchestrator.engine.launches.remove(at).later;
         paste(
             app,
             Message::Input {
@@ -395,6 +519,9 @@ fn advance(app: &mut App, request: u64, now: Instant) {
                 bytes: crate::chat::SUBMIT.to_vec(),
             },
         );
+        for words in later {
+            tell(app, &run, task.as_deref(), &words);
+        }
         return;
     }
     if !asking && crate::agent_control::flows::agent_ready(&tail) {

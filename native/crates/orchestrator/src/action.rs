@@ -26,6 +26,8 @@ pub enum Action {
     /// Agree to the plan as it is shown.
     Approve {
         run: String,
+        /// [`crate::plan::revision`] of the run as the person saw it.
+        revision: u64,
     },
     /// Give one task to another agent, before it starts or when it goes back.
     SetAgent {

@@ -14,8 +14,14 @@ const WORKED_MAX: usize = 400;
 /// The agents a run can use; `local` is a model on this PC.
 pub const KINDS: [&str; 4] = ["claude", "codex", "agy", "local"];
 const NO_TASK: &str = "There is no such task.";
+/// The note of a task whose session is not there.
+pub const LOST: &str = "Its session was closed before it finished.";
+/// The note of a task that was taken as finished because its agent rested without saying so.
+pub const UNREPORTED: &str = "Finished without a report.";
+/// How long a usage limit of unknown end is waited out before the agent is tried again.
+const LIMIT_UNKNOWN: i64 = 60 * 60 * 1000;
 
-fn check_agent(agent: &Agent) -> Result<(), String> {
+pub fn check_agent(agent: &Agent) -> Result<(), String> {
     let model_fits = agent.model.as_deref().is_none_or(|model| {
         model.len() <= 200
             && !model.starts_with('-')
@@ -259,8 +265,23 @@ pub fn set_agent(run: &Run, id: &str, agent: &Agent) -> Result<Run, String> {
     Ok(map_task(run, id, |task| Task {
         agent: agent.clone(),
         session: task.session.clone().filter(|_| !changed),
+        // Its session ends with the old agent, so it starts again in its worktree.
+        state: match &task.state {
+            TaskState::Limited { .. } if changed => TaskState::Waiting,
+            state => state.clone(),
+        },
         ..task.clone()
     }))
+}
+
+/// A claimed task that must not start after all.
+pub fn unclaim(run: &Run, id: &str) -> Run {
+    map_task(run, id, |task| Task {
+        state: TaskState::Waiting,
+        attempts: 0,
+        started: None,
+        ..task.clone()
+    })
 }
 
 /// A task starts in its worktree; its session follows.
@@ -445,6 +466,7 @@ pub fn limited(run: &Run, id: &str, until: Option<i64>, now: i64) -> Run {
         Some(until) => stretch(run, &agent, Some(now), until, true),
         None => run,
     };
+    let until = Some(until.unwrap_or(now + LIMIT_UNKNOWN));
     map_task(&run, id, |task| Task {
         state: TaskState::Limited { until },
         ..task.clone()
@@ -478,7 +500,26 @@ pub fn recover(run: &Run, open: impl Fn(&str) -> bool, now: i64) -> Run {
         })
         .map(|task| task.id.clone())
         .collect();
-    lost.iter().fold(run.clone(), |run, id| {
-        stopped(&run, id, "Its session was closed before it finished.", now)
+    lost.iter()
+        .fold(run.clone(), |run, id| stopped(&run, id, LOST, now))
+}
+
+/// The worktree a start made for a task that no longer waits for it.
+pub fn placed(run: &Run, id: &str, branch: &str, worktree: &str) -> Run {
+    map_task(run, id, |task| Task {
+        branch: Some(branch.into()),
+        worktree: Some(worktree.into()),
+        ..task.clone()
+    })
+}
+
+/// A task taken as lost whose session turned up after all.
+pub fn revived(run: &Run, id: &str, now: i64) -> Run {
+    map_task(run, id, |task| Task {
+        state: TaskState::Working,
+        summary: None,
+        started: Some(now),
+        ended: None,
+        ..task.clone()
     })
 }

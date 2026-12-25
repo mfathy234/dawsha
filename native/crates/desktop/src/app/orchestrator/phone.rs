@@ -2,8 +2,10 @@
 
 use super::actions::try_out;
 use crate::app::App;
-use dawsha_orchestrator::Action;
+use dawsha_orchestrator::{questions, Action};
 use serde_json::{json, Value};
+
+const ON_THE_PC: &str = "Answer this one on your PC.";
 
 pub fn runs(app: &App) -> Value {
     let runs: Vec<Value> = app
@@ -31,11 +33,26 @@ pub fn answer(app: &mut App, request: &Value) -> Result<Value, String> {
             .and_then(Value::as_str)
             .unwrap_or_default()
     };
+    let (run, question, answer) = (text("run"), text("question"), text("answer"));
+    let allowed = request
+        .get("allowed")
+        .and_then(Value::as_bool)
+        .or_else(|| questions::yes_no(answer));
+    let grants = app
+        .orchestrator
+        .run(run)
+        .and_then(|held| held.questions.iter().find(|q| q.id == question))
+        .is_some_and(questions::grants);
+    // A phone may refuse what widens a task or runs rewritten checks, never grant it.
+    let no = allowed == Some(false) && questions::yes_no(answer) == Some(false);
+    if grants && !no {
+        return Err(ON_THE_PC.into());
+    }
     let action = Action::Answer {
-        run: text("run").into(),
-        question: text("question").into(),
-        answer: text("answer").into(),
-        allowed: request.get("allowed").and_then(Value::as_bool),
+        run: run.into(),
+        question: question.into(),
+        answer: answer.into(),
+        allowed,
         remember: false,
     };
     act(app, action)

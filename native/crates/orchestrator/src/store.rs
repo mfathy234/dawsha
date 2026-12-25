@@ -1,6 +1,7 @@
 //! The runs and the rules on disk, in the app's own data folder: one JSON file per run. A damaged file is set aside and
 //! reported, never overwritten.
 
+use crate::flow::check_agent;
 use crate::model::Run;
 use crate::paths;
 use crate::rules::Rules;
@@ -30,10 +31,27 @@ fn safe_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
+/// A branch name git cannot read as an option or a range.
+fn branch(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && !name.starts_with('-')
+        && !name.contains("..")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
+}
+
 /// A run read back keeps only what the rules of a plan would let in.
 fn sanitized(run: Run) -> Option<Run> {
     let local = |path: &str| is_local(Path::new(path));
-    if !safe_id(&run.id) || run.project.is_empty() || !local(&run.project) {
+    let agents = [&run.planner, &run.small, &run.hard];
+    if !safe_id(&run.id)
+        || run.project.is_empty()
+        || !local(&run.project)
+        || !branch(&run.branch)
+        || agents.iter().any(|agent| check_agent(agent).is_err())
+    {
         return None;
     }
     let tasks = run
@@ -47,6 +65,12 @@ fn sanitized(run: Run) -> Option<Run> {
                 .filter_map(|p| paths::clean(p))
                 .collect(),
             worktree: task.worktree.clone().filter(|w| local(w)),
+            branch: task.branch.clone().filter(|b| branch(b)),
+            agent: if check_agent(&task.agent).is_ok() {
+                task.agent.clone()
+            } else {
+                run.planner.clone()
+            },
             ..task.clone()
         })
         .collect();

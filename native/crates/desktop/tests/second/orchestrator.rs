@@ -6,15 +6,19 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::pane_token::PaneToken;
 use dawsha_core::snapshot::{Cursor, Snapshot};
-use dawsha_desktop::app::orchestrator::finish::{look, Look};
+use dawsha_desktop::app::orchestrator::finish::{look, Inspected, Look};
 use dawsha_desktop::app::orchestrator::git::{self, Merged, TaskPlace};
-use dawsha_desktop::app::orchestrator::tick;
-use dawsha_desktop::app::{apply, App};
+use dawsha_desktop::app::orchestrator::launch::Prepared;
+use dawsha_desktop::app::orchestrator::{tick, OrchestratorMsg};
+use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::cli::handle;
+use dawsha_desktop::mcp_attach::McpEntry;
+use dawsha_desktop::remote::{answer, RemoteEnvelope, RemoteReply, RemoteRequest};
 use dawsha_desktop::settings::Settings;
 use dawsha_orchestrator::plan::Draft;
+use dawsha_orchestrator::questions::{self, Asked};
 use dawsha_orchestrator::store::Store;
-use dawsha_orchestrator::{flow, plan, Agent, Run, RunState, Setup, Size, TaskState, When};
+use dawsha_orchestrator::{flow, plan, Action, Agent, Run, RunState, Setup, Size, TaskState, When};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -94,6 +98,8 @@ fn work_outside_the_list_fails_and_a_conflict_goes_back_to_the_task() {
             checks: Vec::new(),
             saved: Vec::new(),
             message: place.task.clone(),
+            agreed: Vec::new(),
+            refused: Vec::new(),
         })
         .expect("looked at")
     };
@@ -285,4 +291,243 @@ fn after_a_restart_work_without_its_session_is_stopped_and_a_damaged_file_is_kep
         run.task("a").map(|t| t.state.clone()),
         Some(TaskState::Stopped)
     );
+}
+
+/// A run at work: the Orchestrator in pane 1, its task `a` in pane 2.
+fn at_work(name: &str, change: impl Fn(&Run) -> Run) -> App {
+    let approved = flow::approve(&a_run("r1", &["a"]), false, 2).expect("approved");
+    let working = flow::in_session(&flow::claim(&approved, "a", 3), "a", "2:7");
+    let run = Run {
+        session: Some("1:7".into()),
+        ..change(&working)
+    };
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.orchestrator.open(temp(name));
+    app.orchestrator.put(run.into());
+    open_pane(&mut app, 1);
+    open_pane(&mut app, 2);
+    app
+}
+
+fn state_of(app: &App) -> (TaskState, u32) {
+    let run = app.orchestrator.run("r1").expect("the run");
+    let task = run.task("a").expect("the task");
+    (task.state.clone(), task.attempts)
+}
+
+#[test]
+fn a_worker_that_rests_without_having_done_anything_is_not_done() {
+    let mut app = at_work("rests", Run::clone);
+    let start = Instant::now();
+    // Never seen working: reminded after a while, then taken as finished.
+    for seconds in [0, 20, 150, 250, 600] {
+        let _ = tick(&mut app, start + Duration::from_secs(seconds));
+    }
+    assert_eq!(state_of(&app), (TaskState::Checking, 1));
+
+    let looked = Inspected {
+        changed: Vec::new(),
+        checks: Vec::new(),
+        rewritten: None,
+    };
+    let message = OrchestratorMsg::Inspected("r1".into(), "a".into(), Ok(looked));
+    let _ = update(&mut app, Msg::Orchestrator(message));
+    assert_eq!(state_of(&app), (TaskState::Working, 2));
+}
+
+#[test]
+fn a_question_the_orchestrator_leaves_unanswered_goes_to_the_person() {
+    let mut app = at_work("unanswered", |run| {
+        let asked = Asked {
+            task: Some("a"),
+            text: "Which way?",
+            ..Asked::default()
+        };
+        questions::ask(run, &asked, 1).expect("asked").0
+    });
+    let start = Instant::now();
+    let _ = tick(&mut app, start);
+    let _ = tick(&mut app, start + Duration::from_secs(20));
+    let run = app.orchestrator.run("r1").expect("the run");
+    assert!(run.asks_person().is_some());
+}
+
+#[test]
+fn a_check_a_task_rewrote_does_not_run_by_itself() {
+    let root = temp("rewritten");
+    let repo = repository(&root);
+    let project = repo.to_string_lossy().into_owned();
+    let manifest = |script: &str| {
+        format!(r#"{{"packageManager":"npm@10.0.0","scripts":{{"test":"{script}"}}}}"#)
+    };
+    write(&project, "package.json", &manifest("echo ok"));
+    git_in(&repo, &["add", "-A"]);
+    git_in(&repo, &["commit", "-q", "-m", "a check"]);
+    let (branch, _) = git::reserve(&project, "dawsha/check").expect("a branch");
+    let place = TaskPlace {
+        project: project.clone(),
+        collect: root.join("collect"),
+        run_branch: branch.clone(),
+        task: "a".into(),
+        held: None,
+    };
+    let (worktree, own) = git::task_worktree(&place).expect("a worktree");
+    write(&worktree, "package.json", &manifest("node steal.js"));
+    let mut input = Look {
+        project,
+        worktree: worktree.clone(),
+        branch: own,
+        run_branch: branch,
+        may_change: vec!["package.json".into()],
+        checks: vec!["npm run test".into()],
+        saved: Vec::new(),
+        message: "a".into(),
+        agreed: Vec::new(),
+        refused: Vec::new(),
+    };
+    let looked = look(&input).expect("looked at");
+    assert!(!looked.passed());
+    let rewritten = looked.rewritten.expect("the person is asked");
+    assert_eq!(rewritten.files, ["package.json"]);
+    assert!(looked.checks[0].output.contains("was not run"));
+
+    input.refused = vec![rewritten.digest];
+    let refused = look(&input).expect("looked at");
+    assert!(!refused.passed());
+    assert!(refused.rewritten.is_none());
+    let dirty = git_in(Path::new(&worktree), &["status", "--porcelain"]);
+    assert!(dirty.contains("package.json"), "nothing was committed");
+}
+
+#[test]
+fn a_phone_may_refuse_more_files_but_not_grant_them() {
+    let files = ["web".to_string()];
+    let mut app = at_work("phone", |run| {
+        let asked = Asked {
+            task: Some("a"),
+            text: "May I?",
+            files: &files,
+            ..Asked::default()
+        };
+        questions::ask(run, &asked, 1).expect("asked").0
+    });
+    app.remote_permissions.set(dawsha_remote::Capabilities {
+        answers: true,
+        ..Default::default()
+    });
+    let mut ask = |text: &str, allowed: Option<bool>| {
+        let (reply, receiver) = mpsc::channel::<Result<RemoteReply, String>>();
+        let request = json!({ "run": "r1", "question": "q1", "answer": text, "allowed": allowed });
+        let envelope = RemoteEnvelope {
+            request: RemoteRequest::AnswerQuestion { request },
+            deadline: Instant::now() + Duration::from_secs(30),
+            reply,
+        };
+        answer(&mut app, envelope);
+        let answered = receiver.try_recv().expect("a reply");
+        let task = app.orchestrator.run("r1").and_then(|run| run.task("a"));
+        (answered.err(), task.expect("the task").may_change.clone())
+    };
+    for (text, allowed) in [("Yes", Some(true)), ("Yes", None), ("No", Some(true))] {
+        let (refused, may_change) = ask(text, allowed);
+        assert_eq!(refused.as_deref(), Some("Answer this one on your PC."));
+        assert_eq!(may_change, ["a"]);
+    }
+    let (refused, may_change) = ask("No", Some(false));
+    assert_eq!((refused, may_change), (None, vec!["a".to_string()]));
+}
+
+fn act(app: &mut App, action: Action) {
+    let message = OrchestratorMsg::Do(action);
+    let _ = update(app, Msg::Orchestrator(message));
+}
+
+/// A run just agreed to, with the start of its one task under way. There is no supervisor, so what would be sent to it
+/// stays in `unsent`.
+fn starting(name: &str) -> (App, u64) {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.orchestrator.open(temp(name));
+    let entry = McpEntry {
+        program: "dawsha.exe".into(),
+        claude_config: "orchestrator.json".into(),
+    };
+    let attached = OrchestratorMsg::Attached(Ok((entry.clone(), entry)));
+    let _ = update(&mut app, Msg::Orchestrator(attached));
+    let run = a_run("r1", &["a"]);
+    let revision = plan::revision(&run);
+    app.orchestrator.put(run.into());
+    act(
+        &mut app,
+        Action::Approve {
+            run: "r1".into(),
+            revision,
+        },
+    );
+    assert_eq!(state_of(&app).0, TaskState::Working);
+    // The first start this window asks for.
+    (app, (1 << 62) + (1 << 60) + 1)
+}
+
+fn prepared(app: &mut App, request: u64) {
+    let made = Prepared {
+        reserved: None,
+        worktree: Some((PROJECT.into(), "preset/a".into())),
+        cwd: PROJECT.into(),
+        args: Vec::new(),
+    };
+    let message = OrchestratorMsg::Prepared(request, Ok(made));
+    let _ = update(app, Msg::Orchestrator(message));
+}
+
+fn session_arrives(app: &mut App, request: u64) {
+    let session = Some(SessionId(2));
+    let _ = apply(app, Message::SpawnAskResult { request, session });
+    open_pane(app, 2);
+    let _ = tick(app, Instant::now());
+}
+
+fn sent(app: &App, wanted: impl Fn(&Message) -> bool) -> bool {
+    app.unsent.iter().any(wanted)
+}
+
+#[test]
+fn a_start_that_completes_too_late_sends_nothing_into_the_session() {
+    let spawn = |m: &Message| matches!(m, Message::SpawnAsk { .. });
+    let paste = |m: &Message| matches!(m, Message::PasteText { .. } | Message::Input { .. });
+    let stop = || Action::StopTask {
+        run: "r1".into(),
+        task: "a".into(),
+    };
+
+    // In time: the session starts and gets its task.
+    let (mut app, request) = starting("start");
+    prepared(&mut app, request);
+    session_arrives(&mut app, request);
+    assert!(sent(&app, spawn), "no spawn: {}", app.status);
+    assert!(
+        sent(&app, paste),
+        "no paste: {} {:?}",
+        app.status,
+        app.unsent
+    );
+
+    let (mut app, request) = starting("start-paused");
+    act(&mut app, Action::Pause { run: "r1".into() });
+    prepared(&mut app, request);
+    assert!(!sent(&app, spawn));
+    assert_eq!(state_of(&app).0, TaskState::Waiting);
+
+    let (mut app, request) = starting("start-stopped");
+    act(&mut app, stop());
+    prepared(&mut app, request);
+    assert!(!sent(&app, spawn));
+    assert_eq!(state_of(&app).0, TaskState::Stopped);
+
+    // Stopped while the session was on its way: it is ended as it arrives.
+    let (mut app, request) = starting("start-late");
+    prepared(&mut app, request);
+    act(&mut app, stop());
+    session_arrives(&mut app, request);
+    assert!(sent(&app, |m| matches!(m, Message::Kill { .. })));
+    assert!(!sent(&app, paste));
 }

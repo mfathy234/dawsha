@@ -3,12 +3,8 @@
 use crate::model::{Run, RunState, Task, TaskState, MAX_AT_ONCE};
 use crate::paths;
 
-/// Whether a task occupies one of the places.
-pub fn busy(task: &Task) -> bool {
-    matches!(task.state, TaskState::Working | TaskState::Checking)
-}
-
-/// Whether a task's files are taken: it has begun and its work is not in yet.
+/// Whether a task's files and one of the places are taken: it has begun and its work is not in yet. A task that waits
+/// for an answer or a usage limit keeps its place, so no more than [`MAX_AT_ONCE`] sessions ever work.
 pub fn holds(task: &Task) -> bool {
     match task.state {
         TaskState::Working | TaskState::Checking | TaskState::Limited { .. } => true,
@@ -40,7 +36,7 @@ pub fn blocker(run: &Run, task: &Task, taken: &[&Task], now: i64) -> Option<Stri
         return Some(format!("It waits for {}.", task.needs.join(", ")));
     }
     let working =
-        run.tasks.iter().filter(|t| busy(t)).count() + taken.iter().filter(|t| !busy(t)).count();
+        run.tasks.iter().filter(|t| holds(t)).count() + taken.iter().filter(|t| !holds(t)).count();
     if working >= MAX_AT_ONCE {
         return Some(format!("{MAX_AT_ONCE} tasks are already working."));
     }

@@ -41,9 +41,32 @@ impl Agent {
     }
 }
 
-/// Whether a task has been given to a session, so its definition is fixed.
+/// Whether a task's definition and state are fixed: anything but one that still waits and has no worktree. Only the
+/// person's Retry makes a stopped or failed task wait again.
 pub fn started(task: &Task) -> bool {
-    task.branch.is_some() || task.state == TaskState::Done
+    task.branch.is_some() || task.state != TaskState::Waiting
+}
+
+/// Names the plan as it is shown, so agreeing to it cannot agree to one written after.
+pub fn revision(run: &Run) -> u64 {
+    let parts = run.tasks.iter().map(|t| {
+        serde_json::json!([
+            t.id,
+            t.title,
+            t.goal,
+            t.may_change,
+            t.reads,
+            t.needs,
+            t.size
+        ])
+        .to_string()
+    });
+    // FNV-1a.
+    parts
+        .flat_map(|part| part.into_bytes().into_iter().chain([0]))
+        .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        })
 }
 
 fn one_line(text: &str, max: usize) -> Option<String> {

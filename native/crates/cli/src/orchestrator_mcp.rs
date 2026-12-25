@@ -50,8 +50,11 @@ fn definition(name: &str) -> Value {
     match name {
         "ask" => tool(
             name,
-            "Ask the Orchestrator before you change something shared, or when no rule covers a choice. It waits for the answer. When it says the answer is not there yet, call ask again with only the question_id.",
-            json!({ "question": text(), "why": text(), "options": options(), "question_id": text() }),
+            "Ask the Orchestrator before you change something shared, or when no rule covers a choice. It waits for the answer. When it says the answer is not there yet, call ask again with only the question_id. To change a file outside your list, give it in files: only the person can agree.",
+            json!({
+                "question": text(), "why": text(), "options": options(), "question_id": text(),
+                "files": { "type": "array", "maxItems": 20, "items": text() }
+            }),
             &[],
         ),
         "report" => tool(
