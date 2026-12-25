@@ -8,14 +8,17 @@ use dawsha_core::pane_token::PaneToken;
 use dawsha_core::snapshot::{Cursor, Snapshot};
 use dawsha_desktop::app::orchestrator::finish::{look, Inspected, Look};
 use dawsha_desktop::app::orchestrator::git::{self, Merged, TaskPlace};
+use dawsha_desktop::app::orchestrator::launch::Prepared;
 use dawsha_desktop::app::orchestrator::{tick, OrchestratorMsg};
 use dawsha_desktop::app::{apply, update, App, Msg};
 use dawsha_desktop::cli::handle;
+use dawsha_desktop::mcp_attach::McpEntry;
+use dawsha_desktop::remote::{answer, RemoteEnvelope, RemoteReply, RemoteRequest};
 use dawsha_desktop::settings::Settings;
 use dawsha_orchestrator::plan::Draft;
 use dawsha_orchestrator::questions::{self, Asked};
 use dawsha_orchestrator::store::Store;
-use dawsha_orchestrator::{flow, plan, Agent, Run, RunState, Setup, Size, TaskState, When};
+use dawsha_orchestrator::{flow, plan, Action, Agent, Run, RunState, Setup, Size, TaskState, When};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -394,4 +397,137 @@ fn a_check_a_task_rewrote_does_not_run_by_itself() {
     assert!(refused.rewritten.is_none());
     let dirty = git_in(Path::new(&worktree), &["status", "--porcelain"]);
     assert!(dirty.contains("package.json"), "nothing was committed");
+}
+
+#[test]
+fn a_phone_may_refuse_more_files_but_not_grant_them() {
+    let files = ["web".to_string()];
+    let mut app = at_work("phone", |run| {
+        let asked = Asked {
+            task: Some("a"),
+            text: "May I?",
+            files: &files,
+            ..Asked::default()
+        };
+        questions::ask(run, &asked, 1).expect("asked").0
+    });
+    app.remote_permissions.set(dawsha_remote::Capabilities {
+        answers: true,
+        ..Default::default()
+    });
+    let mut ask = |text: &str, allowed: Option<bool>| {
+        let (reply, receiver) = mpsc::channel::<Result<RemoteReply, String>>();
+        let request = json!({ "run": "r1", "question": "q1", "answer": text, "allowed": allowed });
+        let envelope = RemoteEnvelope {
+            request: RemoteRequest::AnswerQuestion { request },
+            deadline: Instant::now() + Duration::from_secs(30),
+            reply,
+        };
+        answer(&mut app, envelope);
+        let answered = receiver.try_recv().expect("a reply");
+        let task = app.orchestrator.run("r1").and_then(|run| run.task("a"));
+        (answered.err(), task.expect("the task").may_change.clone())
+    };
+    for (text, allowed) in [("Yes", Some(true)), ("Yes", None), ("No", Some(true))] {
+        let (refused, may_change) = ask(text, allowed);
+        assert_eq!(refused.as_deref(), Some("Answer this one on your PC."));
+        assert_eq!(may_change, ["a"]);
+    }
+    let (refused, may_change) = ask("No", Some(false));
+    assert_eq!((refused, may_change), (None, vec!["a".to_string()]));
+}
+
+fn act(app: &mut App, action: Action) {
+    let message = OrchestratorMsg::Do(action);
+    let _ = update(app, Msg::Orchestrator(message));
+}
+
+/// A run just agreed to, with the start of its one task under way. There is no supervisor, so what would be sent to it
+/// stays in `unsent`.
+fn starting(name: &str) -> (App, u64) {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.orchestrator.open(temp(name));
+    let entry = McpEntry {
+        program: "dawsha.exe".into(),
+        claude_config: "orchestrator.json".into(),
+    };
+    let attached = OrchestratorMsg::Attached(Ok((entry.clone(), entry)));
+    let _ = update(&mut app, Msg::Orchestrator(attached));
+    let run = a_run("r1", &["a"]);
+    let revision = plan::revision(&run);
+    app.orchestrator.put(run.into());
+    act(
+        &mut app,
+        Action::Approve {
+            run: "r1".into(),
+            revision,
+        },
+    );
+    assert_eq!(state_of(&app).0, TaskState::Working);
+    // The first start this window asks for.
+    (app, (1 << 62) + (1 << 60) + 1)
+}
+
+fn prepared(app: &mut App, request: u64) {
+    let made = Prepared {
+        reserved: None,
+        worktree: Some((PROJECT.into(), "preset/a".into())),
+        cwd: PROJECT.into(),
+        args: Vec::new(),
+    };
+    let message = OrchestratorMsg::Prepared(request, Ok(made));
+    let _ = update(app, Msg::Orchestrator(message));
+}
+
+fn session_arrives(app: &mut App, request: u64) {
+    let session = Some(SessionId(2));
+    let _ = apply(app, Message::SpawnAskResult { request, session });
+    open_pane(app, 2);
+    let _ = tick(app, Instant::now());
+}
+
+fn sent(app: &App, wanted: impl Fn(&Message) -> bool) -> bool {
+    app.unsent.iter().any(wanted)
+}
+
+#[test]
+fn a_start_that_completes_too_late_sends_nothing_into_the_session() {
+    let spawn = |m: &Message| matches!(m, Message::SpawnAsk { .. });
+    let paste = |m: &Message| matches!(m, Message::PasteText { .. } | Message::Input { .. });
+    let stop = || Action::StopTask {
+        run: "r1".into(),
+        task: "a".into(),
+    };
+
+    // In time: the session starts and gets its task.
+    let (mut app, request) = starting("start");
+    prepared(&mut app, request);
+    session_arrives(&mut app, request);
+    assert!(sent(&app, spawn), "no spawn: {}", app.status);
+    assert!(
+        sent(&app, paste),
+        "no paste: {} {:?}",
+        app.status,
+        app.unsent
+    );
+
+    let (mut app, request) = starting("start-paused");
+    act(&mut app, Action::Pause { run: "r1".into() });
+    prepared(&mut app, request);
+    assert!(!sent(&app, spawn));
+    assert_eq!(state_of(&app).0, TaskState::Waiting);
+
+    let (mut app, request) = starting("start-stopped");
+    act(&mut app, stop());
+    prepared(&mut app, request);
+    assert!(!sent(&app, spawn));
+    assert_eq!(state_of(&app).0, TaskState::Stopped);
+
+    // Stopped while the session was on its way: it is ended as it arrives.
+    let (mut app, request) = starting("start-late");
+    prepared(&mut app, request);
+    act(&mut app, stop());
+    session_arrives(&mut app, request);
+    assert!(sent(&app, |m| matches!(m, Message::Kill { .. })));
+    assert!(!sent(&app, paste));
 }

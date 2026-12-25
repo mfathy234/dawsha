@@ -92,7 +92,7 @@ fn waiting<'a>(look: &Look, run: &Run, question: &Question) -> Element<'a, Msg> 
             run: run.id.clone(),
             question: question.id.clone(),
             answer: text.to_owned(),
-            allowed: None,
+            allowed: dawsha_orchestrator::questions::yes_no(text),
         })
     };
     let words = column![

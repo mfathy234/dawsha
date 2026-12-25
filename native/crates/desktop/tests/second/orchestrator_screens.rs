@@ -144,8 +144,11 @@ fn each_press_asks_for_the_right_thing() {
     assert_eq!(screen.apply(send_own), vec![answer(false)]);
 
     assert_eq!(
-        screen.apply(OrchUiMsg::Approve(run())),
-        vec![Action::Approve { run: run() }]
+        screen.apply(OrchUiMsg::Approve(run(), 7)),
+        vec![Action::Approve {
+            run: run(),
+            revision: 7
+        }]
     );
     assert_eq!(
         screen.apply(OrchUiMsg::Pause(run())),

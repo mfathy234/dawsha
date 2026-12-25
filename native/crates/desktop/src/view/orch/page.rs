@@ -7,7 +7,9 @@ use crate::orch::words::{self, GOAL_SHOWN, MAX_LISTED, NAME_SHOWN};
 use crate::orch::{Confirm, OrchUiMsg, Pick, Pr};
 use crate::ui::tokens::{SP1, SP2, SP3, SP4};
 use crate::ui::{self, icons, IconSize, Ink, Kind as Button, Look, Role, Tone};
-use dawsha_orchestrator::{Agent, AnsweredBy, Question, Run, RunState, Task, TaskState};
+use dawsha_orchestrator::{
+    plan as plans, questions, Agent, AnsweredBy, Question, Run, RunState, Task, TaskState,
+};
 use iced::widget::{column, container, row, Column, Space};
 use iced::{Alignment, Element, Length};
 
@@ -269,8 +271,9 @@ fn plan<'a>(app: &'a App, look: &Look, run: &'a Run) -> Element<'a, Msg> {
             .push(ui::seam(look))
             .push(plan_row(app, look, run, at, task));
     }
-    let start = ui::btn(look, Button::Primary, "Start the work")
-        .on_press_maybe((count > 0).then(|| send(OrchUiMsg::Approve(run.id.clone()))));
+    let start = ui::btn(look, Button::Primary, "Start the work").on_press_maybe(
+        (count > 0).then(|| send(OrchUiMsg::Approve(run.id.clone(), plans::revision(run)))),
+    );
     let change =
         ui::btn(look, Button::Default, "Change the plan").on_press(send(OrchUiMsg::ChangePlan));
     let under = column![rows, row![start, change].spacing(SP2),]
@@ -419,8 +422,8 @@ fn ask_card<'a>(
             } else {
                 Button::Default
             };
-            let button =
-                ui::btn(look, kind, words::cut(option, NAME_SHOWN)).on_press(answer(option, None));
+            let button = ui::btn(look, kind, words::cut(option, NAME_SHOWN))
+                .on_press(answer(option, questions::yes_no(option)));
             buttons = buttons.push(button);
         }
         if question.options.is_empty() {

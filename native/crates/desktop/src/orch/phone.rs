@@ -1,7 +1,7 @@
 //! What a paired phone reads of the Orchestrator and may ask of it, in the same names and states as the window.
 
 use super::words::{self, NAME_SHOWN};
-use dawsha_orchestrator::{Run, RunState, Task, TaskState};
+use dawsha_orchestrator::{questions, Run, RunState, Task, TaskState};
 use serde_json::{json, Value};
 
 /// The most runs a phone is sent, newest first.
@@ -10,9 +10,15 @@ pub const MOST_RUNS: usize = 10;
 /// What a phone draws of one run, in the window's names and states.
 pub fn row(run: &Run) -> Value {
     let (done, all) = run.progress();
-    let question = run.asks_person().filter(|_| run.is_open()).map(
-        |question| json!({ "id": question.id, "text": question.text, "options": question.options }),
-    );
+    let question = run.asks_person().filter(|_| run.is_open()).map(|question| {
+        json!({
+            "id": question.id,
+            "text": question.text,
+            "options": question.options,
+            // A yes to this one is given on the PC only.
+            "pc": questions::grants(question),
+        })
+    });
     let can = match run.state {
         RunState::Working => Some("pause"),
         RunState::Paused => Some("resume"),

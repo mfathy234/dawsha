@@ -257,7 +257,8 @@ pub enum Msg {
         task: String,
         agent: Agent,
     },
-    Approve(String),
+    /// The run, and the revision of the plan it was read with.
+    Approve(String, u64),
     /// Put the keyboard in the message box.
     ChangePlan,
     /// Open the page with a change to this task started in the message box.
@@ -415,7 +416,7 @@ impl Screen {
                 self.menu = None;
                 return vec![Action::SetAgent { run, task, agent }];
             }
-            Msg::Approve(run) => return vec![Action::Approve { run }],
+            Msg::Approve(run, revision) => return vec![Action::Approve { run, revision }],
             Msg::Draft(text) => self.draft = text,
             Msg::Send(run) => {
                 let text = with_files(self.draft.trim(), &self.files);
@@ -447,11 +448,12 @@ impl Screen {
                 let answer = self.own.as_deref().unwrap_or_default().trim().to_owned();
                 if !answer.is_empty() {
                     self.own = None;
+                    let allowed = dawsha_orchestrator::questions::yes_no(&answer);
                     return vec![Action::Answer {
                         run,
                         question,
                         answer,
-                        allowed: None,
+                        allowed,
                         remember: self.remember,
                     }];
                 }

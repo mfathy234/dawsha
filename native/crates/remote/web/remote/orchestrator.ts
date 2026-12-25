@@ -8,7 +8,7 @@ export interface OrchestratorHost {
 
 interface Badge { word: string; look: 'quiet' | 'working' | 'asks' | 'done' | 'failed' }
 interface Task { title: string; sub: string; agent: string; letter: string; badge: Badge }
-interface Question { id: string; text: string; options: string[] }
+interface Question { id: string; text: string; options: string[]; pc: boolean }
 interface Run {
   id: string
   project: string
@@ -108,7 +108,17 @@ function rows(title: string, tasks: Task[]): HTMLElement[] {
 function question(run: Run, asked: Question): HTMLElement {
   const card = element('section', 'orch-question')
   card.append(element('p', 'orch-needs', 'Needs your answer'), element('p', 'orch-asks', asked.text))
-  const answer = (text: string): void => { void act('runs/answer', { run: run.id, question: asked.id, answer: text }) }
+  const answer = (text: string): void => {
+    const word = text.trim().toLowerCase()
+    const allowed = word === 'yes' ? true : word === 'no' ? false : undefined
+    void act('runs/answer', { run: run.id, question: asked.id, answer: text, allowed })
+  }
+  // A yes that lets a task do more is given on the PC; the phone can still say no.
+  if (asked.pc) {
+    card.append(element('p', 'orch-asks', 'Answer this one on your PC to say yes.'))
+    card.append(press('orch-option', 'No', () => answer('No')))
+    return card
+  }
   asked.options.forEach((option, at) => {
     card.append(press(at === 0 ? 'orch-option first' : 'orch-option', option, () => answer(option)))
   })

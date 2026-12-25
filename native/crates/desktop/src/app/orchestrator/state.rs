@@ -118,6 +118,10 @@ impl State {
             .insert(session, (run.to_string(), task.map(str::to_string)));
     }
 
+    pub(super) fn unbind(&mut self, session: SessionId) {
+        self.places.remove(&session);
+    }
+
     /// Puts a run on the list, or replaces the one with its id.
     pub fn put(&mut self, run: Arc<Run>) {
         match self.runs.iter_mut().find(|held| held.id == run.id) {

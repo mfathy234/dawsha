@@ -225,6 +225,20 @@ pub fn answer(
     }
 }
 
+/// What an answer of "Yes" or "No" grants or refuses; None for any other words.
+pub fn yes_no(answer: &str) -> Option<bool> {
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "yes" => Some(true),
+        "no" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether a yes to this question hands out more than words: more files to a task, or a run of rewritten checks.
+pub fn grants(question: &Question) -> bool {
+    question.text.starts_with(REWRITTEN) || !also(&question.text).is_empty()
+}
+
 /// The files a question asks for.
 fn also(text: &str) -> Vec<String> {
     text.rsplit_once(ALSO)

@@ -188,7 +188,7 @@ fn router(context: Context) -> Router {
         .route("/dawsha", get(redirect))
         .route("/dawsha/", get(page))
         .route("/dawsha/sw.js", get(service_worker))
-        .route("/dawsha/assets/remote-lu91AWtB.js", get(remote_js))
+        .route("/dawsha/assets/remote-gA95ASE5.js", get(remote_js))
         .route("/dawsha/assets/remote-CwUIQych.css", get(remote_css))
         .route("/dawsha/api/health", get(health))
         .route("/dawsha/api/pair", post(api::pair))
@@ -308,7 +308,7 @@ async fn service_worker(State(context): State<Context>) -> Response {
 }
 
 async fn remote_js(State(context): State<Context>) -> Response {
-    let body = include_bytes!("../client/assets/remote-lu91AWtB.js");
+    let body = include_bytes!("../client/assets/remote-gA95ASE5.js");
     asset(&context, body, SCRIPT, IMMUTABLE)
 }
 

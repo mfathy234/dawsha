@@ -20,12 +20,13 @@ const PREPARE_WAIT: Duration = Duration::from_secs(15 * 60);
 const SPAWN_WAIT: Duration = Duration::from_secs(30);
 const READY_WAIT: Duration = Duration::from_secs(5 * 60);
 /// Request ids apart from the ones of scheduled runs and the "Ask agent" question.
-const REQUEST_BASE: u64 = 1 << 61;
+/// Apart from restored panes, drawers, scheduled starts (`1 << 62` up) and tabs.
+const REQUEST_BASE: u64 = (1 << 62) + (1 << 60);
 
 const NOT_STARTED: &str = "The session could not be started.";
 const NOT_READY: &str = "The agent was not ready, so the prompt was not sent.";
 const EXITED: &str = "The agent exited before it got its task.";
-const TYPED: &str = "You typed in the session, so the prompt was not sent.";
+const TYPED: &str = "You typed in the session before its task was sent. Start it again to send it.";
 const NOT_SUBMITTED: &str = "The prompt is in the session but was not sent. Press Enter there.";
 
 /// What a session needs before it can start.
@@ -260,6 +261,15 @@ pub(super) fn cancel(app: &mut App, run: &str, task: Option<&str>) {
     });
 }
 
+/// Lets go of an Orchestrator session that never got its prompt, so Carry on starts another.
+fn forget_planner(app: &mut App, run: &str, session: SessionId) {
+    change(app, run, |run| dawsha_orchestrator::Run {
+        session: None,
+        ..run.clone()
+    });
+    app.orchestrator.unbind(session);
+}
+
 /// The prompt is not going in by itself. The task goes on: the person has the session in front of them.
 fn leave(app: &mut App, request: u64, why: &str) {
     let Some(at) = at_request(app, request) else {
@@ -479,7 +489,15 @@ fn advance(app: &mut App, request: u64, now: Instant) {
         return fail(app, request, EXITED);
     }
     if app.orchestrator.engine.typed.contains(&session) {
-        return leave(app, request, if typed { NOT_SUBMITTED } else { TYPED });
+        if typed {
+            return leave(app, request, NOT_SUBMITTED);
+        }
+        // Without its first prompt the session knows nothing of its work, so it does not count as doing it.
+        fail(app, request, TYPED);
+        if task.is_none() {
+            forget_planner(app, &run, session);
+        }
+        return;
     }
     let kind = pane.kind;
     let tail = crate::app::agent_panes::screen_of(app, session, 30);
