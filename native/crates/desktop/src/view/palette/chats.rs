@@ -99,7 +99,7 @@ fn marked<'a>(
         spans.push(
             span(text[range.clone()].to_string())
                 .color(look.needs_ink)
-                .background(look.needs_soft)
+                .background_maybe((!has_arabic(text)).then_some(look.needs_soft))
                 .font(font),
         );
         from = range.end;
