@@ -200,11 +200,34 @@ fn centred<'a>(content: impl Into<Element<'a, Msg>>) -> Element<'a, Msg> {
         .into()
 }
 
-/// What is under the header: the stage the pane is at, or the shown document.
+/// What is under the header: the stage the pane is at, or the shown document. An agent's question shows in both.
 fn body<'a>(look: &Look, app: &'a App, area: Size) -> Element<'a, Msg> {
+    let strip = super::agent_strip::strip(look, app);
+    if let Some(stage) = stage(look, app) {
+        return column![]
+            .push(strip)
+            .push(stage)
+            .height(Length::Fill)
+            .into();
+    }
+    let shown = app.db.active_doc();
+    let mut parts = column![beside_doc::bar(look, app, shown, area.width)].push(strip);
+    if let Some(agent) = app.db.pane.stale.as_deref() {
+        parts = parts.push(beside_doc::stale(look, agent));
+    }
+    let content = match shown {
+        Some(doc) if matches!(doc.kind, DocKind::Table { .. }) => beside_doc::table(look, app, doc),
+        Some(doc) => beside_doc::query(look, app, doc),
+        None => beside_doc::start(look, app),
+    };
+    parts.push(content).height(Length::Fill).into()
+}
+
+/// What stands in the pane while there is no connection to show.
+fn stage<'a>(look: &Look, app: &'a App) -> Option<Element<'a, Msg>> {
     let state = &app.db;
     if let Some(error) = state.load_error.as_ref() {
-        return centred(ui::error_block(
+        return Some(centred(ui::error_block(
             look,
             "Connections could not be loaded",
             "Nothing was changed. Repair or move the file, then try again.",
@@ -212,13 +235,13 @@ fn body<'a>(look: &Look, app: &'a App, area: Size) -> Element<'a, Msg> {
             vec![ui::btn(look, Kind::Default, "Retry")
                 .on_press(db(DbMsg::Load))
                 .into()],
-        ));
+        )));
     }
     if !state.loaded {
-        return centred(ui::loading(look, "Loading…"));
+        return Some(centred(ui::loading(look, "Loading…")));
     }
     if state.connections.is_empty() {
-        return centred(
+        return Some(centred(
             column![
                 ui::t(
                     look,
@@ -231,14 +254,14 @@ fn body<'a>(look: &Look, app: &'a App, area: Size) -> Element<'a, Msg> {
             ]
             .spacing(ui::tokens::SP3)
             .align_x(iced::Alignment::Center),
-        );
+        ));
     }
     if state.pane.choosing {
-        return which(look, app);
+        return Some(which(look, app));
     }
     let shown = state.active_doc();
     if let (Some(error), None) = (state.explorer_error.as_ref(), shown) {
-        return centred(ui::error_block(
+        return Some(centred(ui::error_block(
             look,
             "The explorer could not be loaded",
             "Check the connection and try again.",
@@ -246,20 +269,9 @@ fn body<'a>(look: &Look, app: &'a App, area: Size) -> Element<'a, Msg> {
             vec![ui::btn(look, Kind::Default, "Retry")
                 .on_press(db(DbMsg::RefreshTables))
                 .into()],
-        ));
+        )));
     }
-    let mut parts = column![beside_doc::bar(look, app, shown, area.width)];
-    // AGENT STRIP: the one place for the agent's strip, right under the pane's bar.
-    // if let Some(strip) = super::agent_strip::strip(look, app) { parts = parts.push(strip); }
-    if let Some(agent) = state.pane.stale.as_deref() {
-        parts = parts.push(beside_doc::stale(look, agent));
-    }
-    let content = match shown {
-        Some(doc) if matches!(doc.kind, DocKind::Table { .. }) => beside_doc::table(look, app, doc),
-        Some(doc) => beside_doc::query(look, app, doc),
-        None => beside_doc::start(look, app),
-    };
-    parts.push(content).height(Length::Fill).into()
+    None
 }
 
 /// "Which database?": the saved connections, by name and engine only.

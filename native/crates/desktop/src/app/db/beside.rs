@@ -266,6 +266,7 @@ pub(super) fn takes_keys(message: &DbMsg) -> bool {
             | DbMsg::EditorScrolled(_)
             | DbMsg::AskSession(_)
             | DbMsg::AskNew(_)
+            | DbMsg::Agent(_)
             | DbMsg::Grid(
                 GridMsg::Hover(_)
                     | GridMsg::Scrolled(..)

@@ -17,6 +17,15 @@ pub struct Target {
 
 /// The folder of the project a pane works in: the added project that holds it, else its own folder.
 pub(crate) fn pane_project(app: &App, session: SessionId) -> Option<String> {
+    let folder = pane_folder(app, session)?;
+    crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, &folder)
+        .map(str::to_string)
+        .or(Some(folder))
+}
+
+/// The folder a pane works in, a worktree Dawsha made counting as its project. A folder above it never counts, so this
+/// is what a permission to read a database is kept for.
+pub(crate) fn pane_folder(app: &App, session: SessionId) -> Option<String> {
     let pane = app.panes.iter().find(|p| p.snapshot.session == session)?;
     let folder = pane
         .launch
@@ -28,9 +37,7 @@ pub(crate) fn pane_project(app: &App, session: SessionId) -> Option<String> {
         Some((project, _)) if dawsha_workspace::is_preset_worktree(folder) => project,
         _ => folder,
     };
-    crate::agent_control::rules::project_for_folder(&app.settings.recent_folders, folder)
-        .map(str::to_string)
-        .or_else(|| crate::recent::clean(folder))
+    crate::recent::clean(folder)
 }
 
 /// What a session without a conversation yet is called in a link.

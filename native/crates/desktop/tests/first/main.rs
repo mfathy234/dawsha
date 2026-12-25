@@ -36,6 +36,7 @@ mod companion;
 mod connected_accounts_window;
 mod data_import;
 mod databases;
+mod db_agents;
 mod db_ask;
 mod db_beside;
 mod db_beside_room;

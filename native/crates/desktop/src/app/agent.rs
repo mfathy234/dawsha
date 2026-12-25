@@ -325,4 +325,5 @@ pub(super) fn pane_gone(app: &mut App, session: SessionId) {
     }
     app.agents.bridge.forget_pane(&id);
     super::http::agents::pane_gone(app, session);
+    super::db::agents::pane_gone(app, session);
 }

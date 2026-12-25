@@ -270,6 +270,41 @@ pub struct SessionToolAccess {
     pub checks: bool,
     /// The tools of `dawsha-notes` turned off, one bit each in the order of `notes_mcp::TOOLS`.
     pub notes_off: u8,
+    /// The tools of `dawsha-db` turned off, one bit each in the order of `db_mcp::TOOLS`.
+    pub db_off: u8,
+}
+
+/// The tools of `dawsha-db`, one bit each.
+const DB_BITS: u8 = (1 << dawsha_cli::db_mcp::TOOLS.len()) - 1;
+
+/// A connection an agent of a project may always read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DbGrant {
+    pub connection: String,
+    /// The connection's name when it was allowed, for the MCP page.
+    pub name: String,
+    pub project: String,
+}
+
+fn db_grants(value: &serde_json::Value) -> Vec<DbGrant> {
+    let text = |entry: &serde_json::Value, key: &str| {
+        entry[key]
+            .as_str()
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            Some(DbGrant {
+                connection: text(entry, "connection")?,
+                name: text(entry, "name").unwrap_or_default(),
+                project: text(entry, "project")?,
+            })
+        })
+        .collect()
 }
 
 /// The tools of `dawsha-notes`, one bit each.
@@ -297,6 +332,34 @@ impl SessionToolAccess {
         }
     }
 
+    /// Whether the database tool at `tool` is on.
+    pub fn db_tool(self, tool: usize) -> bool {
+        tool < dawsha_cli::db_mcp::TOOLS.len() && self.db_off & (1 << tool) == 0
+    }
+
+    pub fn any_db(self) -> bool {
+        self.db_off & DB_BITS != DB_BITS
+    }
+
+    pub fn with_db_tool(self, tool: usize, on: bool) -> Self {
+        let bit = 1u8.checked_shl(tool as u32).unwrap_or(0) & DB_BITS;
+        Self {
+            db_off: if on {
+                self.db_off & !bit
+            } else {
+                self.db_off | bit
+            },
+            ..self
+        }
+    }
+
+    fn db_off_names(self) -> Vec<&'static str> {
+        (0..dawsha_cli::db_mcp::TOOLS.len())
+            .filter(|tool| !self.db_tool(*tool))
+            .map(|tool| dawsha_cli::db_mcp::TOOLS[tool])
+            .collect()
+    }
+
     fn notes_off_names(self) -> Vec<&'static str> {
         (0..dawsha_cli::notes_mcp::TOOLS.len())
             .filter(|tool| !self.note_tool(*tool))
@@ -317,10 +380,20 @@ impl SessionToolAccess {
                 .fold(0, |bits, (at, _)| bits | (1 << at)),
             _ => NOTE_BITS,
         };
+        let db_off = match value.get("dbOff") {
+            None if plan => 0,
+            Some(serde_json::Value::Array(off)) => dawsha_cli::db_mcp::TOOLS
+                .iter()
+                .enumerate()
+                .filter(|(_, tool)| off.iter().any(|name| name.as_str() == Some(**tool)))
+                .fold(0, |bits, (at, _)| bits | (1 << at)),
+            _ => DB_BITS,
+        };
         Self {
             plan,
             checks: value["checks"].as_bool() == Some(true),
             notes_off,
+            db_off,
         }
     }
 }
@@ -331,6 +404,7 @@ impl Default for SessionToolAccess {
             plan: true,
             checks: true,
             notes_off: 0,
+            db_off: 0,
         }
     }
 }
@@ -496,6 +570,8 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Whether agents may use the plan and checks tools of their own session.
     pub session_tools: SessionToolAccess,
+    /// The connections the person let a project's agents always read.
+    pub db_grants: Vec<DbGrant>,
     /// The Orchestrator's switches.
     pub orchestrator: crate::orchestrator_settings::OrchestratorSettings,
     /// Dawsha 1's `http`: what agents may do with the HTTP workspace.
@@ -652,6 +728,7 @@ impl Default for Settings {
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             session_tools: SessionToolAccess::default(),
+            db_grants: Vec::new(),
             orchestrator: Default::default(),
             http: Default::default(),
             agent_opened: BTreeMap::new(),
@@ -1223,6 +1300,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     if let Some(v) = obj.get("sessionAgentTools") {
         settings.session_tools = SessionToolAccess::parse(v);
     }
+    if let Some(v) = obj.get("dbAgentAllowed") {
+        settings.db_grants = db_grants(v);
+    }
     if let Some(v) = obj.get("orchestrator") {
         settings.orchestrator = crate::orchestrator_settings::OrchestratorSettings::from_json(v);
     }
@@ -1501,8 +1581,12 @@ pub fn to_json(settings: &Settings) -> String {
         "sessionAgentTools": {
             "plan": settings.session_tools.plan,
             "checks": settings.session_tools.checks,
-            "notesOff": settings.session_tools.notes_off_names()
+            "notesOff": settings.session_tools.notes_off_names(),
+            "dbOff": settings.session_tools.db_off_names()
         },
+        "dbAgentAllowed": settings.db_grants.iter().map(|grant| serde_json::json!({
+            "connection": grant.connection, "name": grant.name, "project": grant.project
+        })).collect::<Vec<_>>(),
         "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),

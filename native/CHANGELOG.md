@@ -10,6 +10,7 @@ Changes to Dawsha from 2.0.0 on. Dawsha 1 has its own notes in the changelog at 
 - **Questions between agents:** agents ask the Orchestrator, and it answers from your rules or asks you. Your answer can become a rule.
 - **Tonight:** a run can work from 23:00 to 07:00, carry on after a usage limit, and leave a report for the morning. Follow it, answer or pause it from your phone.
 - **Notes and tasks:** write your own, for one project or for everything, and link them to a session. They are on the **Notes** page and beside each chat. Agents can read and add to them, never delete them, and never see the ones you hide.
+- **Databases for agents:** ask an agent to show you data or write a query, and it appears in the database pane beside your terminals. You are asked before a session first reads a connection. Agents run reads only: a query that could change data waits for you to press Run.
 - **Search in every chat:** find what you or an agent said, in any session, and open it there. The index stays on this PC and leaves out passwords and keys it recognises. Turn it off in Settings, General.
 - **What is slow:** a page that shows what your agents wait for and what uses the processor, with a fix beside it where there is one.
 - **MCP servers:** Dawsha's own servers show their tools on the MCP page, with a switch for each.

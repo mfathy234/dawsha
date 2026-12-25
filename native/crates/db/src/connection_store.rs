@@ -205,8 +205,12 @@ fn public_fields(record: &Value) -> Value {
     out
 }
 fn new_id() -> String {
+    // The time keeps an id from coming back after a restart, when something may still be saved under it.
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis());
     format!(
-        "db-{}-{}",
+        "db-{millis}-{}-{}",
         std::process::id(),
         IDS.fetch_add(1, Ordering::Relaxed)
     )

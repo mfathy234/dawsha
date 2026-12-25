@@ -1,5 +1,6 @@
 //! State of the Databases workspace: connections, the explorer and the open documents.
 
+pub(crate) mod agents;
 mod answers;
 mod arrived;
 mod ask;
@@ -26,6 +27,7 @@ mod source;
 mod types;
 mod worker;
 
+pub use agents::{AgentMsg, DbAgents, Question, Refused, ARM_AFTER};
 pub(crate) use ask::{picked as ask_table, sessions as ask_sessions};
 pub use beside::{Beside, BesideMsg, PaneUi};
 pub use beside_room::{Columns, SWITCH};
@@ -160,6 +162,8 @@ pub struct DbState {
     pub demo: Option<(String, Option<String>)>,
     /// What the pane beside the terminals holds while it is open.
     pub pane: PaneUi,
+    /// What agents asked for and put in the pane.
+    pub agents: DbAgents,
 }
 
 impl Default for DbState {
@@ -209,6 +213,7 @@ impl Default for DbState {
             candidates: Vec::new(),
             demo: None,
             pane: PaneUi::default(),
+            agents: DbAgents::default(),
         }
     }
 }

@@ -308,6 +308,8 @@ pub enum DbMsg {
     Answer(bool),
     /// Open a connection, and optionally `/table`, as a person's clicks would.
     Demo(String),
+    /// An agent's request, or the person's answer to one.
+    Agent(Box<super::AgentMsg>),
     /// A worker finished.
     Finished(Box<DbResult>),
     /// The pane beside the terminals.
@@ -337,6 +339,8 @@ pub enum DbOp {
     Preview { schema: String, table: String },
     /// Run a statement; `write` carries the person's confirmation.
     Query { sql: String, write: bool },
+    /// Run an agent's read, with the read-only option on whatever the connection's setting is.
+    AgentRead { sql: String },
     /// Plan a statement.
     Explain { sql: String },
     /// Stop the statement of a request.
@@ -383,7 +387,7 @@ pub enum DbPayload {
     /// The saved connections.
     Connections(Vec<Value>),
     /// The saved connections and the id just saved.
-    ConnectionSaved(Vec<Value>, String),
+    ConnectionSaved(Vec<Value>, String, bool),
     /// One connection with its secrets.
     Connection(Value),
     /// A message for the dialog.

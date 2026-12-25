@@ -22,15 +22,41 @@ const READ_PRAGMAS: &[&str] = &[
     "COLLATION_LIST",
 ];
 
-fn scrub(sql: &str) -> Result<String, String> {
+/// A carriage return that ends a line for one reader and not for another.
+fn lone_return(bytes: &[u8]) -> bool {
+    bytes
+        .iter()
+        .enumerate()
+        .any(|(at, byte)| *byte == b'\r' && bytes.get(at + 1) != Some(&b'\n'))
+}
+
+/// Whether a line comment starts here. MySQL wants a space after `--`, and has `#` as well.
+fn line_comment(rest: &[u8], mysql: bool) -> bool {
+    if !mysql {
+        return rest.starts_with(b"--");
+    }
+    let spaced = rest
+        .get(2)
+        .is_none_or(|b| b.is_ascii_whitespace() || b.is_ascii_control());
+    rest.starts_with(b"#") || (rest.starts_with(b"--") && spaced)
+}
+
+/// The statement's words and semicolons, without comments and quoted text, read the way `engine` reads it.
+fn scrub(engine: Engine, sql: &str) -> Result<String, String> {
+    let mysql = engine == Engine::Mysql;
+    // `[name]` is a quoted name for these two; elsewhere the bracket is an array and hides nothing.
+    let names = matches!(engine, Engine::SqlServer | Engine::Sqlite);
     let bytes = sql.as_bytes();
+    if lone_return(bytes) {
+        return Err("The statement has a line break of an unknown kind.".into());
+    }
     let mut out = String::with_capacity(sql.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == 0 {
             return Err("The statement contains a null character.".into());
         }
-        if bytes[i..].starts_with(b"--") {
+        if line_comment(&bytes[i..], mysql) {
             while i < bytes.len() && bytes[i] != b'\n' {
                 out.push(' ');
                 i += 1;
@@ -38,11 +64,14 @@ fn scrub(sql: &str) -> Result<String, String> {
             continue;
         }
         if bytes[i..].starts_with(b"/*") {
-            if bytes[i..].starts_with(b"/*!") {
+            if bytes[i..].starts_with(b"/*!") || bytes[i..].starts_with(b"/*M!") {
                 return Err("Executable comments are not allowed.".into());
             }
             i += 2;
             while i + 1 < bytes.len() && !bytes[i..].starts_with(b"*/") {
+                if bytes[i..].starts_with(b"/*") {
+                    return Err("The statement has a comment inside a comment.".into());
+                }
                 out.push(' ');
                 i += 1;
             }
@@ -53,14 +82,17 @@ fn scrub(sql: &str) -> Result<String, String> {
             out.push(' ');
             continue;
         }
-        if bytes[i] == b'\'' || bytes[i] == b'"' || bytes[i] == b'`' || bytes[i] == b'[' {
+        if bytes[i] == b'\'' || bytes[i] == b'"' || bytes[i] == b'`' || (names && bytes[i] == b'[')
+        {
             let open = bytes[i];
             let close = if open == b'[' { b']' } else { open };
+            // Only SQL Server writes `]` inside a bracketed name as `]]`.
+            let doubles = open != b'[' || engine == Engine::SqlServer;
             out.push(' ');
             i += 1;
             while i < bytes.len() {
                 if bytes[i] == close {
-                    if i + 1 < bytes.len() && bytes[i + 1] == close && close != b']' {
+                    if doubles && i + 1 < bytes.len() && bytes[i + 1] == close {
                         i += 2;
                         continue;
                     }
@@ -71,7 +103,7 @@ fn scrub(sql: &str) -> Result<String, String> {
             }
             continue;
         }
-        if bytes[i] == b'$' {
+        if engine == Engine::Postgres && bytes[i] == b'$' {
             let mut end = i + 1;
             while end < bytes.len() && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_') {
                 end += 1;
@@ -106,13 +138,14 @@ fn words(plain: &str) -> Vec<String> {
 }
 
 /// Returns whether a statement might change data, structure, or session state.
-pub fn is_write_statement(sql: &str) -> bool {
+pub fn is_write_statement(engine: Engine, sql: &str) -> bool {
     if sql.contains("\\'") || sql.contains("\\\"") {
         return true;
     }
-    let Ok(plain) = scrub(sql) else {
-        return true;
-    };
+    scrub(engine, sql).map_or(true, |plain| writes(&plain, sql))
+}
+
+fn writes(plain: &str, sql: &str) -> bool {
     for part in plain.split(';') {
         let tokens = words(part);
         let Some(lead) = tokens.first() else {
@@ -126,9 +159,10 @@ pub fn is_write_statement(sql: &str) -> bool {
         {
             return true;
         }
+        // The scrubbed words keep neither `=` nor `(`, so the statement itself is asked.
         if lead == "PRAGMA"
-            && (part.contains('=')
-                || part.contains('(') && !tokens.iter().any(|w| READ_PRAGMAS.contains(&w.as_str())))
+            && (sql.contains('=')
+                || sql.contains('(') && !tokens.iter().any(|w| READ_PRAGMAS.contains(&w.as_str())))
         {
             return true;
         }
@@ -137,8 +171,8 @@ pub fn is_write_statement(sql: &str) -> bool {
 }
 
 /// Names the data or schema operation that caused the write policy to require confirmation.
-pub fn change_kind(sql: &str) -> String {
-    let Ok(plain) = scrub(sql) else {
+pub fn change_kind(engine: Engine, sql: &str) -> String {
+    let Ok(plain) = scrub(engine, sql) else {
         return "Statement".into();
     };
     let tokens = words(&plain);
@@ -183,7 +217,7 @@ pub fn explain_sql(engine: Engine, sql: &str) -> Result<String, String> {
     if body.is_empty() {
         return Err("Write a statement to explain.".into());
     }
-    let plain = scrub(body)?;
+    let plain = scrub(engine, body)?;
     if plain.contains(';') {
         return Err(
             "Explain one statement at a time. Select a single statement, then try again.".into(),
@@ -194,7 +228,7 @@ pub fn explain_sql(engine: Engine, sql: &str) -> Result<String, String> {
     if lead == "EXPLAIN" {
         return Err("This is already an EXPLAIN statement. Run it normally.".into());
     }
-    if !["SELECT", "WITH", "VALUES", "TABLE"].contains(&lead) || is_write_statement(body) {
+    if !["SELECT", "WITH", "VALUES", "TABLE"].contains(&lead) || is_write_statement(engine, body) {
         return Err("Only a SELECT query can be explained, so the plan never changes data.".into());
     }
     Ok(match engine {

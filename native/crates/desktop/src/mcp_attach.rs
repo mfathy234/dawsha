@@ -1,4 +1,4 @@
-//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan`, `dawsha-checks` and `dawsha-notes` MCP servers. No user-level agent config is touched.
+//! Gives a new Claude or Codex pane the `dawsha-missions`, `dawsha-http`, `dawsha-plan`, `dawsha-checks`, `dawsha-notes` and `dawsha-db` MCP servers. No user-level agent config is touched.
 
 use crate::pane::Kind;
 use serde_json::json;
@@ -14,6 +14,8 @@ const CHECKS_NAME: &str = "dawsha-checks";
 const CHECKS_FLAG: &str = "--checks-mcp";
 const NOTES_NAME: &str = "dawsha-notes";
 const NOTES_FLAG: &str = "--notes-mcp";
+const DB_NAME: &str = "dawsha-db";
+const DB_FLAG: &str = "--db-mcp";
 const PANE_ENV: &str = "['DAWSHA_PANE_ID','DAWSHA_PANE_TOKEN','DAWSHA_NATIVE_CLI_PIPE']";
 
 /// Where the server's program and Claude's config file are, once both are ready.
@@ -29,6 +31,7 @@ pub struct SessionEntries {
     pub plan: McpEntry,
     pub checks: McpEntry,
     pub notes: McpEntry,
+    pub db: McpEntry,
 }
 
 /// Writes Claude's config file for the server in `program`. Reads and writes the disk: call it off the window's thread.
@@ -36,7 +39,7 @@ pub fn prepare(folder: &Path, program: PathBuf) -> Result<McpEntry, String> {
     write(folder, program, NAME, FLAG, "missions-mcp", "Missions")
 }
 
-/// [`prepare`] for the plan server, the checks server and the notes server.
+/// [`prepare`] for the plan server, the checks server, the notes server and the database server.
 pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries, String> {
     let plan = write(
         folder,
@@ -56,16 +59,25 @@ pub fn prepare_session(folder: &Path, program: PathBuf) -> Result<SessionEntries
     )?;
     let notes = write(
         folder,
-        program,
+        program.clone(),
         NOTES_NAME,
         NOTES_FLAG,
         "notes-mcp",
         "your notes",
     )?;
+    let db = write(
+        folder,
+        program,
+        DB_NAME,
+        DB_FLAG,
+        "db-mcp",
+        "your databases",
+    )?;
     Ok(SessionEntries {
         plan,
         checks,
         notes,
+        db,
     })
 }
 
@@ -127,6 +139,11 @@ pub fn checks_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
 /// [`args`] for the notes server.
 pub fn notes_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
     start_args(entry, kind, NOTES_NAME, NOTES_FLAG)
+}
+
+/// [`args`] for the database server.
+pub fn db_args(entry: &McpEntry, kind: Kind) -> Vec<String> {
+    start_args(entry, kind, DB_NAME, DB_FLAG)
 }
 
 fn start_args(entry: &McpEntry, kind: Kind, name: &str, flag: &str) -> Vec<String> {

@@ -1,5 +1,6 @@
 //! Command parsing and the local protocol used by the Dawsha command-line client.
 
+pub mod db_mcp;
 /// Reusable JSON-RPC stdio transport for mission MCP tools.
 pub mod http_mcp;
 pub mod missions_mcp;
@@ -55,7 +56,7 @@ pub enum CliCommand {
     Http,
     Missions,
     MissionsTool,
-    /// The plan, to-dos, notes and checks of the calling pane.
+    /// The plan, to-dos, notes, checks and database tools of the calling pane.
     SessionTool,
     /// A tool of the Orchestrator, from the calling pane.
     Orchestrator,
@@ -350,7 +351,7 @@ pub fn parse(args: &[String], cwd: &str) -> Result<CliCommand, String> {
         "http" => Ok(CliCommand::Http),
         "missions" if args.len() == 1 => Ok(CliCommand::Missions),
         "missions" => Ok(CliCommand::MissionsTool),
-        "plan" | "checks" | "notes" => Ok(CliCommand::SessionTool),
+        "plan" | "checks" | "notes" | "db" => Ok(CliCommand::SessionTool),
         "orch" => Ok(CliCommand::Orchestrator),
         "." => parse_start_words(args, Some(cwd.to_string()), None),
         "start" if args.len() == 1 => Err("start needs a project name or a folder.".into()),

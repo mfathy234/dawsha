@@ -605,8 +605,15 @@ fn covering(app: &App, p: Palette) -> Vec<Option<Element<'_, Msg>>> {
     slots.push(shortcut_sheet::sheet_layer(app, p));
     slots.push(palette::palette_layer(app, p));
     slots.push(files_finder::layer(app, p));
-    // Above everything, so a waiting request can always be answered.
-    slots.push(http_approval::layer(app, p));
+    // Above everything, so a waiting request can always be answered. One question at a time.
+    let request = http_approval::layer(app, p);
+    slots.push(
+        request
+            .is_none()
+            .then(|| db::agent_strip::layer(app, p))
+            .flatten(),
+    );
+    slots.push(request);
     slots
 }
 

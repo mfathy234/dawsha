@@ -298,7 +298,7 @@ impl SqlServerClient {
 
 impl Driver for SqlServerClient {
     fn query(&self, sql: &str, options: RunOptions) -> Result<QueryResult, String> {
-        if options.read_only && is_write_statement(sql) {
+        if options.read_only && is_write_statement(Engine::SqlServer, sql) {
             return Err("This connection is read only.".into());
         }
         let safe = sql.to_owned();
@@ -306,6 +306,11 @@ impl Driver for SqlServerClient {
         let started = Instant::now();
         let cancel = Arc::clone(&self.cancelled);
         let result = self.with_client(move |client| Box::pin(async move {
+            // SQL Server has no read-only transaction, so what a read might change is rolled back.
+            if options.read_only {
+                client.simple_query("BEGIN TRANSACTION").await.map_err(|e| e.to_string())?.into_results().await.map_err(|e| e.to_string())?;
+            }
+            let outcome: Result<QueryResult, String> = async {
             let mut stream = Query::new(safe).query(client).await.map_err(|e| e.to_string())?.into_row_stream();
             let mut rows = Vec::new();
             let mut columns = Vec::new();
@@ -329,6 +334,13 @@ impl Driver for SqlServerClient {
                 if rows.len() == cap { truncated = true; } else { rows.push(row_values(&row)); }
             }
             Ok(QueryResult { row_count: rows.len(), columns, rows, truncated, ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX), affected: None, origin: None })
+            }.await;
+            if options.read_only && outcome.is_ok() {
+                client.simple_query("ROLLBACK TRANSACTION").await.map_err(|e| e.to_string())?.into_results().await.map_err(|e| e.to_string())?;
+            } else if options.read_only {
+                let _ = client.simple_query("ROLLBACK TRANSACTION").await;
+            }
+            outcome
         }));
         if result.as_ref().is_err_and(|error| {
             error == "The query took too long and was stopped."

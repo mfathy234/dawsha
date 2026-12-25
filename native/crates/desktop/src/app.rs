@@ -58,9 +58,9 @@ pub mod term_tools;
 mod zoom;
 pub use db::beside_watch::{judge as db_watch_judge, Watch as DbWatch};
 pub use db::{
-    explorer_objects, CellEdit, Confirm as DbConfirm, Context, ContextMenu, DbMenu, DbMsg, DbOp,
-    DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, CELL_TEXT_ID,
-    COPY_FORMATS,
+    explorer_objects, AgentMsg as DbAgentMsg, CellEdit, Confirm as DbConfirm, Context, ContextMenu,
+    DbMenu, DbMsg, DbOp, DbPayload, DbResult, Doc, DocError, DocKind, Grid, GridMsg, Mode,
+    Question as DbQuestion, Tag, ARM_AFTER as DB_ARM_AFTER, CELL_TEXT_ID, COPY_FORMATS,
 };
 pub use db::{rows_text, Beside as DbBeside, BesideMsg, Columns, PaneTarget};
 mod data_import;
@@ -3272,6 +3272,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             cli_tasks.push(http::agents::tick(app));
+            cli_tasks.push(db::agents::tick(app));
             cli_tasks.push(http::disk::tick(app));
             cli_tasks.push(db::beside::tick(app));
             let supervisor = drain(app);
@@ -4496,6 +4497,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 if let Some(task) = home_arrange::key(app, &event) {
                     return task;
                 }
+            }
+            if let Some(task) = db::agents::key(app, &event) {
+                return task;
             }
             if let Some(task) = http::agents::key(app, &event) {
                 return task;

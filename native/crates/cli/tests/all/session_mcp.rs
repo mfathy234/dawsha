@@ -49,3 +49,32 @@ fn the_notes_tools_cannot_name_another_project_or_delete() {
         assert!(request_args(name, &input).is_err(), "{name} {input}");
     }
 }
+
+#[test]
+fn the_database_tools_send_only_checked_words() {
+    use dawsha_cli::db_mcp::request_args;
+    assert_eq!(
+        request_args(
+            "db_run_query",
+            &json!({ "connection": "Shop", "sql": "SELECT 1\nFROM t" })
+        )
+        .expect("words"),
+        ["db", "run", "Shop", "SELECT 1\nFROM t", ""]
+    );
+    for (name, input) in [
+        ("db_allow", json!({})),
+        ("db_run_query", json!({ "connection": "Shop" })),
+        (
+            "db_run_query",
+            json!({ "connection": "Shop", "sql": "DELETE FROM t", "confirmed": true }),
+        ),
+        (
+            "db_write_query",
+            json!({ "connection": "Shop", "sql": "a\u{1b}[2J" }),
+        ),
+        ("db_tables", json!({ "connection": "" })),
+        ("db_result", json!({ "session": "2" })),
+    ] {
+        assert!(request_args(name, &input).is_err(), "{name} {input}");
+    }
+}

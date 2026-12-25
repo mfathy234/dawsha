@@ -1,4 +1,5 @@
 //! Database connection models, local stores, row edits, and SQLite execution.
+pub mod agent_read;
 pub mod connection;
 mod connection_parse;
 pub mod connection_store;

@@ -49,6 +49,7 @@ pub(super) fn apply(app: &mut App, message: DbMsg) -> Task<Msg> {
     match message {
         DbMsg::Beside(message) => super::beside::update(app, message),
         DbMsg::Finished(result) => super::finished::finished(app, *result),
+        DbMsg::Agent(message) => super::agents::update(app, *message),
         DbMsg::Grid(message) => super::grid_update::grid(app, message),
         DbMsg::Answer(yes) => super::answers::answer(app, yes),
         DbMsg::Load => load(app),
@@ -253,6 +254,9 @@ fn document(app: &mut App, message: DbMsg) -> Task<Msg> {
             }
         }
         DbMsg::Edit(action) => {
+            if action.is_edit() {
+                app.db.agents.person_typed();
+            }
             if let Some(doc) = app.db.active_doc_mut() {
                 doc.editor.perform(action);
             }
@@ -337,14 +341,23 @@ fn run_query(app: &mut App) -> Task<Msg> {
 
 /// Sends a statement, asking first when it writes.
 pub(super) fn start(app: &mut App, id: u64, sql: String) -> Task<Msg> {
-    if !sql_policy::is_write_statement(&sql) {
+    let engine = super::agents::place::engine(app.db.engine());
+    let writes = sql_policy::is_write_statement(engine, &sql);
+    if !writes && !super::agents::doubtful(app, id, &sql) {
         return send(app, DbOp::Query { sql, write: false }, Some(id));
     }
     if app.db.read_only() {
-        let message = format!(
-            "{} is read only, so this statement was not run. Turn off read only on the connection to change data.",
-            target(app)
-        );
+        let message = if writes {
+            format!(
+                "{} is read only, so this statement was not run. Turn off read only on the connection to change data.",
+                target(app)
+            )
+        } else {
+            format!(
+                "{} is read only and this statement from an agent is not certainly a plain read, so it was not run.",
+                target(app)
+            )
+        };
         if let Some(doc) = app.db.doc_mut(id) {
             doc.fail("The statement did not run", message);
             doc.summary = "Not run".into();

@@ -163,6 +163,7 @@ pub(super) fn observe(app: &mut App, message: &Message) {
         Message::Bye => {
             app.agents.host.lock().panes.clear();
             app.http_agents.hub.close_all();
+            super::db::agents::forget_sessions(app);
         }
         _ => {}
     }
