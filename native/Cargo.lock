@@ -1886,6 +1886,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-orchestrator"
+version = "2.0.2"
+dependencies = [
+ "dawsha-core",
+ "dawsha-git",
+ "dawsha-missions",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
 name = "dawsha-profiler"
 version = "2.0.2"
 dependencies = [

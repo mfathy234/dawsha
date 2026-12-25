@@ -1,0 +1,17 @@
+[package]
+name = "dawsha-orchestrator"
+description = "The Orchestrator: one goal per project, split into tasks that real agent sessions do in their own worktrees."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-core = { path = "../core" }
+dawsha-git = { path = "../git" }
+dawsha-missions = { path = "../missions" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[lints]
+workspace = true
